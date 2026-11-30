@@ -10,6 +10,7 @@ type ResizableColumnsProps = {
   minPaneWidths: readonly number[]
   minimumWidth?: number
   paneSelector?: string
+  stacked?: boolean
   storageKey: string
 }
 
@@ -35,6 +36,7 @@ export function ResizableColumns({
   minPaneWidths,
   minimumWidth = 720,
   paneSelector,
+  stacked = false,
   storageKey
 }: ResizableColumnsProps) {
   const { t } = useI18n()
@@ -122,6 +124,13 @@ export function ResizableColumns({
   useLayoutEffect(() => {
     const container = containerRef.current
     if (!container) return
+    if (stacked) {
+      dragRef.current = null
+      setActiveDivider(null)
+      setEnabled(false)
+      setDividerPositions([])
+      return
+    }
 
     const measure = () => {
       const isEnabled = columns > 1 && container.getBoundingClientRect().width >= minimumWidth
@@ -144,20 +153,22 @@ export function ResizableColumns({
     paneElements().forEach((pane) => observer.observe(pane))
     measure()
     return () => observer.disconnect()
-  }, [columns, minimumWidth, paneSelector, ratios])
+  }, [columns, minimumWidth, paneSelector, ratios, stacked])
 
-  const gridTemplateColumns = enabled
+  const resizingEnabled = enabled && !stacked
+  const gridTemplateColumns = resizingEnabled
     ? ratios.map((ratio, index) => `minmax(${minPaneWidths[index] ?? 120}px, ${ratio}fr)`).join(' ')
     : undefined
 
   return (
     <div
       ref={containerRef}
-      className={`${className} resizable-columns${enabled ? ' resizable-columns--enabled' : ''}`}
+      className={`${className} resizable-columns${resizingEnabled ? ' resizable-columns--enabled' : ''}`}
+      data-pane-layout={stacked ? 'stacked' : undefined}
       style={{ gridTemplateColumns }}
     >
       {children}
-      {enabled && dividerPositions.map((position, index) => (
+      {resizingEnabled && dividerPositions.map((position, index) => (
         <div
           className={activeDivider === index ? 'pane-resizer pane-resizer--active' : 'pane-resizer'}
           role="separator"

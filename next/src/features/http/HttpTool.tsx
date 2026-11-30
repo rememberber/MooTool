@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@/shared/components/Dialog'
 import { FindReplaceBar } from '@/shared/components/FindReplaceBar'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
-import { ToolTabs, WorkspaceDragZone } from '@/shared/components/ToolPage'
+import { PaneLayoutButton, ToolTabs, WorkspaceDragZone } from '@/shared/components/ToolPage'
 import { TextCodeEditor, type TextCodeEditorHandle } from '@/shared/components/TextCodeEditor'
 import { formatCodeEditorContent } from '@/shared/components/codeEditorFormatting'
 import { resolveTextCodeEditorLanguage } from '@/shared/components/codeEditorLanguage'
@@ -34,6 +34,7 @@ export function HttpTool() {
   const [response, setResponse] = useState<HttpResponseResult | null>(null)
   const [requestTab, setRequestTab] = useState<RequestTab>('params')
   const [responseTab, setResponseTab] = useState<ResponseTab>('body')
+  const [stacked, setStacked] = useState(true)
   const [sending, setSending] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [saveOpen, setSaveOpen] = useState(false)
@@ -192,7 +193,7 @@ export function HttpTool() {
           <div className="http-saved-list">{saved.length === 0 ? <div className="history-empty">{t('http.savedEmpty')}</div> : saved.map((item) => <button className={item.id === request.id ? 'http-saved-item http-saved-item--active' : 'http-saved-item'} type="button" key={item.id} onClick={() => openSaved(item)}><strong>{item.name}</strong><span><em>{item.method}</em>{item.url || t('http.noUrl')}</span></button>)}</div>
           <footer><button className="icon-button" type="button" aria-label={t('common.action.history')} onClick={() => setHistoryOpen(true)}><History size={14} /></button><button className="icon-button" type="button" aria-label={t('http.importCurl')} onClick={() => setCurlOpen(true)}><FileInput size={14} /></button><button className="icon-button" type="button" aria-label={t('http.copyCurl')} onClick={() => { void actions.copy(toCurlCommand(request)) }}><Code2 size={14} /></button><button className="icon-button" type="button" aria-label={t('common.save')} onClick={() => { setSaveName(request.name || t('http.untitled')); setSaveOpen(true) }}><Save size={14} /></button><button className="icon-button icon-button--danger" type="button" disabled={!request.id} aria-label={t('common.action.delete')} onClick={() => { void deleteRequest() }}><Trash2 size={14} /></button></footer>
         </aside>
-        <main className="http-editor">
+        <main className={stacked ? 'http-editor' : 'http-editor http-editor--side-by-side'}>
           <div className="http-url-bar">
             <select aria-label={t('http.method')} value={request.method} onChange={(event) => setRequest({ ...request, method: event.target.value as HttpRequestDraft['method'] })}>{httpMethods.map((method) => <option key={method}>{method}</option>)}</select>
             <input data-testid="http-url" value={request.url} placeholder="https://api.example.com" spellCheck={false} onChange={(event) => setRequest({ ...request, url: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && !sending) void sendRequest() }} />
@@ -236,6 +237,7 @@ export function HttpTool() {
                   </>
                 )}
               </div>
+              <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
             </header>
             {findVisible && (
               <FindReplaceBar

@@ -1,4 +1,4 @@
-import { Copy, History, Trash2 } from 'lucide-react'
+import { Columns2, Copy, History, Rows2, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { TextCodeEditor } from './TextCodeEditor'
 import { Tooltip } from './Tooltip'
@@ -65,6 +65,28 @@ export function ToolHeaderButtons({ onHistory, onClear, onCopy, copyLabel }: {
       {onClear && <Tooltip content={t('common.action.clear')}><button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.action.clear')} onClick={onClear}><Trash2 size={14} /></button></Tooltip>}
     </>
   )
+}
+
+export function PaneLayoutButton({ stacked, onChange, iconOnly = false }: {
+  stacked: boolean
+  onChange: (stacked: boolean) => void
+  iconOnly?: boolean
+}) {
+  const { t } = useI18n()
+  const label = t(stacked ? 'common.layout.sideBySide' : 'common.layout.stacked')
+  const Icon = stacked ? Columns2 : Rows2
+  const button = (
+    <button
+      className={iconOnly ? 'toolbar-button toolbar-button--icon' : 'toolbar-button'}
+      type="button"
+      aria-label={iconOnly ? label : undefined}
+      onClick={() => onChange(!stacked)}
+    >
+      <Icon size={14} aria-hidden="true" />
+      {!iconOnly && label}
+    </button>
+  )
+  return iconOnly ? <Tooltip content={label}>{button}</Tooltip> : button
 }
 
 export function TextPane({ label, value, placeholder, readOnly, onChange }: {

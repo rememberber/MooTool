@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
-import { ToolPageHeader, WorkspaceDragZone } from '@/shared/components/ToolPage'
+import { PaneLayoutButton, ToolPageHeader, WorkspaceDragZone } from '@/shared/components/ToolPage'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
 import {
   TextCodeEditor,
@@ -46,6 +46,7 @@ export function TextDiffTool() {
   const [left, setLeft] = useState(initialDraft.left)
   const [right, setRight] = useState(initialDraft.right)
   const [mode, setMode] = useState<DiffMode>('side')
+  const [stacked, setStacked] = useState(false)
   const [highlightMode, setHighlightMode] = useState<HighlightMode>('both')
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(false)
   const [comparison, setComparison] = useState<ComparisonState>({
@@ -194,6 +195,7 @@ export function TextDiffTool() {
       defaultSizes={[1, 1]}
       minPaneWidths={[240, 240]}
       storageKey="text-diff"
+      stacked={stacked}
     >
       <div className="diff-editor-pane">
         <span>{t('diff.left')}</span>
@@ -269,9 +271,10 @@ export function TextDiffTool() {
               value={mode}
               onChange={(event) => changeDisplayMode(event.target.value as DiffMode)}
             >
-              <option value="side">{t('diff.sideBySide')}</option>
+              <option value="side">{t('diff.twoPanes')}</option>
               <option value="unified">{t('diff.unified')}</option>
             </select>
+            <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
           </div>
           <div className="diff-toolbar__tail">
             <WorkspaceDragZone className="diff-toolbar__drag-zone" />

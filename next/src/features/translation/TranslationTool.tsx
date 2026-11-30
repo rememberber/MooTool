@@ -1,6 +1,6 @@
 import { ArrowLeftRight, Copy, History, Languages, Plus, Save, Search, Star, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ToolPageHeader, ToolTabs, WorkspaceDragZone } from '@/shared/components/ToolPage'
+import { PaneLayoutButton, ToolPageHeader, ToolTabs, WorkspaceDragZone } from '@/shared/components/ToolPage'
 import { translationLanguageCodes, type TranslationHistory, type TranslationProvider, type TranslationWord } from '@/shared/contracts/network'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
@@ -19,6 +19,7 @@ export function TranslationTool() {
   const { settings, updateSettings } = useSettings()
   const actions = useToolActions('translation')
   const [tab, setTab] = useState<TranslationTab>('translate')
+  const [stacked, setStacked] = useState(false)
   const [source, setSource] = useState('')
   const [namingFormat, setNamingFormat] = useState<NamingFormat>('camelCase')
   const engine = translationEngines[settings.tools.translationProvider]
@@ -175,7 +176,7 @@ export function TranslationTool() {
     <section className="tool-page p5-tool translation-tool-page">
       <ToolPageHeader title={t('translation.title')} />
       <div className="local-tool-shell translation-workspace">
-        <ToolTabs tabs={(['translate', 'words', 'history'] as TranslationTab[]).map((id) => ({ id, label: t(`translation.tab.${id}` as 'translation.tab.translate') }))} active={tab} onChange={setTab} windowDrag />
+        <ToolTabs tabs={(['translate', 'words', 'history'] as TranslationTab[]).map((id) => ({ id, label: t(`translation.tab.${id}` as 'translation.tab.translate') }))} active={tab} onChange={setTab} windowDrag actions={tab === 'translate' && <PaneLayoutButton stacked={stacked} onChange={setStacked} />} />
         {tab === 'translate' && <div className="translation-main">
           <div className="translation-toolbar"><LanguageSelect provider={engine.id} value={settings.tools.translationSourceLang} includeAuto onChange={changeSourceLanguage} /><button className="icon-button" type="button" aria-label={t('translation.exchange')} onClick={exchange}><ArrowLeftRight size={14} /></button><LanguageSelect provider={engine.id} value={settings.tools.translationTargetLang} onChange={changeTargetLanguage} /><WorkspaceDragZone className="p4-toolbar__spacer" /><label>{t('translation.provider')}<select value={settings.tools.translationProvider} onChange={(event) => changeProvider(event.target.value as TranslationProvider)}>{Object.values(translationEngines).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button className="icon-button" type="button" aria-label={t('translation.copy')} disabled={!target || translating} onClick={() => { void actions.copy(target) }}><Copy size={14} /></button><button className="icon-button" type="button" aria-label={t('translation.saveWord')} disabled={!source} onClick={() => { void saveWord() }}><Star size={14} /></button><button className="icon-button" type="button" aria-label={t('common.action.clear')} onClick={clear}><X size={14} /></button></div>
           <div className="translation-assist-toolbar">
@@ -186,7 +187,13 @@ export function TranslationTool() {
             {formattedName && <code className="translation-name-preview" title={formattedName}>{formattedName}</code>}
           </div>
           {engine.requiresApiKey && <div className="translation-engine-hint"><span>{t('translation.deeplHint')}</span><button className="toolbar-button" type="button" onClick={() => { void window.mootool.openSettings('tools') }}>{t('translation.configureDeepL')}</button></div>}
-          <ResizableColumns className="translation-editor-grid" columns={2} defaultSizes={[1, 1]} minPaneWidths={[280, 280]} storageKey="translation-editor"><TextCodeEditor className="translation-source-editor" testId="translation-source" ariaLabel={t('translation.sourcePlaceholder')} value={source} placeholder={t('translation.sourcePlaceholder')} onChange={changeSource} /><div className="translation-result"><TextCodeEditor className="translation-target-editor" testId="translation-result" ariaLabel={t('translation.targetPlaceholder')} value={translating ? t('translation.translating') : target} readOnly /><footer>{providerUsed && <span><Languages size={13} />{translationEngines[providerUsed].name}{fallbackUsed ? ` · ${t('translation.fallback')}` : ''}</span>}<span>{source.length} / 50000</span></footer></div></ResizableColumns>
+          <ResizableColumns className="translation-editor-grid" columns={2} defaultSizes={[1, 1]} minPaneWidths={[280, 280]} storageKey="translation-editor" stacked={stacked}>
+            <TextCodeEditor className="translation-source-editor" testId="translation-source" ariaLabel={t('translation.sourcePlaceholder')} value={source} placeholder={t('translation.sourcePlaceholder')} onChange={changeSource} />
+            <div className="translation-result">
+              <TextCodeEditor className="translation-target-editor" testId="translation-result" ariaLabel={t('translation.targetPlaceholder')} value={translating ? t('translation.translating') : target} readOnly />
+              <footer>{providerUsed && <span><Languages size={13} />{translationEngines[providerUsed].name}{fallbackUsed ? ` · ${t('translation.fallback')}` : ''}</span>}<span>{source.length} / 50000</span></footer>
+            </div>
+          </ResizableColumns>
         </div>}
         {tab === 'words' && <WordBook onApply={(word) => { restore(word.sourceText, word.targetText); void updateSettings({ tools: { translationSourceLang: word.sourceLang, translationTargetLang: word.targetLang } }); setTab('translate') }} onRetranslate={(word) => translateWord(word, settings, reportError.current)} />}
         {tab === 'history' && <TranslationHistoryPanel onApply={(item) => { restore(item.sourceText, item.targetText); void updateSettings({ tools: { translationSourceLang: item.sourceLang, translationTargetLang: item.targetLang } }); setTab('translate') }} />}

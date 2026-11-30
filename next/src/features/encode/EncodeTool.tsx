@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
-import { TextPane, ToolHeaderButtons, ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
+import { PaneLayoutButton, TextPane, ToolHeaderButtons, ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
 import { useToolActions } from '@/shared/hooks/useToolActions'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import { asciiToText, fromUnicode, hexToText, textToAscii, textToHex, toUnicode, urlDecode, urlEncode, type AsciiFormat, type UrlCharset } from './encodeTools'
@@ -25,6 +25,7 @@ export function EncodeTool() {
   const [charset, setCharset] = useState<UrlCharset>('utf-8')
   const [asciiFormat, setAsciiFormat] = useState<AsciiFormat>('decimal')
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [stacked, setStacked] = useState(false)
   const labels = useMemo(() => getTabLabels(tab, t), [tab, t])
   const pair = pairs[tab]
 
@@ -53,12 +54,24 @@ export function EncodeTool() {
           { id: 'url', label: t('encode.tab.url') },
           { id: 'hex', label: t('encode.tab.hex') },
           { id: 'ascii', label: t('encode.tab.ascii') }
-        ]} active={tab} onChange={setTab} windowDrag actions={<ToolHeaderButtons onHistory={() => setHistoryOpen(true)} onClear={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })} />} />
-        <ResizableColumns className="io-workspace" columns={3} defaultSizes={[1, 0.32, 1]} minPaneWidths={[240, 120, 240]} storageKey="encode-panes">
+        ]} active={tab} onChange={setTab} windowDrag actions={
+          <>
+            <PaneLayoutButton stacked={stacked} onChange={setStacked} />
+            <ToolHeaderButtons onHistory={() => setHistoryOpen(true)} onClear={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })} />
+          </>
+        } />
+        <ResizableColumns
+          className="io-workspace"
+          columns={3}
+          defaultSizes={[1, 0.32, 1]}
+          minPaneWidths={[240, 120, 240]}
+          stacked={stacked}
+          storageKey="encode-panes"
+        >
           <TextPane label={labels.left} value={pair.left} onChange={(left) => setPair({ left })} />
           <div className="io-actions">
-            <button className="io-action-button" type="button" onClick={() => convert('forward')}><ArrowRight size={15} />{labels.forward}</button>
-            <button className="io-action-button" type="button" onClick={() => convert('reverse')}><ArrowLeft size={15} />{labels.reverse}</button>
+            <button className="io-action-button" type="button" onClick={() => convert('forward')}><ArrowRight className="pane-direction-arrow" size={15} aria-hidden="true" />{labels.forward}</button>
+            <button className="io-action-button" type="button" onClick={() => convert('reverse')}><ArrowLeft className="pane-direction-arrow" size={15} aria-hidden="true" />{labels.reverse}</button>
             {tab === 'url' && <label className="compact-select">{t('encode.charset')}<select value={charset} onChange={(event) => setCharset(event.target.value as UrlCharset)}><option value="utf-8">UTF-8</option><option value="gb2312">GB2312</option></select></label>}
             {tab === 'ascii' && <label className="compact-select">ASCII<select value={asciiFormat} onChange={(event) => setAsciiFormat(event.target.value as AsciiFormat)}><option value="decimal">{t('encode.asciiDecimal')}</option><option value="hex">{t('encode.asciiHex')}</option></select></label>}
           </div>

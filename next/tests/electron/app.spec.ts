@@ -778,6 +778,7 @@ test('restores the JSON Vault expanded folder and selected file after switching 
 })
 
 test('initializes the JSON Vault Git repository and commits a snippet', async () => {
+  await openTool('JSON', 'JSON 工作台')
   await mainPage.evaluate(() => window.mootool.updateSettings({ vault: { autoCommit: false } }))
   await mainPage.getByRole('button', { name: '打开 Git 面板' }).click()
   const gitDialog = mainPage.getByRole('dialog', { name: 'JSON Vault Git' })
@@ -786,7 +787,7 @@ test('initializes the JSON Vault Git repository and commits a snippet', async ()
   await expect(initButton).toBeVisible()
   await initButton.click()
   await expect(gitDialog.getByText(/^分支 /)).toBeVisible()
-  await gitDialog.getByRole('button', { name: '关闭' }).click()
+  await gitDialog.getByRole('button', { name: '关闭', exact: true }).click()
 
   await mainPage.getByRole('button', { name: '新建片段' }).click()
   await mainPage.getByLabel('文件名或相对路径').fill('git-sample')
@@ -794,12 +795,14 @@ test('initializes the JSON Vault Git repository and commits a snippet', async ()
 
   await mainPage.getByRole('button', { name: '打开 Git 面板' }).click()
   await expect(gitDialog).toBeVisible()
-  await expect(gitDialog.locator('.git-list-item').filter({ hasText: 'git-sample.json' })).toBeVisible()
+  const change = gitDialog.locator('.git-list-item').filter({ hasText: 'git-sample.json' })
+  await change.click()
+  await expectPaneLayoutSwitch(gitDialog, gitDialog.locator('.git-diff__pane'))
 
   await gitDialog.getByRole('button', { name: '提交全部变更' }).click()
   await gitDialog.getByRole('tab', { name: '提交历史' }).click()
   await expect(gitDialog.locator('.git-list-item').filter({ hasText: 'MooTool JSON checkpoint' }).first()).toBeVisible()
-  await gitDialog.getByRole('button', { name: '关闭' }).click()
+  await gitDialog.getByRole('button', { name: '关闭', exact: true }).click()
 })
 
 test('opens settings as a workspace page and synchronizes appearance changes', async () => {
@@ -958,6 +961,20 @@ test('runs P3 time, encode, UA, calculator and config workflows', async () => {
   await encodePanes.nth(0).fill('你好 a/b')
   await mainPage.getByRole('button', { name: 'URL 编码' }).click()
   await expect(encodePanes.nth(1)).toHaveText('%E4%BD%A0%E5%A5%BD%20a%2Fb')
+  const encodeEditors = mainPage.locator('.workspace-tool-session:not([hidden]) .io-workspace .text-code-editor')
+  await expectPaneLayout(encodeEditors, 'side by side')
+  await mainPage.getByRole('button', { name: '切换为上下布局', exact: true }).click()
+  await expectPaneLayout(encodeEditors, 'stacked')
+  await expect(encodePanes.nth(0)).toHaveText('你好 a/b')
+  await expect(encodePanes.nth(1)).toHaveText('%E4%BD%A0%E5%A5%BD%20a%2Fb')
+  await expect(mainPage.getByLabel('字符集')).toBeVisible()
+  await encodePanes.nth(1).fill('Moo%20Tool')
+  await mainPage.getByRole('button', { name: 'URL 解码' }).click()
+  await expect(encodePanes.nth(0)).toHaveText('Moo Tool')
+  await mainPage.getByRole('button', { name: '切换为左右布局', exact: true }).click()
+  await expectPaneLayout(encodeEditors, 'side by side')
+  await expect(encodePanes.nth(0)).toHaveText('Moo Tool')
+  await expect(encodePanes.nth(1)).toHaveText('Moo%20Tool')
 
   await openTool('UA 分析', 'UA 分析')
   await expectTextEditorChrome(mainPage.locator('.ua-input-panel .text-code-editor'))
@@ -1056,6 +1073,78 @@ test('runs P3 regex, Cron and text Diff workflows with persistent favorites', as
   await expect(mainPage.getByRole('dialog', { name: '历史记录' })).toBeVisible()
   await expect(mainPage.locator('.history-item')).not.toHaveCount(0)
   await mainPage.getByRole('dialog', { name: '历史记录' }).getByRole('button', { name: '关闭' }).click()
+})
+
+test('switches layouts across tools with paired text panes', async () => {
+  const tool = mainPage.locator('.workspace-tool-session:not([hidden])')
+
+  await test.step('config conversion', async () => {
+    await openTool('配置文件转换', '配置文件转换')
+    await tool.getByRole('tab', { name: 'YAML / Properties', exact: true }).click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.io-workspace .text-pane'))
+  })
+
+  await test.step('crypto', async () => {
+    await openTool('加解密/随机', '加解密 / 随机')
+    const symmetric = tool.getByRole('tab', { name: '对称加密', exact: true })
+    await symmetric.click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.crypto-io-grid .crypto-textarea'))
+    await tool.getByRole('tab', { name: '非对称加密', exact: true }).click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.crypto-key-grid .crypto-textarea'), 'side by side', tool.locator('.crypto-data-grid .crypto-textarea'))
+    await tool.getByRole('tab', { name: 'Base64 / Base32', exact: true }).click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.crypto-io-grid .crypto-textarea'))
+    await symmetric.click()
+  })
+
+  await test.step('Protobuf', async () => {
+    await openTool('Protobuf', 'Protobuf')
+    const json = tool.getByRole('tab', { name: 'JSON / Binary', exact: true })
+    await json.click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.protobuf-convert-grid .text-pane'))
+    await tool.getByRole('tab', { name: 'Wire 解析', exact: true }).click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.protobuf-wire-layout .text-pane'))
+    await tool.getByRole('tab', { name: 'Hex / Base64', exact: true }).click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.protobuf-wire-layout .text-pane'))
+    await json.click()
+  })
+
+  await test.step('file formatting', async () => {
+    await openTool('格式化', '格式化')
+    await tool.getByRole('tab', { name: '文件', exact: true }).click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.reformat-file-layout .text-pane'))
+    await tool.getByRole('tab', { name: '文本', exact: true }).click()
+  })
+
+  await test.step('text diff and unified preview', async () => {
+    await openTool('文本对比', '文本对比')
+    const left = tool.getByRole('textbox', { name: '原始文本' })
+    const right = tool.getByRole('textbox', { name: '新文本' })
+    await left.fill('before')
+    await right.fill('after')
+    await tool.getByRole('button', { name: '对比', exact: true }).click()
+    await tool.getByLabel('显示模式').selectOption('unified')
+    await expectPaneLayoutSwitch(tool, tool.locator('.diff-editor-pane'))
+    await expect(tool.locator('.diff-unified-pane')).toContainText('+after')
+    await expect(left).toHaveText('before')
+    await expect(right).toHaveText('after')
+    await tool.getByLabel('显示模式').selectOption('side')
+  })
+
+  await test.step('translation', async () => {
+    await openTool('翻译', '翻译')
+    await tool.getByRole('tab', { name: '翻译', exact: true }).click()
+    await expectPaneLayoutSwitch(tool, tool.locator('.translation-source-editor, .translation-result'))
+  })
+
+  await test.step('code runner', async () => {
+    await openTool('代码运行', '代码运行')
+    await expectPaneLayoutSwitch(tool, tool.locator('.runtime-pane'))
+  })
+
+  await test.step('HTTP request and response', async () => {
+    await openTool('HTTP 请求', 'HTTP 请求')
+    await expectPaneLayoutSwitch(tool, tool.locator('.http-request-pane, .http-response-pane'), 'stacked')
+  })
 })
 
 test('runs P4 reformat, crypto, Protobuf and QR workflows', async () => {
@@ -1216,6 +1305,8 @@ test('runs P5 HTTP requests and persists the request collection', async () => {
     await expect(mainPage.getByTestId('http-response')).toContainText('"ok": true')
     await expect(mainPage.getByTestId('http-response')).toContainText('/echo?source=mootool')
     await expectTextEditorChrome(mainPage.locator('.http-response-code-editor'))
+    await mainPage.getByRole('button', { name: '切换为左右布局', exact: true }).click()
+    await expect(mainPage.getByTestId('http-response')).toContainText('/echo?source=mootool')
     await mainPage.locator('.http-status').getByRole('button', { name: '查找' }).click()
     const findBar = mainPage.locator('.http-findbar')
     await expect(findBar).toBeVisible()
@@ -1238,7 +1329,8 @@ test('runs P5 HTTP requests and persists the request collection', async () => {
     const historyDialog = mainPage.getByRole('dialog', { name: '请求历史' })
     await expect(historyDialog).toBeVisible()
     await expect(historyDialog.locator('.http-history-list article')).not.toHaveCount(0)
-    await historyDialog.getByRole('button', { name: '关闭' }).click()
+    await historyDialog.getByRole('button', { name: '关闭', exact: true }).click()
+    await mainPage.getByRole('button', { name: '切换为上下布局', exact: true }).click()
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
   }
@@ -1796,17 +1888,20 @@ test('runs and stops P6 Node.js code with persistent history', async () => {
   await mainPage.getByRole('button', { name: '运行', exact: true }).click()
   await expect(mainPage.locator('.runtime-stdout')).toContainText('E2E runtime 42')
   await expect(mainPage.locator('.runtime-output-state')).toHaveText('运行完成')
+  await mainPage.getByRole('button', { name: '切换为上下布局', exact: true }).click()
+  await expect(mainPage.locator('.runtime-stdout')).toContainText('E2E runtime 42')
 
   await mainPage.getByRole('button', { name: '运行历史' }).click()
   const historyDialog = mainPage.getByRole('dialog', { name: '历史记录' })
   await expect(historyDialog.locator('.history-item')).not.toHaveCount(0)
-  await historyDialog.getByRole('button', { name: '关闭' }).click()
+  await historyDialog.getByRole('button', { name: '关闭', exact: true }).click()
 
   await editor.fill('setInterval(() => console.log("tick"), 50)')
   await mainPage.getByRole('button', { name: '运行', exact: true }).click()
   await expect(mainPage.locator('.runtime-stdout')).toContainText('tick')
   await mainPage.getByRole('button', { name: '停止', exact: true }).click()
   await expect(mainPage.locator('.runtime-output-state')).toHaveText('运行已停止')
+  await mainPage.getByRole('button', { name: '切换为左右布局', exact: true }).click()
 })
 
 test('shows P6 backup paths and export controls in Settings', async () => {
@@ -2020,4 +2115,28 @@ async function openTool(label: string, title: string): Promise<void> {
   await expect.poll(() => mainPage.locator('.workspace-tool-session:not([hidden]) .tool-page').evaluate((element) => {
     return element.querySelector('h1')?.textContent ?? element.getAttribute('aria-label')
   })).toBe(title)
+}
+
+type PaneLayout = 'side by side' | 'stacked'
+
+async function expectPaneLayout(panes: Locator, layout: PaneLayout): Promise<void> {
+  await expect(panes).toHaveCount(2)
+  await expect.poll(() => panes.evaluateAll(([first, second]) => {
+    const source = first.getBoundingClientRect()
+    const result = second.getBoundingClientRect()
+    if (!source.width || !source.height || !result.width || !result.height) return 'collapsed'
+    if (source.right <= result.left && source.top === result.top) return 'side by side'
+    if (source.bottom <= result.top && source.left === result.left) return 'stacked'
+    return 'overlapping'
+  })).toBe(layout)
+}
+
+async function expectPaneLayoutSwitch(scope: Locator, panes: Locator, initial: PaneLayout = 'side by side', additionalPanes?: Locator): Promise<void> {
+  const next = initial === 'side by side' ? 'stacked' : 'side by side'
+  await expectPaneLayout(panes, initial)
+  for (const layout of [next, initial]) {
+    await scope.getByRole('button', { name: layout === 'stacked' ? '切换为上下布局' : '切换为左右布局', exact: true }).click()
+    await expectPaneLayout(panes, layout)
+    if (additionalPanes) await expectPaneLayout(additionalPanes, layout)
+  }
 }

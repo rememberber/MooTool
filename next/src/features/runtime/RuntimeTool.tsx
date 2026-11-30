@@ -1,11 +1,11 @@
 import { CheckCircle2, CircleAlert, Eraser, FolderOpen, History, LoaderCircle, Play, Settings, SlidersHorizontal, Square, WandSparkles } from 'lucide-react'
-import { useEffect, useMemo, useReducer, useRef } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { Dialog } from '@/shared/components/Dialog'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
 import { TextCodeEditor } from '@/shared/components/TextCodeEditor'
-import { WorkspaceDragZone } from '@/shared/components/ToolPage'
+import { PaneLayoutButton, WorkspaceDragZone } from '@/shared/components/ToolPage'
 import { Tooltip } from '@/shared/components/Tooltip'
 import type { RuntimeStatus } from '@/shared/contracts/app'
 import type { CodeRuntimeId, RuntimeExecutionResult } from '@/shared/contracts/runtime'
@@ -79,6 +79,7 @@ function updateState(state: RuntimeUiState, patch: Partial<RuntimeUiState>): Run
 }
 
 export function RuntimeTool() {
+  const [stacked, setStacked] = useState(false)
   const toolActive = useToolActivity()
   const { t } = useI18n()
   const { settings, updateSettings } = useSettings()
@@ -246,6 +247,7 @@ export function RuntimeTool() {
           <button type="button" onClick={() => { stdoutRef.current = ''; stderrRef.current = ''; update({ stdout: '', stderr: '', result: null }) }}><Eraser size={13} />{t('runtime.clear')}</button>
           <button type="button" disabled={state.running} onClick={() => update({ historyOpen: true })}><History size={13} />{t('runtime.history')}</button>
           <button type="button" disabled={state.running} onClick={() => update({ optionsOpen: true })}><SlidersHorizontal size={13} />{t('runtime.options')}</button>
+          <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
           <span className="runtime-toolbar__spacer" />
           <code title={status?.version || ''}>{status?.available ? status.command : t('runtime.missing', { name: runtimeDisplayName(runtime) })}</code>
         </div>
@@ -258,7 +260,7 @@ export function RuntimeTool() {
           </div>
         )}
 
-        <ResizableColumns className="runtime-workspace" columns={2} defaultSizes={[1, 1]} minPaneWidths={[300, 300]} storageKey="runtime-editor-output">
+        <ResizableColumns className="runtime-workspace" columns={2} defaultSizes={[1, 1]} minPaneWidths={[300, 300]} storageKey="runtime-editor-output" stacked={stacked}>
           <section className="runtime-pane runtime-code-pane">
             <header>{t('runtime.editor')}<span>{runtimeDisplayName(runtime)}</span></header>
             <div className="runtime-editor-wrap">

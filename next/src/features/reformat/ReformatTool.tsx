@@ -2,7 +2,7 @@ import { Copy, FileDown, FolderOpen, History, Paintbrush, Trash2 } from 'lucide-
 import { useState } from 'react'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
-import { ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
+import { PaneLayoutButton, ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
 import { TextCodeEditor } from '@/shared/components/TextCodeEditor'
 import { useToolActions } from '@/shared/hooks/useToolActions'
 import { useI18n } from '@/shared/i18n/I18nProvider'
@@ -29,6 +29,7 @@ export function ReformatTool() {
   const [fileResult, setFileResult] = useState('')
   const [busy, setBusy] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [stacked, setStacked] = useState(false)
 
   async function runText(): Promise<void> {
     setBusy(true)
@@ -95,10 +96,15 @@ export function ReformatTool() {
     <section className="tool-page p4-tool">
       <ToolPageHeader title={t('reformat.title')} />
       <div className="local-tool-shell reformat-workspace">
-        <ToolTabs tabs={[{ id: 'text', label: t('reformat.tab.text') }, { id: 'file', label: t('reformat.tab.file') }]} active={tab} onChange={setTab} windowDrag actions={<button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('common.action.history')}</button>} />
+        <ToolTabs tabs={[{ id: 'text', label: t('reformat.tab.text') }, { id: 'file', label: t('reformat.tab.file') }]} active={tab} onChange={setTab} windowDrag actions={
+          <>
+            {tab === 'file' && <PaneLayoutButton stacked={stacked} onChange={setStacked} />}
+            <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('common.action.history')}</button>
+          </>
+        } />
         <div className="p4-toolbar">{toolbar}<span className="p4-toolbar__spacer" /><button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.action.copy')} onClick={() => { void actions.copy(tab === 'text' ? text : fileResult) }}><Copy size={14} /></button><button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.export')} onClick={() => { void exportResult() }}><FileDown size={14} /></button><button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.action.clear')} onClick={() => { if (tab === 'text') setText(''); else { setFileName(''); setFileSource(''); setFileResult('') } }}><Trash2 size={14} /></button></div>
         {tab === 'text' ? <TextCodeEditor className="code-editor" ariaLabel={t('reformat.input')} language={type === 'nginx' ? 'text' : type} value={text} onChange={setText} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'f') { event.preventDefault(); void runText() } }} /> : (
-          <ResizableColumns className="reformat-file-layout" columns={2} defaultSizes={[1, 1]} minPaneWidths={[260, 260]} paneSelector=".text-pane" storageKey="reformat-file">
+          <ResizableColumns className="reformat-file-layout" columns={2} defaultSizes={[1, 1]} minPaneWidths={[260, 260]} paneSelector=".text-pane" storageKey="reformat-file" stacked={stacked}>
             <div className="file-drop-row"><button className="dialog-button" type="button" onClick={() => { void chooseFile() }}><FolderOpen size={14} />{t('reformat.chooseFile')}</button><span>{fileName || t('reformat.noFile')}</span></div>
             <div className="text-pane"><span>{t('reformat.original')}</span><TextCodeEditor ariaLabel={t('reformat.original')} language={type === 'nginx' ? 'text' : type} value={fileSource} onChange={setFileSource} /></div>
             <div className="text-pane"><span>{t('reformat.result')}</span><TextCodeEditor ariaLabel={t('reformat.result')} language={type === 'nginx' ? 'text' : type} value={fileResult} readOnly /></div>

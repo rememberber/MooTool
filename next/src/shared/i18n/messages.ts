@@ -189,6 +189,8 @@ export const messages = {
     'app.command.copyFailed': '复制失败，请重试或手动复制结果。',
     'common.toast.dismiss': '关闭通知',
     'common.resizePane': '调整分栏宽度',
+    'common.layout.sideBySide': '切换为左右布局',
+    'common.layout.stacked': '切换为上下布局',
     'common.loading': '正在加载…',
     'common.close': '关闭',
     'common.cancel': '取消',
@@ -824,7 +826,7 @@ export const messages = {
     ,'cron.weekdays': '工作日上午 9 点'
     ,'cron.invalid': '无法解析 Cron：{message}'
     ,'diff.title': '文本对比'
-    ,'diff.sideBySide': '并排对比'
+    ,'diff.twoPanes': '分栏对比'
     ,'diff.unified': '统一差异'
     ,'diff.left': '原始文本'
     ,'diff.right': '新文本'
@@ -1781,6 +1783,8 @@ export const messages = {
     'app.command.copyFailed': 'Copy failed. Try again or copy the result manually.',
     'common.toast.dismiss': 'Dismiss notification',
     'common.resizePane': 'Resize panes',
+    'common.layout.sideBySide': 'Switch to side-by-side layout',
+    'common.layout.stacked': 'Switch to stacked layout',
     'common.loading': 'Loading…',
     'common.close': 'Close',
     'common.cancel': 'Cancel',
@@ -2416,7 +2420,7 @@ export const messages = {
     ,'cron.weekdays': 'Weekdays at 9 AM'
     ,'cron.invalid': 'Cannot parse Cron: {message}'
     ,'diff.title': 'Text Diff'
-    ,'diff.sideBySide': 'Side by side'
+    ,'diff.twoPanes': 'Two panes'
     ,'diff.unified': 'Unified'
     ,'diff.left': 'Original text'
     ,'diff.right': 'New text'
@@ -3373,6 +3377,8 @@ export const messages = {
     'app.command.copyFailed': 'コピーに失敗しました。再試行するか結果を手動でコピーしてください。',
     'common.toast.dismiss': '通知を閉じる',
     'common.resizePane': 'ペイン幅を調整',
+    'common.layout.sideBySide': '左右に並べる',
+    'common.layout.stacked': '上下に並べる',
     'common.loading': '読み込み中…',
     'common.close': '閉じる',
     'common.cancel': 'キャンセル',
@@ -4008,7 +4014,7 @@ export const messages = {
     ,'cron.weekdays': '平日午前9時'
     ,'cron.invalid': 'Cron を解析できません: {message}'
     ,'diff.title': 'テキスト比較'
-    ,'diff.sideBySide': '並列表示'
+    ,'diff.twoPanes': '2 ペイン表示'
     ,'diff.unified': 'Unified 表示'
     ,'diff.left': '元のテキスト'
     ,'diff.right': '新しいテキスト'

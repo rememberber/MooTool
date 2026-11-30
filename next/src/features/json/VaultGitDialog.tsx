@@ -1,5 +1,5 @@
 import { CloudDownload, CloudUpload, GitBranch, GitCommitHorizontal, GitMerge, RefreshCw, ShieldCheck, Undo2 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { Dialog } from '@/shared/components/Dialog'
 import {
@@ -9,6 +9,7 @@ import {
   type TextCodeEditorScroll
 } from '@/shared/components/TextCodeEditor'
 import { resolveTextCodeEditorLanguage } from '@/shared/components/codeEditorLanguage'
+import { PaneLayoutButton } from '@/shared/components/ToolPage'
 import type {
   VaultGitAction,
   VaultGitCommit,
@@ -238,6 +239,7 @@ type VaultGitDiffViewProps = {
 
 function VaultGitDiffView({ result, selectedPath, onSelectPath }: VaultGitDiffViewProps) {
   const { t } = useI18n()
+  const [stacked, setStacked] = useState(false)
   const files = result?.files ?? []
   const file = files.find((item) => item.path === selectedPath) ?? files[0]
   const comparison = useMemo(
@@ -269,6 +271,7 @@ function VaultGitDiffView({ result, selectedPath, onSelectPath }: VaultGitDiffVi
             {files.map((item) => <option value={item.path} key={`${item.status}-${item.originalPath ?? ''}-${item.path}`}>{diffFileLabel(item)}</option>)}
           </select>
         ) : file ? <code title={diffFileLabel(file)}>{diffFileLabel(file)}</code> : null}
+        {file?.preview === 'text' && <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />}
       </header>
       {!file ? (
         <div className="git-diff__empty">{t('json.git.noDiff')}</div>
@@ -277,7 +280,7 @@ function VaultGitDiffView({ result, selectedPath, onSelectPath }: VaultGitDiffVi
           {file.preview === 'binary' ? t('json.git.diffBinary') : t('json.git.diffTooLarge')}
         </div>
       ) : (
-        <div className="git-diff__comparison">
+        <div className="git-diff__comparison" data-pane-layout={stacked ? 'stacked' : undefined}>
           <div className="git-diff__pane">
             <span>{t('json.git.diffBefore')}</span>
             <TextCodeEditor
