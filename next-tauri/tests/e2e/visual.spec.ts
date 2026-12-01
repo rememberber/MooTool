@@ -7,7 +7,7 @@ const productSurfaces = [
   'quick-note', 'text-diff', 'reformat', 'json', 'config', 'runtime', 'protobuf',
   'variables', 'http', 'host', 'network', 'ua', 'encode', 'crypto', 'regex',
   'cron', 'qrcode', 'timestamp', 'message-board', 'translation', 'calculator',
-  'color', 'image', 'pdf', 'system'
+  'color', 'image', 'pdf', 'file-preview', 'batch-rename', 'system'
 ] as const
 
 const visualMatrix: Array<{ key: string; locale: Locale; theme: Theme; width: 1080 | 1440 }> = [

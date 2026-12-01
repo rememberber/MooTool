@@ -100,6 +100,15 @@ pub(crate) fn open_tool_webview_owned(
         }
     });
 
+    // File Preview consumes browser File objects. On Windows the native handler
+    // otherwise intercepts drops before they reach the HTML event.
+    #[cfg(target_os = "windows")]
+    let builder = if tool_id == ManagedToolId::FilePreview {
+        builder.disable_drag_drop_handler()
+    } else {
+        builder
+    };
+
     let result = main.add_child(
         builder,
         LogicalPosition::new(bounds.x, bounds.y),

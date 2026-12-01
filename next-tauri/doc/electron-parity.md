@@ -38,11 +38,13 @@
 | 范围 | Tauri 行为 |
 | --- | --- |
 | 主窗口与导航 | 默认尺寸 1440 × 920，最小 1080 × 720。首页、工具分组、工具排序、图标和三语言标签沿用 Electron 的布局。通用操作历史可从命令面板打开。 |
+| 首次启动语言 | 按系统首选语言顺序选择第一个支持的中文、英文或日文变体。没有匹配时使用英文。后续启动使用保存的语言。 |
 | 停靠工具 | 停靠后工作区从窗口顶部开始。鼠标移到右侧中央或键盘聚焦时显示分离按钮。在独立窗口里可用同一按钮收回。 |
 | 工作区分栏 | 编码、配置转换、加解密、Protobuf、文件格式化、文本对比、翻译、代码运行、HTTP，以及 JSON 和随手记的 Git 差异支持左右与上下切换。HTTP 默认上下排列。切换时保留编辑器、内容和原有左右分栏宽度。 |
 | Markdown 随手记 | 使用 Marked 和 DOMPurify。大纲支持 ATX 和 Setext 标题，在编辑、分栏和预览模式下都能跳转。JSON 与随手记按各自的 Vault 目录记住上次打开的相对路径。 |
 | 批量导出 | 保留文件扩展名。旧笔记使用 `.txt` 路径但带有语法元数据时，按语法选择扩展名。重名追加编号。随手记导出正文，并把上级目录转为文件名前缀。 |
 | 系统打开文件 | 支持安装后的文件关联和命令行路径。打开文件后可选随手记或 JSON 工作台，以副本导入，保留原文件。主进程按顺序处理路径，支持 UTF-8 和带 BOM 的 UTF-16。 |
+| 文件预览与批量重命名 | 工作区填满可用高度。文件预览的工具栏、拖放区、文件列表与预览区沿用 Electron 布局，切换条目时恢复各文件的查找词和换行选项。批量重命名的规则区和结果表格沿用 Electron 布局，预览与执行放在工具栏右侧。 |
 
 ## 功能差异（明确不做或后续）
 
@@ -83,7 +85,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 四平台 CI + 25 工具视觉门禁 | 自动化已建立 |
+| 四平台 CI + 27 工具视觉门禁 | 自动化已建立 |
 | Windows/Linux 高 DPI、IME、权限人工矩阵 | 多数为 **未验证**，见 platform-acceptance |
 | Linux Wayland Portal 截图/取色 | **批准降级** |
 | 跨显示器单选区 | **批准降级** |
@@ -102,7 +104,7 @@
 | 功能清单 | `npm test -- src/app/toolCatalog.test.ts` | 27 个正式工具与实验台隔离 |
 | Parity 元数据 | `npm run check:parity` | 对照文档、Schema 一致、布局字段 |
 | 单元/契约 | `npm test` | 前端单元与契约测试 |
-| 视觉/布局 | `npm run test:e2e -- tests/e2e/visual.spec.ts` | 25 个工具的视觉矩阵、设置和主壳，以及独立交互用例 |
+| 视觉/布局 | `npm run test:e2e -- tests/e2e/visual.spec.ts` | 27 个工具的视觉矩阵、设置和主壳，以及独立交互用例 |
 | Electron 导入 | `cargo test parses_only_safe_settings_and_skips_secrets --manifest-path src-tauri/Cargo.toml` | 布局与工具 ID 映射 |
 | Rust 全量 | `cargo test --manifest-path src-tauri/Cargo.toml` | 原生契约与命令 |
 | 原生验收 | `npm run test:native-acceptance` | 27 个工具的加载、停靠、分离、收回与会话隔离 |

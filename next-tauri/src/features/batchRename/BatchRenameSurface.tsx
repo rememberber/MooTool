@@ -92,10 +92,12 @@ export function BatchRenameSurface() {
 
   return (
     <main className="utility-workbench batch-rename-workbench" aria-label={t('title')}>
+      <h1 className="visually-hidden">{t('title')}</h1>
       <header className="batch-rename-toolbar">
-        <h1>{t('title')}</h1>
-        <button type="button" disabled={busy} onClick={() => void chooseFiles()}><FilePlus2 size={14} />{t('action.selectFiles')}</button>
-        <button type="button" disabled={busy || !status?.undoAvailable} onClick={() => void execute(true)}><Undo2 size={14} />{t(status?.recoveryRequired ? 'action.recover' : 'action.undo')}</button>
+        <strong>{t('title')}</strong>
+        <span className="batch-rename-toolbar__space" data-tauri-drag-region />
+        <button className="secondary-button" type="button" disabled={busy} onClick={() => void chooseFiles()}><FilePlus2 size={14} />{t('action.selectFiles')}</button>
+        <button className="secondary-button" type="button" disabled={busy || !status?.undoAvailable} onClick={() => void execute(true)}><Undo2 size={14} />{t(status?.recoveryRequired ? 'action.recover' : 'action.undo')}</button>
       </header>
       <div className="batch-rename-rules">
         {(['find', 'replacement', 'prefix', 'suffix'] as const).map((key) => (
@@ -112,8 +114,9 @@ export function BatchRenameSurface() {
       </div>
       <div className="batch-rename-toolbar">
         <span>{t('counts', { selected: selected.length, changed: preview?.changedCount ?? 0 })}</span>
-        <button type="button" disabled={busy || selected.length === 0 || status?.recoveryRequired} onClick={() => void buildPreview()}><RefreshCw size={14} />{t('action.preview')}</button>
-        <button type="button" disabled={busy || !preview?.token} onClick={() => void execute()}><Play size={14} />{busy ? t('action.processing') : t('action.execute')}</button>
+        <span className="batch-rename-toolbar__space" />
+        <button className="secondary-button" type="button" disabled={busy || selected.length === 0 || status?.recoveryRequired} onClick={() => void buildPreview()}><RefreshCw size={14} />{t('action.preview')}</button>
+        <button className="primary-button" type="button" disabled={busy || !preview?.token} onClick={() => void execute()}><Play size={14} />{busy ? t('action.processing') : t('action.execute')}</button>
       </div>
       {error && <p className="batch-rename-error" role="alert">{error}</p>}
       {preview?.rows.some((row) => row.status === 'conflict') && <p className="batch-rename-error" role="alert">{t('conflicts')}</p>}

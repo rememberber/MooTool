@@ -82,13 +82,13 @@ export function PdfPreview({ file, initialPage = 1, initialZoom = 1, onViewChang
   return (
     <div className="file-preview-content">
       <div className="file-preview-options">
-        <button type="button" disabled={!document || page <= 1} aria-label={t('previousPage')} onClick={() => changePage(page - 1)}><ChevronLeft size={15} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" disabled={!document || page <= 1} aria-label={t('previousPage')} onClick={() => changePage(page - 1)}><ChevronLeft size={15} /></button>
         <label>{t('page')}<input type="number" aria-label={t('page')} min={1} max={document?.numPages ?? 1} value={page} disabled={!document} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= (document?.numPages ?? 1)) changePage(value) }} /></label>
         <span>/ {document?.numPages ?? '—'}</span>
-        <button type="button" disabled={!document || page >= document.numPages} aria-label={t('nextPage')} onClick={() => changePage(page + 1)}><ChevronRight size={15} /></button>
-        <button type="button" onClick={() => changeZoom(1)}>{t('pdf.fit')}</button>
-        <button type="button" disabled={zoom <= 0.25} aria-label={t('image.zoomOut')} onClick={() => changeZoom(Math.max(0.25, zoom / 1.25))}><Minus size={14} /></button>
-        <button type="button" disabled={zoom >= 3} aria-label={t('image.zoomIn')} onClick={() => changeZoom(Math.min(3, zoom * 1.25))}><Plus size={14} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" disabled={!document || page >= document.numPages} aria-label={t('nextPage')} onClick={() => changePage(page + 1)}><ChevronRight size={15} /></button>
+        <button className="toolbar-button" type="button" onClick={() => changeZoom(1)}>{t('pdf.fit')}</button>
+        <button className="toolbar-button file-preview-icon" type="button" disabled={zoom <= 0.25} aria-label={t('image.zoomOut')} onClick={() => changeZoom(Math.max(0.25, zoom / 1.25))}><Minus size={14} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" disabled={zoom >= 3} aria-label={t('image.zoomIn')} onClick={() => changeZoom(Math.min(3, zoom * 1.25))}><Plus size={14} /></button>
         <span>{Math.round(zoom * 100)}%</span>
       </div>
       {error === 'tooLarge' ? <p className="file-preview-empty" role="status">{t('tooLarge', { limit: formatPreviewSize(previewLimits.pdf) })}</p>

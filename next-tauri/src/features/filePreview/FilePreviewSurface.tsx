@@ -23,6 +23,7 @@ import {
 } from './filePreview'
 import { filePreviewMessages } from './filePreviewMessages'
 import { previewLanguageExtensions } from './previewLanguage'
+import './filePreview.css'
 
 const PdfPreview = lazy(() => import('./PdfPreview').then((module) => ({ default: module.PdfPreview })))
 
@@ -92,34 +93,36 @@ export function FilePreviewSurface() {
         if (event.key === 'ArrowRight' && index < files.length - 1) { event.preventDefault(); setIndex(index + 1) }
       }}
     >
-      <header className="utility-header">
-        <h1 className="visually-hidden">{t('title')}</h1>
-      </header>
-      <section className="utility-toolbar">
-        <button className="secondary-button" type="button" onClick={() => input.current?.click()}><FolderOpen />{t('action.choose')}</button>
-        <span>{files.length ? `${index + 1} / ${files.length}` : ''}</span>
-        <button className="secondary-button" type="button" aria-label={t('action.previous')} disabled={index === 0 || !file} onClick={() => setIndex(index - 1)}><ChevronLeft />{t('action.previous')}</button>
-        <button className="secondary-button" type="button" aria-label={t('action.next')} disabled={index >= files.length - 1} onClick={() => setIndex(index + 1)}><ChevronRight />{t('action.next')}</button>
-        <button className="secondary-button" type="button" disabled={!files.length} onClick={clearFiles}><Trash2 />{t('action.clear')}</button>
-      </section>
+      <h1 className="visually-hidden">{t('title')}</h1>
+      <div className="file-preview-toolbar">
+        <button className="toolbar-button" type="button" onClick={() => input.current?.click()}><FolderOpen size={15} />{t('action.choose')}</button>
+        <span className="file-preview-toolbar__drag" data-tauri-drag-region />
+        <span className="file-preview-count">{files.length ? `${index + 1} / ${files.length}` : ''}</span>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.previous')} disabled={index === 0 || !file} onClick={() => setIndex(index - 1)}><ChevronLeft size={16} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.next')} disabled={index >= files.length - 1} onClick={() => setIndex(index + 1)}><ChevronRight size={16} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.clear')} disabled={!files.length} onClick={clearFiles}><Trash2 size={15} /></button>
+      </div>
       <input
         ref={input}
         className="visually-hidden"
         type="file"
         multiple
+        tabIndex={-1}
         aria-label={t('action.choose')}
         onChange={(event) => {
           select(Array.from(event.target.files ?? []))
           event.target.value = ''
         }}
       />
-      {notice && <p className="tool-surface-report-error" role="alert">{t(notice)}</p>}
+      {notice && <p className="file-preview-notice" role="alert">{t(notice)}</p>}
       {file && kind ? (
-        <section className="file-preview-layout">
-          <nav aria-label={t('batch')}>
+        <section className="file-preview-workspace">
+          <nav className="file-preview-list" aria-label={t('batch')}>
             {files.map((item, position) => (
-              <button className={position === index ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" key={`${item.name}-${item.lastModified}-${position}`} onClick={() => setIndex(position)}>
-                {item.name}
+              <button className={position === index ? 'file-preview-item file-preview-item--active' : 'file-preview-item'}
+                type="button" key={position} aria-current={position === index ? 'true' : undefined}
+                title={item.name} onClick={() => setIndex(position)}>
+                <span>{item.name}</span>
                 <small>{t(`kind.${classifyPreview(item.name, item.type)}`)} · {formatPreviewSize(item.size)}</small>
               </button>
             ))}
@@ -129,20 +132,22 @@ export function FilePreviewSurface() {
               <strong title={file.name}>{file.name}</strong>
               <span>{formatPreviewSize(file.size)} · {file.lastModified ? new Date(file.lastModified).toLocaleString() : '—'}</span>
             </header>
-            <PreviewPane
-              key={`${batch}:${index}`}
-              file={file}
-              kind={kind}
-              initialState={views.current.states.get(index)}
-              onStateChange={(patch) => {
-                if (views.current.batch !== batch) return
-                views.current.states.set(index, { ...views.current.states.get(index), ...patch })
-              }}
-            />
+            {kind === 'unsupported' ? <p className="file-preview-empty" role="status">{t('unsupported')}</p>
+              : file.size > previewLimits[kind] ? <p className="file-preview-empty" role="status">{t('tooLarge', { limit: formatPreviewSize(previewLimits[kind]) })}</p>
+              : <PreviewPane
+                key={`${batch}:${index}`}
+                file={file}
+                kind={kind}
+                initialState={views.current.states.get(index)}
+                onStateChange={(patch) => {
+                  if (views.current.batch !== batch) return
+                  views.current.states.set(index, { ...views.current.states.get(index), ...patch })
+                }}
+              />}
           </div>
         </section>
       ) : (
-        <button className="file-preview-drop" type="button" onClick={() => input.current?.click()}>
+        <button className="file-preview-empty file-preview-drop" type="button" onClick={() => input.current?.click()}>
           <Files size={38} />
           <strong>{t('empty')}</strong>
           <span>{t('hint')}</span>
@@ -156,7 +161,7 @@ export function FilePreviewSurface() {
 
 function PreviewPane({ file, kind, initialState, onStateChange }: {
   file: File
-  kind: PreviewKind
+  kind: Exclude<PreviewKind, 'unsupported'>
   initialState?: PreviewViewState
   onStateChange: (patch: Partial<PreviewViewState>) => void
 }) {
@@ -187,12 +192,7 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
     setDecoded(false)
     setImageError(false)
     setJsonValid(true)
-    if (kind === 'unsupported') return
     if (kind === 'pdf') return
-    if (file.size > previewLimits[kind]) {
-      setError(t('tooLarge', { limit: formatPreviewSize(previewLimits[kind]) }))
-      return
-    }
     if (kind === 'image') {
       const url = URL.createObjectURL(file)
       setImageUrl(url)
@@ -225,7 +225,6 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
 
   const encodings = useMemo(() => ['auto', 'utf-8', 'utf-16le', 'utf-16be', 'gb18030'] as const, [])
 
-  if (kind === 'unsupported') return <p role="status">{t('unsupported')}</p>
   if (kind === 'pdf') {
     return (
       <Suspense fallback={<p className="file-preview-empty" role="status">{t('loading')}</p>}>
@@ -261,12 +260,12 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
 
   if (kind === 'image') {
     return (
-      <section className="file-preview-image">
-        <div className="utility-toolbar">
-          <button type="button" aria-pressed={zoom === null} onClick={() => { setZoom(null); onStateChange({ imageZoom: null }) }}>{t('image.fit')}</button>
-          <button type="button" aria-pressed={zoom === 1} onClick={() => { setZoom(1); onStateChange({ imageZoom: 1 }) }}>{t('image.actual')}</button>
-          <button type="button" aria-label={t('image.zoomOut')} onClick={() => { const next = Math.max(0.1, (zoom ?? 1) / 1.25); setZoom(next); onStateChange({ imageZoom: next }) }}><Minus /></button>
-          <button type="button" aria-label={t('image.zoomIn')} onClick={() => { const next = Math.min(4, (zoom ?? 1) * 1.25); setZoom(next); onStateChange({ imageZoom: next }) }}><Plus /></button>
+      <section className="file-preview-content">
+        <div className="file-preview-options">
+          <button className="toolbar-button" type="button" aria-pressed={zoom === null} onClick={() => { setZoom(null); onStateChange({ imageZoom: null }) }}>{t('image.fit')}</button>
+          <button className="toolbar-button" type="button" aria-pressed={zoom === 1} onClick={() => { setZoom(1); onStateChange({ imageZoom: 1 }) }}>{t('image.actual')}</button>
+          <button className="toolbar-button file-preview-icon" type="button" aria-label={t('image.zoomOut')} onClick={() => { const next = Math.max(0.1, (zoom ?? 1) / 1.25); setZoom(next); onStateChange({ imageZoom: next }) }}><Minus /></button>
+          <button className="toolbar-button file-preview-icon" type="button" aria-label={t('image.zoomIn')} onClick={() => { const next = Math.min(4, (zoom ?? 1) * 1.25); setZoom(next); onStateChange({ imageZoom: next }) }}><Plus /></button>
           <span>{zoom !== null ? `${Math.round(zoom * 100)}%` : ''} {dimensions ? `${dimensions.width} × ${dimensions.height}` : ''}</span>
         </div>
         {imageError ? <p className="file-preview-empty" role="status">{t('error.image')}</p> : (
@@ -287,9 +286,9 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
   }
   return (
     <section
-      className="file-preview-text"
+      className="file-preview-content file-preview-text"
       onKeyDownCapture={(event) => {
-        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !error) {
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && decoded) {
           event.preventDefault()
           event.stopPropagation()
           openFind()
@@ -302,7 +301,7 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
         }
       }}
     >
-      <div className="utility-toolbar">
+      <div className="file-preview-options">
         <label>{t('encoding')}
           <select aria-label={t('encoding')} value={encoding} onChange={(event) => { const next = event.target.value as TextEncoding; setEncoding(next); onStateChange({ encoding: next }) }}>
             {encodings.map((value) => <option key={value} value={value}>{value === 'auto' ? t('encoding.auto') : value.toUpperCase()}</option>)}
@@ -310,9 +309,8 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
         </label>
         <label><input type="checkbox" checked={wrap} onChange={(event) => { setWrap(event.target.checked); onStateChange({ wrap: event.target.checked }) }} />{t('wrap')}</label>
         {kind === 'json' && <label><input type="checkbox" checked={formatted} onChange={(event) => { setFormatted(event.target.checked); onStateChange({ formatted: event.target.checked }) }} />{t('formatJson')}</label>}
-        <button type="button" title={t('find.shortcut')} disabled={Boolean(error)} onClick={openFind}><Search />{t('action.find')}</button>
-        <button type="button" aria-label={t('action.copy')} disabled={Boolean(error) || !decoded} onClick={() => void clipboardApi.writeText(text)}><Copy />{t('action.copy')}</button>
-        <span>{encodingName.toUpperCase()} · {kind === 'json' && !jsonValid ? t('invalidJson') : t('status.readOnly')}</span>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.find')} title={t('find.shortcut')} disabled={!decoded} onClick={openFind}><Search size={14} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.copy')} disabled={!decoded} onClick={() => void clipboardApi.writeText(text)}><Copy size={14} /></button>
       </div>
       {findOpen && (
         <div className="file-preview-find">
@@ -326,20 +324,26 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
           <button type="button" aria-label={t('find.close')} onClick={() => { setFindOpen(false); setFindNotice(''); onStateChange({ findOpen: false }) }}><X /></button>
         </div>
       )}
-      {error ? <p role="alert">{error}</p> : decoded ? (
-        <CodeEditor
-          ariaLabel={t('text')}
-          value={text}
-          readOnly
-          lineWrapping={wrap}
-          searchQuery={findOpen ? findQuery : ''}
-          searchOptions={previewOptions}
-          initialViewState={editorView.current}
-          onViewStateChange={(state) => { editorView.current = state; onStateChange({ editor: state }) }}
-          extensions={previewLanguageExtensions(file.name)}
-          onReady={(view) => { editor.current = view }}
-        />
-      ) : <p role="status">{t('loading')}</p>}
+      {error ? <p className="file-preview-empty" role="alert">{error}</p> : decoded ? (
+        <>
+          <div className="file-preview-text-status" role="status">
+            {encodingName.toUpperCase()} · {kind === 'json' && !jsonValid ? t('invalidJson') : t('status.readOnly')}
+          </div>
+          <CodeEditor
+            className="conversion-code-editor"
+            ariaLabel={t('text')}
+            value={text}
+            readOnly
+            lineWrapping={wrap}
+            searchQuery={findOpen ? findQuery : ''}
+            searchOptions={previewOptions}
+            initialViewState={editorView.current}
+            onViewStateChange={(state) => { editorView.current = state; onStateChange({ editor: state }) }}
+            extensions={previewLanguageExtensions(file.name)}
+            onReady={(view) => { editor.current = view }}
+          />
+        </>
+      ) : <p className="file-preview-empty" role="status">{t('loading')}</p>}
     </section>
   )
 }

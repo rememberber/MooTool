@@ -8,7 +8,7 @@ use std::{
 
 use tempfile::NamedTempFile;
 
-use crate::contracts::settings::{AppSettings, SETTINGS_SCHEMA_VERSION};
+use crate::contracts::settings::{AppLanguage, AppSettings, SETTINGS_SCHEMA_VERSION};
 
 pub const SETTINGS_FILE_NAME: &str = "mootool-tauri.json";
 
@@ -62,7 +62,8 @@ impl SettingsRepository {
 
 fn load_or_recover(file_path: &Path) -> Result<AppSettings, String> {
     if !file_path.exists() {
-        let settings = AppSettings::default();
+        let mut settings = AppSettings::default();
+        settings.general.language = preferred_language(sys_locale::get_locales());
         write_atomically(file_path, &settings)?;
         return Ok(settings);
     }
@@ -99,6 +100,21 @@ fn load_or_recover(file_path: &Path) -> Result<AppSettings, String> {
             Ok(settings)
         }
     }
+}
+
+fn preferred_language(locales: impl IntoIterator<Item = impl AsRef<str>>) -> AppLanguage {
+    locales
+        .into_iter()
+        .find_map(|locale| {
+            let normalized = locale.as_ref().trim().to_ascii_lowercase();
+            match normalized.split(['-', '_']).next() {
+                Some("zh") => Some(AppLanguage::SimplifiedChinese),
+                Some("en") => Some(AppLanguage::English),
+                Some("ja") => Some(AppLanguage::Japanese),
+                _ => None,
+            }
+        })
+        .unwrap_or(AppLanguage::English)
 }
 
 fn migrate_settings(mut settings: AppSettings) -> Result<(AppSettings, bool), String> {
@@ -158,8 +174,36 @@ fn write_atomically(file_path: &Path, settings: &AppSettings) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contracts::settings::{AppLanguage, ThemePreference};
+    use crate::contracts::settings::ThemePreference;
     use tempfile::TempDir;
+
+    #[test]
+    fn selects_first_supported_system_language() {
+        assert_eq!(
+            preferred_language(["fr-FR", " JA_jp ", "zh-CN"]),
+            AppLanguage::Japanese
+        );
+        assert_eq!(
+            preferred_language(["zh-Hant-TW", "en-SG"]),
+            AppLanguage::SimplifiedChinese
+        );
+        assert_eq!(preferred_language(["en-AU", "zh-SG"]), AppLanguage::English);
+        assert_eq!(preferred_language(["fr-FR", "de-DE"]), AppLanguage::English);
+        assert_eq!(preferred_language([] as [&str; 0]), AppLanguage::English);
+    }
+
+    #[test]
+    fn persists_the_system_language_on_first_launch() {
+        let directory = TempDir::new().expect("temporary directory");
+        let path = directory.path().join(SETTINGS_FILE_NAME);
+        let repository = SettingsRepository::open(path.clone()).expect("open repository");
+        let mut expected = AppSettings::default();
+        expected.general.language = preferred_language(sys_locale::get_locales());
+        assert_eq!(repository.snapshot(), expected);
+        let saved: AppSettings = serde_json::from_slice(&fs::read(path).expect("read settings"))
+            .expect("decode settings");
+        assert_eq!(saved, expected);
+    }
 
     #[test]
     fn persists_settings_and_restores_them_after_reopen() {

@@ -100,3 +100,52 @@ test('Quick Note restores the last selected file by relative path', async ({ pag
   await page.reload()
   await expect(title).toHaveValue('Second')
 })
+
+test('File Preview fills the workspace and restores per-file reading controls', async ({ page }) => {
+  await page.goto('/?surface=file-preview')
+  const preview = page.locator('.file-preview-workbench')
+  const drop = page.getByRole('button', { name: /Drop files to preview/ })
+  await expect(drop).toBeVisible()
+  await expect.poll(async () => (await drop.boundingBox())?.height).toBeGreaterThan(750)
+  await preview.locator('input[type="file"]').setInputFiles([
+    { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('One needle\nTwo needles\n') },
+    { name: 'second.json', mimeType: 'application/json', buffer: Buffer.from('{"count":9007199254740993}') }
+  ])
+
+  const files = page.getByRole('navigation', { name: 'Files in this batch' })
+  await expect(files.getByRole('button', { name: /first.txt/ })).toHaveAttribute('aria-current', 'true')
+  await expect(preview.locator('.cm-content')).toHaveText(/One needle/)
+  await page.getByRole('checkbox', { name: 'Wrap lines' }).uncheck()
+  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Find', exact: true }).fill('needle')
+
+  await page.getByRole('button', { name: 'Next file' }).click()
+  await expect(files.getByRole('button', { name: /second.json/ })).toHaveAttribute('aria-current', 'true')
+  await expect(preview.locator('.cm-content')).toHaveText(/9007199254740993/)
+  await expect(page.getByRole('checkbox', { name: 'Wrap lines' })).toBeChecked()
+
+  await page.getByRole('button', { name: 'Previous file' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Wrap lines' })).not.toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Find', exact: true })).toHaveValue('needle')
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect(drop).toBeVisible()
+
+  await drop.evaluate((target) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File(['Previewed from a drop'], 'dropped.txt', { type: 'text/plain' }))
+    target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+  })
+  await expect(files.getByRole('button', { name: /dropped.txt/ })).toHaveAttribute('aria-current', 'true')
+  await expect(preview.locator('.cm-content')).toHaveText('Previewed from a drop')
+})
+
+test('Batch Rename keeps its control rows aligned and the empty table fills the workspace', async ({ page }) => {
+  await page.goto('/?surface=batch-rename')
+  const table = page.locator('.batch-rename-table-wrap')
+  await expect.poll(async () => (await table.boundingBox())?.height).toBeGreaterThan(520)
+  await expect(page.getByRole('button', { name: 'Preview rename' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Rename files' })).toBeDisabled()
+  await expect(page.getByRole('spinbutton', { name: 'Starting number' })).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'Sequential numbering' }).check()
+  await expect(page.getByRole('spinbutton', { name: 'Starting number' })).toBeEnabled()
+})
