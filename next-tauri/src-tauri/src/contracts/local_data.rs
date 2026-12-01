@@ -41,8 +41,8 @@ impl QuickNote {
         if self.title.chars().count() > 256 {
             return Err("note title cannot exceed 256 characters".into());
         }
-        if self.content.len() > 2 * 1024 * 1024 {
-            return Err("note content cannot exceed 2 MiB".into());
+        if self.content.len() > 20 * 1024 * 1024 {
+            return Err("note content cannot exceed 20 MiB".into());
         }
         if self.tags.len() > 32
             || self

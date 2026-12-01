@@ -1,3 +1,4 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   CheckCircle2,
   Clipboard,
@@ -81,6 +82,7 @@ export function CryptoSurface() {
   const { t } = useLocalizedMessages(cryptoMessages)
   const { settings, ready: settingsReady, save: saveSettings } = useSettings()
   const [tab, setTab] = useState<CryptoTab>('symmetric')
+  const [stacked, setStacked] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [source, setSource] = useState('MooTool parity')
   const [symAlgorithm, setSymAlgorithm] = useState<SymmetricAlgorithm>('AES')
@@ -434,6 +436,7 @@ export function CryptoSurface() {
             </button>
           ))}
         </div>
+        {(tab === 'symmetric' || tab === 'asymmetric' || tab === 'base') && <PaneLayoutButton stacked={stacked} onChange={setStacked} />}
         <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
         {tab === 'digest' && (
           <>
@@ -494,7 +497,7 @@ export function CryptoSurface() {
       </section>
 
       {tab === 'asymmetric' && (
-        <ResizableColumns id="crypto-key-pair" className="crypto-key-pair" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
+        <ResizableColumns id="crypto-key-pair" stacked={stacked} className="crypto-key-pair" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
           <label>
             {t('field.public')}
             <textarea value={publicKey} spellCheck={false} onChange={(event) => setPublicKey(event.target.value)} />
@@ -534,7 +537,7 @@ export function CryptoSurface() {
         </div>
       ) : tab === 'asymmetric' ? (
         <>
-          <ResizableColumns id="crypto-asymmetric-data" className="crypto-editor-grid" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
+          <ResizableColumns id="crypto-asymmetric-data" stacked={stacked} className="crypto-editor-grid" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
             <section className="utility-editor-card">
               <header><span>{t('pane.aesInput')}</span></header>
               <CodeEditor ariaLabel={t('aria.input')} value={source} onChange={setSource} className="utility-code-editor" lineWrapping />
@@ -559,7 +562,7 @@ export function CryptoSurface() {
           </section>
         </>
       ) : (
-      <ResizableThreeColumns id={tab === 'base' ? 'crypto-base' : 'crypto-symmetric'} className="crypto-editor-grid" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+      <ResizableThreeColumns key={tab} stacked={stacked} id={tab === 'base' ? 'crypto-base' : 'crypto-symmetric'} className="crypto-editor-grid" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
         <section className="utility-editor-card">
           <header><span>{t(tab === 'symmetric' ? 'pane.aesInput' : 'pane.source')}</span></header>
           <CodeEditor

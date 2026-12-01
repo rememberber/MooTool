@@ -1,0 +1,72 @@
+import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { PanelTopClose, PanelTopOpen } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useLocalizedMessages } from '../../app/localizedMessages'
+import { useI18n } from '../../app/i18n'
+import type { ToolWebviewSnapshot } from '../../platform/contracts/toolWebview'
+import { toolWebviewMessages } from './toolWebviewMessages'
+
+export function ManagedToolWindowControls({ surface }: { surface: string }) {
+  if (getCurrentWebview().label !== `tool-${surface}`) return null
+  return <WindowControls surface={surface} />
+}
+
+function WindowControls({ surface }: { surface: string }) {
+  const { t } = useLocalizedMessages(toolWebviewMessages)
+  const { t: common } = useI18n()
+  const [detached, setDetached] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let disposed = false
+    const refresh = () => {
+      void invoke<ToolWebviewSnapshot>('get_tool_webview_snapshot', { toolId: surface }).then((snapshot) => {
+        if (!disposed) setDetached(snapshot.placement === 'detached')
+      }).catch(() => undefined)
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => {
+      disposed = true
+      window.removeEventListener('focus', refresh)
+    }
+  }, [surface])
+
+  async function toggle(): Promise<void> {
+    setBusy(true)
+    setError('')
+    try {
+      const snapshot = await invoke<ToolWebviewSnapshot>('toggle_own_tool_webview')
+      setDetached(snapshot.placement === 'detached')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const label = t(detached ? 'action.dock' : 'action.detach')
+  const Icon = detached ? PanelTopClose : PanelTopOpen
+  return (
+    <div className="tool-window-toggle-slot">
+      <button className="toolbar-button tool-window-toggle" type="button" disabled={busy}
+        aria-label={label} title={label}
+        onClick={(event) => { event.currentTarget.blur(); setMenu(false); void toggle() }}
+        onContextMenu={(event) => { event.preventDefault(); setMenu((open) => !open) }}>
+        <Icon size={16} aria-hidden="true" />
+      </button>
+      {menu && <div className="tool-window-toggle-menu" role="menu" onKeyDown={(event) => {
+        if (event.key === 'Escape') { event.preventDefault(); setMenu(false) }
+      }}>
+        <button autoFocus type="button" className="toolbar-button" role="menuitem" onClick={() => {
+          setMenu(false)
+          void invoke('close_own_tool_webview').catch((cause: unknown) => setError(String(cause)))
+        }}>{common('settings.close')}</button>
+      </div>}
+      {error && <button type="button" className="tool-window-toggle-menu toolbar-button" role="alert" onClick={() => setError('')}>{error}</button>}
+    </div>
+  )
+}

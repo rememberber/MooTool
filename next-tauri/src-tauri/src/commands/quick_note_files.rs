@@ -1,3 +1,4 @@
+use crate::repositories::quick_note_vault::extension_for_syntax;
 use std::{fs, path::PathBuf, time::SystemTime};
 
 use tauri::Manager;
@@ -339,7 +340,10 @@ fn remove_unreferenced_attachments(
     Ok(())
 }
 
-fn import_sqlite_notes(vault: &QuickNoteVault, sqlite: &LocalDataRepository) -> Result<(), String> {
+pub(super) fn import_sqlite_notes(
+    vault: &QuickNoteVault,
+    sqlite: &LocalDataRepository,
+) -> Result<(), String> {
     let marker = vault.root().join(IMPORT_MARKER);
     if marker.exists() {
         return Ok(());
@@ -513,78 +517,15 @@ pub fn export_quick_note_files(
             continue;
         }
         let file = vault.read(relative_path)?;
-        write_exported_quick_note(directory, &file.relative_path, &file.content)?;
+        super::vault::write_exported_vault_file(
+            directory,
+            &file.relative_path,
+            &file.content,
+            Some(extension_for_syntax(&file.metadata.syntax)),
+        )?;
         written += 1;
     }
     Ok(written)
-}
-
-pub fn write_exported_quick_note(
-    directory: &std::path::Path,
-    relative_path: &str,
-    content: &str,
-) -> Result<(), String> {
-    let base = quick_note_export_base(relative_path);
-    for suffix in 0..10_000 {
-        let name = if suffix == 0 {
-            format!("{base}.txt")
-        } else {
-            format!("{base}-{suffix}.txt")
-        };
-        let target = directory.join(&name);
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&target)
-        {
-            Ok(mut file) => {
-                use std::io::Write;
-                file.write_all(content.as_bytes())
-                    .map_err(|error| format!("failed to export {}: {error}", target.display()))?;
-                return Ok(());
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("failed to export {}: {error}", target.display())),
-        }
-    }
-    Err("too many export name collisions".into())
-}
-
-fn quick_note_export_base(relative_path: &str) -> String {
-    let path = relative_path.replace('\\', "/").replace('/', "-");
-    let stem = strip_note_export_extension(&path);
-    let sanitized: String = stem
-        .chars()
-        .map(|character| {
-            if matches!(
-                character,
-                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
-            ) || character.is_ascii_control()
-            {
-                '_'
-            } else {
-                character
-            }
-        })
-        .collect();
-    let sanitized = sanitized.trim();
-    if sanitized.is_empty() {
-        "untitled".to_string()
-    } else {
-        sanitized.to_string()
-    }
-}
-
-fn strip_note_export_extension(name: &str) -> &str {
-    let lower = name.to_ascii_lowercase();
-    if let Some(stem) = lower
-        .strip_suffix(".json")
-        .or_else(|| lower.strip_suffix(".txt"))
-    {
-        &name[..stem.len()]
-    } else {
-        name
-    }
 }
 
 pub fn gitignore_patterns(root: &std::path::Path) -> Vec<String> {
@@ -655,26 +596,10 @@ fn parent_folder(relative_path: &str) -> String {
     }
 }
 
-fn extension_for_syntax(syntax: &str) -> &'static str {
-    match syntax {
-        "markdown" | "text/markdown" => "md",
-        "json" | "application/json" => "json",
-        "java" | "text/java" => "java",
-        "javascript" | "text/javascript" => "js",
-        "typescript" | "text/typescript" => "ts",
-        "python" | "text/python" => "py",
-        "html" | "text/html" => "html",
-        "xml" | "text/xml" => "xml",
-        "yaml" | "text/yaml" => "yaml",
-        "sql" | "text/sql" => "sql",
-        _ => "txt",
-    }
-}
-
 fn file_syntax(syntax: &str) -> String {
     match syntax {
         "markdown" | "text/markdown" => "text/markdown".into(),
-        "json" | "application/json" => "application/json".into(),
+        "json" | "text/json" | "application/json" => "application/json".into(),
         "java" | "text/java" => "text/java".into(),
         "javascript" | "text/javascript" => "text/javascript".into(),
         "typescript" | "text/typescript" => "text/typescript".into(),
@@ -764,7 +689,7 @@ fn sample_note(
 mod tests {
     use super::{
         attachment_references, extension_for_syntax, file_syntax, path_ignored,
-        remove_unreferenced_attachments, sample_note, saved_note_path, write_exported_quick_note,
+        remove_unreferenced_attachments, sample_note, saved_note_path,
     };
     use crate::repositories::quick_note_vault::{QuickNoteFile, QuickNoteVault};
 
@@ -895,19 +820,48 @@ mod tests {
             })
             .expect("save");
         let exported = tempfile::tempdir().expect("export");
-        write_exported_quick_note(
+        super::super::vault::write_exported_vault_file(
             exported.path(),
             &saved.relative_path,
             &vault.read(&saved.relative_path).expect("read").content,
+            Some(extension_for_syntax(&saved.metadata.syntax)),
         )
         .expect("export note");
-        write_exported_quick_note(exported.path(), "notes/example.md", "markdown body")
-            .expect("markdown");
-        write_exported_quick_note(exported.path(), "notes/example.JSON", "json body")
-            .expect("json");
-        write_exported_quick_note(exported.path(), "bad/a:b?.txt", "sanitized").expect("sanitized");
-        write_exported_quick_note(exported.path(), "Work-API ideas.txt", "collision")
-            .expect("collision");
+        super::super::vault::write_exported_vault_file(
+            exported.path(),
+            "notes/example.md",
+            "markdown body",
+            Some("md"),
+        )
+        .expect("markdown");
+        super::super::vault::write_exported_vault_file(
+            exported.path(),
+            "notes/legacy.txt",
+            "legacy markdown",
+            Some("md"),
+        )
+        .expect("legacy markdown");
+        super::super::vault::write_exported_vault_file(
+            exported.path(),
+            "notes/example.JSON",
+            "json body",
+            Some("json"),
+        )
+        .expect("json");
+        super::super::vault::write_exported_vault_file(
+            exported.path(),
+            "bad/a:b?.txt",
+            "sanitized",
+            Some("txt"),
+        )
+        .expect("sanitized");
+        super::super::vault::write_exported_vault_file(
+            exported.path(),
+            "Work-API ideas.txt",
+            "collision",
+            Some("txt"),
+        )
+        .expect("collision");
         assert_eq!(
             std::fs::read_to_string(exported.path().join("Work-API ideas.txt")).expect("txt body"),
             "# Hello\nneedle"
@@ -918,11 +872,16 @@ mod tests {
                 .contains("font_name")
         );
         assert_eq!(
-            std::fs::read_to_string(exported.path().join("notes-example.md.txt")).expect("md"),
+            std::fs::read_to_string(exported.path().join("notes-example.md")).expect("md"),
             "markdown body"
         );
         assert_eq!(
-            std::fs::read_to_string(exported.path().join("notes-example.txt")).expect("json name"),
+            std::fs::read_to_string(exported.path().join("notes-legacy.md"))
+                .expect("legacy suffix"),
+            "legacy markdown"
+        );
+        assert_eq!(
+            std::fs::read_to_string(exported.path().join("notes-example.JSON")).expect("json name"),
             "json body"
         );
         assert_eq!(

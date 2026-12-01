@@ -8,6 +8,7 @@ import { CalculatorToolSurface } from './features/calculator/CalculatorToolSurfa
 import { SettingsProvider } from './features/settings/SettingsProvider'
 import { SettingsSurface } from './features/settings/SettingsSurface'
 import { ToolProbePage } from './features/webviewLab/ToolProbePage'
+import { ManagedToolWindowControls } from './features/toolWebview/ManagedToolWindowControls'
 import { DesktopDialogProvider } from './shared/DesktopDialogProvider'
 import './styles.css'
 import './styles/electronAppearance.css'
@@ -111,6 +112,7 @@ createRoot(document.getElementById('root')!).render(
     <SettingsProvider>
       <EscapeHidesWindow />
       <DesktopDialogProvider>
+      {surface && Boolean(window.__TAURI_INTERNALS__) && <ManagedToolWindowControls surface={surface} />}
       {surface === 'calculator'
         ? <CalculatorToolSurface />
         : surface === 'editor-lab'

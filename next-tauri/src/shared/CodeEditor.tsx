@@ -7,7 +7,8 @@ import {
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
-  lineNumbers
+  lineNumbers,
+  placeholder as editorPlaceholder
 } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
 import { clampCodeEditorSelection, readCodeEditorViewState, type CodeEditorViewState } from './codeEditorViewState'
@@ -17,6 +18,7 @@ import { defaultFindReplaceOptions, type FindReplaceOptions } from './findReplac
 
 interface CodeEditorProps {
   ariaLabel: string
+  placeholder?: string
   value: string
   onChange?(value: string): void
   onReady?(view: EditorView): void
@@ -32,6 +34,7 @@ interface CodeEditorProps {
 
 export function CodeEditor({
   ariaLabel,
+  placeholder,
   value,
   onChange,
   onReady,
@@ -47,6 +50,7 @@ export function CodeEditor({
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | undefined>(undefined)
   const searchCompartment = useRef(new Compartment())
+  const placeholderCompartment = useRef(new Compartment())
   const onChangeRef = useRef(onChange)
   const onReadyRef = useRef(onReady)
   const onViewStateChangeRef = useRef(onViewStateChange)
@@ -80,6 +84,7 @@ export function CodeEditor({
           ]),
           ...(lineWrapping ? [EditorView.lineWrapping] : []),
           searchCompartment.current.of([]),
+          placeholderCompartment.current.of([]),
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
           EditorView.contentAttributes.of({
@@ -116,6 +121,12 @@ export function CodeEditor({
     // changing language instead of creating a new array on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ariaLabel, lineWrapping, readOnly])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: placeholderCompartment.current.reconfigure(placeholder ? editorPlaceholder(placeholder) : [])
+    })
+  }, [ariaLabel, placeholder, readOnly, lineWrapping])
 
   useEffect(() => {
     const view = viewRef.current

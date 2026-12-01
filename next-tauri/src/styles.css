@@ -401,9 +401,9 @@ svg {
   margin-top: 12px;
 }
 
-.app-shell--nav-separators .nav-group {
+.app-shell--nav-separators .tool-group {
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--navigation-separator);
 }
 
 .app-shell--nav-classic .nav-group:not(.nav-group--custom):not(.nav-group--favorites) h2 {

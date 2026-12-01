@@ -132,7 +132,10 @@ jobs:
           $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
           Remove-Item $pfx -Force
           $timestampUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_TIMESTAMP_URL)) { 'http://timestamp.digicert.com' } else { $env:WINDOWS_TIMESTAMP_URL }
-          $config = @{ bundle = @{ windows = @{ certificateThumbprint = $certificate.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = $timestampUrl } } }
+          $config = Get-Content -Path src-tauri/tauri.windows.conf.json -Raw | ConvertFrom-Json -AsHashtable
+          $config.bundle.windows.certificateThumbprint = $certificate.Thumbprint
+          $config.bundle.windows.digestAlgorithm = 'sha256'
+          $config.bundle.windows.timestampUrl = $timestampUrl
           $config | ConvertTo-Json -Depth 5 | Set-Content -Path src-tauri/tauri.windows.conf.json -Encoding UTF8
       - name: Build signed independent Tauri bundles
         shell: bash

@@ -56,7 +56,9 @@ pub async fn get_tool_webview_snapshot(
     state: State<'_, ToolWebviewManager>,
     tool_id: ManagedToolId,
 ) -> AppResult<ToolWebviewSnapshot> {
-    require_shell(&caller)?;
+    if ManagedToolId::from_webview_label(caller.label()) != Some(tool_id) {
+        require_shell(&caller)?;
+    }
     Ok(state.snapshot(tool_id))
 }
 
@@ -226,6 +228,39 @@ pub(crate) fn detach_tool_webview_owned(
     state.record_reparent_operations(tool_id, 1);
     state.mark_detached(tool_id);
     Ok(state.snapshot(tool_id))
+}
+
+#[tauri::command]
+pub async fn toggle_own_tool_webview(
+    caller: Webview,
+    app: AppHandle,
+    state: State<'_, ToolWebviewManager>,
+) -> AppResult<ToolWebviewSnapshot> {
+    let tool_id = ManagedToolId::from_webview_label(caller.label())
+        .ok_or("Window placement can only be changed by an owned tool WebView")?;
+    if state.snapshot(tool_id).placement == ToolWebviewPlacement::Detached {
+        let bounds = state
+            .stored_bounds(tool_id)
+            .ok_or("Docked tool bounds are unavailable")?;
+        let snapshot = dock_tool_webview_owned(&app, state.inner(), tool_id, bounds)?;
+        super::desktop::show_main_window(&app)?;
+        super::desktop::emit_open_tool(&app, tool_id.as_str())?;
+        Ok(snapshot)
+    } else {
+        detach_tool_webview_owned(&app, state.inner(), tool_id)
+    }
+}
+
+#[tauri::command]
+pub async fn close_own_tool_webview(
+    caller: Webview,
+    app: AppHandle,
+    state: State<'_, ToolWebviewManager>,
+) -> AppResult<()> {
+    let tool_id = ManagedToolId::from_webview_label(caller.label())
+        .ok_or("Only an owned tool WebView can close its session")?;
+    close_tool_webview_owned(&app, state.inner(), tool_id)?;
+    Ok(())
 }
 
 #[tauri::command]

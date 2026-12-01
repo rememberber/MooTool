@@ -107,6 +107,10 @@ impl VaultRepository {
         save_document_at(&self.root()?, request)
     }
 
+    pub fn import_document(&self, name: &str, content: &str) -> Result<String, String> {
+        import_document_at(&self.root()?, name, content)
+    }
+
     pub fn create_directory(&self, relative_path: &str) -> Result<String, String> {
         create_directory_at(&self.root()?, relative_path)
     }
@@ -357,20 +361,47 @@ fn save_document_at(root: &Path, request: VaultSaveRequest) -> Result<VaultDocum
         (None, false) => {}
     }
 
-    let mut temporary = NamedTempFile::new_in(&parent)
-        .map_err(|error| format!("failed to create temporary JSON Vault document: {error}"))?;
-    temporary
-        .write_all(request.content.as_bytes())
-        .and_then(|_| temporary.flush())
-        .map_err(|error| format!("failed to write temporary JSON Vault document: {error}"))?;
-    temporary
-        .as_file()
-        .sync_all()
-        .map_err(|error| format!("failed to sync JSON Vault document: {error}"))?;
-    temporary
-        .persist(&path)
-        .map_err(|error| format!("failed to replace JSON Vault document atomically: {error}"))?;
+    let temporary = prepare_document_write(&parent, &request.content)?;
+    if request.expected_fingerprint.is_none() {
+        temporary.persist_noclobber(&path)
+    } else {
+        temporary.persist(&path)
+    }
+    .map_err(|error| format!("failed to save JSON Vault document atomically: {error}"))?;
     read_document_at(root, &request.relative_path)
+}
+
+fn prepare_document_write(parent: &Path, content: &str) -> Result<NamedTempFile, String> {
+    let mut file = NamedTempFile::new_in(parent)
+        .map_err(|error| format!("failed to create temporary JSON Vault document: {error}"))?;
+    file.write_all(content.as_bytes())
+        .and_then(|_| file.flush())
+        .and_then(|_| file.as_file().sync_all())
+        .map_err(|error| format!("failed to write JSON Vault document: {error}"))?;
+    Ok(file)
+}
+
+fn import_document_at(root: &Path, name: &str, content: &str) -> Result<String, String> {
+    if content.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err("JSON Vault document exceeds 20 MiB".into());
+    }
+    let mut temporary = prepare_document_write(root, content)?;
+    for index in 1..=10_000 {
+        let relative = if index == 1 {
+            format!("{name}.json")
+        } else {
+            format!("{name} ({index}).json")
+        };
+        let target = normalize_relative_json_path(&relative)?;
+        match temporary.persist_noclobber(root.join(target)) {
+            Ok(_) => return Ok(relative),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                temporary = error.file;
+            }
+            Err(error) => return Err(format!("failed to import JSON Vault document: {error}")),
+        }
+    }
+    Err("unable to allocate a unique JSON Vault path".into())
 }
 
 fn create_directory_at(root: &Path, relative_path: &str) -> Result<String, String> {
@@ -652,6 +683,33 @@ fn modified_millis(metadata: &fs::Metadata) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_raw_content_without_overwriting_an_existing_document() {
+        let directory = tempfile::tempdir().expect("vault directory");
+        let root = directory
+            .path()
+            .canonicalize()
+            .expect("canonical vault root");
+        let root = root.as_path();
+        let body = "{ // keep the comment\n  \"value\": 1\n}\n";
+        let first = import_document_at(root, "config", body).expect("import raw file");
+        let second = import_document_at(root, "config", "{}").expect("import second file");
+        assert_eq!(
+            (first.as_str(), second.as_str()),
+            ("config.json", "config (2).json")
+        );
+        assert_eq!(
+            read_document_at(root, &first).expect("first file").content,
+            body
+        );
+        assert_eq!(
+            read_document_at(root, &second)
+                .expect("second file")
+                .content,
+            "{}"
+        );
+    }
 
     #[test]
     fn saves_reads_lists_and_recovers_json_documents() {

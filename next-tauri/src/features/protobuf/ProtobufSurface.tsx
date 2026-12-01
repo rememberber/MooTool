@@ -1,3 +1,4 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -51,6 +52,7 @@ function electronBinaryFormat(value: ProtobufBinaryFormat): 'Hex' | 'Base64' {
 
 export function ProtobufSurface() {
   const { t } = useLocalizedMessages(protobufMessages)
+  const [stacked, setStacked] = useState(false)
   const [schema, setSchema] = useState(defaultSchema)
   const [messageName, setMessageName] = useState('Person')
   const [jsonInput, setJsonInput] = useState(defaultJson)
@@ -259,6 +261,7 @@ export function ProtobufSurface() {
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{t(`tab.${id}`)}</button>
           ))}
         </div>
+        <PaneLayoutButton stacked={stacked} onChange={setStacked} />
         <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
         {tab === 'json' && <label className="utility-select">
           {t('field.message')}
@@ -283,7 +286,7 @@ export function ProtobufSurface() {
         {tab === 'json' && <span className="protobuf-package"><FileCode2 />{schemaInfo.packageName || t('field.noPackage')}</span>}
       </section>
 
-      {tab === 'json' && <ResizableColumns id="protobuf-json" className="protobuf-grid" initialPrimary={0.34} defaultSizes={[0.34, 0.66]} minPrimary={240} minSecondary={420}>
+      {tab === 'json' && <ResizableColumns id="protobuf-json" stacked={stacked} className="protobuf-grid" initialPrimary={0.34} defaultSizes={[0.34, 0.66]} minPrimary={240} minSecondary={420}>
         <section className="utility-editor-card protobuf-schema">
           <header><span>{t('pane.schema')}</span><button className="utility-copy" type="button" onClick={formatProto}><Braces />{t('action.format')}</button><code>{t('pane.messages', { count: schemaInfo.messageNames.length })}</code></header>
           <CodeEditor
@@ -295,7 +298,7 @@ export function ProtobufSurface() {
           />
         </section>
 
-        <section className="protobuf-convert">
+        <section className="protobuf-convert" data-pane-layout={stacked ? 'stacked' : undefined}>
           <section className="utility-editor-card">
             <header><span>{t('pane.json')}</span><button className="utility-copy" type="button" onClick={encode}><Play />{t('action.encode')}</button></header>
             <CodeEditor
@@ -309,7 +312,7 @@ export function ProtobufSurface() {
           </section>
           <div className="protobuf-actions">
             <button type="button" onClick={encode}><Binary />{t('action.encode')}</button>
-            <ArrowLeftRight />
+            <ArrowLeftRight className="pane-direction-arrow" />
             <button type="button" onClick={decode}><FileCode2 />{t('action.decode')}</button>
           </div>
           <section className="utility-editor-card">
@@ -331,7 +334,7 @@ export function ProtobufSurface() {
       </ResizableColumns>}
 
       {tab === 'wire' && (
-        <ResizableThreeColumns id="protobuf-wire" className="protobuf-io" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+        <ResizableThreeColumns id="protobuf-wire" stacked={stacked} className="protobuf-io" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
           <section className="utility-editor-card">
             <header><span>{t('pane.wireInput')}</span></header>
             <CodeEditor ariaLabel={t('pane.wireInput')} value={wireInput} onChange={setWireInput} className="utility-code-editor" lineWrapping />
@@ -351,14 +354,14 @@ export function ProtobufSurface() {
       )}
 
       {tab === 'convert' && (
-        <ResizableThreeColumns id="protobuf-convert" className="protobuf-io" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+        <ResizableThreeColumns id="protobuf-convert" stacked={stacked} className="protobuf-io" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
           <section className="utility-editor-card">
             <header><span>Hex</span></header>
             <CodeEditor ariaLabel="Hex" value={hex} onChange={setHex} className="utility-code-editor" lineWrapping />
           </section>
           <div className="protobuf-actions">
-            <button type="button" onClick={() => convertBinary('hexToBase64')}><ArrowRight />{t('action.hexToBase64')}</button>
-            <button type="button" onClick={() => convertBinary('base64ToHex')}><ArrowLeft />{t('action.base64ToHex')}</button>
+            <button type="button" onClick={() => convertBinary('hexToBase64')}><ArrowRight className="pane-direction-arrow" />{t('action.hexToBase64')}</button>
+            <button type="button" onClick={() => convertBinary('base64ToHex')}><ArrowLeft className="pane-direction-arrow" />{t('action.base64ToHex')}</button>
           </div>
           <section className="utility-editor-card">
             <header><span>Base64</span></header>

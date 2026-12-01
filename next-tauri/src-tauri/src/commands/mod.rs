@@ -3,6 +3,7 @@ pub mod batch_rename;
 pub mod code_runtime;
 pub mod desktop;
 pub mod diagnostics;
+pub mod external_files;
 pub mod file_digest;
 pub mod global_shortcut;
 pub mod hardware_identity;

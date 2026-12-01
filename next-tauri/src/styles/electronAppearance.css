@@ -278,6 +278,36 @@ select {
   margin-top: 18px;
 }
 
+:root .app-shell--nav-classic .tool-group {
+  margin-top: 3px;
+}
+
+:root .sidebar .icon-ghost {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+:root .sidebar .language-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding: 0 6px;
+  color: var(--text-muted);
+  background: var(--control);
+  border-radius: 8px;
+}
+
+:root .sidebar .language-menu select {
+  width: auto;
+  min-width: 32px;
+  height: 100%;
+  padding: 0 20px 0 4px;
+  font-size: 12px;
+  field-sizing: content;
+}
+
 :root .nav-group h2,
 :root .recent-group h2,
 :root .tool-group h2,
@@ -817,8 +847,10 @@ select {
 
 :root .home-page {
   height: 100%;
-  width: min(1040px, calc(100% - 72px));
-  padding: 64px 0 48px;
+  width: 100%;
+  padding: calc(var(--window-drag-height) + 12px) 36px 48px;
+  overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 :root .home-hero {
@@ -832,17 +864,26 @@ select {
 :root .home-product-row h1 {
   color: var(--text-strong);
   font-size: 32px;
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: 0;
 }
 
-:root .home-tagline {
+:root .home-hero .home-tagline {
+  margin: 8px 0 3px;
   color: var(--text-body);
+  font-size: 15px;
+  line-height: 1.45;
 }
 
-:root .home-author,
-:root .home-version {
+:root .home-hero .home-author {
+  margin: 0;
   color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+:root .home-version {
+  color: var(--text-soft);
 }
 
 :root .home-section {
@@ -863,8 +904,21 @@ select {
   color: var(--text-body);
 }
 
-:root .home-hero p {
-  margin: 0;
+:root .home-website,
+:root .home-link-list button,
+:root .home-work-list button,
+:root .home-inline-link,
+:root .home-contributors button {
+  padding-inline: 6px;
+}
+
+:root .home-contributors button {
+  color: var(--text-body);
+}
+
+:root .home-contributor-initial {
+  color: var(--accent-contrast);
+  background: var(--accent-strong);
 }
 
 :root .accent-swatch--blue { background: #4f83cc; }

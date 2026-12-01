@@ -6,7 +6,27 @@ mod state;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = if !cfg!(target_os = "linux")
+        || std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
+        || std::env::var_os("XDG_RUNTIME_DIR")
+            .is_some_and(|directory| std::path::PathBuf::from(directory).join("bus").exists())
+    {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            commands::external_files::enqueue_args(
+                app,
+                args.into_iter().map(Into::into),
+                std::path::Path::new(&cwd),
+            );
+            if let Err(error) = commands::desktop::show_main_window(app) {
+                eprintln!("MooTool Next Tauri instance restore failed: {error}");
+            }
+        }))
+    } else {
+        builder
+    };
+    let app = builder
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--mootool-autostart"]),
@@ -31,6 +51,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(commands::external_files::ExternalFiles::default())
         .manage(commands::desktop::DesktopLifecycle::default())
         .manage(commands::desktop::TrayMenuState::default())
         .manage(state::ToolWebviewManager::default())
@@ -101,6 +122,9 @@ pub fn run() {
                 window_state_directory.as_deref(),
                 native_acceptance.is_none(),
             )?;
+            if let Ok(cwd) = std::env::current_dir() {
+                commands::external_files::enqueue_args(app.handle(), std::env::args_os(), &cwd);
+            }
             if let Some(config) = native_acceptance {
                 app.manage(config.clone());
                 commands::native_acceptance::start(app.handle().clone(), config);
@@ -109,6 +133,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::runtime::get_runtime_info,
+            commands::external_files::external_files_ready,
+            commands::external_files::take_external_file_import,
             commands::batch_rename::select_rename_files,
             commands::batch_rename::preview_batch_rename,
             commands::batch_rename::execute_batch_rename,
@@ -278,6 +304,8 @@ pub fn run() {
             commands::tool_webview::set_tool_webview_visible,
             commands::tool_webview::detach_tool_webview,
             commands::tool_webview::dock_tool_webview,
+            commands::tool_webview::toggle_own_tool_webview,
+            commands::tool_webview::close_own_tool_webview,
             commands::tool_webview::dismiss_escape_window,
             commands::tool_webview::stress_tool_webview_reparent,
             commands::tool_webview::close_tool_webview,
@@ -291,6 +319,13 @@ pub fn run() {
             if let Err(error) = commands::desktop::show_main_window(app) {
                 eprintln!("MooTool Next Tauri dock restore failed: {error}");
             }
+        }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            commands::external_files::enqueue(
+                app,
+                urls.into_iter().filter_map(|url| url.to_file_path().ok()),
+            );
         }
         tauri::RunEvent::ExitRequested { .. } => commands::desktop::flush_window_state(app),
         _ => {}

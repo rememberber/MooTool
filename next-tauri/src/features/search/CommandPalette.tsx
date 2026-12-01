@@ -1,3 +1,4 @@
+import { History } from 'lucide-react'
 import { ArrowLeft, Copy, FileInput, Save, Search, Star, WandSparkles, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -34,6 +35,7 @@ interface CommandPaletteProps {
   actionRequest?: { actionId: CommandActionId; sequence: number } | null
   onClose(): void
   onOpenTool(toolId: ToolId): void
+  onOpenHistory(): void
 }
 
 type PaletteMessageKey = LocalizedMessageKey<typeof commandPaletteMessages>
@@ -41,7 +43,7 @@ type Result =
   | { kind: 'tool'; id: ToolId; label: string; detail: string; section?: 'tools' }
   | { kind: 'action'; match: CommandActionMatch; label: string; detail: string; section?: CommandSection }
 
-export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool }: CommandPaletteProps) {
+export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool, onOpenHistory }: CommandPaletteProps) {
   const { t: shell, toolTitle, groupTitle } = useI18n()
   const { t } = useLocalizedMessages(commandPaletteMessages)
   const { settings } = useSettings()
@@ -241,6 +243,7 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
               }}
             />
           )}
+          {!preview && <button className="icon-button" type="button" aria-label={shell('shell.history')} title={shell('shell.history')} onClick={onOpenHistory}><History /></button>}
           <button className="icon-button" type="button" aria-label={shell('settings.close')} onClick={onClose}><X /></button>
         </div>
         {preview ? (

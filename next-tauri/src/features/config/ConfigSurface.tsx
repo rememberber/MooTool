@@ -1,10 +1,11 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Clipboard,
   Copy,
-  Eraser,
+  Trash2,
   History,
   Sparkles,
   TriangleAlert
@@ -35,6 +36,7 @@ type ConfigTab = 'convert' | 'validate'
 export function ConfigSurface() {
   const { t } = useLocalizedMessages(configMessages)
   const [tab, setTab] = useState<ConfigTab>('convert')
+  const [stacked, setStacked] = useState(false)
   const [yaml, setYaml] = useState('')
   const [properties, setProperties] = useState('server.port=8080\napp.name=MooTool\napp.locales[0]=zh-CN\napp.locales[1]=en-US')
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -170,15 +172,18 @@ export function ConfigSurface() {
         <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
       </header>
 
-      <section className="utility-toolbar">
-        <div className="protobuf-tabs config-tabs" role="tablist">
+      <section className="utility-toolbar conversion-toolbar">
+        <div className="utility-segments" role="tablist">
           {(['convert', 'validate'] as const).map((id) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{t(`tab.${id}`)}</button>
+            <button className={tab === id ? 'utility-segment utility-segment--active' : 'utility-segment'} key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{t(`tab.${id}`)}</button>
           ))}
         </div>
+        <span className="conversion-toolbar__space" data-tauri-drag-region />
+        <div className="conversion-toolbar__actions">
+        {tab === 'convert' && <PaneLayoutButton stacked={stacked} onChange={setStacked} />}
         <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
         {tab === 'convert' && <button
-          className="icon-button config-clear"
+          className="toolbar-button"
           type="button"
           aria-label={t('action.clear')}
           onClick={() => {
@@ -186,11 +191,12 @@ export function ConfigSurface() {
             setProperties('')
           }}
         >
-          <Eraser />
+          <Trash2 size={14} />
         </button>}
+        </div>
       </section>
 
-      {tab === 'convert' && <ResizableThreeColumns id="config-convert" className="config-layout" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+      {tab === 'convert' && <ResizableThreeColumns id="config-convert" stacked={stacked} className="config-layout conversion-layout" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
         <ConfigPane
           label="Properties"
           value={properties}
@@ -200,20 +206,18 @@ export function ConfigSurface() {
         />
         <div className="config-actions">
           <button
-            className="primary-button"
+            className="conversion-action"
             type="button"
-            disabled={!properties.trim()}
             onClick={() => run(() => propertiesToYaml(properties), setYaml, 'notice.toYaml')}
           >
-            <ArrowRight />{t('action.toYaml')}
+            <ArrowRight className="pane-direction-arrow" />{t('action.toYaml')}
           </button>
           <button
-            className="secondary-button"
+            className="conversion-action"
             type="button"
-            disabled={!yaml.trim()}
             onClick={() => run(() => yamlToProperties(yaml), setProperties, 'notice.toProperties')}
           >
-            <ArrowLeft />{t('action.toProperties')}
+            <ArrowLeft className="pane-direction-arrow" />{t('action.toProperties')}
           </button>
         </div>
         <ConfigPane
@@ -226,7 +230,7 @@ export function ConfigSurface() {
       </ResizableThreeColumns>}
 
       {tab === 'validate' && (
-        <ResizableThreeColumns id="config-validate" className="config-layout" initialLeft={1} initialRight={0.6} defaultSizes={[1, 0.32, 0.6]} minLeft={240} minCenter={110} minRight={220}>
+        <ResizableThreeColumns id="config-validate" className="config-layout conversion-layout" initialLeft={1} initialRight={0.6} defaultSizes={[1, 0.32, 0.6]} minLeft={240} minCenter={110} minRight={220}>
           <ConfigPane label="YAML" value={validateSource} copied={copied === 'validate'} onChange={setValidateSource} onCopy={() => void copy('validate')} />
           <div className="config-actions">
             <button className="primary-button" type="button" onClick={validateDocument}>{t('action.validate')}</button>
@@ -236,7 +240,7 @@ export function ConfigSurface() {
         </ResizableThreeColumns>
       )}
 
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
+      <footer role="status" className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
         <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{'raw' in notice ? notice.raw : t(notice.key, notice.values)}</span>
         <span>{t('status.local')}</span>
         <code>{session.summary}</code>
@@ -271,7 +275,7 @@ function ConfigPane({ label, value, copied, onChange, onCopy }: {
 }) {
   const { t } = useLocalizedMessages(configMessages)
   return (
-    <section className="utility-editor-card config-pane">
+    <section className="conversion-pane">
       <header>
         <span>{label}</span>
         <button className="utility-copy" type="button" onClick={onCopy}>
@@ -282,7 +286,7 @@ function ConfigPane({ label, value, copied, onChange, onCopy }: {
         ariaLabel={t('editor.label', { type: label })}
         value={value}
         onChange={onChange}
-        className="utility-code-editor"
+        className="conversion-code-editor"
       />
     </section>
   )

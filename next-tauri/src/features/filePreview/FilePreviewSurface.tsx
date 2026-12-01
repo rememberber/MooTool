@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Copy, Files, FolderOpen, Minus, Plus, Search
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
+import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { CodeEditor } from '../../shared/CodeEditor'
 import type { CodeEditorViewState } from '../../shared/codeEditorViewState'
@@ -39,6 +40,7 @@ export function FilePreviewSurface() {
   const views = useRef({ batch: 0, states: new Map<number, PreviewViewState>() })
   const file = files[index]
   const kind = file ? classifyPreview(file.name, file.type) : null
+  useToolSessionReport('file-preview', JSON.stringify({ batch, count: files.length, index, kind }), t('title'))
 
   function select(next: File[]): void {
     if (next.length > previewBatchLimit) {

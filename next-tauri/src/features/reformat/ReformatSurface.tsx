@@ -1,3 +1,4 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   CheckCircle2,
   Clipboard,
@@ -42,6 +43,7 @@ export function ReformatSurface() {
   const { t } = useLocalizedMessages(reformatMessages)
   const [tab, setTab] = useState<ReformatTab>('text')
   const [type, setType] = useState<ReformatType>('nginx')
+  const [stacked, setStacked] = useState(false)
   const [indent, setIndent] = useState(4)
   const [text, setText] = useState(reformatSamples.nginx)
   const [fileName, setFileName] = useState('')
@@ -205,6 +207,7 @@ export function ReformatSurface() {
             {[2, 3, 4, 5, 6].map((value) => <option value={value} key={value}>{value}</option>)}
           </select>
         </label>
+        {tab === 'file' && <PaneLayoutButton stacked={stacked} onChange={setStacked} />}
         <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
         <button
           className="primary-button"
@@ -242,7 +245,7 @@ export function ReformatSurface() {
           <CodeEditor key={`${type}-text`} ariaLabel={t('editor.input')} value={text} onChange={setText} className="utility-code-editor" />
         </section>
       ) : (
-        <ResizableColumns id="reformat-file" legacyId="reformat-result" className="reformat-editor-grid" initialPrimary={520} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
+        <ResizableColumns id="reformat-file" stacked={stacked} legacyId="reformat-result" className="reformat-editor-grid" initialPrimary={520} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
           <section className="utility-editor-card">
             <header>
               <span>{t('editor.original')}</span>

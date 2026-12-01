@@ -3,7 +3,7 @@ import { defineMessages } from '../../app/localizedMessages'
 export const encodeMessages = defineMessages({
   'zh-CN': {
     'title': '编码解码', 'session.label': '会话', 'session.summary': '{tab} · {left} → {right} 字符',
-    'sample.unicode': 'MooTool 编码转换 🐮', 'sample.url': 'https://mootool.app/search?q=编码',
+    'sample.unicode': 'MooTool 编码转换', 'sample.url': 'https://mootool.app/search?q=编码',
     'sample.base64': 'MooTool Next Tauri · 你好', 'sample.hex': 'MooTool 你好', 'sample.ascii': 'MooTool 牛',
     'notice.ready': '{tab} 转换器已就绪', 'notice.done': '{action}完成', 'error.clipboard': '复制失败，请检查剪贴板权限',
     'error.unicodeRange': 'Unicode 码点越界：{value}', 'error.urlEscape': '无效 URL 转义：{value}', 'error.base64': 'Base64 输入无效',

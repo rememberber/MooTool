@@ -7,6 +7,7 @@ interface Props {
   id: string
   legacyId?: string
   className?: string
+  stacked?: boolean
   initialLeft: number
   initialRight: number
   defaultSizes?: [number, number, number]
@@ -16,7 +17,7 @@ interface Props {
   children: [ReactElement, ReactElement, ReactElement]
 }
 
-export function ResizableThreeColumns({ id, legacyId, className = '', initialLeft, initialRight, defaultSizes, minLeft = 170, minCenter = 320, minRight = 190, children }: Props) {
+export function ResizableThreeColumns({ id, legacyId, className = '', stacked = false, initialLeft, initialRight, defaultSizes, minLeft = 170, minCenter = 320, minRight = 190, children }: Props) {
   const { t } = useI18n()
   const { settings, save } = useSettings()
   const hostRef = useRef<HTMLElement>(null)
@@ -68,9 +69,9 @@ export function ResizableThreeColumns({ id, legacyId, className = '', initialLef
       : `${initialLeft}px 6px minmax(${minCenter}px, 1fr) 6px ${initialRight}px`
 
   return (
-    <section ref={hostRef} className={`resizable-columns resizable-three-columns ${className}`.trim()} style={{ gridTemplateColumns: columns }}>
+    <section ref={hostRef} className={`resizable-columns resizable-three-columns ${className}`.trim()} data-pane-layout={stacked ? 'stacked' : undefined} style={{ gridTemplateColumns: stacked ? undefined : columns }}>
       {panels[0]}
-      <ResizeHandle
+      {!stacked && <ResizeHandle
         label={t('layout.resizePanels')}
         value={ratios ? Math.round(currentLeft * 1000) : initialLeft}
         minimum={minLeft}
@@ -101,9 +102,9 @@ export function ResizableThreeColumns({ id, legacyId, className = '', initialLef
           const right = (ratios?.[2] ?? initialRight / available) * available
           persist(widths(left + direction, right))
         }}
-      />
+      />}
       {panels[1]}
-      <ResizeHandle
+      {!stacked && <ResizeHandle
         label={t('layout.resizePanels')}
         value={ratios ? Math.round(currentRight * 1000) : initialRight}
         minimum={minRight}
@@ -134,7 +135,7 @@ export function ResizableThreeColumns({ id, legacyId, className = '', initialLef
           const right = (ratios?.[2] ?? initialRight / available) * available
           persist(widths(left, right - direction))
         }}
-      />
+      />}
       {panels[2]}
     </section>
   )

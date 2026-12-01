@@ -7,6 +7,7 @@ interface ResizableColumnsProps {
   id: string
   legacyId?: string
   className?: string
+  stacked?: boolean
   initialPrimary: number
   defaultSizes?: [number, number]
   minPrimary?: number
@@ -17,7 +18,7 @@ interface ResizableColumnsProps {
 export function ResizableColumns({
   id,
   legacyId,
-  className = '',
+  className = '', stacked = false,
   initialPrimary,
   defaultSizes,
   minPrimary = 180,
@@ -80,10 +81,10 @@ export function ResizableColumns({
     <section
       ref={containerRef}
       className={`resizable-columns ${dragging ? 'resizable-columns--dragging' : ''} ${className}`.trim()}
-      style={{ gridTemplateColumns: columns }}
+      data-pane-layout={stacked ? 'stacked' : undefined} style={{ gridTemplateColumns: stacked ? undefined : columns }}
     >
       {panels[0]}
-      <div
+      {!stacked && <div
         className="resize-separator"
         role="separator"
         aria-label={t('layout.resizePanels')}
@@ -125,7 +126,7 @@ export function ResizableColumns({
           const current = (ratios?.[0] ?? initialPrimary / available) * available
           persist(widthRatios(current + (event.key === 'ArrowLeft' ? -16 : 16)))
         }}
-      />
+      />}
       {panels[1]}
     </section>
   )

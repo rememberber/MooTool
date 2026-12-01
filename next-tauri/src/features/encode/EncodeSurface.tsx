@@ -1,11 +1,11 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUpDown,
   CheckCircle2,
   Clipboard,
   Copy,
-  Eraser,
+  Trash2,
   History,
   TriangleAlert
 } from 'lucide-react'
@@ -52,6 +52,7 @@ export function EncodeSurface() {
   const [charset, setCharset] = useState<UrlCharset>('utf-8')
   const [asciiFormat, setAsciiFormat] = useState<AsciiFormat>('decimal')
   const [notice, setNotice] = useState<EncodeNotice>({ key: 'notice.ready', values: { tab: t('tab.unicode') } })
+  const [stacked, setStacked] = useState(false)
   const [failed, setFailed] = useState(false)
   const [copiedSide, setCopiedSide] = useState<'left' | 'right' | ''>('')
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -147,7 +148,7 @@ export function EncodeSurface() {
         <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
       </header>
 
-      <section className="utility-toolbar encode-toolbar" aria-label={t('aria.types')}>
+      <section className="utility-toolbar conversion-toolbar encode-toolbar" aria-label={t('aria.types')}>
         <div className="utility-segments" role="tablist">
           {encodeTabs.map((item) => (
             <button
@@ -162,39 +163,22 @@ export function EncodeSurface() {
             </button>
           ))}
         </div>
-        {tab === 'url' && (
-          <label className="utility-select">
-            {t('field.charset')}
-            <select value={charset} onChange={(event) => setCharset(event.target.value as UrlCharset)}>
-              <option value="utf-8">UTF-8</option>
-              <option value="gb2312">GB2312</option>
-            </select>
-          </label>
-        )}
-        {tab === 'ascii' && (
-          <label className="utility-select">
-            ASCII
-            <select
-              value={asciiFormat}
-              onChange={(event) => setAsciiFormat(event.target.value as AsciiFormat)}
-            >
-              <option value="decimal">{t('option.decimal')}</option>
-              <option value="hex">{t('option.hexadecimal')}</option>
-            </select>
-          </label>
-        )}
+        <span className="conversion-toolbar__space" data-tauri-drag-region />
+        <div className="conversion-toolbar__actions">
+        <PaneLayoutButton stacked={stacked} onChange={setStacked} />
         <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
         <button
-          className="icon-button encode-clear"
+          className="toolbar-button"
           type="button"
           aria-label={t('action.clear')}
           onClick={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })}
         >
-          <Eraser />
+          <Trash2 size={14} />
         </button>
+        </div>
       </section>
 
-      <ResizableThreeColumns id="encode-panes" className="encode-layout" initialLeft={1} initialRight={1} defaultSizes={[1, 0.32, 1]} minLeft={240} minCenter={120} minRight={240}>
+      <ResizableThreeColumns id="encode-panes" stacked={stacked} className="encode-layout conversion-layout" initialLeft={1} initialRight={1} defaultSizes={[1, 0.32, 1]} minLeft={240} minCenter={120} minRight={240}>
         <EditorPane
           label={labels.left}
           value={pair.left}
@@ -203,21 +187,41 @@ export function EncodeSurface() {
           onCopy={() => void copy('left')}
         />
         <div className="encode-actions">
-          <ArrowUpDown className="encode-actions__mark" />
           <button
-            className="primary-button"
+            className="conversion-action"
             type="button"
             onClick={() => convert('forward')}
           >
-            <ArrowRight />{labels.forward}
+            <ArrowRight className="pane-direction-arrow" />{labels.forward}
           </button>
           <button
-            className="secondary-button"
+            className="conversion-action"
             type="button"
             onClick={() => convert('reverse')}
           >
-            <ArrowLeft />{labels.reverse}
+            <ArrowLeft className="pane-direction-arrow" />{labels.reverse}
           </button>
+          {tab === 'url' && (
+            <label className="conversion-select">
+              {t('field.charset')}
+              <select value={charset} onChange={(event) => setCharset(event.target.value as UrlCharset)}>
+                <option value="utf-8">UTF-8</option>
+                <option value="gb2312">GB2312</option>
+              </select>
+            </label>
+          )}
+          {tab === 'ascii' && (
+            <label className="conversion-select">
+              ASCII
+              <select
+                value={asciiFormat}
+                onChange={(event) => setAsciiFormat(event.target.value as AsciiFormat)}
+              >
+                <option value="decimal">{t('option.decimal')}</option>
+                <option value="hex">{t('option.hexadecimal')}</option>
+              </select>
+            </label>
+          )}
         </div>
         <EditorPane
           label={labels.right}
@@ -228,7 +232,7 @@ export function EncodeSurface() {
         />
       </ResizableThreeColumns>
 
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
+      <footer role="status" className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
         <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
         <span>{t('footer.capabilities')}</span>
         <code>{session.summary}</code>
@@ -267,7 +271,7 @@ function EditorPane({ label, value, copied, onChange, onCopy }: {
 }) {
   const { t } = useLocalizedMessages(encodeMessages)
   return (
-    <section className="utility-editor-card encode-pane">
+    <section className="conversion-pane">
       <header>
         <span>{label}</span>
         <button className="utility-copy" type="button" onClick={onCopy}>
@@ -278,7 +282,7 @@ function EditorPane({ label, value, copied, onChange, onCopy }: {
         ariaLabel={label}
         value={value}
         onChange={onChange}
-        className="utility-code-editor"
+        className="conversion-code-editor"
       />
       <footer>{t('pane.metrics', { characters: value.length, bytes: new TextEncoder().encode(value).length })}</footer>
     </section>

@@ -50,6 +50,9 @@ xcap = "0.9.8"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 glib = "=0.18.5"
 
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 [patch.crates-io]
 # Remove this override after tauri-apps/tauri#15489 ships in tauri-runtime-wry.
 tauri-runtime-wry = { path = "vendor/tauri-runtime-wry" }

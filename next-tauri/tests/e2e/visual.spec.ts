@@ -57,12 +57,11 @@ async function open(
   ), appearance)
 }
 
-async function waitQrcodePreview(page: Page): Promise<void> {
+async function generateQrcodePreview(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /生成二维码|Generate QR code|QR コードを生成/ }).click()
   const preview = page.locator('.qrcode-preview img')
   await expect(preview).toBeVisible()
-  // Settings hydration can resize the QR and trigger a debounced second render.
-  await page.waitForTimeout(500)
-  await expect(preview).toBeVisible()
+  await preview.evaluate((image: HTMLImageElement) => image.decode())
 }
 
 test('main shell and compact navigation remain usable', async ({ page }) => {
@@ -84,12 +83,13 @@ for (const surface of productSurfaces) {
   for (const visual of visualMatrix) {
     test(`${surface} visual baseline · ${visual.key}`, async ({ page }) => {
       await open(page, `/?surface=${surface}`, visual.width, 900, visual)
+      await expect(page.locator('h1.visually-hidden')).toHaveCount(1)
       if (surface === 'system') {
-        await expect(page.locator('.system-card strong').first()).not.toHaveText('—')
+        await expect(page.locator('.system-workbench')).toHaveAttribute('data-system-ready', 'true')
         await expect(page.getByText(/refreshed|已刷新|更新しました/)).toBeVisible()
       }
       if (surface === 'qrcode') {
-        await waitQrcodePreview(page)
+        await generateQrcodePreview(page)
       }
       await expect(page.locator('#root')).toHaveScreenshot(`${surface}-${visual.key}.png`, visualScreenshotOptions)
     })
@@ -124,7 +124,7 @@ test('settings visual baseline', async ({ page }) => {
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')
-  await expect(separators).toHaveCount(2)
+  await expect(separators).toHaveCount(1)
   const initial = await separators.first().getAttribute('aria-valuenow')
   await separators.first().focus()
   await page.keyboard.press('ArrowRight')

@@ -1,3 +1,4 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Play, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
@@ -33,6 +34,7 @@ export function TextDiffSurface() {
   const recordOperation = useOperationHistory('text-diff')
   const initialDraft = useMemo(readTextDiffDraft, [])
   const initialResult = useMemo(() => compareText('', '', false), [])
+  const [stacked, setStacked] = useState(false)
   const [left, setLeft] = useState(initialDraft.left)
   const [right, setRight] = useState(initialDraft.right)
   const [mode, setMode] = useState<DiffMode>('side')
@@ -176,7 +178,7 @@ export function TextDiffSurface() {
   }
 
   const editors = (
-    <ResizableColumns id="text-diff" className="diff-editor-grid" initialPrimary={480} defaultSizes={[1, 1]} minPrimary={240} minSecondary={240}>
+    <ResizableColumns id="text-diff" stacked={stacked} className="diff-editor-grid" initialPrimary={480} defaultSizes={[1, 1]} minPrimary={240} minSecondary={240}>
       <div className="diff-editor-pane">
         <span>{t('pane.original')}</span>
         <DiffCodeEditor
@@ -208,6 +210,7 @@ export function TextDiffSurface() {
 
   return (
     <main className="text-diff-workbench">
+      <h1 className="visually-hidden">{t('title')}</h1>
       <div className="local-tool-shell diff-workspace">
         <div className="diff-toolbar">
           <div className="diff-toolbar__commands">
@@ -245,6 +248,7 @@ export function TextDiffSurface() {
             </select>
           </div>
           <div className="diff-toolbar__tail">
+            <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
             <span className="diff-status" aria-live="polite">{calculating ? t('status.processing') : statusText(status, highlightMode, visibleSegments.length, t)}</span>
             <button type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
           </div>

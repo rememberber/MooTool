@@ -284,7 +284,7 @@ pub fn export_vault_files(
             continue;
         }
         let document = repository.read_document(&relative_path)?;
-        write_exported_vault_file(&directory, &document.relative_path, &document.content)?;
+        write_exported_vault_file(&directory, &document.relative_path, &document.content, None)?;
         written += 1;
     }
     Ok(written)
@@ -354,17 +354,44 @@ fn open_directory(path: &std::path::Path) -> AppResult<()> {
     }
 }
 
-fn write_exported_vault_file(
+pub(super) fn write_exported_vault_file(
     directory: &std::path::Path,
     relative_path: &str,
     content: &str,
+    note_extension: Option<&str>,
 ) -> Result<(), String> {
-    let base = export_base_name(relative_path);
+    let path = relative_path.replace('\\', "/");
+    let leaf = path.rsplit('/').next().unwrap_or(&path);
+    let source_extension = std::path::Path::new(leaf)
+        .extension()
+        .and_then(|extension| extension.to_str());
+    let name = if note_extension.is_some() {
+        path.replace('/', "-")
+    } else {
+        leaf.to_string()
+    };
+    let stem = source_extension.map_or(name.as_str(), |extension| {
+        &name[..name.len() - extension.len() - 1]
+    });
+    let base = sanitize_export_name(stem);
+    let extension = match (source_extension, note_extension) {
+        (Some(source), Some(syntax)) if source.eq_ignore_ascii_case("txt") && syntax != "txt" => {
+            syntax
+        }
+        (Some(source), _) => source,
+        (None, Some(_)) => "txt",
+        (None, None) => "json",
+    };
+    let extension = if extension.is_empty() {
+        note_extension.unwrap_or("json").to_string()
+    } else {
+        sanitize_export_name(extension)
+    };
     for suffix in 0..10_000 {
         let name = if suffix == 0 {
-            format!("{base}.json")
+            format!("{base}.{extension}")
         } else {
-            format!("{base}-{suffix}.json")
+            format!("{base}-{suffix}.{extension}")
         };
         let target = directory.join(&name);
         match std::fs::OpenOptions::new()
@@ -384,11 +411,8 @@ fn write_exported_vault_file(
     Err("too many export name collisions".into())
 }
 
-fn export_base_name(relative_path: &str) -> String {
-    let path = relative_path.replace('\\', "/");
-    let name = path.rsplit('/').next().unwrap_or(&path);
-    let stem = strip_export_extension(name);
-    let sanitized: String = stem
+fn sanitize_export_name(value: &str) -> String {
+    let sanitized: String = value
         .chars()
         .map(|character| {
             if matches!(
@@ -407,17 +431,6 @@ fn export_base_name(relative_path: &str) -> String {
         "untitled".to_string()
     } else {
         sanitized.to_string()
-    }
-}
-
-fn strip_export_extension(name: &str) -> &str {
-    let lower = name.to_ascii_lowercase();
-    if let Some(stem) = lower.strip_suffix(".json") {
-        &name[..stem.len()]
-    } else if let Some(stem) = lower.strip_suffix(".txt") {
-        &name[..stem.len()]
-    } else {
-        name
     }
 }
 
@@ -1796,11 +1809,21 @@ mod tests {
         assert_eq!(historical.files[0].before, "{\"value\":1}\n");
         assert_eq!(historical.files[0].after, "{\"value\":2}\n");
         let exported = tempfile::TempDir::new().expect("export directory");
-        write_exported_vault_file(exported.path(), "Work/API/example.json", "{\"value\":1}\n")
-            .expect("first export");
-        write_exported_vault_file(exported.path(), "other/example.json", "{\"value\":2}\n")
-            .expect("second export");
-        write_exported_vault_file(exported.path(), "bad/a:b?.txt", "text\n")
+        write_exported_vault_file(
+            exported.path(),
+            "Work/API/example.json",
+            "{\"value\":1}\n",
+            None,
+        )
+        .expect("first export");
+        write_exported_vault_file(
+            exported.path(),
+            "other/example.json",
+            "{\"value\":2}\n",
+            None,
+        )
+        .expect("second export");
+        write_exported_vault_file(exported.path(), "bad/a:b?.jsonc", "text\n", None)
             .expect("sanitized export");
         assert_eq!(
             std::fs::read_to_string(exported.path().join("example.json")).expect("first"),
@@ -1811,7 +1834,7 @@ mod tests {
             "{\"value\":2}\n"
         );
         assert_eq!(
-            std::fs::read_to_string(exported.path().join("a_b_.json")).expect("sanitized"),
+            std::fs::read_to_string(exported.path().join("a_b_.jsonc")).expect("sanitized"),
             "text\n"
         );
 

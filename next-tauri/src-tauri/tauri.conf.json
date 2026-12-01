@@ -15,9 +15,9 @@
         "label": "main",
         "title": "MooTool Next Tauri",
         "width": 1440,
-        "height": 900,
-        "minWidth": 760,
-        "minHeight": 620,
+        "height": 920,
+        "minWidth": 1080,
+        "minHeight": 720,
         "center": true,
         "hiddenTitle": true,
         "titleBarStyle": "Overlay"
@@ -40,7 +40,162 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "json"
+        ],
+        "name": "MooTool.NextTauri.json",
+        "description": "JSON",
+        "mimeType": "application/json",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.json"
+        ]
+      },
+      {
+        "ext": [
+          "jsonc"
+        ],
+        "name": "MooTool.NextTauri.jsonc",
+        "description": "JSON with Comments",
+        "mimeType": "application/jsonc",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "txt",
+          "log"
+        ],
+        "name": "MooTool.NextTauri.txt",
+        "description": "Text",
+        "mimeType": "text/plain",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.plain-text"
+        ]
+      },
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "name": "MooTool.NextTauri.md",
+        "description": "Markdown",
+        "mimeType": "text/markdown",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "xml"
+        ],
+        "name": "MooTool.NextTauri.xml",
+        "description": "XML",
+        "mimeType": "application/xml",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.xml"
+        ]
+      },
+      {
+        "ext": [
+          "yaml",
+          "yml"
+        ],
+        "name": "MooTool.NextTauri.yaml",
+        "description": "YAML",
+        "mimeType": "application/yaml",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "html",
+          "htm"
+        ],
+        "name": "MooTool.NextTauri.html",
+        "description": "HTML",
+        "mimeType": "text/html",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.html"
+        ]
+      },
+      {
+        "ext": [
+          "js"
+        ],
+        "name": "MooTool.NextTauri.js",
+        "description": "JavaScript",
+        "mimeType": "text/javascript",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": [
+          "com.netscape.javascript-source"
+        ]
+      },
+      {
+        "ext": [
+          "ts"
+        ],
+        "name": "MooTool.NextTauri.ts",
+        "description": "TypeScript",
+        "mimeType": "text/typescript",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "java"
+        ],
+        "name": "MooTool.NextTauri.java",
+        "description": "Java",
+        "mimeType": "text/x-java",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": [
+          "com.sun.java-source"
+        ]
+      },
+      {
+        "ext": [
+          "py"
+        ],
+        "name": "MooTool.NextTauri.py",
+        "description": "Python",
+        "mimeType": "text/x-python",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.python-script"
+        ]
+      },
+      {
+        "ext": [
+          "sql"
+        ],
+        "name": "MooTool.NextTauri.sql",
+        "description": "SQL",
+        "mimeType": "application/sql",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/mootool.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/mootool.desktop"
+      }
+    }
   },
   "plugins": {
     "updater": {

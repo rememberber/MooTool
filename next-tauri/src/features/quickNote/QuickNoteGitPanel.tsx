@@ -1,3 +1,4 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import { CloudDownload, CloudUpload, GitBranch, GitCommitHorizontal, RefreshCw, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'
@@ -166,6 +167,7 @@ export function GitDiffView({ files, selectedPath, onSelectPath, labels }: {
   onSelectPath(path: string): void
   labels: { title: string; before: string; after: string; empty: string; binary: string; tooLarge: string; file: string }
 }) {
+  const [stacked, setStacked] = useState(false)
   const file = files.find((item) => item.path === selectedPath) ?? files[0]
   const decorations = useMemo(
     () => file?.preview === 'text' ? gitDiffDecorations(file.before, file.after) : { left: [], right: [] },
@@ -192,11 +194,12 @@ export function GitDiffView({ files, selectedPath, onSelectPath, labels }: {
             {files.map((item) => <option key={`${item.status}-${item.originalPath ?? ''}-${item.path}`} value={item.path}>{diffFileLabel(item)}</option>)}
           </select>
         ) : file ? <code title={diffFileLabel(file)}>{diffFileLabel(file)}</code> : null}
+        {file?.preview === 'text' && <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />}
       </header>
       {!file ? <div className="quick-note-git__empty">{labels.empty}</div> : file.preview !== 'text' ? (
         <div className="quick-note-git__empty">{file.preview === 'binary' ? labels.binary : labels.tooLarge}</div>
       ) : (
-        <div className="quick-note-git-diff__columns">
+        <div className="quick-note-git-diff__columns" data-pane-layout={stacked ? 'stacked' : undefined}>
           <div className="quick-note-git-diff__pane">
             <span>{labels.before}</span>
             <DiffCodeEditor

@@ -1,3 +1,5 @@
+import { readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
+import { useExternalFileImport } from '../../platform/api/externalFilesApi'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { json } from '@codemirror/lang-json'
 import { bracketMatching } from '@codemirror/language'
@@ -208,6 +210,7 @@ export function JsonToolSurface() {
   const [conversionInput, setConversionInput] = useState('')
   const readOnlyCompartment = useRef(new Compartment())
   const hostRef = useRef<HTMLDivElement>(null)
+  const importedPath = useRef<string | undefined>(undefined)
   const editorRef = useRef<EditorView | undefined>(undefined)
   const sessionId = useRef(crypto.randomUUID())
   const revision = useRef(0)
@@ -344,6 +347,20 @@ export function JsonToolSurface() {
     row.scrollIntoView({ block: 'nearest' })
   }, [expandedFolders, locateVaultRequest, vaultFileKey, vaultLocatePath, vaultQuery])
 
+  useEffect(() => {
+    if (vault?.rootPath && vaultDocument) {
+      rememberVaultSelection('json', vault.rootPath, vaultDocument.relativePath)
+    }
+  }, [vault?.rootPath, vaultDocument?.relativePath])
+
+  useExternalFileImport(async (path) => {
+    importedPath.current = path
+    await refreshVault(false)
+    setVaultQuery('')
+    await openVaultDocument(path)
+    recordJsonVaultActivity('Import external file')
+  }, (cause) => setNotice({ raw: errorMessage(cause, 'json.vault.import') }))
+
   useOperationRestore('json', (entry) => {
     const metadata = parseOperationMetadata(entry)
     if (metadata.indent === 2 || metadata.indent === 4) setIndent(metadata.indent)
@@ -451,7 +468,12 @@ export function JsonToolSurface() {
   useEffect(() => {
     let cancelled = false
     let dispose: (() => void) | undefined
-    void refreshVault(false).catch((cause: unknown) => {
+    void refreshVault(false).then(async (snapshot) => {
+      if (cancelled || !snapshot.rootPath || vaultDocumentRef.current || importedPath.current) return
+      const previous = readVaultSelection('json', snapshot.rootPath)
+      const next = snapshot.files.find((entry) => entry.relativePath === previous) ?? snapshot.files[0]
+      if (next) await openVaultDocument(next.relativePath)
+    }).catch((cause: unknown) => {
       if (!cancelled) setNotice({ raw: errorMessage(cause, 'json.vault.snapshot') })
     })
     void vaultApi.subscribe(() => {

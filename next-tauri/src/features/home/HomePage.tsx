@@ -1,12 +1,7 @@
 import {
-  CheckCircle2,
-  Cpu,
-  Database,
   ExternalLink,
-  GitBranch,
   GitFork,
   HeartHandshake,
-  PackageCheck,
   PackageOpen,
   Users
 } from 'lucide-react'
@@ -17,7 +12,6 @@ import brandLogo from '../../assets/brand/mootool-logo.png'
 
 interface HomePageProps {
   runtimeInfo?: RuntimeInfo
-  onOpenJson(): void
 }
 
 const contributors = [
@@ -35,7 +29,7 @@ function openExternalPage(url: string): void {
   }
 }
 
-export function HomePage({ runtimeInfo, onOpenJson }: HomePageProps) {
+export function HomePage({ runtimeInfo }: HomePageProps) {
   const { t } = useI18n()
 
   return (
@@ -138,51 +132,6 @@ export function HomePage({ runtimeInfo, onOpenJson }: HomePageProps) {
           </div>
         </section>
 
-        <div className="home-grid">
-          <article className="home-card home-card--accent">
-            <span className="card-icon"><CheckCircle2 /></span>
-            <div>
-              <h2>{t('home.developmentTitle')}</h2>
-              <p>{t('home.developmentBody')}</p>
-            </div>
-          </article>
-          <article className="home-card">
-            <span className="card-icon"><GitBranch /></span>
-            <div>
-              <h2>{t('home.independentTitle')}</h2>
-              <p>{t('home.independentBody')}</p>
-            </div>
-          </article>
-          <article className="home-card">
-            <span className="card-icon"><Database /></span>
-            <div>
-              <h2>{t('home.dataTitle')}</h2>
-              <p>{t('home.dataBody')}</p>
-            </div>
-          </article>
-          <article className="home-card">
-            <span className="card-icon"><PackageCheck /></span>
-            <div>
-              <h2>{t('home.releaseTitle')}</h2>
-              <p>{t('home.releaseBody')}</p>
-            </div>
-          </article>
-        </div>
-
-        <section className="runtime-panel">
-          <div className="runtime-title">
-            <Cpu />
-            <div>
-              <h2>{t('home.runtimeTitle')}</h2>
-              <p>{t('home.runtimeBody')}</p>
-            </div>
-          </div>
-          <dl>
-            <div><dt>{t('home.productId')}</dt><dd>{runtimeInfo?.productId ?? t('home.loading')}</dd></div>
-            <div><dt>{t('home.runtime')}</dt><dd>{runtimeInfo?.runtime ?? t('home.loading')}</dd></div>
-            <div><dt>{t('home.platform')}</dt><dd>{runtimeInfo ? `${runtimeInfo.platform} · ${runtimeInfo.architecture}` : t('home.loading')}</dd></div>
-          </dl>
-        </section>
       </div>
     </section>
   )

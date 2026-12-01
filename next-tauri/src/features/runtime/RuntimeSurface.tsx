@@ -1,3 +1,4 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   CheckCircle2,
   CircleAlert,
@@ -57,6 +58,7 @@ export function RuntimeSurface() {
   const [runtime, setRuntime] = useState<CodeRuntimeId>('java')
   const [codes, setCodes] = useState<Record<CodeRuntimeId, string>>(() => resolveDrafts(settings.runtime.drafts))
   const [options, setOptions] = useState<RuntimeOptions>(settings.runtime.options)
+  const [stacked, setStacked] = useState(false)
   const [hydrated, setHydrated] = useState(false)
   const [statuses, setStatuses] = useState<CodeRuntimeStatus[]>([])
   const [stdout, setStdout] = useState('')
@@ -299,10 +301,11 @@ export function RuntimeSurface() {
           ? <button className="primary-button runtime-stop" type="button" onClick={() => void stop()}><Square />{t('action.stop')}</button>
           : <button className="primary-button" type="button" onClick={() => void run()}><Play />{t('action.run')}</button>}
         <button className="secondary-button" type="button" onClick={clearOutput}><Eraser size={13} />{t('action.clear')}</button>
+        <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
         <button className="toolbar-button" type="button" disabled={running} onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
       </section>
       {status && <section className={status.available ? 'runtime-status-line runtime-status-line--ok' : 'runtime-status-line'}>{status.available ? <CheckCircle2 /> : <CircleAlert />}<strong>{runtimeName(runtime)}</strong><code>{status.command}</code><span>{status.version || t('status.notInstalled')}</span></section>}
-        <ResizableColumns id="runtime-editor-output" legacyId="runtime-source" className="code-runtime-layout" initialPrimary={520} defaultSizes={[1, 1]} minPrimary={300} minSecondary={300}>
+        <ResizableColumns id="runtime-editor-output" stacked={stacked} legacyId="runtime-source" className="code-runtime-layout" initialPrimary={520} defaultSizes={[1, 1]} minPrimary={300} minSecondary={300}>
         <section className="utility-editor-card">
           <header>
             <span>{t('pane.source', { runtime: runtimeName(runtime) })}</span>

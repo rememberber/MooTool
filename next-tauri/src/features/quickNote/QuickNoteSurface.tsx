@@ -1,3 +1,5 @@
+import { readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
+import { useExternalFileImport } from '../../platform/api/externalFilesApi'
 import {
   Bold,
   CheckCircle2,
@@ -10,6 +12,7 @@ import {
   Italic,
   List,
   ListOrdered,
+  ListTree,
   FileInput,
   FilePlus2,
   FoldVertical,
@@ -36,8 +39,8 @@ import {
 } from 'lucide-react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
-import { crosshairCursor, rectangularSelection, type EditorView } from '@codemirror/view'
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { crosshairCursor, rectangularSelection, EditorView } from '@codemirror/view'
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import {
   defaultFindReplaceOptions,
   findAllMatches,
@@ -71,6 +74,7 @@ import { useSettings } from '../settings/SettingsProvider'
 import { recordQuickNoteActivity, setQuickNoteEditorDirty } from '../settings/vaultCheckpoints'
 import { formatNoteContent, prefixSelectedLines } from './quickNoteEditing'
 import { quickNoteLanguage } from './quickNoteLanguage'
+import { renderQuickNoteMarkdown, sanitizeQuickNotePreview } from './quickNoteMarkdown'
 import { quickReplaceActionIds, runQuickReplace, type QuickReplaceActionId } from './quickReplace'
 import { quickNoteMessages } from './quickNoteMessages'
 import { QuickNoteGitPanel } from './QuickNoteGitPanel'
@@ -125,7 +129,7 @@ function QuickNoteWorkspace({ treeOpen, replaceOpen, replace, children }: { tree
 
 export function QuickNoteSurface() {
   const dialog = useDesktopDialog()
-  const { settings, save } = useSettings()
+  const { settings, save, ready: settingsReady } = useSettings()
   const { t, locale } = useLocalizedMessages(quickNoteMessages)
   const [notes, setNotes] = useState<QuickNote[]>([])
   const [folders, setFolders] = useState<QuickNoteFolder[]>([])
@@ -137,6 +141,7 @@ export function QuickNoteSurface() {
   const [noteSort, setNoteSort] = useState<NoteSort>('modified')
   const [locateRequest, setLocateRequest] = useState(0)
   const [viewMode, setViewMode] = useState<ViewMode>('editor')
+  const [outlineOpen, setOutlineOpen] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [notice, setNotice] = useState<Notice>({ key: 'notice.loading' })
   const [failed, setFailed] = useState(false)
@@ -158,12 +163,44 @@ export function QuickNoteSurface() {
   const [attachments, setAttachments] = useState<QuickNoteAttachment[]>([])
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const editorViewRef = useRef<EditorView | undefined>(undefined)
+  const previewRef = useRef<HTMLElement>(null)
+  const outlineId = useId()
+  const loadedWorkspace = useRef<string | undefined>(undefined)
+  const importedSelection = useRef(false)
   const revisionRef = useRef(0)
   const findIndexRef = useRef(0)
   const activeNote = notes.find((note) => note.id === activeId)
+  const workspace = settings.vault.quickNotePath.trim() || `${settings.data.directory.trim()}/quick-notes`
   const activeTreePath = activeNote
     ? activeNote.relativePath || (activeNote.folderPath ? `${activeNote.folderPath}/${activeNote.id}` : activeNote.id)
     : folderFilter === '*' ? '' : folderFilter
+  const isMarkdown = Boolean(activeNote) && draft.syntax === 'text/markdown'
+  const outlineVisible = isMarkdown && outlineOpen
+  const previewVisible = Boolean(activeNote) && viewMode !== 'editor'
+  const markdown = useMemo(
+    () => isMarkdown && (outlineVisible || previewVisible)
+      ? renderQuickNoteMarkdown(draft.content, outlineVisible)
+      : null,
+    [draft.content, isMarkdown, outlineVisible, previewVisible]
+  )
+  const previewHtml = useMemo(
+    () => markdown && previewVisible ? sanitizeQuickNotePreview(markdown.html, attachmentUrls) : undefined,
+    [attachmentUrls, markdown, previewVisible]
+  )
+
+  function jumpToHeading(offset: number): void {
+    const editor = editorViewRef.current
+    if (viewMode !== 'preview' && editor && offset <= editor.state.doc.length) {
+      editor.dispatch({ selection: { anchor: offset }, effects: EditorView.scrollIntoView(offset, { y: 'start' }) })
+      editor.focus()
+    }
+    const preview = previewRef.current
+    const heading = preview?.querySelector(`:scope > [data-quick-note-heading="${offset}"]`)
+    if (preview && heading) {
+      preview.scrollTop += heading.getBoundingClientRect().top - preview.getBoundingClientRect().top
+    }
+  }
+
   const treeExpanded = settings.vault.quickNoteTreeExpandMode === 'collapseAll' ? 'collapseAll' : 'expandAll'
   const noteTree = useMemo(
     () => buildNoteTree(notes, folders, query, '', { includeContent, sort: noteSort }),
@@ -178,6 +215,20 @@ export function QuickNoteSurface() {
   }), [activeId, dirty, draft.content, draft.title, notes.length, t])
   const { sessionId, reportError } = useToolSessionReport('quick-note', session.digest, session.summary)
   const recordOperation = useOperationHistory('quick-note')
+
+  useExternalFileImport(async (path) => {
+    recordQuickNoteActivity('Import external file')
+    const [loaded, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
+    const imported = loaded.find((note) => note.relativePath === path)
+    if (!imported) return
+    setNotes(loaded)
+    setFolders(loadedFolders)
+    setQuery('')
+    if (!await selectNote(imported)) return
+    importedSelection.current = loadedWorkspace.current !== workspace
+    rememberVaultSelection('quickNote', workspace, path)
+    setLocateRequest((value) => value + 1)
+  }, fail)
 
   useOperationRestore('quick-note', (entry) => {
     try {
@@ -200,22 +251,32 @@ export function QuickNoteSurface() {
   useEffect(() => { setQuickNoteEditorDirty(dirty) }, [dirty])
 
   useEffect(() => {
+    if (!settingsReady) return
+    let cancelled = false
     void Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()]).then(([loaded, loadedFolders]) => {
+      if (cancelled) return
       setNotes(loaded)
       setFolders(loadedFolders)
-      if (loaded[0]) applyNote(loaded[0])
-      else applyEmptyDraft()
+      if (loadedWorkspace.current === workspace) return
+      loadedWorkspace.current = workspace
+      if (!importedSelection.current) {
+        const previous = readVaultSelection('quickNote', workspace)
+        const next = loaded.find((note) => note.relativePath === previous) ?? loaded[0]
+        if (next) applyNote(next)
+        else applyEmptyDraft()
+      }
+      importedSelection.current = false
       setNotice({ key: loaded.length ? 'notice.loaded' : 'notice.first', values: loaded.length ? { count: loaded.length } : undefined })
       setFailed(false)
-    }).catch(fail)
-  }, [])
+    }).catch((cause: unknown) => { if (!cancelled) fail(cause) })
+    return () => { cancelled = true }
+  }, [settingsReady, settings.vault.hideGitignoredFiles, workspace])
 
   useEffect(() => {
-    void Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()]).then(([loaded, loadedFolders]) => {
-      setNotes(loaded)
-      setFolders(loadedFolders)
-    }).catch(fail)
-  }, [settings.vault.hideGitignoredFiles])
+    if (settingsReady && loadedWorkspace.current === workspace && activeNote?.relativePath) {
+      rememberVaultSelection('quickNote', workspace, activeNote.relativePath)
+    }
+  }, [activeNote?.relativePath, settingsReady, workspace])
 
   useEffect(() => {
     if (!activeId) { setAttachments([]); return }
@@ -297,9 +358,10 @@ export function QuickNoteSurface() {
     setViewMode('editor')
   }
 
-  async function selectNote(note: QuickNote): Promise<void> {
-    if (dirty && activeNote && !await persistDraft(false)) return
+  async function selectNote(note: QuickNote): Promise<boolean> {
+    if (dirty && activeNote && !await persistDraft(false)) return false
     applyNote(note)
+    return true
   }
 
   async function selectFolder(path: string): Promise<void> {
@@ -1029,6 +1091,11 @@ export function QuickNoteSurface() {
               <button className={viewMode === 'split' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => setViewMode('split')}><Columns2 />{t('view.split')}</button>
               <button className={viewMode === 'preview' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => setViewMode('preview')}><Eye />{t('view.preview')}</button>
             </div>
+            {isMarkdown && (
+              <button className="icon-button" type="button" aria-label={t('outline.title')} title={t('outline.title')}
+                aria-pressed={outlineVisible} aria-controls={outlineVisible ? outlineId : undefined}
+                onClick={() => setOutlineOpen((open) => !open)}><ListTree /></button>
+            )}
             <button className="secondary-button quick-note-delete" type="button" disabled={!activeNote || busy} onClick={() => void remove()}><Trash2 />{t('action.delete')}</button>
             <button className="primary-button" type="button" disabled={!activeNote || !dirty || busy} onClick={() => void persistDraft(true)}><Save />{t(busy ? 'action.saving' : 'action.save')}</button>
           </header>
@@ -1090,7 +1157,7 @@ export function QuickNoteSurface() {
             </div>
           )}
           <div
-            className={`quick-note-content quick-note-content--${viewMode}${nativeDragActive ? ' quick-note-content--drag-active' : ''}`}
+            className={`quick-note-content quick-note-content--${viewMode}${outlineVisible ? ' quick-note-content--outline' : ''}${nativeDragActive ? ' quick-note-content--drag-active' : ''}`}
             style={{ ['--quick-note-note-font-size' as string]: `${draft.fontSize}px`, ['--quick-note-note-font-family' as string]: cssFontFamily(draft.fontName), ['--quick-note-note-line-spacing' as string]: String(draft.lineSpacing) }}
             onDragOver={window.__TAURI_INTERNALS__ ? undefined : (event) => event.preventDefault()}
             onDrop={window.__TAURI_INTERNALS__ ? undefined : (event) => { event.preventDefault(); void attachImageFiles([...event.dataTransfer.files]) }}
@@ -1102,13 +1169,30 @@ export function QuickNoteSurface() {
                 {viewMode === 'split' ? (
                   <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
                     <CodeEditor key={draft.syntax} ariaLabel={t('editor.content')} value={draft.content} onChange={(content) => patchDraft({ content })} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} extensions={[...quickNoteLanguage(draft.syntax), ...QUICK_NOTE_EDITOR_EXTENSIONS]} />
-                    <MarkdownPreview value={draft.content} images={attachmentUrls} />
+                    <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} />
                   </ResizableColumns>
                 ) : (
                   <>
                     {viewMode !== 'preview' && <CodeEditor key={draft.syntax} ariaLabel={t('editor.content')} value={draft.content} onChange={(content) => patchDraft({ content })} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} extensions={[...quickNoteLanguage(draft.syntax), ...QUICK_NOTE_EDITOR_EXTENSIONS]} />}
-                    {viewMode !== 'editor' && <MarkdownPreview value={draft.content} images={attachmentUrls} />}
+                    {viewMode !== 'editor' && <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} />}
                   </>
+                )}
+                {outlineVisible && markdown && (
+                  <nav id={outlineId} className="quick-note-outline" aria-label={t('outline.title')}>
+                    <h2>{t('outline.title')}</h2>
+                    {markdown.headings.length ? (
+                      <ul>
+                        {markdown.headings.map(({ offset, level, label }) => (
+                          <li key={offset}>
+                            <button type="button" style={{ paddingInlineStart: 8 + (level - 1) * 10 }}
+                              title={label || t('outline.untitled')} onClick={() => jumpToHeading(offset)}>
+                              {label || t('outline.untitled')}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p>{t('outline.empty')}</p>}
+                  </nav>
                 )}
               </>
             ) : <div className="quick-note-select-empty">{t('status.empty')}</div>}
@@ -1174,26 +1258,14 @@ export function QuickNoteSurface() {
   )
 }
 
-function MarkdownPreview({ value, images }: { value: string; images: Record<string, string> }) {
-  const blocks = markdownBlocks(value)
-  return <article className="quick-note-preview">{blocks.map((block, index) => {
-    if (block.kind === 'code') return <pre key={index}><code>{block.value}</code></pre>
-    const heading = /^(#{1,3})\s+(.+)$/.exec(block.value)
-    if (heading) { const Tag = `h${heading[1].length}` as 'h1' | 'h2' | 'h3'; return <Tag key={index}>{heading[2]}</Tag> }
-    if (/^\s*[-*]\s+/.test(block.value)) return <li key={index}>{renderInline(block.value.replace(/^\s*[-*]\s+/, ''), images)}</li>
-    if (/^>\s?/.test(block.value)) return <blockquote key={index}>{renderInline(block.value.replace(/^>\s?/, ''), images)}</blockquote>
-    return block.value ? <p key={index}>{renderInline(block.value, images)}</p> : <br key={index} />
-  })}</article>
-}
-
-function renderInline(value: string, images: Record<string, string>) {
-  const parts = value.split(/(!\[[^\]]*\]\([^)]+\))/g)
-  return parts.map((part, index) => {
-    const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(part)
-    if (!image) return part
-    const source = images[image[2]] || (image[2].startsWith('data:image/') ? image[2] : '')
-    return source ? <img key={index} alt={image[1] || 'image'} src={source} /> : <code key={index}>{image[2]}</code>
-  })
+function NotePreview({ previewRef, value, html }: {
+  previewRef: React.Ref<HTMLElement>
+  value: string
+  html?: string
+}) {
+  return html === undefined
+    ? <article ref={previewRef} className="quick-note-preview"><pre>{value}</pre></article>
+    : <article ref={previewRef} className="quick-note-preview" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 function attachmentPaths(content: string): string[] {
@@ -1272,19 +1344,6 @@ export function transformNoteText(value: string, operation: string): string {
   if (operation === 'uniqueLines') return [...new Set(value.split(/\r?\n/))].join('\n')
   if (operation === 'jsonPretty') return JSON.stringify(JSON.parse(value), null, 2)
   return value
-}
-
-function markdownBlocks(value: string): Array<{ kind: 'text' | 'code'; value: string }> {
-  const blocks: Array<{ kind: 'text' | 'code'; value: string }> = []
-  let code: string[] | null = null
-  for (const line of value.split(/\r?\n/)) {
-    if (/^```/.test(line)) {
-      if (code) { blocks.push({ kind: 'code', value: code.join('\n') }); code = null } else code = []
-    } else if (code) code.push(line)
-    else blocks.push({ kind: 'text', value: line })
-  }
-  if (code) blocks.push({ kind: 'code', value: code.join('\n') })
-  return blocks
 }
 
 function sortNotes(notes: QuickNote[]): QuickNote[] { return notes.sort((left, right) => right.updatedAt - left.updatedAt) }

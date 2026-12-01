@@ -2,17 +2,18 @@ import {
   Binary,
   Braces,
   Calculator,
+  CalendarClock,
   Clock3,
-  Code2,
-  Diff,
-  FileCode2,
+  SquareTerminal,
+  Columns2,
+  Paintbrush,
   FileCog,
-  FileImage,
+  Files,
   FileText,
   Globe2,
-  HardDrive,
+  Cpu,
   Image,
-  KeyRound,
+  LockKeyhole,
   Languages,
   MessageSquareText,
   Network,
@@ -21,10 +22,10 @@ import {
   PanelsTopLeft,
   QrCode,
   Regex,
-  Rocket,
-  ScanSearch,
+  ArrowRightLeft,
+  CodeXml,
   ServerCog,
-  ShieldCheck,
+  Home,
   TextCursorInput,
   Variable,
   type LucideIcon
@@ -78,22 +79,22 @@ export const toolCatalog: ToolDefinition[] = [
     ready: true
   },
   {
-    ...tool('text-diff', '文本对比', '文本与配置', Diff, ['diff', 'compare']),
+    ...tool('text-diff', '文本对比', '文本与配置', Columns2, ['diff', 'compare']),
     ready: true
   },
   {
-    ...tool('reformat', '格式化', '文本与配置', FileCode2, ['format', 'nginx', 'java', 'xml', 'html']),
+    ...tool('reformat', '格式化', '文本与配置', Paintbrush, ['format', 'nginx', 'java', 'xml', 'html']),
     ready: true
   },
   {
-    ...tool('json', 'JSON', '文本与配置', Braces, ['json', 'path', 'format', 'minify']),
+    ...tool('json', 'JSON', '开发工具', Braces, ['json', 'path', 'format', 'minify']),
     ready: true
   },
+  { ...tool('runtime', '代码运行', '开发工具', SquareTerminal, ['code', 'run']), ready: true },
   {
-    ...tool('config', 'YAML / Properties', '文本与配置', FileText, ['yaml', 'properties']),
+    ...tool('config', '配置文件转换', '开发工具', FileCog, ['yaml', 'properties']),
     ready: true
   },
-  { ...tool('runtime', '代码运行', '开发工具', Code2, ['code', 'run']), ready: true },
   {
     ...tool('protobuf', 'Protobuf', '开发工具', Binary, ['proto']),
     ready: true
@@ -109,15 +110,15 @@ export const toolCatalog: ToolDefinition[] = [
     ready: true
   },
   {
-    ...tool('ua', 'UA 分析', '网络工具', ScanSearch, ['user agent', 'browser']),
+    ...tool('ua', 'UA 分析', '网络工具', CodeXml, ['user agent', 'browser']),
     ready: true
   },
   {
-    ...tool('encode', '编码解码', '编码工具', Rocket, ['base64', 'unicode', 'url', 'hex', 'ascii']),
+    ...tool('encode', '编码解码', '编码工具', ArrowRightLeft, ['base64', 'unicode', 'url', 'hex', 'ascii']),
     ready: true
   },
   {
-    ...tool('crypto', '加解密 / 随机', '编码工具', KeyRound, ['hash', 'aes', 'uuid']),
+    ...tool('crypto', '加解密 / 随机', '编码工具', LockKeyhole, ['hash', 'aes', 'uuid']),
     ready: true
   },
   {
@@ -125,7 +126,7 @@ export const toolCatalog: ToolDefinition[] = [
     ready: true
   },
   {
-    ...tool('cron', 'Cron', '编码工具', Clock3, ['schedule']),
+    ...tool('cron', 'Cron', '编码工具', CalendarClock, ['schedule']),
     ready: true
   },
   {
@@ -150,11 +151,11 @@ export const toolCatalog: ToolDefinition[] = [
     ready: true
   },
   { ...tool('image', '图片工具', '实用工具', Image, ['capture', 'resize']), ready: true },
-  { ...tool('pdf', 'PDF', '实用工具', FileImage, ['pdf', 'merge']), ready: true },
-  { ...tool('file-preview', '文件预览', '实用工具', FileText, ['preview', 'file']), ready: true },
+  { ...tool('pdf', 'PDF', '实用工具', FileText, ['pdf', 'merge']), ready: true },
+  { ...tool('file-preview', '文件预览', '实用工具', Files, ['preview', 'file']), ready: true },
   { ...tool('batch-rename', '批量重命名', '实用工具', FileCog, ['rename', 'batch', 'files', '重命名', '批量', '文件']), ready: true },
   {
-    ...tool('system', '硬件与系统', '系统工具', HardDrive, ['hardware', 'system']),
+    ...tool('system', '硬件与系统', '系统工具', Cpu, ['hardware', 'system']),
     ready: true
   },
   {
@@ -176,7 +177,7 @@ export const toolGroups = [...new Set(productToolCatalog.map((item) => item.grou
 export const homeTool = {
   id: 'home' as const,
   title: 'MooTool',
-  icon: ShieldCheck
+  icon: Home
 }
 
 function tool(

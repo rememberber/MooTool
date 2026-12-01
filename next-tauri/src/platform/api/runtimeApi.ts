@@ -1,3 +1,4 @@
+import { version } from '../../../package.json'
 import { invoke } from '@tauri-apps/api/core'
 import type { CodeRuntimeStatus, RuntimeApi, RuntimeInfo } from '../contracts/runtime'
 
@@ -13,7 +14,7 @@ export function createRuntimeApi(invokeCommand: Invoke = invoke): RuntimeApi {
 const browserPreviewInfo: RuntimeInfo = {
   productId: 'next-tauri',
   productName: 'MooTool Next Tauri',
-  version: 'web-preview',
+  version,
   platform: typeof navigator === 'undefined' ? 'browser' : navigator.platform || 'browser',
   architecture: 'browser',
   runtime: 'tauri'

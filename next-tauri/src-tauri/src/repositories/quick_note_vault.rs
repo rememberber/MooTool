@@ -1,5 +1,6 @@
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
@@ -48,6 +49,16 @@ pub struct QuickNoteNode {
     pub children: Vec<QuickNoteNode>,
 }
 
+pub struct NewQuickNote<'a> {
+    pub title: &'a str,
+    pub parent: &'a str,
+    pub content: &'a str,
+    pub syntax: &'a str,
+    pub font_name: &'a str,
+    pub font_size: u16,
+    pub line_wrap: bool,
+}
+
 pub struct QuickNoteVault {
     root: PathBuf,
 }
@@ -80,35 +91,59 @@ impl QuickNoteVault {
         font_size: u16,
         line_wrap: bool,
     ) -> Result<QuickNoteFile, String> {
-        let title = normalize_title(title)?;
+        self.create_with_content(NewQuickNote {
+            title,
+            parent,
+            content: "",
+            syntax: "text/plain",
+            font_name,
+            font_size,
+            line_wrap,
+        })
+    }
+
+    pub fn create_with_content(&self, note: NewQuickNote<'_>) -> Result<QuickNoteFile, String> {
+        let title = normalize_title(note.title)?;
         let file_name = sanitize_name(&title).map_err(|_| "Invalid file name".to_string())?;
-        let parent = normalize_directory(parent, true)?;
+        let parent = normalize_directory(note.parent, true)?;
         let directory = self.resolve(&parent)?;
         fs::create_dir_all(&directory)
             .map_err(|error| format!("failed to create note folder: {error}"))?;
-        let relative = unique_note_path(&self.root, &parent, &file_name, ".txt")?;
+        let extension = format!(".{}", extension_for_syntax(note.syntax));
         let now = iso_now();
-        self.save(&QuickNoteFile {
-            relative_path: relative,
-            content: String::new(),
-            metadata: QuickNoteMetadata {
-                id: String::new(),
-                title,
-                style: String::new(),
-                syntax: "text/plain".into(),
-                font_name: font_name.chars().take(120).collect(),
-                font_size: clamp_font_size(font_size),
-                line_spacing: 1.0,
-                color: "default".into(),
-                line_wrap,
-                created_at: now.clone(),
-                modified_at: now,
-                tags: Vec::new(),
-                pinned: false,
-                editor_font: "default".into(),
-                line_height: "normal".into(),
-            },
-        })
+        let metadata = QuickNoteMetadata {
+            id: String::new(),
+            title,
+            style: String::new(),
+            syntax: note.syntax.into(),
+            font_name: note.font_name.chars().take(120).collect(),
+            font_size: clamp_font_size(note.font_size),
+            line_spacing: 1.0,
+            color: "default".into(),
+            line_wrap: note.line_wrap,
+            created_at: now.clone(),
+            modified_at: now,
+            tags: Vec::new(),
+            pinned: false,
+            editor_font: "default".into(),
+            line_height: "normal".into(),
+        };
+        let body = serialize_note(&metadata, note.content);
+        let mut temporary = tempfile::NamedTempFile::new_in(directory)
+            .map_err(|error| format!("failed to create temporary note: {error}"))?;
+        temporary
+            .write_all(body.as_bytes())
+            .map_err(|error| format!("failed to write note: {error}"))?;
+        loop {
+            let relative = unique_note_path(&self.root, &parent, &file_name, &extension)?;
+            match temporary.persist_noclobber(self.root.join(&relative)) {
+                Ok(_) => return self.read(&relative),
+                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    temporary = error.file;
+                }
+                Err(error) => return Err(format!("failed to create note: {error}")),
+            }
+        }
     }
 
     pub fn duplicate(&self, relative_path: &str) -> Result<QuickNoteFile, String> {
@@ -125,7 +160,7 @@ impl QuickNoteVault {
             Some((folder, _)) => folder.to_string(),
             None => String::new(),
         };
-        let extension = format!(".{}", extension_for_note_syntax(&source.metadata.syntax));
+        let extension = format!(".{}", extension_for_syntax(&source.metadata.syntax));
         let relative = unique_note_path(
             &self.root,
             &parent,
@@ -208,7 +243,7 @@ impl QuickNoteVault {
         if file_entry {
             let mut file = self.read(&next_relative)?;
             file.metadata.title = title.to_string();
-            let syntax_extension = extension_for_note_syntax(&file.metadata.syntax);
+            let syntax_extension = extension_for_syntax(&file.metadata.syntax);
             let current_extension = Path::new(&next_relative)
                 .extension()
                 .and_then(|value| value.to_str())
@@ -629,10 +664,10 @@ fn list_directory(root: &Path, directory: &Path) -> Result<Vec<QuickNoteNode>, S
     Ok(nodes)
 }
 
-fn extension_for_note_syntax(syntax: &str) -> &'static str {
+pub(crate) fn extension_for_syntax(syntax: &str) -> &'static str {
     match syntax {
         "markdown" | "text/markdown" => "md",
-        "json" | "application/json" => "json",
+        "json" | "text/json" | "application/json" => "json",
         "java" | "text/java" => "java",
         "javascript" | "text/javascript" => "js",
         "typescript" | "text/typescript" => "ts",
@@ -663,7 +698,11 @@ fn unique_note_path(
         } else {
             format!("{parent}/{name}")
         };
-        if !root.join(&relative).exists() {
+        if root
+            .join(&relative)
+            .symlink_metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
             return Ok(relative);
         }
     }
@@ -964,6 +1003,30 @@ fn collect_directories(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creates_imported_notes_with_syntax_and_collision_suffixes() {
+        let directory = tempfile::tempdir().expect("vault directory");
+        let vault = QuickNoteVault::open(directory.path().to_path_buf()).expect("vault");
+        let create_note = |content| {
+            vault.create_with_content(NewQuickNote {
+                title: "Outline",
+                parent: "",
+                content,
+                syntax: "text/markdown",
+                font_name: "ui-monospace",
+                font_size: 14,
+                line_wrap: true,
+            })
+        };
+        let first = create_note("# First\n").expect("first note");
+        let second = create_note("# Second\n").expect("second note");
+        assert_eq!(first.relative_path, "Outline.md");
+        assert_eq!(second.relative_path, "Outline (2).md");
+        assert_eq!(vault.read(&first.relative_path).expect("read note"), first);
+        assert_eq!(second.metadata.syntax, "text/markdown");
+        assert_eq!(second.content, "# Second\n");
+    }
 
     #[test]
     fn creates_electron_compatible_frontmatter_and_nested_files() {

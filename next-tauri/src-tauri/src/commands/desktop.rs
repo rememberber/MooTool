@@ -640,7 +640,7 @@ pub fn tray_screen_action(menu_id: &str) -> Option<&'static str> {
     }
 }
 
-fn emit_open_tool(app: &AppHandle, tool_id: &str) -> Result<(), String> {
+pub(super) fn emit_open_tool(app: &AppHandle, tool_id: &str) -> Result<(), String> {
     app.emit_to("main", OPEN_TOOL_EVENT, tool_id.to_string())
         .map_err(|error| format!("failed to open {tool_id}: {error}"))
 }

@@ -1,3 +1,4 @@
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   ArrowLeftRight,
   CheckCircle2,
@@ -48,6 +49,7 @@ export function TranslationSurface() {
   const { settings, ready: settingsReady, save: saveSettings } = useSettings()
   const { t, locale } = useLocalizedMessages(translationMessages)
   const [tab, setTab] = useState<TranslationTab>('translate')
+  const [stacked, setStacked] = useState(false)
   const [source, setSource] = useState('')
   const [target, setTarget] = useState('')
   const [sourceLang, setSourceLang] = useState('auto')
@@ -288,6 +290,7 @@ export function TranslationSurface() {
         {([['translate', 'tab.translate'], ['words', 'tab.words'], ['history', 'tab.history']] as const).map(([id, label]) => (
           <button key={id} className={tab === id ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => setTab(id)}>{t(label)}</button>
         ))}
+        {tab === 'translate' && <PaneLayoutButton stacked={stacked} onChange={setStacked} />}
       </nav>
       {tab === 'translate' && (
         <section className="translation-main">
@@ -309,7 +312,7 @@ export function TranslationSurface() {
             {formattedName && <code className="translation-name-preview" title={formattedName}>{formattedName}</code>}
           </div>
           {provider === 'deepl' && <div className="translation-engine-hint"><span>{t('deepl.hint')}</span><button className="secondary-button" type="button" onClick={() => { window.localStorage.setItem('mootool-next-tauri:settings-category', 'tools'); void settingsApi.openWindow() }}>{t('deepl.configure')}</button></div>}
-          <ResizableColumns id="translation-editor" className="translation-editor-grid" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={280} minSecondary={280}>
+          <ResizableColumns id="translation-editor" stacked={stacked} className="translation-editor-grid" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={280} minSecondary={280}>
             <CodeEditor ariaLabel={t('aria.source')} value={source} onChange={changeSource} className="utility-code-editor translation-source-editor" lineWrapping />
             <div className="translation-result">
               <CodeEditor ariaLabel={t('aria.result')} value={translating ? t('status.translating') : target} readOnly className="utility-code-editor" lineWrapping />

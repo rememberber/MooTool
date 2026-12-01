@@ -1,5 +1,5 @@
 import { Download, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
@@ -26,7 +26,8 @@ export function VariablesSurface() {
   const [userContent, setUserContent] = useState('')
   const [systemContent, setSystemContent] = useState('')
   const [query, setQuery] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const refreshRevision = useRef(0)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState<EnvironmentEntry | null | undefined>(undefined)
   const [keyValue, setKeyValue] = useState('')
@@ -52,9 +53,13 @@ export function VariablesSurface() {
   }), [entries.length, query.length, scope, sourceEntries.length, t, tab])
   const { sessionId, reportError } = useToolSessionReport('variables', session.digest, session.summary, !loading)
 
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => {
+    void refresh()
+    return () => { refreshRevision.current += 1 }
+  }, [])
 
   async function refresh(): Promise<void> {
+    const revision = ++refreshRevision.current
     setLoading(true)
     try {
       const [processVariables, userFile, systemFile, processInfo] = await Promise.all([
@@ -63,16 +68,18 @@ export function VariablesSurface() {
         readPersistent('system'),
         readRuntimeProcess()
       ])
+      if (revision !== refreshRevision.current) return
       setRuntimeInfo(processInfo)
       setProcessEntries(processVariables.map((item) => ({ key: item.name, value: item.value })).sort((left, right) => left.key.localeCompare(right.key)))
       setUserContent(userFile)
       setSystemContent(systemFile)
       setFailed(false)
     } catch (cause) {
+      if (revision !== refreshRevision.current) return
       setNotice(cause instanceof Error ? cause.message : String(cause))
       setFailed(true)
     } finally {
-      setLoading(false)
+      if (revision === refreshRevision.current) setLoading(false)
     }
   }
 

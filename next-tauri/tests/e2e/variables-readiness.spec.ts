@@ -58,10 +58,9 @@ for (const outcome of ['success', 'failure'] as const) {
     for (const report of reports) {
       expect(JSON.parse(report.stateDigest)).toMatchObject({
         count: outcome === 'success' ? 2 : 0,
-        sensitiveCount: outcome === 'success' ? 1 : 0,
-        revealed: false,
         scope: 'process'
       })
+      expect(report.stateDigest).not.toContain('TEST_SECRET')
     }
     expect(new Set(reports.map(report => report.sessionId)).size).toBe(1)
     if (outcome === 'success') await expect(page.getByText('TEST_VISIBLE', { exact: true })).toBeVisible()

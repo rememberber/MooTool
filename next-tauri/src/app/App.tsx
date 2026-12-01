@@ -1,8 +1,8 @@
+import { externalFilesReady } from '../platform/api/externalFilesApi'
 import {
   Boxes,
   ChevronDown,
   FolderCog,
-  History,
   Languages,
   PanelLeftClose,
   PanelLeftOpen,
@@ -238,6 +238,7 @@ export function App() {
         stopScreen()
       } else {
         stops.push(stopAction, stopTool, stopNotice, stopScreen)
+        await externalFilesReady()
       }
     }).catch((cause: unknown) => setNotice(errorMessage(cause)))
     return () => {
@@ -410,7 +411,7 @@ export function App() {
         <div className="toolbar-spacer" data-tauri-drag-region />
         <div className="sidebar-actions">
           <button
-            className="icon-button icon-ghost"
+            className="icon-ghost"
             type="button"
             aria-label={hideNavigationTitles ? t('shell.expand') : t('shell.collapse')}
             aria-pressed={hideNavigationTitles}
@@ -419,14 +420,14 @@ export function App() {
             {hideNavigationTitles ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
           </button>
           <button
-            className="icon-button icon-ghost"
+            className="icon-ghost"
             type="button"
             aria-label={t('shell.search')}
             onClick={() => setCommandPaletteOpen(true)}
           >
             <Search size={17} />
           </button>
-          <button className="icon-button icon-ghost sidebar-group-manage" type="button" aria-label={t('shell.groups')} onClick={() => setCustomGroupsOpen(true)}>
+          <button className="icon-ghost sidebar-group-manage" type="button" aria-label={t('shell.groups')} onClick={() => setCustomGroupsOpen(true)}>
             <FolderCog size={17} />
           </button>
         </div>
@@ -439,13 +440,6 @@ export function App() {
             active={activeTool === 'home'}
             compact={hideNavigationTitles}
             onClick={() => openTool('home')}
-          />
-          <NavButton
-            icon={History}
-            label={t('shell.history')}
-            active={historyOpen}
-            compact={hideNavigationTitles}
-            onClick={() => setHistoryOpen(true)}
           />
           {favorites.length > 0 && (
             <section className="nav-group tool-group nav-group--favorites">
@@ -532,13 +526,13 @@ export function App() {
                 value={locale}
                 onChange={(event) => setLanguage(event.target.value as AppLanguage)}
               >
-                <option value="zh-CN">{t('settings.languageZh')}</option>
-                <option value="en-US">{t('settings.languageEn')}</option>
-                <option value="ja-JP">{t('settings.languageJa')}</option>
+                <option value="zh-CN">中</option>
+                <option value="en-US">EN</option>
+                <option value="ja-JP">日</option>
               </select>
             </label>
             <button
-              className="icon-button icon-ghost sidebar-settings-button"
+              className="icon-ghost sidebar-settings-button"
               type="button"
               aria-label={t('shell.settings')}
               onClick={() => void openWindow().catch((cause: unknown) => setNotice(errorMessage(cause)))}
@@ -551,11 +545,11 @@ export function App() {
 
       <section className="workspace">
         <div className={activeTool === 'home' ? 'view-layer' : 'view-layer view-layer--hidden'}>
-          <HomePage runtimeInfo={runtimeInfo} onOpenJson={() => openTool('json')} />
+          <HomePage runtimeInfo={runtimeInfo} />
         </div>
         {toolHosts.map(({ id, Host }) => visitedTools.has(id) && (
           <div className={activeTool === id ? 'view-layer' : 'view-layer view-layer--hidden'} key={id}>
-            <Host active={activeTool === id} />
+            <Host active={activeTool === id && !commandPaletteOpen && !historyOpen && !customGroupsOpen && !closeRequest} />
           </div>
         ))}
         {(notice || settingsError) && (
@@ -569,6 +563,7 @@ export function App() {
           actionRequest={commandActionRequest}
           onClose={() => setCommandPaletteOpen(false)}
           onOpenTool={openTool}
+          onOpenHistory={() => { setCommandPaletteOpen(false); setHistoryOpen(true) }}
         />
         {historyOpen && <HistoryPanel limit={OPERATION_HISTORY_LIMIT} onClose={() => setHistoryOpen(false)} onRestore={restoreOperation} />}
         {closeRequest && (

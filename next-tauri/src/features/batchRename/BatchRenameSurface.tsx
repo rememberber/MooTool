@@ -2,6 +2,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import { FilePlus2, Play, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { defaultRenameOptions, type RenameFile, type RenameOptions, type RenamePreview, type RenameStatus } from './batchRename'
 import { batchRenameMessages } from './batchRenameMessages'
@@ -18,6 +19,11 @@ export function BatchRenameSurface() {
   const [notice, setNotice] = useState('')
   const revision = useRef(0)
   const rows = new Map(preview?.rows.map((row) => [row.id, row]) ?? [])
+  useToolSessionReport(
+    'batch-rename',
+    JSON.stringify({ revision: revision.current, files: files.length, selected: selected.length, changed: preview?.changedCount ?? 0 }),
+    t('counts', { selected: selected.length, changed: preview?.changedCount ?? 0 })
+  )
 
   function report(reason: unknown): void {
     const message = reason instanceof Error ? reason.message : String(reason)
