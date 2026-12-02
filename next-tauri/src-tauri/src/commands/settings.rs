@@ -4,7 +4,7 @@ use tauri::{Emitter, Manager};
 
 use crate::{
     contracts::{error::AppResult, settings::AppSettings},
-    repositories::settings::SettingsRepository,
+    repositories::{settings::SettingsRepository, vault::VaultRepository},
 };
 
 pub const SETTINGS_CHANGED_EVENT: &str = "mootool://settings-changed";
@@ -80,6 +80,11 @@ pub fn update_settings(
         let _ = repository.replace(previous);
         return Err(error.into());
     }
+    if let Err(error) = sync_changed_vault_paths(&app, &previous, &saved) {
+        let _ = repository.replace(previous.clone());
+        let _ = reopen_data_directory(&app, &saved, &previous);
+        return Err(error.into());
+    }
     app.emit(SETTINGS_CHANGED_EVENT, &saved)
         .map_err(|error| format!("settings were saved but synchronization failed: {error}"))?;
     super::desktop::sync_autostart(&app, &saved)
@@ -88,7 +93,6 @@ pub fn update_settings(
         format!("settings were saved but desktop preferences sync failed: {error}")
     })?;
     super::global_shortcut::sync_global_shortcut(&app, &saved);
-    sync_json_vault(&app, &saved);
     Ok(saved)
 }
 
@@ -103,6 +107,7 @@ pub fn reset_settings(
         let _ = repository.replace(previous);
         return Err(error.into());
     }
+    sync_json_vault(&app, &saved);
     app.emit(SETTINGS_CHANGED_EVENT, &saved)
         .map_err(|error| format!("settings were reset but synchronization failed: {error}"))?;
     super::desktop::sync_autostart(&app, &saved)
@@ -111,7 +116,6 @@ pub fn reset_settings(
         format!("settings were reset but desktop preferences sync failed: {error}")
     })?;
     super::global_shortcut::sync_global_shortcut(&app, &saved);
-    sync_json_vault(&app, &saved);
     Ok(saved)
 }
 
@@ -119,6 +123,22 @@ fn sync_json_vault(app: &tauri::AppHandle, settings: &AppSettings) {
     if let Some(repository) = app.try_state::<crate::repositories::vault::VaultRepository>() {
         crate::commands::vault::configure_from_settings(app, &repository, settings, None);
     }
+}
+
+fn sync_changed_vault_paths(
+    app: &tauri::AppHandle,
+    previous: &AppSettings,
+    saved: &AppSettings,
+) -> Result<(), String> {
+    if previous.vault.quick_note_path.trim() != saved.vault.quick_note_path.trim() {
+        super::quick_note_files::open_vault(app)?;
+    }
+    if previous.vault.json_vault_root() != saved.vault.json_vault_root()
+        && let Some(vault) = app.try_state::<VaultRepository>()
+    {
+        super::vault::try_configure_from_settings(app, &vault, saved, None)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

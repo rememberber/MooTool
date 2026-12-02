@@ -580,28 +580,30 @@ pub fn configure_from_settings(
     settings: &crate::contracts::settings::AppSettings,
     data_root: Option<&Path>,
 ) {
+    if let Err(error) = try_configure_from_settings(app, repository, settings, data_root) {
+        tracing::warn!(error.message = %crate::contracts::error::redact_for_log(&error), "saved JSON Vault is unavailable");
+    }
+}
+
+pub(crate) fn try_configure_from_settings(
+    app: &tauri::AppHandle,
+    repository: &VaultRepository,
+    settings: &crate::contracts::settings::AppSettings,
+    data_root: Option<&Path>,
+) -> Result<(), String> {
     let data_directory = if let Some(root) = data_root {
         root.to_path_buf()
     } else if let Some(config) = app.try_state::<super::native_acceptance::NativeAcceptanceConfig>()
     {
         config.data_root.clone()
     } else {
-        match super::settings::data_directory(app, settings) {
-            Ok(directory) => directory,
-            Err(error) => {
-                tracing::warn!(error.message = %crate::contracts::error::redact_for_log(&error), "JSON Vault data directory is unavailable");
-                return;
-            }
-        }
+        super::settings::data_directory(app, settings)?
     };
     let root = settings.vault.resolved_json_vault(&data_directory);
-    if let Err(error) = std::fs::create_dir_all(&root) {
-        tracing::warn!(error.message = %crate::contracts::error::redact_for_log(&error.to_string()), "JSON Vault directory could not be created");
-        return;
-    }
-    if let Err(error) = repository.configure(app, root) {
-        tracing::warn!(error.message = %crate::contracts::error::redact_for_log(&error), "saved JSON Vault is unavailable");
-    }
+    std::fs::create_dir_all(&root)
+        .map_err(|error| format!("could not prepare JSON Vault directory: {error}"))?;
+    repository.configure(app, root)?;
+    Ok(())
 }
 
 async fn execute_git_operation(

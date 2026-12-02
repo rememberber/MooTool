@@ -8,6 +8,7 @@ import {
   FolderArchive,
   FolderGit2,
   FolderInput,
+  FolderOpen,
   Info,
   Network,
   PanelLeft,
@@ -63,6 +64,9 @@ type SettingsCategory =
   | 'shortcuts'
   | 'about'
 
+type VaultPathSetting = 'quickNotePath' | 'jsonPath'
+type SettingsCredential = 'proxy' | 'git'
+
 const settingsCategories = [
   { id: 'general', label: 'settings.general', icon: Settings2 },
   { id: 'appearance', label: 'settings.appearance', icon: SunMedium },
@@ -105,10 +109,9 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   const category = settingsCategories.find((item) => item.id === activeCategory) ?? settingsCategories[0]
   const [proxyPassword, setProxyPassword] = useState('')
   const [proxyCredential, setProxyCredential] = useState<ProxyCredentialStatus>()
-  const [proxySaving, setProxySaving] = useState(false)
   const [gitToken, setGitToken] = useState('')
-  const [gitTokenDirty, setGitTokenDirty] = useState(false)
   const [gitCredential, setGitCredential] = useState<ProxyCredentialStatus>()
+  const [credentialSaving, setCredentialSaving] = useState<SettingsCredential | null>(null)
   const [deeplKey, setDeeplKey] = useState('')
   const [deeplKeyDirty, setDeeplKeyDirty] = useState(false)
   const [deeplCredential, setDeeplCredential] = useState<ProxyCredentialStatus>()
@@ -127,19 +130,20 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   }, [categoryRequest])
   useEffect(() => { scrollRef.current?.scrollTo(0, 0) }, [activeCategory])
   useEffect(() => {
-    if (activeCategory !== 'network' || proxyCredential) return
+    const loadProxy = activeCategory === 'network' && !proxyCredential
+    const loadGit = activeCategory === 'vault' && !gitCredential
+    if (!loadProxy && !loadGit) return
     let active = true
-    void credentialApi.getProxyStatus().then((next) => {
-      if (active) setProxyCredential(next)
+    const loadStatus = loadProxy ? credentialApi.getProxyStatus : credentialApi.getGitStatus
+    const setCredential = loadProxy ? setProxyCredential : setGitCredential
+    void loadStatus().then((next) => {
+      if (active) setCredential(next)
     }).catch(() => {
-      if (active) setStatus(t('settings.proxyCredentialError'))
+      if (active) setStatus(t(loadProxy ? 'settings.proxyCredentialError' : 'settings.gitCredentialError'))
     })
     return () => { active = false }
-  }, [activeCategory, proxyCredential, t])
+  }, [activeCategory, gitCredential, proxyCredential, t])
   useEffect(() => {
-    void credentialApi.getGitStatus().then(setGitCredential).catch((cause) => {
-      setStatus(`${t('settings.gitCredentialError')}: ${errorMessage(cause)}`)
-    })
     void credentialApi.getDeepLStatus().then(setDeeplCredential).catch((cause) => {
       setStatus(`${t('settings.deeplCredentialError')}: ${errorMessage(cause)}`)
     })
@@ -159,14 +163,13 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     () => JSON.stringify({ ...draft, revision: 0 }) !== JSON.stringify({ ...settings, revision: 0 }),
     [draft, settings]
   )
-  const unsaved = dirty || gitTokenDirty || deeplKeyDirty
+  const unsaved = dirty || deeplKeyDirty
   const hiddenToolIds = new Set(settings.layout.hiddenNavigationToolIds)
-  const proxyBusy = busy || proxySaving || !proxyCredential
   const proxyDisabled = !settings.network.proxyEnabled
 
   async function handleClose(): Promise<void> {
-    if (proxySaving) return
-    if ((unsaved || proxyPassword.length > 0) && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
+    if (credentialSaving) return
+    if ((unsaved || proxyPassword || gitToken) && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
     if (onBack) onBack()
     else window.close()
   }
@@ -181,18 +184,26 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     }
   }
 
-  async function saveProxyPassword(password: string): Promise<void> {
-    if (proxyBusy || (password !== '' && proxyDisabled)) return
-    setProxySaving(true)
+  async function saveCredential(kind: SettingsCredential, value: string): Promise<void> {
+    const proxy = kind === 'proxy'
+    if (busy || credentialSaving || (proxy ? !proxyCredential : !gitCredential)) return
+    if (proxy && proxyDisabled && value) return
+    setCredentialSaving(kind)
     setStatus('')
     try {
-      setProxyCredential(await credentialApi.setProxyPassword(password))
-      setProxyPassword('')
-      setStatus(t(password ? 'settings.proxyPasswordSaved' : 'settings.proxyPasswordCleared'))
+      if (proxy) {
+        setProxyCredential(await credentialApi.setProxyPassword(value))
+        setProxyPassword('')
+        setStatus(t(value ? 'settings.proxyPasswordSaved' : 'settings.proxyPasswordCleared'))
+      } else {
+        setGitCredential(await credentialApi.setGitToken(value))
+        setGitToken('')
+        setStatus(t(value ? 'settings.gitTokenSaved' : 'settings.gitTokenCleared'))
+      }
     } catch {
-      setStatus(t('settings.proxyCredentialError'))
+      setStatus(t(proxy ? 'settings.proxyCredentialError' : 'settings.gitCredentialError'))
     } finally {
-      setProxySaving(false)
+      setCredentialSaving(null)
     }
   }
 
@@ -202,12 +213,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     try {
       const base = draftBase.current
       if (dirty) await save((current) => rebaseSettingsDraft(base, draft, current))
-      if (gitTokenDirty) {
-        const credential = await credentialApi.setGitToken(gitToken)
-        setGitCredential(credential)
-        setGitToken('')
-        setGitTokenDirty(false)
-      }
       if (deeplKeyDirty) {
         const credential = await credentialApi.setDeepLApiKey(deeplKey)
         setDeeplCredential(credential)
@@ -223,7 +228,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   }
 
   async function handleReset(): Promise<void> {
-    if (proxySaving) return
+    if (credentialSaving) return
     setBusy(true)
     setStatus('')
     try {
@@ -237,7 +242,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
       setProxyPassword('')
       setGitToken('')
       setDeeplKey('')
-      setGitTokenDirty(false)
       setDeeplKeyDirty(false)
       setDraft(restored)
       setStatus(t('settings.saved'))
@@ -298,24 +302,15 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     if (directory) setDraft({ ...draft, data: { directory } })
   }
 
-  async function chooseVaultDirectory(kind: 'quickNote' | 'json'): Promise<void> {
-    const current = kind === 'quickNote' ? draft.vault.quickNotePath : draft.vault.jsonPath
-    const directory = await diagnosticsApi.chooseExportDirectory(current)
-    if (directory) setVaultPath(kind, directory)
-  }
-
-  function setVaultPath(kind: 'quickNote' | 'json', value: string): void {
-    const quickNotePath = kind === 'quickNote' ? value : draft.vault.quickNotePath
-    const jsonPath = kind === 'json' ? value : draft.vault.jsonPath
-    setDraft({
-      ...draft,
-      vault: {
-        ...draft.vault,
-        quickNotePath,
-        jsonPath,
-        rootDirectory: jsonPath || null
-      }
-    })
+  async function chooseVaultDirectory(key: VaultPathSetting, initialPath: string): Promise<void> {
+    if (!window.__TAURI_INTERNALS__) return
+    try {
+      const { open } = await import('@tauri-apps/plugin-dialog')
+      const directory = await open({ directory: true, multiple: false, defaultPath: initialPath || undefined, title: t('settings.chooseDirectory') })
+      if (typeof directory === 'string') await commit((current) => updateVaultPath(current, key, directory))
+    } catch (cause) {
+      setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`)
+    }
   }
 
   async function chooseDefaultExportDirectory(): Promise<void> {
@@ -326,7 +321,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   return (
     <section className="settings-page" aria-labelledby="settings-title">
       <header className="settings-page__header">
-        <button className="icon-ghost" type="button" aria-label={t('settings.back')} disabled={proxySaving} onClick={() => void handleClose()}>
+        <button className="icon-ghost" type="button" aria-label={t('settings.back')} disabled={credentialSaving !== null} onClick={() => void handleClose()}>
           <ArrowLeft size={17} />
         </button>
         <h1 id="settings-title">{t('settings.title')}</h1>
@@ -626,40 +621,18 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                     onCommit={(value) => commit((current) => updateNetwork(current, { [key]: value }))}
                   />
                 ))}
-                <SettingRow label={t('settings.proxyPassword')}>
-                  <div className="settings-proxy-secret">
-                    <input
-                      type="password"
-                      value={proxyPassword}
-                      aria-label={t('settings.proxyPassword')}
-                      autoComplete="new-password"
-                      disabled={proxyDisabled || proxyBusy}
-                      placeholder={proxyCredential?.stored ? t('settings.proxyPasswordStored') : ''}
-                      onChange={(event) => setProxyPassword(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' && proxyPassword) void saveProxyPassword(proxyPassword)
-                      }}
-                    />
-                    <button
-                      className="secondary-button"
-                      type="button"
-                      disabled={proxyDisabled || proxyBusy || !proxyPassword}
-                      onClick={() => void saveProxyPassword(proxyPassword)}
-                    >
-                      {t('settings.proxyPasswordSave')}
-                    </button>
-                    {proxyCredential?.stored && (
-                      <button
-                        className="secondary-button settings-proxy-secret__clear"
-                        type="button"
-                        disabled={proxyBusy}
-                        onClick={() => void saveProxyPassword('')}
-                      >
-                        {t('settings.proxyPasswordClear')}
-                      </button>
-                    )}
-                  </div>
-                </SettingRow>
+                <SettingsSecretField
+                  label={t('settings.proxyPassword')}
+                  value={proxyPassword}
+                  stored={proxyCredential?.stored}
+                  disabled={proxyDisabled}
+                  busy={busy || credentialSaving !== null || !proxyCredential}
+                  storedLabel={t('settings.proxyPasswordStored')}
+                  saveLabel={t('settings.proxyPasswordSave')}
+                  clearLabel={t('settings.proxyPasswordClear')}
+                  onChange={setProxyPassword}
+                  onSave={(value) => saveCredential('proxy', value)}
+                />
               </SettingsSection>
 
               <SettingsSection active={activeCategory === 'network'} title={t('settings.group.timeouts')}>
@@ -667,20 +640,14 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                   ['requestTimeoutMs', 'settings.requestTimeout'],
                   ['translationTimeoutMs', 'settings.translationTimeout']
                 ] as const).map(([key, label]) => (
-                  <SettingRow key={key} label={t(label)}>
-                    <input
-                      className="settings-network-timeout"
-                      type="number"
-                      min={1_000}
-                      max={120_000}
-                      value={settings.network[key]}
-                      aria-label={t(label)}
-                      onChange={(event) => {
-                        const value = Number(event.target.value)
-                        void commit((current) => updateNetwork(current, { [key]: value }))
-                      }}
-                    />
-                  </SettingRow>
+                  <SettingsNumberField
+                    key={key}
+                    label={t(label)}
+                    min={1_000}
+                    max={120_000}
+                    value={settings.network[key]}
+                    onChange={(value) => commit((current) => updateNetwork(current, { [key]: value }))}
+                  />
                 ))}
               </SettingsSection>
 
@@ -736,34 +703,78 @@ export function SettingsSurface({ categoryRequest, onBack }: {
           <div className="settings-complex-row"><span>{t('settings.exportDirectory')}</span><div className="settings-directory-field"><code>{draft.tools.exportDirectory || t('settings.exportDirectoryDefault')}</code><button className="secondary-button" type="button" onClick={() => void chooseDefaultExportDirectory()}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.tools.exportDirectory && <button className="secondary-button" type="button" onClick={() => setDraft(updateTools(draft, { exportDirectory: '' }))}>{t('settings.clearDirectory')}</button>}</div></div>
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'vault'}>
-          <div className="settings-complex-row"><span>{t('settings.quickNoteVault')}</span><div className="settings-directory-field"><code>{draft.vault.quickNotePath || t('settings.quickNoteVaultDefault')}</code><button className="secondary-button" type="button" onClick={() => void chooseVaultDirectory('quickNote')}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.vault.quickNotePath && <button className="secondary-button" type="button" onClick={() => setVaultPath('quickNote', '')}>{t('settings.clearDirectory')}</button>}</div></div>
-          <div className="settings-complex-row"><span>{t('settings.jsonVault')}</span><div className="settings-directory-field"><code>{draft.vault.jsonPath || (draft.data.directory ? `${draft.data.directory}/json-vault` : t('settings.jsonVaultDisconnected'))}</code><button className="secondary-button" type="button" onClick={() => void chooseVaultDirectory('json')}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.vault.jsonPath && <button className="secondary-button" type="button" onClick={() => setVaultPath('json', '')}>{t('settings.clearDirectory')}</button>}</div></div>
-          <SettingRow label={t('settings.gitRemote')}><input value={draft.vault.gitRemote} placeholder="https://example.com/notes.git" onChange={(event) => setDraft({ ...draft, vault: { ...draft.vault, gitRemote: event.target.value } })} /></SettingRow>
-          <SettingRow label={t('settings.gitUsername')}><input value={draft.vault.gitUsername} onChange={(event) => setDraft({ ...draft, vault: { ...draft.vault, gitUsername: event.target.value } })} /></SettingRow>
-          <SettingRow label={t('settings.vaultAutoCommit')}>
-            <input type="checkbox" checked={draft.vault.autoCommit} onChange={(event) => setDraft({ ...draft, vault: { ...draft.vault, autoCommit: event.target.checked } })} />
-          </SettingRow>
-          <SettingRow label={t('settings.autoCommitIdleSeconds')}><input type="number" min="5" max="3600" value={draft.vault.autoCommitIdleSeconds} onChange={(event) => setDraft({ ...draft, vault: { ...draft.vault, autoCommitIdleSeconds: event.target.valueAsNumber } })} /></SettingRow>
-          <SettingRow label={t('settings.autoCommitInactiveSeconds')}><input type="number" min="5" max="3600" value={draft.vault.autoCommitInactiveSeconds} onChange={(event) => setDraft({ ...draft, vault: { ...draft.vault, autoCommitInactiveSeconds: event.target.valueAsNumber } })} /></SettingRow>
-          <SettingRow label={t('settings.autoPullMinutes')}><input type="number" min="0" max="1440" value={draft.vault.autoPullMinutes} onChange={(event) => setDraft({ ...draft, vault: { ...draft.vault, autoPullMinutes: event.target.valueAsNumber } })} /></SettingRow>
-          <SettingRow label={t('settings.hideGitignoredFiles')}>
-            <input type="checkbox" checked={draft.vault.hideGitignoredFiles} onChange={(event) => setDraft({ ...draft, vault: { ...draft.vault, hideGitignoredFiles: event.target.checked } })} />
-          </SettingRow>
-          <SettingRow label={t('settings.gitToken')}>
-            <div className="settings-secret-field">
-              <input
-                type="password"
-                value={gitToken}
-                autoComplete="new-password"
-                placeholder={gitCredential?.stored && !gitTokenDirty ? t('settings.gitTokenStored') : t('settings.gitTokenEmpty')}
-                onChange={(event) => { setGitToken(event.target.value); setGitTokenDirty(true) }}
-              />
-              {(gitCredential?.stored || gitTokenDirty) && <button className="secondary-button" type="button" onClick={() => { setGitToken(''); setGitTokenDirty(true) }}>{t('settings.gitTokenClear')}</button>}
-            </div>
-          </SettingRow>
-          <div className="settings-security-note"><strong>{t('settings.proxyPasswordSecurity')}</strong><span>{t('settings.gitTokenSecurityBody', { store: gitCredential?.secureStore ?? t('settings.proxyPasswordStore') })}</span></div>
-        </SettingsSection>
+              <SettingsSection active={activeCategory === 'vault'} title={t('settings.group.vaultPaths')}>
+                {([
+                  ['quickNotePath', 'settings.quickNoteVault', settings.vault.quickNotePath],
+                  ['jsonPath', 'settings.jsonVault', settings.vault.jsonPath.trim() || settings.vault.rootDirectory || '']
+                ] as const).map(([key, label, value]) => (
+                  <SettingsTextField
+                    key={key}
+                    label={t(label)}
+                    value={value}
+                    maxLength={4096}
+                    picker={{
+                      label: `${t('settings.chooseDirectory')} · ${t(label)}`,
+                      onClick: () => chooseVaultDirectory(key, value)
+                    }}
+                    onCommit={(directory) => commit((current) => updateVaultPath(current, key, directory))}
+                  />
+                ))}
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'vault'} title={t('settings.group.git')}>
+                <SettingsTextField
+                  label={t('settings.gitRemote')}
+                  value={settings.vault.gitRemote}
+                  maxLength={2048}
+                  onCommit={(gitRemote) => commit((current) => ({ ...current, vault: { ...current.vault, gitRemote } }))}
+                />
+                <SettingsTextField
+                  label={t('settings.gitUsername')}
+                  value={settings.vault.gitUsername}
+                  maxLength={120}
+                  onCommit={(gitUsername) => commit((current) => ({ ...current, vault: { ...current.vault, gitUsername } }))}
+                />
+                <SettingsSecretField
+                  label={t('settings.gitToken')}
+                  value={gitToken}
+                  stored={gitCredential?.stored}
+                  busy={busy || credentialSaving !== null || !gitCredential}
+                  storedLabel={t('settings.gitTokenStored')}
+                  saveLabel={t('settings.gitTokenSave')}
+                  clearLabel={t('settings.gitTokenClear')}
+                  onChange={setGitToken}
+                  onSave={(value) => saveCredential('git', value)}
+                />
+                <SettingRow label={t('settings.vaultAutoCommit')}>
+                  <Toggle
+                    label={t('settings.vaultAutoCommit')}
+                    checked={settings.vault.autoCommit}
+                    onChange={() => commit((current) => ({ ...current, vault: { ...current.vault, autoCommit: !current.vault.autoCommit } }))}
+                  />
+                </SettingRow>
+                {([
+                  ['autoCommitIdleSeconds', 'settings.autoCommitIdleSeconds', 5, 3600],
+                  ['autoCommitInactiveSeconds', 'settings.autoCommitInactiveSeconds', 5, 3600],
+                  ['autoPullMinutes', 'settings.autoPullMinutes', 0, 1440]
+                ] as const).map(([key, label, min, max]) => (
+                  <SettingsNumberField
+                    key={key}
+                    label={t(label)}
+                    min={min}
+                    max={max}
+                    value={settings.vault[key]}
+                    onChange={(value) => commit((current) => ({ ...current, vault: { ...current.vault, [key]: value } }))}
+                  />
+                ))}
+                <SettingRow label={t('settings.hideGitignoredFiles')}>
+                  <Toggle
+                    label={t('settings.hideGitignoredFiles')}
+                    checked={settings.vault.hideGitignoredFiles}
+                    onChange={() => commit((current) => ({ ...current, vault: { ...current.vault, hideGitignoredFiles: !current.vault.hideGitignoredFiles } }))}
+                  />
+                </SettingRow>
+              </SettingsSection>
 
         <SettingsSection active={activeCategory === 'shortcuts'}>
           <h3 className="settings-subsection">{t('settings.group.shortcuts')}</h3>
@@ -815,7 +826,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                 {status || providerError}
               </div>
               {activeCategory === 'data' && (
-                <button className="secondary-button" type="button" disabled={busy || proxySaving} onClick={() => void handleReset()}>
+                <button className="secondary-button" type="button" disabled={busy || credentialSaving !== null} onClick={() => void handleReset()}>
                   <RotateCcw /> {t('settings.reset')}
                 </button>
               )}
@@ -867,39 +878,115 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
   )
 }
 
-function SettingsTextField({ label, value, disabled, inputMode, maxLength, onCommit }: {
+function SettingsTextField({ label, value, disabled, inputMode, maxLength, picker, onCommit }: {
   label: string
   value: string
-  disabled: boolean
+  disabled?: boolean
   inputMode?: 'numeric'
   maxLength: number
+  picker?: { label: string; onClick: () => void }
   onCommit: (value: string) => void
 }) {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
 
+  const input = (
+    <input
+      className="settings-text-input"
+      type="text"
+      value={draft}
+      aria-label={label}
+      autoComplete="off"
+      spellCheck={false}
+      disabled={disabled}
+      inputMode={inputMode}
+      maxLength={maxLength}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        const next = draft.trim()
+        setDraft(next)
+        if (next !== value) onCommit(next)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
+  return (
+    <SettingRow label={label}>
+      {picker ? (
+        <span className="settings-directory-control">
+          {input}
+          <button type="button" className="secondary-button" aria-label={picker.label} onClick={picker.onClick}>
+            <FolderOpen size={16} />
+          </button>
+        </span>
+      ) : input}
+    </SettingRow>
+  )
+}
+
+function SettingsNumberField({ label, value, min, max, onChange }: {
+  label: string
+  value: number
+  min: number
+  max: number
+  onChange: (value: number) => void
+}) {
   return (
     <SettingRow label={label}>
       <input
-        className="settings-network-text"
-        type="text"
-        value={draft}
+        className="settings-number-input"
+        type="number"
+        min={min}
+        max={max}
+        value={value}
         aria-label={label}
-        autoComplete="off"
-        spellCheck={false}
-        disabled={disabled}
-        inputMode={inputMode}
-        maxLength={maxLength}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => {
-          const next = draft.trim()
-          setDraft(next)
-          if (next !== value) onCommit(next)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
+        onChange={(event) => {
+          const next = Number(event.target.value)
+          if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, Math.round(next))))
         }}
       />
+    </SettingRow>
+  )
+}
+
+function SettingsSecretField({ label, value, stored, busy, disabled, storedLabel, saveLabel, clearLabel, onChange, onSave }: {
+  label: string
+  value: string
+  stored?: boolean
+  busy: boolean
+  disabled?: boolean
+  storedLabel: string
+  saveLabel: string
+  clearLabel: string
+  onChange: (value: string) => void
+  onSave: (value: string) => void
+}) {
+  return (
+    <SettingRow label={label}>
+      <div className="settings-secret-control">
+        <input
+          type="password"
+          value={value}
+          aria-label={label}
+          autoComplete="new-password"
+          disabled={busy || disabled}
+          placeholder={stored ? storedLabel : ''}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && value) onSave(value)
+          }}
+        />
+        <button className="secondary-button" type="button" disabled={busy || disabled || !value} onClick={() => onSave(value)}>
+          {saveLabel}
+        </button>
+        {stored && (
+          <button className="secondary-button settings-secret-control__clear" type="button" disabled={busy} onClick={() => onSave('')}>
+            {clearLabel}
+          </button>
+        )}
+      </div>
     </SettingRow>
   )
 }
@@ -979,6 +1066,13 @@ function updateEditor(settings: AppSettings, patch: Partial<AppSettings['editor'
 
 function updateNetwork(settings: AppSettings, patch: Partial<AppSettings['network']>): AppSettings {
   return { ...settings, network: normalizeNetworkSettings({ ...settings.network, ...patch }) }
+}
+
+function updateVaultPath(settings: AppSettings, key: VaultPathSetting, directory: string): AppSettings {
+  const path = directory.trim()
+  const vault = { ...settings.vault, [key]: path }
+  if (key === 'jsonPath') vault.rootDirectory = path || null
+  return { ...settings, vault }
 }
 
 function updateRuntime(settings: AppSettings, patch: Partial<AppSettings['runtime']>): AppSettings {

@@ -155,6 +155,14 @@ test('settings network visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-network-zh-light.png', visualScreenshotOptions)
 })
 
+test('settings Vault visual baseline', async ({ page }) => {
+  await open(page, '/', 1440, 900)
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: 'Vault', exact: true }).click()
+  await expect(page.locator('.settings-content__header')).toHaveText('Vault')
+  await expect(page.locator('#root')).toHaveScreenshot('settings-vault-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

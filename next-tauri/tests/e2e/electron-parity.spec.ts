@@ -173,7 +173,7 @@ test('Settings open in the workspace and returning restores the selected tool', 
   await expect(settings.getByRole('heading', { name: 'Tool Defaults' })).toBeVisible()
 })
 
-test('General and Appearance persist immediately while a Vault draft survives navigation', async ({ page }) => {
+test('General and Appearance persist immediately while a Tool Defaults draft survives navigation', async ({ page }) => {
   await page.goto('/')
   const settings = page.locator('.settings-page')
   const categories = settings.getByRole('navigation', { name: 'Settings' })
@@ -186,17 +186,17 @@ test('General and Appearance persist immediately while a Vault draft survives na
   await expect(maximize).toBeChecked()
   await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0)
 
-  await categories.getByRole('button', { name: 'Vault', exact: true }).click()
-  const username = settings.getByRole('textbox', { name: 'Git username' })
-  await username.fill('vault-draft-user')
+  await categories.getByRole('button', { name: 'Tool Defaults', exact: true }).click()
+  const qrSize = settings.getByRole('spinbutton', { name: 'Default QR code size' })
+  await qrSize.fill('420')
   await categories.getByRole('button', { name: 'Appearance' }).click()
   await settings.getByRole('button', { name: 'Dark', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.locator('.tool-nav').getByRole('button', { name: 'MooTool', exact: true }).click()
   await expect(settings).toBeHidden()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await categories.getByRole('button', { name: 'Vault', exact: true }).click()
-  await expect(username).toHaveValue('vault-draft-user')
+  await categories.getByRole('button', { name: 'Tool Defaults', exact: true }).click()
+  await expect(qrSize).toHaveValue('420')
   await settings.getByRole('button', { name: 'Save settings' }).click()
   await expect(settings.getByRole('status')).toHaveText('Saved and synchronized')
 
@@ -204,8 +204,8 @@ test('General and Appearance persist immediately while a Vault draft survives na
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(maximize).toBeChecked()
-  await categories.getByRole('button', { name: 'Vault', exact: true }).click()
-  await expect(username).toHaveValue('vault-draft-user')
+  await categories.getByRole('button', { name: 'Tool Defaults', exact: true }).click()
+  await expect(qrSize).toHaveValue('420')
 })
 
 test('Network settings save proxy details on blur and clamp timeouts immediately', async ({ page }) => {
@@ -278,6 +278,97 @@ test('Proxy passwords use the dedicated save and clear actions', async ({ page }
   await expect(settings.getByRole('status')).toHaveText('Proxy password cleared')
   await expect(password).toHaveAttribute('placeholder', '')
   await expect(clear).toHaveCount(0)
+})
+
+test('Vault settings preserve legacy paths and save paths, Git configuration and schedules directly', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'mootool-next-tauri:settings'
+    const saved = JSON.parse(localStorage.getItem(key) || '{}')
+    if (!saved.vault) localStorage.setItem(key, JSON.stringify({ general: { language: 'en-US' }, vault: { rootDirectory: '/legacy-json' } }))
+  })
+  await page.goto('/')
+  const settings = page.locator('.settings-page')
+  const openVault = async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await settings.getByRole('button', { name: 'Vault', exact: true }).click()
+  }
+  await openVault()
+  const notesPath = settings.getByRole('textbox', { name: 'Quick Note Vault', exact: true })
+  const jsonPath = settings.getByRole('textbox', { name: 'JSON Vault', exact: true })
+  const remote = settings.getByRole('textbox', { name: 'Remote repository', exact: true })
+  const username = settings.getByRole('textbox', { name: 'Git username', exact: true })
+  const idle = settings.getByRole('spinbutton', { name: 'Checkpoint after editing idle (seconds)' })
+  const pull = settings.getByRole('spinbutton', { name: 'Auto-pull interval (minutes)' })
+  const autoCommit = settings.getByRole('switch', { name: 'Create Git checkpoints automatically' })
+  const storedVault = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings') || '{}').vault)
+
+  await expect(jsonPath).toHaveValue('/legacy-json')
+  await notesPath.fill('  /notes-vault  ')
+  await notesPath.press('Enter')
+  await expect.poll(storedVault).toMatchObject({ quickNotePath: '/notes-vault', rootDirectory: '/legacy-json' })
+  await jsonPath.fill('')
+  await jsonPath.press('Enter')
+  await expect.poll(storedVault).toMatchObject({ jsonPath: '', rootDirectory: null })
+  await jsonPath.fill('/custom-json')
+  await remote.fill('  https://example.test/vault.git  ')
+  await username.fill('test-user')
+  await idle.fill('2')
+  await pull.fill('1500')
+  await autoCommit.click()
+  await expect(idle).toHaveValue('5')
+  await expect(pull).toHaveValue('1440')
+  await expect(autoCommit).not.toBeChecked()
+  await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0)
+
+  await page.reload()
+  await openVault()
+  await expect(jsonPath).toHaveValue('/custom-json')
+  await expect(notesPath).toHaveValue('/notes-vault')
+  await expect(remote).toHaveValue('https://example.test/vault.git')
+  await expect(username).toHaveValue('test-user')
+  await expect(idle).toHaveValue('5')
+  await expect(pull).toHaveValue('1440')
+  await expect(autoCommit).not.toBeChecked()
+
+  const token = settings.locator('input[aria-label="Git personal token"]')
+  await token.fill('preview-vault-token')
+  await token.press('Enter')
+  await expect(settings.getByRole('status')).toHaveText('Git token saved')
+  await expect(token).toHaveAttribute('placeholder', 'Stored securely')
+  const settingsJson = await page.evaluate(() => localStorage.getItem('mootool-next-tauri:settings'))
+  expect(settingsJson).not.toContain('preview-vault-token')
+  await settings.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect(settings.getByRole('status')).toHaveText('Git token cleared')
+})
+
+test('JSON workspace refreshes a changed Vault path without overwriting unsaved text', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'en-US' }, vault: { jsonPath: '/old-vault' } }))
+  })
+  await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      vaultApi.snapshot = async () => {
+        const rootPath = JSON.parse(localStorage.getItem('mootool-next-tauri:settings')).vault.jsonPath;
+        const relativePath = rootPath === '/old-vault' ? 'old.json' : 'new.json';
+        return { ...browserSnapshot, rootPath, files: [{ relativePath, sizeBytes: 12, modifiedAt: 1 }] };
+      };
+      vaultApi.read = async (relativePath) => ({ relativePath, content: '{"file":"' + relativePath + '"}', fingerprint: relativePath, modifiedAt: 1 });
+    ` })
+  })
+  await page.goto('/?surface=json')
+  const editor = page.locator('.cm-content')
+  await expect(editor).toHaveText('{"file":"old.json"}')
+  await editor.fill('{"unsaved":true}')
+  await page.evaluate(async () => {
+    const { settingsApi } = await import('/src/platform/api/settingsApi.ts')
+    const settings = await settingsApi.get()
+    await settingsApi.update({ ...settings, vault: { ...settings.vault, jsonPath: '/new-vault', rootDirectory: '/new-vault' } })
+  })
+  await expect(page.locator('.json-vault__root')).toHaveText('/new-vault')
+  await expect(page.getByText('new.json', { exact: true })).toBeVisible()
+  await expect(editor).toHaveText('{"unsaved":true}')
+  await expect(page.getByText(/The Vault directory changed/)).toBeVisible()
 })
 
 test('Layout settings update the sidebar immediately and visibility applies only to built-in groups', async ({ page }) => {

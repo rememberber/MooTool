@@ -153,9 +153,10 @@
   font-weight: 600;
 }
 
-.settings-page .settings-row > .settings-network-text,
-.settings-page .settings-row > .settings-network-timeout,
-.settings-page .settings-proxy-secret input[type='password'] {
+.settings-page .settings-row > .settings-text-input,
+.settings-page .settings-row > .settings-number-input,
+.settings-page .settings-directory-control .settings-text-input,
+.settings-page .settings-secret-control input[type='password'] {
   height: 34px;
   min-height: 0;
   padding: 0 10px;
@@ -165,12 +166,31 @@
   border-radius: 6px;
 }
 
-.settings-page .settings-row > .settings-network-text,
-.settings-page .settings-row > .settings-network-timeout {
+.settings-page .settings-row > .settings-text-input,
+.settings-page .settings-row > .settings-number-input {
   width: min(260px, 55%);
 }
 
-.settings-proxy-secret {
+.settings-directory-control {
+  display: flex;
+  align-items: center;
+  width: min(360px, 65%);
+  min-width: 0;
+  gap: 6px;
+}
+
+.settings-page .settings-directory-control .settings-text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-page .settings-directory-control button {
+  width: 34px;
+  flex: 0 0 34px;
+  padding: 0;
+}
+
+.settings-secret-control {
   display: flex;
   min-width: 0;
   justify-content: flex-end;
@@ -179,27 +199,27 @@
   gap: 6px;
 }
 
-.settings-page .settings-proxy-secret input[type='password'] {
+.settings-page .settings-secret-control input[type='password'] {
   width: 200px;
   max-width: 100%;
 }
 
-.settings-page .settings-proxy-secret button {
+.settings-page .settings-secret-control button {
   padding-inline: 10px;
 }
 
-.settings-page .settings-proxy-secret__clear {
+.settings-page .settings-secret-control__clear {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 
-.settings-page .settings-row :is(.settings-network-text, .settings-network-timeout, .settings-proxy-secret input):focus {
+.settings-page .settings-row :is(.settings-text-input, .settings-number-input, .settings-secret-control input):focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-.settings-page .settings-row :is(.settings-network-text, .settings-proxy-secret input):disabled {
+.settings-page .settings-row :is(.settings-text-input, .settings-secret-control input):disabled {
   opacity: 0.5;
 }
 
