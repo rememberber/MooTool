@@ -186,6 +186,9 @@ pub(crate) fn set_tool_webview_visible_owned(
                 .map_err(|error| format!("failed to hide tool WebView: {error}"))?;
         }
         state.mark_visible(tool_id, visible);
+        if tool_id == ManagedToolId::MessageBoard && !visible {
+            super::native_desktop::end_message_board_presentation(app);
+        }
     }
     Ok(state.snapshot(tool_id))
 }
@@ -443,6 +446,10 @@ pub(crate) fn close_tool_webview_owned(
         webview
             .close()
             .map_err(|error| format!("failed to close tool WebView: {error}"))?;
+    }
+    if tool_id == ManagedToolId::MessageBoard {
+        state.mark_visible(tool_id, false);
+        super::native_desktop::end_message_board_presentation(app);
     }
     if let Some(detached) = app.get_window(tool_id.detached_window_label()) {
         detached

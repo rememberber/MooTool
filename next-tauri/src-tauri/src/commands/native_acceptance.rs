@@ -389,9 +389,21 @@ async fn exercise_tool(
         "detach/dock operation count was not 2",
     )?;
 
+    #[cfg(target_os = "macos")]
+    if tool_id == ManagedToolId::MessageBoard {
+        verify_message_board_presentation(app, state.inner()).await?;
+    }
+
     eprintln!("[native-acceptance] {}: close", tool_id.as_str());
     close_and_wait(app, tool_id).await;
     let closed = state.snapshot(tool_id);
+    #[cfg(target_os = "macos")]
+    if tool_id == ManagedToolId::MessageBoard {
+        require(
+            !message_board_awake(app)?,
+            "closing the message board kept the sleep assertion",
+        )?;
+    }
     require(
         !closed.exists && closed.placement == ToolWebviewPlacement::Closed,
         "close did not clear the native WebView session",
@@ -626,6 +638,73 @@ async fn exercise_stress(app: &AppHandle, cycles: u32) -> Result<String, String>
         "{cycles} cycles, {} reparent operations, session preserved",
         after.reparent_operations
     ))
+}
+
+#[cfg(target_os = "macos")]
+fn message_board_awake(app: &AppHandle) -> Result<bool, String> {
+    use super::native_desktop::{MESSAGE_BOARD_SLEEP_OWNER, get_display_sleep_status};
+
+    get_display_sleep_status(app.state(), MESSAGE_BOARD_SLEEP_OWNER.into())
+        .map(|status| status.owned)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+async fn verify_message_board_presentation(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+) -> Result<(), String> {
+    let tool_id = ManagedToolId::MessageBoard;
+    let webview = app
+        .get_webview(tool_id.webview_label())
+        .ok_or("message board WebView is missing")?;
+    let enter = "document.querySelector('.message-board-stage__display').click()";
+    let assert_presenting = |snapshot: ToolWebviewSnapshot, expected: bool| {
+        let digest: serde_json::Value =
+            serde_json::from_str(&snapshot.state_digest).map_err(|error| error.to_string())?;
+        require(
+            digest.get("presenting").and_then(|value| value.as_bool()) == Some(expected),
+            "unexpected message board presentation state",
+        )
+    };
+
+    webview.eval(enter).map_err(|error| error.to_string())?;
+    assert_presenting(wait_for_session(state, tool_id).await?, true)?;
+    require(
+        message_board_awake(app)?,
+        "message board presentation did not prevent display sleep",
+    )?;
+    webview.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))")
+        .map_err(|error| error.to_string())?;
+    assert_presenting(wait_for_session(state, tool_id).await?, false)?;
+    require(
+        !message_board_awake(app)?,
+        "Escape did not release display sleep prevention",
+    )?;
+
+    webview.eval(enter).map_err(|error| error.to_string())?;
+    assert_presenting(wait_for_session(state, tool_id).await?, true)?;
+    require(
+        message_board_awake(app)?,
+        "display sleep prevention was not active before hiding",
+    )?;
+    set_tool_webview_visible_owned(app, state, tool_id, false)
+        .map_err(|error| error.to_string())?;
+    require(
+        !message_board_awake(app)?,
+        "hiding the message board kept the sleep assertion",
+    )?;
+    set_tool_webview_visible_owned(app, state, tool_id, true).map_err(|error| error.to_string())?;
+    assert_presenting(wait_for_session(state, tool_id).await?, false)?;
+
+    webview.eval(enter).map_err(|error| error.to_string())?;
+    assert_presenting(wait_for_session(state, tool_id).await?, true)?;
+    require(
+        message_board_awake(app)?,
+        "re-entering presentation did not prevent display sleep",
+    )?;
+    eprintln!("[native-acceptance] message-board: presentation, Escape and hide passed");
+    Ok(())
 }
 
 async fn wait_for_session(

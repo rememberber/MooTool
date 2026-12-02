@@ -581,6 +581,85 @@ test('PDF cancellation discards staged split outputs and makes the queue editabl
   expect(downloads).toEqual([])
 })
 
+test('Message Board initializes the unsaved default in the configured language', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'ja-JP' } }))
+  })
+  await page.route('**/src/platform/api/settingsApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const getSettings = settingsApi.get;
+      const hydrated = new Promise(resolve => window.addEventListener('hydrate-board-settings', resolve, { once: true }));
+      settingsApi.get = async () => { await hydrated; return getSettings(); };
+    ` })
+  })
+  await page.goto('/?surface=message-board')
+  await expect(page.getByText('正在加载留言板…')).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event('hydrate-board-settings')))
+  await expect(page.getByRole('textbox', { name: 'メッセージ', exact: true })).toHaveValue('少し離れます、すぐ戻ります')
+})
+
+test('Message Board shares the preview with presentation and restores the editor on exit', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri.message-board.v1', JSON.stringify({
+      message: 'Old saved message', theme: 'forest', size: 100, alignment: 'center'
+    }))
+  })
+  await page.goto('/')
+  const openBoard = () => page.getByRole('button', { name: 'Message Board', exact: true }).click()
+  await openBoard()
+  const board = page.locator('.message-board-tool')
+  const stage = board.locator('.message-board-stage')
+  const message = board.locator('.message-board-stage__message')
+  const editor = board.getByRole('textbox', { name: 'Message', exact: true })
+  const present = board.getByRole('button', { name: 'Present', exact: true })
+  await expect(editor).toHaveValue('Old saved message')
+  await expect(stage).toHaveClass(/message-board-stage--forest/)
+
+  await board.getByRole('button', { name: 'Temporarily closed', exact: true }).click()
+  await expect(editor).toHaveValue('Temporarily closed')
+  await expect(stage).toHaveClass(/message-board-stage--coral/)
+  await board.getByRole('button', { name: 'Align left' }).click()
+  await board.getByRole('slider', { name: /Type size/ }).press('ArrowRight')
+  const text = 'Maintenance in progress\nBack in 30 minutes'
+  await editor.fill(text)
+  await expect(board.locator('output')).toHaveText('105%')
+  await expect(message).toHaveCSS('text-align', 'left')
+  await expect.poll(() => message.evaluate((label) => {
+    const frame = label.parentElement!
+    return label.scrollHeight <= frame.clientHeight && label.scrollWidth <= frame.clientWidth
+  })).toBe(true)
+
+  await stage.evaluate((element) => { element.setAttribute('data-original-stage', '') })
+  await present.click()
+  await expect(editor).toBeHidden()
+  await expect(stage).toHaveAttribute('data-original-stage', '')
+  await expect.poll(() => stage.evaluate((element) => {
+    const bounds = element.getBoundingClientRect()
+    return [bounds.top, bounds.left, bounds.width, bounds.height, Boolean(document.fullscreenElement)]
+  })).toEqual([0, 0, 1440, 900, false])
+  await page.keyboard.press('Escape')
+  await expect(editor).toHaveValue(text)
+
+  await present.click()
+  await stage.hover({ position: { x: 1200, y: 180 } })
+  await page.getByRole('button', { name: 'Exit presentation', exact: true }).click()
+  await expect(editor).toBeVisible()
+
+  await present.click()
+  await page.keyboard.press('ControlOrMeta+K')
+  const palette = page.getByRole('dialog')
+  await palette.getByRole('textbox').fill('Calculator')
+  await palette.getByRole('textbox').press('Enter')
+  await expect(page.getByRole('button', { name: 'Calculator', exact: true })).toHaveAttribute('aria-current', 'page')
+  await openBoard()
+  await expect(editor).toBeVisible()
+  await expect(editor).toHaveValue(text)
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.message-board.preferences.v1')!)))
+    .toEqual({ message: text, theme: 'coral', alignment: 'left', size: 105 })
+})
+
 test('System Information refreshes its collection time and copies the active tab', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.route('**/src/platform/api/diagnosticsApi.ts', async (route) => {

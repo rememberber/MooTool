@@ -1,24 +1,17 @@
-import {
-  AlignCenter,
-  AlignLeft,
-  CheckCircle2,
-  Maximize2,
-  Minimize2,
-  Sparkles,
-  Sun,
-  TriangleAlert
-} from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
+import { AlignCenter, AlignLeft, Maximize2, Minimize2, Sparkles, Sun } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { nativeDesktopApi } from '../../platform/api/nativeDesktopApi'
 import { contentFingerprint } from '../../shared/fingerprint'
+import { useSettings } from '../settings/SettingsProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { messageBoardMessages } from './messageBoardMessages'
+import './messageBoardWorkspace.css'
 
 type BoardTheme = 'sunbeam' | 'coral' | 'cobalt' | 'forest' | 'paper' | 'midnight'
 type BoardAlignment = 'left' | 'center'
 type BoardMessageKey = LocalizedMessageKey<typeof messageBoardMessages>
-type BoardNotice = { key: BoardMessageKey } | { raw: string }
 
 interface BoardPreferences {
   message: string
@@ -55,37 +48,29 @@ const themes: Array<{ id: BoardTheme; labelKey: BoardMessageKey; colors: [string
   { id: 'midnight', labelKey: 'theme.midnight', colors: ['#151821', '#e8f0ff'] }
 ]
 
-export function MessageBoardSurface() {
+export function MessageBoardSurface({ active = true }: { active?: boolean }) {
+  const { ready } = useSettings()
   const { t } = useLocalizedMessages(messageBoardMessages)
-  const initial = useRef(readPreferences(t('preset.away')))
-  const [message, setMessage] = useState(initial.current.message)
-  const [theme, setTheme] = useState(initial.current.theme)
-  const [alignment, setAlignment] = useState(initial.current.alignment)
-  const [size, setSize] = useState(initial.current.size)
-  const [presenting, setPresenting] = useState(false)
+  return ready ? <MessageBoard active={active} /> : <div className="tool-webview-placeholder">{t('host.loading')}</div>
+}
+
+function MessageBoard({ active }: { active: boolean }) {
+  const { t } = useLocalizedMessages(messageBoardMessages)
+  const [preferences, setPreferences] = useState(() => readPreferences(t('preset.away')))
+  const { message, theme, alignment, size } = preferences
+  const [presentationRequested, setPresenting] = useState(false)
+  const presenting = presentationRequested && active
   const [displayAwake, setDisplayAwake] = useState(false)
-  const [notice, setNotice] = useState<BoardNotice>({ key: 'notice.ready' })
-  const [failed, setFailed] = useState(false)
   const frameRef = useRef<HTMLDivElement>(null)
   const labelRef = useRef<HTMLDivElement>(null)
   const visibleMessage = message.trim() || t('display.empty')
-  const selectedTheme = themes.find((item) => item.id === theme) ?? themes[0]
-  const noticeText = 'raw' in notice ? notice.raw : t(notice.key)
-  const session = useMemo(() => ({
-    digest: JSON.stringify({
-      messageHash: contentFingerprint(message),
-      theme,
-      alignment,
-      size,
-      presenting
-    }),
-    summary: `${theme} · ${alignment} · ${message.length}/${maximumMessageLength}`
-  }), [alignment, message, presenting, size, theme])
-  const { sessionId, reportError } = useToolSessionReport('message-board', session.digest, session.summary)
+  const { reportError } = useToolSessionReport('message-board', JSON.stringify({
+    messageHash: contentFingerprint(message), theme, alignment, size, presenting
+  }), `${theme} · ${alignment} · ${message.length}/${maximumMessageLength}`)
 
   useEffect(() => {
-    window.localStorage.setItem(storageKey, JSON.stringify({ message, theme, alignment, size }))
-  }, [alignment, message, size, theme])
+    window.localStorage.setItem(storageKey, JSON.stringify(preferences))
+  }, [preferences])
 
   useLayoutEffect(() => {
     const frame = frameRef.current
@@ -99,148 +84,193 @@ export function MessageBoardSurface() {
   }, [alignment, presenting, size, visibleMessage])
 
   useEffect(() => {
-    const onFullscreenChange = () => {
-      if (presenting && !document.fullscreenElement) setPresenting(false)
+    if (!active) setPresenting(false)
+  }, [active])
+
+  useEffect(() => {
+    const exitWhenHidden = () => { if (document.hidden) setPresenting(false) }
+    document.addEventListener('visibilitychange', exitWhenHidden)
+    let disposed = false
+    let stopListening: (() => void) | undefined
+    if (window.__TAURI_INTERNALS__) {
+      void listen('mootool://message-board-hidden', () => setPresenting(false)).then((unlisten) => {
+        if (disposed) unlisten()
+        else stopListening = unlisten
+      }).catch(() => undefined)
     }
-    document.addEventListener('fullscreenchange', onFullscreenChange)
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange)
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', exitWhenHidden)
+      stopListening?.()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!presenting) return
+    const exitOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      setPresenting(false)
+    }
+    window.addEventListener('keydown', exitOnEscape, true)
+    return () => window.removeEventListener('keydown', exitOnEscape, true)
   }, [presenting])
 
   useEffect(() => {
-    if (!presenting || !window.__TAURI_INTERNALS__) {
-      setDisplayAwake(false)
-      return
-    }
+    if (!presenting || !window.__TAURI_INTERNALS__) return
     let disposed = false
     void nativeDesktopApi.setDisplaySleepPrevention('message-board-presentation', true)
-      .then((status) => {
-        if (!disposed) setDisplayAwake(status.active)
-      })
-      .catch(() => {
-        if (!disposed) setDisplayAwake(false)
-      })
+      .then((status) => { if (!disposed) setDisplayAwake(status.owned) })
+      .catch(() => undefined)
     return () => {
       disposed = true
       setDisplayAwake(false)
-      void nativeDesktopApi.setDisplaySleepPrevention('message-board-presentation', false)
+      void nativeDesktopApi.setDisplaySleepPrevention('message-board-presentation', false).catch(() => undefined)
     }
   }, [presenting])
 
-  async function enterPresentation(): Promise<void> {
-    setPresenting(true)
-    setFailed(false)
-    setNotice({ key: 'notice.presenting' })
-    try {
-      if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
-    } catch {
-      // The tool WebView still enters an edge-to-edge presentation if native fullscreen is denied.
-    }
-  }
-
-  async function exitPresentation(): Promise<void> {
-    setPresenting(false)
-    if (document.fullscreenElement) {
-      try {
-        await document.exitFullscreen()
-      } catch {
-        // State is already restored even if the host rejects the fullscreen exit request.
-      }
-    }
-  }
-
-  if (presenting) {
-    return (
-      <main
-        className={`message-display message-display--${theme} message-display--${alignment}`}
-        style={{ background: selectedTheme.colors[0], color: selectedTheme.colors[1] }}
-        onDoubleClick={() => void exitPresentation()}
-      >
-        <div className="message-display-frame" ref={frameRef}>
-          <div ref={labelRef}>{visibleMessage}</div>
-        </div>
-        <div className="message-display-meta">
-          <span>{displayAwake ? t('display.awake') : t('display.mode')}</span>
-          <button type="button" onClick={() => void exitPresentation()}><Minimize2 />{t('action.exit')}</button>
-        </div>
-      </main>
-    )
+  function selectPreset(preset: (typeof presets)[number]): void {
+    setPreferences((current) => ({ ...current, message: t(preset.messageKey), theme: preset.theme }))
   }
 
   return (
-    <main className="utility-workbench message-board-workbench message-board-workbench--display">
-      <header className="utility-header">
-        <h1 className="visually-hidden">{t('title')}</h1>
-        <div className="message-display-header-actions">
-          <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-          <button className="primary-button" type="button" onClick={() => void enterPresentation()}>
-            <Maximize2 />{t('action.start')}
-          </button>
-        </div>
-      </header>
+    <section className={presenting ? 'message-board-tool message-board-tool--presenting' : 'message-board-tool'}>
+      <h1 className="visually-hidden">{t('title')}</h1>
 
-      <section className="message-display-layout">
-        <aside className="message-display-controls">
-          <section>
-            <header><Sparkles /><strong>{t('content.title')}</strong></header>
+      <div className="message-board-workspace">
+        <aside className="message-board-controls">
+          <section className="message-board-control-section message-board-composer">
+            <header data-tauri-drag-region>
+              <label htmlFor="message-board-input">{t('content.title')}</label>
+              <span data-tauri-drag-region>{message.length}/{maximumMessageLength}</span>
+            </header>
             <textarea
+              id="message-board-input"
               value={message}
               maxLength={maximumMessageLength}
+              rows={3}
               placeholder={t('content.placeholder')}
-              onChange={(event) => setMessage(event.target.value)}
+              onChange={(event) => setPreferences({ ...preferences, message: event.currentTarget.value })}
             />
-            <small>{message.length} / {maximumMessageLength}</small>
-            <div className="message-display-preset-grid">
-              {presets.map((preset) => (
-                <button type="button" key={preset.messageKey} onClick={() => {
-                  setMessage(t(preset.messageKey))
-                  setTheme(preset.theme)
-                }}>{t(preset.messageKey)}</button>
-              ))}
+            <p>{t('content.hint')}</p>
+          </section>
+
+          <section className="message-board-control-section">
+            <header>
+              <h2>{t('presets.title')}</h2>
+              <Sparkles size={14} aria-hidden="true" />
+            </header>
+            <div className="message-board-presets">
+              {presets.map((preset) => {
+                const label = t(preset.messageKey)
+                return (
+                  <button
+                    className={message === label ? 'message-board-preset message-board-preset--active' : 'message-board-preset'}
+                    type="button"
+                    key={preset.messageKey}
+                    onClick={() => selectPreset(preset)}
+                  >
+                    <span className={`message-board-preset__dot message-board-preset__dot--${preset.theme}`} />
+                    {label}
+                  </button>
+                )
+              })}
             </div>
           </section>
 
-          <section>
-            <header><Sun /><strong>{t('style.title')}</strong></header>
-            <div className="message-display-themes">
+          <section className="message-board-control-section">
+            <header><h2>{t('style.title')}</h2></header>
+            <div className="message-board-themes">
               {themes.map((item) => (
                 <button
+                  className={theme === item.id ? 'message-board-theme message-board-theme--active' : 'message-board-theme'}
                   type="button"
-                  key={item.id}
-                  title={t(item.labelKey)}
                   aria-label={t(item.labelKey)}
                   aria-pressed={theme === item.id}
-                  style={{ background: item.colors[0], color: item.colors[1] }}
-                  onClick={() => setTheme(item.id)}
-                >{theme === item.id ? '✓' : ''}</button>
+                  key={item.id}
+                  onClick={() => setPreferences((current) => ({ ...current, theme: item.id }))}
+                >
+                  <span style={{ background: item.colors[0] }} />
+                  <span style={{ background: item.colors[1] }} />
+                </button>
               ))}
             </div>
-            <div className="message-display-options">
-              <button type="button" aria-pressed={alignment === 'left'} onClick={() => setAlignment('left')}><AlignLeft />{t('align.left')}</button>
-              <button type="button" aria-pressed={alignment === 'center'} onClick={() => setAlignment('center')}><AlignCenter />{t('align.center')}</button>
+
+            <div className="message-board-format-row">
+              <label htmlFor="message-board-size">
+                <span>{t('size.label')}</span>
+                <output>{size}%</output>
+              </label>
+              <input
+                id="message-board-size"
+                type="range"
+                min="70"
+                max="130"
+                step="5"
+                value={size}
+                onChange={(event) => setPreferences({ ...preferences, size: Number(event.currentTarget.value) })}
+              />
+              <div className="message-board-alignment" role="group" aria-label={t('align.label')}>
+                <button
+                  type="button"
+                  className={alignment === 'left' ? 'message-board-alignment__active' : ''}
+                  aria-label={t('align.left')}
+                  aria-pressed={alignment === 'left'}
+                  onClick={() => setPreferences((current) => ({ ...current, alignment: 'left' }))}
+                >
+                  <AlignLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={alignment === 'center' ? 'message-board-alignment__active' : ''}
+                  aria-label={t('align.center')}
+                  aria-pressed={alignment === 'center'}
+                  onClick={() => setPreferences((current) => ({ ...current, alignment: 'center' }))}
+                >
+                  <AlignCenter size={15} />
+                </button>
+              </div>
             </div>
-            <label className="message-display-size">{t('size.label')}
-              <input type="range" min="70" max="130" value={size} onChange={(event) => setSize(Number(event.target.value))} />
-              <span>{size}%</span>
-            </label>
           </section>
         </aside>
 
-        <section className="message-display-preview" style={{ background: selectedTheme.colors[0], color: selectedTheme.colors[1] }}>
-          <div className={`message-display-frame message-display-frame--${alignment}`} ref={frameRef}>
-            <div ref={labelRef}>{visibleMessage}</div>
+        <main className={`message-board-stage message-board-stage--${theme} message-board-stage--${alignment}`}
+          onDoubleClick={presenting ? () => setPresenting(false) : undefined} data-tauri-drag-region={presenting ? undefined : true}>
+          <div className="message-board-stage__orb message-board-stage__orb--one" />
+          <div className="message-board-stage__orb message-board-stage__orb--two" />
+          <header className="message-board-stage__header" data-tauri-drag-region={presenting ? undefined : true}>
+            <span><i />{t('stage.badge')}</span>
+            <div className="message-board-stage__drag-zone" aria-hidden="true" data-tauri-drag-region={presenting ? undefined : true} />
+            <div className="message-board-stage__actions">
+              {displayAwake ? (
+                <small className="message-board-stage__awake" role="status">
+                  <Sun size={12} aria-hidden="true" />{t('display.awake')}
+                </small>
+              ) : <small>{t('stage.badgeEnglish')}</small>}
+              {!presenting && (
+                <button className="message-board-stage__display" type="button" onClick={() => setPresenting(true)}>
+                  <Maximize2 size={15} />{t('action.start')}
+                </button>
+              )}
+            </div>
+          </header>
+          <div className="message-board-stage__message-frame" ref={frameRef}>
+            <div className="message-board-stage__message" ref={labelRef}>{visibleMessage}</div>
           </div>
-          <span>{t('preview.hint')}</span>
-        </section>
-
-      </section>
-
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-        <span>{t('footer.capabilities')}</span>
-        <code>{session.summary}</code>
-      </footer>
+          <footer>
+            <span>{t('stage.footer')}</span>
+            <i />
+          </footer>
+          {presenting && (
+            <button className="message-board-stage__exit glass-control" type="button" aria-label={t('action.exit')} onClick={() => setPresenting(false)}>
+              <Minimize2 size={15} />{t('action.exitHint')}
+            </button>
+          )}
+        </main>
+      </div>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-    </main>
+    </section>
   )
 }
 
@@ -268,7 +298,7 @@ function readPreferences(fallbackMessage: string): BoardPreferences {
       message: typeof value.message === 'string' ? value.message.slice(0, maximumMessageLength) : fallback.message,
       theme: themes.some((item) => item.id === value.theme) ? value.theme as BoardTheme : fallback.theme,
       alignment: value.alignment === 'left' || value.alignment === 'center' ? value.alignment : fallback.alignment,
-      size: typeof value.size === 'number' ? Math.min(130, Math.max(70, value.size)) : fallback.size
+      size: typeof value.size === 'number' && Number.isFinite(value.size) ? Math.min(130, Math.max(70, value.size)) : fallback.size
     }
   } catch {
     return fallback

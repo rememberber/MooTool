@@ -13,7 +13,7 @@ export function MessageBoardHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="message-board" title={t('title')}>
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <MessageBoardSurface />
+        <MessageBoardSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

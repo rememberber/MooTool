@@ -882,6 +882,7 @@ fn hide_product_windows<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     app.hide()
         .map_err(|error| format!("failed to hide macOS application: {error}"))?;
+    super::native_desktop::end_message_board_presentation(app);
     *lifecycle
         .hidden_windows
         .lock()

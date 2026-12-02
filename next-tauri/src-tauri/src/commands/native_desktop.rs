@@ -3,7 +3,7 @@ use std::{collections::HashSet, sync::Mutex};
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use keepawake::KeepAwake;
 use mouse_position::mouse_position::Mouse;
-use tauri::Manager;
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, Webview};
 use tokio::sync::Mutex as AsyncMutex;
 use xcap::Monitor;
 
@@ -11,12 +11,15 @@ use crate::{
     contracts::{
         error::AppResult,
         native_desktop::{DisplaySleepStatus, ScreenCaptureResult, ScreenColorSample},
+        tool_webview::ManagedToolId,
     },
     repositories::local_data::LocalDataRepository,
+    state::ToolWebviewManager,
 };
 
 const MAX_CAPTURED_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 const MAX_MONITORS: usize = 16;
+pub(super) const MESSAGE_BOARD_SLEEP_OWNER: &str = "message-board-presentation";
 
 #[derive(Default)]
 pub struct NativeDesktopManager {
@@ -61,15 +64,31 @@ pub fn get_display_sleep_status(
 
 #[tauri::command]
 pub fn set_display_sleep_prevention(
+    caller: Webview,
     manager: tauri::State<'_, NativeDesktopManager>,
     owner: String,
     enabled: bool,
 ) -> AppResult<DisplaySleepStatus> {
     validate_sleep_owner(&owner)?;
+    let board_start = enabled && owner == MESSAGE_BOARD_SLEEP_OWNER;
+    let window_visible = !board_start || caller.window().is_visible().unwrap_or(false);
     let mut guard = manager
         .display_sleep
         .lock()
         .map_err(|_| "display sleep state is unavailable")?;
+    if board_start
+        && (caller.label() != ManagedToolId::MessageBoard.webview_label()
+            || !window_visible
+            || !caller
+                .state::<ToolWebviewManager>()
+                .snapshot(ManagedToolId::MessageBoard)
+                .visible)
+    {
+        return Ok(DisplaySleepStatus {
+            active: guard.token.is_some(),
+            owned: false,
+        });
+    }
     if enabled && !guard.owners.contains(&owner) {
         guard.owners.insert(owner.clone());
     } else if !enabled {
@@ -95,6 +114,22 @@ pub fn set_display_sleep_prevention(
         active: guard.token.is_some(),
         owned: guard.owners.contains(&owner),
     })
+}
+
+pub(super) fn end_message_board_presentation<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(manager) = app.try_state::<NativeDesktopManager>()
+        && let Ok(mut guard) = manager.display_sleep.lock()
+    {
+        guard.owners.remove(MESSAGE_BOARD_SLEEP_OWNER);
+        if guard.owners.is_empty() {
+            guard.token = None;
+        }
+    }
+    let _ = app.emit_to(
+        EventTarget::webview(ManagedToolId::MessageBoard.webview_label()),
+        "mootool://message-board-hidden",
+        (),
+    );
 }
 
 #[tauri::command]

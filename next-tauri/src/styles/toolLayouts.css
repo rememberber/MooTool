@@ -225,8 +225,7 @@
 
 .http-workbench,
 .image-workbench,
-.quick-note-workbench,
-.message-board-workbench {
+.quick-note-workbench {
   padding: 0;
   gap: 0;
   background: var(--workspace);
@@ -242,8 +241,7 @@
 .image-workbench .image-layout,
 .image-workbench .image-preview,
 .quick-note-workbench .quick-note-layout,
-.quick-note-workbench .quick-note-editor,
-.message-board-workbench .message-display-layout {
+.quick-note-workbench .quick-note-editor {
   height: 100%;
   min-height: 0;
   border: 0;
@@ -624,42 +622,6 @@
   max-width: 100%;
   height: auto;
   margin: 8px 0;
-}
-
-.message-board-workbench .message-display-layout {
-  grid-template-columns: 300px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(120px, 180px);
-  gap: 0;
-  height: 100%;
-  padding: 0;
-}
-
-.message-board-workbench .message-display-controls,
-.message-board-workbench .message-display-saved,
-.message-board-workbench .message-display-preview {
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.message-board-workbench .message-display-controls {
-  grid-column: 1;
-  grid-row: 1;
-  background: var(--surface);
-  border-right: 1px solid var(--border-soft);
-}
-
-.message-board-workbench .message-display-saved {
-  grid-column: 1;
-  grid-row: 2;
-  background: var(--surface-soft);
-  border-top: 1px solid var(--border-soft);
-  border-right: 1px solid var(--border-soft);
-}
-
-.message-board-workbench .message-display-preview {
-  grid-column: 2;
-  grid-row: 1 / span 2;
 }
 
 /* Remaining tools share Electron's full-height columns instead of floating cards. */
