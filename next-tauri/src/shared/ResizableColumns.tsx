@@ -8,6 +8,7 @@ interface ResizableColumnsProps {
   legacyId?: string
   className?: string
   stacked?: boolean
+  overlayDivider?: boolean
   initialPrimary: number
   defaultSizes?: [number, number]
   minPrimary?: number
@@ -18,7 +19,7 @@ interface ResizableColumnsProps {
 export function ResizableColumns({
   id,
   legacyId,
-  className = '', stacked = false,
+  className = '', stacked = false, overlayDivider = false,
   initialPrimary,
   defaultSizes,
   minPrimary = 180,
@@ -32,6 +33,7 @@ export function ResizableColumns({
   const stored = storedPaneSizes(settings.layout.paneSizes, id, legacyId, 2)
   const [ratios, setRatios] = useState<number[] | null>(stored)
   const panels = Children.toArray(children)
+  const dividerWidth = overlayDivider ? 0 : 6
 
   useEffect(() => {
     if (dragging) return
@@ -46,14 +48,14 @@ export function ResizableColumns({
       return
     }
     const width = containerRef.current?.getBoundingClientRect().width ?? 0
-    if (width < minPrimary + minSecondary + 6) return
-    const secondary = Math.max(minSecondary, width - initialPrimary - 6)
+    if (width < minPrimary + minSecondary + dividerWidth) return
+    const secondary = Math.max(minSecondary, width - initialPrimary - dividerWidth)
     setRatios(normalizePaneSizeList([initialPrimary, secondary]))
-  }, [defaultSizes, id, initialPrimary, legacyId, minPrimary, minSecondary, ratios, settings.layout.paneSizes])
+  }, [defaultSizes, dividerWidth, id, initialPrimary, legacyId, minPrimary, minSecondary, ratios, settings.layout.paneSizes])
 
   function widthRatios(primary: number): number[] {
-    const width = containerRef.current?.getBoundingClientRect().width ?? primary + minSecondary + 6
-    const available = Math.max(minPrimary + minSecondary, width - 6)
+    const width = containerRef.current?.getBoundingClientRect().width ?? primary + minSecondary + dividerWidth
+    const available = Math.max(minPrimary + minSecondary, width - dividerWidth)
     const nextPrimary = Math.round(Math.max(minPrimary, Math.min(primary, available - minSecondary)))
     return normalizePaneSizeList([nextPrimary, available - nextPrimary])
   }
@@ -72,10 +74,10 @@ export function ResizableColumns({
   }
 
   const columns = ratios
-    ? `minmax(${minPrimary}px, ${ratios[0]}fr) 6px minmax(${minSecondary}px, ${ratios[1]}fr)`
+    ? `minmax(${minPrimary}px, ${ratios[0]}fr) ${dividerWidth}px minmax(${minSecondary}px, ${ratios[1]}fr)`
     : defaultSizes
-      ? `minmax(${minPrimary}px, ${defaultSizes[0]}fr) 6px minmax(${minSecondary}px, ${defaultSizes[1]}fr)`
-      : `${initialPrimary}px 6px minmax(${minSecondary}px, 1fr)`
+      ? `minmax(${minPrimary}px, ${defaultSizes[0]}fr) ${dividerWidth}px minmax(${minSecondary}px, ${defaultSizes[1]}fr)`
+      : `${initialPrimary}px ${dividerWidth}px minmax(${minSecondary}px, 1fr)`
 
   return (
     <section
@@ -85,7 +87,7 @@ export function ResizableColumns({
     >
       {panels[0]}
       {!stacked && <div
-        className="resize-separator"
+        className={overlayDivider ? 'resize-separator resize-separator--overlay' : 'resize-separator'}
         role="separator"
         aria-label={t('layout.resizePanels')}
         aria-orientation="vertical"
@@ -98,7 +100,7 @@ export function ResizableColumns({
             return
           }
           const width = containerRef.current?.getBoundingClientRect().width ?? initialPrimary + minSecondary + 6
-          const secondary = Math.max(minSecondary, width - initialPrimary - 6)
+          const secondary = Math.max(minSecondary, width - initialPrimary - dividerWidth)
           persist(normalizePaneSizeList([initialPrimary, secondary]))
         }}
         onPointerDown={(event) => {
@@ -121,8 +123,8 @@ export function ResizableColumns({
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
           event.preventDefault()
-          const width = containerRef.current?.getBoundingClientRect().width ?? initialPrimary + minSecondary + 6
-          const available = Math.max(minPrimary + minSecondary, width - 6)
+          const width = containerRef.current?.getBoundingClientRect().width ?? initialPrimary + minSecondary + dividerWidth
+          const available = Math.max(minPrimary + minSecondary, width - dividerWidth)
           const current = (ratios?.[0] ?? initialPrimary / available) * available
           persist(widthRatios(current + (event.key === 'ArrowLeft' ? -16 : 16)))
         }}

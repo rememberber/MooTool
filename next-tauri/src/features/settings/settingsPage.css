@@ -1,0 +1,245 @@
+.settings-page {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: 56px minmax(0, 1fr);
+  background: var(--surface);
+  container-type: inline-size;
+}
+
+.settings-page__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 20px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.settings-page__header h1 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.settings-page .settings-page__header > .icon-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.settings-page .settings-page__header > .icon-ghost:hover {
+  background: var(--control-hover-soft);
+}
+
+.settings-layout {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+
+.settings-nav {
+  min-height: 0;
+  padding: 14px 10px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.settings-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 35px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text-body);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.settings-page .settings-nav__item svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+.settings-nav__item:hover {
+  background: var(--control-hover-soft);
+}
+
+.settings-nav__item--active,
+.settings-nav__item--active:hover {
+  color: var(--text-strong);
+  background: var(--control-active);
+}
+
+.settings-content {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: 64px minmax(0, 1fr) auto;
+}
+
+.settings-content__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.settings-content__header h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.settings-page .settings-content__header > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.settings-scroll {
+  min-height: 0;
+  padding: 24px 28px 40px;
+  overflow-y: auto;
+}
+
+.settings-group {
+  width: min(100%, 680px);
+  margin-bottom: 30px;
+}
+
+.settings-group > header {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.settings-group h3 {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-group > header + .settings-group__rows {
+  border-top: 1px solid var(--border-soft);
+}
+
+.settings-group__rows > .settings-row {
+  min-height: 56px;
+  gap: 24px;
+}
+
+.settings-page .settings-row > select {
+  width: min(260px, 55%);
+  height: 34px;
+  padding: 0 10px;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.settings-page .settings-segmented {
+  border-radius: 8px;
+}
+
+.settings-page .settings-segmented button {
+  padding-inline: 11px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.settings-page .settings-segmented button.settings-segmented--active {
+  font-weight: 500;
+}
+
+.settings-row__hint {
+  display: block;
+  max-width: 320px;
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.settings-toggle {
+  width: 38px;
+  height: 22px;
+  flex: 0 0 38px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-control-hover);
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.settings-toggle span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+  transition: transform 140ms ease;
+}
+
+.settings-toggle[aria-checked='true'] {
+  background: var(--accent);
+}
+
+.settings-toggle[aria-checked='true'] span {
+  transform: translateX(16px);
+}
+
+.settings-page .settings-footer {
+  padding: 8px 28px;
+}
+
+.settings-page .accent-options {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@container (max-width: 660px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-layout > .resize-separator {
+    display: none;
+  }
+
+  .settings-nav {
+    display: flex;
+    padding: 8px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-soft);
+    overflow: auto hidden;
+  }
+
+  .settings-nav__item {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .settings-content__header,
+  .settings-scroll {
+    padding-inline: 16px;
+  }
+}

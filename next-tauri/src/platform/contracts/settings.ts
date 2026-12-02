@@ -137,7 +137,7 @@ export interface SettingsApi {
   get(): Promise<AppSettings>
   update(settings: AppSettings): Promise<AppSettings>
   reset(): Promise<AppSettings>
-  openWindow(): Promise<void>
+  openWindow(category?: string): Promise<void>
   subscribe(listener: SettingsListener): Promise<UnlistenSettings>
 }
 

@@ -117,8 +117,18 @@ for (const surface of productSurfaces) {
 }
 
 test('settings visual baseline', async ({ page }) => {
-  await open(page, '/?surface=settings')
+  await open(page, '/')
+  await page.locator('.sidebar-settings-button').click()
+  await expect(page.locator('.settings-content__header')).toHaveText('常规')
   await expect(page.locator('#root')).toHaveScreenshot('settings.png', { maxDiffPixelRatio: 0.01 })
+})
+
+test('settings appearance visual baseline', async ({ page }) => {
+  await open(page, '/', 1080, 820, { locale: 'en-US', theme: 'dark' })
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.locator('.settings-content__header')).toHaveText('Appearance')
+  await expect(page.locator('#root')).toHaveScreenshot('settings-appearance-en-dark.png', visualScreenshotOptions)
 })
 
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {

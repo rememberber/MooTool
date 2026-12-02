@@ -1,23 +1,23 @@
 import {
+  ArrowLeft,
   Check,
+  Code2,
   Command,
   Database,
   FileDown,
   FolderArchive,
   FolderGit2,
   FolderInput,
-  Globe2,
   Info,
-  Languages,
-  MonitorCog,
+  Network,
   PanelLeft,
   RefreshCw,
   RotateCcw,
   Save,
+  Settings2,
   SlidersHorizontal,
-  Terminal,
-  Wrench,
-  X
+  SquareTerminal,
+  SunMedium
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import brandLogo from '../../assets/brand/mootool-logo.png'
@@ -47,6 +47,8 @@ import { GlobalShortcutSettings } from './GlobalShortcutSettings'
 import { useSettings } from './SettingsProvider'
 import { UpdateCard } from './UpdateCard'
 import { ProductImportCard } from './ProductImportCard'
+import { rebaseSettingsDraft } from './settingsDraft'
+import './settingsPage.css'
 
 type SettingsCategory =
   | 'general'
@@ -61,37 +63,38 @@ type SettingsCategory =
   | 'shortcuts'
   | 'about'
 
-const SETTINGS_CATEGORY_KEY = 'mootool-next-tauri:settings-category'
-
 const settingsCategories = [
-  { id: 'general', label: 'settings.general', icon: Languages },
-  { id: 'appearance', label: 'settings.appearance', icon: MonitorCog },
+  { id: 'general', label: 'settings.general', icon: Settings2 },
+  { id: 'appearance', label: 'settings.appearance', icon: SunMedium },
   { id: 'layout', label: 'settings.layout', icon: PanelLeft },
-  { id: 'editor', label: 'settings.editor', icon: SlidersHorizontal },
-  { id: 'network', label: 'settings.network', icon: Globe2 },
+  { id: 'editor', label: 'settings.editor', icon: Code2 },
+  { id: 'network', label: 'settings.network', icon: Network },
   { id: 'data', label: 'settings.data', icon: Database },
   { id: 'vault', label: 'settings.vault', icon: FolderGit2 },
-  { id: 'runtime', label: 'settings.runtimeOnly', icon: Terminal },
-  { id: 'tools', label: 'settings.tools', icon: Wrench },
+  { id: 'runtime', label: 'settings.runtimeOnly', icon: SquareTerminal },
+  { id: 'tools', label: 'settings.tools', icon: SlidersHorizontal },
   { id: 'shortcuts', label: 'settings.shortcuts', icon: Command },
   { id: 'about', label: 'settings.about', icon: Info }
 ] as const
 
-function readInitialCategory(): SettingsCategory {
-  const requested = new URLSearchParams(window.location.search).get('category')
-    ?? window.localStorage.getItem(SETTINGS_CATEGORY_KEY)
-  window.localStorage.removeItem(SETTINGS_CATEGORY_KEY)
-  return settingsCategories.some((category) => category.id === requested) ? requested as SettingsCategory : 'general'
+function normalizeCategory(requested?: string | null): SettingsCategory {
+  return settingsCategories.find((category) => category.id === requested)?.id ?? 'general'
 }
 
-export function SettingsSurface() {
-  const { settings, save, reset, error: providerError } = useSettings()
+export function SettingsSurface({ categoryRequest, onBack }: {
+  categoryRequest?: { category?: string }
+  onBack?: () => void
+}) {
+  const { settings, ready, save, reset, error: providerError } = useSettings()
   const { t, toolTitle, locale } = useI18n()
   const dialog = useDesktopDialog()
   const [draft, setDraft] = useState(settings)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const [activeCategory, setActiveCategory] = useState<SettingsCategory>(readInitialCategory)
+  const [activeCategory, setActiveCategory] = useState(() => normalizeCategory(
+    categoryRequest?.category ?? new URLSearchParams(window.location.search).get('category')
+  ))
+  const category = settingsCategories.find((item) => item.id === activeCategory) ?? settingsCategories[0]
   const [proxyPassword, setProxyPassword] = useState('')
   const [proxyPasswordDirty, setProxyPasswordDirty] = useState(false)
   const [proxyCredential, setProxyCredential] = useState<ProxyCredentialStatus>()
@@ -104,17 +107,17 @@ export function SettingsSurface() {
   const [runtimeStatuses, setRuntimeStatuses] = useState<CodeRuntimeStatus[]>([])
   const [runtimeDetecting, setRuntimeDetecting] = useState(false)
   const [aboutVersion, setAboutVersion] = useState('')
-  const allowCloseRef = useRef(false)
-
-  const draftRef = useRef(draft)
-  draftRef.current = draft
-  useEffect(() => setDraft(settings), [settings])
+  const draftBase = useRef(settings)
+  const scrollRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const root = document.documentElement
-    const fontSize = Math.min(18, Math.max(12, draft.appearance.fontSize || 13))
-    root.dataset.interfaceStyle = draft.appearance.interfaceStyle
-    root.style.setProperty('--app-font-size', `${fontSize}px`)
-  }, [draft.appearance.fontSize, draft.appearance.interfaceStyle])
+    const previous = draftBase.current
+    draftBase.current = settings
+    setDraft((current) => rebaseSettingsDraft(previous, current, settings))
+  }, [settings])
+  useEffect(() => {
+    if (categoryRequest) setActiveCategory(normalizeCategory(categoryRequest.category))
+  }, [categoryRequest])
+  useEffect(() => { scrollRef.current?.scrollTo(0, 0) }, [activeCategory])
   useEffect(() => {
     void credentialApi.getProxyStatus().then(setProxyCredential).catch((cause) => {
       setStatus(`${t('settings.proxyCredentialError')}: ${errorMessage(cause)}`)
@@ -143,36 +146,24 @@ export function SettingsSurface() {
   )
   const unsaved = dirty || proxyPasswordDirty || gitTokenDirty || deeplKeyDirty
 
-  useEffect(() => {
-    if (!window.__TAURI_INTERNALS__) return
-    let dispose: (() => void) | undefined
-    let cancelled = false
-    void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
-      const currentWindow = getCurrentWindow()
-      dispose = await currentWindow.onCloseRequested(async (event) => {
-        if (allowCloseRef.current || !unsaved) return
-        event.preventDefault()
-        if (await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) {
-          allowCloseRef.current = true
-          await currentWindow.destroy()
-        }
-      })
-      if (cancelled) dispose()
-    })
-    return () => { cancelled = true; dispose?.() }
-  }, [dialog, t, unsaved])
-
   async function handleClose(): Promise<void> {
     if (unsaved && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
-    allowCloseRef.current = true
-    await closeWindow()
+    if (onBack) onBack()
+    else window.close()
+  }
+
+  function commit(update: (current: AppSettings) => AppSettings): void {
+    if (!ready) return
+    setStatus('')
+    void save(update).catch((cause) => setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`))
   }
 
   async function handleSave(): Promise<void> {
     setBusy(true)
     setStatus('')
     try {
-      const saved = await save(draft)
+      const base = draftBase.current
+      if (dirty) await save((current) => rebaseSettingsDraft(base, draft, current))
       if (proxyPasswordDirty) {
         const credential = await credentialApi.setProxyPassword(proxyPassword)
         setProxyCredential(credential)
@@ -191,7 +182,6 @@ export function SettingsSurface() {
         setDeeplKey('')
         setDeeplKeyDirty(false)
       }
-      setDraft(saved)
       setStatus(t('settings.saved'))
     } catch (cause) {
       setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`)
@@ -302,191 +292,200 @@ export function SettingsSurface() {
   }
 
   return (
-    <main className="settings-surface">
-      <div className="settings-titlebar-drag" data-tauri-drag-region />
-      <header className="settings-header">
-        <div>
-          <h1>{t('settings.title')}</h1>
-          <p>{t('settings.subtitle')}</p>
-        </div>
-        <button className="icon-button" type="button" aria-label={t('settings.close')} onClick={() => void handleClose()}>
-          <X />
+    <section className="settings-page" aria-labelledby="settings-title">
+      <header className="settings-page__header">
+        <button className="icon-ghost" type="button" aria-label={t('settings.back')} onClick={() => void handleClose()}>
+          <ArrowLeft size={17} />
         </button>
+        <h1 id="settings-title">{t('settings.title')}</h1>
       </header>
 
-      <ResizableColumns id="settings-page" className="settings-body" initialPrimary={220} defaultSizes={[220, 780]} minPrimary={180} minSecondary={420}>
-        <nav className="settings-category-nav" aria-label={t('settings.title')}>
-          {settingsCategories.map((category) => {
-            const Icon = category.icon
-            return <button className={activeCategory === category.id ? 'settings-category-nav__item settings-category-nav__item--active' : 'settings-category-nav__item'} type="button" key={category.id} aria-current={activeCategory === category.id ? 'page' : undefined} onClick={() => setActiveCategory(category.id)}><Icon /><span>{t(category.label)}</span></button>
+      <ResizableColumns id="settings-page" className="settings-layout" initialPrimary={220} defaultSizes={[220, 780]} minPrimary={180} minSecondary={420} overlayDivider>
+        <nav className="settings-nav" aria-label={t('settings.title')}>
+          {settingsCategories.map((item) => {
+            const Icon = item.icon
+            return (
+              <button
+                className={activeCategory === item.id ? 'settings-nav__item settings-nav__item--active' : 'settings-nav__item'}
+                type="button"
+                key={item.id}
+                aria-current={activeCategory === item.id ? 'page' : undefined}
+                onClick={() => setActiveCategory(item.id)}
+              >
+                <Icon size={16} />
+                {t(item.label)}
+              </button>
+            )
           })}
         </nav>
-        <div className="settings-sections">
-        <SettingsSection active={activeCategory === 'general'} icon={<Languages />} title={t('settings.general')}>
-          <SettingRow label={t('settings.language')}>
-            <select
-              value={draft.general.language}
-              onChange={(event) => setDraft(updateGeneral(draft, {
-                language: event.target.value as AppLanguage
-              }))}
-            >
-              <option value="zh-CN">{t('settings.languageZh')}</option>
-              <option value="en-US">{t('settings.languageEn')}</option>
-              <option value="ja-JP">{t('settings.languageJa')}</option>
-            </select>
-          </SettingRow>
-          <SettingRow label={t('settings.closeBehavior')}>
-            <select
-              value={draft.general.closeBehavior}
-              onChange={(event) => setDraft(updateGeneral(draft, {
-                closeBehavior: event.target.value as CloseBehavior
-              }))}
-            >
-              <option value="ask">{t('settings.closeAsk')}</option>
-              <option value="hide">{t('settings.closeHide')}</option>
-              <option value="quit">{t('settings.closeQuit')}</option>
-            </select>
-          </SettingRow>
-          <SettingRow label={t('settings.escapeHidesWindow')}>
-            <input
-              type="checkbox"
-              checked={draft.general.escapeHidesWindow}
-              onChange={(event) => setDraft(updateGeneral(draft, {
-                escapeHidesWindow: event.target.checked
-              }))}
-            />
-          </SettingRow>
-          <SettingRow label={t('settings.launchAtLogin')}>
-            <input
-              type="checkbox"
-              checked={draft.general.launchAtLogin}
-              onChange={(event) => setDraft(updateGeneral(draft, {
-                launchAtLogin: event.target.checked
-              }))}
-            />
-          </SettingRow>
-          <SettingRow label={t('settings.autoCheckUpdates')}>
-            <input
-              type="checkbox"
-              checked={draft.general.autoCheckUpdates}
-              onChange={(event) => setDraft(updateGeneral(draft, {
-                autoCheckUpdates: event.target.checked
-              }))}
-            />
-          </SettingRow>
-          <SettingRow label={t('settings.autoDownloadUpdates')}>
-            <input type="checkbox" checked={draft.general.autoDownloadUpdates} onChange={(event) => setDraft(updateGeneral(draft, { autoDownloadUpdates: event.target.checked }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.startMaximized')}>
-            <input type="checkbox" checked={draft.general.startMaximized} onChange={(event) => setDraft(updateGeneral(draft, { startMaximized: event.target.checked }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.trayEnabled')}>
-            <input type="checkbox" checked={draft.general.trayEnabled} onChange={(event) => setDraft(updateGeneral(draft, { trayEnabled: event.target.checked }))} />
-          </SettingRow>
-        </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'appearance'} icon={<MonitorCog />} title={t('settings.appearance')}>
-          <SettingRow label={t('settings.interfaceStyle')}>
-            <select
-              aria-label={t('settings.interfaceStyle')}
-              value={draft.appearance.interfaceStyle}
-              onChange={(event) => setDraft(updateAppearance(draft, { interfaceStyle: event.target.value as InterfaceStyle }))}
-            >
-              <option value="modern">{t('settings.interfaceStyle.modern')}</option>
-              <option value="claude">{t('settings.interfaceStyle.claude')}</option>
-              <option value="quiet">{t('settings.interfaceStyle.quiet')}</option>
-              <option value="hero">{t('settings.interfaceStyle.hero')}</option>
-              <option value="smartisan">{t('settings.interfaceStyle.smartisan')}</option>
-              <option value="miui-v5">{t('settings.interfaceStyle.miuiV5')}</option>
-            </select>
-          </SettingRow>
-          <SettingRow label={t('settings.theme')}>
-            <Segmented
-              value={draft.appearance.theme}
-              options={[
-                ['system', t('settings.themeSystem')],
-                ['light', t('settings.themeLight')],
-                ['dark', t('settings.themeDark')]
-              ]}
-              onChange={(theme) => setDraft(updateAppearance(draft, { theme: theme as ThemePreference }))}
-            />
-          </SettingRow>
-          <SettingRow label={t('settings.accent')}>
-            <div className="accent-options">
-              {(['blue', 'yellow', 'coral', 'green', 'red', 'purple', 'indigo', 'teal', 'orange'] as AccentColor[]).map((accent) => (
-                <button
-                  key={accent}
-                  className={`accent-swatch accent-swatch--${accent}`}
-                  type="button"
-                  aria-label={accent}
-                  aria-pressed={draft.appearance.accentColor === accent}
-                  onClick={() => setDraft(updateAppearance(draft, { accentColor: accent }))}
-                >
-                  {draft.appearance.accentColor === accent && <Check />}
-                </button>
-              ))}
-            </div>
-          </SettingRow>
-          <SettingRow label={t('settings.interfaceFont')}>
-            <FontSelect ariaLabel={t('settings.interfaceFont')} value={draft.appearance.fontFamily} labels={{ 'system-ui': t('settings.interfaceFontSystem'), 'ui-monospace': t('settings.interfaceFontMono') }} onChange={(fontFamily) => setDraft(updateAppearance(draft, { fontFamily }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.interfaceFontSize')}>
-            <label className="settings-range">
-              <input
-                type="range"
-                min={12}
-                max={18}
-                step={1}
-                aria-label={t('settings.interfaceFontSize')}
-                value={draft.appearance.fontSize}
-                onChange={(event) => setDraft(updateAppearance(draft, { fontSize: Number(event.target.value) }))}
-              />
-              <output>{draft.appearance.fontSize}</output>
-            </label>
-          </SettingRow>
-          <SettingRow label={t('settings.unifiedBackground')}>
-            <input
-              type="checkbox"
-              checked={draft.appearance.unifiedBackground}
-              aria-label={t('settings.unifiedBackground')}
-              onChange={(event) => setDraft(updateAppearance(draft, { unifiedBackground: event.target.checked }))}
-            />
-          </SettingRow>
-        </SettingsSection>
+        <section className="settings-content">
+          <header className="settings-content__header">
+            <category.icon size={20} />
+            <h2>{t(category.label)}</h2>
+          </header>
+          <div className="settings-scroll" ref={scrollRef}>
+            {!ready && <p role="status">{t('settings.loading')}</p>}
+            <div hidden={!ready}>
+              <SettingsSection active={activeCategory === 'general'} title={t('settings.group.application')}>
+                <SettingRow label={t('settings.language')}>
+                  <select
+                    value={settings.general.language}
+                    onChange={(event) => {
+                      const language = event.target.value as AppLanguage
+                      commit((current) => updateGeneral(current, { language }))
+                    }}
+                  >
+                    <option value="zh-CN">{t('settings.languageZh')}</option>
+                    <option value="en-US">{t('settings.languageEn')}</option>
+                    <option value="ja-JP">{t('settings.languageJa')}</option>
+                  </select>
+                </SettingRow>
+                {([
+                  ['autoCheckUpdates', 'settings.autoCheckUpdates'],
+                  ['autoDownloadUpdates', 'settings.autoDownloadUpdates'],
+                  ['startMaximized', 'settings.startMaximized'],
+                  ['trayEnabled', 'settings.trayEnabled'],
+                  ['escapeHidesWindow', 'settings.escapeHidesWindow']
+                ] as const).map(([key, label]) => (
+                  <SettingRow key={key} label={t(label)} hint={key === 'escapeHidesWindow' ? t('settings.escapeHidesWindowHint') : undefined}>
+                    <Toggle
+                      label={t(label)}
+                      checked={settings.general[key]}
+                      onChange={() => commit((current) => updateGeneral(current, { [key]: !current.general[key] }))}
+                    />
+                  </SettingRow>
+                ))}
+                <SettingRow label={t('settings.closeBehavior')}>
+                  <Segmented
+                    value={settings.general.closeBehavior}
+                    options={[
+                      ['ask', t('settings.closeAsk')],
+                      ['hide', t('settings.closeHide')],
+                      ['quit', t('settings.closeQuit')]
+                    ]}
+                    onChange={(closeBehavior) => commit((current) => updateGeneral(current, { closeBehavior: closeBehavior as CloseBehavior }))}
+                  />
+                </SettingRow>
+              </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'layout'} icon={<PanelLeft />} title={t('settings.layout')}>
-          <SettingRow label={t('settings.navigationStyle')}>
-            <Segmented
-              value={draft.layout.navigationStyle}
-              options={[
-                ['classic', t('settings.navigationClassic')],
-                ['card', t('settings.navigationCard')],
-                ['grouped', t('settings.navigationGrouped')]
-              ]}
-              onChange={(value) => setDraft(updateLayout(draft, { navigationStyle: value as NavigationStyle }))}
-            />
-          </SettingRow>
-          <SettingRow label={t('settings.compactNavigation')}>
-            <input type="checkbox" checked={draft.layout.compactNavigation} onChange={(event) => setDraft(updateLayout(draft, { compactNavigation: event.target.checked }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.showSeparators')}>
-            <input type="checkbox" checked={draft.layout.showSeparators} onChange={(event) => setDraft(updateLayout(draft, { showSeparators: event.target.checked }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.hideNavigationTitles')}>
-            <input type="checkbox" checked={draft.layout.hideNavigationTitles} onChange={(event) => setDraft(updateLayout(draft, { hideNavigationTitles: event.target.checked }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.showRecent')}>
-            <input type="checkbox" checked={draft.layout.showRecent} onChange={(event) => setDraft(updateLayout(draft, { showRecent: event.target.checked }))} />
-          </SettingRow>
-          <div className="settings-complex-row">
-            <span>{t('settings.visibleTools')}</span>
-            <div className="settings-tool-visibility">
-              {productToolCatalog.map((tool) => <label key={tool.id}><input type="checkbox" checked={!draft.layout.hiddenNavigationToolIds.includes(tool.id)} onChange={(event) => setDraft(updateLayout(draft, { hiddenNavigationToolIds: event.target.checked ? draft.layout.hiddenNavigationToolIds.filter((id) => id !== tool.id) : [...draft.layout.hiddenNavigationToolIds, tool.id] }))} />{toolTitle(tool)}</label>)}
+              <SettingsSection active={activeCategory === 'general'}>
+                <SettingRow label={t('settings.launchAtLogin')}>
+                  <Toggle
+                    label={t('settings.launchAtLogin')}
+                    checked={settings.general.launchAtLogin}
+                    onChange={() => commit((current) => updateGeneral(current, { launchAtLogin: !current.general.launchAtLogin }))}
+                  />
+                </SettingRow>
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'appearance'} title={t('settings.group.theme')}>
+                <SettingRow label={t('settings.interfaceStyle')}>
+                  <select
+                    aria-label={t('settings.interfaceStyle')}
+                    value={settings.appearance.interfaceStyle}
+                    onChange={(event) => {
+                      const interfaceStyle = event.target.value as InterfaceStyle
+                      commit((current) => updateAppearance(current, { interfaceStyle }))
+                    }}
+                  >
+                    <option value="modern">{t('settings.interfaceStyle.modern')}</option>
+                    <option value="claude">{t('settings.interfaceStyle.claude')}</option>
+                    <option value="quiet">{t('settings.interfaceStyle.quiet')}</option>
+                    <option value="hero">{t('settings.interfaceStyle.hero')}</option>
+                    <option value="smartisan">{t('settings.interfaceStyle.smartisan')}</option>
+                    <option value="miui-v5">{t('settings.interfaceStyle.miuiV5')}</option>
+                  </select>
+                </SettingRow>
+                <SettingRow label={t('settings.theme')}>
+                  <Segmented
+                    value={settings.appearance.theme}
+                    options={[
+                      ['system', t('settings.themeSystem')],
+                      ['light', t('settings.themeLight')],
+                      ['dark', t('settings.themeDark')]
+                    ]}
+                    onChange={(theme) => commit((current) => updateAppearance(current, { theme: theme as ThemePreference }))}
+                  />
+                </SettingRow>
+                <SettingRow label={t('settings.accent')}>
+                  <div className="accent-options">
+                    {(['blue', 'yellow', 'coral', 'green', 'red', 'purple', 'indigo', 'teal', 'orange'] as AccentColor[]).map((accent) => (
+                      <button
+                        key={accent}
+                        className={`accent-swatch accent-swatch--${accent}`}
+                        type="button"
+                        aria-label={accent}
+                        aria-pressed={settings.appearance.accentColor === accent}
+                        onClick={() => commit((current) => updateAppearance(current, { accentColor: accent }))}
+                      >
+                        {settings.appearance.accentColor === accent && <Check />}
+                      </button>
+                    ))}
+                  </div>
+                </SettingRow>
+                <SettingRow label={t('settings.interfaceFont')}>
+                  <FontSelect ariaLabel={t('settings.interfaceFont')} value={settings.appearance.fontFamily} labels={{ 'system-ui': t('settings.interfaceFontSystem'), 'ui-monospace': t('settings.interfaceFontMono') }} onChange={(fontFamily) => commit((current) => updateAppearance(current, { fontFamily }))} />
+                </SettingRow>
+                <SettingRow label={t('settings.interfaceFontSize')}>
+                  <label className="settings-range">
+                    <input
+                      type="range"
+                      min={12}
+                      max={18}
+                      step={1}
+                      aria-label={t('settings.interfaceFontSize')}
+                      value={settings.appearance.fontSize}
+                      onChange={(event) => {
+                        const fontSize = event.target.valueAsNumber
+                        commit((current) => updateAppearance(current, { fontSize }))
+                      }}
+                    />
+                    <output>{settings.appearance.fontSize}</output>
+                  </label>
+                </SettingRow>
+                <SettingRow label={t('settings.unifiedBackground')}>
+                  <Toggle
+                    checked={settings.appearance.unifiedBackground}
+                    label={t('settings.unifiedBackground')}
+                    onChange={() => commit((current) => updateAppearance(current, { unifiedBackground: !current.appearance.unifiedBackground }))}
+                  />
+                </SettingRow>
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'layout'}>
+                <SettingRow label={t('settings.navigationStyle')}>
+                  <Segmented
+                    value={draft.layout.navigationStyle}
+                    options={[
+                      ['classic', t('settings.navigationClassic')],
+                      ['card', t('settings.navigationCard')],
+                      ['grouped', t('settings.navigationGrouped')]
+                    ]}
+                    onChange={(value) => setDraft(updateLayout(draft, { navigationStyle: value as NavigationStyle }))}
+                  />
+                </SettingRow>
+                <SettingRow label={t('settings.compactNavigation')}>
+                  <input type="checkbox" checked={draft.layout.compactNavigation} onChange={(event) => setDraft(updateLayout(draft, { compactNavigation: event.target.checked }))} />
+                </SettingRow>
+                <SettingRow label={t('settings.showSeparators')}>
+                  <input type="checkbox" checked={draft.layout.showSeparators} onChange={(event) => setDraft(updateLayout(draft, { showSeparators: event.target.checked }))} />
+                </SettingRow>
+                <SettingRow label={t('settings.hideNavigationTitles')}>
+                  <input type="checkbox" checked={draft.layout.hideNavigationTitles} onChange={(event) => setDraft(updateLayout(draft, { hideNavigationTitles: event.target.checked }))} />
+                </SettingRow>
+                <SettingRow label={t('settings.showRecent')}>
+                  <input type="checkbox" checked={draft.layout.showRecent} onChange={(event) => setDraft(updateLayout(draft, { showRecent: event.target.checked }))} />
+                </SettingRow>
+                <div className="settings-complex-row">
+                  <span>{t('settings.visibleTools')}</span>
+                  <div className="settings-tool-visibility">
+                    {productToolCatalog.map((tool) => <label key={tool.id}><input type="checkbox" checked={!draft.layout.hiddenNavigationToolIds.includes(tool.id)} onChange={(event) => setDraft(updateLayout(draft, { hiddenNavigationToolIds: event.target.checked ? draft.layout.hiddenNavigationToolIds.filter((id) => id !== tool.id) : [...draft.layout.hiddenNavigationToolIds, tool.id] }))} />{toolTitle(tool)}</label>)}
             </div>
           </div>
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'editor'} icon={<SlidersHorizontal />} title={t('settings.editor')}>
+        <SettingsSection active={activeCategory === 'editor'}>
           <SettingRow label={t('settings.sqlDialect')}>
             <select value={draft.editor.sqlDialect} onChange={(event) => setDraft(updateEditor(draft, { sqlDialect: event.target.value }))}>
               {sqlDialects.map((dialect) => <option key={dialect} value={dialect}>{dialect}</option>)}
@@ -513,7 +512,7 @@ export function SettingsSurface() {
           </SettingRow>
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'network'} icon={<Globe2 />} title={t('settings.network')}>
+        <SettingsSection active={activeCategory === 'network'}>
           <SettingRow label={t('settings.requestTimeout')}>
             <input type="number" min="1000" max="120000" value={draft.network.requestTimeoutMs} onChange={(event) => setDraft(updateNetwork(draft, { requestTimeoutMs: event.target.valueAsNumber }))} />
           </SettingRow>
@@ -540,7 +539,7 @@ export function SettingsSurface() {
           <div className="settings-security-note"><strong>{t('settings.proxyPasswordSecurity')}</strong><span>{t('settings.proxyPasswordSecurityBody', { store: proxyCredential?.secureStore ?? t('settings.proxyPasswordStore') })}</span></div>
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'runtime'} icon={<Terminal />} title={t('settings.runtimeOnly')}>
+        <SettingsSection active={activeCategory === 'runtime'}>
           <div className="settings-runtime-toolbar">
             <button className="secondary-button" type="button" disabled={runtimeDetecting} onClick={() => void runtimeApi.detectRuntimes().then(setRuntimeStatuses).catch((cause) => setStatus(`${t('settings.runtimeDetectFailed')}: ${errorMessage(cause)}`))}>
               <RefreshCw className={runtimeDetecting ? 'spin' : undefined} />{runtimeDetecting ? t('settings.runtimeDetecting') : t('settings.runtimeDetect')}
@@ -561,7 +560,7 @@ export function SettingsSurface() {
           })}
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'tools'} icon={<Wrench />} title={t('settings.tools')}>
+        <SettingsSection active={activeCategory === 'tools'}>
           <SettingRow label={t('settings.qrCodeSize')}><input type="number" min="120" max="2000" value={draft.tools.qrCodeSize} onChange={(event) => setDraft(updateTools(draft, { qrCodeSize: event.target.valueAsNumber }))} /></SettingRow>
           <SettingRow label={t('settings.qrErrorCorrection')}><select value={draft.tools.qrErrorCorrection} onChange={(event) => setDraft(updateTools(draft, { qrErrorCorrection: event.target.value as AppSettings['tools']['qrErrorCorrection'] }))}>{(['L', 'M', 'Q', 'H'] as const).map((level) => <option key={level}>{level}</option>)}</select></SettingRow>
           <SettingRow label={t('settings.randomStringLength')}><input type="number" min="1" max="4096" value={draft.tools.randomStringLength} onChange={(event) => setDraft(updateTools(draft, { randomStringLength: event.target.valueAsNumber }))} /></SettingRow>
@@ -592,7 +591,7 @@ export function SettingsSurface() {
           <div className="settings-complex-row"><span>{t('settings.exportDirectory')}</span><div className="settings-directory-field"><code>{draft.tools.exportDirectory || t('settings.exportDirectoryDefault')}</code><button className="secondary-button" type="button" onClick={() => void chooseDefaultExportDirectory()}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.tools.exportDirectory && <button className="secondary-button" type="button" onClick={() => setDraft(updateTools(draft, { exportDirectory: '' }))}>{t('settings.clearDirectory')}</button>}</div></div>
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'vault'} icon={<FolderGit2 />} title={t('settings.vault')}>
+        <SettingsSection active={activeCategory === 'vault'}>
           <div className="settings-complex-row"><span>{t('settings.quickNoteVault')}</span><div className="settings-directory-field"><code>{draft.vault.quickNotePath || t('settings.quickNoteVaultDefault')}</code><button className="secondary-button" type="button" onClick={() => void chooseVaultDirectory('quickNote')}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.vault.quickNotePath && <button className="secondary-button" type="button" onClick={() => setVaultPath('quickNote', '')}>{t('settings.clearDirectory')}</button>}</div></div>
           <div className="settings-complex-row"><span>{t('settings.jsonVault')}</span><div className="settings-directory-field"><code>{draft.vault.jsonPath || (draft.data.directory ? `${draft.data.directory}/json-vault` : t('settings.jsonVaultDisconnected'))}</code><button className="secondary-button" type="button" onClick={() => void chooseVaultDirectory('json')}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.vault.jsonPath && <button className="secondary-button" type="button" onClick={() => setVaultPath('json', '')}>{t('settings.clearDirectory')}</button>}</div></div>
           <SettingRow label={t('settings.gitRemote')}><input value={draft.vault.gitRemote} placeholder="https://example.com/notes.git" onChange={(event) => setDraft({ ...draft, vault: { ...draft.vault, gitRemote: event.target.value } })} /></SettingRow>
@@ -621,15 +620,15 @@ export function SettingsSurface() {
           <div className="settings-security-note"><strong>{t('settings.proxyPasswordSecurity')}</strong><span>{t('settings.gitTokenSecurityBody', { store: gitCredential?.secureStore ?? t('settings.proxyPasswordStore') })}</span></div>
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'shortcuts'} icon={<Command />} title={t('settings.shortcuts')}>
+        <SettingsSection active={activeCategory === 'shortcuts'}>
           <h3 className="settings-subsection">{t('settings.group.shortcuts')}</h3>
           <SettingRow label={t('settings.shortcut.search')}><kbd>{formatShortcut(settings.shortcuts.search)}</kbd></SettingRow>
           <SettingRow label={t('settings.shortcut.settings')}><kbd>{formatShortcut(settings.shortcuts.settings)}</kbd></SettingRow>
           <h3 className="settings-subsection">{t('settings.globalShortcut.title')}</h3>
-          <GlobalShortcutSettings baseSettings={() => draftRef.current} />
+          <GlobalShortcutSettings />
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'data'} icon={<Database />} title={t('settings.data')}>
+        <SettingsSection active={activeCategory === 'data'}>
           <div className="settings-complex-row"><span>{t('settings.dataDirectory')}</span><div className="settings-directory-field"><code>{draft.data.directory || t('settings.dataDirectoryDefault')}</code><button className="secondary-button" type="button" onClick={() => void chooseDataDirectory()}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.data.directory && <button className="secondary-button" type="button" onClick={() => setDraft({ ...draft, data: { directory: '' } })}>{t('settings.clearDirectory')}</button>}</div></div>
           <div className="settings-complex-row"><span>{t('settings.imageLibrary')}</span><div className="settings-directory-field"><code>{draft.data.directory ? `${draft.data.directory}/images` : t('settings.imageLibraryDefault')}</code></div></div>
           <div className="settings-storage-note">
@@ -652,7 +651,7 @@ export function SettingsSurface() {
           </div>
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'about'} icon={<Info />} title={t('settings.about')}>
+        <SettingsSection active={activeCategory === 'about'}>
           <div className="settings-about-card">
             <img className="brand-symbol" src={brandLogo} alt="" aria-hidden="true" draggable={false} />
             <div>
@@ -663,35 +662,49 @@ export function SettingsSurface() {
           </div>
           <UpdateCard disabled={busy} />
         </SettingsSection>
-        </div>
+            </div>
+          </div>
+          {Boolean(unsaved || status || providerError || activeCategory === 'data') && (
+            <footer className="settings-footer">
+              <div className="settings-status" role={providerError ? 'alert' : 'status'}>
+                {status || providerError}
+              </div>
+              {activeCategory === 'data' && (
+                <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleReset()}>
+                  <RotateCcw /> {t('settings.reset')}
+                </button>
+              )}
+              {unsaved && (
+                <button className="primary-button" type="button" disabled={busy} onClick={() => void handleSave()}>
+                  <Save /> {t('settings.save')}
+                </button>
+              )}
+            </footer>
+          )}
+        </section>
       </ResizableColumns>
-
-      <footer className="settings-footer">
-        <div className={status || providerError ? 'settings-status settings-status--visible' : 'settings-status'}>
-          {status || providerError}
-        </div>
-        <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleReset()}>
-          <RotateCcw /> {t('settings.reset')}
-        </button>
-        <button className="primary-button" type="button" disabled={busy || !unsaved} onClick={() => void handleSave()}>
-          <Save /> {t('settings.save')}
-        </button>
-      </footer>
-    </main>
+    </section>
   )
 }
 
-function SettingsSection({ active, icon, title, children }: {
+function SettingsSection({ active, title, children }: {
   active: boolean
-  icon: React.ReactNode
-  title: string
+  title?: string
   children: React.ReactNode
 }) {
   return (
-    <section className="settings-section" hidden={!active}>
-      <h2>{icon}{title}</h2>
-      <div>{children}</div>
+    <section className="settings-group" hidden={!active}>
+      {title && <header><h3>{title}</h3></header>}
+      <div className="settings-group__rows">{children}</div>
     </section>
+  )
+}
+
+function Toggle({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
+  return (
+    <button className="settings-toggle" type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onChange}>
+      <span />
+    </button>
   )
 }
 
@@ -700,8 +713,13 @@ function formatShortcut(value: string): string {
   return value.replace('CommandOrControl', command)
 }
 
-function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="settings-row"><span>{label}</span>{children}</label>
+function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="settings-row setting-row">
+      <span>{label}{hint && <small className="settings-row__hint">{hint}</small>}</span>
+      {children}
+    </label>
+  )
 }
 
 function Segmented({ value, options, onChange }: {
@@ -716,6 +734,7 @@ function Segmented({ value, options, onChange }: {
           key={option}
           className={value === option ? 'settings-segmented--active' : ''}
           type="button"
+          aria-pressed={value === option}
           onClick={() => onChange(option)}
         >
           {label}
@@ -751,13 +770,4 @@ function updateRuntime(settings: AppSettings, patch: Partial<AppSettings['runtim
 
 function updateTools(settings: AppSettings, patch: Partial<AppSettings['tools']>): AppSettings {
   return { ...settings, tools: { ...settings.tools, ...patch } }
-}
-
-async function closeWindow(): Promise<void> {
-  if (window.__TAURI_INTERNALS__) {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    await getCurrentWindow().close()
-  } else {
-    window.close()
-  }
 }

@@ -24,7 +24,6 @@ interface SettingsContextValue {
   error: string
   save(next: AppSettings | ((current: AppSettings) => AppSettings)): Promise<AppSettings>
   reset(): Promise<AppSettings>
-  openWindow(): Promise<void>
 }
 
 const SettingsContext = createContext<SettingsContextValue | undefined>(undefined)
@@ -34,6 +33,7 @@ export function SettingsProvider({ children }: PropsWithChildren) {
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const settingsRef = useRef(settings)
+  const pendingWrite = useRef<Promise<unknown>>(Promise.resolve())
 
   const accept = useCallback((next: AppSettings) => {
     settingsRef.current = next
@@ -71,22 +71,28 @@ export function SettingsProvider({ children }: PropsWithChildren) {
 
   useEffect(() => applyDocumentAppearance(settings), [settings])
 
-  const save = useCallback(async (
+  const enqueueWrite = useCallback((operation: () => Promise<AppSettings>) => {
+    const next = pendingWrite.current.then(operation)
+    pendingWrite.current = next.catch(() => undefined)
+    return next
+  }, [])
+
+  const save = useCallback((
     next: AppSettings | ((current: AppSettings) => AppSettings)
-  ) => {
+  ) => enqueueWrite(async () => {
     const candidate = typeof next === 'function' ? next(settingsRef.current) : next
     try {
       const saved = await settingsApi.update(candidate)
-      accept(saved)
+      if (saved.revision >= settingsRef.current.revision) accept(saved)
       return saved
     } catch (cause) {
       const message = errorMessage(cause)
       setError(message)
       throw new Error(message)
     }
-  }, [accept])
+  }), [accept, enqueueWrite])
 
-  const reset = useCallback(async () => {
+  const reset = useCallback(() => enqueueWrite(async () => {
     try {
       const saved = await settingsApi.reset()
       accept(saved)
@@ -96,17 +102,7 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       setError(message)
       throw new Error(message)
     }
-  }, [accept])
-
-  const openWindow = useCallback(async () => {
-    try {
-      await settingsApi.openWindow()
-    } catch (cause) {
-      const message = errorMessage(cause)
-      setError(message)
-      throw new Error(message)
-    }
-  }, [])
+  }), [accept, enqueueWrite])
 
   useEffect(() => {
     if (!ready) return
@@ -118,9 +114,8 @@ export function SettingsProvider({ children }: PropsWithChildren) {
     ready,
     error,
     save,
-    reset,
-    openWindow
-  }), [error, openWindow, ready, reset, save, settings])
+    reset
+  }), [error, ready, reset, save, settings])
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
 }

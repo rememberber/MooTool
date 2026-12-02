@@ -85,4 +85,4 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < "$HOME/.tauri/mootool-next-ta
 - 已发布但尚未提升：修复公开资产或发布更高补丁版本；不要手工激活根清单。
 - 已提升：不覆盖既有安装包、不把稳定通道降级到旧版本；撤下有问题的 Release，并发布更高补丁版本修复。
 - updater 私钥丢失：停止发布，执行经过评审的密钥轮换和人工安装方案；不得无提示更换公钥。
-- 数据恢复：在设置窗口选择完整备份目录。恢复前生成的 `restore-rollbacks` 可用于人工回滚；JSON Vault 恢复到 Tauri 自有 `imported-vaults`，不会覆盖原外部 Vault。
+- 数据恢复：在工作区设置页选择完整备份目录。恢复前生成的 `restore-rollbacks` 可用于人工回滚；JSON Vault 恢复到 Tauri 自有 `imported-vaults`，不会覆盖原外部 Vault。

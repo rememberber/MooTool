@@ -664,7 +664,7 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
                 app.emit_to("main", "mootool://open-command-palette", ())
                     .map_err(|error| format!("failed to open command palette: {error}"))
             }),
-            MENU_SETTINGS => super::settings::open_settings_window(app.clone())
+            MENU_SETTINGS => super::settings::open_settings_window(app.clone(), None)
                 .map_err(|error| error.to_string()),
             MENU_COLOR | MENU_SCREENSHOT => show_main_window(app).and_then(|_| {
                 let Some(action) = tray_screen_action(&id) else {

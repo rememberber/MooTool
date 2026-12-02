@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager};
 
 use crate::{
     contracts::{error::AppResult, settings::AppSettings},
@@ -8,6 +8,7 @@ use crate::{
 };
 
 pub const SETTINGS_CHANGED_EVENT: &str = "mootool://settings-changed";
+const OPEN_SETTINGS_EVENT: &str = "mootool://open-settings";
 
 fn reopen_data_directory(
     app: &tauri::AppHandle,
@@ -121,32 +122,9 @@ fn sync_json_vault(app: &tauri::AppHandle, settings: &AppSettings) {
 }
 
 #[tauri::command]
-pub fn open_settings_window(app: tauri::AppHandle) -> AppResult<()> {
-    if let Some(window) = app.get_webview_window("settings") {
-        window
-            .show()
-            .and_then(|_| window.set_focus())
-            .map_err(|error| format!("failed to focus settings window: {error}"))?;
-        return Ok(());
-    }
-
-    let builder = WebviewWindowBuilder::new(
-        &app,
-        "settings",
-        WebviewUrl::App("index.html?surface=settings".into()),
-    )
-    .title("MooTool Next Tauri Settings");
-
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true);
-
-    builder
-        .inner_size(760.0, 720.0)
-        .min_inner_size(660.0, 600.0)
-        .center()
-        .build()
-        .map_err(|error| format!("failed to open settings window: {error}"))?;
+pub fn open_settings_window(app: tauri::AppHandle, category: Option<String>) -> AppResult<()> {
+    super::desktop::show_main_window(&app)?;
+    app.emit_to("main", OPEN_SETTINGS_EVENT, category)
+        .map_err(|error| format!("failed to open settings: {error}"))?;
     Ok(())
 }

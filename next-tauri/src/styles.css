@@ -7910,6 +7910,10 @@ main.http-workbench {
   touch-action: none;
 }
 
+.resize-separator--overlay {
+  transform: translateX(-50%);
+}
+
 .resize-separator::after {
   position: absolute;
   top: 0;
@@ -8028,57 +8032,6 @@ main.http-workbench {
   fill: currentColor;
 }
 
-.settings-surface {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  min-width: 600px;
-  flex-direction: column;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 92% -8%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 34%),
-    var(--surface-muted);
-}
-
-.settings-titlebar-drag {
-  position: fixed;
-  z-index: 4;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 30px;
-  -webkit-app-region: drag;
-}
-
-.settings-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 28px;
-  padding: 42px 30px 18px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-}
-
-.settings-header h1 {
-  margin: 0;
-  color: var(--text);
-  font-size: 24px;
-  letter-spacing: -0.035em;
-}
-
-.settings-header p {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.settings-header .icon-button {
-  color: var(--muted);
-}
-
 .settings-about-card {
   display: flex;
   align-items: center;
@@ -8122,102 +8075,6 @@ main.http-workbench {
 
 .settings-runtime-path small.runtime-status--ok {
   color: #21835a;
-}
-
-.settings-body {
-  display: grid;
-  min-height: 0;
-  flex: 1;
-  grid-template-columns: 210px minmax(0, 1fr);
-}
-
-.settings-category-nav {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  gap: 3px;
-  padding: 18px 12px;
-  overflow: auto;
-  border-right: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 76%, transparent);
-}
-
-.settings-category-nav__item {
-  display: flex;
-  width: 100%;
-  min-height: 38px;
-  align-items: center;
-  gap: 9px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  text-align: left;
-}
-
-.settings-category-nav__item:hover {
-  background: var(--surface-muted);
-  color: var(--text);
-}
-
-.settings-category-nav__item--active {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-weight: 650;
-}
-
-.settings-category-nav__item svg {
-  width: 15px;
-  height: 15px;
-}
-
-.settings-category-nav__item span {
-  overflow: hidden;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.settings-sections {
-  display: block;
-  min-height: 0;
-  padding: 18px 28px 30px;
-  overflow: auto;
-}
-
-.settings-section {
-  width: min(820px, 100%);
-  margin: 0 auto;
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 3px 12px rgba(38, 48, 64, 0.035);
-}
-
-.settings-section h2 {
-  display: flex;
-  min-height: 47px;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text);
-  font-size: 13px;
-}
-
-.settings-section h2 svg {
-  width: 15px;
-  height: 15px;
-  color: var(--accent);
-}
-
-.settings-section > div {
-  padding: 5px 16px;
 }
 
 .settings-directory-field {
@@ -8853,14 +8710,8 @@ main.http-workbench {
   margin-right: auto;
   overflow: hidden;
   color: var(--muted);
-  font-size: 10px;
-  opacity: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.settings-status--visible {
-  opacity: 1;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 :root[data-accent="indigo"] {
@@ -9047,39 +8898,6 @@ main.http-workbench {
 :root[data-theme="dark"] .runtime-panel dd,
 :root[data-theme="dark"] .history-panel p {
   color: var(--muted);
-}
-
-@media (max-width: 700px) {
-  .settings-surface {
-    min-width: 0;
-  }
-
-  .settings-header,
-  .settings-footer {
-    padding-inline: 18px;
-  }
-
-  .settings-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .settings-category-nav {
-    flex-direction: row;
-    padding: 8px 12px;
-    overflow: auto hidden;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .settings-category-nav__item {
-    width: auto;
-    flex: 0 0 auto;
-  }
-
-  .settings-sections {
-    padding: 14px 16px 24px;
-  }
 }
 
 /* Formal product tools: crypto, QR, Protobuf and color. */

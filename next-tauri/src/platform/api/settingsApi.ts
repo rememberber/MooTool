@@ -21,6 +21,7 @@ import {
 } from '../contracts/settings'
 
 export const SETTINGS_CHANGED_EVENT = 'mootool://settings-changed'
+export const OPEN_SETTINGS_EVENT = 'mootool://open-settings'
 const BROWSER_SETTINGS_KEY = 'mootool-next-tauri:settings'
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
@@ -37,7 +38,9 @@ export function createSettingsApi(
     get: () => invokeCommand<AppSettings>('get_settings'),
     update: (settings) => invokeCommand<AppSettings>('update_settings', { settings }),
     reset: () => invokeCommand<AppSettings>('reset_settings'),
-    openWindow: () => invokeCommand<void>('open_settings_window'),
+    openWindow: (category) => category
+      ? invokeCommand<void>('open_settings_window', { category })
+      : invokeCommand<void>('open_settings_window'),
     subscribe: (listener) => listenEvent(
       SETTINGS_CHANGED_EVENT,
       (event) => listener(event.payload)
@@ -88,7 +91,7 @@ function saveBrowserSettings(settings: AppSettings): AppSettings {
   const saved = {
     ...settings,
     schemaVersion: SETTINGS_SCHEMA_VERSION,
-    revision: settings.revision + 1,
+    revision: loadBrowserSettings().revision + 1,
     layout: {
       ...settings.layout,
       customGroups: normalizeCustomGroups(settings.layout.customGroups),
@@ -122,8 +125,15 @@ function createBrowserSettingsApi(): SettingsApi {
     get: async () => loadBrowserSettings(),
     update: async (settings) => saveBrowserSettings(settings),
     reset: async () => saveBrowserSettings(defaultAppSettings()),
-    openWindow: async () => {
-      window.open(`${window.location.pathname}?surface=settings`, 'mootool-settings', 'width=760,height=720')
+    openWindow: async (category) => {
+      const query = new URLSearchParams(window.location.search)
+      if (!query.has('surface')) {
+        window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: category }))
+        return
+      }
+      const settings = new URLSearchParams({ surface: 'settings' })
+      if (category) settings.set('category', category)
+      window.open(`${window.location.pathname}?${settings}`, 'mootool-settings', 'width=860,height=720')
     },
     subscribe: subscribeBrowserSettings
   }

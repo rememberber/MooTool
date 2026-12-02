@@ -10,7 +10,7 @@ import {
   Star,
   Settings
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import brandLogo from '../assets/brand/mootool-logo.png'
 import { CalculatorHost } from '../features/calculator/CalculatorHost'
 import { ColorHost } from '../features/color/ColorHost'
@@ -54,6 +54,7 @@ import { runtimeApi } from '../platform/api/runtimeApi'
 import { historyApi } from '../platform/api/historyApi'
 import { desktopApi } from '../platform/api/desktopApi'
 import { productUpdateApi } from '../platform/api/updateApi'
+import { OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
 import type { DesktopCloseDecision, DesktopCloseRequest } from '../platform/contracts/desktop'
 import { OPERATION_HISTORY_LIMIT, type OperationHistory } from '../platform/contracts/history'
 import { queueOperationRestore } from '../features/history/operationRestore'
@@ -103,11 +104,16 @@ const toolHosts: Array<{ id: Exclude<ToolId, 'home'>; Host: ComponentType<{ acti
   { id: 'webview-lab', Host: WebviewLab }
 ]
 
+const SettingsSurface = lazy(() => import('../features/settings/SettingsSurface').then(({ SettingsSurface }) => ({ default: SettingsSurface })))
+
 export function App() {
-  const { settings, ready: settingsReady, error: settingsError, save, openWindow } = useSettings()
+  const { settings, ready: settingsReady, error: settingsError, save } = useSettings()
   const { locale, t, toolTitle, groupTitle } = useI18n()
   const { t: commandLabel } = useLocalizedMessages(commandPaletteMessages)
   const [activeTool, setActiveTool] = useState<ToolId>('home')
+  const [settingsView, setSettingsView] = useState<{ category?: string; visible: boolean }>()
+  const settingsOpen = settingsView?.visible === true
+  const openSettings = useCallback((category?: string) => setSettingsView({ category, visible: true }), [])
   const [visitedTools, setVisitedTools] = useState<ReadonlySet<ToolId>>(() => new Set(['home']))
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo>()
   const [notice, setNotice] = useState('')
@@ -181,12 +187,18 @@ export function App() {
         setCommandPaletteOpen(true)
       } else if (matchesShortcut(event, settings.shortcuts.settings)) {
         event.preventDefault()
-        void openWindow().catch((cause: unknown) => setNotice(errorMessage(cause)))
+        openSettings()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [openWindow, settings.shortcuts.search, settings.shortcuts.settings])
+  }, [openSettings, settings.shortcuts.search, settings.shortcuts.settings])
+
+  useEffect(() => {
+    const handleOpenSettings = (event: Event) => openSettings((event as CustomEvent<string | undefined>).detail)
+    window.addEventListener(OPEN_SETTINGS_EVENT, handleOpenSettings)
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handleOpenSettings)
+  }, [openSettings])
 
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return
@@ -222,6 +234,7 @@ export function App() {
       const stopTool = await listen<string>('mootool://open-tool', (event) => {
         if (isToolId(event.payload)) openToolRef.current(event.payload)
       })
+      const stopSettings = await listen<string | null>(OPEN_SETTINGS_EVENT, (event) => openSettings(event.payload ?? undefined))
       const stopNotice = await listen<string>('mootool://tray-notice', (event) => {
         if (event.payload) setNotice(event.payload)
       })
@@ -234,10 +247,11 @@ export function App() {
       if (disposed) {
         stopAction()
         stopTool()
+        stopSettings()
         stopNotice()
         stopScreen()
       } else {
-        stops.push(stopAction, stopTool, stopNotice, stopScreen)
+        stops.push(stopAction, stopTool, stopSettings, stopNotice, stopScreen)
         await externalFilesReady()
       }
     }).catch((cause: unknown) => setNotice(errorMessage(cause)))
@@ -245,7 +259,7 @@ export function App() {
       disposed = true
       stops.forEach((stop) => stop())
     }
-  }, [])
+  }, [openSettings])
 
   useEffect(() => {
     let unlisten: (() => void) | undefined
@@ -322,6 +336,7 @@ export function App() {
       setNotice(t('shell.queued', { tool: toolTitle(tool) }))
       return
     }
+    hideSettings()
     setActiveTool(toolId)
     setVisitedTools((current) => current.has(toolId) ? current : new Set([...current, toolId]))
     setNotice('')
@@ -348,10 +363,15 @@ export function App() {
   }
   openToolRef.current = openTool
 
+  function hideSettings(): void {
+    setSettingsView((current) => current?.visible ? { ...current, visible: false } : current)
+  }
+
   function restoreOperation(entry: OperationHistory): void {
     if (!isToolId(entry.toolId) || entry.toolId === 'home') return
     const toolId = entry.toolId
     queueOperationRestore(entry)
+    hideSettings()
     setActiveTool(toolId)
     setVisitedTools((current) => current.has(toolId) ? current : new Set([...current, toolId]))
     setHistoryOpen(false)
@@ -400,7 +420,8 @@ export function App() {
     settings.layout.compactNavigation ? 'app-shell--compact-nav' : '',
     settings.layout.showSeparators ? 'app-shell--nav-separators' : '',
     settings.appearance.unifiedBackground ? 'app-shell--unified-background' : '',
-    activeTool !== 'home' ? 'app-shell--immersive-tool' : '',
+    settingsOpen || activeTool !== 'home' ? 'app-shell--immersive-tool' : '',
+    settingsOpen ? 'app-shell--settings' : '',
     `app-shell--nav-${settings.layout.navigationStyle}`
   ].filter(Boolean).join(' ')
 
@@ -437,7 +458,7 @@ export function App() {
           <NavButton
             icon={homeTool.icon}
             label="MooTool"
-            active={activeTool === 'home'}
+            active={!settingsOpen && activeTool === 'home'}
             compact={hideNavigationTitles}
             onClick={() => openTool('home')}
           />
@@ -449,7 +470,7 @@ export function App() {
                   key={`favorite-${tool.id}`}
                   icon={tool.icon}
                   label={toolTitle(tool)}
-                  active={activeTool === tool.id}
+                  active={!settingsOpen && activeTool === tool.id}
                   compact={hideNavigationTitles}
                   favorite
                   onToggleFavorite={() => toggleFavorite(tool.id)}
@@ -466,7 +487,7 @@ export function App() {
                   key={`${group.id}-${tool.id}`}
                   icon={tool.icon}
                   label={toolTitle(tool)}
-                  active={activeTool === tool.id}
+                  active={!settingsOpen && activeTool === tool.id}
                   compact={hideNavigationTitles}
                   favorite={settings.tools.favorites.includes(tool.id)}
                   onToggleFavorite={() => toggleFavorite(tool.id)}
@@ -483,7 +504,7 @@ export function App() {
                   key={tool.id}
                   icon={tool.icon}
                   label={toolTitle(tool)}
-                  active={activeTool === tool.id}
+                  active={!settingsOpen && activeTool === tool.id}
                   compact={hideNavigationTitles}
                   planned={!tool.ready}
                   favorite={settings.tools.favorites.includes(tool.id)}
@@ -535,7 +556,8 @@ export function App() {
               className="icon-ghost sidebar-settings-button"
               type="button"
               aria-label={t('shell.settings')}
-              onClick={() => void openWindow().catch((cause: unknown) => setNotice(errorMessage(cause)))}
+              aria-current={settingsOpen ? 'page' : undefined}
+              onClick={() => openSettings()}
             >
               <Settings size={17} />
             </button>
@@ -544,14 +566,19 @@ export function App() {
       </aside>
 
       <section className="workspace">
-        <div className={activeTool === 'home' ? 'view-layer' : 'view-layer view-layer--hidden'}>
+        <div className={!settingsOpen && activeTool === 'home' ? 'view-layer' : 'view-layer view-layer--hidden'}>
           <HomePage runtimeInfo={runtimeInfo} />
         </div>
         {toolHosts.map(({ id, Host }) => visitedTools.has(id) && (
-          <div className={activeTool === id ? 'view-layer' : 'view-layer view-layer--hidden'} key={id}>
-            <Host active={activeTool === id && !commandPaletteOpen && !historyOpen && !customGroupsOpen && !closeRequest} />
+          <div className={!settingsOpen && activeTool === id ? 'view-layer' : 'view-layer view-layer--hidden'} key={id}>
+            <Host active={!settingsOpen && activeTool === id && !commandPaletteOpen && !historyOpen && !customGroupsOpen && !closeRequest} />
           </div>
         ))}
+        {settingsView && <div className={settingsOpen ? 'view-layer' : 'view-layer view-layer--hidden'}>
+          <Suspense fallback={<div className="workspace-loading">{t('settings.loading')}</div>}>
+            <SettingsSurface categoryRequest={settingsView} onBack={() => setSettingsView(undefined)} />
+          </Suspense>
+        </div>}
         {(notice || settingsError) && (
           <button className="notice-toast" type="button" role={settingsError ? 'alert' : 'status'} aria-live={settingsError ? 'assertive' : 'polite'} onClick={() => setNotice('')}>
             {notice || settingsError}

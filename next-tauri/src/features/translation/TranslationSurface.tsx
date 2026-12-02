@@ -311,7 +311,7 @@ export function TranslationSurface() {
             <button className="secondary-button" type="button" disabled={!formattedName} title={formattedName || t('action.namingHint')} onClick={() => { void clipboardApi.writeText(formattedName).then(() => { setFailed(false); setNotice({ key: 'notice.copied' }) }).catch(() => { setFailed(true); setNotice({ key: 'notice.copyFailed' }) }) }}><Copy />{t('action.copyName')}</button>
             {formattedName && <code className="translation-name-preview" title={formattedName}>{formattedName}</code>}
           </div>
-          {provider === 'deepl' && <div className="translation-engine-hint"><span>{t('deepl.hint')}</span><button className="secondary-button" type="button" onClick={() => { window.localStorage.setItem('mootool-next-tauri:settings-category', 'tools'); void settingsApi.openWindow() }}>{t('deepl.configure')}</button></div>}
+          {provider === 'deepl' && <div className="translation-engine-hint"><span>{t('deepl.hint')}</span><button className="secondary-button" type="button" onClick={() => void settingsApi.openWindow('tools')}>{t('deepl.configure')}</button></div>}
           <ResizableColumns id="translation-editor" stacked={stacked} className="translation-editor-grid" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={280} minSecondary={280}>
             <CodeEditor ariaLabel={t('aria.source')} value={source} onChange={changeSource} className="utility-code-editor translation-source-editor" lineWrapping />
             <div className="translation-result">

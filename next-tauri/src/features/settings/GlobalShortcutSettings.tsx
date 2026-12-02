@@ -10,10 +10,9 @@ import {
   type GlobalShortcutStatus
 } from '../../platform/contracts/shortcuts'
 import { useI18n } from '../../app/i18n'
-import type { AppSettings } from '../../platform/contracts/settings'
 import { useSettings } from './SettingsProvider'
 
-export function GlobalShortcutSettings({ baseSettings }: { baseSettings?: () => AppSettings }) {
+export function GlobalShortcutSettings() {
   const { settings, save } = useSettings()
   const { t } = useI18n()
   const inputId = useId()
@@ -68,15 +67,14 @@ export function GlobalShortcutSettings({ baseSettings }: { baseSettings?: () => 
     setBusy(true)
     setError('')
     try {
-      const base = baseSettings?.() ?? settings
-      await save({
-        ...base,
+      await save((current) => ({
+        ...current,
         shortcuts: {
-          ...base.shortcuts,
+          ...current.shortcuts,
           globalSearch: value.trim(),
           globalSearchEnabled: enabled
         }
-      })
+      }))
       if (globalShortcutApi) setStatus(await globalShortcutApi.getStatus())
     } catch {
       setError(t('settings.saveError'))
@@ -93,11 +91,10 @@ export function GlobalShortcutSettings({ baseSettings }: { baseSettings?: () => 
     setBusy(true)
     setError('')
     try {
-      const base = baseSettings?.() ?? settings
-      await save({
-        ...base,
-        shortcuts: { ...base.shortcuts, globalSearchEnabled: false }
-      })
+      await save((current) => ({
+        ...current,
+        shortcuts: { ...current.shortcuts, globalSearchEnabled: false }
+      }))
       if (globalShortcutApi) setStatus(await globalShortcutApi.getStatus())
     } catch {
       setError(t('settings.saveError'))

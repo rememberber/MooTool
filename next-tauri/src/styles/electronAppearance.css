@@ -203,6 +203,17 @@ select {
   left: 84px;
 }
 
+:root .app-shell--settings .window-drag-region {
+  width: var(--navigation-width);
+  right: auto;
+  left: 0;
+}
+
+:root .app-shell--settings.app-shell--compact .window-drag-region {
+  width: 84px;
+  left: 0;
+}
+
 :root .workspace,
 :root .view-layer {
   background: var(--workspace);
@@ -676,7 +687,6 @@ select {
 :root .http-response-card,
 :root .qrcode-preview-card,
 :root .color-hero-card,
-:root .settings-section,
 :root .settings-about-card,
 :root .home-card {
   background: var(--surface);
@@ -759,53 +769,6 @@ select {
   backdrop-filter: blur(7px);
 }
 
-:root .settings-surface {
-  background: var(--surface);
-}
-
-:root .settings-header {
-  padding: 28px 24px 16px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border-soft);
-}
-
-:root .settings-header h1 {
-  color: var(--text-strong);
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-}
-
-:root .settings-category-nav {
-  padding: 14px 10px;
-  background: var(--sidebar);
-  border-right: 1px solid var(--border);
-}
-
-:root .settings-category-nav__item {
-  min-height: 35px;
-  border-radius: 7px;
-  color: var(--text-body);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-:root .settings-category-nav__item span {
-  font-size: 13px;
-}
-
-:root .settings-category-nav__item:hover {
-  background: var(--control-hover-soft);
-  color: var(--text-strong);
-}
-
-:root .settings-category-nav__item--active,
-:root .settings-category-nav__item--active:hover {
-  color: var(--text-strong);
-  background: var(--control-active);
-  font-weight: 600;
-}
-
 :root .settings-row {
   min-height: 54px;
   color: var(--text-body);
@@ -834,15 +797,6 @@ select {
   color: var(--text-strong);
   box-shadow: var(--desktop-control-shadow-hover);
   font-weight: 600;
-}
-
-:root .settings-section h2 {
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-:root .settings-section h2 svg {
-  color: var(--text-muted);
 }
 
 :root .home-page {

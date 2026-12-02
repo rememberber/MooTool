@@ -250,13 +250,13 @@
   box-shadow: 0 18px 54px var(--shadow);
 }
 
-:root[data-interface-style='modern'] .settings-content__header h1 {
+:root[data-interface-style='modern'] .settings-content__header h2 {
   color: var(--text-strong);
   font-size: 18px;
   font-weight: 650;
 }
 
-:root[data-interface-style='modern'] .settings-group h2 {
+:root[data-interface-style='modern'] .settings-group h3 {
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -505,12 +505,12 @@
   backdrop-filter: blur(16px);
 }
 
-:root[data-interface-style='hero'] .settings-content__header h1 {
+:root[data-interface-style='hero'] .settings-content__header h2 {
   color: var(--text-strong);
   font-weight: 700;
 }
 
-:root[data-interface-style='hero'] .settings-group h2 {
+:root[data-interface-style='hero'] .settings-group h3 {
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -793,7 +793,7 @@
 
 :root[data-interface-style='smartisan'] .tool-page h1,
 :root[data-interface-style='smartisan'] .placeholder-page h1,
-:root[data-interface-style='smartisan'] .settings-content__header h1 {
+:root[data-interface-style='smartisan'] .settings-content__header h2 {
   color: var(--text-strong);
   font-weight: 650;
   text-shadow: 0 1px 0 var(--smartisan-highlight);
@@ -801,7 +801,7 @@
 
 :root[data-interface-style='smartisan'][data-theme='dark'] .tool-page h1,
 :root[data-interface-style='smartisan'][data-theme='dark'] .placeholder-page h1,
-:root[data-interface-style='smartisan'][data-theme='dark'] .settings-content__header h1 {
+:root[data-interface-style='smartisan'][data-theme='dark'] .settings-content__header h2 {
   text-shadow: 0 1px 0 #000;
 }
 
@@ -932,7 +932,7 @@
     0 0 0 2px var(--desktop-control-focus);
 }
 
-:root[data-interface-style='smartisan'] .settings-group h2 {
+:root[data-interface-style='smartisan'] .settings-group h3 {
   color: var(--text-muted);
   font-weight: 650;
 }
@@ -1240,7 +1240,7 @@
 
 :root[data-interface-style='miui-v5'] .tool-page h1,
 :root[data-interface-style='miui-v5'] .placeholder-page h1,
-:root[data-interface-style='miui-v5'] .settings-content__header h1 {
+:root[data-interface-style='miui-v5'] .settings-content__header h2 {
   color: var(--text-strong);
   font-weight: 600;
   text-shadow: none;
@@ -1248,7 +1248,7 @@
 
 :root[data-interface-style='miui-v5'] .tool-group h2,
 :root[data-interface-style='miui-v5'] .section-title,
-:root[data-interface-style='miui-v5'] .settings-group h2 {
+:root[data-interface-style='miui-v5'] .settings-group h3 {
   color: var(--text-muted);
   font-weight: 600;
   text-transform: uppercase;
@@ -1661,7 +1661,7 @@
 
 :root[data-interface-style='claude'] .tool-page h1,
 :root[data-interface-style='claude'] .placeholder-page h1,
-:root[data-interface-style='claude'] .settings-content__header h1 {
+:root[data-interface-style='claude'] .settings-content__header h2 {
   color: var(--text-strong);
   font-weight: 560;
   letter-spacing: -0.025em;
@@ -1669,7 +1669,7 @@
 
 :root[data-interface-style='claude'] .tool-group h2,
 :root[data-interface-style='claude'] .section-title,
-:root[data-interface-style='claude'] .settings-group h2 {
+:root[data-interface-style='claude'] .settings-group h3 {
   color: var(--text-muted);
   font-weight: 500;
   letter-spacing: 0.015em;

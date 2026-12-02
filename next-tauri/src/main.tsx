@@ -6,7 +6,6 @@ import { useLocalizedMessages } from './app/localizedMessages'
 import { surfaceMessages } from './app/surfaceMessages'
 import { CalculatorToolSurface } from './features/calculator/CalculatorToolSurface'
 import { SettingsProvider } from './features/settings/SettingsProvider'
-import { SettingsSurface } from './features/settings/SettingsSurface'
 import { ToolProbePage } from './features/webviewLab/ToolProbePage'
 import { ManagedToolWindowControls } from './features/toolWebview/ManagedToolWindowControls'
 import { DesktopDialogProvider } from './shared/DesktopDialogProvider'
@@ -16,6 +15,7 @@ import './styles/interfaceStyles.css'
 import './styles/toolLayouts.css'
 
 const surface = new URLSearchParams(window.location.search).get('surface')
+const SettingsSurface = lazy(() => import('./features/settings/SettingsSurface').then(({ SettingsSurface }) => ({ default: SettingsSurface })))
 const EditorLabToolSurface = lazy(async () => {
   const module = await import('./features/editorLab/EditorLabToolSurface')
   return { default: module.EditorLabToolSurface }
@@ -128,7 +128,7 @@ createRoot(document.getElementById('root')!).render(
               </Suspense>
             )
         : surface === 'settings'
-          ? <SettingsSurface />
+          ? <Suspense fallback={<SurfaceFallback />}><SettingsSurface /></Suspense>
         : surface === 'http-response'
           ? (
               <Suspense fallback={<SurfaceFallback />}>

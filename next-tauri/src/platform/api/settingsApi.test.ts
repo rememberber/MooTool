@@ -10,6 +10,7 @@ describe('settings API adapter', () => {
       .mockResolvedValueOnce({ ...settings, revision: 1 })
       .mockResolvedValueOnce(settings)
       .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
     const subscribe = vi.fn().mockResolvedValue(() => undefined)
     const api = createSettingsApi(invoke, subscribe)
 
@@ -17,12 +18,14 @@ describe('settings API adapter', () => {
     await expect(api.update(settings)).resolves.toEqual({ ...settings, revision: 1 })
     await expect(api.reset()).resolves.toEqual(settings)
     await expect(api.openWindow()).resolves.toBeUndefined()
+    await expect(api.openWindow('tools')).resolves.toBeUndefined()
 
     expect(invoke.mock.calls).toEqual([
       ['get_settings'],
       ['update_settings', { settings }],
       ['reset_settings'],
-      ['open_settings_window']
+      ['open_settings_window'],
+      ['open_settings_window', { category: 'tools' }]
     ])
   })
 
