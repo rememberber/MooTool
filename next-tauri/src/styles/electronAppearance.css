@@ -660,7 +660,6 @@ select {
 :root .http-response-card,
 :root .qrcode-preview-card,
 :root .color-hero-card,
-:root .settings-about-card,
 :root .home-card {
   background: var(--surface);
   border: 1px solid var(--border);

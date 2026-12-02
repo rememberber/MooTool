@@ -14,7 +14,9 @@ describe('product update API', () => {
           latestVersion: null,
           releaseNotes: null,
           publishedAt: null,
-          releaseUrl: null
+          releaseUrl: null,
+          downloadFileName: null,
+          downloadReady: false
         } as T
       }
       return (command === 'cancel_product_update' ? true : undefined) as T
@@ -24,17 +26,22 @@ describe('product update API', () => {
     const listener = vi.fn()
 
     await expect(api.check()).resolves.toMatchObject({ status: 'upToDate' })
-    await api.install(listener)
+    await api.download(listener)
+    await api.install()
     await expect(api.cancel()).resolves.toBe(true)
     await api.relaunch()
+    await api.openPage('release', 'https://example.invalid')
 
     expect(channel.onmessage).toBe(listener)
     expect(calls.map(([command]) => command)).toEqual([
       'check_for_product_update',
-      'install_product_update',
+      'download_product_update',
+      'install_downloaded_product_update',
       'cancel_product_update',
-      'relaunch_after_product_update'
+      'relaunch_after_product_update',
+      'open_product_update_page'
     ])
     expect(calls[1]?.[1]?.onEvent).toBe(channel)
+    expect(calls.at(-1)?.[1]).toEqual({ page: 'release' })
   })
 })

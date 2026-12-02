@@ -17,6 +17,8 @@ pub struct ProductUpdateCheck {
     pub release_notes: Option<String>,
     pub published_at: Option<String>,
     pub release_url: Option<String>,
+    pub download_file_name: Option<String>,
+    pub download_ready: bool,
 }
 
 impl ProductUpdateCheck {
@@ -28,6 +30,8 @@ impl ProductUpdateCheck {
             release_notes: None,
             published_at: None,
             release_url: None,
+            download_file_name: None,
+            download_ready: false,
         }
     }
 
@@ -39,6 +43,8 @@ impl ProductUpdateCheck {
             release_notes: None,
             published_at: None,
             release_url: None,
+            download_file_name: None,
+            download_ready: false,
         }
     }
 }
@@ -58,6 +64,7 @@ pub enum ProductUpdateEvent {
         content_length: Option<u64>,
     },
     Finished,
+    Ready,
     Cancelled,
     Installed,
 }
@@ -94,6 +101,7 @@ mod tests {
         for (event, tag) in [
             (ProductUpdateEvent::Started, "started"),
             (ProductUpdateEvent::Finished, "finished"),
+            (ProductUpdateEvent::Ready, "ready"),
             (ProductUpdateEvent::Cancelled, "cancelled"),
             (ProductUpdateEvent::Installed, "installed"),
         ] {

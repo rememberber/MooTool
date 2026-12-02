@@ -53,7 +53,7 @@ import { WebviewLab } from '../features/webviewLab/WebviewLab'
 import { runtimeApi } from '../platform/api/runtimeApi'
 import { historyApi } from '../platform/api/historyApi'
 import { desktopApi } from '../platform/api/desktopApi'
-import { productUpdateApi } from '../platform/api/updateApi'
+import { checkProductUpdate, downloadProductUpdate } from '../features/settings/productUpdates'
 import { OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
 import type { DesktopCloseDecision, DesktopCloseRequest } from '../platform/contracts/desktop'
 import { OPERATION_HISTORY_LIMIT, type OperationHistory } from '../platform/contracts/history'
@@ -124,7 +124,6 @@ export function App() {
   const [recentCollapsed, setRecentCollapsed] = useState(false)
   const [closeRequest, setCloseRequest] = useState<DesktopCloseRequest>()
   const [rememberCloseChoice, setRememberCloseChoice] = useState(false)
-  const automaticUpdateActive = useRef(false)
   const openToolRef = useRef<(toolId: ToolId) => void>(() => undefined)
 
   useEffect(() => {
@@ -151,20 +150,16 @@ export function App() {
     let cancelled = false
     const check = async () => {
       try {
-        const result = await productUpdateApi.check()
-        if (!cancelled && result.status === 'available') {
-          if (settings.general.autoDownloadUpdates && !automaticUpdateActive.current) {
-            automaticUpdateActive.current = true
-            setNotice(t('settings.updateDownloadingBackground', { version: result.latestVersion ?? '' }))
-            try {
-              await productUpdateApi.install(() => undefined)
-              if (!cancelled) setNotice(t('settings.updateReadyRestart', { version: result.latestVersion ?? '' }))
-            } finally {
-              automaticUpdateActive.current = false
-            }
-          } else {
-            setNotice(t('settings.updateAvailable', { version: result.latestVersion ?? '' }))
-          }
+        const result = await checkProductUpdate()
+        if (cancelled || result?.status !== 'available') return
+        const version = result.latestVersion ?? ''
+        if (result.downloadReady) {
+          setNotice(t('settings.updateReadyRestart', { version }))
+        } else if (settings.general.autoDownloadUpdates && result.downloadFileName) {
+          setNotice(t('settings.updateDownloadingBackground', { version }))
+          if (await downloadProductUpdate() && !cancelled) setNotice(t('settings.updateReadyRestart', { version }))
+        } else {
+          setNotice(t('settings.updateAvailable', { version }))
         }
       } catch (cause) {
         await reportProductError(toProductError(cause), 'application.update.scheduled-check')

@@ -20,7 +20,6 @@ import {
   SunMedium
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import brandLogo from '../../assets/brand/mootool-logo.png'
 import { FontSelect } from '../../shared/components/FontSelect'
 import { useI18n } from '../../app/i18n'
 import { productToolCatalog, toolGroups } from '../../app/toolCatalog'
@@ -46,7 +45,7 @@ import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { GlobalShortcutSettings } from './GlobalShortcutSettings'
 import { useSettings } from './SettingsProvider'
-import { UpdateCard } from './UpdateCard'
+import { AboutSettings } from './AboutSettings'
 import { ProductImportCard } from './ProductImportCard'
 import './settingsPage.css'
 
@@ -122,7 +121,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   const [runtimeDetecting, setRuntimeDetecting] = useState(false)
   const runtimeDetection = useRef(0)
   const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
-  const [aboutVersion, setAboutVersion] = useState('')
   const [backupInfo, setBackupInfo] = useState<BackupInfo>()
   const scrollRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -146,9 +144,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     })
     return () => { active = false }
   }, [activeCategory, deeplCredential, gitCredential, proxyCredential, t])
-  useEffect(() => {
-    void runtimeApi.getInfo().then((info) => setAboutVersion(info.version)).catch(() => undefined)
-  }, [])
   const detectRuntimes = useCallback(async () => {
     const request = ++runtimeDetection.current
     setRuntimeDetecting(true)
@@ -917,17 +912,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                 </div>
               </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'about'}>
-          <div className="settings-about-card">
-            <img className="brand-symbol" src={brandLogo} alt="" aria-hidden="true" draggable={false} />
-            <div>
-              <strong>MooTool Next Tauri</strong>
-              <span>{t('settings.aboutVersion', { version: aboutVersion || '…' })}</span>
-              <small>MIT License</small>
-            </div>
-          </div>
-          <UpdateCard disabled={busy} />
-        </SettingsSection>
+              {activeCategory === 'about' && <AboutSettings disabled={busy} />}
             </div>
           </div>
           {Boolean(status || providerError) && (

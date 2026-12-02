@@ -418,6 +418,76 @@ test('Tool Defaults persist individually and DeepL credentials use their own con
   await expect(page.getByRole('combobox', { name: 'Target language' })).toHaveValue('jp')
 })
 
+test('About formats release notes and keeps download, cancellation and installation separate', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US', autoDownloadUpdates: false }
+    }))
+  })
+  await page.route('**/src/platform/api/updateApi.ts', async (route) => {
+    const response = await route.fetch()
+    const releaseNotes = '## What changed\n\n- **Fixed** settings.\n\n<script>window.updateNoteExecuted = true</script><img src="https://example.invalid/note">'
+    await route.fulfill({ response, body: `${await response.text()}
+      productUpdateApi.check = async () => ({
+        status: 'available', currentVersion: '0.1.0', latestVersion: '0.2.0',
+        releaseNotes: ${JSON.stringify(releaseNotes)}, publishedAt: null,
+        releaseUrl: 'https://github.com/rememberber/MooTool/releases/tag/next-tauri-v0.2.0',
+        downloadFileName: 'MooTool_0.2.0.app.tar.gz', downloadReady: false
+      });
+      let rejectDownload;
+      productUpdateApi.download = (onEvent) => new Promise((resolve, reject) => {
+        rejectDownload = reject;
+        onEvent({ event: 'progress', data: { chunkLength: 25, downloadedBytes: 25, contentLength: 100 } });
+        window.addEventListener('finish-test-update', resolve, { once: true });
+      });
+      productUpdateApi.cancel = async () => {
+        rejectDownload({ code: 'cancelled', message: 'Cancelled', retryable: false });
+        return true;
+      };
+      productUpdateApi.install = async () => localStorage.setItem('test-update-installed', 'true');
+      productUpdateApi.relaunch = async () => localStorage.setItem('test-update-relaunched', 'true');
+      productUpdateApi.openPage = async (page, release) => localStorage.setItem('test-update-link', JSON.stringify({ page, release }));
+    ` })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.settings-page')
+  const about = settings.getByRole('button', { name: 'About & Updates', exact: true })
+  await about.click()
+  await expect(settings.getByRole('heading', { name: 'MooTool', exact: true })).toBeVisible()
+  await settings.getByRole('button', { name: 'Project Page', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('test-update-link')!).page)).toBe('project')
+
+  await settings.getByRole('button', { name: 'Check for Updates', exact: true }).click()
+  await expect(settings.getByText('Version 0.2.0 is available', { exact: true })).toBeVisible()
+  await expect(settings.getByText('MooTool_0.2.0.app.tar.gz', { exact: true })).toBeVisible()
+  const notes = settings.locator('.settings-update-result__notes')
+  await expect(notes.getByRole('heading', { name: 'What changed' })).toBeVisible()
+  await expect(notes.locator('script, img, iframe')).toHaveCount(0)
+  await settings.getByRole('button', { name: 'Open Releases', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('test-update-link')!)))
+    .toEqual({ page: 'release', release: 'https://github.com/rememberber/MooTool/releases/tag/next-tauri-v0.2.0' })
+  const download = settings.getByRole('button', { name: 'Download Update', exact: true })
+  await download.click()
+  await expect(settings.getByRole('button', { name: 'Downloading 25%', exact: true })).toBeDisabled()
+  await settings.getByRole('button', { name: 'Cancel download', exact: true }).click()
+  await expect(settings.getByRole('status')).toHaveText('Update download cancelled')
+  await expect(download).toBeEnabled()
+
+  await settings.getByRole('button', { name: 'General', exact: true }).click()
+  await settings.getByRole('switch', { name: 'Download new versions silently', exact: true }).click()
+  await about.click()
+  await expect(settings.getByText('Version 0.2.0 is available', { exact: true })).toBeVisible()
+  await settings.getByRole('button', { name: 'Check for Updates', exact: true }).click()
+  await expect(settings.getByRole('button', { name: 'Downloading 25%', exact: true })).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-test-update')))
+  await expect(settings.getByRole('button', { name: 'Install and Restart', exact: true })).toBeEnabled()
+  expect(await page.evaluate(() => localStorage.getItem('test-update-installed'))).toBeNull()
+  await settings.getByRole('button', { name: 'Install and Restart', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /confirm|continue|ok/i }).click()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('test-update-relaunched'))).toBe('true')
+})
+
 test('Network settings save proxy details on blur and clamp timeouts immediately', async ({ page }) => {
   await page.goto('/')
   const settings = page.locator('.settings-page')

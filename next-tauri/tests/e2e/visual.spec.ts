@@ -200,6 +200,15 @@ test('settings Data and Backup visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-data-backup-zh-light.png', visualScreenshotOptions)
 })
 
+test('settings About and Updates visual baseline', async ({ page }) => {
+  await open(page, '/', 1440, 900)
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: '关于与更新', exact: true }).click()
+  await expect(page.locator('.settings-about')).toContainText(/版本 \d/)
+  await expect(page.getByRole('button', { name: '项目主页', exact: true })).toBeEnabled()
+  await expect(page.locator('#root')).toHaveScreenshot('settings-about-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

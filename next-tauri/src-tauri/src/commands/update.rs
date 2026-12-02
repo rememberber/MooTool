@@ -1,4 +1,9 @@
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    process::Command,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
 
 use futures_util::StreamExt;
 use reqwest::{Client, Url, redirect::Policy};
@@ -25,68 +30,72 @@ const MAX_RELEASE_NOTES_BYTES: usize = 64 * 1024;
 
 #[derive(Default)]
 pub struct ProductUpdateManager {
-    pending: std::sync::Mutex<Option<Update>>,
-    active_cancel: std::sync::Mutex<Option<Arc<Notify>>>,
+    state: Arc<Mutex<UpdateState>>,
+}
+
+#[derive(Default)]
+struct UpdateState {
+    pending: Option<Update>,
+    prepared: Option<Arc<Vec<u8>>>,
+    operation: UpdateOperation,
+}
+
+#[derive(Default)]
+enum UpdateOperation {
+    #[default]
+    Idle,
+    Checking,
+    Downloading(Arc<Notify>),
+    Installing,
+}
+
+struct ActiveUpdate(Arc<Mutex<UpdateState>>);
+
+impl Drop for ActiveUpdate {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.lock() {
+            state.operation = UpdateOperation::Idle;
+        }
+    }
 }
 
 impl ProductUpdateManager {
-    fn pending(&self) -> AppResult<Option<Update>> {
-        self.pending
+    fn lock(&self) -> AppResult<MutexGuard<'_, UpdateState>> {
+        self.state
             .lock()
-            .map(|pending| pending.clone())
             .map_err(|_| AppError::new("update_state", "Update state is unavailable", true))
     }
 
-    fn replace_pending(&self, update: Option<Update>) -> AppResult<()> {
-        *self
-            .pending
-            .lock()
-            .map_err(|_| AppError::new("update_state", "Update state is unavailable", true))? =
-            update;
-        Ok(())
-    }
-
-    fn begin_install(&self) -> AppResult<Arc<Notify>> {
-        let mut active = self
-            .active_cancel
-            .lock()
-            .map_err(|_| AppError::new("update_state", "Update state is unavailable", true))?;
-        if active.is_some() {
+    fn begin(&self, operation: UpdateOperation) -> AppResult<ActiveUpdate> {
+        let mut state = self.lock()?;
+        if !matches!(state.operation, UpdateOperation::Idle) {
             return Err(AppError::new(
                 "update_busy",
-                "An update download is already running",
+                "Another update operation is in progress",
                 true,
             ));
         }
-        let cancel = Arc::new(Notify::new());
-        *active = Some(cancel.clone());
-        Ok(cancel)
+        state.operation = operation;
+        Ok(ActiveUpdate(self.state.clone()))
     }
 
-    fn finish_install(&self) {
-        if let Ok(mut active) = self.active_cancel.lock() {
-            *active = None;
+    fn replace_pending(&self, update: Option<Update>) -> AppResult<bool> {
+        let mut state = self.lock()?;
+        let same_download =
+            state
+                .pending
+                .as_ref()
+                .zip(update.as_ref())
+                .is_some_and(|(current, next)| {
+                    current.version == next.version
+                        && current.download_url == next.download_url
+                        && current.signature == next.signature
+                });
+        if !same_download {
+            state.prepared = None;
         }
-    }
-
-    fn cancel_install(&self) -> AppResult<bool> {
-        let active = self
-            .active_cancel
-            .lock()
-            .map_err(|_| AppError::new("update_state", "Update state is unavailable", true))?;
-        if let Some(cancel) = active.as_ref() {
-            cancel.notify_waiters();
-            Ok(true)
-        } else {
-            Ok(false)
-        }
-    }
-
-    fn is_installing(&self) -> AppResult<bool> {
-        self.active_cancel
-            .lock()
-            .map(|active| active.is_some())
-            .map_err(|_| AppError::new("update_state", "Update state is unavailable", true))
+        state.pending = update;
+        Ok(state.prepared.is_some())
     }
 }
 
@@ -117,14 +126,7 @@ pub async fn check_for_product_update(
     app: AppHandle,
     manager: tauri::State<'_, ProductUpdateManager>,
 ) -> AppResult<ProductUpdateCheck> {
-    if manager.is_installing()? {
-        return Err(AppError::new(
-            "update_busy",
-            "Cannot check for updates while an update is downloading",
-            true,
-        ));
-    }
-
+    let _checking = manager.begin(UpdateOperation::Checking)?;
     let current_version = app.package_info().version.to_string();
     let feed = fetch_product_feed().await?;
     let ProductFeed::Active(endpoint) = feed else {
@@ -145,21 +147,20 @@ pub async fn check_for_product_update(
         return Ok(ProductUpdateCheck::up_to_date(current_version));
     };
 
-    let result = ProductUpdateCheck {
+    let mut result = ProductUpdateCheck {
         status: ProductUpdateStatus::Available,
         current_version,
         latest_version: Some(update.version.clone()),
         release_notes: update.body.as_deref().map(limit_release_notes),
         published_at: update_publication_date(update.date)?,
-        release_url: update
-            .raw_json
-            .get("release_url")
-            .and_then(Value::as_str)
-            .filter(|value| {
-                value
-                    .starts_with("https://github.com/rememberber/MooTool/releases/tag/next-tauri-v")
-            })
-            .map(ToOwned::to_owned),
+        release_url: Some(update_release_url(&update)),
+        download_file_name: update
+            .download_url
+            .path_segments()
+            .and_then(Iterator::last)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned),
+        download_ready: false,
     };
     tracing::info!(
         product.id = PRODUCT_ID,
@@ -167,8 +168,106 @@ pub async fn check_for_product_update(
         update.latest_version = %result.latest_version.as_deref().unwrap_or_default(),
         "Tauri product update is available"
     );
-    manager.replace_pending(Some(update))?;
+    result.download_ready = manager.replace_pending(Some(update))?;
     Ok(result)
+}
+
+#[tauri::command]
+pub async fn download_product_update(
+    manager: tauri::State<'_, ProductUpdateManager>,
+    on_event: Channel<ProductUpdateEvent>,
+) -> AppResult<()> {
+    download_signed_package(&manager, &on_event).await
+}
+
+async fn download_signed_package(
+    manager: &ProductUpdateManager,
+    on_event: &Channel<ProductUpdateEvent>,
+) -> AppResult<()> {
+    let cancel = Arc::new(Notify::new());
+    let _downloading = manager.begin(UpdateOperation::Downloading(cancel.clone()))?;
+    let update = {
+        let state = manager.lock()?;
+        if state.prepared.is_some() {
+            send_event(on_event, ProductUpdateEvent::Ready);
+            return Ok(());
+        }
+        state.pending.clone().ok_or_else(|| {
+            AppError::new(
+                "update_not_pending",
+                "Check for updates before starting an update download",
+                false,
+            )
+        })?
+    };
+    send_event(on_event, ProductUpdateEvent::Started);
+    let mut downloaded_bytes = 0_u64;
+    let download = update.download(
+        |chunk_length, content_length| {
+            downloaded_bytes = downloaded_bytes.saturating_add(chunk_length as u64);
+            send_event(
+                on_event,
+                ProductUpdateEvent::Progress {
+                    chunk_length,
+                    downloaded_bytes,
+                    content_length,
+                },
+            );
+        },
+        || send_event(on_event, ProductUpdateEvent::Finished),
+    );
+    let bytes = tokio::select! {
+        biased;
+        _ = cancel.notified() => {
+            send_event(on_event, ProductUpdateEvent::Cancelled);
+            return Err(AppError::new("cancelled", "Update download cancelled", false));
+        }
+        result = download => result.map_err(update_error)?,
+    };
+    manager.lock()?.prepared = Some(bytes.into());
+    send_event(on_event, ProductUpdateEvent::Ready);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn install_downloaded_product_update(
+    app: AppHandle,
+    manager: tauri::State<'_, ProductUpdateManager>,
+) -> AppResult<()> {
+    install_signed_package(&app, &manager).await
+}
+
+async fn install_signed_package(app: &AppHandle, manager: &ProductUpdateManager) -> AppResult<()> {
+    let installing = manager.begin(UpdateOperation::Installing)?;
+    let (update, bytes) = {
+        let state = manager.lock()?;
+        state
+            .pending
+            .clone()
+            .zip(state.prepared.clone())
+            .ok_or_else(|| {
+                AppError::new(
+                    "update_not_ready",
+                    "Download the update before installing it",
+                    false,
+                )
+            })?
+    };
+    commands_before_restart(app);
+    tauri::async_runtime::spawn_blocking(move || {
+        update.install(bytes.as_slice()).map_err(update_error)?;
+        let mut state = installing
+            .0
+            .lock()
+            .map_err(|_| AppError::new("update_state", "Update state is unavailable", true))?;
+        state.pending = None;
+        state.prepared = None;
+        Ok::<_, AppError>(())
+    })
+    .await
+    .map_err(update_error)??;
+    tracing::info!(product.id = PRODUCT_ID, "Tauri product update installed");
+    Ok(())
 }
 
 #[tauri::command]
@@ -177,59 +276,60 @@ pub async fn install_product_update(
     manager: tauri::State<'_, ProductUpdateManager>,
     on_event: Channel<ProductUpdateEvent>,
 ) -> AppResult<()> {
-    let update = manager.pending()?.ok_or_else(|| {
-        AppError::new(
-            "update_not_pending",
-            "Check for updates before starting an update download",
-            false,
-        )
-    })?;
-    let cancel = manager.begin_install()?;
-    send_event(&on_event, ProductUpdateEvent::Started);
-
-    let progress_events = on_event.clone();
-    let finish_events = on_event.clone();
-    let mut downloaded_bytes = 0_u64;
-    let download_and_install = update.download_and_install(
-        move |chunk_length, content_length| {
-            downloaded_bytes = downloaded_bytes.saturating_add(chunk_length as u64);
-            send_event(
-                &progress_events,
-                ProductUpdateEvent::Progress {
-                    chunk_length,
-                    downloaded_bytes,
-                    content_length,
-                },
-            );
-        },
-        move || send_event(&finish_events, ProductUpdateEvent::Finished),
-    );
-
-    let outcome = tokio::select! {
-        result = download_and_install => result.map_err(update_error),
-        _ = cancel.notified() => Err(AppError::new("cancelled", "Update download cancelled", false)),
-    };
-    manager.finish_install();
-
-    match outcome {
-        Ok(()) => {
-            manager.replace_pending(None)?;
-            send_event(&on_event, ProductUpdateEvent::Installed);
-            tracing::info!(product.id = PRODUCT_ID, "Tauri product update installed");
-            commands_before_restart(&app);
-            Ok(())
-        }
-        Err(error) if error.code == "cancelled" => {
-            send_event(&on_event, ProductUpdateEvent::Cancelled);
-            Err(error)
-        }
-        Err(error) => Err(error),
-    }
+    download_signed_package(&manager, &on_event).await?;
+    install_signed_package(&app, &manager).await?;
+    send_event(&on_event, ProductUpdateEvent::Installed);
+    Ok(())
 }
 
 #[tauri::command]
 pub fn cancel_product_update(manager: tauri::State<'_, ProductUpdateManager>) -> AppResult<bool> {
-    manager.cancel_install()
+    let state = manager.lock()?;
+    if let UpdateOperation::Downloading(cancel) = &state.operation {
+        cancel.notify_one();
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+const PROJECT_URL: &str = "https://github.com/rememberber/MooTool";
+const RELEASES_URL: &str = "https://github.com/rememberber/MooTool/releases";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProductUpdatePage {
+    Project,
+    Release,
+}
+
+#[tauri::command]
+pub fn open_product_update_page(
+    manager: tauri::State<'_, ProductUpdateManager>,
+    page: ProductUpdatePage,
+) -> AppResult<()> {
+    let url = match page {
+        ProductUpdatePage::Project => PROJECT_URL.to_owned(),
+        ProductUpdatePage::Release => manager
+            .lock()?
+            .pending
+            .as_ref()
+            .map_or_else(|| RELEASES_URL.to_owned(), update_release_url),
+    };
+    let mut command = if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else if cfg!(target_os = "windows") {
+        let mut command = Command::new("rundll32.exe");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else {
+        Command::new("xdg-open")
+    };
+    command.arg(url).spawn().map_err(update_error)?;
+    Ok(())
+}
+
+fn update_release_url(update: &Update) -> String {
+    format!("{RELEASES_URL}/tag/next-tauri-v{}", update.version)
 }
 
 #[tauri::command]
@@ -424,6 +524,20 @@ mod tests {
             schema_version: 1,
             products,
         }
+    }
+
+    #[test]
+    fn check_download_and_install_operations_do_not_overlap() {
+        let manager = ProductUpdateManager::default();
+        let check = manager.begin(UpdateOperation::Checking).unwrap();
+        assert!(manager.begin(UpdateOperation::Installing).is_err());
+        drop(check);
+        let download = manager
+            .begin(UpdateOperation::Downloading(Arc::new(Notify::new())))
+            .unwrap();
+        assert!(manager.begin(UpdateOperation::Checking).is_err());
+        drop(download);
+        assert!(manager.begin(UpdateOperation::Installing).is_ok());
     }
 
     #[test]

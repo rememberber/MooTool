@@ -17,13 +17,15 @@ export function createProductUpdateApi(
 ): ProductUpdateApi {
   return {
     check: () => invokeCommand<ProductUpdateCheck>('check_for_product_update'),
-    install: (onEvent) => {
+    download: (onEvent) => {
       const onEventChannel = createChannel()
       onEventChannel.onmessage = onEvent
-      return invokeCommand<void>('install_product_update', { onEvent: onEventChannel })
+      return invokeCommand<void>('download_product_update', { onEvent: onEventChannel })
     },
+    install: () => invokeCommand<void>('install_downloaded_product_update'),
     cancel: () => invokeCommand<boolean>('cancel_product_update'),
-    relaunch: () => invokeCommand<void>('relaunch_after_product_update')
+    relaunch: () => invokeCommand<void>('relaunch_after_product_update'),
+    openPage: (page) => invokeCommand<void>('open_product_update_page', { page })
   }
 }
 
@@ -34,13 +36,23 @@ const browserProductUpdateApi: ProductUpdateApi = {
     latestVersion: null,
     releaseNotes: null,
     publishedAt: null,
-    releaseUrl: null
+    releaseUrl: null,
+    downloadFileName: null,
+    downloadReady: false
   }),
+  download: async () => {
+    throw new Error('Desktop updates require the Tauri application')
+  },
   install: async () => {
     throw new Error('浏览器预览不能安装桌面更新，请使用 Tauri 桌面应用')
   },
   cancel: async () => false,
-  relaunch: async () => undefined
+  relaunch: async () => undefined,
+  openPage: async (page, releaseUrl) => {
+    const project = 'https://github.com/rememberber/MooTool'
+    const release = releaseUrl?.match(/^https:\/\/github\.com\/rememberber\/MooTool\/releases\/tag\/next-tauri-v[\w.+-]+$/)?.[0]
+    window.open(page === 'project' ? project : release ?? `${project}/releases`, '_blank', 'noopener,noreferrer')
+  }
 }
 
 export const productUpdateApi: ProductUpdateApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__
