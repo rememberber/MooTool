@@ -102,6 +102,59 @@ test('Quick Note restores the last selected file by relative path', async ({ pag
   await expect(title).toHaveValue('Second')
 })
 
+test('Quick Note preserves an unsaved draft when a restored folder becomes active', async ({ page }) => {
+  const time = new Date('2025-06-15T08:30:00Z')
+  await page.clock.install({ time })
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US' },
+      vault: { quickNotePath: '/fixture/current-notes' }
+    }))
+    localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+      id: 'example.md', relativePath: 'example.md', title: 'Example',
+      content: 'Current note', syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+    }]))
+  })
+  await page.route('**/src/platform/api/localDataApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const listExistingNotes = localDataApi.listNotes;
+      localDataApi.listNotes = async () => {
+        const settings = JSON.parse(localStorage.getItem('mootool-next-tauri:settings'));
+        const notes = await listExistingNotes();
+        return settings.vault.quickNotePath === '/fixture/restored-notes'
+          ? notes.map(note => ({ ...note, content: 'Restored note' }))
+          : notes;
+      };
+      localDataApi.saveNote = async note => {
+        localStorage.setItem('test-unexpected-note-save', note.content);
+        return note;
+      };
+    ` })
+  })
+  await page.route('**/src/platform/api/clipboardApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      clipboardApi.writeText = async text => localStorage.setItem('test-copied-note', text);
+    ` })
+  })
+  await page.goto('/?surface=quick-note')
+  const editor = page.locator('.cm-content')
+  await expect(editor).toHaveText('Current note')
+  await page.clock.pauseAt(new Date(time.getTime() + 60_000))
+  await editor.fill('Unsaved draft in the current folder')
+  await page.evaluate(async () => {
+    const { settingsApi } = await import('/src/platform/api/settingsApi.ts')
+    const settings = await settingsApi.get()
+    await settingsApi.update({ ...settings, vault: { ...settings.vault, quickNotePath: '/fixture/restored-notes' } })
+  })
+  await expect(editor).toHaveText('Restored note')
+  await page.clock.runFor(500)
+  await page.getByRole('button', { name: 'Copy previous draft', exact: true }).click()
+  expect(await page.evaluate(() => localStorage.getItem('test-unexpected-note-save'))).toBeNull()
+  expect(await page.evaluate(() => localStorage.getItem('test-copied-note'))).toBe('Unsaved draft in the current folder')
+})
+
 test('File Preview fills the workspace and restores per-file reading controls', async ({ page }) => {
   await page.goto('/?surface=file-preview')
   const preview = page.locator('.file-preview-workbench')

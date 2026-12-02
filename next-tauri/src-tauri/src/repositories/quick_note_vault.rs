@@ -7,7 +7,7 @@ use std::{
 };
 
 const ATTACHMENT_EXTENSIONS: &[&str] = &[".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"];
-const MAX_ATTACHMENT_BYTES: u64 = 20 * 1024 * 1024;
+pub(crate) const MAX_ATTACHMENT_BYTES: u64 = 20 * 1024 * 1024;
 static ATTACHMENT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 const NOTE_EXTENSIONS: &[&str] = &[
@@ -732,7 +732,7 @@ fn normalize_directory(value: &str, allow_root: bool) -> Result<String, String> 
     Ok(normalized)
 }
 
-fn normalize_entry(value: &str) -> Result<String, String> {
+pub(crate) fn normalize_entry(value: &str) -> Result<String, String> {
     let normalized = value
         .trim()
         .trim_start_matches("./")
@@ -751,7 +751,7 @@ fn normalize_entry(value: &str) -> Result<String, String> {
     Ok(normalized)
 }
 
-fn is_note_file(name: &str) -> bool {
+pub(crate) fn is_note_file(name: &str) -> bool {
     Path::new(name)
         .extension()
         .and_then(|value| value.to_str())
@@ -825,7 +825,7 @@ fn normalize_attachment_extension(extension: &str) -> Result<String, String> {
     })
 }
 
-fn normalize_attachment_path(value: &str) -> Result<String, String> {
+pub(crate) fn normalize_attachment_path(value: &str) -> Result<String, String> {
     let value = value.replace('\\', "/");
     if value.starts_with('/')
         || value.contains(':')

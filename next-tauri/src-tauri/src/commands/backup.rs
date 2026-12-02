@@ -16,6 +16,7 @@ use crate::{
         backup::{
             BACKUP_FORMAT_VERSION, BACKUP_PRODUCT_ID, BackupExportResult, BackupImportResult,
             BackupInfo, BackupKind, BackupLocation, BackupManifest, DATABASE_SCHEMA_VERSION,
+            LEGACY_BACKUP_FORMAT_VERSION,
         },
         error::AppResult,
         local_data::OperationHistory,
@@ -27,6 +28,8 @@ use crate::{
         vault::VaultRepository,
     },
 };
+
+mod quick_notes;
 
 const MAX_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_SETTINGS_BYTES: u64 = 2 * 1024 * 1024;
@@ -151,7 +154,16 @@ fn write_product_backup(
 ) -> AppResult<BackupExportResult> {
     let snapshot = settings.snapshot();
     let images = super::settings::images_directory(app, &snapshot)?;
-    let result = write_backup_contents(local_data, &snapshot, vault, &images, destination, kind)?;
+    let notes = super::quick_note_files::vault_root(app, &snapshot)?;
+    let result = write_backup_contents(
+        local_data,
+        &snapshot,
+        vault,
+        &images,
+        &notes,
+        destination,
+        kind,
+    )?;
     record_data_operation(app, local_data, "创建备份", &result.backup_path, "success")?;
     Ok(result)
 }
@@ -161,6 +173,7 @@ fn write_backup_contents(
     settings: &AppSettings,
     vault: &VaultRepository,
     source_images: &Path,
+    source_quick_notes: &Path,
     destination: &Path,
     kind: BackupKind,
 ) -> Result<BackupExportResult, String> {
@@ -208,6 +221,8 @@ fn write_backup_contents(
     if kind == BackupKind::All {
         let (vault_included, count) = export_vault(vault, &path.join("vault"))?;
         vault_file_count = count;
+        let quick_notes =
+            quick_notes::export(source_quick_notes, &path.join(quick_notes::DIRECTORY))?;
         let manifest = BackupManifest {
             format_version: BACKUP_FORMAT_VERSION,
             product_id: BACKUP_PRODUCT_ID.into(),
@@ -218,6 +233,7 @@ fn write_backup_contents(
             image_count,
             vault_included,
             vault_file_count,
+            quick_notes: Some(quick_notes),
         };
         let bytes = serde_json::to_vec_pretty(&manifest)
             .map_err(|error| format!("failed to serialize backup manifest: {error}"))?;
@@ -277,9 +293,22 @@ pub fn import_product_backup(
     fs::create_dir_all(&app_data)
         .map_err(|error| format!("failed to initialize Tauri data directory: {error}"))?;
     let timestamp = now_millis();
-    let staging = app_data.join(format!(".backup-import-{timestamp}"));
+    let temporary = tempfile::Builder::new()
+        .prefix(&format!("restore-{timestamp}-"))
+        .tempdir_in(&app_data)
+        .map_err(|error| format!("failed to create restore staging directory: {error}"))?;
+    let staging = temporary.path();
+    let restore_name = staging.file_name().ok_or("restore directory has no name")?;
     let staging_images = staging.join("images");
     let staging_vault = staging.join("vault");
+    let staging_notes = staging.join(quick_notes::DIRECTORY);
+    if let Some(expected) = manifest.quick_notes {
+        quick_notes::stage_restore(
+            &source.join(quick_notes::DIRECTORY),
+            &staging_notes,
+            expected,
+        )?;
+    }
     fs::create_dir_all(&staging_images)
         .map_err(|error| format!("failed to create restore staging directory: {error}"))?;
     if manifest.vault_included {
@@ -305,14 +334,11 @@ pub fn import_product_backup(
             .map_err(|error| format!("failed to inspect staged image: {error}"))?
             .len();
         if actual != *size_bytes {
-            let _ = fs::remove_dir_all(&staging);
             return Err(format!("backup image size mismatch: {name}").into());
         }
     }
 
-    let rollback_root = app_data
-        .join("restore-rollbacks")
-        .join(format!("restore-{timestamp}"));
+    let rollback_root = app_data.join("restore-rollbacks").join(restore_name);
     let rollback_database = rollback_root.join("database").join(DATABASE_FILE_NAME);
     let rollback_images = rollback_root.join("images");
     let previous_settings = settings.snapshot();
@@ -320,9 +346,15 @@ pub fn import_product_backup(
         .data
         .directory
         .clone_from(&previous_settings.data.directory);
-    let restored_vault = app_data
-        .join("imported-vaults")
-        .join(format!("restore-{timestamp}"));
+    let restored_vault = app_data.join("imported-vaults").join(restore_name);
+    let restored_notes = manifest
+        .quick_notes
+        .map(|_| app_data.join("imported-quick-notes").join(restore_name));
+    set_restored_quick_note_path(
+        &mut imported_settings,
+        &previous_settings,
+        restored_notes.as_deref(),
+    );
     if manifest.vault_included {
         let path = restored_vault.to_string_lossy().into_owned();
         imported_settings.vault.json_path.clone_from(&path);
@@ -345,6 +377,7 @@ pub fn import_product_backup(
     let mut current_images_preserved = false;
     let mut staged_images_installed = false;
     let mut staged_vault_installed = false;
+    let mut staged_notes_installed = false;
     let restore_result = (|| {
         if current_images.exists() {
             fs::rename(&current_images, &rollback_images)
@@ -365,13 +398,23 @@ pub fn import_product_backup(
                 .map_err(|error| format!("failed to install restored JSON Vault: {error}"))?;
             staged_vault_installed = true;
         }
+        if let Some(path) = &restored_notes {
+            fs::create_dir_all(
+                path.parent()
+                    .ok_or("restored Quick Note directory has no parent")?,
+            )
+            .map_err(|error| format!("failed to create imported Quick Note directory: {error}"))?;
+            fs::rename(&staging_notes, path)
+                .map_err(|error| format!("failed to install restored Quick Note files: {error}"))?;
+            staged_notes_installed = true;
+        }
         local_data.restore_from(&source_database)?;
-        settings.replace(imported_settings.clone())?;
         if manifest.vault_included {
             vault.configure(&app, restored_vault.clone())?;
         } else {
             vault.disconnect()?;
         }
+        settings.replace(imported_settings)?;
         Ok::<_, String>(())
     })();
 
@@ -388,10 +431,11 @@ pub fn import_product_backup(
         if staged_vault_installed {
             let _ = fs::remove_dir_all(&restored_vault);
         }
-        let _ = fs::remove_dir_all(&staging);
+        if staged_notes_installed && let Some(path) = &restored_notes {
+            let _ = fs::remove_dir_all(path);
+        }
         return Err(format!("backup restore failed and rollback was attempted: {error}").into());
     }
-    let _ = fs::remove_dir_all(&staging);
     let restored_settings = settings.snapshot();
     app.emit(SETTINGS_CHANGED_EVENT, &restored_settings)
         .map_err(|error| format!("backup restored but settings synchronization failed: {error}"))?;
@@ -412,15 +456,28 @@ pub fn import_product_backup(
         rollback_path: rollback_root.display().to_string(),
         image_count: image_entries.len(),
         vault_file_count: vault_entries.len(),
+        quick_note_path: restored_notes.map(|path| path.to_string_lossy().into_owned()),
     })
+}
+
+fn set_restored_quick_note_path(
+    imported: &mut AppSettings,
+    previous: &AppSettings,
+    restored: Option<&Path>,
+) {
+    imported.vault.quick_note_path = restored
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| previous.vault.quick_note_path.clone());
 }
 
 fn validate_manifest(manifest: &BackupManifest) -> Result<(), String> {
     if manifest.product_id != BACKUP_PRODUCT_ID {
         return Err("backup belongs to a different product line".into());
     }
-    if manifest.format_version != BACKUP_FORMAT_VERSION
-        || manifest.settings_schema_version == 0
+    if !matches!(
+        (manifest.format_version, manifest.quick_notes),
+        (LEGACY_BACKUP_FORMAT_VERSION, None) | (BACKUP_FORMAT_VERSION, Some(_))
+    ) || manifest.settings_schema_version == 0
         || manifest.settings_schema_version > SETTINGS_SCHEMA_VERSION
         || !(5..=DATABASE_SCHEMA_VERSION).contains(&manifest.database_schema_version)
     {
@@ -655,6 +712,7 @@ mod tests {
             image_count: 0,
             vault_included: false,
             vault_file_count: 0,
+            quick_notes: None,
         };
         assert!(validate_manifest(&manifest).is_err());
         assert!(validate_backup_name("../electron.png").is_err());
@@ -663,7 +721,10 @@ mod tests {
         let mut older_tauri = manifest;
         older_tauri.product_id = BACKUP_PRODUCT_ID.into();
         older_tauri.settings_schema_version = SETTINGS_SCHEMA_VERSION - 1;
+        older_tauri.format_version = LEGACY_BACKUP_FORMAT_VERSION;
         assert!(validate_manifest(&older_tauri).is_ok());
+        older_tauri.format_version = BACKUP_FORMAT_VERSION;
+        assert!(validate_manifest(&older_tauri).is_err());
     }
 
     #[test]
@@ -682,13 +743,32 @@ mod tests {
         local.save_image_asset(&image).unwrap();
         let vault = VaultRepository::default();
         let settings = AppSettings::default();
+        let source_notes = directory.path().join("source-notes");
+        fs::create_dir_all(source_notes.join("work/empty")).unwrap();
+        fs::create_dir_all(source_notes.join("attachments")).unwrap();
+        fs::create_dir_all(source_notes.join(".git")).unwrap();
+        fs::write(
+            source_notes.join(".git/config"),
+            "private Git configuration",
+        )
+        .unwrap();
+        fs::write(source_notes.join(".gitignore"), "ignored.md\n").unwrap();
+        let body = "---\ntitle: Example\nsyntax: text/markdown\n---\n\n![image](attachments/example.png)\n";
+        fs::write(source_notes.join("work/example.md"), body).unwrap();
+        fs::write(source_notes.join("attachments/example.png"), b"image").unwrap();
         for (kind, expected) in [
             (BackupKind::Database, &["database"][..]),
             (BackupKind::Settings, &["config"][..]),
             (BackupKind::Images, &["images"][..]),
             (
                 BackupKind::All,
-                &["config", "database", "images", MANIFEST_FILE_NAME][..],
+                &[
+                    "config",
+                    "database",
+                    "images",
+                    MANIFEST_FILE_NAME,
+                    "quick-notes",
+                ][..],
             ),
         ] {
             let result = write_backup_contents(
@@ -696,6 +776,7 @@ mod tests {
                 &settings,
                 &vault,
                 directory.path(),
+                &source_notes,
                 directory.path(),
                 kind,
             )
@@ -735,6 +816,52 @@ mod tests {
                     read_json_file(&root.join(MANIFEST_FILE_NAME), MAX_SETTINGS_BYTES).unwrap();
                 validate_manifest(&manifest).unwrap();
                 assert_eq!(manifest.database_schema_version, DATABASE_SCHEMA_VERSION);
+                let notes = root.join(quick_notes::DIRECTORY);
+                assert!(!notes.join(".git").exists());
+                let restored_notes = directory.path().join("restored-notes");
+                let manifest_notes = manifest.quick_notes.unwrap();
+                assert_eq!(manifest_notes.note_count, 1);
+                quick_notes::stage_restore(&notes, &restored_notes, manifest_notes).unwrap();
+                assert_eq!(
+                    fs::read_to_string(restored_notes.join("work/example.md")).unwrap(),
+                    body
+                );
+                assert_eq!(
+                    fs::read(restored_notes.join("attachments/example.png")).unwrap(),
+                    b"image"
+                );
+                assert!(restored_notes.join("work/empty").is_dir());
+                assert_eq!(
+                    fs::read_to_string(restored_notes.join(".gitignore")).unwrap(),
+                    "ignored.md\n"
+                );
+                assert!(
+                    restored_notes
+                        .join(crate::commands::quick_note_files::IMPORT_MARKER)
+                        .is_file()
+                );
+                assert!(source_notes.join(".git/config").is_file());
+
+                let mut previous = settings.clone();
+                previous.vault.quick_note_path = source_notes.to_string_lossy().into_owned();
+                let mut imported = settings.clone();
+                set_restored_quick_note_path(&mut imported, &previous, None);
+                assert_eq!(
+                    imported.vault.quick_note_path,
+                    previous.vault.quick_note_path
+                );
+                set_restored_quick_note_path(&mut imported, &previous, Some(&restored_notes));
+                assert_eq!(Path::new(&imported.vault.quick_note_path), restored_notes);
+
+                fs::remove_file(notes.join("work/example.md")).unwrap();
+                assert!(
+                    quick_notes::stage_restore(
+                        &notes,
+                        &directory.path().join("incomplete-notes"),
+                        manifest_notes
+                    )
+                    .is_err()
+                );
                 let restored = LocalDataRepository::open_in_memory().unwrap();
                 restored
                     .restore_from(&root.join("database").join(DATABASE_FILE_NAME))

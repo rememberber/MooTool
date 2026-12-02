@@ -33,7 +33,8 @@ const TRANSLATION_HISTORY_KEY = 'mootool-next-tauri:translation-history:v2'
 export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi {
   return {
     listNotes: () => invokeCommand<QuickNote[]>('list_quick_notes'),
-    saveNote: (note) => invokeCommand<QuickNote>('save_quick_note', { note }),
+    saveNote: (note, expectedWorkspace) => invokeCommand<QuickNote>('save_quick_note',
+      expectedWorkspace === undefined ? { note } : { note, expectedWorkspace }),
     createNote: (input) => invokeCommand<QuickNote>('create_quick_note', { ...input }),
     duplicateNote: (relativePath) => invokeCommand<QuickNote>('duplicate_quick_note', { relativePath }),
     moveNoteEntry: (relativePath, targetDirectory) => invokeCommand<QuickNote>('move_quick_note_entry', { relativePath, targetDirectory }),

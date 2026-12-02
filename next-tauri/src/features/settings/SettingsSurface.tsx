@@ -292,7 +292,9 @@ export function SettingsSurface({ categoryRequest, onBack }: {
       const directory = await backupApi.chooseImportDirectory()
       if (!directory || !await dialog.confirm(t('settings.backupConfirm'))) return
       const result = await backupApi.importFrom(directory)
-      setStatus(t('settings.backupRestored', { path: result.rollbackPath }))
+      setStatus(result.quickNotePath
+        ? t('settings.backupNotesRestored', { notes: result.quickNotePath, path: result.rollbackPath })
+        : t('settings.backupRestored', { path: result.rollbackPath }))
     } catch (cause) {
       setStatus(`${t('settings.resetError')}: ${errorMessage(cause)}`)
     } finally {

@@ -40,7 +40,7 @@ import {
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { crosshairCursor, rectangularSelection, EditorView } from '@codemirror/view'
-import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import {
   defaultFindReplaceOptions,
   findAllMatches,
@@ -56,6 +56,7 @@ import {
   type MessageValues
 } from '../../app/localizedMessages'
 import { localDataApi } from '../../platform/api/localDataApi'
+import { clipboardApi } from '../../platform/api/clipboardApi'
 import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'
 import { quickNoteAttachmentApi } from '../../platform/api/quickNoteAttachmentApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
@@ -162,6 +163,7 @@ export function QuickNoteSurface() {
   const [entryAction, setEntryAction] = useState<{ mode: 'rename' | 'move'; node: NoteTreeNode; value: string } | null>(null)
   const [attachments, setAttachments] = useState<QuickNoteAttachment[]>([])
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
+  const [previousDrafts, setPreviousDrafts] = useState<string[]>([])
   const editorViewRef = useRef<EditorView | undefined>(undefined)
   const previewRef = useRef<HTMLElement>(null)
   const outlineId = useId()
@@ -250,8 +252,18 @@ export function QuickNoteSurface() {
 
   useEffect(() => { setQuickNoteEditorDirty(dirty) }, [dirty])
 
+  const preserveWorkspaceDraft = useEffectEvent(() => {
+    if (dirty && draft.content) {
+      setPreviousDrafts((drafts) => drafts.includes(draft.content) ? drafts : [...drafts, draft.content])
+    }
+  })
   useEffect(() => {
     if (!settingsReady) return
+    if (loadedWorkspace.current !== undefined && loadedWorkspace.current !== workspace) {
+      preserveWorkspaceDraft()
+      setAttachmentUrls({})
+      setAttachments([])
+    }
     let cancelled = false
     void Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()]).then(([loaded, loadedFolders]) => {
       if (cancelled) return
@@ -279,14 +291,22 @@ export function QuickNoteSurface() {
   }, [activeNote?.relativePath, settingsReady, workspace])
 
   useEffect(() => {
-    if (!activeId) { setAttachments([]); return }
-    void quickNoteAttachmentApi.list(activeId).then(setAttachments).catch(fail)
-  }, [activeId])
+    if (!activeNote) {
+      setAttachments([])
+      return
+    }
+    if (loadedWorkspace.current !== workspace) return
+    let active = true
+    void quickNoteAttachmentApi.list(activeNote.id)
+      .then((loaded) => { if (active) setAttachments(loaded) })
+      .catch((cause) => { if (active) fail(cause) })
+    return () => { active = false }
+  }, [activeNote, workspace])
 
   const attachmentKey = useMemo(() => attachmentPaths(draft.content).join('\n'), [draft.content])
   useEffect(() => {
     const missing = (attachmentKey ? attachmentKey.split('\n') : []).filter((path) => path && !attachmentUrls[path])
-    if (!missing.length || !window.__TAURI_INTERNALS__) return
+    if (!missing.length || !window.__TAURI_INTERNALS__ || loadedWorkspace.current !== workspace) return
     let cancelled = false
     void Promise.all(missing.map(async (path) => [path, await quickNoteAttachmentApi.read(path)] as const)).then((entries) => {
       if (cancelled) return
@@ -297,7 +317,7 @@ export function QuickNoteSurface() {
       })
     }).catch(() => undefined)
     return () => { cancelled = true }
-  }, [attachmentKey, attachmentUrls])
+  }, [attachmentKey, attachmentUrls, workspace])
 
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return
@@ -320,10 +340,10 @@ export function QuickNoteSurface() {
   }, [activeId, draft.content, draft.title])
 
   useEffect(() => {
-    if (!dirty || busy || !activeNote) return
+    if (!dirty || busy || !activeNote || loadedWorkspace.current !== workspace) return
     const timer = window.setTimeout(() => { void persistDraft(false) }, 250)
     return () => window.clearTimeout(timer)
-  }, [activeId, activeNote, busy, dirty, draft.color, draft.content, draft.editorFont, draft.folderPath, draft.lineHeight, draft.lineWrapping, draft.syntax, draft.title])
+  }, [activeId, activeNote, busy, dirty, draft.color, draft.content, draft.editorFont, draft.folderPath, draft.lineHeight, draft.lineWrapping, draft.syntax, draft.title, workspace])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -420,7 +440,7 @@ export function QuickNoteSurface() {
   }
 
   async function persistDraft(announce: boolean): Promise<string | false> {
-    if (busy) return false
+    if (busy || loadedWorkspace.current !== workspace) return false
     if (!draft.title.trim() && !draft.content.trim()) {
       if (announce) failMessage('notice.empty')
       return false
@@ -449,7 +469,8 @@ export function QuickNoteSurface() {
         createdAt: activeNote?.createdAt ?? now,
         updatedAt: now
       }
-      const saved = await localDataApi.saveNote(note)
+      const saved = await localDataApi.saveNote(note, workspace)
+      if (loadedWorkspace.current !== workspace) return false
       setNotes((items) => sortNotes([saved, ...items.filter((item) => item.id !== saved.id)]))
       setActiveId(saved.id)
       const unchanged = revisionRef.current === revision
@@ -470,6 +491,20 @@ export function QuickNoteSurface() {
       fail(cause)
       return false
     } finally { setBusy(false) }
+  }
+
+  async function copyPreviousDraft(): Promise<void> {
+    const previous = previousDrafts[0]
+    if (!previous) return
+    try {
+      await clipboardApi.writeText(previous)
+      setPreviousDrafts((drafts) => drafts.filter((item) => item !== previous))
+      succeed('notice.previousDraftCopied')
+    } catch (cause) { fail(cause) }
+  }
+
+  function updateNoteContent(content: string): void {
+    if (content !== draft.content && loadedWorkspace.current === workspace) patchDraft({ content })
   }
 
   async function duplicate(): Promise<void> {
@@ -518,7 +553,7 @@ export function QuickNoteSurface() {
         pinned: false,
         createdAt: now,
         updatedAt: now
-      })
+      }, workspace)
       setNotes((items) => sortNotes([saved, ...items.filter((note) => note.id !== saved.id)]))
       applyNote(saved)
       recordQuickNoteActivity('Create Quick Note')
@@ -925,7 +960,7 @@ export function QuickNoteSurface() {
       createdAt: now,
       updatedAt: now
     }
-    const saved = await localDataApi.saveNote(note)
+    const saved = await localDataApi.saveNote(note, workspace)
     setNotes((items) => sortNotes([saved, ...items]))
     applyNote(saved)
     recordQuickNoteActivity('Create Quick Note')
@@ -1014,6 +1049,7 @@ export function QuickNoteSurface() {
         <button type="button" disabled={!activeNote} onClick={() => { if (activeNote) void exportTreeNotes([activeNote]) }}><Download />{t('toolbar.export')}</button>
         <button type="button" disabled={!activeNote} onClick={() => void duplicate()}><CopyPlus />{t('toolbar.duplicate')}</button>
         <span />
+        {previousDrafts.length > 0 && <button type="button" onClick={() => void copyPreviousDraft()}><CopyPlus />{t('toolbar.copyPreviousDraft')}</button>}
         <button type="button" disabled={!activeNote} onClick={() => { if (findVisible) { setFindVisible(false); setReplacedCount(0) } else openFind() }}><Search />{t('toolbar.findReplace')}</button>
         <button type="button" onClick={() => setGitOpen(true)}><GitBranch />{t('tree.git')}</button>
       </section>
@@ -1168,12 +1204,12 @@ export function QuickNoteSurface() {
                 {nativeDragActive && <div className="quick-note-image-drop"><Paperclip />{t('attachment.dropImages')}</div>}
                 {viewMode === 'split' ? (
                   <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
-                    <CodeEditor key={draft.syntax} ariaLabel={t('editor.content')} value={draft.content} onChange={(content) => patchDraft({ content })} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} extensions={[...quickNoteLanguage(draft.syntax), ...QUICK_NOTE_EDITOR_EXTENSIONS]} />
+                    <CodeEditor key={draft.syntax} ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} extensions={[...quickNoteLanguage(draft.syntax), ...QUICK_NOTE_EDITOR_EXTENSIONS]} />
                     <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} />
                   </ResizableColumns>
                 ) : (
                   <>
-                    {viewMode !== 'preview' && <CodeEditor key={draft.syntax} ariaLabel={t('editor.content')} value={draft.content} onChange={(content) => patchDraft({ content })} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} extensions={[...quickNoteLanguage(draft.syntax), ...QUICK_NOTE_EDITOR_EXTENSIONS]} />}
+                    {viewMode !== 'preview' && <CodeEditor key={draft.syntax} ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} extensions={[...quickNoteLanguage(draft.syntax), ...QUICK_NOTE_EDITOR_EXTENSIONS]} />}
                     {viewMode !== 'editor' && <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} />}
                   </>
                 )}

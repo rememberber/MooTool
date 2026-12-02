@@ -20,6 +20,7 @@ export interface BackupImportResult {
   rollbackPath: string
   imageCount: number
   vaultFileCount: number
+  quickNotePath?: string
 }
 
 export interface BackupApi {

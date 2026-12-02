@@ -154,7 +154,7 @@ export interface SaveFuncHistoryInput {
 
 export interface LocalDataApi {
   listNotes(): Promise<QuickNote[]>
-  saveNote(note: QuickNote): Promise<QuickNote>
+  saveNote(note: QuickNote, expectedWorkspace?: string): Promise<QuickNote>
   createNote(input: CreateQuickNoteInput): Promise<QuickNote>
   duplicateNote(relativePath: string): Promise<QuickNote>
   moveNoteEntry(relativePath: string, targetDirectory: string): Promise<QuickNote>

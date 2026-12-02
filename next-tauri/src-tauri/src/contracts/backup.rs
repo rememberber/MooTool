@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-pub const BACKUP_FORMAT_VERSION: u32 = 2;
+pub const BACKUP_FORMAT_VERSION: u32 = 3;
+pub const LEGACY_BACKUP_FORMAT_VERSION: u32 = 2;
 pub const BACKUP_PRODUCT_ID: &str = "com.rememberber.mootool.next.tauri";
 pub const DATABASE_SCHEMA_VERSION: u32 = 15;
 
@@ -43,6 +44,16 @@ pub struct BackupManifest {
     pub image_count: usize,
     pub vault_included: bool,
     pub vault_file_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_notes: Option<QuickNoteBackup>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickNoteBackup {
+    pub file_count: usize,
+    pub directory_count: usize,
+    pub note_count: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -61,4 +72,6 @@ pub struct BackupImportResult {
     pub rollback_path: String,
     pub image_count: usize,
     pub vault_file_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quick_note_path: Option<String>,
 }

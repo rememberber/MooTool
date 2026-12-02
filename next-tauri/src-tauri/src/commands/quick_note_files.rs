@@ -4,34 +4,37 @@ use std::{fs, path::PathBuf, time::SystemTime};
 use tauri::Manager;
 
 use crate::{
-    contracts::local_data::{QuickNote, QuickNoteFolder},
+    contracts::{
+        local_data::{QuickNote, QuickNoteFolder},
+        settings::AppSettings,
+    },
     repositories::{
         local_data::LocalDataRepository,
         quick_note_vault::{QuickNoteFile, QuickNoteMetadata, QuickNoteVault},
     },
 };
 
-const IMPORT_MARKER: &str = ".mootool-sqlite-imported";
+pub(super) const IMPORT_MARKER: &str = ".mootool-sqlite-imported";
 
 pub fn open_vault(app: &tauri::AppHandle) -> Result<QuickNoteVault, String> {
-    let root = if let Some(config) = commands_acceptance_root(app) {
-        config.join("quick-notes")
-    } else if let Some(settings) =
-        app.try_state::<crate::repositories::settings::SettingsRepository>()
-    {
-        let snapshot = settings.snapshot();
-        if snapshot.vault.quick_note_path.trim().is_empty() {
-            crate::commands::settings::data_directory(app, &snapshot)?.join("quick-notes")
-        } else {
-            PathBuf::from(snapshot.vault.quick_note_path.trim())
-        }
-    } else {
-        app.path()
-            .app_data_dir()
-            .map_err(|error| format!("failed to resolve Tauri data directory: {error}"))?
-            .join("quick-notes")
-    };
-    QuickNoteVault::open(root)
+    let settings = app
+        .try_state::<crate::repositories::settings::SettingsRepository>()
+        .map(|repository| repository.snapshot())
+        .unwrap_or_default();
+    QuickNoteVault::open(vault_root(app, &settings)?)
+}
+
+pub(super) fn vault_root(
+    app: &tauri::AppHandle,
+    settings: &AppSettings,
+) -> Result<PathBuf, String> {
+    let configured = settings.vault.quick_note_path.trim();
+    if !configured.is_empty() {
+        return Ok(PathBuf::from(configured));
+    }
+    let data = commands_acceptance_root(app)
+        .map_or_else(|| super::settings::data_directory(app, settings), Ok)?;
+    Ok(data.join("quick-notes"))
 }
 
 fn commands_acceptance_root(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -65,9 +68,12 @@ pub fn save_note(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
     note: QuickNote,
+    settings: &AppSettings,
+    expected_workspace: Option<&str>,
 ) -> Result<QuickNote, String> {
     note.validate()?;
-    let vault = open_vault(app)?;
+    check_workspace(settings, expected_workspace)?;
+    let vault = QuickNoteVault::open(vault_root(app, settings)?)?;
     import_sqlite_notes(&vault, sqlite)?;
     let previous = vault
         .note_files()?
@@ -103,6 +109,22 @@ pub fn save_note(
     remove_unreferenced_attachments(&vault, &removed)?;
     sqlite.save_note(mapped.clone())?;
     Ok(mapped)
+}
+
+fn check_workspace(settings: &AppSettings, expected: Option<&str>) -> Result<(), String> {
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    let configured = settings.vault.quick_note_path.trim();
+    let workspace = if configured.is_empty() {
+        format!("{}/quick-notes", settings.data.directory.trim())
+    } else {
+        configured.to_string()
+    };
+    if expected != workspace {
+        return Err("Quick Note workspace changed before the note could be saved".into());
+    }
+    Ok(())
 }
 
 pub fn create_note(
@@ -688,10 +710,24 @@ fn sample_note(
 #[cfg(test)]
 mod tests {
     use super::{
-        attachment_references, extension_for_syntax, file_syntax, path_ignored,
+        attachment_references, check_workspace, extension_for_syntax, file_syntax, path_ignored,
         remove_unreferenced_attachments, sample_note, saved_note_path,
     };
-    use crate::repositories::quick_note_vault::{QuickNoteFile, QuickNoteVault};
+    use crate::{
+        contracts::settings::AppSettings,
+        repositories::quick_note_vault::{QuickNoteFile, QuickNoteVault},
+    };
+
+    #[test]
+    fn rejects_saves_queued_for_the_previous_folder_after_a_restore() {
+        let mut settings = AppSettings::default();
+        settings.data.directory = "/example/data".into();
+        assert!(check_workspace(&settings, Some("/example/data/quick-notes")).is_ok());
+        settings.vault.quick_note_path = "/example/restored-notes".into();
+        assert!(check_workspace(&settings, Some("/example/data/quick-notes")).is_err());
+        assert!(check_workspace(&settings, Some("/example/restored-notes")).is_ok());
+        assert!(check_workspace(&settings, None).is_ok());
+    }
 
     #[test]
     fn keeps_the_existing_file_name_when_the_title_changes() {
