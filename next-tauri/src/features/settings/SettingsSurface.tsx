@@ -40,7 +40,7 @@ import type {
   ThemePreference
 } from '../../platform/contracts/settings'
 import { normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
-import { translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
+import { supportsTranslationLanguage, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { errorMessage } from '../../shared/errors'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -65,7 +65,7 @@ type SettingsCategory =
   | 'about'
 
 type VaultPathSetting = 'quickNotePath' | 'jsonPath'
-type SettingsCredential = 'proxy' | 'git'
+type SettingsCredential = 'proxy' | 'git' | 'deepl'
 
 const settingsCategories = [
   { id: 'general', label: 'settings.general', icon: Settings2 },
@@ -113,7 +113,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   const [gitCredential, setGitCredential] = useState<ProxyCredentialStatus>()
   const [credentialSaving, setCredentialSaving] = useState<SettingsCredential | null>(null)
   const [deeplKey, setDeeplKey] = useState('')
-  const [deeplKeyDirty, setDeeplKeyDirty] = useState(false)
   const [deeplCredential, setDeeplCredential] = useState<ProxyCredentialStatus>()
   const [runtimeStatuses, setRuntimeStatuses] = useState<CodeRuntimeStatus[]>([])
   const [runtimeDetecting, setRuntimeDetecting] = useState(false)
@@ -130,24 +129,22 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   }, [categoryRequest])
   useEffect(() => { scrollRef.current?.scrollTo(0, 0) }, [activeCategory])
   useEffect(() => {
-    const loadProxy = activeCategory === 'network' && !proxyCredential
-    const loadGit = activeCategory === 'vault' && !gitCredential
-    if (!loadProxy && !loadGit) return
+    const credentials = {
+      network: { status: proxyCredential, load: credentialApi.getProxyStatus, set: setProxyCredential, error: 'settings.proxyCredentialError' },
+      vault: { status: gitCredential, load: credentialApi.getGitStatus, set: setGitCredential, error: 'settings.gitCredentialError' },
+      tools: { status: deeplCredential, load: credentialApi.getDeepLStatus, set: setDeeplCredential, error: 'settings.deeplCredentialError' }
+    } as const
+    if (activeCategory !== 'network' && activeCategory !== 'vault' && activeCategory !== 'tools') return
+    const credential = credentials[activeCategory]
+    if (credential.status) return
     let active = true
-    const loadStatus = loadProxy ? credentialApi.getProxyStatus : credentialApi.getGitStatus
-    const setCredential = loadProxy ? setProxyCredential : setGitCredential
-    void loadStatus().then((next) => {
-      if (active) setCredential(next)
+    void credential.load().then((next) => {
+      if (active) credential.set(next)
     }).catch(() => {
-      if (active) setStatus(t(loadProxy ? 'settings.proxyCredentialError' : 'settings.gitCredentialError'))
+      if (active) setStatus(t(credential.error))
     })
     return () => { active = false }
-  }, [activeCategory, gitCredential, proxyCredential, t])
-  useEffect(() => {
-    void credentialApi.getDeepLStatus().then(setDeeplCredential).catch((cause) => {
-      setStatus(`${t('settings.deeplCredentialError')}: ${errorMessage(cause)}`)
-    })
-  }, [t])
+  }, [activeCategory, deeplCredential, gitCredential, proxyCredential, t])
   useEffect(() => {
     void runtimeApi.getInfo().then((info) => setAboutVersion(info.version)).catch(() => undefined)
   }, [])
@@ -163,13 +160,14 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     () => JSON.stringify({ ...draft, revision: 0 }) !== JSON.stringify({ ...settings, revision: 0 }),
     [draft, settings]
   )
-  const unsaved = dirty || deeplKeyDirty
   const hiddenToolIds = new Set(settings.layout.hiddenNavigationToolIds)
   const proxyDisabled = !settings.network.proxyEnabled
+  const { translationProvider } = settings.tools
+  const translationDefaults = supportedTranslationDefaults(settings.tools)
 
   async function handleClose(): Promise<void> {
     if (credentialSaving) return
-    if ((unsaved || proxyPassword || gitToken) && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
+    if ((dirty || proxyPassword || gitToken || deeplKey) && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
     if (onBack) onBack()
     else window.close()
   }
@@ -184,24 +182,38 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     }
   }
 
+  function commitTools(patch: Partial<AppSettings['tools']>): void {
+    void commit((current) => {
+      const tools = { ...current.tools, ...patch }
+      return { ...current, tools: { ...tools, ...supportedTranslationDefaults(tools) } }
+    })
+  }
+
   async function saveCredential(kind: SettingsCredential, value: string): Promise<void> {
-    const proxy = kind === 'proxy'
-    if (busy || credentialSaving || (proxy ? !proxyCredential : !gitCredential)) return
-    if (proxy && proxyDisabled && value) return
+    const credentials = {
+      proxy: {
+        status: proxyCredential, save: credentialApi.setProxyPassword, accept: setProxyCredential, clearDraft: setProxyPassword,
+        saved: 'settings.proxyPasswordSaved', cleared: 'settings.proxyPasswordCleared', error: 'settings.proxyCredentialError'
+      },
+      git: {
+        status: gitCredential, save: credentialApi.setGitToken, accept: setGitCredential, clearDraft: setGitToken,
+        saved: 'settings.gitTokenSaved', cleared: 'settings.gitTokenCleared', error: 'settings.gitCredentialError'
+      },
+      deepl: {
+        status: deeplCredential, save: credentialApi.setDeepLApiKey, accept: setDeeplCredential, clearDraft: setDeeplKey,
+        saved: 'settings.deeplApiKeySaved', cleared: 'settings.deeplApiKeyCleared', error: 'settings.deeplCredentialError'
+      }
+    } as const
+    const credential = credentials[kind]
+    if (busy || credentialSaving || !credential.status || (kind === 'proxy' && proxyDisabled && value)) return
     setCredentialSaving(kind)
     setStatus('')
     try {
-      if (proxy) {
-        setProxyCredential(await credentialApi.setProxyPassword(value))
-        setProxyPassword('')
-        setStatus(t(value ? 'settings.proxyPasswordSaved' : 'settings.proxyPasswordCleared'))
-      } else {
-        setGitCredential(await credentialApi.setGitToken(value))
-        setGitToken('')
-        setStatus(t(value ? 'settings.gitTokenSaved' : 'settings.gitTokenCleared'))
-      }
+      credential.accept(await credential.save(value))
+      credential.clearDraft('')
+      setStatus(t(value ? credential.saved : credential.cleared))
     } catch {
-      setStatus(t(proxy ? 'settings.proxyCredentialError' : 'settings.gitCredentialError'))
+      setStatus(t(credential.error))
     } finally {
       setCredentialSaving(null)
     }
@@ -212,13 +224,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     setStatus('')
     try {
       const base = draftBase.current
-      if (dirty) await save((current) => rebaseSettingsDraft(base, draft, current))
-      if (deeplKeyDirty) {
-        const credential = await credentialApi.setDeepLApiKey(deeplKey)
-        setDeeplCredential(credential)
-        setDeeplKey('')
-        setDeeplKeyDirty(false)
-      }
+      await save((current) => rebaseSettingsDraft(base, draft, current))
       setStatus(t('settings.saved'))
     } catch (cause) {
       setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`)
@@ -242,7 +248,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
       setProxyPassword('')
       setGitToken('')
       setDeeplKey('')
-      setDeeplKeyDirty(false)
       setDraft(restored)
       setStatus(t('settings.saved'))
     } catch (cause) {
@@ -302,20 +307,15 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     if (directory) setDraft({ ...draft, data: { directory } })
   }
 
-  async function chooseVaultDirectory(key: VaultPathSetting, initialPath: string): Promise<void> {
+  async function chooseSettingsDirectory(initialPath: string, onChoose: (path: string) => void): Promise<void> {
     if (!window.__TAURI_INTERNALS__) return
     try {
       const { open } = await import('@tauri-apps/plugin-dialog')
       const directory = await open({ directory: true, multiple: false, defaultPath: initialPath || undefined, title: t('settings.chooseDirectory') })
-      if (typeof directory === 'string') await commit((current) => updateVaultPath(current, key, directory))
+      if (typeof directory === 'string') onChoose(directory)
     } catch (cause) {
       setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`)
     }
-  }
-
-  async function chooseDefaultExportDirectory(): Promise<void> {
-    const directory = await diagnosticsApi.chooseExportDirectory(draft.tools.exportDirectory)
-    if (directory) setDraft(updateTools(draft, { exportDirectory: directory }))
   }
 
   return (
@@ -672,36 +672,70 @@ export function SettingsSurface({ categoryRequest, onBack }: {
           })}
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'tools'}>
-          <SettingRow label={t('settings.qrCodeSize')}><input type="number" min="120" max="2000" value={draft.tools.qrCodeSize} onChange={(event) => setDraft(updateTools(draft, { qrCodeSize: event.target.valueAsNumber }))} /></SettingRow>
-          <SettingRow label={t('settings.qrErrorCorrection')}><select value={draft.tools.qrErrorCorrection} onChange={(event) => setDraft(updateTools(draft, { qrErrorCorrection: event.target.value as AppSettings['tools']['qrErrorCorrection'] }))}>{(['L', 'M', 'Q', 'H'] as const).map((level) => <option key={level}>{level}</option>)}</select></SettingRow>
-          <SettingRow label={t('settings.randomStringLength')}><input type="number" min="1" max="4096" value={draft.tools.randomStringLength} onChange={(event) => setDraft(updateTools(draft, { randomStringLength: event.target.valueAsNumber }))} /></SettingRow>
-          <SettingRow label={t('settings.translationProvider')}><select value={draft.tools.translationProvider} onChange={(event) => setDraft(updateTools(draft, { translationProvider: event.target.value as AppSettings['tools']['translationProvider'] }))}><option value="google">Google</option><option value="bing">Bing</option><option value="deepl">DeepL</option></select></SettingRow>
-          <SettingRow label={t('settings.deeplApiKey')}>
-            <div className="settings-secret-field">
-              <input
-                type="password"
-                value={deeplKey}
-                autoComplete="new-password"
-                placeholder={deeplCredential?.stored && !deeplKeyDirty ? t('settings.deeplApiKeyStored') : t('settings.deeplApiKeyEmpty')}
-                onChange={(event) => { setDeeplKey(event.target.value); setDeeplKeyDirty(true) }}
-              />
-              {(deeplCredential?.stored || deeplKeyDirty) && <button className="secondary-button" type="button" onClick={() => { setDeeplKey(''); setDeeplKeyDirty(true) }}>{t('settings.deeplApiKeyClear')}</button>}
-            </div>
-          </SettingRow>
-          <div className="settings-security-note"><strong>{t('settings.proxyPasswordSecurity')}</strong><span>{t('settings.deeplApiKeySecurityBody', { store: deeplCredential?.secureStore ?? t('settings.proxyPasswordStore') })}</span></div>
-          <SettingRow label={t('settings.translationSourceLang')}>
-            <select value={draft.tools.translationSourceLang} onChange={(event) => setDraft(updateTools(draft, { translationSourceLang: event.target.value }))}>
-              {translationLanguageCodes.map((code) => <option key={code} value={code}>{translationLanguageLabel(code, locale)}</option>)}
-            </select>
-          </SettingRow>
-          <SettingRow label={t('settings.translationTargetLang')}>
-            <select value={draft.tools.translationTargetLang} onChange={(event) => setDraft(updateTools(draft, { translationTargetLang: event.target.value }))}>
-              {translationLanguageCodes.filter((code) => code !== 'auto').map((code) => <option key={code} value={code}>{translationLanguageLabel(code, locale)}</option>)}
-            </select>
-          </SettingRow>
-          <div className="settings-complex-row"><span>{t('settings.exportDirectory')}</span><div className="settings-directory-field"><code>{draft.tools.exportDirectory || t('settings.exportDirectoryDefault')}</code><button className="secondary-button" type="button" onClick={() => void chooseDefaultExportDirectory()}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.tools.exportDirectory && <button className="secondary-button" type="button" onClick={() => setDraft(updateTools(draft, { exportDirectory: '' }))}>{t('settings.clearDirectory')}</button>}</div></div>
-        </SettingsSection>
+              <SettingsSection active={activeCategory === 'tools'} className="settings-group--tool-defaults" title={t('settings.group.toolDefaults')}>
+                <SettingsNumberField
+                  label={t('settings.qrCodeSize')}
+                  value={settings.tools.qrCodeSize}
+                  min={120}
+                  max={2000}
+                  onChange={(qrCodeSize) => commitTools({ qrCodeSize })}
+                />
+                <SettingRow label={t('settings.qrErrorCorrection')}>
+                  <select value={settings.tools.qrErrorCorrection} onChange={(event) => commitTools({ qrErrorCorrection: event.target.value as AppSettings['tools']['qrErrorCorrection'] })}>
+                    {['L', 'M', 'Q', 'H'].map((level) => <option key={level}>{level}</option>)}
+                  </select>
+                </SettingRow>
+                <SettingsNumberField
+                  label={t('settings.randomStringLength')}
+                  value={settings.tools.randomStringLength}
+                  min={1}
+                  max={4096}
+                  onChange={(randomStringLength) => commitTools({ randomStringLength })}
+                />
+                <SettingsTextField
+                  label={t('settings.exportDirectory')}
+                  value={settings.tools.exportDirectory}
+                  maxLength={4096}
+                  picker={{
+                    label: t('settings.chooseDirectory'),
+                    onClick: () => void chooseSettingsDirectory(settings.tools.exportDirectory, (exportDirectory) => commitTools({ exportDirectory }))
+                  }}
+                  onCommit={(exportDirectory) => commitTools({ exportDirectory })}
+                />
+                <SettingRow label={t('settings.translationProvider')}>
+                  <select value={translationProvider} onChange={(event) => commitTools({ translationProvider: event.target.value as AppSettings['tools']['translationProvider'] })}>
+                    <option value="google">Google</option>
+                    <option value="bing">Bing</option>
+                    <option value="deepl">DeepL</option>
+                  </select>
+                </SettingRow>
+                <SettingsSecretField
+                  label={t('settings.deeplApiKey')}
+                  value={deeplKey}
+                  stored={deeplCredential?.stored}
+                  busy={busy || credentialSaving !== null || !deeplCredential}
+                  storedLabel={t('settings.deeplApiKeyStored')}
+                  saveLabel={t('settings.deeplApiKeySave')}
+                  clearLabel={t('settings.deeplApiKeyClear')}
+                  onChange={setDeeplKey}
+                  onSave={(value) => void saveCredential('deepl', value)}
+                />
+                <p className="settings-description">{t('settings.deeplHint')}</p>
+                {([
+                  ['translationSourceLang', true],
+                  ['translationTargetLang', false]
+                ] as const).map(([key, source]) => (
+                  <SettingRow key={key} label={t(`settings.${key}`)}>
+                    <select value={translationDefaults[key]} onChange={(event) => commitTools({ [key]: event.target.value })}>
+                      {translationLanguageCodes.map((code) => (source || code !== 'auto') && (
+                        <option key={code} value={code} disabled={!supportsTranslationLanguage(translationProvider, code, source)}>
+                          {translationLanguageLabel(code, locale)}
+                        </option>
+                      ))}
+                    </select>
+                  </SettingRow>
+                ))}
+              </SettingsSection>
 
               <SettingsSection active={activeCategory === 'vault'} title={t('settings.group.vaultPaths')}>
                 {([
@@ -715,7 +749,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                     maxLength={4096}
                     picker={{
                       label: `${t('settings.chooseDirectory')} · ${t(label)}`,
-                      onClick: () => chooseVaultDirectory(key, value)
+                      onClick: () => void chooseSettingsDirectory(value, (directory) => void commit((current) => updateVaultPath(current, key, directory)))
                     }}
                     onCommit={(directory) => commit((current) => updateVaultPath(current, key, directory))}
                   />
@@ -820,7 +854,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
         </SettingsSection>
             </div>
           </div>
-          {Boolean(unsaved || status || providerError || activeCategory === 'data') && (
+          {Boolean(dirty || status || providerError || activeCategory === 'data') && (
             <footer className="settings-footer">
               <div className="settings-status" role={providerError ? 'alert' : 'status'}>
                 {status || providerError}
@@ -830,7 +864,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                   <RotateCcw /> {t('settings.reset')}
                 </button>
               )}
-              {unsaved && (
+              {dirty && (
                 <button className="primary-button" type="button" disabled={busy} onClick={() => void handleSave()}>
                   <Save /> {t('settings.save')}
                 </button>
@@ -843,13 +877,14 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   )
 }
 
-function SettingsSection({ active, title, children }: {
+function SettingsSection({ active, className, title, children }: {
   active: boolean
+  className?: string
   title?: string
   children: React.ReactNode
 }) {
   return (
-    <section className="settings-group" hidden={!active}>
+    <section className={className ? `settings-group ${className}` : 'settings-group'} hidden={!active}>
       {title && <header><h3>{title}</h3></header>}
       <div className="settings-group__rows">{children}</div>
     </section>
@@ -1079,6 +1114,9 @@ function updateRuntime(settings: AppSettings, patch: Partial<AppSettings['runtim
   return { ...settings, runtime: { ...settings.runtime, ...patch } }
 }
 
-function updateTools(settings: AppSettings, patch: Partial<AppSettings['tools']>): AppSettings {
-  return { ...settings, tools: { ...settings.tools, ...patch } }
+function supportedTranslationDefaults(tools: AppSettings['tools']) {
+  const { translationProvider, translationSourceLang, translationTargetLang } = tools
+  const target = supportsTranslationLanguage(translationProvider, translationTargetLang, false) ? translationTargetLang : 'en'
+  const source = translationSourceLang !== target && supportsTranslationLanguage(translationProvider, translationSourceLang, true) ? translationSourceLang : 'auto'
+  return { translationSourceLang: source, translationTargetLang: target }
 }

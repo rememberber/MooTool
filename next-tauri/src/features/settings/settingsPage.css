@@ -223,6 +223,66 @@
   opacity: 0.5;
 }
 
+.settings-description {
+  margin: 0;
+  padding: 8px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.settings-group--tool-defaults {
+  -webkit-font-smoothing: antialiased;
+}
+
+.settings-group--tool-defaults > header h3 {
+  letter-spacing: 0.01em;
+}
+
+.settings-group--tool-defaults .settings-row > span:first-child {
+  line-height: 1.35;
+}
+
+.settings-page .settings-group--tool-defaults .settings-row:has(> select) {
+  position: relative;
+}
+
+.settings-page .settings-group--tool-defaults .settings-row > select {
+  appearance: none;
+  padding-inline: 14px 28px;
+  border-color: var(--desktop-control-border);
+  border-radius: var(--desktop-control-radius);
+  background-color: var(--desktop-control-bg);
+}
+
+.settings-group--tool-defaults .settings-row:has(> select)::after {
+  position: absolute;
+  inset-inline-end: 19px;
+  top: calc(50% - 6px);
+  width: 5.5px;
+  height: 5.5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+  content: '';
+}
+
+.settings-page .settings-group--tool-defaults .settings-directory-control button:not(:hover) {
+  color: var(--text-muted);
+  background: var(--control);
+  border-color: transparent;
+  box-shadow: 0 1px 2px var(--shadow-soft);
+}
+
+.settings-page .settings-group--tool-defaults .settings-directory-control button svg {
+  width: 16px;
+}
+
+.settings-page .settings-group--tool-defaults .settings-secret-control button:disabled {
+  opacity: 0.55;
+}
+
 .settings-page .settings-segmented {
   border-radius: 8px;
 }

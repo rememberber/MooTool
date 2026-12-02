@@ -23,6 +23,7 @@ import { translationApi } from '../../platform/api/translationApi'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import type { SaveTranslationWordInput, TranslationHistory, TranslationWord } from '../../platform/contracts/localData'
 import type { TranslationProvider } from '../../platform/contracts/translation'
+import { supportsTranslationLanguage } from '../../platform/contracts/translationLanguages'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { errorMessage } from '../../shared/errors'
@@ -35,7 +36,6 @@ import {
   alternateTargetLanguage,
   languageLabel,
   providerLabel,
-  supportsTranslationLanguage,
   translationLanguages
 } from './translationTools'
 import { formatTranslationName, namingFormats, splitIdentifiers, type NamingFormat } from './translationNaming'

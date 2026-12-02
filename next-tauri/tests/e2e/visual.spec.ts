@@ -163,6 +163,15 @@ test('settings Vault visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-vault-zh-light.png', visualScreenshotOptions)
 })
 
+test('settings Tool Defaults visual baseline', async ({ page }) => {
+  await open(page, '/', 1440, 900)
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: '工具默认值', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '默认参数', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+  await expect(page.locator('#root')).toHaveScreenshot('settings-tool-defaults-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

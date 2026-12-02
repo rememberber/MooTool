@@ -8229,38 +8229,6 @@ main.http-workbench {
   font: inherit;
 }
 
-.settings-secret-field {
-  display: flex;
-  min-width: min(360px, 68%);
-  justify-content: flex-end;
-  gap: 7px;
-}
-
-.settings-secret-field input[type="password"] {
-  width: min(260px, 100%);
-}
-
-.settings-security-note {
-  display: grid;
-  gap: 4px;
-  margin: 8px 0;
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
-}
-
-.settings-security-note strong {
-  color: var(--accent-strong);
-  font-size: 10px;
-}
-
-.settings-security-note span {
-  color: var(--muted);
-  font-size: 9px;
-  line-height: 1.5;
-}
-
 .settings-complex-row {
   display: grid;
   gap: 9px;

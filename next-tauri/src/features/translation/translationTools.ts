@@ -24,14 +24,6 @@ export function alternateTargetLanguage(code: string): string {
   return code === 'zh-CN' ? 'en' : 'zh-CN'
 }
 
-const deepLExcluded = new Set(['yue', 'wyw'])
-
-export function supportsTranslationLanguage(provider: TranslationProvider, code: string, source: boolean): boolean {
-  if (!source && code === 'auto') return false
-  if (provider === 'deepl' && deepLExcluded.has(code)) return false
-  return translationLanguages.some((language) => language === code)
-}
-
 export function providerLabel(provider: TranslationProvider): string {
   if (provider === 'google') return 'Google'
   if (provider === 'bing') return 'Bing'
