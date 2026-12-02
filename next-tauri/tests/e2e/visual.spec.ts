@@ -181,6 +181,25 @@ test('settings Runtimes visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-runtimes-zh-light.png', visualScreenshotOptions)
 })
 
+test('settings Data and Backup visual baseline', async ({ page }) => {
+  await page.route('**/src/platform/api/backupApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      backupApi.getInfo = async () => ({
+        defaultDataDirectory: '/MooTool/data',
+        databasePath: '/MooTool/data/mootool-tauri.sqlite3',
+        settingsPath: '/MooTool/config/mootool-tauri.json',
+        imagesPath: '/MooTool/data/images'
+      });
+    ` })
+  })
+  await open(page, '/', 1440, 900)
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: '数据与备份', exact: true }).click()
+  await expect(page.getByText('/MooTool/data/images', { exact: true })).toBeVisible()
+  await expect(page.locator('#root')).toHaveScreenshot('settings-data-backup-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

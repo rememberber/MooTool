@@ -2,7 +2,34 @@ use serde::{Deserialize, Serialize};
 
 pub const BACKUP_FORMAT_VERSION: u32 = 2;
 pub const BACKUP_PRODUCT_ID: &str = "com.rememberber.mootool.next.tauri";
-pub const DATABASE_SCHEMA_VERSION: u32 = 11;
+pub const DATABASE_SCHEMA_VERSION: u32 = 15;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum BackupKind {
+    #[default]
+    All,
+    Database,
+    Settings,
+    Images,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupInfo {
+    pub default_data_directory: String,
+    pub database_path: String,
+    pub settings_path: String,
+    pub images_path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackupLocation {
+    Data,
+    Settings,
+    Images,
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

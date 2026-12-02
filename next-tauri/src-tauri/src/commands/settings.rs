@@ -26,11 +26,17 @@ fn reopen_data_directory(
     else {
         return Ok(());
     };
-    local_data.reopen(database_file(app, saved)?)?;
+    let database = database_file(app, saved)?;
+    if database_file(app, previous)? == database {
+        return Ok(());
+    }
+    local_data.reopen(database)?;
     crate::commands::desktop::remember_active_host(app, None)?;
     crate::commands::desktop::refresh_tray(app)?;
-    if let Some(repository) = app.try_state::<crate::repositories::vault::VaultRepository>() {
-        crate::commands::vault::configure_from_settings(app, &repository, saved, None);
+    if saved.vault.json_vault_root().is_none()
+        && let Some(repository) = app.try_state::<VaultRepository>()
+    {
+        super::vault::try_configure_from_settings(app, &repository, saved, None)?;
     }
     Ok(())
 }
@@ -77,7 +83,8 @@ pub fn update_settings(
     let previous = repository.snapshot();
     let saved = repository.replace(settings)?;
     if let Err(error) = reopen_data_directory(&app, &previous, &saved) {
-        let _ = repository.replace(previous);
+        let _ = repository.replace(previous.clone());
+        let _ = reopen_data_directory(&app, &saved, &previous);
         return Err(error.into());
     }
     if let Err(error) = sync_changed_vault_paths(&app, &previous, &saved) {
@@ -104,7 +111,8 @@ pub fn reset_settings(
     let previous = repository.snapshot();
     let saved = repository.reset()?;
     if let Err(error) = reopen_data_directory(&app, &previous, &saved) {
-        let _ = repository.replace(previous);
+        let _ = repository.replace(previous.clone());
+        let _ = reopen_data_directory(&app, &saved, &previous);
         return Err(error.into());
     }
     sync_json_vault(&app, &saved);

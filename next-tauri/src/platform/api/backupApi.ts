@@ -1,15 +1,20 @@
 import { invoke } from '@tauri-apps/api/core'
+import { documentDir } from '@tauri-apps/api/path'
 import { open } from '@tauri-apps/plugin-dialog'
-import type { BackupApi, BackupExportResult, BackupImportResult } from '../contracts/backup'
+import type { BackupApi, BackupExportResult, BackupImportResult, BackupInfo } from '../contracts/backup'
 
 export const backupApi: BackupApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__
   ? {
-      chooseExportDirectory: async (defaultDirectory) => normalizeSelection(await open({ directory: true, multiple: false, defaultPath: defaultDirectory || undefined, title: '选择 MooTool Next Tauri 备份保存目录' })),
+      getInfo: () => invoke<BackupInfo>('get_backup_info'),
+      openLocation: (location) => invoke<void>('open_backup_location', { location }),
+      chooseExportDirectory: async (defaultDirectory) => normalizeSelection(await open({ directory: true, multiple: false, defaultPath: defaultDirectory || await documentDir().catch(() => undefined) })),
       chooseImportDirectory: async () => normalizeSelection(await open({ directory: true, multiple: false, title: '选择 MooTool Next Tauri 备份文件夹' })),
-      exportTo: (destinationDirectory) => invoke<BackupExportResult>('export_product_backup', { destinationDirectory }),
+      exportTo: (destinationDirectory, kind) => invoke<BackupExportResult>('export_product_backup', { destinationDirectory, kind }),
       importFrom: (sourceDirectory) => invoke<BackupImportResult>('import_product_backup', { sourceDirectory })
     }
   : {
+      getInfo: async () => ({ defaultDataDirectory: '', databasePath: '', settingsPath: '', imagesPath: '' }),
+      openLocation: async () => undefined,
       chooseExportDirectory: async () => null,
       chooseImportDirectory: async () => null,
       exportTo: async () => { throw new Error('完整备份需要在 Tauri 桌面应用中运行') },

@@ -33,6 +33,10 @@ impl SettingsRepository {
             .clone()
     }
 
+    pub(crate) fn file_path(&self) -> &Path {
+        &self.file_path
+    }
+
     pub fn replace(&self, mut next: AppSettings) -> Result<AppSettings, String> {
         next.schema_version = SETTINGS_SCHEMA_VERSION;
         next.validate()?;

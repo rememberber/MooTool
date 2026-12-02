@@ -15,7 +15,7 @@ use crate::{
     contracts::{
         backup::{
             BACKUP_FORMAT_VERSION, BACKUP_PRODUCT_ID, BackupExportResult, BackupImportResult,
-            BackupManifest, DATABASE_SCHEMA_VERSION,
+            BackupInfo, BackupKind, BackupLocation, BackupManifest, DATABASE_SCHEMA_VERSION,
         },
         error::AppResult,
         local_data::OperationHistory,
@@ -34,12 +34,54 @@ const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MANIFEST_FILE_NAME: &str = "manifest.json";
 
 #[tauri::command]
+pub fn get_backup_info(
+    app: tauri::AppHandle,
+    settings: tauri::State<'_, SettingsRepository>,
+) -> AppResult<BackupInfo> {
+    let snapshot = settings.snapshot();
+    Ok(BackupInfo {
+        default_data_directory: super::settings::data_directory(&app, &AppSettings::default())?
+            .to_string_lossy()
+            .into_owned(),
+        database_path: super::settings::database_file(&app, &snapshot)?
+            .to_string_lossy()
+            .into_owned(),
+        settings_path: settings.file_path().to_string_lossy().into_owned(),
+        images_path: super::settings::images_directory(&app, &snapshot)?
+            .to_string_lossy()
+            .into_owned(),
+    })
+}
+
+#[tauri::command]
+pub fn open_backup_location(
+    app: tauri::AppHandle,
+    settings: tauri::State<'_, SettingsRepository>,
+    location: BackupLocation,
+) -> AppResult<()> {
+    let snapshot = settings.snapshot();
+    let directory = match location {
+        BackupLocation::Data => super::settings::data_directory(&app, &snapshot)?,
+        BackupLocation::Settings => settings
+            .file_path()
+            .parent()
+            .ok_or("settings directory is unavailable")?
+            .to_path_buf(),
+        BackupLocation::Images => super::settings::images_directory(&app, &snapshot)?,
+    };
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("failed to create backup source directory: {error}"))?;
+    super::vault::open_directory(&directory)
+}
+
+#[tauri::command]
 pub fn export_product_backup(
     app: tauri::AppHandle,
     local_data: tauri::State<'_, LocalDataRepository>,
     settings: tauri::State<'_, SettingsRepository>,
     vault: tauri::State<'_, VaultRepository>,
     destination_directory: String,
+    kind: Option<BackupKind>,
 ) -> AppResult<BackupExportResult> {
     let destination = existing_directory(&destination_directory)?;
     let app_data = app
@@ -63,7 +105,18 @@ pub fn export_product_backup(
         return Err("backup destination cannot be inside the configured JSON Vault".into());
     }
 
-    write_product_backup(&app, &local_data, &settings, &vault, &destination)
+    let result = write_product_backup(
+        &app,
+        &local_data,
+        &settings,
+        &vault,
+        &destination,
+        kind.unwrap_or_default(),
+    )?;
+    if let Err(error) = super::vault::open_directory(Path::new(&result.backup_path)) {
+        tracing::warn!(%error, "failed to open the exported backup directory");
+    }
+    Ok(result)
 }
 
 pub(crate) fn create_internal_backup(
@@ -78,7 +131,14 @@ pub(crate) fn create_internal_backup(
     let destination = destination
         .canonicalize()
         .map_err(|error| format!("failed to canonicalize migration backup directory: {error}"))?;
-    write_product_backup(app, local_data, settings, vault, &destination)
+    write_product_backup(
+        app,
+        local_data,
+        settings,
+        vault,
+        &destination,
+        BackupKind::All,
+    )
 }
 
 fn write_product_backup(
@@ -87,42 +147,67 @@ fn write_product_backup(
     settings: &SettingsRepository,
     vault: &VaultRepository,
     destination: &Path,
+    kind: BackupKind,
 ) -> AppResult<BackupExportResult> {
+    let snapshot = settings.snapshot();
+    let images = super::settings::images_directory(app, &snapshot)?;
+    let result = write_backup_contents(local_data, &snapshot, vault, &images, destination, kind)?;
+    record_data_operation(app, local_data, "创建备份", &result.backup_path, "success")?;
+    Ok(result)
+}
+
+fn write_backup_contents(
+    local_data: &LocalDataRepository,
+    settings: &AppSettings,
+    vault: &VaultRepository,
+    source_images: &Path,
+    destination: &Path,
+    kind: BackupKind,
+) -> Result<BackupExportResult, String> {
     let timestamp = now_millis();
-    let backup_path = unique_child(
-        destination,
-        &format!("MooTool-Next-Tauri-backup-{timestamp}"),
-    );
-    let database_dir = backup_path.join("database");
-    let config_dir = backup_path.join("config");
-    let images_dir = backup_path.join("images");
-    let vault_dir = backup_path.join("vault");
-    fs::create_dir_all(&database_dir)
-        .and_then(|_| fs::create_dir_all(&config_dir))
-        .and_then(|_| fs::create_dir_all(&images_dir))
-        .map_err(|error| format!("failed to create backup structure: {error}"))?;
+    let backup = tempfile::Builder::new()
+        .prefix(&format!("MooTool-Next-Tauri-backup-{timestamp}-"))
+        .tempdir_in(destination)
+        .map_err(|error| format!("failed to create backup directory: {error}"))?;
+    let path = backup.path();
+    let mut database_bytes = 0;
+    let mut image_count = 0;
+    let mut vault_file_count = 0;
 
-    let database_path = database_dir.join(DATABASE_FILE_NAME);
-    if let Err(error) = (|| {
-        local_data.backup_to(&database_path)?;
-        let settings_snapshot = settings.snapshot();
-        let settings_bytes = serde_json::to_vec_pretty(&settings_snapshot)
+    if matches!(kind, BackupKind::All | BackupKind::Database) {
+        let database = path.join("database").join(DATABASE_FILE_NAME);
+        local_data.backup_to(&database)?;
+        database_bytes = fs::metadata(database)
+            .map_err(|error| format!("failed to inspect backup database: {error}"))?
+            .len();
+    }
+    if matches!(kind, BackupKind::All | BackupKind::Settings) {
+        let config = path.join("config");
+        fs::create_dir(&config)
+            .map_err(|error| format!("failed to create backup config directory: {error}"))?;
+        let bytes = serde_json::to_vec_pretty(settings)
             .map_err(|error| format!("failed to serialize backup settings: {error}"))?;
-        fs::write(config_dir.join(SETTINGS_FILE_NAME), settings_bytes)
+        fs::write(config.join(SETTINGS_FILE_NAME), bytes)
             .map_err(|error| format!("failed to write backup settings: {error}"))?;
-
-        let image_assets = local_data.list_image_assets()?;
-        let source_images = crate::commands::settings::images_directory(app, &settings_snapshot)?;
-        for asset in &image_assets {
+    }
+    if matches!(kind, BackupKind::All | BackupKind::Images) {
+        let images = path.join("images");
+        fs::create_dir(&images)
+            .map_err(|error| format!("failed to create backup image directory: {error}"))?;
+        let assets = local_data.list_image_assets()?;
+        for asset in &assets {
             validate_backup_name(&asset.name)?;
             copy_regular_file(
                 &source_images.join(&asset.name),
-                &images_dir.join(&asset.name),
+                &images.join(&asset.name),
                 MAX_IMAGE_BYTES,
             )?;
         }
-
-        let (vault_included, vault_file_count) = export_vault(vault, &vault_dir)?;
+        image_count = assets.len();
+    }
+    if kind == BackupKind::All {
+        let (vault_included, count) = export_vault(vault, &path.join("vault"))?;
+        vault_file_count = count;
         let manifest = BackupManifest {
             format_version: BACKUP_FORMAT_VERSION,
             product_id: BACKUP_PRODUCT_ID.into(),
@@ -130,40 +215,20 @@ fn write_product_backup(
             settings_schema_version: SETTINGS_SCHEMA_VERSION,
             database_schema_version: DATABASE_SCHEMA_VERSION,
             created_at: timestamp,
-            image_count: image_assets.len(),
+            image_count,
             vault_included,
             vault_file_count,
         };
-        fs::write(
-            backup_path.join(MANIFEST_FILE_NAME),
-            serde_json::to_vec_pretty(&manifest)
-                .map_err(|error| format!("failed to serialize backup manifest: {error}"))?,
-        )
-        .map_err(|error| format!("failed to write backup manifest: {error}"))?;
-        Ok::<_, String>(())
-    })() {
-        let _ = fs::remove_dir_all(&backup_path);
-        return Err(error.into());
+        let bytes = serde_json::to_vec_pretty(&manifest)
+            .map_err(|error| format!("failed to serialize backup manifest: {error}"))?;
+        fs::write(path.join(MANIFEST_FILE_NAME), bytes)
+            .map_err(|error| format!("failed to write backup manifest: {error}"))?;
     }
 
-    let database_bytes = fs::metadata(&database_path)
-        .map_err(|error| format!("failed to inspect backup database: {error}"))?
-        .len();
-    let image_count = local_data.list_image_assets()?.len();
-    let exported_manifest: BackupManifest =
-        read_json_file(&backup_path.join(MANIFEST_FILE_NAME), MAX_SETTINGS_BYTES)?;
-    let vault_file_count = exported_manifest.vault_file_count;
-    record_data_operation(
-        app,
-        local_data,
-        "创建备份",
-        &backup_path.display().to_string(),
-        "success",
-    )?;
     Ok(BackupExportResult {
-        backup_path: backup_path.display().to_string(),
-        image_count,
+        backup_path: backup.keep().to_string_lossy().into_owned(),
         database_bytes,
+        image_count,
         vault_file_count,
     })
 }
@@ -251,13 +316,19 @@ pub fn import_product_backup(
     let rollback_database = rollback_root.join("database").join(DATABASE_FILE_NAME);
     let rollback_images = rollback_root.join("images");
     let previous_settings = settings.snapshot();
+    imported_settings
+        .data
+        .directory
+        .clone_from(&previous_settings.data.directory);
     let restored_vault = app_data
         .join("imported-vaults")
         .join(format!("restore-{timestamp}"));
     if manifest.vault_included {
-        imported_settings.vault.root_directory =
-            Some(restored_vault.to_string_lossy().into_owned());
+        let path = restored_vault.to_string_lossy().into_owned();
+        imported_settings.vault.json_path.clone_from(&path);
+        imported_settings.vault.root_directory = Some(path);
     } else {
+        imported_settings.vault.json_path.clear();
         imported_settings.vault.root_directory = None;
     }
     fs::create_dir_all(rollback_root.join("config"))
@@ -307,11 +378,7 @@ pub fn import_product_backup(
     if let Err(error) = restore_result {
         let _ = local_data.restore_from(&rollback_database);
         let _ = settings.replace(previous_settings.clone());
-        if let Some(root) = previous_settings.vault.root_directory.as_ref() {
-            let _ = vault.configure(&app, PathBuf::from(root));
-        } else {
-            let _ = vault.disconnect();
-        }
+        super::vault::configure_from_settings(&app, &vault, &previous_settings, None);
         if staged_images_installed {
             let _ = fs::remove_dir_all(&current_images);
         }
@@ -563,20 +630,6 @@ fn validate_backup_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn unique_child(parent: &Path, base: &str) -> PathBuf {
-    let preferred = parent.join(base);
-    if !preferred.exists() {
-        return preferred;
-    }
-    for index in 2..10_000 {
-        let candidate = parent.join(format!("{base}-{index}"));
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    parent.join(format!("{base}-{}", now_millis()))
-}
-
 fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -611,6 +664,87 @@ mod tests {
         older_tauri.product_id = BACKUP_PRODUCT_ID.into();
         older_tauri.settings_schema_version = SETTINGS_SCHEMA_VERSION - 1;
         assert!(validate_manifest(&older_tauri).is_ok());
+    }
+
+    #[test]
+    fn writes_only_the_requested_backup_sections_and_keeps_the_full_format() {
+        let directory = tempfile::tempdir().unwrap();
+        let local = LocalDataRepository::open_in_memory().unwrap();
+        let image = crate::contracts::image::ImageAssetSummary {
+            name: "fixture.png".into(),
+            mime_type: "image/png".into(),
+            width: 1,
+            height: 1,
+            size_bytes: 5,
+            updated_at: 1,
+        };
+        fs::write(directory.path().join(&image.name), b"image").unwrap();
+        local.save_image_asset(&image).unwrap();
+        let vault = VaultRepository::default();
+        let settings = AppSettings::default();
+        for (kind, expected) in [
+            (BackupKind::Database, &["database"][..]),
+            (BackupKind::Settings, &["config"][..]),
+            (BackupKind::Images, &["images"][..]),
+            (
+                BackupKind::All,
+                &["config", "database", "images", MANIFEST_FILE_NAME][..],
+            ),
+        ] {
+            let result = write_backup_contents(
+                &local,
+                &settings,
+                &vault,
+                directory.path(),
+                directory.path(),
+                kind,
+            )
+            .unwrap();
+            let root = Path::new(&result.backup_path);
+            let mut entries: Vec<_> = fs::read_dir(root)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            entries.sort();
+            assert_eq!(entries, expected);
+            if matches!(kind, BackupKind::Database | BackupKind::All) {
+                let database = root.join("database").join(DATABASE_FILE_NAME);
+                assert!(result.database_bytes > 0);
+                assert_eq!(
+                    inspect_backup_database(&database).unwrap(),
+                    [(image.name.clone(), 5)]
+                );
+            }
+            if matches!(kind, BackupKind::Settings | BackupKind::All) {
+                let saved: AppSettings = read_json_file(
+                    &root.join("config").join(SETTINGS_FILE_NAME),
+                    MAX_SETTINGS_BYTES,
+                )
+                .unwrap();
+                assert_eq!(saved, settings);
+            }
+            if matches!(kind, BackupKind::Images | BackupKind::All) {
+                assert_eq!(result.image_count, 1);
+                assert_eq!(
+                    fs::read(root.join("images").join(&image.name)).unwrap(),
+                    b"image"
+                );
+            }
+            if kind == BackupKind::All {
+                let manifest: BackupManifest =
+                    read_json_file(&root.join(MANIFEST_FILE_NAME), MAX_SETTINGS_BYTES).unwrap();
+                validate_manifest(&manifest).unwrap();
+                assert_eq!(manifest.database_schema_version, DATABASE_SCHEMA_VERSION);
+                let restored = LocalDataRepository::open_in_memory().unwrap();
+                restored
+                    .restore_from(&root.join("database").join(DATABASE_FILE_NAME))
+                    .unwrap();
+                assert_eq!(
+                    restored.get_image_asset(&image.name).unwrap(),
+                    Some(image.clone())
+                );
+            }
+        }
     }
 
     #[test]

@@ -329,7 +329,7 @@ fn reveal_path(path: &std::path::Path) -> AppResult<()> {
     }
 }
 
-fn open_directory(path: &std::path::Path) -> AppResult<()> {
+pub(crate) fn open_directory(path: &std::path::Path) -> AppResult<()> {
     let target = path.to_string_lossy().to_string();
     let mut command = if cfg!(target_os = "macos") {
         let mut command = std::process::Command::new("open");
@@ -346,11 +346,11 @@ fn open_directory(path: &std::path::Path) -> AppResult<()> {
     };
     let status = command
         .status()
-        .map_err(|error| format!("failed to open Vault directory: {error}"))?;
-    if status.success() {
+        .map_err(|error| format!("failed to open directory: {error}"))?;
+    if status.success() || cfg!(target_os = "windows") {
         Ok(())
     } else {
-        Err(format!("failed to open Vault directory: {status}").into())
+        Err(format!("failed to open directory: {status}").into())
     }
 }
 

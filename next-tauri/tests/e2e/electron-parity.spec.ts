@@ -173,46 +173,70 @@ test('Settings open in the workspace and returning restores the selected tool', 
   await expect(settings.getByRole('heading', { name: 'Tool Defaults' })).toBeVisible()
 })
 
-test('General and Appearance persist immediately while a data directory draft survives navigation', async ({ page }) => {
-  await page.route('**/src/platform/api/diagnosticsApi.ts', async (route) => {
+test('General, Appearance and Data Directory save immediately', async ({ page }) => {
+  await page.route('**/src/platform/api/backupApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
-      diagnosticsApi.chooseExportDirectory = async () => '/opt/example/mootool-data';
+      backupApi.getInfo = async () => {
+        const { data } = JSON.parse(localStorage.getItem('mootool-next-tauri:settings'));
+        const root = data?.directory || '/opt/example/default-data';
+        return {
+          defaultDataDirectory: '/opt/example/default-data',
+          databasePath: root + '/mootool-tauri.sqlite3',
+          settingsPath: '/opt/example/config/mootool-tauri.json',
+          imagesPath: root + '/images'
+        };
+      };
+      backupApi.openLocation = async (location) => localStorage.setItem('opened-backup-location', location);
+      backupApi.chooseExportDirectory = async () => '/opt/example/exports';
+      backupApi.exportTo = async (_, kind) => {
+        localStorage.setItem('exported-backup-kind', kind);
+        return { backupPath: '/opt/example/exports/' + kind };
+      };
     ` })
   })
   await page.goto('/')
   const settings = page.locator('.settings-page')
   const categories = settings.getByRole('navigation', { name: 'Settings' })
-  await expect(page.locator('.sidebar-settings-button')).toBeVisible()
-  await page.keyboard.press('Control+Comma')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(settings.getByRole('heading', { name: 'General' })).toBeVisible()
   const maximize = settings.getByRole('switch', { name: /start maximized/i })
-  await expect(maximize).not.toBeChecked()
   await maximize.click()
   await expect(maximize).toBeChecked()
-  await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0)
-
-  const data = categories.getByRole('button', { name: 'Data & Backup', exact: true })
-  const directory = settings.locator('.settings-complex-row').filter({ hasText: 'Data directory' })
-  await data.click()
-  await directory.getByRole('button', { name: 'Choose directory', exact: true }).click()
   await categories.getByRole('button', { name: 'Appearance' }).click()
   await settings.getByRole('button', { name: 'Dark', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.locator('.tool-nav').getByRole('button', { name: 'MooTool', exact: true }).click()
-  await expect(settings).toBeHidden()
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+
+  const data = categories.getByRole('button', { name: 'Data & Backup', exact: true })
+  const directory = settings.getByRole('textbox', { name: 'Data directory', exact: true })
   await data.click()
-  await expect(directory).toContainText('/opt/example/mootool-data')
-  await settings.getByRole('button', { name: 'Save settings' }).click()
-  await expect(settings.getByRole('status')).toHaveText('Saved and synchronized')
+  await expect(directory).toHaveAttribute('placeholder', '/opt/example/default-data')
+  await directory.fill('  /opt/example/mootool-data  ')
+  await directory.press('Enter')
+  await expect(directory).toHaveValue('/opt/example/mootool-data')
+  await expect(settings.getByText('/opt/example/mootool-data/images', { exact: true })).toBeVisible()
+  await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0)
 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(maximize).toBeChecked()
   await data.click()
-  await expect(directory).toContainText('/opt/example/mootool-data')
+  await expect(directory).toHaveValue('/opt/example/mootool-data')
+  await settings.getByRole('button', { name: 'Open Folder Settings File', exact: true }).click()
+  expect(await page.evaluate(() => localStorage.getItem('opened-backup-location'))).toBe('settings')
+
+  for (const [label, kind] of [['Data File', 'database'], ['Settings File', 'settings'], ['Image Directory', 'images']]) {
+    const row = settings.locator('.settings-backup-row').filter({ hasText: label })
+    await row.getByRole('button', { name: 'Export', exact: true }).click()
+    await expect(settings.getByRole('status')).toHaveText(`Backup created: /opt/example/exports/${kind}`)
+    expect(await page.evaluate(() => localStorage.getItem('exported-backup-kind'))).toBe(kind)
+  }
+  await settings.getByRole('button', { name: 'Full Backup', exact: true }).click()
+  await expect(settings.getByRole('status')).toHaveText('Backup created: /opt/example/exports/all')
+  await directory.fill('')
+  await directory.press('Tab')
+  await expect(settings.getByText('/opt/example/default-data/images', { exact: true })).toBeVisible()
 })
 
 test('runtime paths save from the settings page and refresh the open Code Runner', async ({ page }) => {

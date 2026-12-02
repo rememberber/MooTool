@@ -3,6 +3,7 @@ use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup, params};
 
 use crate::contracts::{
+    backup::DATABASE_SCHEMA_VERSION,
     image::ImageAssetSummary,
     local_data::{
         BoardMessage, HostProfile, OperationHistory, QuickNote, QuickNoteAttachment,
@@ -2160,7 +2161,7 @@ fn initialize(connection: &Connection) -> Result<(), String> {
     migrate_translation_records(connection)?;
     migrate_http_records(connection)?;
     connection
-        .pragma_update(None, "user_version", 15)
+        .pragma_update(None, "user_version", DATABASE_SCHEMA_VERSION)
         .map_err(database_error)
 }
 

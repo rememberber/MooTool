@@ -4,8 +4,8 @@ import {
   Code2,
   Command,
   Database,
+  Download,
   FileDown,
-  FolderArchive,
   FolderGit2,
   FolderInput,
   FolderOpen,
@@ -14,13 +14,12 @@ import {
   PanelLeft,
   RefreshCw,
   RotateCcw,
-  Save,
   Settings2,
   SlidersHorizontal,
   SquareTerminal,
   SunMedium
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import brandLogo from '../../assets/brand/mootool-logo.png'
 import { FontSelect } from '../../shared/components/FontSelect'
 import { useI18n } from '../../app/i18n'
@@ -29,6 +28,7 @@ import { backupApi } from '../../platform/api/backupApi'
 import { credentialApi, type ProxyCredentialStatus } from '../../platform/api/credentialApi'
 import { diagnosticsApi } from '../../platform/api/diagnosticsApi'
 import { runtimeApi } from '../../platform/api/runtimeApi'
+import type { BackupInfo, BackupKind, BackupLocation } from '../../platform/contracts/backup'
 import type { CodeRuntimeStatus } from '../../platform/contracts/runtime'
 import type {
   AccentColor,
@@ -48,7 +48,6 @@ import { GlobalShortcutSettings } from './GlobalShortcutSettings'
 import { useSettings } from './SettingsProvider'
 import { UpdateCard } from './UpdateCard'
 import { ProductImportCard } from './ProductImportCard'
-import { rebaseSettingsDraft } from './settingsDraft'
 import './settingsPage.css'
 
 type SettingsCategory =
@@ -106,7 +105,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   const { settings, ready, save, reset, error: providerError } = useSettings()
   const { t, toolTitle, groupTitle, locale } = useI18n()
   const dialog = useDesktopDialog()
-  const [draft, setDraft] = useState(settings)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [activeCategory, setActiveCategory] = useState(() => normalizeCategory(
@@ -125,13 +123,8 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   const runtimeDetection = useRef(0)
   const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
   const [aboutVersion, setAboutVersion] = useState('')
-  const draftBase = useRef(settings)
+  const [backupInfo, setBackupInfo] = useState<BackupInfo>()
   const scrollRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const previous = draftBase.current
-    draftBase.current = settings
-    setDraft((current) => rebaseSettingsDraft(previous, current, settings))
-  }, [settings])
   useEffect(() => {
     if (categoryRequest) setActiveCategory(normalizeCategory(categoryRequest.category))
   }, [categoryRequest])
@@ -173,10 +166,16 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     void detectRuntimes()
     return () => { runtimeDetection.current += 1 }
   }, [activeCategory, detectRuntimes, ready, javaPath, groovyPath, pythonPath, nodePath])
-  const dirty = useMemo(
-    () => JSON.stringify({ ...draft, revision: 0 }) !== JSON.stringify({ ...settings, revision: 0 }),
-    [draft, settings]
-  )
+  useEffect(() => {
+    if (!ready || activeCategory !== 'data') return
+    let active = true
+    void backupApi.getInfo().then((next) => {
+      if (active) setBackupInfo(next)
+    }).catch((cause) => {
+      if (active) setStatus(errorMessage(cause))
+    })
+    return () => { active = false }
+  }, [activeCategory, ready, settings.data.directory])
   const hiddenToolIds = new Set(settings.layout.hiddenNavigationToolIds)
   const proxyDisabled = !settings.network.proxyEnabled
   const { translationProvider } = settings.tools
@@ -184,7 +183,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
 
   async function handleClose(): Promise<void> {
     if (credentialSaving) return
-    if ((dirty || proxyPassword || gitToken || deeplKey) && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
+    if ((proxyPassword || gitToken || deeplKey) && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
     if (onBack) onBack()
     else window.close()
   }
@@ -236,20 +235,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     }
   }
 
-  async function handleSave(): Promise<void> {
-    setBusy(true)
-    setStatus('')
-    try {
-      const base = draftBase.current
-      await save((current) => rebaseSettingsDraft(base, draft, current))
-      setStatus(t('settings.saved'))
-    } catch (cause) {
-      setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function handleReset(): Promise<void> {
     if (credentialSaving) return
     setBusy(true)
@@ -258,14 +243,13 @@ export function SettingsSurface({ categoryRequest, onBack }: {
       const credential = await credentialApi.setProxyPassword('')
       const git = await credentialApi.setGitToken('')
       const deepl = await credentialApi.setDeepLApiKey('')
-      const restored = await reset()
+      await reset()
       setProxyCredential(credential)
       setGitCredential(git)
       setDeeplCredential(deepl)
       setProxyPassword('')
       setGitToken('')
       setDeeplKey('')
-      setDraft(restored)
       setStatus(t('settings.saved'))
     } catch (cause) {
       setStatus(`${t('settings.resetError')}: ${errorMessage(cause)}`)
@@ -274,13 +258,13 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     }
   }
 
-  async function handleBackupExport(): Promise<void> {
-    const directory = await backupApi.chooseExportDirectory(draft.tools.exportDirectory)
-    if (!directory) return
+  async function handleBackupExport(kind: BackupKind): Promise<void> {
     setBusy(true)
     setStatus('')
     try {
-      const result = await backupApi.exportTo(directory)
+      const directory = await backupApi.chooseExportDirectory(settings.tools.exportDirectory)
+      if (!directory) return
+      const result = await backupApi.exportTo(directory, kind)
       setStatus(t('settings.backupCreated', { path: result.backupPath }))
     } catch (cause) {
       setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`)
@@ -289,12 +273,24 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     }
   }
 
+  async function openBackupLocation(location: BackupLocation): Promise<void> {
+    try {
+      await backupApi.openLocation(location)
+    } catch (cause) {
+      setStatus(errorMessage(cause))
+    }
+  }
+
+  function commitDataDirectory(directory: string): void {
+    void commit((current) => ({ ...current, data: { ...current.data, directory } }))
+  }
+
   async function handleBackupImport(): Promise<void> {
-    const directory = await backupApi.chooseImportDirectory()
-    if (!directory || !await dialog.confirm(t('settings.backupConfirm'))) return
     setBusy(true)
     setStatus('')
     try {
+      const directory = await backupApi.chooseImportDirectory()
+      if (!directory || !await dialog.confirm(t('settings.backupConfirm'))) return
       const result = await backupApi.importFrom(directory)
       setStatus(t('settings.backupRestored', { path: result.rollbackPath }))
     } catch (cause) {
@@ -305,11 +301,11 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   }
 
   async function handleDiagnosticsExport(): Promise<void> {
-    const directory = await diagnosticsApi.chooseExportDirectory(draft.tools.exportDirectory)
-    if (!directory) return
     setBusy(true)
     setStatus('')
     try {
+      const directory = await diagnosticsApi.chooseExportDirectory(settings.tools.exportDirectory)
+      if (!directory) return
       const result = await diagnosticsApi.exportBundle(directory)
       setStatus(t('settings.diagnosticsCreated', { path: result.bundlePath }))
     } catch (cause) {
@@ -317,11 +313,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     } finally {
       setBusy(false)
     }
-  }
-
-  async function chooseDataDirectory(): Promise<void> {
-    const directory = await diagnosticsApi.chooseExportDirectory(draft.data.directory)
-    if (directory) setDraft({ ...draft, data: { directory } })
   }
 
   async function chooseSettingsDirectory(initialPath: string, onChoose: (path: string) => void): Promise<void> {
@@ -848,28 +839,81 @@ export function SettingsSurface({ categoryRequest, onBack }: {
           <GlobalShortcutSettings />
         </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'data'}>
-          <div className="settings-complex-row"><span>{t('settings.dataDirectory')}</span><div className="settings-directory-field"><code>{draft.data.directory || t('settings.dataDirectoryDefault')}</code><button className="secondary-button" type="button" onClick={() => void chooseDataDirectory()}><FolderInput />{t('settings.chooseDirectory')}</button>{draft.data.directory && <button className="secondary-button" type="button" onClick={() => setDraft({ ...draft, data: { directory: '' } })}>{t('settings.clearDirectory')}</button>}</div></div>
-          <div className="settings-complex-row"><span>{t('settings.imageLibrary')}</span><div className="settings-directory-field"><code>{draft.data.directory ? `${draft.data.directory}/images` : t('settings.imageLibraryDefault')}</code></div></div>
-          <div className="settings-storage-note">
-            <strong>{t('settings.storageTitle')}</strong>
-            <span>{t('settings.storageBody')}</span>
-          </div>
-          <div className="settings-backup-card">
-            <div><strong>{t('settings.backupTitle')}</strong><span>{t('settings.backupBody')}</span></div>
-            <div>
-              <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleBackupExport()}><FolderArchive />{t('settings.backupExport')}</button>
-              <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleBackupImport()}><FolderInput />{t('settings.backupImport')}</button>
-            </div>
-          </div>
-          <ProductImportCard disabled={busy} />
-          <div className="settings-backup-card">
-            <div><strong>{t('settings.diagnosticsTitle')}</strong><span>{t('settings.diagnosticsBody')}</span></div>
-            <div>
-              <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleDiagnosticsExport()}><FileDown />{t('settings.diagnosticsExport')}</button>
-            </div>
-          </div>
-        </SettingsSection>
+              <SettingsSection active={activeCategory === 'data'} className="settings-group--data" title={t('settings.group.storage')}>
+                <SettingsTextField
+                  label={t('settings.dataDirectory')}
+                  value={settings.data.directory}
+                  placeholder={backupInfo?.defaultDataDirectory || t('settings.dataDirectoryDefault')}
+                  disabled={busy}
+                  maxLength={4096}
+                  picker={{
+                    label: t('settings.chooseDirectory'),
+                    onClick: () => void chooseSettingsDirectory(settings.data.directory || backupInfo?.defaultDataDirectory || '', commitDataDirectory)
+                  }}
+                  onCommit={commitDataDirectory}
+                />
+              </SettingsSection>
+
+              <SettingsSection
+                active={activeCategory === 'data'}
+                className="settings-group--data"
+                title={t('settings.group.backup')}
+                action={(
+                  <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleBackupExport('all')}>
+                    <Download size={14} />{t('settings.backup.all')}
+                  </button>
+                )}
+              >
+                {([
+                  ['database', 'data', backupInfo?.databasePath],
+                  ['settings', 'settings', backupInfo?.settingsPath],
+                  ['images', 'images', backupInfo?.imagesPath]
+                ] as const).map(([kind, location, path]) => {
+                  const label = t(`settings.backup.${kind}`)
+                  return (
+                    <div className="settings-backup-row" key={kind}>
+                      <span>{label}</span>
+                      <div className="settings-backup-row__controls">
+                        <code title={path}>{path}</code>
+                        <button
+                          className="secondary-button settings-backup-row__folder"
+                          type="button"
+                          aria-label={`${t('settings.backup.open')} ${label}`}
+                          onClick={() => void openBackupLocation(location)}
+                        >
+                          <FolderOpen size={14} />
+                        </button>
+                        <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleBackupExport(kind)}>
+                          <Download size={14} />{t('settings.backup.export')}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'data'}>
+                <ProductImportCard disabled={busy} />
+                <div className="settings-backup-card">
+                  <div><strong>{t('settings.backupTitle')}</strong><span>{t('settings.backupBody')}</span></div>
+                  <div>
+                    <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleBackupImport()}>
+                      <FolderInput />{t('settings.backupImport')}
+                    </button>
+                  </div>
+                </div>
+                <div className="settings-backup-card">
+                  <div><strong>{t('settings.diagnosticsTitle')}</strong><span>{t('settings.diagnosticsBody')}</span></div>
+                  <div>
+                    <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleDiagnosticsExport()}>
+                      <FileDown />{t('settings.diagnosticsExport')}
+                    </button>
+                    <button className="secondary-button" type="button" disabled={busy || credentialSaving !== null} onClick={() => void handleReset()}>
+                      <RotateCcw />{t('settings.reset')}
+                    </button>
+                  </div>
+                </div>
+              </SettingsSection>
 
         <SettingsSection active={activeCategory === 'about'}>
           <div className="settings-about-card">
@@ -884,21 +928,11 @@ export function SettingsSurface({ categoryRequest, onBack }: {
         </SettingsSection>
             </div>
           </div>
-          {Boolean(dirty || status || providerError || activeCategory === 'data') && (
+          {Boolean(status || providerError) && (
             <footer className="settings-footer">
               <div className="settings-status" role={providerError ? 'alert' : 'status'}>
                 {status || providerError}
               </div>
-              {activeCategory === 'data' && (
-                <button className="secondary-button" type="button" disabled={busy || credentialSaving !== null} onClick={() => void handleReset()}>
-                  <RotateCcw /> {t('settings.reset')}
-                </button>
-              )}
-              {dirty && (
-                <button className="primary-button" type="button" disabled={busy} onClick={() => void handleSave()}>
-                  <Save /> {t('settings.save')}
-                </button>
-              )}
             </footer>
           )}
         </section>
