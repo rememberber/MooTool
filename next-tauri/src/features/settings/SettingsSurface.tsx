@@ -23,7 +23,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import brandLogo from '../../assets/brand/mootool-logo.png'
 import { FontSelect } from '../../shared/components/FontSelect'
 import { useI18n } from '../../app/i18n'
-import { productToolCatalog } from '../../app/toolCatalog'
+import { productToolCatalog, toolGroups } from '../../app/toolCatalog'
 import { backupApi } from '../../platform/api/backupApi'
 import { credentialApi, type ProxyCredentialStatus } from '../../platform/api/credentialApi'
 import { diagnosticsApi } from '../../platform/api/diagnosticsApi'
@@ -77,6 +77,14 @@ const settingsCategories = [
   { id: 'about', label: 'settings.about', icon: Info }
 ] as const
 
+const navigationToolIds = productToolCatalog.map(({ id }) => id)
+const navigationToggles = [
+  ['showRecent', 'settings.showRecent'],
+  ['compactNavigation', 'settings.compactNavigation'],
+  ['showSeparators', 'settings.showSeparators'],
+  ['hideNavigationTitles', 'settings.hideNavigationTitles']
+] as const
+
 function normalizeCategory(requested?: string | null): SettingsCategory {
   return settingsCategories.find((category) => category.id === requested)?.id ?? 'general'
 }
@@ -86,7 +94,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   onBack?: () => void
 }) {
   const { settings, ready, save, reset, error: providerError } = useSettings()
-  const { t, toolTitle, locale } = useI18n()
+  const { t, toolTitle, groupTitle, locale } = useI18n()
   const dialog = useDesktopDialog()
   const [draft, setDraft] = useState(settings)
   const [status, setStatus] = useState('')
@@ -145,6 +153,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     [draft, settings]
   )
   const unsaved = dirty || proxyPasswordDirty || gitTokenDirty || deeplKeyDirty
+  const hiddenToolIds = new Set(settings.layout.hiddenNavigationToolIds)
 
   async function handleClose(): Promise<void> {
     if (unsaved && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
@@ -152,10 +161,14 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     else window.close()
   }
 
-  function commit(update: (current: AppSettings) => AppSettings): void {
+  async function commit(update: (current: AppSettings) => AppSettings): Promise<void> {
     if (!ready) return
     setStatus('')
-    void save(update).catch((cause) => setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`))
+    try {
+      await save(update)
+    } catch (cause) {
+      setStatus(`${t('settings.saveError')}: ${errorMessage(cause)}`)
+    }
   }
 
   async function handleSave(): Promise<void> {
@@ -427,23 +440,13 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                 <SettingRow label={t('settings.interfaceFont')}>
                   <FontSelect ariaLabel={t('settings.interfaceFont')} value={settings.appearance.fontFamily} labels={{ 'system-ui': t('settings.interfaceFontSystem'), 'ui-monospace': t('settings.interfaceFontMono') }} onChange={(fontFamily) => commit((current) => updateAppearance(current, { fontFamily }))} />
                 </SettingRow>
-                <SettingRow label={t('settings.interfaceFontSize')}>
-                  <label className="settings-range">
-                    <input
-                      type="range"
-                      min={12}
-                      max={18}
-                      step={1}
-                      aria-label={t('settings.interfaceFontSize')}
-                      value={settings.appearance.fontSize}
-                      onChange={(event) => {
-                        const fontSize = event.target.valueAsNumber
-                        commit((current) => updateAppearance(current, { fontSize }))
-                      }}
-                    />
-                    <output>{settings.appearance.fontSize}</output>
-                  </label>
-                </SettingRow>
+                <RangeSetting
+                  label={t('settings.interfaceFontSize')}
+                  value={settings.appearance.fontSize}
+                  min={12}
+                  max={18}
+                  onChange={(fontSize) => commit((current) => updateAppearance(current, { fontSize }))}
+                />
                 <SettingRow label={t('settings.unifiedBackground')}>
                   <Toggle
                     checked={settings.appearance.unifiedBackground}
@@ -453,64 +456,133 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                 </SettingRow>
               </SettingsSection>
 
-              <SettingsSection active={activeCategory === 'layout'}>
+              <SettingsSection active={activeCategory === 'layout'} title={t('settings.group.navigation')}>
                 <SettingRow label={t('settings.navigationStyle')}>
                   <Segmented
-                    value={draft.layout.navigationStyle}
+                    value={settings.layout.navigationStyle}
                     options={[
                       ['classic', t('settings.navigationClassic')],
                       ['card', t('settings.navigationCard')],
                       ['grouped', t('settings.navigationGrouped')]
                     ]}
-                    onChange={(value) => setDraft(updateLayout(draft, { navigationStyle: value as NavigationStyle }))}
+                    onChange={(navigationStyle) => commit((current) => updateLayout(current, { navigationStyle: navigationStyle as NavigationStyle }))}
                   />
                 </SettingRow>
-                <SettingRow label={t('settings.compactNavigation')}>
-                  <input type="checkbox" checked={draft.layout.compactNavigation} onChange={(event) => setDraft(updateLayout(draft, { compactNavigation: event.target.checked }))} />
-                </SettingRow>
-                <SettingRow label={t('settings.showSeparators')}>
-                  <input type="checkbox" checked={draft.layout.showSeparators} onChange={(event) => setDraft(updateLayout(draft, { showSeparators: event.target.checked }))} />
-                </SettingRow>
-                <SettingRow label={t('settings.hideNavigationTitles')}>
-                  <input type="checkbox" checked={draft.layout.hideNavigationTitles} onChange={(event) => setDraft(updateLayout(draft, { hideNavigationTitles: event.target.checked }))} />
-                </SettingRow>
-                <SettingRow label={t('settings.showRecent')}>
-                  <input type="checkbox" checked={draft.layout.showRecent} onChange={(event) => setDraft(updateLayout(draft, { showRecent: event.target.checked }))} />
-                </SettingRow>
-                <div className="settings-complex-row">
-                  <span>{t('settings.visibleTools')}</span>
-                  <div className="settings-tool-visibility">
-                    {productToolCatalog.map((tool) => <label key={tool.id}><input type="checkbox" checked={!draft.layout.hiddenNavigationToolIds.includes(tool.id)} onChange={(event) => setDraft(updateLayout(draft, { hiddenNavigationToolIds: event.target.checked ? draft.layout.hiddenNavigationToolIds.filter((id) => id !== tool.id) : [...draft.layout.hiddenNavigationToolIds, tool.id] }))} />{toolTitle(tool)}</label>)}
-            </div>
-          </div>
-        </SettingsSection>
+                {navigationToggles.map(([key, label]) => (
+                  <SettingRow key={key} label={t(label)}>
+                    <Toggle
+                      label={t(label)}
+                      checked={settings.layout[key]}
+                      onChange={() => commit((current) => updateLayout(current, { [key]: !current.layout[key] }))}
+                    />
+                  </SettingRow>
+                ))}
+              </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'editor'}>
-          <SettingRow label={t('settings.sqlDialect')}>
-            <select value={draft.editor.sqlDialect} onChange={(event) => setDraft(updateEditor(draft, { sqlDialect: event.target.value }))}>
-              {sqlDialects.map((dialect) => <option key={dialect} value={dialect}>{dialect}</option>)}
-            </select>
-          </SettingRow>
-          <SettingRow label={t('settings.softWrap')}>
-            <input
-              type="checkbox"
-              checked={draft.editor.softWrap}
-              onChange={(event) => setDraft(updateEditor(draft, { softWrap: event.target.checked }))}
-            />
-          </SettingRow>
-          <SettingRow label={t('settings.jsonFontSize')}>
-            <input type="number" min="10" max="24" value={draft.editor.jsonFontSize} onChange={(event) => setDraft(updateEditor(draft, { jsonFontSize: event.target.valueAsNumber }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.jsonFontFamily')}>
-            <FontSelect ariaLabel={t('settings.jsonFontFamily')} value={draft.editor.jsonFontName} labels={{ 'ui-monospace': t('settings.interfaceFontMono') }} onChange={(jsonFontName) => setDraft(updateEditor(draft, { jsonFontName }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.quickNoteFontSize')}>
-            <input type="number" min="10" max="24" value={draft.editor.quickNoteFontSize} onChange={(event) => setDraft(updateEditor(draft, { quickNoteFontSize: event.target.valueAsNumber }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.quickNoteFontFamily')}>
-            <FontSelect ariaLabel={t('settings.quickNoteFontFamily')} value={draft.editor.quickNoteFontName} labels={{ 'ui-monospace': t('settings.interfaceFontMono') }} onChange={(quickNoteFontName) => setDraft(updateEditor(draft, { quickNoteFontName }))} />
-          </SettingRow>
-        </SettingsSection>
+              <SettingsSection active={activeCategory === 'layout'} title={t('settings.visibleTools')}>
+                <div className="settings-visibility">
+                  <div className="settings-visibility__intro">
+                    <p>{t('settings.visibleToolsHint')}</p>
+                    <div className="settings-visibility__actions">
+                      <button
+                        className="settings-visibility__action"
+                        type="button"
+                        disabled={hiddenToolIds.size === 0}
+                        onClick={() => commit((current) => updateLayout(current, { hiddenNavigationToolIds: [] }))}
+                      >
+                        {t('settings.showAllTools')}
+                      </button>
+                      <button
+                        className="settings-visibility__action"
+                        type="button"
+                        disabled={hiddenToolIds.size === navigationToolIds.length}
+                        onClick={() => commit((current) => updateLayout(current, { hiddenNavigationToolIds: navigationToolIds }))}
+                      >
+                        {t('settings.hideAllTools')}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="settings-visibility__groups">
+                    {toolGroups.map((group) => (
+                      <section key={group}>
+                        <h4>{groupTitle(group)}</h4>
+                        {productToolCatalog.filter((tool) => tool.group === group).map((tool) => {
+                          const Icon = tool.icon
+                          return (
+                            <label key={tool.id}>
+                              <input
+                                type="checkbox"
+                                checked={!hiddenToolIds.has(tool.id)}
+                                onChange={(event) => {
+                                  const visible = event.target.checked
+                                  void commit((current) => {
+                                    const hidden = new Set(current.layout.hiddenNavigationToolIds)
+                                    const hiddenNavigationToolIds = navigationToolIds.filter((id) => id === tool.id ? !visible : hidden.has(id))
+                                    return updateLayout(current, { hiddenNavigationToolIds })
+                                  })
+                                }}
+                              />
+                              <Icon size={15} aria-hidden="true" />
+                              <span>{toolTitle(tool)}</span>
+                            </label>
+                          )
+                        })}
+                      </section>
+                    ))}
+                  </div>
+                </div>
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'editor'} title={t('settings.group.editor')}>
+                <SettingRow label={t('settings.sqlDialect')}>
+                  <select value={settings.editor.sqlDialect} onChange={(event) => {
+                    const sqlDialect = event.target.value
+                    void commit((current) => updateEditor(current, { sqlDialect }))
+                  }}>
+                    {sqlDialects.map((dialect) => <option key={dialect} value={dialect}>{dialect}</option>)}
+                  </select>
+                </SettingRow>
+                <RangeSetting
+                  label={t('settings.jsonFontSize')}
+                  value={settings.editor.jsonFontSize}
+                  min={11}
+                  max={24}
+                  onChange={(jsonFontSize) => commit((current) => updateEditor(current, { jsonFontSize }))}
+                />
+                <RangeSetting
+                  label={t('settings.quickNoteFontSize')}
+                  value={settings.editor.quickNoteFontSize}
+                  min={11}
+                  max={24}
+                  onChange={(quickNoteFontSize) => commit((current) => updateEditor(current, { quickNoteFontSize }))}
+                />
+                <SettingRow label={t('settings.softWrap')}>
+                  <Toggle
+                    label={t('settings.softWrap')}
+                    checked={settings.editor.softWrap}
+                    onChange={() => commit((current) => updateEditor(current, { softWrap: !current.editor.softWrap }))}
+                  />
+                </SettingRow>
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'editor'} title={t('settings.group.editorFonts')}>
+                <SettingRow label={t('settings.jsonFontFamily')}>
+                  <FontSelect
+                    ariaLabel={t('settings.jsonFontFamily')}
+                    value={settings.editor.jsonFontName}
+                    labels={{ 'ui-monospace': t('settings.interfaceFontMono') }}
+                    onChange={(jsonFontName) => commit((current) => updateEditor(current, { jsonFontName }))}
+                  />
+                </SettingRow>
+                <SettingRow label={t('settings.quickNoteFontFamily')}>
+                  <FontSelect
+                    ariaLabel={t('settings.quickNoteFontFamily')}
+                    value={settings.editor.quickNoteFontName}
+                    labels={{ 'ui-monospace': t('settings.interfaceFontMono') }}
+                    onChange={(quickNoteFontName) => commit((current) => updateEditor(current, { quickNoteFontName }))}
+                  />
+                </SettingRow>
+              </SettingsSection>
 
         <SettingsSection active={activeCategory === 'network'}>
           <SettingRow label={t('settings.requestTimeout')}>
@@ -719,6 +791,41 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
       <span>{label}{hint && <small className="settings-row__hint">{hint}</small>}</span>
       {children}
     </label>
+  )
+}
+
+function RangeSetting({ label, value, min, max, onChange }: {
+  label: string
+  value: number
+  min: number
+  max: number
+  onChange: (value: number) => Promise<void>
+}) {
+  const [pendingValue, setPendingValue] = useState<number | null>(null)
+  const write = useRef(0)
+  const displayValue = pendingValue ?? value
+
+  return (
+    <SettingRow label={label}>
+      <span className="settings-range">
+        <input
+          type="range"
+          min={Math.min(min, value)}
+          max={max}
+          value={displayValue}
+          aria-label={label}
+          onChange={(event) => {
+            const next = event.target.valueAsNumber
+            const request = ++write.current
+            setPendingValue(next)
+            void onChange(next).finally(() => {
+              if (write.current === request) setPendingValue(null)
+            })
+          }}
+        />
+        <output>{displayValue}</output>
+      </span>
+    </SettingRow>
   )
 }
 

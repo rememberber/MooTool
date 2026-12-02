@@ -131,6 +131,22 @@ test('settings appearance visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-appearance-en-dark.png', visualScreenshotOptions)
 })
 
+test('settings layout visual baseline', async ({ page }) => {
+  await open(page, '/', 1440, 900)
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: '布局与习惯' }).click()
+  await expect(page.locator('.settings-content__header')).toHaveText('布局与习惯')
+  await expect(page.locator('#root')).toHaveScreenshot('settings-layout-zh-light.png', visualScreenshotOptions)
+})
+
+test('settings editor visual baseline', async ({ page }) => {
+  await open(page, '/', 1080, 820, { locale: 'en-US', theme: 'dark' })
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: 'Editor' }).click()
+  await expect(page.locator('.settings-content__header')).toHaveText('Editor')
+  await expect(page.locator('#root')).toHaveScreenshot('settings-editor-en-dark.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

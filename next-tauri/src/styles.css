@@ -195,8 +195,7 @@ svg {
   margin-top: 18px;
 }
 
-.nav-group h2,
-.recent-group h2 {
+.nav-group h2 {
   margin: 0 10px 6px;
   overflow: hidden;
   color: var(--subtle);
@@ -263,37 +262,53 @@ svg {
 }
 
 .recent-group {
-  margin-top: 22px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
+  margin-top: 28px;
 }
 
-.recent-group h2 {
+.recent-group .section-title {
   display: flex;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
-}
-
-.recent-group h2 svg {
-  width: 12px;
-}
-
-.recent-group button {
-  width: 100%;
-  padding: 7px 10px;
-  overflow: hidden;
+  margin: 0;
+  padding: 0 10px 8px;
   border: 0;
   background: transparent;
-  color: var(--muted);
   cursor: pointer;
-  font-size: 12px;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.recent-group button:hover {
-  color: var(--accent);
+.recent-group .section-title:hover {
+  color: var(--text-body);
+}
+
+.recent-group .section-title svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 140ms ease;
+}
+
+.recent-group .section-title[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+
+.recent-empty {
+  margin: 4px 10px;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.tool-group-divider {
+  margin: 20px 10px 5px;
+  padding-top: 12px;
+  border-top: 1px solid var(--navigation-separator);
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.app-shell--compact .tool-group-divider {
+  display: none;
 }
 
 .sidebar-footer {
@@ -8253,34 +8268,6 @@ main.http-workbench {
   border-bottom: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
   color: var(--muted);
   font-size: 11px;
-}
-
-.settings-tool-visibility {
-  display: grid;
-  max-height: 190px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px 10px;
-  padding: 7px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-muted);
-}
-
-.settings-tool-visibility label {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  padding: 4px;
-  overflow: hidden;
-  color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.settings-tool-visibility input {
-  accent-color: var(--accent);
 }
 
 .settings-row input[type="checkbox"] {

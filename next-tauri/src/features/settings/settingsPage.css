@@ -206,6 +206,29 @@
   transform: translateX(16px);
 }
 
+.settings-range {
+  display: grid;
+  width: min(218px, 56%);
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-page .settings-range input[type='range'] {
+  width: calc(100% - 4px);
+  height: 16px;
+  min-height: 0;
+  margin: 2px;
+  accent-color: var(--accent);
+}
+
+.settings-range output {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .settings-page .settings-footer {
   padding: 8px 28px;
 }
@@ -213,6 +236,105 @@
 .settings-page .accent-options {
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+.settings-visibility {
+  padding: 14px;
+}
+
+.settings-visibility__intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding-bottom: 14px;
+}
+
+.settings-visibility__intro p {
+  flex: 1 1 240px;
+  max-width: 410px;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.settings-visibility__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.settings-visibility__action {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.settings-visibility__action:enabled:hover {
+  background: var(--control-hover-soft);
+}
+
+.settings-visibility__action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.settings-visibility__groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.settings-visibility__groups section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-visibility__groups h4 {
+  margin: 0 6px 5px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.settings-visibility__groups label {
+  display: grid;
+  grid-template-columns: 16px 17px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--text-body);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.settings-visibility__groups label:hover {
+  background: var(--control-hover-soft);
+}
+
+.settings-visibility__groups input {
+  width: 13px;
+  height: 13px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent-strong);
+}
+
+.settings-visibility__groups span {
+  overflow-wrap: anywhere;
 }
 
 @container (max-width: 660px) {
@@ -241,5 +363,11 @@
   .settings-content__header,
   .settings-scroll {
     padding-inline: 16px;
+  }
+}
+
+@container (max-width: 420px) {
+  .settings-visibility__groups {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

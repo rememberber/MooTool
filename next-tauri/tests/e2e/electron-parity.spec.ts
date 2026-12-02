@@ -207,3 +207,84 @@ test('General and Appearance persist immediately while a network draft survives 
   await categories.getByRole('button', { name: 'Network', exact: true }).click()
   await expect(timeout).toHaveValue('42000')
 })
+
+test('Layout settings update the sidebar immediately and visibility applies only to built-in groups', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    const key = 'mootool-next-tauri:settings'
+    const stored = JSON.parse(localStorage.getItem(key) || '{}')
+    localStorage.setItem(key, JSON.stringify({
+      ...stored,
+      layout: { customGroups: [{ id: 'work', name: 'Work', toolIds: ['json'] }] },
+      tools: { favorites: ['json'] }
+    }))
+  })
+  await page.reload()
+  const shell = page.locator('.app-shell')
+  const settings = page.locator('.settings-page')
+  const builtIn = page.locator('.tool-nav .nav-group:not(.nav-group--custom, .nav-group--favorites)')
+  const recent = page.locator('.recent-section')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const layout = settings.getByRole('button', { name: 'Layout & Habits' })
+  await layout.click()
+  await settings.getByRole('button', { name: 'Grouped', exact: true }).click()
+  await expect(shell).toHaveClass(/app-shell--nav-grouped/)
+  await settings.getByRole('switch', { name: 'Show recent tools' }).click()
+  await expect(recent.getByText('No recent tools')).toBeVisible()
+  const toggleRecent = recent.getByRole('button', { name: 'Recent', exact: true })
+  await toggleRecent.click()
+  await expect(toggleRecent).toHaveAttribute('aria-expanded', 'false')
+  await toggleRecent.click()
+
+  const json = settings.getByRole('checkbox', { name: 'JSON', exact: true })
+  await json.uncheck()
+  await expect(builtIn.getByRole('button', { name: 'JSON', exact: true })).toHaveCount(0)
+  await expect(page.locator('.nav-group--custom').getByRole('button', { name: 'JSON', exact: true })).toBeVisible()
+  await expect(page.locator('.nav-group--favorites').getByRole('button', { name: 'JSON', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  const search = page.getByRole('dialog').getByRole('textbox')
+  await search.fill('JSON')
+  await page.getByRole('option', { name: /^JSON\s+Development & Format/i }).click()
+  await expect(recent.getByRole('button', { name: 'JSON', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await layout.click()
+  const hideAll = settings.getByRole('button', { name: 'Hide all', exact: true })
+  const showAll = settings.getByRole('button', { name: 'Show all', exact: true })
+  await hideAll.click()
+  await expect(hideAll).toBeDisabled()
+  await expect(builtIn.getByRole('button', { name: 'Quick Note', exact: true })).toHaveCount(0)
+  await showAll.click()
+  await expect(showAll).toBeDisabled()
+  await expect(builtIn.getByRole('button', { name: 'JSON', exact: true })).toBeVisible()
+  await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0)
+})
+
+test('Editor settings persist font size, dialect and wrap without saving the whole form', async ({ page }) => {
+  await page.goto('/')
+  const settings = page.locator('.settings-page')
+  const openEditor = async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await settings.getByRole('button', { name: 'Editor', exact: true }).click()
+  }
+  await openEditor()
+  const jsonFont = settings.getByRole('slider', { name: 'JSON font size' })
+  await jsonFont.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  const sql = settings.getByRole('combobox', { name: 'SQL dialect' })
+  await sql.selectOption('PostgreSQL')
+  const wrap = settings.getByRole('switch', { name: 'Wrap editor lines' })
+  await wrap.click()
+  await expect(wrap).not.toBeChecked()
+  await expect.poll(() => page.locator('html').evaluate((root) => root.style.getPropertyValue('--json-editor-font-size'))).toBe('17px')
+  await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0)
+
+  await page.reload()
+  await openEditor()
+  await expect(sql).toHaveValue('PostgreSQL')
+  await expect(jsonFont).toHaveValue('17')
+  await expect(wrap).not.toBeChecked()
+})

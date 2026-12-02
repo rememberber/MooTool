@@ -224,22 +224,6 @@ select {
   background: var(--surface);
 }
 
-:root .settings-range {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-:root .settings-range input[type='range'] {
-  width: 120px;
-}
-
-:root .settings-range output {
-  min-width: 1.5em;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
-
 :root .sidebar {
   padding: 18px 14px 16px;
   background: var(--sidebar);
@@ -320,7 +304,6 @@ select {
 }
 
 :root .nav-group h2,
-:root .recent-group h2,
 :root .tool-group h2,
 :root .section-title {
   margin: 0 10px 5px;

@@ -61,7 +61,7 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
   const runRequestedAction = useRef<(match: CommandActionMatch) => void>(() => undefined)
 
   const results = useMemo(() => {
-    const tools = visibleTools(query, settings.layout.hiddenNavigationToolIds, toolTitle, groupTitle)
+    const tools = matchingTools(query, toolTitle, groupTitle)
     const actions = searchCommandActions(query, (action) => t(action.titleKey))
     if (!query.trim()) {
       return [
@@ -71,7 +71,7 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
     }
     if (actions.some((match) => match.argument !== undefined)) return actions.map((match) => actionResult(match.action, t, undefined, match.argument))
     return [...tools, ...actions.map((match) => actionResult(match.action, t))]
-  }, [groupTitle, preferences, query, settings.layout.hiddenNavigationToolIds, t, toolTitle])
+  }, [groupTitle, preferences, query, t, toolTitle])
 
   useEffect(() => {
     if (!open) return
@@ -304,11 +304,11 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
   )
 }
 
-function visibleTools(query: string, hidden: readonly string[], toolTitle: (tool: (typeof navigationToolCatalog)[number]) => string, groupTitle: (group: (typeof navigationToolCatalog)[number]['group']) => string): Array<Extract<Result, { kind: 'tool' }>> {
+function matchingTools(query: string, toolTitle: (tool: (typeof navigationToolCatalog)[number]) => string, groupTitle: (group: (typeof navigationToolCatalog)[number]['group']) => string): Array<Extract<Result, { kind: 'tool' }>> {
   const normalized = query.trim().toLocaleLowerCase()
   const tools = [
     { id: homeTool.id, label: 'MooTool', detail: '', keywords: ['home', 'mootool'] },
-    ...navigationToolCatalog.filter((tool) => !hidden.includes(tool.id)).map((tool) => ({
+    ...navigationToolCatalog.map((tool) => ({
       id: tool.id,
       label: toolTitle(tool),
       detail: groupTitle(tool.group),

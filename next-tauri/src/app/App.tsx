@@ -121,6 +121,7 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [commandActionRequest, setCommandActionRequest] = useState<{ actionId: CommandActionId; sequence: number } | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [recentCollapsed, setRecentCollapsed] = useState(false)
   const [closeRequest, setCloseRequest] = useState<DesktopCloseRequest>()
   const [rememberCloseChoice, setRememberCloseChoice] = useState(false)
   const automaticUpdateActive = useRef(false)
@@ -133,13 +134,11 @@ export function App() {
   }, [notice])
   const hideNavigationTitles = settings.layout.hideNavigationTitles
   const hiddenNavigationToolIds = new Set(settings.layout.hiddenNavigationToolIds)
-  const recent = settings.layout.showRecent
-    ? settings.tools.recent.filter(isToolId).filter((toolId) => !hiddenNavigationToolIds.has(toolId))
-    : []
+  const recent = settings.tools.recent.filter(isToolId)
   const favorites = settings.tools.favorites
     .filter(isToolId)
     .map((toolId) => toolCatalog.find((tool) => tool.id === toolId))
-    .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool && !tool.engineeringOnly && !hiddenNavigationToolIds.has(tool.id)))
+    .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool && !tool.engineeringOnly))
 
   useEffect(() => {
     void runtimeApi.getInfo().then(setRuntimeInfo).catch((error: unknown) => {
@@ -327,8 +326,7 @@ export function App() {
     tools: group.toolIds
       .map((toolId) => productToolCatalog.find((tool) => tool.id === toolId))
       .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool))
-      .filter((tool) => !hiddenNavigationToolIds.has(tool.id))
-  })).filter((group) => group.tools.length > 0), [settings.layout.customGroups, settings.layout.hiddenNavigationToolIds, toolTitle])
+  })).filter((group) => group.tools.length > 0), [settings.layout.customGroups])
 
   function openTool(toolId: ToolId): void {
     const tool = toolCatalog.find((item) => item.id === toolId)
@@ -496,6 +494,7 @@ export function App() {
               ))}
             </section>
           ))}
+          {visibleCustomGroups.length > 0 && visibleGroups.length > 0 && <div className="tool-group-divider">{t('shell.allTools')}</div>}
           {visibleGroups.map(({ group, tools }) => (
             <section className="nav-group tool-group" key={group}>
               <h2>{groupTitle(group)}</h2>
@@ -515,23 +514,27 @@ export function App() {
             </section>
           ))}
 
-          {recent.length > 0 && (
+        </nav>
+          {settings.layout.showRecent && (
             <section className="recent-group recent-section">
-              <h2 className="section-title">{t('shell.recent')} <ChevronDown size={14} /></h2>
-              <div className="recent-list">
-              {recent.map((toolId, index) => {
-                const tool = toolCatalog.find((item) => item.id === toolId)
-                return tool && (
-                  <button className="recent-item" type="button" key={toolId} onClick={() => openTool(toolId)}>
-                    <span className={index === 0 ? 'recent-dot recent-dot--blue' : 'recent-dot'} />
-                    <span>{toolTitle(tool)}</span>
-                  </button>
-                )
-              })}
-              </div>
+              <button className="section-title" type="button" aria-expanded={!recentCollapsed} onClick={() => setRecentCollapsed((current) => !current)}>
+                <span>{t('shell.recent')}</span>
+                <ChevronDown size={14} />
+              </button>
+              {!recentCollapsed && <div className="recent-list">
+                {recent.length === 0 && <p className="recent-empty">{t('shell.recentEmpty')}</p>}
+                {recent.map((toolId, index) => {
+                  const tool = toolCatalog.find((item) => item.id === toolId)
+                  return tool && (
+                    <button className="recent-item" type="button" key={toolId} onClick={() => openTool(toolId)}>
+                      <span className={index === 0 ? 'recent-dot recent-dot--blue' : 'recent-dot'} />
+                      <span>{toolTitle(tool)}</span>
+                    </button>
+                  )
+                })}
+              </div>}
             </section>
           )}
-        </nav>
         </div>
 
         <footer className="sidebar-footer">
