@@ -5,6 +5,9 @@ export interface EnvironmentVariable {
 }
 
 export interface SystemSnapshot {
+  collectedAt?: string
+  platform?: string
+  distribution?: string
   osName: string
   osVersion: string
   kernelVersion: string
@@ -45,6 +48,9 @@ export interface SystemDisk {
 
 export interface SystemNetworkInterface {
   name: string
+  kind?: string
+  status?: string
+  speedMbps?: number | null
   addresses: string[]
   macAddress: string
   mtu?: number

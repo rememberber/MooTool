@@ -581,6 +581,58 @@ test('PDF cancellation discards staged split outputs and makes the queue editabl
   expect(downloads).toEqual([])
 })
 
+test('System Information refreshes its collection time and copies the active tab', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.route('**/src/platform/api/diagnosticsApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const system = diagnosticsApi.system;
+      let reads = 0;
+      diagnosticsApi.system = async () => {
+        reads += 1;
+        if (reads === 3) throw new Error('Snapshot unavailable');
+        return {
+          ...await system(), platform: 'darwin', distribution: 'macOS 26.1',
+          collectedAt: reads === 1 ? '2026-12-02T06:23:45Z' : '2026-12-02T06:24:00Z',
+          networkInterfaces: [{ name: 'en0', kind: 'wireless', status: 'up',
+            speedMbps: reads === 1 ? 867 : 1200, mtu: 1500, addresses: ['192.0.2.5', '2001:db8::1'],
+            macAddress: '02:00:00:00:00:01', receivedBytes: 1536, transmittedBytes: 512 }]
+        };
+      };
+    ` })
+  })
+
+  await page.goto('/?surface=system')
+  const timestamp = page.locator('.system-toolbar time')
+  const panel = page.getByRole('tabpanel')
+  await expect(timestamp).toHaveAttribute('datetime', '2026-12-02T06:23:45Z')
+  await expect(panel).toContainText('macOS 26.1')
+  const grid = panel.locator('dl')
+  await expect.poll(() => grid.evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(' ').length)).toBe(2)
+  await page.setViewportSize({ width: 1080, height: 900 })
+  await expect.poll(() => grid.evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(' ').length)).toBe(1)
+
+  await page.getByRole('tab', { name: 'System', exact: true }).press('End')
+  const network = page.getByRole('tab', { name: 'Network' })
+  await expect(network).toBeFocused()
+  await expect(panel).toContainText('867 Mbps')
+  await page.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe([
+    '========== en0 ==========', 'Interface: en0', 'Type: wireless', 'IPv4: 192.0.2.5', 'IPv6: 2001:db8::1',
+    'MAC: 02:00:00:00:00:01', 'MTU: 1500', 'Speed: 867 Mbps', 'Status: up', 'Received: 1.50 KB', 'Sent: 512.00 B', ''
+  ].join('\n'))
+
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
+  await refresh.click()
+  await expect(network).toHaveAttribute('aria-selected', 'true')
+  await expect(panel).toContainText('1200 Mbps')
+  await expect(timestamp).toHaveAttribute('datetime', '2026-12-02T06:24:00Z')
+  await refresh.click()
+  await expect(page.getByRole('alert')).toHaveText('Snapshot unavailable')
+  await expect(panel).toContainText('1200 Mbps')
+  await expect(timestamp).toHaveAttribute('datetime', '2026-12-02T06:24:00Z')
+})
+
 test('Network settings save proxy details on blur and clamp timeouts immediately', async ({ page }) => {
   await page.goto('/')
   const settings = page.locator('.settings-page')

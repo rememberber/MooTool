@@ -1,19 +1,15 @@
-import {
-  CheckCircle2,
-  Copy,
-  MoonStar,
-  RefreshCw,
-  TriangleAlert
-} from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ClipboardCopy, MoonStar, RefreshCw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { diagnosticsApi } from '../../platform/api/diagnosticsApi'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { nativeDesktopApi } from '../../platform/api/nativeDesktopApi'
 import type { SystemSnapshot } from '../../platform/contracts/diagnostics'
+import { toProductError } from '../../shared/errors'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { formatHardwareBytes, formatHardwareUptime, hardwareGroups, hardwarePlainText, hardwareTabs, type HardwareTab, type HardwareText } from './systemInfo'
 import { systemMessages } from './systemMessages'
+import './systemWorkspace.css'
 
 type SystemMessageKey = LocalizedMessageKey<typeof systemMessages>
 type SystemNotice = { key: SystemMessageKey } | { raw: string }
@@ -21,25 +17,20 @@ type SystemNotice = { key: SystemMessageKey } | { raw: string }
 export function SystemSurface() {
   const { t } = useLocalizedMessages(systemMessages)
   const [snapshot, setSnapshot] = useState<SystemSnapshot>()
-  const [notice, setNotice] = useState<SystemNotice>({ key: 'notice.loading' })
-  const [failed, setFailed] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<SystemNotice>()
+  const [busy, setBusy] = useState(true)
   const [tab, setTab] = useState<HardwareTab>('system')
-  const [sleepPrevention, setSleepPrevention] = useState(false)
+  const [sleepPrevention, setSleepPrevention] = useState<boolean>()
   const [sleepBusy, setSleepBusy] = useState(false)
-  const noticeText = 'raw' in notice ? notice.raw : t(notice.key)
-  const session = useMemo(() => ({
-    digest: JSON.stringify({
-      os: snapshot?.osName,
-      arch: snapshot?.architecture,
-      cores: snapshot?.logicalCores,
-      totalMemory: snapshot?.totalMemoryBytes
-    }),
-    summary: snapshot
-      ? t('session.summary', { os: `${snapshot.osName} ${snapshot.osVersion}`, arch: snapshot.architecture, cores: snapshot.logicalCores })
-      : t('session.pending')
-  }), [snapshot, t])
-  const { sessionId, reportError } = useToolSessionReport('system', session.digest, session.summary)
+  const refreshInProgress = useRef(false)
+  const noticeText = notice && ('raw' in notice ? notice.raw : t(notice.key))
+  const failed = notice && 'raw' in notice
+  const { reportError } = useToolSessionReport('system', JSON.stringify({
+    collectedAt: snapshot?.collectedAt, os: snapshot?.osName, arch: snapshot?.architecture,
+    cores: snapshot?.logicalCores, totalMemory: snapshot?.totalMemoryBytes
+  }), snapshot
+    ? t('session.summary', { os: `${snapshot.osName} ${snapshot.osVersion}`, arch: snapshot.architecture, cores: snapshot.logicalCores })
+    : t('session.pending'))
 
   useEffect(() => {
     void refresh()
@@ -48,16 +39,24 @@ export function SystemSurface() {
       .catch(() => setSleepPrevention(false))
   }, [])
 
+  useEffect(() => {
+    if (!notice || 'raw' in notice) return
+    const timeout = window.setTimeout(() => setNotice(undefined), 2600)
+    return () => window.clearTimeout(timeout)
+  }, [notice])
+
   async function refresh(): Promise<void> {
+    if (refreshInProgress.current) return
+    refreshInProgress.current = true
     setBusy(true)
+    setNotice(undefined)
     try {
       setSnapshot(await diagnosticsApi.system())
       setNotice({ key: 'notice.refreshed' })
-      setFailed(false)
     } catch (cause) {
-      setNotice({ raw: cause instanceof Error ? cause.message : String(cause) })
-      setFailed(true)
+      setNotice({ raw: toProductError(cause).message })
     } finally {
+      refreshInProgress.current = false
       setBusy(false)
     }
   }
@@ -68,10 +67,8 @@ export function SystemSurface() {
       const status = await nativeDesktopApi.setDisplaySleepPrevention('system-tool', !sleepPrevention)
       setSleepPrevention(status.owned)
       setNotice({ key: status.owned ? 'notice.sleepPrevented' : 'notice.sleepRestored' })
-      setFailed(false)
     } catch (cause) {
-      setNotice({ raw: cause instanceof Error ? cause.message : String(cause) })
-      setFailed(true)
+      setNotice({ raw: toProductError(cause).message })
     } finally {
       setSleepBusy(false)
     }
@@ -95,54 +92,75 @@ export function SystemSurface() {
     bytes: formatHardwareBytes
   } : null
   const groups = snapshot && text ? hardwareGroups(snapshot, tab, text) : []
+  const collectedAt = snapshot?.collectedAt
+  const collectedTime = collectedAt ? new Date(collectedAt) : undefined
 
   async function copySnapshot(): Promise<void> {
     if (!groups.length) return
     try {
       await clipboardApi.writeText(hardwarePlainText(groups))
       setNotice({ key: 'notice.copied' })
-      setFailed(false)
     } catch (cause) {
-      setNotice({ raw: cause instanceof Error ? cause.message : String(cause) })
-      setFailed(true)
+      setNotice({ raw: toProductError(cause).message })
     }
   }
 
   return (
     <main className="utility-workbench system-workbench" data-system-ready={snapshot ? 'true' : 'false'}>
-      <header className="utility-header">
-        <h1 className="visually-hidden">{t('title')}</h1>
+      <h1 className="visually-hidden">{t('title')}</h1>
+      <header className="system-toolbar" data-tauri-drag-region>
+        <div className="hardware-tabs" role="tablist" aria-label={t('title')} data-tauri-drag-region onKeyDown={(event) => {
+          const index = hardwareTabs.indexOf(tab)
+          const last = hardwareTabs.length - 1
+          const targets: Partial<Record<string, number>> = {
+            ArrowLeft: index === 0 ? last : index - 1,
+            ArrowRight: index === last ? 0 : index + 1,
+            Home: 0,
+            End: last
+          }
+          const next = targets[event.key]
+          if (next === undefined) return
+          event.preventDefault()
+          const target = hardwareTabs[next]!
+          setTab(target)
+          event.currentTarget.querySelector<HTMLButtonElement>(`#hardware-tab-${target}`)?.focus()
+        }}>
+          {hardwareTabs.map((id) => <button key={id} type="button" role="tab" id={`hardware-tab-${id}`} aria-selected={tab === id}
+            aria-controls="hardware-panel" tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{t(`tab.${id}`)}</button>)}
+        </div>
         <div className="system-header-actions">
-          <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-          <button className="secondary-button" type="button" disabled={busy} onClick={() => void refresh()}>
-            <RefreshCw />{t('action.refresh')}
-          </button>
-          <button className="secondary-button" type="button" disabled={!groups.length} onClick={() => void copySnapshot()}><Copy />{t('action.copy')}</button>
           <button
-            className={sleepPrevention ? 'secondary-button system-sleep-button system-sleep-button--active' : 'secondary-button system-sleep-button'}
+            className="icon-ghost system-action"
             type="button"
-            disabled={sleepBusy || !window.__TAURI_INTERNALS__}
-            aria-pressed={sleepPrevention}
+            disabled={sleepBusy || sleepPrevention === undefined || !window.__TAURI_INTERNALS__}
+            aria-label={t('sleep.title')}
+            title={t(sleepPrevention ? 'sleep.preventing' : 'sleep.allowed')}
+            aria-pressed={sleepPrevention ?? false}
             onClick={() => void toggleDisplaySleep()}
           >
-            <MoonStar />{t(sleepPrevention ? 'sleep.preventing' : 'sleep.allowed')}
+            <MoonStar size={14} />
           </button>
-          </div>
+          {collectedTime && Number.isFinite(+collectedTime) && (
+            <time dateTime={collectedAt} title={t('snapshot.collectedAt')}>{collectedTime.toLocaleTimeString()}</time>
+          )}
+          <button className="icon-ghost system-action" type="button" disabled={!groups.length} aria-label={t('action.copy')}
+            title={t('action.copy')} onClick={() => void copySnapshot()}><ClipboardCopy size={14} /></button>
+          <button className="icon-ghost system-action" type="button" disabled={busy} aria-label={t('action.refresh')}
+            title={t('action.refresh')} onClick={() => void refresh()}><RefreshCw size={14} className={busy ? 'spin' : undefined} /></button>
+        </div>
       </header>
-      <div className="hardware-tabs" role="tablist">
-        {hardwareTabs.map((id) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{t(`tab.${id}`)}</button>)}
-      </div>
-      <section className="hardware-groups">
-        {busy && !snapshot ? <p role="status">{t('notice.loading')}</p> : groups.length === 0 ? <p role="status">{t('empty')}</p> : groups.map((group) => (
-          <section key={group.title}><h2>{group.title}</h2><dl>{group.items.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></section>
+      {failed && <p className="system-error" role="alert">{noticeText}</p>}
+      <section className="hardware-groups" id="hardware-panel" role="tabpanel" aria-labelledby={`hardware-tab-${tab}`} aria-busy={busy}>
+        {groups.length === 0 ? <p className="system-empty">{t(busy && !snapshot ? 'notice.loading' : 'empty')}</p> : groups.map((group, index) => (
+          <section key={`${group.title}-${index}`} className="hardware-group">
+            <h2>{group.title}</h2>
+            <dl>{group.items.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>
+          </section>
         ))}
       </section>
-
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-        <span>{t('footer.capabilities')}</span>
-        <code>{session.summary}</code>
-      </footer>
+      <div className={!notice || failed || notice.key === 'notice.refreshed' ? 'visually-hidden' : 'system-toast'} role="status">
+        {!failed && noticeText}
+      </div>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )

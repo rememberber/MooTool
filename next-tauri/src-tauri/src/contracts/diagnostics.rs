@@ -11,6 +11,9 @@ pub struct EnvironmentVariable {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemSnapshot {
+    pub collected_at: String,
+    pub platform: String,
+    pub distribution: String,
     pub os_name: String,
     pub os_version: String,
     pub kernel_version: String,
@@ -55,6 +58,9 @@ pub struct SystemDisk {
 #[serde(rename_all = "camelCase")]
 pub struct SystemNetworkInterface {
     pub name: String,
+    pub kind: String,
+    pub status: String,
+    pub speed_mbps: Option<f64>,
     pub addresses: Vec<String>,
     pub mac_address: String,
     pub mtu: u64,

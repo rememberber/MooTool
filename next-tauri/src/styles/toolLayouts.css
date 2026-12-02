@@ -1384,25 +1384,6 @@
   padding: 8px 18px 24px;
 }
 
-.system-workbench .system-grid {
-  display: block;
-  flex: 1 1 auto;
-  height: auto;
-  min-height: 0;
-  padding: 8px 18px 18px;
-  overflow: auto;
-  background: var(--workspace);
-}
-
-.system-workbench .system-card,
-.system-workbench .system-overview {
-  border: 0;
-  border-bottom: 1px solid var(--border-soft);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 .network-workbench .network-diagnostics {
   display: grid;
   grid-template-columns: minmax(360px, 1.15fr) minmax(320px, 0.85fr);

@@ -14,6 +14,7 @@ pub mod java_regex;
 pub mod local_data;
 pub mod native_acceptance;
 pub mod native_desktop;
+mod network_links;
 pub mod network_tools;
 pub mod ocr;
 pub mod pdf_files;

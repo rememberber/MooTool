@@ -68,8 +68,8 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
     return [{
       title: text.operatingSystem,
       items: [
-        item(text.platform, snapshot.osName),
-        item(text.distribution, snapshot.osVersion),
+        item(text.platform, snapshot.platform || snapshot.osName),
+        item(text.distribution, snapshot.distribution || snapshot.osVersion),
         item(text.kernel, snapshot.kernelVersion),
         item(text.architecture, snapshot.architecture),
         item(text.hostName, snapshot.hostName),
@@ -133,13 +133,13 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
     title: entry.name,
     items: [
       item(text.interfaceName, entry.name),
-      item(text.diskType, ''),
+      item(text.diskType, entry.kind),
       item(text.ipv4, firstAddress(entry.addresses, false)),
       item(text.ipv6, firstAddress(entry.addresses, true)),
       item(text.mac, entry.macAddress),
       item(text.mtu, entry.mtu ? String(entry.mtu) : ''),
-      item(text.speed, ''),
-      item(text.status, ''),
+      item(text.speed, entry.speedMbps != null && entry.speedMbps > 0 ? `${entry.speedMbps} Mbps` : ''),
+      item(text.status, entry.status),
       item(text.received, text.bytes(entry.receivedBytes)),
       item(text.sent, text.bytes(entry.transmittedBytes))
     ]

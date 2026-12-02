@@ -41,6 +41,7 @@ function createBrowserDiagnosticsApi(): DiagnosticsApi {
       { name: 'TAURI_PREVIEW', value: 'false', sensitive: false }
     ],
     system: async () => ({
+      collectedAt: new Date().toISOString(),
       osName: navigator.platform || 'Browser',
       osVersion: 'Preview',
       kernelVersion: 'Unavailable',

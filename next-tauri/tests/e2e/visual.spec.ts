@@ -82,11 +82,12 @@ test('main shell and compact navigation remain usable', async ({ page }) => {
 for (const surface of productSurfaces) {
   for (const visual of visualMatrix) {
     test(`${surface} visual baseline · ${visual.key}`, async ({ page }) => {
+      if (surface === 'system') await page.clock.setFixedTime(new Date('2025-06-15T08:30:00.000Z'))
       await open(page, `/?surface=${surface}`, visual.width, 900, visual)
       await expect(page.locator('h1.visually-hidden')).toHaveCount(1)
       if (surface === 'system') {
         await expect(page.locator('.system-workbench')).toHaveAttribute('data-system-ready', 'true')
-        await expect(page.getByText(/refreshed|已刷新|更新しました/)).toBeVisible()
+        await expect(page.locator('.system-workbench time')).toHaveAttribute('datetime', '2025-06-15T08:30:00.000Z')
       }
       if (surface === 'qrcode') {
         await generateQrcodePreview(page)

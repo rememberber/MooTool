@@ -466,8 +466,10 @@ fn ensure_user_environment_profile(environment_path: &Path) -> Result<(), String
 }
 
 #[tauri::command]
-pub fn get_system_snapshot() -> SystemSnapshot {
-    collect_system_snapshot()
+pub async fn get_system_snapshot() -> AppResult<SystemSnapshot> {
+    tauri::async_runtime::spawn_blocking(collect_system_snapshot)
+        .await
+        .map_err(|error| format!("failed to collect system information: {error}").into())
 }
 
 fn disk_kind_name(kind: sysinfo::DiskKind) -> String {
@@ -480,7 +482,7 @@ fn disk_kind_name(kind: sysinfo::DiskKind) -> String {
 
 fn collect_system_snapshot() -> SystemSnapshot {
     let mut system = System::new_all();
-    system.refresh_all();
+    let sample_started = std::time::Instant::now();
     let process_memory_bytes = system
         .process(Pid::from_u32(std::process::id()))
         .map(|process| process.memory())
@@ -499,25 +501,52 @@ fn collect_system_snapshot() -> SystemSnapshot {
         })
         .collect();
     let networks = Networks::new_with_refreshed_list();
+    let mut links = super::network_links::network_links();
     let mut network_interfaces = networks
         .iter()
-        .map(|(name, network)| SystemNetworkInterface {
-            name: name.clone(),
-            addresses: network
-                .ip_networks()
-                .iter()
-                .map(|network| interface_address(&network.to_string()))
-                .collect(),
-            mac_address: network.mac_address().to_string(),
-            mtu: network.mtu(),
-            received_bytes: network.total_received(),
-            transmitted_bytes: network.total_transmitted(),
+        .map(|(name, network)| {
+            let link = links.remove(name).unwrap_or_default();
+            SystemNetworkInterface {
+                name: name.clone(),
+                kind: link.kind,
+                status: link.status,
+                speed_mbps: link.speed_mbps,
+                addresses: network
+                    .ip_networks()
+                    .iter()
+                    .map(|network| interface_address(&network.to_string()))
+                    .collect(),
+                mac_address: network.mac_address().to_string(),
+                mtu: network.mtu(),
+                received_bytes: network.total_received(),
+                transmitted_bytes: network.total_transmitted(),
+            }
         })
         .collect::<Vec<_>>();
     network_interfaces.sort_by(|left, right| left.name.cmp(&right.name));
+    std::thread::sleep(
+        sysinfo::MINIMUM_CPU_UPDATE_INTERVAL.saturating_sub(sample_started.elapsed()),
+    );
+    system.refresh_cpu_usage();
+    let os_name = System::name().unwrap_or_else(|| std::env::consts::OS.into());
+    let os_version = System::os_version().unwrap_or_else(|| "Unknown".into());
+    let distribution = if cfg!(target_os = "macos") {
+        format!("macOS {os_version}")
+    } else {
+        format!("{os_name} {os_version}")
+    };
     SystemSnapshot {
-        os_name: System::name().unwrap_or_else(|| std::env::consts::OS.into()),
-        os_version: System::os_version().unwrap_or_else(|| "Unknown".into()),
+        collected_at: time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default(),
+        platform: if cfg!(target_os = "windows") {
+            "Windows".into()
+        } else {
+            electron_platform(std::env::consts::OS)
+        },
+        distribution,
+        os_name,
+        os_version,
         kernel_version: System::kernel_version().unwrap_or_else(|| "Unknown".into()),
         host_name: System::host_name().unwrap_or_else(|| "Unknown".into()),
         architecture: electron_arch(std::env::consts::ARCH),
@@ -713,13 +742,23 @@ mod tests {
         assert_eq!(interface_address("192.168.1.20/24"), "192.168.1.20");
     }
 
-    #[test]
-    fn returns_a_cross_platform_system_snapshot() {
-        let snapshot = get_system_snapshot();
+    #[tokio::test]
+    async fn returns_a_cross_platform_system_snapshot() {
+        let snapshot = get_system_snapshot().await.unwrap();
         assert!(!snapshot.os_name.is_empty());
         assert!(!snapshot.architecture.is_empty());
+        assert!(!snapshot.platform.is_empty());
+        assert!(!snapshot.distribution.is_empty());
+        assert!(
+            time::OffsetDateTime::parse(
+                &snapshot.collected_at,
+                &time::format_description::well_known::Rfc3339
+            )
+            .is_ok()
+        );
         assert!(snapshot.logical_cores > 0);
         assert!(snapshot.total_memory_bytes >= snapshot.available_memory_bytes);
+        assert!((0.0..=100.0).contains(&snapshot.cpu_usage_percent));
     }
 
     #[test]

@@ -16,6 +16,7 @@
     "tool-qrcode",
     "tool-reformat",
     "tool-regex",
+    "tool-system",
     "tool-text-diff",
     "tool-timestamp",
     "tool-translation",
