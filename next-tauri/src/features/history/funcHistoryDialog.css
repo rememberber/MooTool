@@ -1,0 +1,290 @@
+.func-history-dialog {
+  position: fixed;
+  width: min(760px, calc(100% - 56px));
+  max-width: none;
+  max-height: min(82vh, 760px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 13px;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 18%), 0 2px 8px rgb(0 0 0 / 8%);
+  backdrop-filter: blur(22px) saturate(1.08);
+}
+
+.func-history-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.func-history-dialog--compact {
+  width: min(420px, calc(100% - 56px));
+}
+
+.func-history-dialog::backdrop {
+  background: rgb(18 18 20 / 24%);
+  backdrop-filter: blur(7px);
+}
+
+.func-history-dialog__header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 22px 52px 8px 22px;
+}
+
+.func-history-dialog__header h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.func-history-dialog__body {
+  min-height: 0;
+  padding: 10px 22px 22px;
+  overflow: auto;
+}
+
+.func-history-dialog__footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+  padding: 0 22px 22px;
+}
+
+.func-history-icon,
+.func-history-command {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.func-history-icon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+
+.func-history-icon:hover:not(:disabled) {
+  color: var(--text-body);
+  background: var(--control-hover);
+}
+
+.func-history-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.func-history-dialog .func-history-dialog__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  color: var(--text-soft);
+}
+
+.func-history-dialog__close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.func-history-command {
+  gap: 6px;
+  min-height: var(--desktop-control-height, 34px);
+  padding: 0 12px;
+  color: var(--text-body);
+  background: var(--desktop-control-bg, var(--surface));
+  border: 1px solid var(--desktop-control-border, var(--border-control));
+  border-radius: var(--desktop-control-radius, 9px);
+  box-shadow: var(--desktop-control-shadow);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.func-history-command svg {
+  width: 14px;
+  height: 14px;
+}
+
+.func-history-command:hover:not(:disabled) {
+  background: var(--desktop-button-hover, var(--control));
+}
+
+.func-history-command--danger {
+  margin-right: auto;
+  color: var(--error-text);
+  background: var(--desktop-danger-bg, var(--error-bg));
+  border-color: var(--desktop-danger-border, var(--border-control));
+  box-shadow: none;
+}
+
+.func-history-command--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--error-bg) 94%, var(--surface));
+}
+
+.func-history-dialog--compact .func-history-command--danger {
+  margin-right: 0;
+}
+
+.func-history-confirm-text {
+  margin: 0;
+  color: var(--text-body);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.func-history-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--text-muted);
+}
+
+.func-history-search svg {
+  width: 15px;
+  height: 15px;
+}
+
+.func-history-search input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  outline: none;
+  font: inherit;
+}
+
+.func-history-search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: none;
+}
+
+.func-history-list {
+  display: flex;
+  min-height: 280px;
+  max-height: 460px;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.func-history-empty {
+  display: grid;
+  min-height: 280px;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.func-history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.func-history-item__main {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-body);
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.func-history-item__main strong,
+.func-history-item__main time,
+.func-history-item__preview {
+  display: block;
+}
+
+.func-history-item__main strong {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.func-history-item__main time {
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.func-history-item__preview {
+  margin-top: 7px;
+  color: var(--text-muted);
+  font: 500 11px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.func-history-item__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.func-history-item__actions .func-history-icon {
+  width: var(--desktop-control-height, 34px);
+  height: var(--desktop-control-height, 34px);
+  background: var(--control);
+  border: 1px solid transparent;
+  border-radius: var(--desktop-control-radius, 9px);
+  box-shadow: 0 1px 2px var(--shadow-soft);
+}
+
+.func-history-item__actions .func-history-icon:hover:not(:disabled) {
+  background: var(--control-active);
+}
+
+.func-history-error {
+  margin: 8px 0 0;
+  color: var(--error-text);
+  overflow-wrap: anywhere;
+}
+
+.func-history-copy-notice {
+  position: absolute;
+  right: 22px;
+  bottom: 64px;
+  max-width: calc(100% - 44px);
+  margin: 0;
+  padding: 7px 10px;
+  color: var(--success-text);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  box-shadow: 0 2px 10px var(--shadow-soft);
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .func-history-dialog {
+    width: calc(100% - 32px);
+    max-height: calc(100vh - 32px);
+  }
+
+  .func-history-dialog--compact {
+    max-width: 420px;
+  }
+}

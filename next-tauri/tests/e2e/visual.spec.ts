@@ -210,6 +210,20 @@ test('settings About and Updates visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-about-zh-light.png', visualScreenshotOptions)
 })
 
+test('tool history visual baseline', async ({ page }) => {
+  await open(page, '/?surface=calculator', 1440, 900)
+  await page.evaluate(() => {
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify([
+      { id: 2, funcType: 'calculator', summary: '8 × 7', inputText: '8 * 7', outputText: '56', extraData: null, createTime: '2025-06-15 16:30:00' },
+      { id: 1, funcType: 'calculator', summary: '1 + 2', inputText: '1 + 2', outputText: '3', extraData: null, createTime: '2025-06-15 16:29:00' }
+    ]))
+  })
+  await page.getByRole('button', { name: '历史', exact: true }).click()
+  const history = page.getByRole('dialog', { name: '历史记录', exact: true })
+  await expect(history.locator('article')).toHaveCount(2)
+  await expect(history).toHaveScreenshot('func-history-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

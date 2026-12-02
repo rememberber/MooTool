@@ -581,6 +581,90 @@ test('PDF cancellation discards staged split outputs and makes the queue editabl
   expect(downloads).toEqual([])
 })
 
+test('Tool history keeps the latest search and applies, copies, deletes and clears records', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.addInitScript(() => {
+    const entries = [
+      { id: 1, funcType: 'calculator', summary: 'Alpha calculation', inputText: '1 + 2', outputText: '3' },
+      { id: 2, funcType: 'calculator', summary: 'Beta calculation', inputText: '8 * 7', outputText: '56' },
+      { id: 3, funcType: 'calculator', summary: 'Gamma calculation', inputText: '5 + 6', outputText: '11' },
+      { id: 4, funcType: 'encode', summary: 'Unrelated record', inputText: 'abc', outputText: 'YWJj' }
+    ]
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify(entries.map((entry) => ({
+      ...entry, createTime: '2025-06-15 16:30:00', extraData: null
+    }))))
+  })
+  await page.route('**/src/platform/api/localDataApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const list = localDataApi.listFuncHistory;
+      localDataApi.listFuncHistory = async (type, keyword) => {
+        const rows = await list(type, keyword);
+        if (keyword === 'Alpha') {
+          document.documentElement.dataset.historySearchPending = 'true';
+          await new Promise(resolve => window.addEventListener('resume-history-search', resolve, { once: true }));
+        }
+        return rows;
+      };
+    ` })
+  })
+
+  await page.goto('/?surface=calculator')
+  const opener = page.getByRole('button', { name: 'History', exact: true })
+  await opener.click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  const search = history.getByRole('textbox', { name: 'Search history…' })
+  await expect(search).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(history.getByRole('button', { name: 'Close History', exact: true })).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(history.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(history.getByRole('button', { name: 'Close History', exact: true })).toBeFocused()
+  await expect(history.locator('article')).toHaveCount(3)
+  await search.fill('Alpha')
+  await expect(page.locator('html')).toHaveAttribute('data-history-search-pending', 'true')
+  await search.fill('Beta')
+  await expect(history.locator('article')).toHaveCount(1)
+  await expect(history.getByText('Beta calculation')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-history-search')))
+  await expect(history.getByText('Alpha calculation')).toHaveCount(0)
+  await history.getByRole('button', { name: 'Copy input' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('8 * 7')
+  await history.getByRole('button', { name: 'Copy output' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('56')
+  await expect(history.getByRole('status')).toHaveText('Copied to clipboard')
+  await history.getByRole('button', { name: /Beta calculation/ }).click()
+  await expect(history).toHaveCount(0)
+  await expect(page.locator('#calculator-expression')).toHaveValue('8 * 7')
+  await expect(opener).toBeFocused()
+
+  await opener.click()
+  await expect(history.locator('article')).toHaveCount(3)
+  const gamma = history.locator('article').filter({ hasText: 'Gamma calculation' })
+  await gamma.getByRole('button', { name: 'Delete record' }).click()
+  await expect(history.locator('article')).toHaveCount(2)
+  await expect(gamma).toHaveCount(0)
+
+  await search.fill('Beta')
+  await expect(history.locator('article')).toHaveCount(1)
+  const clear = history.getByRole('button', { name: 'Clear all', exact: true })
+  await clear.click()
+  const confirm = page.getByRole('dialog', { name: 'Confirm action', exact: true })
+  await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(confirm).toHaveCount(0)
+  await expect(clear).toBeFocused()
+  await expect(history.getByText('Beta calculation')).toBeVisible()
+  await clear.click()
+  await confirm.getByRole('button', { name: 'Clear all', exact: true }).click()
+  await expect(history.getByText('No history yet')).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1')!).map((row: { funcType: string }) => row.funcType))).toEqual(['encode'])
+  await page.keyboard.press('Escape')
+  await expect(history).toHaveCount(0)
+  await expect(opener).toBeFocused()
+})
+
 test('Message Board initializes the unsaved default in the configured language', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'ja-JP' } }))

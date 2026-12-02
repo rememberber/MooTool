@@ -3,8 +3,10 @@
   "identifier": "tool-clipboard-text",
   "description": "Text clipboard write access only for MooTool tools that expose explicit copy actions.",
   "webviews": [
+    "tool-calculator",
     "tool-color",
     "tool-config",
+    "tool-cron",
     "tool-crypto",
     "tool-encode",
     "tool-http",
@@ -16,6 +18,7 @@
     "tool-qrcode",
     "tool-reformat",
     "tool-regex",
+    "tool-runtime",
     "tool-system",
     "tool-text-diff",
     "tool-timestamp",
