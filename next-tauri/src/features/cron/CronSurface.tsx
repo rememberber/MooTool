@@ -235,7 +235,10 @@ export function CronSurface() {
           <button className="secondary-button" type="button" onClick={resolveFields}>{t('action.resolve')}</button>
           <button className="secondary-button" type="button" onClick={convertDescription}>{t('action.convert')}</button>
           <button className="secondary-button" type="button" onClick={() => void clipboardApi.writeText(expression)}>{t('action.copy')}</button>
-          <button className="toolbar-button" type="button" onClick={() => setFavoritesOpen(true)}><Star size={14} />{t('favorite.title')}</button>
+          <button className="toolbar-button" type="button" onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            setFavoritesOpen(true)
+          }}><Star size={14} />{t('favorite.title')}</button>
           <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
           <button className="primary-button" type="button" onClick={() => calculate(expression, true)}>
             <Play />{t('action.parse')}
@@ -243,7 +246,7 @@ export function CronSurface() {
         </div>
       </section>
 
-      {favoritesOpen && <ManagedFavoritesDialog kind="cron" currentValue={expression} onClose={() => setFavoritesOpen(false)} onApply={updateExpression} />}
+      <ManagedFavoritesDialog open={favoritesOpen} kind="cron" currentValue={expression} onClose={() => setFavoritesOpen(false)} onApply={updateExpression} />
 
       {historyOpen && <FuncHistoryDialog funcType="cron" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         updateExpression(record.inputText)

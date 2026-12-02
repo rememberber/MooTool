@@ -298,7 +298,10 @@ export function RegexSurface() {
             {t('tab.common')}
           </button>
         </div>
-        <button className="toolbar-button" type="button" onClick={() => setFavoritesOpen(true)}><Star size={14} />{t('favorite.title')}</button>
+        <button className="toolbar-button" type="button" onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true })
+          setFavoritesOpen(true)
+        }}><Star size={14} />{t('favorite.title')}</button>
         <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
         <button
           className="icon-button"
@@ -316,13 +319,13 @@ export function RegexSurface() {
         </button>
       </section>
 
-      {favoritesOpen && <ManagedFavoritesDialog kind="regex" currentValue={pattern} onClose={() => setFavoritesOpen(false)} onApply={(nextPattern) => {
+      <ManagedFavoritesDialog open={favoritesOpen} kind="regex" currentValue={pattern} onClose={() => setFavoritesOpen(false)} onApply={(nextPattern) => {
         setPattern(nextPattern)
         setMatches([])
         setHasRun(false)
         setError('')
         setTab('test')
-      }} />}
+      }} />
       {historyOpen && <FuncHistoryDialog funcType="regex" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         setPattern(record.inputText)
         setSource(record.outputText)

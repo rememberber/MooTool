@@ -1,127 +1,252 @@
-import { X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { localDataApi } from '../../platform/api/localDataApi'
-import type { FavoriteFolder, NamedFavorite, NamedFavoriteKind } from '../../platform/contracts/localData'
-import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import type { FavoriteFolder, NamedFavorite } from '../../platform/contracts/localData'
+import { ToolDialog } from '../../shared/ToolDialog'
+import { toProductError } from '../../shared/errors'
 import { toolFavoriteMessages } from './toolFavoriteMessages'
+import './managedFavoritesDialog.css'
 
-export function ManagedFavoritesDialog({ kind, currentValue, onClose, onApply }: {
-  kind: NamedFavoriteKind
+type ExpressionKind = 'cron' | 'regex'
+type Direction = -1 | 1
+type FavoriteForm = Pick<NamedFavorite, 'name' | 'value' | 'description'> & { id?: number }
+type FolderRequest = { kind: 'create' } | { kind: 'rename'; folder: FavoriteFolder }
+type DeleteRequest = { kind: 'deleteFolder'; folder: FavoriteFolder } | { kind: 'deleteRecords'; ids: number[] }
+type FavoriteRequest = FolderRequest | DeleteRequest
+
+type ManagedFavoritesProps = {
+  kind: ExpressionKind
   currentValue: string
-  onClose: () => void
   onApply(value: string): void
+}
+
+export function ManagedFavoritesDialog({ open, onClose, ...props }: ManagedFavoritesProps & {
+  open: boolean
+  onClose: () => void
+}) {
+  const lastFolder = useRef<number | undefined>(undefined)
+  if (!open) return null
+  return <FavoritesWindow {...props} initialFolderId={lastFolder.current} onClose={(id) => {
+    lastFolder.current = id
+    onClose()
+  }} />
+}
+
+function FavoritesWindow({ kind, currentValue, initialFolderId, onClose, onApply }: ManagedFavoritesProps & {
+  initialFolderId?: number
+  onClose(folderId: number | undefined): void
 }) {
   const { t } = useLocalizedMessages(toolFavoriteMessages)
-  const dialog = useDesktopDialog()
   const [folders, setFolders] = useState<FavoriteFolder[]>([])
   const [folderId, setFolderId] = useState<number>()
   const [records, setRecords] = useState<NamedFavorite[]>([])
   const [selected, setSelected] = useState<number[]>([])
-  const [editing, setEditing] = useState<number>()
-  const [name, setName] = useState('')
-  const [value, setValue] = useState(currentValue)
-  const [description, setDescription] = useState('')
+  const [form, setForm] = useState<FavoriteForm>({ name: '', value: currentValue, description: '' })
+  const [request, setRequest] = useState<FavoriteRequest>()
+  const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
+  const running = useRef(false)
+  const selectAllRef = useRef<HTMLInputElement>(null)
+  const folder = folders.find((item) => item.id === folderId)
+  const selection = new Set(selected)
+  const allSelected = records.length > 0 && selected.length === records.length
 
   async function load(preferred = folderId): Promise<void> {
     const list = await localDataApi.listFavoriteFolders(kind)
-    const id = list.some((folder) => folder.id === preferred) ? preferred : list[0]?.id
+    const id = list.find((item) => item.id === preferred)?.id ?? list[0]?.id
+    const items = id === undefined ? [] : await localDataApi.listNamedFavorites(kind, id)
+    const listedIds = new Set(items.map((item) => item.id))
     setFolders(list)
     setFolderId(id)
-    const items = id == null ? [] : await localDataApi.listNamedFavorites(kind, id)
     setRecords(items)
-    setSelected((current) => current.filter((selectedId) => items.some((item) => item.id === selectedId)))
+    setSelected((current) => current.filter((selectedId) => listedIds.has(selectedId)))
+    setForm((current) => id !== folderId || (current.id !== undefined && !listedIds.has(current.id))
+      ? { name: '', value: currentValue, description: '' }
+      : current)
   }
 
-  useEffect(() => {
-    void load().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
-  }, [kind])
-
-  async function run(action: () => Promise<unknown>): Promise<void> {
+  async function run(action: () => Promise<void>): Promise<void> {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    setError('')
     try {
       await action()
-      setError('')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(toProductError(cause).message)
+    } finally {
+      running.current = false
+      setBusy(false)
     }
   }
 
-  async function folderAction(action: 'create' | 'rename' | 'delete'): Promise<void> {
-    const folder = folders.find((item) => item.id === folderId)
-    if (action === 'delete') {
-      if (!folder || !await dialog.confirm(t('dialog.deleteFolderConfirm', { name: folder.title }), { dangerous: true })) return
-      await localDataApi.deleteFavoriteFolder(folder.id)
-      await load()
-      return
-    }
-    const title = await dialog.prompt(t('dialog.folderName'), action === 'rename' ? folder?.title : '')
-    if (!title?.trim()) return
-    const saved = action === 'create'
-      ? await localDataApi.createFavoriteFolder(kind, title)
-      : await localDataApi.renameFavoriteFolder(folderId ?? 0, title)
-    await load(saved.id)
+  useEffect(() => { void run(() => load(initialFolderId)) }, [kind, initialFolderId])
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selected.length > 0 && !allSelected
+  }, [allSelected, selected.length])
+
+  function updateCollection(action: () => Promise<number | void>): Promise<void> {
+    return run(async () => {
+      let preferred: number | void
+      try {
+        preferred = await action()
+      } catch (cause) {
+        // A multi-record operation can have completed some calls before failing.
+        await load().catch(() => undefined)
+        throw cause
+      }
+      await load(preferred ?? folderId)
+    })
+  }
+
+  function canMove(direction: Direction): boolean {
+    const edge = records[direction === -1 ? 0 : records.length - 1]
+    return !busy && selected.length > 0 && edge !== undefined && !selection.has(edge.id)
+  }
+
+  function moveSelection(direction: Direction) {
+    const ordered = records.filter((record) => selection.has(record.id))
+    if (direction === 1) ordered.reverse()
+    return updateCollection(async () => {
+      for (const record of ordered) await localDataApi.moveNamedFavorite(record.id, direction)
+    })
+  }
+
+  function saveFavorite() {
+    if (folderId === undefined) return
+    void updateCollection(async () => {
+      await localDataApi.saveNamedFavorite({ ...form, kind, folderId })
+      setForm((current) => ({ ...current, id: undefined, name: '' }))
+    })
+  }
+
+  function openRequest(button: HTMLButtonElement, nextRequest: FavoriteRequest) {
+    button.focus({ preventScroll: true })
+    setRequest(nextRequest)
+  }
+
+  function completeRequest(current: FavoriteRequest, title: string) {
+    setRequest(undefined)
+    void updateCollection(async () => {
+      switch (current.kind) {
+        case 'create':
+          return (await localDataApi.createFavoriteFolder(kind, title)).id
+        case 'rename':
+          return (await localDataApi.renameFavoriteFolder(current.folder.id, title)).id
+        case 'deleteFolder':
+          await localDataApi.deleteFavoriteFolder(current.folder.id)
+          break
+        case 'deleteRecords':
+          for (const id of current.ids) await localDataApi.deleteNamedFavorite(id)
+          break
+      }
+    })
   }
 
   return (
-    <section className="http-history-modal func-history-modal" role="dialog" aria-modal="true" aria-label={t('dialog.title')}>
-      <div>
-        <header>
-          <div><strong>{t('dialog.title')}</strong></div>
-          <button type="button" aria-label={t('dialog.close')} onClick={onClose}><X /></button>
-        </header>
-        <div className="cron-favorite-toolbar">
-          <select aria-label={t('dialog.folder')} value={folderId ?? ''} onChange={(event) => void run(() => load(Number(event.target.value)))}>
-            {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.title}</option>)}
-          </select>
-          <button className="dialog-button" type="button" onClick={() => void run(() => folderAction('create'))}>{t('dialog.newFolder')}</button>
-          <button className="dialog-button" type="button" onClick={() => void run(() => folderAction('rename'))}>{t('dialog.renameFolder')}</button>
-          <button className="dialog-button" type="button" onClick={() => void run(() => folderAction('delete'))}>{t('dialog.deleteFolder')}</button>
-        </div>
-        <div className="cron-favorite-form">
-          <input aria-label={t('dialog.name')} placeholder={t('dialog.name')} value={name} onChange={(event) => setName(event.target.value)} />
-          <input aria-label={t('dialog.addCurrent')} value={value} onChange={(event) => setValue(event.target.value)} />
-          <input aria-label={t('dialog.notes')} placeholder={t('dialog.notes')} value={description} onChange={(event) => setDescription(event.target.value)} />
-          <button className="dialog-button" type="button" disabled={!name.trim() || !value.trim() || folderId == null} onClick={() => void run(async () => {
-            await localDataApi.saveNamedFavorite({ id: editing, kind, folderId, name, value, description })
-            setEditing(undefined)
-            setName('')
-            await load()
-          })}>{t('dialog.save')}</button>
-          <button className="dialog-button" type="button" onClick={() => { setEditing(undefined); setName(''); setValue(currentValue); setDescription('') }}>{t('dialog.addCurrent')}</button>
-        </div>
-        {error && <p role="alert">{error}</p>}
-        <main>
-          {records.length === 0
-            ? <p>{t('dialog.empty')}</p>
-            : records.map((record, index) => (
-              <article key={record.id}>
-                <button type="button" onClick={() => { onApply(record.value); onClose() }}>
-                  <strong>{record.name}</strong>
-                  <code>{record.value}</code>
-                  <span>{record.description}</span>
-                </button>
-                <button className="dialog-button" type="button" onClick={() => { setEditing(record.id); setName(record.name); setValue(record.value); setDescription(record.description) }}>{t('dialog.edit')}</button>
-                <button className="dialog-button" type="button" disabled={index === 0} onClick={() => void run(async () => { await localDataApi.moveNamedFavorite(record.id, -1); await load() })}>{t('dialog.up')}</button>
-                <button className="dialog-button" type="button" disabled={index === records.length - 1} onClick={() => void run(async () => { await localDataApi.moveNamedFavorite(record.id, 1); await load() })}>{t('dialog.down')}</button>
-                <button className="dialog-button" type="button" onClick={() => void run(async () => { await localDataApi.deleteNamedFavorite(record.id); if (editing === record.id) setEditing(undefined); await load() })}>{t('dialog.delete')}</button>
-              </article>
-            ))}
-        </main>
-        <footer>
-          <label>
-            <input type="checkbox" aria-label={t('dialog.selectAll')} checked={records.length > 0 && selected.length === records.length} onChange={(event) => setSelected(event.target.checked ? records.map((record) => record.id) : [])} />
-            {selected.length} / {records.length}
-          </label>
-          <button className="dialog-button" type="button" disabled={selected.length === 0} onClick={() => void run(async () => {
-            if (!await dialog.confirm(`${t('dialog.delete')} (${selected.length})`, { dangerous: true })) return
-            for (const id of selected) await localDataApi.deleteNamedFavorite(id)
-            setEditing(undefined)
-            await load()
-          })}>{t('dialog.delete')}</button>
-          <button type="button" onClick={onClose}>{t('dialog.close')}</button>
-        </footer>
+    <ToolDialog width={820} title={t('dialog.title')} closeLabel={t('dialog.close')} onClose={() => onClose(folderId ?? initialFolderId)}>
+      <div className="managed-favorite-toolbar">
+        <select data-dialog-initial-focus aria-label={t('dialog.folder')} aria-disabled={busy} value={folderId ?? ''} onChange={(event) => {
+          const id = Number(event.currentTarget.value)
+          void run(() => load(id))
+        }}>
+          {folders.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select>
+        <button className="tool-dialog-command" type="button" disabled={busy}
+          onClick={(event) => openRequest(event.currentTarget, { kind: 'create' })}>{t('dialog.newFolder')}</button>
+        <button className="tool-dialog-command" type="button" disabled={busy || !folder} onClick={(event) => {
+          if (folder) openRequest(event.currentTarget, { kind: 'rename', folder })
+        }}>{t('dialog.renameFolder')}</button>
+        <button className="tool-dialog-command" type="button" disabled={busy || !folder} onClick={(event) => {
+          if (folder) openRequest(event.currentTarget, { kind: 'deleteFolder', folder })
+        }}>{t('dialog.deleteFolder')}</button>
       </div>
-    </section>
+
+      <form className="managed-favorite-form" onSubmit={(event) => {
+        event.preventDefault()
+        if (!busy && form.name.trim() && form.value.trim()) saveFavorite()
+      }}>
+        <input aria-label={t('dialog.name')} placeholder={t('dialog.name')} value={form.name} disabled={busy}
+          onChange={(event) => setForm({ ...form, name: event.currentTarget.value })} />
+        <input aria-label={t(kind === 'cron' ? 'dialog.cronExpression' : 'dialog.regexExpression')} value={form.value} disabled={busy}
+          onChange={(event) => setForm({ ...form, value: event.currentTarget.value })} />
+        <input aria-label={t('dialog.notes')} placeholder={t('dialog.notes')} value={form.description} disabled={busy}
+          onChange={(event) => setForm({ ...form, description: event.currentTarget.value })} />
+        <button className="tool-dialog-command" type="submit" disabled={busy || !form.name.trim() || !form.value.trim() || folderId === undefined}>{t('dialog.save')}</button>
+        <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => setForm({ name: '', value: currentValue, description: '' })}>{t('dialog.addCurrent')}</button>
+      </form>
+
+      <div className="managed-favorite-toolbar">
+        <label>
+          <input ref={selectAllRef} type="checkbox" aria-label={t('dialog.selectAll')} checked={allSelected} disabled={busy || records.length === 0}
+            onChange={(event) => setSelected(event.currentTarget.checked ? records.map((record) => record.id) : [])} />
+          <span>{selected.length} / {records.length}</span>
+        </label>
+        <button className="tool-dialog-command" type="button" disabled={busy || selected.length === 0}
+          onClick={(event) => openRequest(event.currentTarget, { kind: 'deleteRecords', ids: selected })}>{t('dialog.delete')}</button>
+        <button className="tool-dialog-command" type="button" disabled={!canMove(-1)} onClick={() => void moveSelection(-1)}>{t('dialog.up')}</button>
+        <button className="tool-dialog-command" type="button" disabled={!canMove(1)} onClick={() => void moveSelection(1)}>{t('dialog.down')}</button>
+      </div>
+      {error && <p className="managed-favorite-error" role="alert">{error}</p>}
+      <div className="managed-favorite-list" aria-busy={busy}>
+        {records.length === 0 ? <p>{t('dialog.empty')}</p> : records.map((record, index) => (
+          <article className="managed-favorite-item" key={record.id}>
+            <input type="checkbox" aria-label={record.name} checked={selection.has(record.id)} disabled={busy} onChange={(event) => {
+              const { checked } = event.currentTarget
+              setSelected((current) => checked ? [...current, record.id] : current.filter((id) => id !== record.id))
+            }} />
+            <button className="managed-favorite-item__apply" type="button" disabled={busy} onClick={() => { onApply(record.value); onClose(folderId) }}>
+              <strong>{record.name}</strong><code>{record.value}</code><span>{record.description}</span>
+            </button>
+            <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => setForm({
+              id: record.id, name: record.name, value: record.value, description: record.description
+            })}>{t('dialog.edit')}</button>
+            <button className="tool-dialog-command" type="button" disabled={busy || index === 0}
+              onClick={() => void updateCollection(() => localDataApi.moveNamedFavorite(record.id, -1))}>{t('dialog.up')}</button>
+            <button className="tool-dialog-command" type="button" disabled={busy || index === records.length - 1}
+              onClick={() => void updateCollection(() => localDataApi.moveNamedFavorite(record.id, 1))}>{t('dialog.down')}</button>
+            <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => void updateCollection(async () => {
+              await localDataApi.deleteNamedFavorite(record.id)
+            })}>{t('dialog.delete')}</button>
+          </article>
+        ))}
+      </div>
+
+      {request && <FavoriteActionDialog request={request} onClose={() => setRequest(undefined)} onConfirm={(title) => completeRequest(request, title)} />}
+    </ToolDialog>
+  )
+}
+
+function FavoriteActionDialog({ request, onConfirm, onClose }: {
+  request: FavoriteRequest
+  onConfirm(title: string): void
+  onClose: () => void
+}) {
+  const { t } = useLocalizedMessages(toolFavoriteMessages)
+  const formId = useId()
+  const [title, setTitle] = useState(request.kind === 'rename' ? request.folder.title : '')
+  const prompt = request.kind === 'create' || request.kind === 'rename'
+  const message = request.kind === 'deleteFolder'
+    ? t('dialog.deleteExpressionFolderConfirm', { name: request.folder.title })
+    : request.kind === 'deleteRecords' ? `${t('dialog.delete')} (${request.ids.length})` : ''
+  return (
+    <ToolDialog width={420} title={t(prompt ? 'dialog.folderPrompt' : 'dialog.confirm')} closeLabel={t('dialog.close')} onClose={onClose} footer={
+      <>
+        <button className="tool-dialog-command" type="button" data-dialog-initial-focus={prompt ? undefined : true} onClick={onClose}>{t('dialog.cancel')}</button>
+        {prompt
+          ? <button className="tool-dialog-command managed-favorite-primary" form={formId} type="submit" disabled={!title.trim()}>{t('dialog.save')}</button>
+          : <button className="tool-dialog-command tool-dialog-command--danger" type="button" onClick={() => onConfirm('')}>{t('dialog.yes')}</button>}
+      </>
+    }>
+      {prompt ? (
+        <form id={formId} className="managed-favorite-prompt" onSubmit={(event) => {
+          event.preventDefault()
+          if (title.trim()) onConfirm(title)
+        }}>
+          <input data-dialog-initial-focus aria-label={t('dialog.folderName')} value={title}
+            onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTitle(event.currentTarget.value)} />
+        </form>
+      ) : <p className="tool-dialog-message managed-favorite-message">{message}</p>}
+    </ToolDialog>
   )
 }

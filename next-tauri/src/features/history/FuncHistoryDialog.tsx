@@ -1,9 +1,10 @@
-import { Copy, Search, Trash2, X } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Copy, Search, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import type { FuncHistoryRecord } from '../../platform/contracts/localData'
+import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
 import { funcHistoryMessages } from './funcHistoryMessages'
 import './funcHistoryDialog.css'
@@ -77,17 +78,17 @@ export function FuncHistoryDialog({ funcType, onClose, onApply }: {
   }
 
   return (
-    <HistoryDialogFrame title={t('title')} closeLabel={t('close')} onClose={onClose} footer={
+    <ToolDialog title={t('title')} closeLabel={t('close')} onClose={onClose} footer={
       <>
-        <button className="func-history-command func-history-command--danger" type="button" disabled={busy || records.length === 0} onClick={() => setConfirmOpen(true)}>
+        <button className="tool-dialog-command tool-dialog-command--danger tool-dialog-command--leading" type="button" disabled={busy || records.length === 0} onClick={() => setConfirmOpen(true)}>
           <Trash2 size={14} />{t('clearAll')}
         </button>
-        <button className="func-history-command" type="button" onClick={onClose}>{t('close')}</button>
+        <button className="tool-dialog-command" type="button" onClick={onClose}>{t('close')}</button>
       </>
     }>
       <div className="func-history-search">
         <Search size={15} />
-        <input data-history-initial-focus aria-label={t('search')} value={query} placeholder={t('search')} onChange={(event) => {
+        <input data-dialog-initial-focus aria-label={t('search')} value={query} placeholder={t('search')} onChange={(event) => {
           setLoading(true)
           setFeedback(undefined)
           setQuery(event.currentTarget.value)
@@ -107,9 +108,9 @@ export function FuncHistoryDialog({ funcType, onClose, onApply }: {
               <span className="func-history-item__preview">{record.outputText || record.inputText}</span>
             </button>
             <div className="func-history-item__actions">
-              <button className="func-history-icon" type="button" disabled={busy} aria-label={t('copyInput')} title={t('copyInput')} onClick={() => void copy(record.inputText)}><Copy size={14} /></button>
-              <button className="func-history-icon" type="button" disabled={busy} aria-label={t('copyOutput')} title={t('copyOutput')} onClick={() => void copy(record.outputText)}><Copy size={14} /></button>
-              <button className="func-history-icon" type="button" disabled={busy} aria-label={t('delete')} title={t('delete')} onClick={() => void mutate(() => localDataApi.deleteFuncHistory(record.id))}><Trash2 size={14} /></button>
+              <button className="tool-dialog-icon" type="button" disabled={busy} aria-label={t('copyInput')} title={t('copyInput')} onClick={() => void copy(record.inputText)}><Copy size={14} /></button>
+              <button className="tool-dialog-icon" type="button" disabled={busy} aria-label={t('copyOutput')} title={t('copyOutput')} onClick={() => void copy(record.outputText)}><Copy size={14} /></button>
+              <button className="tool-dialog-icon" type="button" disabled={busy} aria-label={t('delete')} title={t('delete')} onClick={() => void mutate(() => localDataApi.deleteFuncHistory(record.id))}><Trash2 size={14} /></button>
             </div>
           </article>
         ))}
@@ -118,75 +119,20 @@ export function FuncHistoryDialog({ funcType, onClose, onApply }: {
       {feedback?.kind === 'copied' && <p className="func-history-copy-notice" role="status">{t('copied')}</p>}
 
       {confirmOpen && (
-        <HistoryDialogFrame compact title={t('confirm')} closeLabel={t('close')} onClose={() => setConfirmOpen(false)} footer={
+        <ToolDialog width={420} title={t('confirm')} closeLabel={t('close')} onClose={() => setConfirmOpen(false)} footer={
           <>
-            <button className="func-history-command" type="button" data-history-initial-focus onClick={() => setConfirmOpen(false)}>
+            <button className="tool-dialog-command" type="button" data-dialog-initial-focus onClick={() => setConfirmOpen(false)}>
               {t('cancel')}
             </button>
-            <button className="func-history-command func-history-command--danger" type="button" onClick={() => {
+            <button className="tool-dialog-command tool-dialog-command--danger" type="button" onClick={() => {
               setConfirmOpen(false)
               void mutate(() => localDataApi.clearFuncHistory(funcType))
             }}>{t('clearAll')}</button>
           </>
         }>
-          <p className="func-history-confirm-text">{t('confirmClear')}</p>
-        </HistoryDialogFrame>
+          <p className="tool-dialog-message">{t('confirmClear')}</p>
+        </ToolDialog>
       )}
-    </HistoryDialogFrame>
-  )
-}
-
-function HistoryDialogFrame({ title, closeLabel, onClose, footer, children, compact = false }: {
-  title: string
-  closeLabel: string
-  onClose: () => void
-  footer: ReactNode
-  children: ReactNode
-  compact?: boolean
-}) {
-  const titleId = useId()
-  const dialogRef = useRef<HTMLDialogElement>(null)
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    dialog.showModal()
-    dialog.querySelector<HTMLElement>('[data-history-initial-focus]')?.focus({ preventScroll: true })
-    return () => {
-      dialog.close()
-      if (opener?.isConnected) opener.focus({ preventScroll: true })
-    }
-  }, [])
-
-  return (
-    <dialog ref={dialogRef} className={compact ? 'func-history-dialog func-history-dialog--compact' : 'func-history-dialog'}
-      role="dialog" aria-modal="true" aria-labelledby={titleId}
-      onKeyDown={(event) => {
-        event.stopPropagation()
-        if (event.key !== 'Tab' || event.defaultPrevented) return
-        const dialog = event.currentTarget
-        const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)'))
-          .filter((element) => element.closest('dialog') === dialog && element.getClientRects().length > 0)
-        const first = controls[0]
-        const last = controls.at(-1)
-        if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
-          event.preventDefault()
-          const next = event.shiftKey ? last : first
-          next?.focus()
-        }
-      }}
-      onCancel={(event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        onClose()
-      }}>
-      <header className="func-history-dialog__header">
-        <h2 id={titleId}>{title}</h2>
-        <button className="func-history-icon func-history-dialog__close" type="button" aria-label={`${closeLabel} ${title}`} onClick={onClose}><X size={16} /></button>
-      </header>
-      <div className="func-history-dialog__body">{children}</div>
-      <footer className="func-history-dialog__footer">{footer}</footer>
-    </dialog>
+    </ToolDialog>
   )
 }

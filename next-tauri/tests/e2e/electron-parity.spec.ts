@@ -665,6 +665,106 @@ test('Tool history keeps the latest search and applies, copies, deletes and clea
   await expect(opener).toBeFocused()
 })
 
+test('Expression favorites preserve batch order and scope edits to the current folder', async ({ page }) => {
+  await page.addInitScript(() => {
+    const createTime = '2025-06-15 16:30:00'
+    const folders = [
+      { id: 1, kind: 'regex', title: 'Expressions', createTime },
+      { id: 2, kind: 'regex', title: 'Archive', createTime },
+      { id: 3, kind: 'cron', title: 'Schedules', createTime }
+    ]
+    const favorites = [
+      ...['Alpha', 'Beta', 'Gamma', 'Delta'].map((name, sortOrder) => ({
+        id: sortOrder + 1, kind: 'regex', folderId: 1, name, value: name.toLowerCase(), sortOrder
+      })),
+      { id: 5, kind: 'cron', folderId: 3, name: 'Daily', value: '0 0 9 * * ?', sortOrder: 0 }
+    ].map((entry) => ({ ...entry, description: 'Fixture note', createTime }))
+    localStorage.setItem('mootool.named-favorites.v1', JSON.stringify({ folders, favorites }))
+  })
+  await page.goto('/?surface=regex')
+  const pattern = page.locator('#regex-pattern')
+  await pattern.fill('^current$')
+  const opener = page.getByRole('button', { name: 'Favorites', exact: true })
+  await opener.click()
+  const favorites = page.getByRole('dialog', { name: 'Favorites', exact: true })
+  const lookUp = (name: string) => favorites.getByRole('checkbox', { name, exact: true })
+  const batch = (name: string) => favorites.getByRole('button', { name, exact: true }).first()
+  const names = favorites.locator('article strong')
+  const all = lookUp('Select all')
+  await expect(names).toHaveText(['Alpha', 'Beta', 'Gamma', 'Delta'])
+  await all.check()
+  await expect(favorites.getByText('4 / 4')).toBeVisible()
+  await all.uncheck()
+  await lookUp('Beta').check()
+  await lookUp('Gamma').check()
+  await expect(all).toHaveJSProperty('indeterminate', true)
+  await batch('Move up').click()
+  await expect(names).toHaveText(['Beta', 'Gamma', 'Alpha', 'Delta'])
+  await expect(batch('Move up')).toBeDisabled()
+  await expect(lookUp('Gamma')).toBeChecked()
+  await batch('Move down').click()
+  await expect(names).toHaveText(['Alpha', 'Beta', 'Gamma', 'Delta'])
+  await expect(lookUp('Beta')).toBeChecked()
+
+  const confirm = page.getByRole('dialog', { name: 'Confirm action', exact: true })
+  await batch('Delete').click()
+  await expect(confirm.getByText('Delete (2)', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(confirm).toHaveCount(0)
+  await expect(batch('Delete')).toBeFocused()
+  await expect(lookUp('Beta')).toBeChecked()
+  await batch('Delete').click()
+  await confirm.getByRole('button', { name: 'Yes', exact: true }).click()
+  await expect(names).toHaveText(['Alpha', 'Delta'])
+
+  await favorites.locator('article').filter({ has: page.getByRole('checkbox', { name: 'Alpha', exact: true }) }).getByRole('button', { name: 'Edit', exact: true }).click()
+  const name = favorites.getByRole('textbox', { name: 'Name', exact: true })
+  await expect(name).toHaveValue('Alpha')
+  const folder = favorites.getByRole('combobox', { name: 'Folder' })
+  await folder.selectOption({ label: 'Archive' })
+  await expect(name).toHaveValue('')
+  const expression = favorites.getByRole('textbox', { name: 'Regular expression' })
+  await expect(expression).toHaveValue('^current$')
+  await expect(favorites.getByRole('textbox', { name: 'Notes' })).toHaveValue('')
+  await name.fill('Archived')
+  await expression.fill('^archived$')
+  await name.press('Enter')
+  await expect(names).toHaveText(['Archived'])
+  await folder.selectOption({ label: 'Expressions' })
+  await expect(names).toHaveText(['Alpha', 'Delta'])
+  await folder.selectOption({ label: 'Archive' })
+  await favorites.getByRole('button', { name: /^Archived/ }).click()
+  await expect(favorites).toHaveCount(0)
+  await expect(pattern).toHaveValue('^archived$')
+  await expect(opener).toBeFocused()
+  await opener.click()
+  await expect(folder.locator('option:checked')).toHaveText('Archive')
+  await expect(folder).toBeFocused()
+  await expect(names).toHaveText(['Archived'])
+
+  await page.goto('/?surface=cron')
+  await opener.click()
+  await expect(names).toHaveText(['Daily'])
+  await favorites.getByRole('button', { name: 'New folder', exact: true }).click()
+  const prompt = page.getByRole('dialog', { name: 'Enter a folder name', exact: true })
+  const folderName = prompt.getByRole('textbox', { name: 'Folder name' })
+  await expect(folderName).toBeFocused()
+  await folderName.fill('Work')
+  await folderName.press('Enter')
+  await expect(folder.locator('option:checked')).toHaveText('Work')
+  await favorites.getByRole('button', { name: 'Rename folder', exact: true }).click()
+  await expect(folderName).toHaveValue('Work')
+  await folderName.fill('Workdays')
+  await folderName.press('Enter')
+  await expect(folder.locator('option:checked')).toHaveText('Workdays')
+  await favorites.getByRole('button', { name: 'Delete folder', exact: true }).click()
+  await expect(confirm).toContainText('Delete “Workdays” and all favorites in it?')
+  await confirm.getByRole('button', { name: 'Yes', exact: true }).click()
+  await expect(folder.locator('option:checked')).toHaveText('Schedules')
+  await favorites.getByRole('button', { name: /^Daily/ }).click()
+  await expect(page.locator('#cron-expression')).toHaveValue('0 0 9 * * ?')
+})
+
 test('Message Board initializes the unsaved default in the configured language', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'ja-JP' } }))

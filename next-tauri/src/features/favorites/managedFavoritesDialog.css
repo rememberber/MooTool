@@ -1,0 +1,115 @@
+.managed-favorite-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.managed-favorite-toolbar select,
+.managed-favorite-form input {
+  min-width: 0;
+  padding: 7px;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 5px;
+}
+
+.managed-favorite-form input {
+  height: auto;
+  font-family: inherit;
+  font-size: 13.3333px;
+  line-height: normal;
+}
+
+.managed-favorite-toolbar input[type='checkbox'],
+.managed-favorite-item input[type='checkbox'] {
+  height: 13px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: revert;
+  background: transparent;
+  box-shadow: none;
+  font-family: inherit;
+}
+
+.managed-favorite-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.managed-favorite-list {
+  display: flex;
+  max-height: 420px;
+  flex-direction: column;
+  gap: 5px;
+  overflow: auto;
+}
+
+.managed-favorite-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  background: var(--surface-soft);
+  border-radius: 6px;
+}
+
+.managed-favorite-item__apply {
+  min-width: 0;
+  max-width: min(560px, 60vw);
+  padding: 1px 6px;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+.managed-favorite-item strong {
+  font-size: 13px;
+}
+
+.managed-favorite-item code {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.managed-favorite-error {
+  color: var(--error-text);
+  overflow-wrap: anywhere;
+}
+
+.managed-favorite-prompt {
+  padding-top: 2px;
+}
+
+.managed-favorite-prompt input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--text-body);
+  background: var(--workspace);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.managed-favorite-prompt input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.managed-favorite-message {
+  white-space: pre-wrap;
+}
+
+.tool-dialog-command.managed-favorite-primary {
+  color: var(--accent-contrast);
+  background: var(--accent-strong);
+  border-color: transparent;
+}

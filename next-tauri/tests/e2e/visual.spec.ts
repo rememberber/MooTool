@@ -224,6 +224,24 @@ test('tool history visual baseline', async ({ page }) => {
   await expect(history).toHaveScreenshot('func-history-zh-light.png', visualScreenshotOptions)
 })
 
+test('expression favorites visual baseline', async ({ page }) => {
+  await open(page, '/?surface=regex', 1440, 900)
+  await page.evaluate(() => {
+    const createTime = '2025-06-15 16:30:00'
+    localStorage.setItem('mootool.named-favorites.v1', JSON.stringify({
+      folders: [{ id: 5, kind: 'regex', title: '常用正则', createTime }],
+      favorites: [
+        { id: 11, name: '邮件地址', value: '^[^@]+@[^@]+$', description: '表单校验' },
+        { id: 12, name: '订单编号', value: '^MO-[0-9]+$', description: '发票与退款' }
+      ].map((entry, sortOrder) => ({ ...entry, kind: 'regex', folderId: 5, sortOrder, createTime }))
+    }))
+  })
+  await page.getByRole('button', { name: '收藏夹', exact: true }).click()
+  const favorites = page.getByRole('dialog', { name: '收藏夹', exact: true })
+  await expect(favorites.locator('article')).toHaveCount(2)
+  await expect(favorites).toHaveScreenshot('expression-favorites-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')
