@@ -7,4 +7,5 @@ export interface PdfExportSession {
 
 export interface PdfFilesApi {
   begin(names: string[]): Promise<PdfExportSession | null>
+  actOnOutput?(path: string, action: 'open' | 'reveal'): Promise<void>
 }

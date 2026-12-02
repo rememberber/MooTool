@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::{contracts::error::AppResult, repositories::settings::SettingsRepository};
@@ -24,10 +24,12 @@ const SESSION_TTL: Duration = Duration::from_secs(15 * 60);
 #[derive(Default)]
 pub struct PdfExportManager {
     sessions: Mutex<HashMap<String, PdfExportSession>>,
+    outputs: Mutex<HashMap<String, Vec<String>>>,
     next_id: AtomicU64,
 }
 
 struct PdfExportSession {
+    owner: String,
     created_at: Instant,
     total_written: usize,
     files: Vec<PdfExportFile>,
@@ -49,6 +51,7 @@ pub struct PdfExportPlan {
 #[tauri::command]
 pub async fn begin_pdf_export(
     app: tauri::AppHandle,
+    webview: tauri::Webview,
     manager: tauri::State<'_, PdfExportManager>,
     settings: tauri::State<'_, SettingsRepository>,
     names: Vec<String>,
@@ -126,6 +129,7 @@ pub async fn begin_pdf_export(
     sessions.insert(
         session_id.clone(),
         PdfExportSession {
+            owner: webview.label().into(),
             created_at: Instant::now(),
             total_written: 0,
             files,
@@ -142,6 +146,7 @@ pub async fn begin_pdf_export(
 
 #[tauri::command]
 pub fn write_pdf_export_chunk(
+    webview: tauri::Webview,
     manager: tauri::State<'_, PdfExportManager>,
     session_id: String,
     file_index: usize,
@@ -157,6 +162,7 @@ pub fn write_pdf_export_chunk(
         .map_err(|_| "PDF export manager lock is poisoned")?;
     let session = sessions
         .get_mut(&session_id)
+        .filter(|session| session.owner == webview.label())
         .ok_or_else(|| "PDF export session is unavailable or expired".to_string())?;
     let file = session
         .files
@@ -186,29 +192,84 @@ pub fn write_pdf_export_chunk(
 
 #[tauri::command]
 pub fn finish_pdf_export(
+    webview: tauri::Webview,
     manager: tauri::State<'_, PdfExportManager>,
     session_id: String,
 ) -> AppResult<Vec<String>> {
-    let session = manager
-        .sessions
+    let session = take_session(&manager, &session_id, webview.label())?
+        .ok_or("PDF export session is unavailable or expired")?;
+    let paths = finish_session(session)?;
+    manager
+        .outputs
         .lock()
-        .map_err(|_| "PDF export manager lock is poisoned")?
-        .remove(&session_id)
-        .ok_or_else(|| "PDF export session is unavailable or expired".to_string())?;
-    finish_session(session).map_err(Into::into)
+        .map_err(|_| "PDF output manager lock is poisoned")?
+        .insert(webview.label().into(), paths.clone());
+    Ok(paths)
 }
 
 #[tauri::command]
 pub fn cancel_pdf_export(
+    webview: tauri::Webview,
     manager: tauri::State<'_, PdfExportManager>,
     session_id: String,
 ) -> AppResult<bool> {
-    Ok(manager
+    Ok(take_session(&manager, &session_id, webview.label())?.is_some())
+}
+
+fn take_session(
+    manager: &PdfExportManager,
+    session_id: &str,
+    owner: &str,
+) -> AppResult<Option<PdfExportSession>> {
+    let mut sessions = manager
         .sessions
         .lock()
-        .map_err(|_| "PDF export manager lock is poisoned")?
-        .remove(&session_id)
-        .is_some())
+        .map_err(|_| "PDF export manager lock is poisoned")?;
+    if sessions
+        .get(session_id)
+        .is_some_and(|session| session.owner == owner)
+    {
+        Ok(sessions.remove(session_id))
+    } else {
+        Ok(None)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PdfOutputAction {
+    Open,
+    Reveal,
+}
+
+#[tauri::command]
+pub async fn act_on_pdf_output(
+    webview: tauri::Webview,
+    manager: tauri::State<'_, PdfExportManager>,
+    path: String,
+    action: PdfOutputAction,
+) -> AppResult<()> {
+    let path = recent_output(&manager, webview.label(), &path)?;
+    match action {
+        PdfOutputAction::Open => super::vault::open_path(&path),
+        PdfOutputAction::Reveal => super::vault::reveal_path(&path),
+    }
+}
+
+fn recent_output(manager: &PdfExportManager, owner: &str, path: &str) -> AppResult<PathBuf> {
+    let exported = manager
+        .outputs
+        .lock()
+        .map_err(|_| "PDF output manager lock is poisoned")?
+        .get(owner)
+        .is_some_and(|paths| paths.iter().any(|output| output == path));
+    if !exported {
+        return Err("PDF is not a recent export from this workspace".into());
+    }
+    let path = PathBuf::from(path);
+    validate_export_file_target(&path)?;
+    validate_pdf_header(&path)?;
+    Ok(path)
 }
 
 fn finish_session(mut session: PdfExportSession) -> Result<Vec<String>, String> {
@@ -392,6 +453,7 @@ mod tests {
         let mut temporary = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
         temporary.write_all(b"%PDF-1.7\nbody").unwrap();
         let session = PdfExportSession {
+            owner: "pdf".into(),
             created_at: Instant::now(),
             total_written: 13,
             files: vec![PdfExportFile {
@@ -403,5 +465,25 @@ mod tests {
         let paths = finish_session(session).unwrap();
         assert_eq!(paths, vec![target.display().to_string()]);
         assert_eq!(fs::read(target).unwrap(), b"%PDF-1.7\nbody");
+    }
+
+    #[test]
+    fn restricts_output_actions_to_the_owner_and_an_existing_pdf() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let target = directory.path().join("output.pdf");
+        let path = target.to_str().unwrap();
+        let manager = PdfExportManager::default();
+        manager
+            .outputs
+            .lock()
+            .unwrap()
+            .insert("tool-pdf".into(), vec![path.into()]);
+        fs::write(&target, b"%PDF-1.7\nbody").unwrap();
+
+        assert_eq!(recent_output(&manager, "tool-pdf", path).unwrap(), target);
+        assert!(recent_output(&manager, "another-view", path).is_err());
+        assert!(recent_output(&manager, "tool-pdf", "/another.pdf").is_err());
+        fs::write(&target, b"replaced with a different file").unwrap();
+        assert!(recent_output(&manager, "tool-pdf", path).is_err());
     }
 }

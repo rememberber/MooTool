@@ -12,6 +12,7 @@
     "tool-json",
     "tool-network",
     "tool-protobuf",
+    "tool-pdf",
     "tool-qrcode",
     "tool-reformat",
     "tool-regex",

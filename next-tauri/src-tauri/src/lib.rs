@@ -271,6 +271,7 @@ pub fn run() {
             commands::pdf_files::write_pdf_export_chunk,
             commands::pdf_files::finish_pdf_export,
             commands::pdf_files::cancel_pdf_export,
+            commands::pdf_files::act_on_pdf_output,
             commands::code_runtime::detect_code_runtimes,
             commands::code_runtime::run_code,
             commands::code_runtime::cancel_code_run,

@@ -43,4 +43,15 @@ describe('PDF files API adapter', () => {
       ['begin_pdf_export', { names: ['cancelled.pdf'] }]
     ])
   })
+
+  it('delegates output actions to the native export manager', async () => {
+    const invoke = vi.fn().mockResolvedValue(undefined)
+    const api = createPdfFilesApi(invoke)
+    await api.actOnOutput!('/tmp/output.pdf', 'open')
+    await api.actOnOutput!('/tmp/output.pdf', 'reveal')
+    expect(invoke.mock.calls).toEqual([
+      ['act_on_pdf_output', { path: '/tmp/output.pdf', action: 'open' }],
+      ['act_on_pdf_output', { path: '/tmp/output.pdf', action: 'reveal' }]
+    ])
+  })
 })

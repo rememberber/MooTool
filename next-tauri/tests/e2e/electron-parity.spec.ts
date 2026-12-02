@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { PDFDocument } from 'pdf-lib'
 
 const layouts = [
   { tool: 'config', layout: '.config-layout', panes: 3 },
@@ -486,6 +488,97 @@ test('About formats release notes and keeps download, cancellation and installat
   await settings.getByRole('button', { name: 'Install and Restart', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: /confirm|continue|ok/i }).click()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('test-update-relaunched'))).toBe('true')
+})
+
+test('PDF confirms splitting, explains both tabs, and exports pages in the chosen order', async ({ page, context }) => {
+  const makePdf = async (name: string, widths: number[]) => {
+    const document = await PDFDocument.create()
+    for (const width of widths) document.addPage([width, 500])
+    return { name, mimeType: 'application/pdf', buffer: Buffer.from(await document.save()) }
+  }
+  const first = await makePdf('Report.PDF', [100, 200, 300])
+  const second = await makePdf('Appendix.pdf', [400, 500])
+  const pageWidths = async (path: string) => (await PDFDocument.load(await readFile(path))).getPages().map((pdfPage) => pdfPage.getWidth())
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/?surface=pdf')
+
+  await page.getByRole('button', { name: 'Help', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'PDF split help' })).toContainText('_split.pdf')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  const picker = page.locator('input[type="file"]')
+  await picker.setInputFiles(first)
+  await expect(page.getByRole('combobox', { name: 'Report.PDF Split rule' })).toHaveValue('odd')
+  const startSplit = page.getByRole('button', { name: 'Start split' })
+  await startSplit.click()
+  const confirm = page.getByRole('dialog')
+  await expect(confirm).toContainText('Start splitting the selected PDFs?')
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('button', { name: /Copy path/ })).toHaveCount(0)
+  await startSplit.click()
+  const splitDownload = page.waitForEvent('download')
+  await confirm.getByRole('button', { name: 'Confirm' }).click()
+  const split = await splitDownload
+  expect(split.suggestedFilename()).toBe('report_split.pdf')
+  expect(await pageWidths(await split.path())).toEqual([100, 300])
+  await expect(page.getByText('Split complete, 2 pages written')).toBeVisible()
+  await page.getByRole('button', { name: 'Copy path report_split.pdf' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('report_split.pdf')
+
+  await page.getByRole('tab', { name: 'Split PDF' }).press('ArrowRight')
+  await expect(page.getByRole('tab', { name: 'Merge PDF' })).toBeFocused()
+  await page.getByRole('button', { name: 'Help', exact: true }).click()
+  const help = page.getByRole('dialog', { name: 'PDF merge help' })
+  await expect(help).toContainText('Files are merged in list order')
+  await help.getByRole('button', { name: 'Close' }).click()
+  await picker.setInputFiles([first, second])
+  await page.getByRole('button', { name: 'Move up Appendix.pdf' }).click()
+  await page.getByRole('textbox', { name: 'Report.PDF Merge pages' }).fill('3,1')
+  const mergeDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Start merge' }).click()
+  const merge = await mergeDownload
+  expect(merge.suggestedFilename()).toBe('merge.pdf')
+  expect(await pageWidths(await merge.path())).toEqual([400, 500, 300, 100])
+  await expect(page.getByText('Merge complete, 4 pages')).toBeVisible()
+})
+
+test('PDF cancellation discards staged split outputs and makes the queue editable', async ({ page }) => {
+  const document = await PDFDocument.create()
+  document.addPage()
+  const buffer = Buffer.from(await document.save())
+  await page.route('**/src/platform/api/pdfFilesApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const begin = pdfFilesApi.begin;
+      pdfFilesApi.begin = async (names) => {
+        const session = await begin(names);
+        const write = session.write;
+        session.write = async (...params) => {
+          await write(...params);
+          document.documentElement.dataset.testPdfStaged = 'true';
+          await new Promise(resolve => window.addEventListener('resume-pdf-export', resolve, { once: true }));
+        };
+        return session;
+      };
+    ` })
+  })
+  const downloads: string[] = []
+  page.on('download', (download) => downloads.push(download.suggestedFilename()))
+  await page.goto('/?surface=pdf')
+  await page.locator('input[type="file"]').setInputFiles(['first.pdf', 'second.pdf'].map((name) => ({ name, mimeType: 'application/pdf', buffer })))
+  await expect(page.getByRole('checkbox', { name: 'Select second.pdf' })).toBeChecked()
+  await page.getByRole('button', { name: 'Start split' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-test-pdf-staged', 'true')
+  await expect(page.getByRole('progressbar', { name: 'Processing PDFs' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Cancelling…' })).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-pdf-export')))
+  await expect(page.locator('.pdf-operation-summary')).toHaveText('Cancelled')
+  await expect(page.getByRole('checkbox', { name: 'Select second.pdf' })).toBeEnabled()
+  await expect(page.locator('.pdf-output-item')).toHaveCount(0)
+  expect(downloads).toEqual([])
 })
 
 test('Network settings save proxy details on blur and clamp timeouts immediately', async ({ page }) => {

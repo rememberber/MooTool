@@ -304,7 +304,7 @@ pub fn reveal_vault_entry(
     reveal_path(&repository.resolve_entry(&relative_path)?)
 }
 
-fn reveal_path(path: &std::path::Path) -> AppResult<()> {
+pub(super) fn reveal_path(path: &std::path::Path) -> AppResult<()> {
     let target = path.to_string_lossy().to_string();
     let mut command = if cfg!(target_os = "macos") {
         let mut command = std::process::Command::new("open");
@@ -321,15 +321,19 @@ fn reveal_path(path: &std::path::Path) -> AppResult<()> {
     };
     let status = command
         .status()
-        .map_err(|error| format!("failed to reveal Vault entry: {error}"))?;
+        .map_err(|error| format!("failed to reveal path: {error}"))?;
     if status.success() || cfg!(target_os = "windows") {
         Ok(())
     } else {
-        Err(format!("failed to reveal Vault entry: {status}").into())
+        Err(format!("failed to reveal path: {status}").into())
     }
 }
 
 pub(crate) fn open_directory(path: &std::path::Path) -> AppResult<()> {
+    open_path(path)
+}
+
+pub(super) fn open_path(path: &std::path::Path) -> AppResult<()> {
     let target = path.to_string_lossy().to_string();
     let mut command = if cfg!(target_os = "macos") {
         let mut command = std::process::Command::new("open");
@@ -346,11 +350,11 @@ pub(crate) fn open_directory(path: &std::path::Path) -> AppResult<()> {
     };
     let status = command
         .status()
-        .map_err(|error| format!("failed to open directory: {error}"))?;
+        .map_err(|error| format!("failed to open path: {error}"))?;
     if status.success() || cfg!(target_os = "windows") {
         Ok(())
     } else {
-        Err(format!("failed to open directory: {status}").into())
+        Err(format!("failed to open path: {status}").into())
     }
 }
 

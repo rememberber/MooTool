@@ -1140,30 +1140,6 @@
   background: var(--surface);
 }
 
-.pdf-workbench .pdf-toolbar {
-  justify-content: flex-end;
-  min-height: 48px;
-  background: var(--toolbar);
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.pdf-workbench .pdf-toolbar > span {
-  margin-right: auto;
-}
-
-.pdf-workbench .pdf-table-wrap {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  background: var(--workspace);
-}
-
-.pdf-workbench .pdf-outputs {
-  flex: 0 0 auto;
-  border-top: 1px solid var(--border-soft);
-  background: var(--surface-soft);
-}
-
 .network-workbench > .network-tab-content,
 .network-workbench > .network-native-panel {
   flex: 1 1 auto;

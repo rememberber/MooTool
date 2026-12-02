@@ -9,6 +9,7 @@ type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
 
 export function createPdfFilesApi(call: Invoke = invoke): PdfFilesApi {
   return {
+    actOnOutput: (path, action) => call('act_on_pdf_output', { path, action }),
     begin: async (names) => {
       const plan = await call<NativePdfExportPlan | null>('begin_pdf_export', { names })
       if (!plan) return null
@@ -50,7 +51,7 @@ export function createPdfFilesApi(call: Invoke = invoke): PdfFilesApi {
 const browserPdfFilesApi: PdfFilesApi = {
   begin: async (names) => {
     let closed = false
-    const written = new Set<number>()
+    const written = new Map<number, Blob>()
     return {
       targetPaths: names,
       write: async (fileIndex, bytes, onProgress) => {
@@ -58,22 +59,25 @@ const browserPdfFilesApi: PdfFilesApi = {
         const name = names[fileIndex]
         if (!name) throw new Error('PDF 导出文件序号无效')
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
-        const url = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }))
-        const anchor = document.createElement('a')
-        anchor.href = url
-        anchor.download = name
-        anchor.click()
-        window.setTimeout(() => URL.revokeObjectURL(url), 15_000)
-        written.add(fileIndex)
+        written.set(fileIndex, new Blob([buffer], { type: 'application/pdf' }))
         onProgress?.(bytes.byteLength)
       },
       finish: async () => {
         if (closed) throw new Error('PDF 导出会话已经结束')
         if (written.size !== names.length) throw new Error('存在尚未写入的 PDF 输出')
         closed = true
+        for (const [index, blob] of written) {
+          const url = URL.createObjectURL(blob)
+          const anchor = document.createElement('a')
+          anchor.href = url
+          anchor.download = names[index]!
+          anchor.click()
+          window.setTimeout(() => URL.revokeObjectURL(url), 15_000)
+        }
+        written.clear()
         return names
       },
-      cancel: async () => { closed = true }
+      cancel: async () => { closed = true; written.clear() }
     }
   }
 }
