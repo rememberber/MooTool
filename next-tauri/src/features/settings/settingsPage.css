@@ -153,6 +153,56 @@
   font-weight: 600;
 }
 
+.settings-page .settings-row > .settings-network-text,
+.settings-page .settings-row > .settings-network-timeout,
+.settings-page .settings-proxy-secret input[type='password'] {
+  height: 34px;
+  min-height: 0;
+  padding: 0 10px;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+}
+
+.settings-page .settings-row > .settings-network-text,
+.settings-page .settings-row > .settings-network-timeout {
+  width: min(260px, 55%);
+}
+
+.settings-proxy-secret {
+  display: flex;
+  min-width: 0;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-page .settings-proxy-secret input[type='password'] {
+  width: 200px;
+  max-width: 100%;
+}
+
+.settings-page .settings-proxy-secret button {
+  padding-inline: 10px;
+}
+
+.settings-page .settings-proxy-secret__clear {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.settings-page .settings-row :is(.settings-network-text, .settings-network-timeout, .settings-proxy-secret input):focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.settings-page .settings-row :is(.settings-network-text, .settings-proxy-secret input):disabled {
+  opacity: 0.5;
+}
+
 .settings-page .settings-segmented {
   border-radius: 8px;
 }

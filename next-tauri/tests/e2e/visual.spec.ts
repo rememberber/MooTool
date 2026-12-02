@@ -147,6 +147,14 @@ test('settings editor visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-editor-en-dark.png', visualScreenshotOptions)
 })
 
+test('settings network visual baseline', async ({ page }) => {
+  await open(page, '/', 1440, 900)
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: '网络', exact: true }).click()
+  await expect(page.locator('.settings-content__header')).toHaveText('网络')
+  await expect(page.locator('#root')).toHaveScreenshot('settings-network-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

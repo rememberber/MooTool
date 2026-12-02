@@ -38,7 +38,7 @@ import type {
   InterfaceStyle,
   ThemePreference
 } from '../../platform/contracts/settings'
-import { sqlDialects } from '../../platform/contracts/settings'
+import { normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
 import { translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { errorMessage } from '../../shared/errors'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
@@ -104,8 +104,8 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   ))
   const category = settingsCategories.find((item) => item.id === activeCategory) ?? settingsCategories[0]
   const [proxyPassword, setProxyPassword] = useState('')
-  const [proxyPasswordDirty, setProxyPasswordDirty] = useState(false)
   const [proxyCredential, setProxyCredential] = useState<ProxyCredentialStatus>()
+  const [proxySaving, setProxySaving] = useState(false)
   const [gitToken, setGitToken] = useState('')
   const [gitTokenDirty, setGitTokenDirty] = useState(false)
   const [gitCredential, setGitCredential] = useState<ProxyCredentialStatus>()
@@ -127,9 +127,16 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   }, [categoryRequest])
   useEffect(() => { scrollRef.current?.scrollTo(0, 0) }, [activeCategory])
   useEffect(() => {
-    void credentialApi.getProxyStatus().then(setProxyCredential).catch((cause) => {
-      setStatus(`${t('settings.proxyCredentialError')}: ${errorMessage(cause)}`)
+    if (activeCategory !== 'network' || proxyCredential) return
+    let active = true
+    void credentialApi.getProxyStatus().then((next) => {
+      if (active) setProxyCredential(next)
+    }).catch(() => {
+      if (active) setStatus(t('settings.proxyCredentialError'))
     })
+    return () => { active = false }
+  }, [activeCategory, proxyCredential, t])
+  useEffect(() => {
     void credentialApi.getGitStatus().then(setGitCredential).catch((cause) => {
       setStatus(`${t('settings.gitCredentialError')}: ${errorMessage(cause)}`)
     })
@@ -152,11 +159,14 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     () => JSON.stringify({ ...draft, revision: 0 }) !== JSON.stringify({ ...settings, revision: 0 }),
     [draft, settings]
   )
-  const unsaved = dirty || proxyPasswordDirty || gitTokenDirty || deeplKeyDirty
+  const unsaved = dirty || gitTokenDirty || deeplKeyDirty
   const hiddenToolIds = new Set(settings.layout.hiddenNavigationToolIds)
+  const proxyBusy = busy || proxySaving || !proxyCredential
+  const proxyDisabled = !settings.network.proxyEnabled
 
   async function handleClose(): Promise<void> {
-    if (unsaved && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
+    if (proxySaving) return
+    if ((unsaved || proxyPassword.length > 0) && !await dialog.confirm(t('settings.discardChanges'), { dangerous: true })) return
     if (onBack) onBack()
     else window.close()
   }
@@ -171,18 +181,27 @@ export function SettingsSurface({ categoryRequest, onBack }: {
     }
   }
 
+  async function saveProxyPassword(password: string): Promise<void> {
+    if (proxyBusy || (password !== '' && proxyDisabled)) return
+    setProxySaving(true)
+    setStatus('')
+    try {
+      setProxyCredential(await credentialApi.setProxyPassword(password))
+      setProxyPassword('')
+      setStatus(t(password ? 'settings.proxyPasswordSaved' : 'settings.proxyPasswordCleared'))
+    } catch {
+      setStatus(t('settings.proxyCredentialError'))
+    } finally {
+      setProxySaving(false)
+    }
+  }
+
   async function handleSave(): Promise<void> {
     setBusy(true)
     setStatus('')
     try {
       const base = draftBase.current
       if (dirty) await save((current) => rebaseSettingsDraft(base, draft, current))
-      if (proxyPasswordDirty) {
-        const credential = await credentialApi.setProxyPassword(proxyPassword)
-        setProxyCredential(credential)
-        setProxyPassword('')
-        setProxyPasswordDirty(false)
-      }
       if (gitTokenDirty) {
         const credential = await credentialApi.setGitToken(gitToken)
         setGitCredential(credential)
@@ -204,6 +223,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   }
 
   async function handleReset(): Promise<void> {
+    if (proxySaving) return
     setBusy(true)
     setStatus('')
     try {
@@ -217,7 +237,6 @@ export function SettingsSurface({ categoryRequest, onBack }: {
       setProxyPassword('')
       setGitToken('')
       setDeeplKey('')
-      setProxyPasswordDirty(false)
       setGitTokenDirty(false)
       setDeeplKeyDirty(false)
       setDraft(restored)
@@ -307,7 +326,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   return (
     <section className="settings-page" aria-labelledby="settings-title">
       <header className="settings-page__header">
-        <button className="icon-ghost" type="button" aria-label={t('settings.back')} onClick={() => void handleClose()}>
+        <button className="icon-ghost" type="button" aria-label={t('settings.back')} disabled={proxySaving} onClick={() => void handleClose()}>
           <ArrowLeft size={17} />
         </button>
         <h1 id="settings-title">{t('settings.title')}</h1>
@@ -584,32 +603,86 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                 </SettingRow>
               </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'network'}>
-          <SettingRow label={t('settings.requestTimeout')}>
-            <input type="number" min="1000" max="120000" value={draft.network.requestTimeoutMs} onChange={(event) => setDraft(updateNetwork(draft, { requestTimeoutMs: event.target.valueAsNumber }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.translationTimeout')}><input type="number" min="1000" max="120000" value={draft.network.translationTimeoutMs} onChange={(event) => setDraft(updateNetwork(draft, { translationTimeoutMs: event.target.valueAsNumber }))} /></SettingRow>
-          <SettingRow label={t('settings.proxyEnabled')}>
-            <input type="checkbox" checked={draft.network.proxyEnabled} onChange={(event) => setDraft(updateNetwork(draft, { proxyEnabled: event.target.checked }))} />
-          </SettingRow>
-          <SettingRow label={t('settings.proxyHost')}><input value={draft.network.proxyHost} disabled={!draft.network.proxyEnabled} onChange={(event) => setDraft(updateNetwork(draft, { proxyHost: event.target.value }))} /></SettingRow>
-          <SettingRow label={t('settings.proxyPort')}><input value={draft.network.proxyPort} disabled={!draft.network.proxyEnabled} inputMode="numeric" onChange={(event) => setDraft(updateNetwork(draft, { proxyPort: event.target.value }))} /></SettingRow>
-          <SettingRow label={t('settings.proxyUsername')}><input value={draft.network.proxyUsername} autoComplete="off" disabled={!draft.network.proxyEnabled} onChange={(event) => setDraft(updateNetwork(draft, { proxyUsername: event.target.value }))} /></SettingRow>
-          <SettingRow label={t('settings.proxyPassword')}>
-            <div className="settings-secret-field">
-              <input
-                type="password"
-                value={proxyPassword}
-                autoComplete="new-password"
-                disabled={!draft.network.proxyEnabled}
-                placeholder={proxyCredential?.stored && !proxyPasswordDirty ? t('settings.proxyPasswordStored') : t('settings.proxyPasswordEmpty')}
-                onChange={(event) => { setProxyPassword(event.target.value); setProxyPasswordDirty(true) }}
-              />
-              {(proxyCredential?.stored || proxyPasswordDirty) && <button className="secondary-button" type="button" disabled={!draft.network.proxyEnabled} onClick={() => { setProxyPassword(''); setProxyPasswordDirty(true) }}>{t('settings.proxyPasswordClear')}</button>}
-            </div>
-          </SettingRow>
-          <div className="settings-security-note"><strong>{t('settings.proxyPasswordSecurity')}</strong><span>{t('settings.proxyPasswordSecurityBody', { store: proxyCredential?.secureStore ?? t('settings.proxyPasswordStore') })}</span></div>
-        </SettingsSection>
+              <SettingsSection active={activeCategory === 'network'} title={t('settings.group.proxy')}>
+                <SettingRow label={t('settings.proxyEnabled')}>
+                  <Toggle
+                    label={t('settings.proxyEnabled')}
+                    checked={settings.network.proxyEnabled}
+                    onChange={() => commit((current) => updateNetwork(current, { proxyEnabled: !current.network.proxyEnabled }))}
+                  />
+                </SettingRow>
+                {([
+                  ['proxyHost', 'settings.proxyHost'],
+                  ['proxyPort', 'settings.proxyPort'],
+                  ['proxyUsername', 'settings.proxyUsername']
+                ] as const).map(([key, label]) => (
+                  <SettingsTextField
+                    key={key}
+                    label={t(label)}
+                    value={settings.network[key]}
+                    disabled={proxyDisabled}
+                    inputMode={key === 'proxyPort' ? 'numeric' : undefined}
+                    maxLength={key === 'proxyPort' ? 16 : 255}
+                    onCommit={(value) => commit((current) => updateNetwork(current, { [key]: value }))}
+                  />
+                ))}
+                <SettingRow label={t('settings.proxyPassword')}>
+                  <div className="settings-proxy-secret">
+                    <input
+                      type="password"
+                      value={proxyPassword}
+                      aria-label={t('settings.proxyPassword')}
+                      autoComplete="new-password"
+                      disabled={proxyDisabled || proxyBusy}
+                      placeholder={proxyCredential?.stored ? t('settings.proxyPasswordStored') : ''}
+                      onChange={(event) => setProxyPassword(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && proxyPassword) void saveProxyPassword(proxyPassword)
+                      }}
+                    />
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={proxyDisabled || proxyBusy || !proxyPassword}
+                      onClick={() => void saveProxyPassword(proxyPassword)}
+                    >
+                      {t('settings.proxyPasswordSave')}
+                    </button>
+                    {proxyCredential?.stored && (
+                      <button
+                        className="secondary-button settings-proxy-secret__clear"
+                        type="button"
+                        disabled={proxyBusy}
+                        onClick={() => void saveProxyPassword('')}
+                      >
+                        {t('settings.proxyPasswordClear')}
+                      </button>
+                    )}
+                  </div>
+                </SettingRow>
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'network'} title={t('settings.group.timeouts')}>
+                {([
+                  ['requestTimeoutMs', 'settings.requestTimeout'],
+                  ['translationTimeoutMs', 'settings.translationTimeout']
+                ] as const).map(([key, label]) => (
+                  <SettingRow key={key} label={t(label)}>
+                    <input
+                      className="settings-network-timeout"
+                      type="number"
+                      min={1_000}
+                      max={120_000}
+                      value={settings.network[key]}
+                      aria-label={t(label)}
+                      onChange={(event) => {
+                        const value = Number(event.target.value)
+                        void commit((current) => updateNetwork(current, { [key]: value }))
+                      }}
+                    />
+                  </SettingRow>
+                ))}
+              </SettingsSection>
 
         <SettingsSection active={activeCategory === 'runtime'}>
           <div className="settings-runtime-toolbar">
@@ -742,7 +815,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                 {status || providerError}
               </div>
               {activeCategory === 'data' && (
-                <button className="secondary-button" type="button" disabled={busy} onClick={() => void handleReset()}>
+                <button className="secondary-button" type="button" disabled={busy || proxySaving} onClick={() => void handleReset()}>
                   <RotateCcw /> {t('settings.reset')}
                 </button>
               )}
@@ -791,6 +864,43 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
       <span>{label}{hint && <small className="settings-row__hint">{hint}</small>}</span>
       {children}
     </label>
+  )
+}
+
+function SettingsTextField({ label, value, disabled, inputMode, maxLength, onCommit }: {
+  label: string
+  value: string
+  disabled: boolean
+  inputMode?: 'numeric'
+  maxLength: number
+  onCommit: (value: string) => void
+}) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+
+  return (
+    <SettingRow label={label}>
+      <input
+        className="settings-network-text"
+        type="text"
+        value={draft}
+        aria-label={label}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+        inputMode={inputMode}
+        maxLength={maxLength}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          const next = draft.trim()
+          setDraft(next)
+          if (next !== value) onCommit(next)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+      />
+    </SettingRow>
   )
 }
 
@@ -868,7 +978,7 @@ function updateEditor(settings: AppSettings, patch: Partial<AppSettings['editor'
 }
 
 function updateNetwork(settings: AppSettings, patch: Partial<AppSettings['network']>): AppSettings {
-  return { ...settings, network: { ...settings.network, ...patch } }
+  return { ...settings, network: normalizeNetworkSettings({ ...settings.network, ...patch }) }
 }
 
 function updateRuntime(settings: AppSettings, patch: Partial<AppSettings['runtime']>): AppSettings {
