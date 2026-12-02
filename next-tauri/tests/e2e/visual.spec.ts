@@ -172,6 +172,15 @@ test('settings Tool Defaults visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-tool-defaults-zh-light.png', visualScreenshotOptions)
 })
 
+test('settings Runtimes visual baseline', async ({ page }) => {
+  await open(page, '/', 1440, 900)
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: '运行环境', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '本机运行时', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '重新检测', exact: true })).toBeEnabled()
+  await expect(page.locator('#root')).toHaveScreenshot('settings-runtimes-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

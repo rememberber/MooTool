@@ -9,13 +9,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
-};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::{
-    commands::code_runtime::resolve_runtime,
+    commands::code_runtime::runtime_environment,
     contracts::{code_runtime::CodeRuntimeId, error::AppResult, settings::RuntimeSettings},
     repositories::settings::SettingsRepository,
 };
@@ -121,7 +118,9 @@ async fn run_java(
     pid: Arc<AtomicU32>,
     cancelled: Arc<AtomicBool>,
 ) -> Result<JavaRegexRun, String> {
-    let java = resolve_runtime(settings, CodeRuntimeId::Java, &["java"])
+    let environment = runtime_environment(false).await;
+    let java = environment
+        .resolve(settings, CodeRuntimeId::Java)
         .ok_or_else(|| "JDK 11+ is required".to_string())?;
     let directory = tempfile::tempdir()
         .map_err(|error| format!("failed to create Java regex directory: {error}"))?;
@@ -132,7 +131,7 @@ async fn run_java(
     if cancelled.load(Ordering::SeqCst) {
         return Ok(cancelled_run());
     }
-    let mut command = Command::new(&java);
+    let mut command = environment.command(&java);
     command
         .arg("-Xmx128m")
         .arg("MooToolRegex.java")

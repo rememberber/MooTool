@@ -20,7 +20,7 @@ import {
   SquareTerminal,
   SunMedium
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import brandLogo from '../../assets/brand/mootool-logo.png'
 import { FontSelect } from '../../shared/components/FontSelect'
 import { useI18n } from '../../app/i18n'
@@ -82,6 +82,12 @@ const settingsCategories = [
 ] as const
 
 const navigationToolIds = productToolCatalog.map(({ id }) => id)
+const runtimePaths = [
+  { id: 'java', key: 'javaPath', label: 'Java' },
+  { id: 'groovy', key: 'groovyPath', label: 'Groovy' },
+  { id: 'python', key: 'pythonPath', label: 'Python' },
+  { id: 'node', key: 'nodePath', label: 'Node.js' }
+] as const
 const navigationToggles = [
   ['showRecent', 'settings.showRecent'],
   ['compactNavigation', 'settings.compactNavigation'],
@@ -116,6 +122,8 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   const [deeplCredential, setDeeplCredential] = useState<ProxyCredentialStatus>()
   const [runtimeStatuses, setRuntimeStatuses] = useState<CodeRuntimeStatus[]>([])
   const [runtimeDetecting, setRuntimeDetecting] = useState(false)
+  const runtimeDetection = useRef(0)
+  const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
   const [aboutVersion, setAboutVersion] = useState('')
   const draftBase = useRef(settings)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -148,14 +156,23 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   useEffect(() => {
     void runtimeApi.getInfo().then((info) => setAboutVersion(info.version)).catch(() => undefined)
   }, [])
-  useEffect(() => {
-    if (activeCategory !== 'runtime') return
+  const detectRuntimes = useCallback(async () => {
+    const request = ++runtimeDetection.current
     setRuntimeDetecting(true)
-    void runtimeApi.detectRuntimes()
-      .then(setRuntimeStatuses)
-      .catch((cause) => setStatus(`${t('settings.runtimeDetectFailed')}: ${errorMessage(cause)}`))
-      .finally(() => setRuntimeDetecting(false))
-  }, [activeCategory, t])
+    try {
+      const results = await runtimeApi.detectRuntimes()
+      if (request === runtimeDetection.current) setRuntimeStatuses(results)
+    } catch (cause) {
+      if (request === runtimeDetection.current) setStatus(`${t('settings.runtimeDetectFailed')}: ${errorMessage(cause)}`)
+    } finally {
+      if (request === runtimeDetection.current) setRuntimeDetecting(false)
+    }
+  }, [t])
+  useEffect(() => {
+    if (!ready || activeCategory !== 'runtime') return
+    void detectRuntimes()
+    return () => { runtimeDetection.current += 1 }
+  }, [activeCategory, detectRuntimes, ready, javaPath, groovyPath, pythonPath, nodePath])
   const dirty = useMemo(
     () => JSON.stringify({ ...draft, revision: 0 }) !== JSON.stringify({ ...settings, revision: 0 }),
     [draft, settings]
@@ -651,26 +668,39 @@ export function SettingsSurface({ categoryRequest, onBack }: {
                 ))}
               </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'runtime'}>
-          <div className="settings-runtime-toolbar">
-            <button className="secondary-button" type="button" disabled={runtimeDetecting} onClick={() => void runtimeApi.detectRuntimes().then(setRuntimeStatuses).catch((cause) => setStatus(`${t('settings.runtimeDetectFailed')}: ${errorMessage(cause)}`))}>
-              <RefreshCw className={runtimeDetecting ? 'spin' : undefined} />{runtimeDetecting ? t('settings.runtimeDetecting') : t('settings.runtimeDetect')}
-            </button>
-          </div>
-          <SettingRow label={t('settings.runtimeAutoDetect')}><input type="checkbox" checked={draft.runtime.autoDetect} onChange={(event) => setDraft(updateRuntime(draft, { autoDetect: event.target.checked }))} /></SettingRow>
-          {(['javaPath', 'groovyPath', 'pythonPath', 'nodePath'] as const).map((key) => {
-            const runtimeId = key.replace('Path', '') as CodeRuntimeStatus['id']
-            const status = runtimeStatuses.find((item) => item.id === runtimeId)
-            return (
-              <SettingRow key={key} label={t(`settings.${key}`)}>
-                <div className="settings-runtime-path">
-                  <input value={draft.runtime[key]} placeholder={status?.command || t('settings.runtimePathPlaceholder')} onChange={(event) => setDraft(updateRuntime(draft, { [key]: event.target.value }))} />
-                  {status && <small className={status.available ? 'runtime-status runtime-status--ok' : 'runtime-status'}>{status.available ? status.version || status.command : t('settings.runtimeNotFound')}</small>}
-                </div>
-              </SettingRow>
-            )
-          })}
-        </SettingsSection>
+              <SettingsSection
+                active={activeCategory === 'runtime'}
+                className="settings-group--runtimes"
+                title={t('settings.group.runtimes')}
+                action={(
+                  <button className="secondary-button" type="button" disabled={runtimeDetecting} onClick={() => void detectRuntimes()}>
+                    <RefreshCw size={14} className={runtimeDetecting ? 'spin' : undefined} />
+                    {t('settings.runtimeDetect')}
+                  </button>
+                )}
+              >
+                {runtimePaths.map(({ id, key, label }) => {
+                  const status = runtimeStatuses.find((item) => item.id === id)
+                  const path = settings.runtime[key]
+                  return (
+                    <div className="settings-runtime-row" key={id}>
+                      <div className="settings-runtime-row__label">
+                        <strong>{label}</strong>
+                        <span className={status?.available ? 'runtime-status runtime-status--ok' : 'runtime-status'}>
+                          {status?.available ? status.version : t('settings.runtimeNotFound')}
+                        </span>
+                      </div>
+                      <SettingsTextInput
+                        label={`${label} ${t('settings.runtimePath')}`}
+                        value={path}
+                        placeholder={status?.command || t('settings.runtimePathPlaceholder')}
+                        maxLength={4096}
+                        onCommit={(value) => commit((current) => ({ ...current, runtime: { ...current.runtime, [key]: value } }))}
+                      />
+                    </div>
+                  )
+                })}
+              </SettingsSection>
 
               <SettingsSection active={activeCategory === 'tools'} className="settings-group--tool-defaults" title={t('settings.group.toolDefaults')}>
                 <SettingsNumberField
@@ -877,15 +907,16 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   )
 }
 
-function SettingsSection({ active, className, title, children }: {
+function SettingsSection({ active, className, title, action, children }: {
   active: boolean
   className?: string
   title?: string
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
     <section className={className ? `settings-group ${className}` : 'settings-group'} hidden={!active}>
-      {title && <header><h3>{title}</h3></header>}
+      {title && <header><h3>{title}</h3>{action}</header>}
       <div className="settings-group__rows">{children}</div>
     </section>
   )
@@ -913,23 +944,26 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
   )
 }
 
-function SettingsTextField({ label, value, disabled, inputMode, maxLength, picker, onCommit }: {
+interface SettingsTextInputProps {
   label: string
   value: string
+  placeholder?: string
   disabled?: boolean
   inputMode?: 'numeric'
   maxLength: number
-  picker?: { label: string; onClick: () => void }
   onCommit: (value: string) => void
-}) {
+}
+
+function SettingsTextInput({ label, value, placeholder, disabled, inputMode, maxLength, onCommit }: SettingsTextInputProps) {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
 
-  const input = (
+  return (
     <input
       className="settings-text-input"
       type="text"
       value={draft}
+      placeholder={placeholder}
       aria-label={label}
       autoComplete="off"
       spellCheck={false}
@@ -947,8 +981,12 @@ function SettingsTextField({ label, value, disabled, inputMode, maxLength, picke
       }}
     />
   )
+}
+
+function SettingsTextField({ picker, ...props }: SettingsTextInputProps & { picker?: { label: string; onClick: () => void } }) {
+  const input = <SettingsTextInput {...props} />
   return (
-    <SettingRow label={label}>
+    <SettingRow label={props.label}>
       {picker ? (
         <span className="settings-directory-control">
           {input}
@@ -1108,10 +1146,6 @@ function updateVaultPath(settings: AppSettings, key: VaultPathSetting, directory
   const vault = { ...settings.vault, [key]: path }
   if (key === 'jsonPath') vault.rootDirectory = path || null
   return { ...settings, vault }
-}
-
-function updateRuntime(settings: AppSettings, patch: Partial<AppSettings['runtime']>): AppSettings {
-  return { ...settings, runtime: { ...settings.runtime, ...patch } }
 }
 
 function supportedTranslationDefaults(tools: AppSettings['tools']) {

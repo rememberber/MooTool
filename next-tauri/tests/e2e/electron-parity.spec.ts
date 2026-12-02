@@ -173,7 +173,13 @@ test('Settings open in the workspace and returning restores the selected tool', 
   await expect(settings.getByRole('heading', { name: 'Tool Defaults' })).toBeVisible()
 })
 
-test('General and Appearance persist immediately while a Runtime draft survives navigation', async ({ page }) => {
+test('General and Appearance persist immediately while a data directory draft survives navigation', async ({ page }) => {
+  await page.route('**/src/platform/api/diagnosticsApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      diagnosticsApi.chooseExportDirectory = async () => '/opt/example/mootool-data';
+    ` })
+  })
   await page.goto('/')
   const settings = page.locator('.settings-page')
   const categories = settings.getByRole('navigation', { name: 'Settings' })
@@ -186,17 +192,18 @@ test('General and Appearance persist immediately while a Runtime draft survives 
   await expect(maximize).toBeChecked()
   await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0)
 
-  await categories.getByRole('button', { name: 'Runtimes', exact: true }).click()
-  const nodePath = settings.getByRole('textbox', { name: 'Node.js executable' })
-  await nodePath.fill('/opt/example/bin/node')
+  const data = categories.getByRole('button', { name: 'Data & Backup', exact: true })
+  const directory = settings.locator('.settings-complex-row').filter({ hasText: 'Data directory' })
+  await data.click()
+  await directory.getByRole('button', { name: 'Choose directory', exact: true }).click()
   await categories.getByRole('button', { name: 'Appearance' }).click()
   await settings.getByRole('button', { name: 'Dark', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.locator('.tool-nav').getByRole('button', { name: 'MooTool', exact: true }).click()
   await expect(settings).toBeHidden()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await categories.getByRole('button', { name: 'Runtimes', exact: true }).click()
-  await expect(nodePath).toHaveValue('/opt/example/bin/node')
+  await data.click()
+  await expect(directory).toContainText('/opt/example/mootool-data')
   await settings.getByRole('button', { name: 'Save settings' }).click()
   await expect(settings.getByRole('status')).toHaveText('Saved and synchronized')
 
@@ -204,8 +211,63 @@ test('General and Appearance persist immediately while a Runtime draft survives 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(maximize).toBeChecked()
-  await categories.getByRole('button', { name: 'Runtimes', exact: true }).click()
-  await expect(nodePath).toHaveValue('/opt/example/bin/node')
+  await data.click()
+  await expect(directory).toContainText('/opt/example/mootool-data')
+})
+
+test('runtime paths save from the settings page and refresh the open Code Runner', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'mootool-next-tauri:settings'
+    const stored = JSON.parse(localStorage.getItem(key) || '{}')
+    if (stored.runtime) return
+    localStorage.setItem(key, JSON.stringify({ ...stored, runtime: { autoDetect: false } }))
+  })
+  for (const api of ['runtimeApi', 'codeRuntimeApi']) {
+    await page.route(`**/src/platform/api/${api}.ts`, async (route) => {
+      const response = await route.fetch()
+      const method = api === 'runtimeApi' ? 'detectRuntimes' : 'detect'
+      await route.fulfill({ response, body: `${await response.text()}
+        ${api}.${method} = async () => {
+          const { runtime } = JSON.parse(localStorage.getItem('mootool-next-tauri:settings'));
+          const command = runtime.nodePath || 'node';
+          await new Promise(resolve => setTimeout(resolve, 250));
+          return [{ id: 'node', available: !!runtime.nodePath, command, version: runtime.nodePath ? 'Node fixture v24' : '' }];
+        };
+        ${api === 'codeRuntimeApi' ? `codeRuntimeApi.run = async (spec) => ({
+          command: spec.runtime, exitCode: 0, stdout: 'Node fixture output', stderr: '', durationMs: 1,
+          timedOut: false, cancelled: false
+        });` : ''}
+      ` })
+    })
+  }
+  await page.goto('/')
+  await page.locator('.tool-nav').getByRole('button', { name: 'Code Runner', exact: true }).click()
+  await page.getByRole('button', { name: 'Node.js', exact: true }).click()
+  const runtimeStatus = page.locator('.runtime-status-line')
+  await expect(runtimeStatus).not.toHaveClass(/runtime-status-line--ok/)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.settings-page')
+  await settings.getByRole('button', { name: 'Runtimes', exact: true }).click()
+  await expect(settings.getByRole('heading', { name: 'Local Runtimes', exact: true })).toBeVisible()
+  const detect = settings.getByRole('button', { name: 'Detect again', exact: true })
+  const node = settings.getByRole('textbox', { name: 'Node.js path', exact: true })
+  await expect(node).toHaveAttribute('placeholder', 'node')
+  await detect.click()
+  await expect(detect).toBeDisabled()
+  await expect(detect).toBeEnabled()
+  await node.fill('   custom-node   ')
+  await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0)
+  await node.press('Enter')
+  await expect(node).toHaveValue('custom-node')
+  await expect(settings.getByText('Node fixture v24', { exact: true })).toBeVisible()
+  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).runtime)
+  expect(persisted.nodePath).toBe('custom-node')
+  expect(persisted).not.toHaveProperty('autoDetect')
+  await settings.getByRole('button', { name: 'Back to workspace' }).click()
+  await expect(runtimeStatus).toHaveClass(/runtime-status-line--ok/)
+  await expect(runtimeStatus.getByText('custom-node', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(page.locator('.runtime-stdout')).toHaveText('Node fixture output')
 })
 
 test('Tool Defaults persist individually and DeepL credentials use their own controls', async ({ page }) => {

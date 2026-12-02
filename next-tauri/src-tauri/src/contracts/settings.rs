@@ -495,7 +495,6 @@ impl Default for NetworkSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RuntimeSettings {
-    pub auto_detect: bool,
     pub java_path: String,
     pub groovy_path: String,
     pub python_path: String,
@@ -516,7 +515,6 @@ pub struct RuntimeRunOptionSettings {
 impl Default for RuntimeSettings {
     fn default() -> Self {
         Self {
-            auto_detect: true,
             java_path: String::new(),
             groovy_path: String::new(),
             python_path: String::new(),
@@ -530,6 +528,10 @@ impl Default for RuntimeSettings {
                 .collect(),
         }
     }
+}
+
+pub(crate) fn is_runtime_command_name(value: &str) -> bool {
+    !value.is_empty() && !matches!(value, "." | "..") && !value.contains(['/', '\\', ':'])
 }
 
 pub const OPERATION_HISTORY_LIMIT: u16 = 500;
@@ -874,9 +876,11 @@ impl AppSettings {
         ] {
             if path.len() > 4_096
                 || path.chars().any(char::is_control)
-                || (!path.is_empty() && !std::path::Path::new(path).is_absolute())
+                || (!path.is_empty()
+                    && !std::path::Path::new(path).is_absolute()
+                    && !is_runtime_command_name(path))
             {
-                return Err("runtime paths must be empty or absolute paths".into());
+                return Err("runtime paths must be empty, absolute paths, or command names".into());
             }
         }
         if self.runtime.environment.len() > 200
@@ -1300,6 +1304,19 @@ mod tests {
         let current: RuntimeRunOptionSettings =
             serde_json::from_str(r#"{"arguments":"--new"}"#).expect("current option");
         assert_eq!(current.arguments_text, "--new");
+    }
+
+    #[test]
+    fn runtime_settings_read_legacy_fields_and_accept_command_names() {
+        let mut settings: AppSettings =
+            serde_json::from_str(r#"{"runtime":{"autoDetect":false,"nodePath":"node-custom"}}"#)
+                .unwrap();
+        assert!(settings.validate().is_ok());
+        let stored = serde_json::to_value(&settings.runtime).unwrap();
+        assert_eq!(stored["nodePath"], "node-custom");
+        assert!(stored.get("autoDetect").is_none());
+        settings.runtime.node_path = "./node-custom".into();
+        assert!(settings.validate().is_err());
     }
 
     #[test]

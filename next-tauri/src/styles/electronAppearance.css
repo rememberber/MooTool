@@ -195,23 +195,13 @@ select {
   grid-template-columns: 84px minmax(0, 1fr);
 }
 
-:root .app-shell--immersive-tool .window-drag-region {
-  left: var(--navigation-width);
-}
-
-:root .app-shell--immersive-tool.app-shell--compact .window-drag-region {
-  left: 84px;
-}
-
-:root .app-shell--settings .window-drag-region {
+:root .app-shell--immersive-tool > .window-drag-region {
   width: var(--navigation-width);
   right: auto;
-  left: 0;
 }
 
-:root .app-shell--settings.app-shell--compact .window-drag-region {
+:root .app-shell--immersive-tool.app-shell--compact > .window-drag-region {
   width: 84px;
-  left: 0;
 }
 
 :root .workspace,

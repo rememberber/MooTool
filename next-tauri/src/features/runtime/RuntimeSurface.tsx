@@ -69,6 +69,7 @@ export function RuntimeSurface() {
   const [notice, setNotice] = useState<RuntimeNotice>({ key: 'notice.detecting' })
   const [failed, setFailed] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const detection = useRef(0)
   const stdoutRef = useRef('')
   const stderrRef = useRef('')
   const code = codes[runtime]
@@ -136,7 +137,13 @@ export function RuntimeSurface() {
     setFailed(false)
   })
 
-  useEffect(() => { void detect() }, [])
+  const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
+  useEffect(() => {
+    if (!ready) return
+    setStatuses([])
+    void detect()
+    return () => { detection.current += 1 }
+  }, [ready, javaPath, groovyPath, pythonPath, nodePath])
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !running) {
@@ -149,12 +156,16 @@ export function RuntimeSurface() {
   })
 
   async function detect() {
+    const request = ++detection.current
     try {
       const loaded = await codeRuntimeApi.detect()
+      if (request !== detection.current) return
       setStatuses(loaded)
       setNotice({ key: 'notice.detected', values: { count: loaded.filter((item) => item.available).length } })
       setFailed(false)
-    } catch (cause) { fail(cause) }
+    } catch (cause) {
+      if (request === detection.current) fail(cause)
+    }
   }
 
   async function run() {

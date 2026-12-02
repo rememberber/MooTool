@@ -22,6 +22,10 @@ use crate::contracts::{
 };
 use crate::repositories::settings::SettingsRepository;
 
+mod discovery;
+use discovery::default_commands;
+pub(crate) use discovery::runtime_environment;
+
 const MAX_OUTPUT_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Default)]
@@ -80,35 +84,14 @@ pub async fn detect_code_runtimes(
     settings: tauri::State<'_, SettingsRepository>,
 ) -> AppResult<Vec<CodeRuntimeStatus>> {
     let runtime_settings = settings.snapshot().runtime;
-    let specifications = [
-        (CodeRuntimeId::Java, &["java"][..]),
-        (CodeRuntimeId::Groovy, &["groovy"][..]),
-        (CodeRuntimeId::Python, &["python3", "python"][..]),
-        (CodeRuntimeId::Node, &["node"][..]),
-    ];
-    let mut output = Vec::new();
-    for (id, candidates) in specifications {
-        if let Some(path) = resolve_runtime(&runtime_settings, id, candidates) {
-            let version = runtime_version(&path, matches!(id, CodeRuntimeId::Java)).await;
-            output.push(CodeRuntimeStatus {
-                id,
-                available: true,
-                command: path.display().to_string(),
-                version,
-            });
-        } else {
-            output.push(CodeRuntimeStatus {
-                id,
-                available: false,
-                command: configured_runtime(&runtime_settings, id)
-                    .filter(|value| !value.trim().is_empty())
-                    .unwrap_or(candidates[0])
-                    .into(),
-                version: String::new(),
-            });
-        }
-    }
-    Ok(output)
+    let environment = runtime_environment(true).await;
+    let (java, groovy, python, node) = tokio::join!(
+        environment.detect(&runtime_settings, CodeRuntimeId::Java),
+        environment.detect(&runtime_settings, CodeRuntimeId::Groovy),
+        environment.detect(&runtime_settings, CodeRuntimeId::Python),
+        environment.detect(&runtime_settings, CodeRuntimeId::Node),
+    );
+    Ok(vec![java, groovy, python, node])
 }
 
 #[tauri::command]
@@ -143,18 +126,21 @@ async fn run_owned(
     let started = Instant::now();
     let directory = tempfile::tempdir()
         .map_err(|error| format!("failed to create runtime directory: {error}"))?;
-    let (program, source_path, mut arguments) = prepare_source(
-        directory.path(),
-        spec.runtime,
-        &spec.code,
-        &runtime_settings,
-    )
-    .await?;
+    let environment = runtime_environment(false).await;
+    let program = environment
+        .resolve(&runtime_settings, spec.runtime)
+        .ok_or_else(|| {
+            let runtime = default_commands(spec.runtime)[0];
+            format!("{runtime} runtime was not found")
+        })?;
+    let (source_path, mut arguments) =
+        prepare_source(directory.path(), spec.runtime, &spec.code).await?;
     if matches!(spec.runtime, CodeRuntimeId::Java) {
-        let javac = resolve_java_compiler(&runtime_settings)
+        let javac = environment
+            .java_compiler(&runtime_settings, &program)
             .ok_or_else(|| "javac is required to run Java source".to_string())?;
         let compile = execute_child(
-            &javac,
+            environment.command(&javac),
             &[source_path.display().to_string()],
             directory.path(),
             Duration::from_millis(spec.timeout_ms),
@@ -178,7 +164,7 @@ async fn run_owned(
         PathBuf::from(spec.working_directory)
     };
     let mut result = execute_child(
-        &program,
+        environment.command(&program),
         &arguments,
         &working,
         Duration::from_millis(spec.timeout_ms),
@@ -195,16 +181,13 @@ async fn prepare_source(
     directory: &Path,
     runtime: CodeRuntimeId,
     code: &str,
-    settings: &RuntimeSettings,
-) -> Result<(PathBuf, PathBuf, Vec<String>), String> {
-    let (commands, filename) = match runtime {
-        CodeRuntimeId::Java => (&["java"][..], "Main.java"),
-        CodeRuntimeId::Groovy => (&["groovy"][..], "main.groovy"),
-        CodeRuntimeId::Python => (&["python3", "python"][..], "main.py"),
-        CodeRuntimeId::Node => (&["node"][..], "main.js"),
+) -> Result<(PathBuf, Vec<String>), String> {
+    let filename = match runtime {
+        CodeRuntimeId::Java => "Main.java",
+        CodeRuntimeId::Groovy => "main.groovy",
+        CodeRuntimeId::Python => "main.py",
+        CodeRuntimeId::Node => "main.js",
     };
-    let program = resolve_runtime(settings, runtime, commands)
-        .ok_or_else(|| format!("{} runtime was not found on PATH", commands[0]))?;
     let path = directory.join(filename);
     tokio::fs::write(&path, code)
         .await
@@ -214,11 +197,11 @@ async fn prepare_source(
     } else {
         vec![path.display().to_string()]
     };
-    Ok((program, path, arguments))
+    Ok((path, arguments))
 }
 
 async fn execute_child(
-    program: &Path,
+    mut command: Command,
     arguments: &[String],
     working: &Path,
     timeout: Duration,
@@ -226,8 +209,11 @@ async fn execute_child(
     output: Channel<CodeOutputEvent>,
     environment: &std::collections::BTreeMap<String, String>,
 ) -> Result<CodeRunResult, String> {
-    let command_text = format!("{} {}", program.display(), arguments.join(" "));
-    let mut command = Command::new(program);
+    let command_text = format!(
+        "{} {}",
+        command.as_std().get_program().to_string_lossy(),
+        arguments.join(" ")
+    );
     command
         .args(arguments)
         .current_dir(working)
@@ -338,85 +324,6 @@ fn validate_spec(spec: &CodeRunSpec) -> Result<(), String> {
     Ok(())
 }
 
-fn find_command(candidates: &[&str]) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    for directory in std::env::split_paths(&path) {
-        for candidate in candidates {
-            let executable = directory.join(candidate);
-            if executable.is_file() {
-                return Some(executable);
-            }
-            #[cfg(windows)]
-            {
-                let executable = directory.join(format!("{candidate}.exe"));
-                if executable.is_file() {
-                    return Some(executable);
-                }
-            }
-        }
-    }
-    None
-}
-
-fn configured_runtime(settings: &RuntimeSettings, runtime: CodeRuntimeId) -> Option<&str> {
-    let value = match runtime {
-        CodeRuntimeId::Java => settings.java_path.as_str(),
-        CodeRuntimeId::Groovy => settings.groovy_path.as_str(),
-        CodeRuntimeId::Python => settings.python_path.as_str(),
-        CodeRuntimeId::Node => settings.node_path.as_str(),
-    };
-    (!value.trim().is_empty()).then_some(value.trim())
-}
-
-pub(crate) fn resolve_runtime(
-    settings: &RuntimeSettings,
-    runtime: CodeRuntimeId,
-    candidates: &[&str],
-) -> Option<PathBuf> {
-    if let Some(configured) = configured_runtime(settings, runtime) {
-        let path = PathBuf::from(configured);
-        return path.is_file().then_some(path);
-    }
-    settings
-        .auto_detect
-        .then(|| find_command(candidates))
-        .flatten()
-}
-
-fn resolve_java_compiler(settings: &RuntimeSettings) -> Option<PathBuf> {
-    if let Some(java) = configured_runtime(settings, CodeRuntimeId::Java) {
-        let java = Path::new(java);
-        let candidate = java.with_file_name(if cfg!(windows) { "javac.exe" } else { "javac" });
-        return candidate.is_file().then_some(candidate);
-    }
-    settings
-        .auto_detect
-        .then(|| find_command(&["javac"]))
-        .flatten()
-}
-
-async fn runtime_version(program: &Path, java: bool) -> String {
-    let output = tokio::time::timeout(
-        Duration::from_secs(3),
-        Command::new(program).arg("--version").output(),
-    )
-    .await;
-    let Ok(Ok(output)) = output else {
-        return "Unknown".into();
-    };
-    let bytes = if java && output.stdout.is_empty() {
-        output.stderr
-    } else {
-        output.stdout
-    };
-    String::from_utf8_lossy(&bytes)
-        .lines()
-        .next()
-        .unwrap_or("Unknown")
-        .trim()
-        .to_string()
-}
-
 #[cfg(unix)]
 fn kill_process(pid: u32) {
     let _ = std::process::Command::new("kill")
@@ -445,8 +352,36 @@ mod tests {
         };
         assert!(validate_spec(&spec).is_ok());
     }
-    #[test]
-    fn only_resolves_commands_from_path() {
-        assert!(find_command(&["a-command-that-does-not-exist-mootool"]).is_none());
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn runs_source_with_the_configured_executable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory.path().join("fixture node");
+        std::fs::write(&executable, "#!/bin/sh\n/bin/cat \"$1\"\n").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let settings = RuntimeSettings {
+            node_path: executable.to_str().unwrap().into(),
+            ..RuntimeSettings::default()
+        };
+        let result = run_owned(
+            CodeRunSpec {
+                request_id: "runtime-fixture".into(),
+                runtime: CodeRuntimeId::Node,
+                code: "MooTool runtime fixture output".into(),
+                timeout_ms: 30_000,
+                arguments: Vec::new(),
+                working_directory: String::new(),
+            },
+            Arc::new(ProcessControl::default()),
+            Channel::new(|_| Ok(())),
+            settings,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.stdout, "MooTool runtime fixture output");
     }
 }

@@ -85,7 +85,6 @@ export interface AppSettings {
     translationTimeoutMs: number
   }
   runtime: {
-    autoDetect: boolean
     javaPath: string
     groovyPath: string
     pythonPath: string
@@ -196,7 +195,6 @@ export function defaultAppSettings(): AppSettings {
       translationTimeoutMs: 15_000
     },
     runtime: {
-      autoDetect: true,
       javaPath: '',
       groovyPath: '',
       pythonPath: '',
@@ -409,7 +407,6 @@ export function normalizeRuntimeSettings(value: unknown): AppSettings['runtime']
   }
   return {
     ...defaults,
-    autoDetect: typeof record.autoDetect === 'boolean' ? record.autoDetect : defaults.autoDetect,
     javaPath: typeof record.javaPath === 'string' ? record.javaPath : defaults.javaPath,
     groovyPath: typeof record.groovyPath === 'string' ? record.groovyPath : defaults.groovyPath,
     pythonPath: typeof record.pythonPath === 'string' ? record.pythonPath : defaults.pythonPath,
