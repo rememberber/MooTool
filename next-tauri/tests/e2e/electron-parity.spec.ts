@@ -75,6 +75,72 @@ test('regex keeps the editor and matches side by side and restores the complete 
   await expect(replacement.locator('pre')).toHaveText('9-COW')
 })
 
+test('cron builds schedules in two panes and restores the saved timezone and description language', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-04T20:00:00Z'))
+  await page.goto('/?surface=cron')
+  const builder = page.locator('.cron-builder')
+  const editor = page.locator('.cron-expression-panel')
+  const runs = page.getByRole('region', { name: 'Next 10 runs' })
+  const expression = page.getByRole('textbox', { name: 'Cron expression' })
+  const description = page.locator('.cron-description output')
+  const timezone = page.getByRole('combobox', { name: 'Timezone' })
+  const language = page.getByRole('combobox', { name: 'Description language' })
+  await expect(runs.locator('li')).toHaveCount(10)
+  const left = (await builder.boundingBox())!
+  const right = (await editor.boundingBox())!
+  const results = (await runs.boundingBox())!
+  expect(left.y).toBe(right.y)
+  expect(left.x + left.width).toBeCloseTo(right.x)
+  expect(results.y).toBeGreaterThan(right.y)
+  expect(results.width).toBeCloseTo(left.width + right.width)
+
+  await builder.getByRole('button', { name: 'Weekdays at 09:00' }).click()
+  await expect(expression).toHaveValue('0 0 9 ? * MON-FRI')
+  await expect(builder.getByRole('textbox', { name: 'Weekday' })).toHaveValue('2-6')
+  await expect(runs.locator('li')).toHaveCount(10)
+  const examples = builder.getByRole('button', { name: 'Common expressions' })
+  await examples.click()
+  const dialog = page.getByRole('dialog', { name: 'Common expressions', exact: true })
+  await expect(dialog.getByRole('button', { name: /^0 0 2 1/ })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(examples).toBeFocused()
+  await examples.click()
+  await dialog.getByRole('button', { name: /^0 0 12 \? \* WED/ }).click()
+  await expect(expression).toHaveValue('0 0 12 ? * WED')
+  expect(await page.evaluate(() => [localStorage.getItem('mootool.func-history.v1'),
+    localStorage.getItem('mootool-next-tauri:operation-history:v1')])).toEqual([null, null])
+
+  const second = builder.getByRole('textbox', { name: 'Second' })
+  await second.fill('')
+  await expect(runs.getByRole('alert')).toHaveText('The first 6 Cron fields cannot be empty')
+  await expect(runs.locator('li')).toHaveCount(0)
+  await second.fill('0')
+  await expect(runs.locator('li')).toHaveCount(10)
+
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+    detail: {
+      id: 'cron-history-fixture', toolId: 'cron', inputText: '0 15 10 ? * MON-FRI', outputText: 'historical description',
+      metadataJson: JSON.stringify({ timeZone: 'Pacific/Auckland', descriptionLanguage: 'ja-JP' })
+    }
+  })))
+  await expect(expression).toHaveValue('0 15 10 ? * MON-FRI')
+  await expect(timezone).toHaveValue('Pacific/Auckland')
+  await expect(language).toHaveValue('ja-JP')
+  await expect(description).toHaveText(/[ぁ-んァ-ン一-龯]/)
+  await expect(runs.locator('li').first()).toContainText('2027-01-05 10:15:00')
+  await expression.press('Enter')
+  await page.getByRole('button', { name: 'Describe', exact: true }).click()
+  await timezone.selectOption('UTC')
+  await language.selectOption('en-US')
+  await builder.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await expect(history.locator('article')).toHaveCount(2)
+  await history.getByRole('button', { name: /^Describe/ }).click()
+  await expect(timezone).toHaveValue('Pacific/Auckland')
+  await expect(language).toHaveValue('ja-JP')
+  await expect(runs.locator('li').first()).toContainText('2027-01-05 10:15:00')
+})
+
 for (const example of layouts) {
   test(`${example.tool} switches pane layout without remounting its editors`, async ({ page }) => {
     await page.goto(`/?surface=${example.tool}`)

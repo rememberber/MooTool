@@ -1,21 +1,12 @@
-import {
-  CalendarClock,
-  CheckCircle2,
-  Clock3,
-  History,
-  Star,
-  Play,
-  Sparkles,
-  TriangleAlert
-} from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { History, Play, Star } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import type { AppLanguage } from '../../platform/contracts/settings'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { ResizableColumns } from '../../shared/ResizableColumns'
-import { useSettings } from '../settings/SettingsProvider'
+import { ToolDialog } from '../../shared/ToolDialog'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -34,18 +25,26 @@ import {
 } from './cronTools'
 import { CronFieldEditor } from './CronFieldEditor'
 import { cronMessages } from './cronMessages'
+import './cronWorkspace.css'
 
 type CronMessageKey = LocalizedMessageKey<typeof cronMessages>
-type CronError = { key: CronMessageKey; values?: MessageValues } | { raw: string }
+type CronError = { key: CronMessageKey; values?: MessageValues }
+type CronRequest = {
+  expression: string
+  incomplete: boolean
+  timeZone: string
+  descriptionLanguage: AppLanguage
+}
+type CronResult = { runs: string[]; description: string } | { error: CronError }
 
-const fieldLabels: Array<[keyof CronFields, CronMessageKey, string]> = [
-  ['second', 'field.second', '0–59'],
-  ['minute', 'field.minute', '0–59'],
-  ['hour', 'field.hour', '0–23'],
-  ['day', 'field.day', '1–31 / ?'],
-  ['month', 'field.month', '1–12 / JAN–DEC'],
-  ['week', 'field.week', '0–7 / MON–SUN / ?'],
-  ['year', 'field.year', '1970–2199']
+const fieldLabels: ReadonlyArray<readonly [keyof CronFields, CronMessageKey]> = [
+  ['second', 'field.second'],
+  ['minute', 'field.minute'],
+  ['hour', 'field.hour'],
+  ['day', 'field.day'],
+  ['month', 'field.month'],
+  ['week', 'field.week'],
+  ['year', 'field.year']
 ]
 
 const timezones = [
@@ -61,170 +60,175 @@ const timezones = [
 ]
 
 export function CronSurface() {
-  const { settings } = useSettings()
-  const { t } = useLocalizedMessages(cronMessages)
+  const { t, locale } = useLocalizedMessages(cronMessages)
   const systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const [fields, setFields] = useState(defaultCronFields)
-  const [expression, setExpression] = useState(() => buildCron(defaultCronFields))
+  const [input, setInput] = useState(() => ({ expression: buildCron(defaultCronFields), incomplete: false }))
   const [timeZone, setTimeZone] = useState(systemZone)
-  const [descriptionLanguage, setDescriptionLanguage] = useState<AppLanguage>(settings.general.language)
+  const [descriptionLanguage, setDescriptionLanguage] = useState<AppLanguage>(locale)
   const [activeField, setActiveField] = useState<keyof CronFields>('second')
   const [examplesOpen, setExamplesOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [favoritesOpen, setFavoritesOpen] = useState(false)
-  const [runs, setRuns] = useState<string[]>([])
-  const [description, setDescription] = useState('')
-  const [error, setError] = useState<CronError>()
-  const errorText = error ? ('raw' in error ? error.raw : t(error.key, error.values)) : ''
+  const [preview, setPreview] = useState<{ request: CronRequest; result: CronResult }>()
+  const [notice, setNotice] = useState<{ request: CronRequest; error: CronError }>()
+  const previewTimer = useRef<number | undefined>(undefined)
+  const request = useMemo(() => ({ ...input, timeZone, descriptionLanguage }), [input, timeZone, descriptionLanguage])
+  const { expression } = input
+  const result = preview?.request === request ? preview.result : undefined
+  const error = result && 'error' in result ? result.error : undefined
+  const runs = result && 'runs' in result ? result.runs : undefined
+  const description = result && 'description' in result ? result.description : ''
+  const zoneOptions = Array.from(new Set([systemZone, ...timezones, timeZone]))
+
   const session = useMemo(() => ({
     digest: JSON.stringify({
       expressionHash: contentFingerprint(expression),
       expressionLength: expression.length,
       timeZone,
-      runCount: runs.length,
+      descriptionLanguage,
+      runCount: runs?.length ?? 0,
       valid: !error
     }),
-    summary: t('session.summary', { expression, count: runs.length })
-  }), [error, expression, runs.length, t, timeZone])
-  const { sessionId, reportError } = useToolSessionReport('cron', session.digest, session.summary)
+    summary: t('session.summary', { expression, count: runs?.length ?? 0 })
+  }), [descriptionLanguage, error, expression, runs?.length, t, timeZone])
+  const { reportError } = useToolSessionReport('cron', session.digest, session.summary, result !== undefined)
   const recordOperation = useOperationHistory('cron')
-  useOperationRestore('cron', (entry) => {
-    const metadata = parseOperationMetadata(entry)
-    const nextZone = typeof metadata.timeZone === 'string' ? metadata.timeZone : systemZone
-    setExpression(entry.inputText)
-    setTimeZone(nextZone)
-    try {
-      setFields(splitCron(entry.inputText))
-      setDescription(typeof metadata.description === 'string' ? metadata.description : '')
-      setRuns(entry.outputText ? entry.outputText.split('\n') : [])
-      setError(undefined)
-    } catch (cause) { setError(cronError(cause)) }
-  })
-  const zoneOptions = Array.from(new Set([systemZone, ...timezones]))
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        setRuns(nextCronRuns(expression, timeZone, 10))
-        setDescription(describeCron(expression, descriptionLanguage))
-        setError(undefined)
-      } catch (cause) {
-        setError(cronError(cause))
-        setRuns([])
-        setDescription('')
-      }
-    }, 180)
-    return () => window.clearTimeout(timer)
-  }, [descriptionLanguage, expression, timeZone])
+    previewTimer.current = window.setTimeout(() => setPreview({ request, result: calculateCron(request) }), 180)
+    return () => window.clearTimeout(previewTimer.current)
+  }, [request])
+
+  useOperationRestore('cron', (entry) => {
+    restoreExpression(entry.inputText, parseOperationMetadata(entry))
+  })
 
   function updateExpression(value: string): void {
-    setExpression(value)
-    try { setFields(splitCron(value)) } catch { /* The expression can be partial while editing. */ }
+    setInput({ expression: value, incomplete: false })
+    try { setFields(splitCron(value)) } catch { /* An expression can be partial while editing. */ }
   }
 
-  function calculate(nextExpression = expression, saveHistory = false): void {
-    try {
-      const nextFields = splitCron(nextExpression)
-      const nextDescription = describeCron(nextExpression, descriptionLanguage)
-      const nextRuns = nextCronRuns(nextExpression, timeZone, 10)
-      setExpression(nextExpression)
-      setFields(nextFields)
-      setDescription(nextDescription)
-      setRuns(nextRuns)
-      setError(undefined)
-      if (saveHistory) {
-        void localDataApi.saveFuncHistory({
-          funcType: 'cron',
-          summary: t('runs.history'),
-          inputText: nextExpression,
-          outputText: nextRuns.join('\n'),
-          extraData: JSON.stringify({ timeZone, descriptionLanguage })
-        })
-      }
-      recordOperation(t('action.parse'), `${nextExpression} · ${timeZone} · ${nextRuns.length}`, 'success', {
-        inputText: nextExpression,
-        outputText: nextRuns.join('\n'),
-        metadata: { timeZone, description: nextDescription }
-      })
-    } catch (cause) {
-      setRuns([])
-      setDescription('')
-      setError(cronError(cause))
-      recordOperation(t('action.parse'), `${nextExpression} · ${cause instanceof Error ? cause.message : String(cause)}`, 'error', {
-        inputText: nextExpression, metadata: { timeZone }
-      })
-    }
+  function restoreExpression(value: string, metadata: Record<string, unknown>): void {
+    updateExpression(value)
+    if (typeof metadata.timeZone === 'string' && metadata.timeZone) setTimeZone(metadata.timeZone)
+    const language = metadata.descriptionLanguage
+    if (language === 'zh-CN' || language === 'en-US' || language === 'ja-JP') setDescriptionLanguage(language)
   }
 
   function updateField(key: keyof CronFields, value: string): void {
     const next = { ...fields, [key]: value }
-    if (key === 'day') next.week = value === '?' ? '*' : '?'
-    if (key === 'week') next.day = value === '?' ? '*' : '?'
+    if (key === 'day') next.week = value.trim() === '?' ? '*' : '?'
+    if (key === 'week') next.day = value.trim() === '?' ? '*' : '?'
     setFields(next)
-    try {
-      setExpression(buildCron(next))
-      setError(undefined)
-    } catch (cause) {
-      setError(cronError(cause))
-    }
+    setInput({
+      expression: fieldLabels.map(([name]) => next[name].trim()).join(' ').trimEnd(),
+      incomplete: fieldLabels.some(([name]) => name !== 'year' && !next[name].trim())
+    })
   }
 
   function resolveFields(): void {
     try {
-      setFields(splitCron(expression))
+      requireCompleteExpression(request)
+      const parsedFields = splitCron(expression)
       describeCron(expression, descriptionLanguage)
-      setError(undefined)
+      setFields(parsedFields)
+      setNotice(undefined)
     } catch (cause) {
-      setError(cronError(cause))
+      setNotice({ request, error: cronError(cause) })
     }
   }
 
-  function convertDescription(): void {
+  function run(action: 'parse' | 'describe'): void {
+    window.clearTimeout(previewTimer.current)
+    setNotice(undefined)
+    const next = calculateCron(request)
+    setPreview({ request, result: next })
+    const metadata = { timeZone, descriptionLanguage }
+    const actionLabel = t(action === 'parse' ? 'action.parse' : 'action.convert')
+    if ('error' in next) {
+      const errorText = t(next.error.key, next.error.values)
+      recordOperation(actionLabel, expression + ' · ' + errorText, 'error', { inputText: expression, metadata })
+      return
+    }
+
+    const isParse = action === 'parse'
+    const outputText = isParse ? next.runs.join('\n') : next.description
+    void localDataApi.saveFuncHistory({
+      funcType: 'cron',
+      summary: isParse ? t('runs.title') : actionLabel,
+      inputText: expression,
+      outputText,
+      extraData: JSON.stringify(metadata)
+    }).catch(() => undefined)
+    recordOperation(actionLabel, isParse ? [expression, timeZone, next.runs.length].join(' · ') : next.description, 'success', {
+      inputText: expression,
+      outputText,
+      metadata: { ...metadata, description: next.description }
+    })
+  }
+
+  async function copyExpression(): Promise<void> {
     try {
-      const text = describeCron(expression, descriptionLanguage)
-      setDescription(text)
-      setError(undefined)
-      void localDataApi.saveFuncHistory({
-        funcType: 'cron',
-        summary: t('action.convert'),
-        inputText: expression,
-        outputText: text,
-        extraData: JSON.stringify({ timeZone, descriptionLanguage })
-      })
-      recordOperation(t('action.convert'), text, 'success', {
-        inputText: expression,
-        outputText: text,
-        metadata: { timeZone, descriptionLanguage }
-      })
-    } catch (cause) {
-      setError(cronError(cause))
+      await clipboardApi.writeText(expression)
+      setNotice(undefined)
+    } catch {
+      setNotice({ request, error: { key: 'error.clipboard' } })
     }
-  }
-
-  function cronError(cause: unknown): CronError {
-    return cause instanceof CronToolError
-      ? { key: `error.${cause.code}`, values: cause.values }
-      : { key: 'error.invalid', values: { message: cause instanceof Error ? cause.message : String(cause) } }
   }
 
   return (
-    <main className="utility-workbench cron-workbench">
-      <header className="utility-header">
-        <h1 className="visually-hidden">Cron</h1>
-        <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-      </header>
+    <main className="cron-workbench">
+      <h1 className="visually-hidden">Cron</h1>
+      <ResizableColumns id="cron-builder" className="cron-content" initialPrimary={660} defaultSizes={[660, 340]} minPrimary={460} minSecondary={260} overlayDivider>
+        <section className="cron-builder">
+          <header className="cron-builder__header">
+            <h2>{t('builder.title')}</h2>
+            <span className="cron-builder__drag" data-tauri-drag-region aria-hidden="true" />
+            <button className="toolbar-button" type="button" onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true })
+              setFavoritesOpen(true)
+            }}><Star size={14} />{t('favorite.title')}</button>
+            <button className="toolbar-button" type="button" onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true })
+              setHistoryOpen(true)
+            }}><History size={14} />{t('action.history')}</button>
+          </header>
+          <div className="cron-fields">
+            {fieldLabels.map(([key, label]) => (
+              <label key={key}>
+                <span>{t(label)}</span>
+                <input value={fields[key]} spellCheck={false} onChange={(event) => updateField(key, event.target.value)} />
+              </label>
+            ))}
+          </div>
+          <div className="cron-field-tabs" role="tablist" aria-label={t('builder.title')}>
+            {fieldLabels.map(([key, label]) => (
+              <button type="button" role="tab" aria-selected={activeField === key} key={key} onClick={() => setActiveField(key)}>{t(label)}</button>
+            ))}
+          </div>
+          <CronFieldEditor key={activeField} field={activeField} value={fields[activeField]} language={locale} onChange={(value) => updateField(activeField, value)} />
+          <button className="toolbar-button" type="button" onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            setExamplesOpen(true)
+          }}>{t('action.examples')}</button>
+          <div className="cron-presets">
+            <span>{t('preset.title')}</span>
+            {cronPresets.map((preset) => (
+              <button className="toolbar-button" type="button" key={preset.id} onClick={() => updateExpression(preset.expression)}>
+                {t(`preset.${preset.id}`)}
+              </button>
+            ))}
+          </div>
+        </section>
 
-      <section className="cron-expression-row">
-        <label htmlFor="cron-expression">Quartz Cron</label>
-        <div>
-          <input
-            id="cron-expression"
-            value={expression}
-            spellCheck={false}
-            onChange={(event) => updateExpression(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && calculate(expression, true)}
-          />
-          <select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
+        <form className="cron-expression-panel" onSubmit={(event) => {
+          event.preventDefault()
+          run('parse')
+        }}>
+          <label htmlFor="cron-expression">{t('field.expression')}</label>
+          <input id="cron-expression" value={expression} spellCheck={false} onChange={(event) => updateExpression(event.target.value)} />
+          <select aria-label={t('field.timezone')} value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
             {zoneOptions.map((zone) => <option key={zone} value={zone}>{zone}</option>)}
           </select>
           <select aria-label={t('description.locale')} value={descriptionLanguage} onChange={(event) => setDescriptionLanguage(event.target.value as AppLanguage)}>
@@ -232,114 +236,66 @@ export function CronSurface() {
             <option value="en-US">{t('language.en')}</option>
             <option value="ja-JP">{t('language.ja')}</option>
           </select>
-          <button className="secondary-button" type="button" onClick={resolveFields}>{t('action.resolve')}</button>
-          <button className="secondary-button" type="button" onClick={convertDescription}>{t('action.convert')}</button>
-          <button className="secondary-button" type="button" onClick={() => void clipboardApi.writeText(expression)}>{t('action.copy')}</button>
-          <button className="toolbar-button" type="button" onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true })
-            setFavoritesOpen(true)
-          }}><Star size={14} />{t('favorite.title')}</button>
-          <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
-          <button className="primary-button" type="button" onClick={() => calculate(expression, true)}>
-            <Play />{t('action.parse')}
-          </button>
-        </div>
+          <button className="toolbar-button" type="button" onClick={resolveFields}>{t('action.resolve')}</button>
+          <button className="toolbar-button" type="button" onClick={() => run('describe')}>{t('action.convert')}</button>
+          <button className="toolbar-button" type="button" onClick={() => void copyExpression()}>{t('action.copy')}</button>
+          <button className="primary-button" type="submit"><Play size={14} />{t('action.parse')}</button>
+          {notice?.request === request && <p className="cron-error" role="alert">{t(notice.error.key, notice.error.values)}</p>}
+          <div className="cron-description">
+            <span id="cron-description-label">{t('description.title')}</span>
+            <output aria-labelledby="cron-description-label">{description || '—'}</output>
+          </div>
+        </form>
+      </ResizableColumns>
+
+      <section className="cron-runs" aria-labelledby="cron-runs-title">
+        <h2 id="cron-runs-title">{t('runs.title')}</h2>
+        {error && <p className="cron-error" role="alert">{t(error.key, error.values)}</p>}
+        {!result && <p role="status">{t('runs.pending')}</p>}
+        {runs?.length === 0 && <p>{t('runs.empty')}</p>}
+        {Boolean(runs?.length) && <ol>{runs?.map((run) => <li key={run}><time>{run}</time></li>)}</ol>}
       </section>
 
       <ManagedFavoritesDialog open={favoritesOpen} kind="cron" currentValue={expression} onClose={() => setFavoritesOpen(false)} onApply={updateExpression} />
-
       {historyOpen && <FuncHistoryDialog funcType="cron" onClose={() => setHistoryOpen(false)} onApply={(record) => {
-        updateExpression(record.inputText)
-        try {
-          const meta = JSON.parse(record.extraData ?? '{}') as { timeZone?: string; descriptionLanguage?: AppLanguage }
-          if (typeof meta.timeZone === 'string' && meta.timeZone) setTimeZone(meta.timeZone)
-          if (meta.descriptionLanguage === 'zh-CN' || meta.descriptionLanguage === 'en-US' || meta.descriptionLanguage === 'ja-JP') setDescriptionLanguage(meta.descriptionLanguage)
-        } catch {
-          // Older records only contain the expression.
-        }
+        restoreExpression(record.inputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))
         setHistoryOpen(false)
       }} />}
-      <ResizableColumns id="cron-builder" className="cron-content" initialPrimary={660} defaultSizes={[660, 340]} minPrimary={460} minSecondary={260}>
-        <div className="cron-builder">
-          <header>
-            <span><Sparkles />{t('builder.title')}</span>
-            <div className="cron-presets">
-              {cronPresets.map((preset) => (
-                <button
-                  type="button"
-                  key={preset.id}
-                  onClick={() => calculate(preset.expression)}
-                >
-                  {t(`preset.${preset.id}`)}
-                </button>
-              ))}
-            </div>
-          </header>
-          <div className="cron-fields">
-            {fieldLabels.map(([key, label, hint]) => (
-              <label key={key}>
-                <span>{t(label)}</span>
-                <input
-                  value={fields[key]}
-                  spellCheck={false}
-                  placeholder={hint}
-                  onChange={(event) => updateField(key, event.target.value)}
-                />
-                <small>{hint}</small>
-              </label>
-            ))}
-          </div>
-          <div className="cron-field-tabs" role="tablist">
-            {fieldLabels.map(([key, label]) => (
-              <button type="button" role="tab" aria-selected={activeField === key} key={key} onClick={() => setActiveField(key)}>{t(label)}</button>
-            ))}
-          </div>
-          <CronFieldEditor key={activeField} field={activeField} value={fields[activeField]} language={descriptionLanguage} onChange={(value) => updateField(activeField, value)} />
-          <button className="secondary-button" type="button" onClick={() => setExamplesOpen(true)}>{t('action.examples')}</button>
-          <div className={error ? 'cron-description cron-description--error' : 'cron-description'}>
-            {error
-              ? <><TriangleAlert />{errorText}</>
-              : description
-                ? <><CheckCircle2 />{description}</>
-                : <><Clock3 />{t('description.empty')}</>}
-          </div>
+      {examplesOpen && <ToolDialog title={t('action.examples')} closeLabel={t('action.close')} onClose={() => setExamplesOpen(false)}>
+        <div className="cron-example-list">
+          {commonCronExpressions.map((value, index) => (
+            <button type="button" data-dialog-initial-focus={index === 0 ? '' : undefined} key={value} onClick={() => {
+              updateExpression(value)
+              setExamplesOpen(false)
+            }}>
+              <code>{value}</code>
+              <span>{describeCron(value, descriptionLanguage)}</span>
+            </button>
+          ))}
         </div>
-
-        <section className="cron-runs">
-          <header><CalendarClock />{t('runs.title')} <span>{timeZone}</span></header>
-          <ol>
-            {runs.map((run, index) => <li key={run}><span>{index + 1}</span><code>{run}</code></li>)}
-          </ol>
-          {!runs.length && <p>{t('runs.empty')}</p>}
-        </section>
-      </ResizableColumns>
-
-      <footer className={error ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{error ? <TriangleAlert /> : <CheckCircle2 />}
-          {t(error ? 'status.error' : 'status.ready')}
-        </span>
-        <code>{session.summary}</code>
-      </footer>
-      {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {examplesOpen && (
-        <div className="quick-note-git-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExamplesOpen(false) }}>
-          <section className="cron-examples" role="dialog" aria-modal="true" aria-label={t('action.examples')}>
-            <header><strong>{t('action.examples')}</strong><button type="button" onClick={() => setExamplesOpen(false)}>×</button></header>
-            <div className="cron-example-list">
-              {commonCronExpressions.map((value) => (
-                <button type="button" key={value} onClick={() => { updateExpression(value); setExamplesOpen(false) }}>
-                  <code>{value}</code>
-                  <span>{exampleDescription(value, descriptionLanguage)}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        </div>
-      )}
+      </ToolDialog>}
+      {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
     </main>
   )
 }
 
-function exampleDescription(expression: string, language: AppLanguage): string {
-  try { return describeCron(expression, language) } catch { return '' }
+function requireCompleteExpression(request: CronRequest): void {
+  if (request.incomplete) throw new CronToolError('requiredFields')
+}
+
+function calculateCron(request: CronRequest): CronResult {
+  try {
+    requireCompleteExpression(request)
+    return {
+      description: describeCron(request.expression, request.descriptionLanguage),
+      runs: nextCronRuns(request.expression, request.timeZone)
+    }
+  } catch (cause) {
+    return { error: cronError(cause) }
+  }
+}
+
+function cronError(cause: unknown): CronError {
+  if (cause instanceof CronToolError) return { key: `error.${cause.code}`, values: cause.values }
+  return { key: 'error.invalid', values: { message: cause instanceof Error ? cause.message : String(cause) } }
 }

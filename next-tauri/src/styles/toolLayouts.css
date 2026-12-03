@@ -749,87 +749,6 @@
 .diff-editor .cm-diff-character-changed,
 .unified-diff .cm-diff-character-changed { background: color-mix(in srgb, var(--warning-text, var(--warning)) 28%, transparent); }
 
-.cron-field-tabs,
-.cron-mode-options,
-.cron-mode-values {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0;
-}
-
-.cron-field-tabs button,
-.cron-mode-options label,
-.cron-mode-values label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 0 8px;
-  color: var(--text-body, var(--text));
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: 5px;
-  font-size: 12px;
-}
-
-.cron-field-tabs button[aria-selected='true'] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.cron-field-editor {
-  min-height: 160px;
-  color: var(--text-body, var(--text));
-  font-size: 12px;
-}
-
-.cron-value-grid {
-  display: grid;
-  grid-template-columns: repeat(10, minmax(35px, 1fr));
-  gap: 8px;
-  width: 100%;
-}
-
-.cron-examples {
-  width: min(760px, calc(100vw - 48px));
-  max-height: min(720px, calc(100vh - 48px));
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.cron-examples header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.cron-example-list {
-  display: grid;
-  gap: 6px;
-  max-height: 65vh;
-  overflow: auto;
-  padding: 10px;
-}
-
-.cron-example-list button {
-  display: grid;
-  gap: 6px;
-  text-align: left;
-  padding: 10px;
-  color: var(--text-body, var(--text));
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: 5px;
-}
-
-.cron-example-list code { font-size: 13px; }
-
 @media (max-width: 1320px) {
   .diff-toolbar {
     grid-template-areas: "commands navigation" "options status";
@@ -865,7 +784,6 @@
 
 .utility-workbench > .encode-layout,
 .utility-workbench > .config-layout,
-.utility-workbench > .cron-content,
 .utility-workbench > .translation-main,
 .utility-workbench > .protobuf-grid,
 .utility-workbench > .color-grid,
@@ -1008,15 +926,10 @@
   font-weight: 600;
 }
 
-.cron-content,
 .text-diff-editors,
 .translation-editor-grid {
   gap: 0;
   min-height: 0;
-}
-
-.cron-content {
-  grid-template-columns: minmax(460px, 1.6fr) minmax(260px, 0.8fr);
 }
 
 .text-diff-editors,
@@ -1227,8 +1140,6 @@
   height: 100%;
 }
 
-.cron-builder,
-.cron-runs,
 .text-diff-editor-pane,
 .utility-editor-card,
 .color-hero-card,
