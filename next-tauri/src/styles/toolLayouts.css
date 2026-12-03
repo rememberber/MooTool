@@ -794,126 +794,21 @@
   min-height: 0;
 }
 
-.crypto-key-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-.crypto-key-pair textarea {
-  width: 100%;
-  min-height: 88px;
-  resize: vertical;
-}
-.crypto-workbench .crypto-editor-grid,
-.crypto-workbench .random-generator,
-.crypto-workbench .digest-panel {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.digest-panel {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px;
-  overflow: auto;
-}
-
-.digest-output {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) 32px;
-  align-items: center;
-  gap: 8px;
-}
-
-.digest-output output {
-  min-width: 0;
-  min-height: 34px;
-  padding: 8px 10px;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.selected-file-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--subtle);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.random-generator {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  padding: 14px;
-  overflow: auto;
-}
-
-.random-length {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-bottom: 12px;
-  color: var(--subtle);
-  font-size: 12px;
-}
-
-.random-length input {
-  width: 100px;
-}
-
-.random-row {
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr) 32px auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 56px;
-  border-bottom: 1px solid var(--border);
-}
-
-.random-row output {
-  min-width: 0;
-  min-height: 34px;
-  padding: 8px 10px;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.random-row button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 30px;
-}
-
 .encode-layout,
-.config-layout,
-.crypto-editor-grid {
+.config-layout {
   grid-template-columns: minmax(0, 1fr) 158px minmax(0, 1fr);
   gap: 12px;
   padding: 14px;
 }
 
 .encode-actions,
-.config-actions,
-.crypto-actions {
+.config-actions {
   align-self: center;
   gap: 8px;
 }
 
 .encode-actions button,
-.config-actions button,
-.crypto-actions button {
+.config-actions button {
   min-height: 34px;
   color: var(--text-body);
   background: var(--control);
@@ -1154,7 +1049,6 @@
   border-left: 1px solid var(--border-soft);
 }
 
-.crypto-workbench > :has(.crypto-editor-grid),
 .translation-workbench > .translation-main {
   display: flex;
   flex: 1 1 auto;
@@ -1206,13 +1100,13 @@
   grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
 }
 
-[data-pane-layout='stacked'] > :is(.encode-actions, .config-actions, .crypto-actions) {
+[data-pane-layout='stacked'] > :is(.encode-actions, .config-actions) {
   flex-flow: row wrap;
   align-items: center;
   justify-content: center;
 }
 
-[data-pane-layout='stacked'] > :is(.encode-actions, .config-actions, .crypto-actions) > :is(button, select, label) {
+[data-pane-layout='stacked'] > :is(.encode-actions, .config-actions) > :is(button, select, label) {
   width: auto;
 }
 

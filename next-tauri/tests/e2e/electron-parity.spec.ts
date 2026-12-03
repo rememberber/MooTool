@@ -22,6 +22,113 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+test('crypto keeps paired editors independent and restores reverse operations to the original sides', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/?surface=crypto')
+  const plain = page.getByRole('textbox', { name: 'Plain text' })
+  const cipher = page.getByRole('textbox', { name: 'Cipher text', exact: true })
+  const tabs = page.getByRole('tablist')
+  await expect(plain).toHaveText('MooTool')
+  await plain.fill('local sample')
+  await page.getByRole('button', { name: 'Encrypt', exact: true }).click()
+  await expect(cipher).toHaveText(/^[0-9a-f]{32}$/)
+  const encrypted = (await cipher.textContent())!
+  await plain.fill('')
+  await page.getByRole('button', { name: 'Decrypt', exact: true }).click()
+  await expect(plain).toHaveText('local sample')
+  await expect(cipher).toHaveText(encrypted)
+  await page.getByRole('button', { name: 'Copy Plain text' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('local sample')
+
+  await tabs.getByRole('tab', { name: 'Base64 / Base32' }).click()
+  await expect(plain).toHaveText('MooTool')
+  const encoding = page.getByRole('combobox', { name: 'Encoding' })
+  await encoding.selectOption('Base32')
+  const encoded = page.getByRole('textbox', { name: 'Base32', exact: true })
+  await plain.fill('hello')
+  await page.getByRole('button', { name: 'Encode', exact: true }).click()
+  await expect(encoded).toHaveText('NBSWY3DP')
+  await plain.fill('')
+  await page.getByRole('button', { name: 'Decode', exact: true }).click()
+  await expect(plain).toHaveText('hello')
+  await expect(encoded).toHaveText('NBSWY3DP')
+
+  await tabs.getByRole('tab', { name: 'Symmetric', exact: true }).click()
+  await expect(cipher).toHaveText(encrypted)
+  await expect(plain).toHaveText('local sample')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await history.getByRole('button', { name: /^Base32 Decode/ }).click()
+  await expect(encoding).toHaveValue('Base32')
+  await expect(encoded).toHaveText('NBSWY3DP')
+  await expect(plain).toHaveText('hello')
+
+  await page.evaluate(() => {
+    const records = JSON.parse(localStorage.getItem('mootool-next-tauri:operation-history:v1') ?? '[]')
+    const entry = records.find((record: { metadataJson: string }) => JSON.parse(record.metadataJson).operation === 'decrypt')
+    const legacyMetadata = JSON.parse(entry.metadataJson)
+    delete legacyMetadata.operation
+    window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+      detail: { ...entry, action: '復号', metadataJson: JSON.stringify(legacyMetadata) }
+    }))
+  })
+  await expect(cipher).toHaveText(encrypted)
+  await expect(plain).toHaveText('local sample')
+})
+
+test('crypto asymmetric uses the right editor for decryption and signatures without changing the other panes', async ({ page }) => {
+  await page.goto('/?surface=crypto')
+  await page.getByRole('tab', { name: 'Asymmetric', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Algorithm' }).selectOption('SM2')
+  await page.getByRole('button', { name: 'Generate keys', exact: true }).click()
+  const publicKey = page.getByRole('textbox', { name: 'Public key', exact: true })
+  const privateKey = page.getByRole('textbox', { name: 'Private key', exact: true })
+  await expect(publicKey).toHaveText(/^[A-Za-z0-9+/=]+$/)
+  const keys = [await publicKey.textContent(), await privateKey.textContent()]
+  const plain = page.getByRole('textbox', { name: 'Plain text' })
+  const cipher = page.getByRole('textbox', { name: 'Cipher text / signature' })
+  await plain.fill('message to sign')
+  await page.getByRole('button', { name: 'Public-key encrypt', exact: true }).click()
+  await expect(cipher).toHaveText(/^[A-Za-z0-9+/=]+$/)
+  const encrypted = await cipher.textContent()
+  await plain.fill('')
+  await page.getByRole('button', { name: 'Private-key decrypt', exact: true }).click()
+  await expect(plain).toHaveText('message to sign')
+  expect(await cipher.textContent()).toBe(encrypted)
+  await page.getByRole('button', { name: 'Sign', exact: true }).click()
+  expect(await cipher.textContent()).not.toBe(encrypted)
+  await page.getByRole('button', { name: 'Verify', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Signature is valid')
+  await plain.fill('edited message')
+  await page.getByRole('button', { name: 'Verify', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText('Signature is invalid')
+
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await page.getByRole('dialog', { name: 'History', exact: true }).getByRole('button', { name: /^SM2 Private-key decrypt/ }).click()
+  await expect(plain).toHaveText('message to sign')
+  expect(await cipher.textContent()).toBe(encrypted)
+  expect([await publicKey.textContent(), await privateKey.textContent()]).toEqual(keys)
+})
+
+test('crypto file digest history restores the filename and algorithm without overwriting text input', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify([{
+      id: 1, funcType: 'crypto', summary: 'SHA-512 File digest', inputText: '/example/notes.txt', outputText: 'file-digest',
+      extraData: 'digest|file', createTime: '2025-06-15 16:30:00'
+    }]))
+  })
+  await page.goto('/?surface=crypto')
+  await page.getByRole('tab', { name: 'Digest', exact: true }).click()
+  const input = page.getByRole('textbox', { name: 'Digest input' })
+  await input.fill('keep my text')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await page.getByRole('dialog', { name: 'History', exact: true }).getByRole('button', { name: /^SHA-512 File digest/ }).click()
+  await expect(page.getByRole('combobox', { name: 'Digest', exact: true })).toHaveValue('sha512')
+  await expect(page.locator('.crypto-digest-file')).toHaveText('notes.txt')
+  await expect(page.locator('.digest-output output')).toHaveText('file-digest')
+  await expect(input).toHaveText('keep my text')
+})
+
 test('protobuf restores the schema, format and results of JSON and Binary conversions', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=protobuf')

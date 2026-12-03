@@ -7098,212 +7098,10 @@ main.http-workbench {
   color: var(--muted);
 }
 
-/* Formal product tools: crypto, QR and color. */
-.crypto-workbench,
+/* QR and color product tools. */
 .qrcode-workbench,
 .color-workbench {
   grid-template-rows: auto auto minmax(300px, 1fr) auto;
-}
-
-.crypto-workbench .utility-segment {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.crypto-workbench .utility-segment svg {
-  width: 12px;
-  height: 12px;
-}
-
-.crypto-inline-field {
-  display: inline-flex;
-  min-width: min(280px, 100%);
-  min-height: 32px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 9px;
-}
-
-.crypto-inline-field input {
-  min-width: 100px;
-  height: 24px;
-  flex: 1;
-  padding: 0 7px;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: 9px;
-}
-
-.crypto-length-field {
-  min-width: 116px;
-}
-
-.crypto-length-field input {
-  width: 52px;
-  min-width: 0;
-}
-
-.crypto-file-digest,
-.crypto-workbench .utility-toolbar > .primary-button,
-.crypto-key-store > summary {
-  min-height: 32px;
-  padding-inline: 9px;
-  font-size: 9px;
-}
-
-.crypto-file-digest svg,
-.crypto-workbench .utility-toolbar > .primary-button svg {
-  width: 12px;
-}
-
-.crypto-compatibility-warning {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 340px;
-  color: var(--warning);
-  font-size: 10px;
-  line-height: 1.35;
-}
-
-.crypto-compatibility-warning svg {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-}
-
-.crypto-key-store {
-  position: relative;
-}
-
-.crypto-key-store > summary {
-  display: inline-flex;
-  align-items: center;
-  cursor: pointer;
-  list-style: none;
-}
-
-.crypto-key-store > summary::-webkit-details-marker { display: none; }
-
-.crypto-key-store > div {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 6px);
-  right: 0;
-  display: grid;
-  width: min(620px, calc(100vw - 52px));
-  padding: 9px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
-  box-shadow: 0 16px 40px rgba(24, 32, 45, 0.22);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.crypto-key-store label {
-  display: grid;
-  min-width: 0;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 9px;
-}
-
-.crypto-key-store textarea {
-  width: 100%;
-  height: 160px;
-  padding: 8px;
-  resize: vertical;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  outline: 0;
-  background: var(--surface-muted);
-  color: var(--text);
-  font: 8px/1.45 var(--font-mono);
-}
-
-.crypto-editor-grid {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: minmax(260px, 1fr) 88px minmax(260px, 1fr);
-  gap: 9px;
-}
-
-.crypto-actions {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.crypto-actions--row {
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  padding: 0 14px 14px;
-}
-
-.crypto-actions button {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
-  border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  cursor: pointer;
-  font-size: 9px;
-  font-weight: 650;
-}
-
-.crypto-actions svg {
-  width: 13px;
-  height: 13px;
-}
-
-.crypto-random-hero {
-  display: grid;
-  min-height: 0;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  padding: 20px;
-  color: var(--muted);
-  text-align: center;
-}
-
-.crypto-random-hero > svg {
-  width: 44px;
-  height: 44px;
-  color: var(--accent);
-}
-
-.crypto-random-hero strong {
-  color: var(--text);
-  font-size: 13px;
-}
-
-.crypto-random-hero span {
-  max-width: 330px;
-  font-size: 9px;
-  line-height: 1.55;
-}
-
-.crypto-random-hero button {
-  margin-top: 6px;
 }
 
 .config-tabs {
@@ -7711,39 +7509,15 @@ main.http-workbench {
 }
 
 @media (max-width: 980px) {
-  .crypto-editor-grid {
-    grid-template-columns: minmax(210px, 1fr) 74px minmax(210px, 1fr);
-  }
-
   .color-grid {
     grid-template-columns: minmax(230px, 0.72fr) minmax(300px, 1.28fr);
   }
 }
 
 @media (max-width: 760px) {
-  .crypto-workbench,
   .qrcode-workbench,
   .color-workbench {
     overflow: auto;
-  }
-
-  .crypto-editor-grid {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(180px, 1fr) auto minmax(180px, 1fr);
-  }
-
-  .crypto-actions {
-    align-items: center;
-    flex-direction: row;
-  }
-
-  .crypto-key-store > div {
-    position: fixed;
-    top: 90px;
-    right: 12px;
-    left: 12px;
-    width: auto;
-    grid-template-columns: 1fr;
   }
 
   .color-grid {
