@@ -86,4 +86,17 @@ describe('settings contract', () => {
       { id: 'daily', name: 'Daily', toolIds: ['calculator'] }
     ])
   })
+
+  it('accepts the Electron group count, name length and identifiers', () => {
+    const name = '工具'.repeat(32)
+    const groups = Array.from({ length: 33 }, (_, index) => ({
+      id: `Workspace_${index}`, name, toolIds: ['quick-note']
+    }))
+    const normalized = normalizeCustomGroups(groups)
+    expect(normalized).toEqual(groups.slice(0, 32))
+    expect(normalizeCustomGroups([
+      { ...groups[0], name: `${name}A` },
+      { ...groups[1], name: 'bad\u0000name' }
+    ])).toEqual([])
+  })
 })

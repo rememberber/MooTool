@@ -109,6 +109,86 @@ test('sidebar detaches a tool without changing the workspace and docks it in the
   await expect(detach).toBeAttached()
 })
 
+test('tool groups save membership and order, and deleting a group requires confirmation', async ({ page }) => {
+  await page.goto('/')
+  const manage = page.getByRole('button', { name: 'Manage custom groups' })
+  await manage.click()
+  const groups = page.getByRole('dialog', { name: 'Manage tool groups', exact: true })
+  const groupName = groups.getByRole('textbox', { name: 'Group name' })
+  const save = groups.getByRole('button', { name: 'Save', exact: true })
+  const newGroup = groups.getByRole('button', { name: 'New group', exact: true })
+  const sidebarNames = page.locator('.tool-nav .tool-group--custom > h2')
+  const release = 'Release notes and quality assurance utilities'
+
+  await expect(newGroup).toBeFocused()
+  await newGroup.click()
+  await expect(groupName).toBeFocused()
+  await groupName.fill(`  ${release}  `)
+  await expect(save).toBeDisabled()
+  await groups.getByRole('checkbox', { name: 'JSON', exact: true }).check()
+  await groups.getByRole('checkbox', { name: 'Code Runner', exact: true }).check()
+  await expect(save).toBeEnabled()
+  await newGroup.click()
+  await groupName.fill('Daily')
+  await groups.getByRole('checkbox', { name: 'Calculator', exact: true }).check()
+  await groups.getByRole('button', { name: 'Move up' }).click()
+  await save.click()
+  await expect(sidebarNames).toHaveText(['Daily', release])
+  await expect(manage).toBeFocused()
+  await expect(page.locator('.tool-group--custom').filter({ hasText: release }).locator('.nav-button')).toHaveText(['JSON', 'Code Runner'])
+
+  await page.reload()
+  await expect(sidebarNames).toHaveText(['Daily', release])
+  await manage.click()
+  await expect(groupName).toHaveValue('Daily')
+  await groups.getByRole('button', { name: 'Delete group', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: 'Delete group', exact: true })
+  await expect(confirmation.getByText('Delete the group “Daily”?')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(confirmation).toHaveCount(0)
+  await expect(groupName).toHaveValue('Daily')
+  await groups.getByRole('button', { name: 'Delete group', exact: true }).click()
+  await confirmation.getByRole('button', { name: 'Delete group', exact: true }).click()
+  await expect(groupName).toHaveValue(release)
+  await save.click()
+  await expect(sidebarNames).toHaveText([release])
+  await expect(page.locator('.tool-nav .tool-group:not(.tool-group--custom)').getByRole('button', { name: 'Calculator', exact: true })).toBeVisible()
+})
+
+test('Electron import previews and reports custom tool groups', async ({ page }) => {
+  await page.route('**/src/platform/api/productImportApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const source = '/fixtures/electron-data';
+      const fingerprint = 'a'.repeat(64);
+      const preview = {
+        sourceProduct: 'nextElectron', sourceDirectory: source, fingerprint,
+        databaseFound: false, settingsFound: true, alreadyImported: false,
+        items: { customGroups: 2 }, totalItems: 2, warnings: []
+      };
+      productImportApi.chooseSourceDirectory = async () => source;
+      productImportApi.preview = async () => preview;
+      productImportApi.run = async (product, directory, expectedFingerprint) => {
+        if (product !== 'nextElectron' || directory !== source || expectedFingerprint !== fingerprint) throw Error('Wrong import source');
+        return { preview, imported: { customGroups: 1 }, skipped: { customGroups: 1 },
+          backupPath: '/fixtures/backup', reportPath: '/fixtures/report.json', importedVaultPath: null };
+      };
+    ` })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.settings-page')
+  await settings.getByRole('button', { name: 'Data & Backup', exact: true }).click()
+  await page.getByRole('button', { name: 'Choose Electron data directory' }).click()
+  const preview = page.locator('.settings-import-preview')
+  await expect(preview.getByText('Custom tool groups').locator('strong')).toHaveText('2')
+  await preview.getByRole('button', { name: 'Back up and import' }).click()
+  const confirmation = page.getByRole('dialog')
+  await expect(confirmation).toContainText('Import 2 items from MooTool Next Electron?')
+  await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.locator('.settings-import-result')).toContainText('Groups imported 1 · skipped 1')
+})
+
 test('Markdown outline jumps to headings in the editor and the rendered note', async ({ page }) => {
   await page.addInitScript(() => {
     const content = [

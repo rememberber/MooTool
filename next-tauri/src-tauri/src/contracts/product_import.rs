@@ -32,6 +32,7 @@ pub struct ProductImportCounts {
     pub vault_files: usize,
     pub images: usize,
     pub settings: usize,
+    pub custom_groups: usize,
 }
 
 impl ProductImportCounts {
@@ -44,6 +45,7 @@ impl ProductImportCounts {
             + self.vault_files
             + self.images
             + self.settings
+            + self.custom_groups
     }
 }
 

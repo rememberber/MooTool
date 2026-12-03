@@ -472,7 +472,8 @@ export function App() {
           >
             <Search size={17} />
           </button>
-          <button className="icon-ghost sidebar-group-manage" type="button" aria-label={t('shell.groups')} onClick={() => setCustomGroupsOpen(true)}>
+          <button className="icon-ghost sidebar-group-manage" type="button" aria-label={t('shell.groups')} disabled={!settingsReady}
+            onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setCustomGroupsOpen(true) }}>
             <FolderCog size={17} />
           </button>
         </div>
@@ -616,7 +617,7 @@ export function App() {
             {notice || settingsError}
           </button>
         )}
-        <CustomGroupDialog open={customGroupsOpen} onClose={() => setCustomGroupsOpen(false)} />
+        {customGroupsOpen && <CustomGroupDialog onClose={() => setCustomGroupsOpen(false)} />}
         <CommandPalette
           open={commandPaletteOpen}
           actionRequest={commandActionRequest}

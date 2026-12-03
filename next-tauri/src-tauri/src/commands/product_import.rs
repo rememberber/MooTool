@@ -23,8 +23,9 @@ use crate::{
             ProductImportSource,
         },
         settings::{
-            AccentColor, AppLanguage, AppSettings, NavigationStyle, OPERATION_HISTORY_LIMIT,
-            ThemePreference,
+            AccentColor, AppLanguage, AppSettings, CustomToolGroup, MAX_CUSTOM_GROUP_ID,
+            MAX_CUSTOM_GROUPS, NavigationStyle, OPERATION_HISTORY_LIMIT, ThemePreference,
+            valid_custom_group_id, valid_custom_group_name,
         },
         translation::TranslationProvider,
     },
@@ -81,12 +82,13 @@ struct SafeSettingsPatch {
     show_separators: Option<bool>,
     show_recent: Option<bool>,
     hidden_navigation_tool_ids: Option<Vec<String>>,
+    custom_groups: Vec<CustomToolGroup>,
     editor_font_size: Option<u8>,
     vault_auto_commit: Option<bool>,
 }
 
 impl SafeSettingsPatch {
-    fn is_empty(&self) -> bool {
+    fn preferences_are_empty(&self) -> bool {
         self.language.is_none()
             && self.auto_check_updates.is_none()
             && self.theme.is_none()
@@ -219,7 +221,12 @@ pub fn run_product_import(
     let previous_settings = settings.snapshot();
     let mut next_settings = previous_settings.clone();
     source.settings_patch.apply(&mut next_settings);
-    let settings_changed = next_settings != previous_settings;
+    let preferences_changed = next_settings != previous_settings;
+    let added_groups = merge_custom_groups(
+        &mut next_settings.layout.custom_groups,
+        &source.settings_patch.custom_groups,
+    );
+    let settings_changed = preferences_changed || added_groups > 0;
     let saved_settings = if settings_changed {
         match settings.replace(next_settings) {
             Ok(saved) => Some(saved),
@@ -251,7 +258,8 @@ pub fn run_product_import(
         }
     };
     imported.vault_files = source.vault_files.len();
-    imported.settings = usize::from(settings_changed);
+    imported.settings = usize::from(preferences_changed);
+    imported.custom_groups = added_groups;
     skipped.vault_files = source
         .preview
         .items
@@ -262,6 +270,11 @@ pub fn run_product_import(
         .items
         .settings
         .saturating_sub(imported.settings);
+    skipped.custom_groups = source
+        .preview
+        .items
+        .custom_groups
+        .saturating_sub(imported.custom_groups);
 
     if let Some(saved) = saved_settings.as_ref() {
         if let Err(error) = app.emit(super::settings::SETTINGS_CHANGED_EVENT, saved) {
@@ -423,7 +436,8 @@ fn scan_product_source(
     let mut counts = records.counts();
     counts.vault_files = vault_files.len();
     counts.images = images.len();
-    counts.settings = usize::from(!settings_patch.is_empty());
+    counts.settings = usize::from(!settings_patch.preferences_are_empty());
+    counts.custom_groups = settings_patch.custom_groups.len();
     if counts.total() > 25_000 {
         return Err("source contains too many importable records".into());
     }
@@ -1268,7 +1282,8 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
             &["layout", "hiddenNavigationToolIds"],
         )
         .or_else(|| json_string_array(settings, &["layout", "hiddenTools"]))
-        .map(map_electron_hidden_tools),
+        .map(map_electron_navigation_tools),
+        custom_groups: read_electron_custom_groups(settings),
         editor_font_size: json_u64(settings, &["editor", "fontSize"])
             .or_else(|| json_u64(settings, &["editor", "jsonFontSize"]))
             .and_then(|value| u8::try_from(value).ok())
@@ -1335,19 +1350,75 @@ fn map_electron_tool_id(value: &str) -> Option<String> {
     Some(mapped.into())
 }
 
-fn map_electron_hidden_tools(values: Vec<String>) -> Vec<String> {
+fn map_electron_navigation_tools(values: Vec<String>) -> Vec<String> {
     let mut mapped = Vec::new();
     let mut seen = HashSet::new();
     for value in values {
         let Some(tool_id) = map_electron_tool_id(&value) else {
             continue;
         };
-        if tool_id == "mootool" || !seen.insert(tool_id.clone()) {
+        if !seen.insert(tool_id.clone()) {
             continue;
         }
         mapped.push(tool_id);
     }
     mapped
+}
+
+fn read_electron_custom_groups(settings: &Value) -> Vec<CustomToolGroup> {
+    let Some(groups) = json_value(settings, &["layout", "customGroups"]).and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    groups
+        .iter()
+        .take(MAX_CUSTOM_GROUPS)
+        .enumerate()
+        .filter_map(|(index, group)| {
+            let name = json_string(group, &["name"])?.trim();
+            if !valid_custom_group_name(name) {
+                return None;
+            }
+            let tool_ids = map_electron_navigation_tools(json_string_array(group, &["toolIds"])?);
+            if tool_ids.is_empty() {
+                return None;
+            }
+            let id = json_string(group, &["id"])
+                .filter(|id| valid_custom_group_id(id))
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("custom-{}", index + 1));
+            Some(CustomToolGroup {
+                id,
+                name: name.into(),
+                tool_ids,
+            })
+        })
+        .collect()
+}
+
+fn merge_custom_groups(
+    destination: &mut Vec<CustomToolGroup>,
+    incoming: &[CustomToolGroup],
+) -> usize {
+    let before = destination.len();
+    'incoming: for source in incoming {
+        if destination.len() >= MAX_CUSTOM_GROUPS {
+            break;
+        }
+        let mut candidate = source.clone();
+        let mut suffix = 2;
+        while let Some(existing) = destination.iter().find(|group| group.id == candidate.id) {
+            if existing.name == candidate.name && existing.tool_ids == candidate.tool_ids {
+                continue 'incoming;
+            }
+            let ending = format!("-{suffix}");
+            let prefix_length = source.id.len().min(MAX_CUSTOM_GROUP_ID - ending.len());
+            candidate.id = format!("{}{ending}", &source.id[..prefix_length]);
+            suffix += 1;
+        }
+        destination.push(candidate);
+    }
+    destination.len() - before
 }
 
 fn parse_language(value: &str) -> Option<AppLanguage> {
@@ -1681,6 +1752,45 @@ mod tests {
             layout.hidden_navigation_tool_ids,
             Some(vec!["quick-note".into(), "system".into()])
         );
+    }
+
+    #[test]
+    fn imports_electron_custom_groups_in_order_without_replacing_local_groups() {
+        let id = format!("Workspace_{}", "X".repeat(70));
+        let long_name = "组".repeat(64);
+        let source = serde_json::json!({"settings":{"layout":{"customGroups":[
+            {"id": id, "name": format!(" {long_name} "), "toolIds": ["quickNote", "java", "quickNote", "mootool"]},
+            {"id": "../unsafe", "name": "Daily", "toolIds": ["filePreview", "unknown", "hardware"]},
+            {"id": "empty", "name": "Empty", "toolIds": ["mootool", "unknown"]}
+        ]}}});
+        let patch = parse_electron_settings(&serde_json::to_vec(&source).unwrap()).unwrap();
+        assert!(patch.preferences_are_empty());
+        assert_eq!(patch.custom_groups.len(), 2);
+        assert_eq!(patch.custom_groups[0].name, long_name);
+        assert_eq!(
+            patch.custom_groups[0].tool_ids,
+            vec!["quick-note", "runtime"]
+        );
+        assert_eq!(patch.custom_groups[1].id, "custom-2");
+        assert_eq!(
+            patch.custom_groups[1].tool_ids,
+            vec!["file-preview", "system"]
+        );
+        let mut settings = AppSettings::default();
+        let local = CustomToolGroup {
+            id,
+            name: "Local".into(),
+            tool_ids: vec!["json".into()],
+        };
+        let destination = &mut settings.layout.custom_groups;
+        destination.push(local.clone());
+        assert_eq!(merge_custom_groups(destination, &patch.custom_groups), 2);
+        assert_eq!(destination[0], local);
+        assert_eq!(destination[1].id.len(), MAX_CUSTOM_GROUP_ID);
+        assert!(destination[1].id.ends_with("-2"));
+        assert_eq!(destination[2], patch.custom_groups[1]);
+        assert_eq!(merge_custom_groups(destination, &patch.custom_groups), 0);
+        settings.validate().unwrap();
     }
 
     #[test]

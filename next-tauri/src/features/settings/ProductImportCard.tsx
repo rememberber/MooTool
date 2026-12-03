@@ -110,6 +110,9 @@ export function ProductImportCard({ disabled = false }: { disabled?: boolean }) 
           <span>{t('settings.importBackupPath')}<code>{result.backupPath}</code></span>
           <span>{t('settings.importReportPath')}<code>{result.reportPath}</code></span>
           {result.importedVaultPath && <span>{t('settings.importVaultPath')}<code>{result.importedVaultPath}</code></span>}
+          {result.preview.items.customGroups > 0 && <span>{t('settings.importGroupsResult', {
+            imported: result.imported.customGroups, skipped: result.skipped.customGroups
+          })}</span>}
         </div>
       )}
       {status && <div className="settings-import-status" aria-live="polite">{status}</div>}

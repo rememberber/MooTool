@@ -3,6 +3,9 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Deserializer, Serialize};
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 12;
+pub const MAX_CUSTOM_GROUPS: usize = 32;
+pub const MAX_CUSTOM_GROUP_NAME: usize = 64;
+pub const MAX_CUSTOM_GROUP_ID: usize = 80;
 
 const PRODUCT_TOOL_IDS: [&str; 27] = [
     "quick-note",
@@ -1051,25 +1054,36 @@ fn validate_shortcut(label: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn valid_custom_group_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_CUSTOM_GROUP_ID
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+pub(crate) fn valid_custom_group_name(name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty()
+        && name.encode_utf16().count() <= MAX_CUSTOM_GROUP_NAME
+        && !name.chars().any(char::is_control)
+}
+
 fn validate_custom_groups(groups: &[CustomToolGroup]) -> Result<(), String> {
-    if groups.len() > 12 {
-        return Err("custom groups cannot contain more than 12 groups".into());
+    if groups.len() > MAX_CUSTOM_GROUPS {
+        return Err(format!(
+            "custom groups cannot contain more than {MAX_CUSTOM_GROUPS} groups"
+        ));
     }
     let mut group_ids = HashSet::new();
     for group in groups {
-        if group.id.is_empty()
-            || group.id.len() > 64
-            || !group
-                .id
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-            || !group_ids.insert(group.id.as_str())
-        {
+        if !valid_custom_group_id(&group.id) || !group_ids.insert(group.id.as_str()) {
             return Err("custom group id is invalid or duplicated".into());
         }
-        let name = group.name.trim();
-        if name.is_empty() || name.chars().count() > 40 || name.chars().any(char::is_control) {
-            return Err("custom group name must contain 1 to 40 safe characters".into());
+        if !valid_custom_group_name(&group.name) {
+            return Err(format!(
+                "custom group name must contain 1 to {MAX_CUSTOM_GROUP_NAME} safe characters"
+            ));
         }
         if group.tool_ids.is_empty() || group.tool_ids.len() > PRODUCT_TOOL_IDS.len() {
             return Err(format!(

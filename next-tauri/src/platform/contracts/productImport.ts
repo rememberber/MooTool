@@ -9,6 +9,7 @@ export interface ProductImportCounts {
   vaultFiles: number
   images: number
   settings: number
+  customGroups: number
 }
 
 export interface ProductImportPreview {

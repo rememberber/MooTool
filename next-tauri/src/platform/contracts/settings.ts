@@ -1,4 +1,6 @@
 export const SETTINGS_SCHEMA_VERSION = 12 as const
+export const MAX_CUSTOM_GROUPS = 32
+export const MAX_CUSTOM_GROUP_NAME = 64
 
 export type NavigationStyle = 'classic' | 'card' | 'grouped'
 
@@ -477,12 +479,12 @@ export function normalizeCustomGroups(value: unknown): CustomToolGroup[] {
   if (!Array.isArray(value)) return []
   const groupIds = new Set<string>()
   const groups: CustomToolGroup[] = []
-  for (const candidate of value.slice(0, 12)) {
+  for (const candidate of value.slice(0, MAX_CUSTOM_GROUPS)) {
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue
     const record = candidate as Record<string, unknown>
     const id = typeof record.id === 'string' ? record.id : ''
     const name = typeof record.name === 'string' ? record.name.trim() : ''
-    if (!/^[a-z0-9-]{1,64}$/.test(id) || groupIds.has(id) || !name || name.length > 40) continue
+    if (!/^[a-z0-9_-]{1,80}$/i.test(id) || groupIds.has(id) || !isValidCustomGroupName(name)) continue
     const toolIds = Array.isArray(record.toolIds)
       ? [...new Set(record.toolIds.filter((toolId): toolId is string => (
           typeof toolId === 'string' && PRODUCT_TOOL_IDS.has(toolId)
@@ -493,4 +495,9 @@ export function normalizeCustomGroups(value: unknown): CustomToolGroup[] {
     groups.push({ id, name, toolIds })
   }
   return groups
+}
+
+export function isValidCustomGroupName(value: string): boolean {
+  const name = value.trim()
+  return name.length > 0 && name.length <= MAX_CUSTOM_GROUP_NAME && !/[\u0000-\u001f\u007f-\u009f]/u.test(name)
 }
