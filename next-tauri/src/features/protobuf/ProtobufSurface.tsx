@@ -1,17 +1,11 @@
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   ArrowLeft,
-  ArrowLeftRight,
   ArrowRight,
-  Binary,
   Braces,
-  CheckCircle2,
-  Clipboard,
   Copy,
-  FileCode2,
   History,
-  Play,
-  TriangleAlert
+  Play
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
@@ -37,10 +31,15 @@ import {
   type ProtobufBinaryFormat
 } from './protobufTools'
 import { protobufMessages } from './protobufMessages'
+import './protobufWorkspace.css'
 
 type ProtobufMessageKey = LocalizedMessageKey<typeof protobufMessages>
 type ProtobufNotice = { key: ProtobufMessageKey; values?: MessageValues } | { raw: string }
 type ProtobufTab = 'json' | 'wire' | 'convert'
+type BinaryConversion = 'hexToBase64' | 'base64ToHex'
+
+const tabs: ProtobufTab[] = ['json', 'wire', 'convert']
+const jsonLanguage = json()
 
 const defaultSchema = 'syntax = "proto3";\n\nmessage Person {\n  string name = 1;\n  int32 age = 2;\n}'
 
@@ -48,6 +47,24 @@ const defaultJson = '{\n  "name": "MooTool",\n  "age": 25\n}'
 
 function electronBinaryFormat(value: ProtobufBinaryFormat): 'Hex' | 'Base64' {
   return value === 'base64' ? 'Base64' : 'Hex'
+}
+
+function readBinaryFormat(value: unknown): ProtobufBinaryFormat | undefined {
+  if (typeof value !== 'string') return undefined
+  const format = value.toLowerCase()
+  return format === 'base64' || format === 'hex' ? format : undefined
+}
+
+function readOperationInput(value: string): { schema: string; jsonInput: string; binaryInput: string } | undefined {
+  try {
+    const input = JSON.parse(value) as Record<string, unknown> | null
+    if (typeof input?.schema === 'string' && typeof input.jsonInput === 'string' && typeof input.binaryInput === 'string') {
+      return { schema: input.schema, jsonInput: input.jsonInput, binaryInput: input.binaryInput }
+    }
+  } catch {
+    // Older records can have the source editor's text directly in inputText.
+  }
+  return undefined
 }
 
 export function ProtobufSurface() {
@@ -65,71 +82,55 @@ export function ProtobufSurface() {
   const [wireOutput, setWireOutput] = useState('')
   const [hex, setHex] = useState('')
   const [base64, setBase64] = useState('')
-  const [notice, setNotice] = useState<ProtobufNotice>({ key: 'notice.ready' })
+  const [notice, setNotice] = useState<ProtobufNotice>()
   const [failed, setFailed] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
-  const schemaInfo = useMemo(() => {
+  const [jsonOutput, setJsonOutput] = useState<'json' | 'binary'>('binary')
+  const [convertOutput, setConvertOutput] = useState<ProtobufBinaryFormat>('base64')
+  const noticeText = notice ? ('raw' in notice ? notice.raw : t(notice.key, notice.values)) : ''
+  const messageNames = useMemo(() => {
     try {
-      return inspectProtobufSchema(schema)
+      return inspectProtobufSchema(schema).messageNames
     } catch {
-      return { messageNames: [], packageName: '' }
+      return []
     }
   }, [schema])
+  const copyText = tab === 'wire' ? wireOutput : tab === 'convert' ? (convertOutput === 'hex' ? hex : base64)
+    : jsonOutput === 'json' ? jsonInput : binaryInput
   const session = useMemo(() => ({
     digest: JSON.stringify({
-      schemaHash: contentFingerprint(schema),
-      messageName,
-      format,
-      jsonHash: contentFingerprint(jsonInput),
-      binaryHash: contentFingerprint(binaryInput)
+      tab,
+      stacked,
+      ...tab === 'json' && {
+        schemaHash: contentFingerprint(schema), messageName, format,
+        jsonHash: contentFingerprint(jsonInput), binaryHash: contentFingerprint(binaryInput), jsonOutput
+      },
+      ...tab === 'wire' && { wireInputHash: contentFingerprint(wireInput), wireOutputHash: contentFingerprint(wireOutput), wireFormat },
+      ...tab === 'convert' && { hexHash: contentFingerprint(hex), base64Hash: contentFingerprint(base64), convertOutput }
     }),
-    summary: t('session.summary', { message: messageName || t('session.noMessage'), format: format.toUpperCase(), count: binaryInput.replace(/\s/g, '').length })
-  }), [binaryInput, format, jsonInput, messageName, schema, t])
-  const { sessionId, reportError } = useToolSessionReport('protobuf', session.digest, session.summary)
+    summary: t(`tab.${tab}`)
+  }), [base64, binaryInput, convertOutput, format, hex, jsonInput, jsonOutput, messageName, schema, stacked, t, tab, wireFormat, wireInput, wireOutput])
+  const { reportError } = useToolSessionReport('protobuf', session.digest, session.summary)
   const recordOperation = useOperationHistory('protobuf')
 
   useOperationRestore('protobuf', (entry) => {
     const metadata = parseOperationMetadata(entry)
-    if (metadata.direction === 'wire') {
-      setTab('wire')
-      setWireInput(entry.inputText)
-      setWireOutput(entry.outputText)
-      if (metadata.format === 'base64' || metadata.format === 'hex') setWireFormat(metadata.format)
-      setFailed(false)
+    const restoredFormat = readBinaryFormat(metadata.format)
+    if (metadata.direction === 'wire' || metadata.direction === 'format' || metadata.direction === 'hexToBase64' || metadata.direction === 'base64ToHex') {
+      applyHistoryResult(metadata.direction, entry.inputText, entry.outputText, restoredFormat)
       return
     }
-    if (metadata.direction === 'hexToBase64' || metadata.direction === 'base64ToHex') {
-      setTab('convert')
-      if (metadata.direction === 'hexToBase64') {
-        setHex(entry.inputText)
-        setBase64(entry.outputText)
-      } else {
-        setBase64(entry.inputText)
-        setHex(entry.outputText)
-      }
-      setFailed(false)
-      return
-    }
-    try {
-      const input = JSON.parse(entry.inputText) as { schema?: string; jsonInput?: string; binaryInput?: string }
-      setSchema(input.schema ?? defaultSchema)
-      setJsonInput(input.jsonInput ?? '')
-      setBinaryInput(input.binaryInput ?? '')
-    } catch {
-      setJsonInput(entry.inputText)
-      setBinaryInput(entry.outputText)
-    }
-    if (typeof metadata.messageName === 'string') setMessageName(metadata.messageName)
-    if (metadata.format === 'base64' || metadata.format === 'hex') setFormat(metadata.format)
-    setTab('json')
-    setFailed(false)
+    const input = readOperationInput(entry.inputText)
+    const operation = metadata.direction === 'decode' ? 'binaryToJson' : 'jsonToBinary'
+    if (input) setSchema(input.schema)
+    const source = input ? (operation === 'binaryToJson' ? input.binaryInput : input.jsonInput) : entry.inputText
+    applyHistoryResult(operation, source, entry.outputText, restoredFormat, metadata.messageName)
   })
 
   function encode(): void {
     try {
       const output = encodeProtobuf(schema, messageName, jsonInput, format)
       setBinaryInput(output)
+      setJsonOutput('binary')
       succeed('notice.encoded')
       recordOperation(t('action.encode'), `${messageName} · ${format.toUpperCase()} · ${output.length}`, 'success', {
         inputText: JSON.stringify({ schema, jsonInput, binaryInput: '' }), outputText: output,
@@ -145,6 +146,7 @@ export function ProtobufSurface() {
     try {
       const output = decodeProtobuf(schema, messageName, binaryInput, format)
       setJsonInput(output)
+      setJsonOutput('json')
       succeed('notice.decoded')
       recordOperation(t('action.decode'), `${messageName} · ${format.toUpperCase()} · ${output.length}`, 'success', {
         inputText: JSON.stringify({ schema, jsonInput: '', binaryInput }), outputText: output,
@@ -156,21 +158,14 @@ export function ProtobufSurface() {
     }
   }
 
-  function switchFormat(next: ProtobufBinaryFormat): void {
-    try {
-      setBinaryInput(binaryInput ? convertProtobufBinary(binaryInput, format, next) : '')
-      setFormat(next)
-      succeed('notice.format', { format: next.toUpperCase() })
-    } catch (cause) {
-      fail(cause)
-    }
-  }
-
   function formatProto(): void {
     const before = schema
     const output = formatProtoDefinition(schema)
     setSchema(output)
     succeed('notice.formatted')
+    recordOperation(t('action.format'), t('notice.formatted'), 'success', {
+      inputText: before, outputText: output, metadata: { direction: 'format' }
+    })
     rememberProtobuf(t('history.format'), before, output, 'json|format')
   }
 
@@ -188,13 +183,14 @@ export function ProtobufSurface() {
     }
   }
 
-  function convertBinary(direction: 'hexToBase64' | 'base64ToHex'): void {
+  function convertBinary(direction: BinaryConversion): void {
     try {
       const output = direction === 'hexToBase64'
         ? convertProtobufBinary(hex, 'hex', 'base64')
         : convertProtobufBinary(base64, 'base64', 'hex')
       if (direction === 'hexToBase64') setBase64(output)
       else setHex(output)
+      setConvertOutput(direction === 'hexToBase64' ? 'base64' : 'hex')
       succeed('notice.converted')
       recordOperation(t(direction === 'hexToBase64' ? 'action.hexToBase64' : 'action.base64ToHex'), String(output.length), 'success', {
         inputText: direction === 'hexToBase64' ? hex : base64, outputText: output, metadata: { direction }
@@ -205,11 +201,10 @@ export function ProtobufSurface() {
     }
   }
 
-  async function copyBinary(): Promise<void> {
+  async function copyResult(): Promise<void> {
     try {
-      await clipboardApi.writeText(binaryInput)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1200)
+      await clipboardApi.writeText(copyText)
+      succeed('action.copied')
     } catch {
       setNotice({ key: 'error.clipboard' })
       setFailed(true)
@@ -217,27 +212,58 @@ export function ProtobufSurface() {
   }
 
   function rememberProtobuf(summary: string, inputText: string, outputText: string, extraData: string): void {
-    void localDataApi.saveFuncHistory({ funcType: 'protobuf', summary, inputText, outputText, extraData })
+    void localDataApi.saveFuncHistory({ funcType: 'protobuf', summary, inputText, outputText, extraData }).catch(() => undefined)
   }
 
   function applyProtobufHistory(record: { extraData: string | null; inputText: string; outputText: string }): void {
     const [historyTab, operation, historyMessage, historyFormat] = (record.extraData ?? '').split('|')
-    if (historyTab === 'json' || historyTab === 'wire' || historyTab === 'convert') setTab(historyTab)
-    if (historyMessage) setMessageName(historyMessage)
-    if (historyFormat === 'Hex' || historyFormat === 'Base64') setFormat(historyFormat === 'Base64' ? 'base64' : 'hex')
-    if (operation === 'jsonToBinary') { setJsonInput(record.inputText); setBinaryInput(record.outputText) }
-    else if (operation === 'binaryToJson') { setBinaryInput(record.inputText); setJsonInput(record.outputText) }
-    else if (operation === 'format') setSchema(record.outputText)
-    else if (operation === 'decode') {
-      setWireInput(record.inputText)
-      setWireOutput(record.outputText)
-      if (historyFormat === 'Hex' || historyFormat === 'Base64') setWireFormat(historyFormat === 'Base64' ? 'base64' : 'hex')
-    } else if (operation === 'hexToBase64') { setHex(record.inputText); setBase64(record.outputText) }
-    else if (operation === 'base64ToHex') { setBase64(record.inputText); setHex(record.outputText) }
+    if (historyTab === 'wire' && operation === 'decode') {
+      const restoredFormat = readBinaryFormat(historyFormat) ?? readBinaryFormat(historyMessage)
+      applyHistoryResult('wire', record.inputText, record.outputText, restoredFormat)
+    } else if (historyTab === 'json' || historyTab === 'convert') {
+      applyHistoryResult(operation, record.inputText, record.outputText, readBinaryFormat(historyFormat), historyMessage)
+    }
   }
 
-  function succeed(key: ProtobufMessageKey, values?: MessageValues): void {
-    setNotice({ key, values })
+  function applyHistoryResult(operation: string, inputText: string, outputText: string, restoredFormat?: ProtobufBinaryFormat, restoredMessage?: unknown): void {
+    switch (operation) {
+      case 'wire':
+        selectTab('wire')
+        setWireInput(inputText)
+        setWireOutput(outputText)
+        if (restoredFormat) setWireFormat(restoredFormat)
+        break
+      case 'hexToBase64':
+      case 'base64ToHex':
+        selectTab('convert')
+        setHex(operation === 'hexToBase64' ? inputText : outputText)
+        setBase64(operation === 'hexToBase64' ? outputText : inputText)
+        setConvertOutput(operation === 'hexToBase64' ? 'base64' : 'hex')
+        break
+      case 'format':
+        selectTab('json')
+        setSchema(outputText)
+        break
+      case 'jsonToBinary':
+      case 'binaryToJson':
+        selectTab('json')
+        setJsonInput(operation === 'jsonToBinary' ? inputText : outputText)
+        setBinaryInput(operation === 'jsonToBinary' ? outputText : inputText)
+        setJsonOutput(operation === 'jsonToBinary' ? 'binary' : 'json')
+        if (typeof restoredMessage === 'string' && restoredMessage) setMessageName(restoredMessage)
+        if (restoredFormat) setFormat(restoredFormat)
+        break
+    }
+  }
+
+  function selectTab(next: ProtobufTab): void {
+    setTab(next)
+    setNotice(undefined)
+    setFailed(false)
+  }
+
+  function succeed(key: ProtobufMessageKey): void {
+    setNotice({ key })
     setFailed(false)
   }
 
@@ -249,134 +275,135 @@ export function ProtobufSurface() {
   }
 
   return (
-    <main className="utility-workbench protobuf-workbench">
-      <header className="utility-header">
-        <h1 className="visually-hidden">Protobuf</h1>
-        <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-      </header>
-
-      <section className="utility-toolbar protobuf-toolbar">
-        <div className="protobuf-tabs" role="tablist">
-          {(['json', 'wire', 'convert'] as const).map((id) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{t(`tab.${id}`)}</button>
-          ))}
-        </div>
-        <PaneLayoutButton stacked={stacked} onChange={setStacked} />
-        <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
-        {tab === 'json' && <label className="utility-select">
-          {t('field.message')}
-          <select value={messageName} onChange={(event) => setMessageName(event.target.value)}>
-            {schemaInfo.messageNames.length
-              ? schemaInfo.messageNames.map((name) => <option key={name}>{name}</option>)
-              : <option value="">{t('field.noMessages')}</option>}
-          </select>
-        </label>}
-        {tab === 'json' && <div className="utility-segments">
-          {(['base64', 'hex'] as const).map((item) => (
-            <button
-              className={format === item ? 'utility-segment utility-segment--active' : 'utility-segment'}
-              type="button"
-              key={item}
-              onClick={() => switchFormat(item)}
-            >
-              {item.toUpperCase()}
+    <main className="protobuf-workbench">
+      <h1 className="visually-hidden">Protobuf</h1>
+      <header className="protobuf-toolbar">
+        <div className="utility-segments" role="tablist">
+          {tabs.map((id) => (
+            <button className={tab === id ? 'utility-segment utility-segment--active' : 'utility-segment'}
+              key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => selectTab(id)}>
+              {t(`tab.${id}`)}
             </button>
           ))}
-        </div>}
-        {tab === 'json' && <span className="protobuf-package"><FileCode2 />{schemaInfo.packageName || t('field.noPackage')}</span>}
-      </section>
+        </div>
+        <span className="protobuf-toolbar__drag" data-tauri-drag-region aria-hidden="true" />
+        <div className="protobuf-toolbar__layout"><PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly /></div>
+        <button className="toolbar-button" type="button" disabled={!copyText} onClick={() => void copyResult()}>
+          <Copy size={14} />{t('action.copy')}
+        </button>
+        <button className="toolbar-button" type="button" onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true })
+          setHistoryOpen(true)
+        }}><History size={14} />{t('action.history')}</button>
+      </header>
+      {noticeText && <p className={failed ? 'protobuf-notice protobuf-notice--error' : 'protobuf-notice'}
+        role={failed ? 'alert' : 'status'}>{noticeText}</p>}
 
-      {tab === 'json' && <ResizableColumns id="protobuf-json" stacked={stacked} className="protobuf-grid" initialPrimary={0.34} defaultSizes={[0.34, 0.66]} minPrimary={240} minSecondary={420}>
-        <section className="utility-editor-card protobuf-schema">
-          <header><span>{t('pane.schema')}</span><button className="utility-copy" type="button" onClick={formatProto}><Braces />{t('action.format')}</button><code>{t('pane.messages', { count: schemaInfo.messageNames.length })}</code></header>
+      {tab === 'json' && <ResizableColumns id="protobuf-json" stacked={stacked} className="protobuf-grid" initialPrimary={0.34}
+        defaultSizes={[0.34, 0.66]} minPrimary={240} minSecondary={420} overlayDivider>
+        <section className="protobuf-schema">
+          <header>
+            <span>{t('pane.schema')}</span>
+            <button className="toolbar-button" type="button" onClick={formatProto}><Braces size={14} />{t('action.format')}</button>
+          </header>
           <CodeEditor
-            ariaLabel="Protobuf schema"
+            ariaLabel={t('pane.schema')}
             value={schema}
             onChange={setSchema}
-            className="utility-code-editor"
+            className="protobuf-editor"
             lineWrapping={false}
           />
+          <div className="protobuf-schema__options">
+            <label>
+              {t('field.message')}
+              <input value={messageName} list="protobuf-message-types" spellCheck={false}
+                onChange={(event) => setMessageName(event.target.value)} />
+              <datalist id="protobuf-message-types">
+                {messageNames.map((name) => <option key={name} value={name} />)}
+              </datalist>
+            </label>
+            <label>
+              {t('field.binaryFormat')}
+              <BinaryFormatSelect format={format} onChange={setFormat} />
+            </label>
+          </div>
         </section>
 
         <section className="protobuf-convert" data-pane-layout={stacked ? 'stacked' : undefined}>
-          <section className="utility-editor-card">
-            <header><span>{t('pane.json')}</span><button className="utility-copy" type="button" onClick={encode}><Play />{t('action.encode')}</button></header>
-            <CodeEditor
-              ariaLabel={t('aria.json')}
-              value={jsonInput}
-              onChange={setJsonInput}
-              extensions={[json()]}
-              className="utility-code-editor"
-              lineWrapping={false}
-            />
-          </section>
+          <ProtobufEditorPane label="JSON" ariaLabel={t('aria.json')} language={jsonLanguage} value={jsonInput} onChange={setJsonInput} />
           <div className="protobuf-actions">
-            <button type="button" onClick={encode}><Binary />{t('action.encode')}</button>
-            <ArrowLeftRight className="pane-direction-arrow" />
-            <button type="button" onClick={decode}><FileCode2 />{t('action.decode')}</button>
+            <button className="primary-button" type="button" onClick={encode}>
+              <ArrowRight className="pane-direction-arrow" size={14} />{t('action.encode')}
+            </button>
+            <button className="secondary-button" type="button" onClick={decode}>
+              <ArrowLeft className="pane-direction-arrow" size={14} />{t('action.decode')}
+            </button>
           </div>
-          <section className="utility-editor-card">
-            <header>
-              <span>{t('pane.binary', { format: format.toUpperCase() })}</span>
-              <button className="utility-copy" type="button" disabled={!binaryInput} onClick={() => void copyBinary()}>
-                {copied ? <Clipboard /> : <Copy />}{t(copied ? 'action.copied' : 'action.copy')}
-              </button>
-            </header>
-            <CodeEditor
-              ariaLabel={t('aria.binary')}
-              value={binaryInput}
-              onChange={setBinaryInput}
-              className="utility-code-editor"
-              lineWrapping
-            />
-          </section>
+          <ProtobufEditorPane label={t('pane.binary', { format: electronBinaryFormat(format) })}
+            ariaLabel={t('aria.binary')} value={binaryInput} onChange={setBinaryInput} />
         </section>
       </ResizableColumns>}
 
       {tab === 'wire' && (
-        <ResizableThreeColumns id="protobuf-wire" stacked={stacked} className="protobuf-io" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
-          <section className="utility-editor-card">
-            <header><span>{t('pane.wireInput')}</span></header>
-            <CodeEditor ariaLabel={t('pane.wireInput')} value={wireInput} onChange={setWireInput} className="utility-code-editor" lineWrapping />
-          </section>
+        <ResizableThreeColumns id="protobuf-wire" stacked={stacked} className="protobuf-io" initialLeft={1} initialRight={1}
+          defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+          <ProtobufEditorPane label={t('pane.wireInput')} value={wireInput} onChange={setWireInput} />
           <div className="protobuf-actions">
-            <select aria-label={t('field.wireFormat')} value={wireFormat} onChange={(event) => setWireFormat(event.target.value as ProtobufBinaryFormat)}>
-              <option value="hex">Hex</option>
-              <option value="base64">Base64</option>
-            </select>
-            <button type="button" onClick={decodeWireInput}><Play />{t('action.decodeWire')}</button>
+            <BinaryFormatSelect ariaLabel={t('field.binaryFormat')} format={wireFormat} onChange={setWireFormat} />
+            <button className="primary-button" type="button" onClick={decodeWireInput}><Play size={14} />{t('action.decodeWire')}</button>
           </div>
-          <section className="utility-editor-card">
-            <header><span>{t('pane.wireOutput')}</span></header>
-            <CodeEditor ariaLabel={t('pane.wireOutput')} value={wireOutput} onChange={setWireOutput} readOnly className="utility-code-editor" lineWrapping />
-          </section>
+          <ProtobufEditorPane label={t('pane.wireOutput')} value={wireOutput} />
         </ResizableThreeColumns>
       )}
 
       {tab === 'convert' && (
-        <ResizableThreeColumns id="protobuf-convert" stacked={stacked} className="protobuf-io" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
-          <section className="utility-editor-card">
-            <header><span>Hex</span></header>
-            <CodeEditor ariaLabel="Hex" value={hex} onChange={setHex} className="utility-code-editor" lineWrapping />
-          </section>
+        <ResizableThreeColumns id="protobuf-convert" stacked={stacked} className="protobuf-io" initialLeft={1} initialRight={1}
+          defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+          <ProtobufEditorPane label="Hex" value={hex} onChange={setHex} />
           <div className="protobuf-actions">
-            <button type="button" onClick={() => convertBinary('hexToBase64')}><ArrowRight className="pane-direction-arrow" />{t('action.hexToBase64')}</button>
-            <button type="button" onClick={() => convertBinary('base64ToHex')}><ArrowLeft className="pane-direction-arrow" />{t('action.base64ToHex')}</button>
+            <button className="primary-button" type="button" onClick={() => convertBinary('hexToBase64')}>
+              <ArrowRight className="pane-direction-arrow" size={14} />{t('action.hexToBase64')}
+            </button>
+            <button className="secondary-button" type="button" onClick={() => convertBinary('base64ToHex')}>
+              <ArrowLeft className="pane-direction-arrow" size={14} />{t('action.base64ToHex')}
+            </button>
           </div>
-          <section className="utility-editor-card">
-            <header><span>Base64</span></header>
-            <CodeEditor ariaLabel="Base64" value={base64} onChange={setBase64} className="utility-code-editor" lineWrapping />
-          </section>
+          <ProtobufEditorPane label="Base64" value={base64} onChange={setBase64} />
         </ResizableThreeColumns>
       )}
 
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-        <span>{t('footer.capabilities')}</span>
-        <code>{session.summary}</code>
-      </footer>
-      {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {historyOpen && <FuncHistoryDialog funcType="protobuf" onClose={() => setHistoryOpen(false)} onApply={(record) => { applyProtobufHistory(record); setHistoryOpen(false) }} />}
+      {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
+      {historyOpen && <FuncHistoryDialog funcType="protobuf" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+        applyProtobufHistory(record)
+        setHistoryOpen(false)
+      }} />}
     </main>
+  )
+}
+
+function BinaryFormatSelect({ ariaLabel, format, onChange }: {
+  ariaLabel?: string
+  format: ProtobufBinaryFormat
+  onChange: (value: ProtobufBinaryFormat) => void
+}) {
+  return <select aria-label={ariaLabel} value={format} onChange={(event) => onChange(event.target.value as ProtobufBinaryFormat)}>
+    <option value="hex">Hex</option>
+    <option value="base64">Base64</option>
+  </select>
+}
+
+function ProtobufEditorPane({ label, ariaLabel = label, value, language, onChange }: {
+  label: string
+  ariaLabel?: string
+  value: string
+  language?: typeof jsonLanguage
+  onChange?: (value: string) => void
+}) {
+  return (
+    <section className="protobuf-pane">
+      <span>{label}</span>
+      <CodeEditor ariaLabel={ariaLabel} value={value} language={language} onChange={onChange} readOnly={!onChange}
+        className="protobuf-editor" lineWrapping={!language} />
+    </section>
   )
 }

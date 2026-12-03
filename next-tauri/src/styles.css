@@ -7098,23 +7098,20 @@ main.http-workbench {
   color: var(--muted);
 }
 
-/* Formal product tools: crypto, QR, Protobuf and color. */
+/* Formal product tools: crypto, QR and color. */
 .crypto-workbench,
 .qrcode-workbench,
-.protobuf-workbench,
 .color-workbench {
   grid-template-rows: auto auto minmax(300px, 1fr) auto;
 }
 
-.crypto-workbench .utility-segment,
-.protobuf-workbench .utility-segment {
+.crypto-workbench .utility-segment {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 
-.crypto-workbench .utility-segment svg,
-.protobuf-workbench .utility-segment svg {
+.crypto-workbench .utility-segment svg {
   width: 12px;
   height: 12px;
 }
@@ -7241,8 +7238,7 @@ main.http-workbench {
   gap: 9px;
 }
 
-.crypto-actions,
-.protobuf-actions {
+.crypto-actions {
   display: flex;
   align-items: stretch;
   justify-content: center;
@@ -7257,8 +7253,7 @@ main.http-workbench {
   padding: 0 14px 14px;
 }
 
-.crypto-actions button,
-.protobuf-actions button {
+.crypto-actions button {
   display: inline-flex;
   min-height: 32px;
   align-items: center;
@@ -7274,8 +7269,7 @@ main.http-workbench {
   font-weight: 650;
 }
 
-.crypto-actions svg,
-.protobuf-actions svg {
+.crypto-actions svg {
   width: 13px;
   height: 13px;
 }
@@ -7312,145 +7306,14 @@ main.http-workbench {
   margin-top: 6px;
 }
 
-.protobuf-tabs,
 .config-tabs {
   display: flex;
   gap: 6px;
 }
 
-.protobuf-tabs button[aria-selected='true'],
 .config-tabs button[aria-selected='true'] {
   background: var(--accent);
   color: var(--accent-contrast, #fff);
-}
-
-.protobuf-workbench {
-  grid-template-rows: auto auto minmax(340px, 1fr) auto;
-}
-
-.protobuf-toolbar {
-  flex-wrap: nowrap;
-}
-
-.protobuf-toolbar .utility-select {
-  max-width: min(420px, 48%);
-  flex: 1;
-}
-
-.protobuf-toolbar .utility-select select {
-  min-width: 0;
-  flex: 1;
-}
-
-.protobuf-package {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 5px;
-  overflow: hidden;
-  color: var(--subtle);
-  font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.protobuf-package svg {
-  width: 12px;
-  height: 12px;
-}
-
-.protobuf-grid.resizable-columns,
-.protobuf-io.resizable-columns {
-  height: 100%;
-  grid-template-rows: minmax(0, 1fr);
-}
-
-.protobuf-actions select {
-  width: 100%;
-  min-height: 32px;
-}
-
-.protobuf-side {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-rows: minmax(0, 1fr) minmax(90px, 0.32fr);
-  gap: 9px;
-}
-
-.protobuf-grid {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: minmax(250px, 0.7fr) minmax(400px, 1.3fr);
-  grid-template-rows: minmax(250px, 1fr) minmax(90px, 0.32fr);
-  gap: 9px;
-}
-
-.protobuf-schema {
-  grid-row: 1 / -1;
-}
-
-.protobuf-convert {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: minmax(180px, 1fr) 70px minmax(180px, 1fr);
-  gap: 7px;
-}
-
-.protobuf-actions > svg {
-  align-self: center;
-  color: var(--subtle);
-}
-
-.protobuf-wire {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
-  grid-template-rows: 32px minmax(0, 1fr);
-}
-
-.protobuf-wire > header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 9px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text);
-  font-size: 9px;
-}
-
-.protobuf-wire > header svg {
-  width: 12px;
-  height: 12px;
-  color: var(--accent);
-}
-
-.protobuf-wire > header button {
-  margin-left: auto;
-  padding: 3px 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface-muted);
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 8px;
-}
-
-.protobuf-wire pre {
-  margin: 0;
-  padding: 8px 10px;
-  overflow: auto;
-  color: var(--muted);
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  font-size: 8px;
-  line-height: 1.55;
-  white-space: pre-wrap;
 }
 
 .color-workbench {
@@ -7852,14 +7715,6 @@ main.http-workbench {
     grid-template-columns: minmax(210px, 1fr) 74px minmax(210px, 1fr);
   }
 
-  .protobuf-grid {
-    grid-template-columns: minmax(210px, 0.62fr) minmax(360px, 1.38fr);
-  }
-
-  .protobuf-convert {
-    grid-template-columns: minmax(160px, 1fr) 62px minmax(160px, 1fr);
-  }
-
   .color-grid {
     grid-template-columns: minmax(230px, 0.72fr) minmax(300px, 1.28fr);
   }
@@ -7868,19 +7723,16 @@ main.http-workbench {
 @media (max-width: 760px) {
   .crypto-workbench,
   .qrcode-workbench,
-  .protobuf-workbench,
   .color-workbench {
     overflow: auto;
   }
 
-  .crypto-editor-grid,
-  .protobuf-convert {
+  .crypto-editor-grid {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(180px, 1fr) auto minmax(180px, 1fr);
   }
 
-  .crypto-actions,
-  .protobuf-actions {
+  .crypto-actions {
     align-items: center;
     flex-direction: row;
   }
@@ -7894,19 +7746,11 @@ main.http-workbench {
     grid-template-columns: 1fr;
   }
 
-  .protobuf-actions > svg {
-    transform: rotate(90deg);
-  }
-
-  .protobuf-grid,
   .color-grid {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
   }
 
-  .protobuf-schema,
-  .protobuf-convert,
-  .protobuf-wire,
   .color-hero-card,
   .color-format-card,
   .color-scale-card,
@@ -7915,16 +7759,6 @@ main.http-workbench {
     min-height: 220px;
     grid-column: auto;
     grid-row: auto;
-  }
-
-  .protobuf-toolbar {
-    flex-wrap: wrap;
-  }
-
-  .protobuf-toolbar .utility-select {
-    width: 100%;
-    max-width: none;
-    flex-basis: 100%;
   }
 
   .color-scale {

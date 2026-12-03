@@ -1,0 +1,225 @@
+.protobuf-workbench {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--workspace);
+  container: protobuf / inline-size;
+}
+
+.protobuf-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--toolbar);
+}
+
+.protobuf-toolbar__drag {
+  flex: 1;
+  align-self: stretch;
+}
+
+.protobuf-toolbar button {
+  white-space: nowrap;
+}
+
+.protobuf-notice {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--success-text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.protobuf-notice--error {
+  color: var(--error-text);
+}
+
+.protobuf-workbench > .protobuf-grid,
+.protobuf-workbench > .protobuf-io {
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.protobuf-schema,
+.protobuf-pane {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+}
+
+.protobuf-schema {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 12px;
+  border-inline-end: 1px solid var(--border-soft);
+}
+
+.protobuf-schema > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.protobuf-pane > span,
+.protobuf-schema > header > span {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.protobuf-schema__options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(86px, 104px);
+  gap: 8px;
+}
+
+.protobuf-schema__options label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.protobuf-schema__options :is(input, select),
+.protobuf-actions select {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-body);
+  font-size: 11px;
+}
+
+.protobuf-schema__options :is(input, select):focus,
+.protobuf-actions select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.protobuf-editor {
+  min-height: 0;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+}
+
+.protobuf-editor .cm-editor {
+  height: 100%;
+}
+
+.protobuf-convert {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 124px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+}
+
+.protobuf-io > .protobuf-pane {
+  padding: 12px;
+}
+
+.protobuf-actions {
+  display: flex;
+  align-self: center;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.protobuf-actions button {
+  width: 100%;
+  min-height: 34px;
+  padding-inline: 7px;
+  font-size: 11px;
+}
+
+.protobuf-actions svg {
+  flex: 0 0 auto;
+}
+
+.protobuf-workbench > .protobuf-grid[data-pane-layout="stacked"] {
+  grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+.protobuf-workbench > .protobuf-io[data-pane-layout="stacked"],
+.protobuf-convert[data-pane-layout="stacked"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.protobuf-grid[data-pane-layout="stacked"] > .protobuf-schema {
+  border-inline-end: 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+[data-pane-layout="stacked"] > .protobuf-actions {
+  flex-flow: row wrap;
+  justify-content: center;
+  align-items: center;
+}
+
+[data-pane-layout="stacked"] > .protobuf-actions :is(select, button) {
+  width: auto;
+}
+
+@container protobuf (width < 800px) {
+  .protobuf-toolbar__layout,
+  .protobuf-grid .resize-separator,
+  .protobuf-io .resize-separator {
+    display: none;
+  }
+
+  .protobuf-workbench > .protobuf-grid.resizable-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(200px, 2fr) minmax(300px, 3fr);
+    overflow: auto;
+  }
+
+  .protobuf-workbench > .protobuf-io.resizable-columns,
+  .protobuf-convert {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(130px, 1fr) auto minmax(130px, 1fr);
+  }
+
+  .protobuf-workbench > .protobuf-io.resizable-columns {
+    overflow: auto;
+  }
+
+  .protobuf-schema {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .protobuf-actions {
+    flex-flow: row wrap;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .protobuf-actions :is(select, button) {
+    width: auto;
+  }
+
+  .protobuf-actions .pane-direction-arrow {
+    transform: rotate(90deg);
+  }
+}
