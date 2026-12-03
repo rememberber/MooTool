@@ -1,0 +1,24 @@
+.favorite-action-prompt {
+  padding-top: 2px;
+}
+
+.favorite-action-prompt input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--text-body);
+  background: var(--workspace);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.favorite-action-prompt input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.favorite-action-message {
+  white-space: pre-wrap;
+}

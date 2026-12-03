@@ -82,34 +82,3 @@
   color: var(--error-text);
   overflow-wrap: anywhere;
 }
-
-.managed-favorite-prompt {
-  padding-top: 2px;
-}
-
-.managed-favorite-prompt input {
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  color: var(--text-body);
-  background: var(--workspace);
-  border: 1px solid var(--border-control);
-  border-radius: 6px;
-  font: inherit;
-  font-size: 12px;
-}
-
-.managed-favorite-prompt input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.managed-favorite-message {
-  white-space: pre-wrap;
-}
-
-.tool-dialog-command.managed-favorite-primary {
-  color: var(--accent-contrast);
-  background: var(--accent-strong);
-  border-color: transparent;
-}

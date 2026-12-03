@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  BookMarked,
   Check,
   CheckCircle2,
   Clipboard,
@@ -287,8 +288,14 @@ export function ColorSurface() {
               <input value={hex} onChange={(event) => updateHex(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') updateHex(hex, t('history.input')) }} />
             </label>
             <button className="secondary-button" type="button" onClick={randomize}><Dices />{t('action.random')}</button>
-            <button className="toolbar-button" type="button" onClick={() => setFavoriteMode('save')}><Star size={14} />{t('action.favorite')}</button>
-            <button className="toolbar-button" type="button" onClick={() => setFavoriteMode('manage')}><Star size={14} />{t('action.favorites')}</button>
+            <button className="toolbar-button" type="button" onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true })
+              setFavoriteMode('save')
+            }}><Star size={14} />{t('action.favorite')}</button>
+            <button className="toolbar-button" type="button" onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true })
+              setFavoriteMode('manage')
+            }}><BookMarked size={14} />{t('action.favorites')}</button>
             <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
             <button className="secondary-button" type="button" disabled={sampling} onClick={() => void sampleScreen()}>
               <Pipette />{t(sampling ? 'action.waiting' : 'action.pickScreen')}
@@ -415,7 +422,7 @@ export function ColorSurface() {
       </ResizableColumns>
 
       <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
+        <span role="status">{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
         <span>{t('footer.capabilities')}</span>
         <code>{session.summary}</code>
       </footer>
@@ -427,7 +434,8 @@ export function ColorSurface() {
         />
       )}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {favoriteMode && <ColorFavoritesDialog color={formats.hex} open mode={favoriteMode} onClose={() => setFavoriteMode(null)} onApply={(value) => updateHex(value, t('history.favorites'))} />}
+      <ColorFavoritesDialog color={formats.hex} mode={favoriteMode} onClose={() => setFavoriteMode(null)}
+        onSaved={() => succeed('favorite.saved')} onApply={(value) => updateHex(value, t('history.favorites'))} />
       {historyOpen && <FuncHistoryDialog funcType="colorBoard" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         const color = (record.outputText || record.inputText).match(/#[0-9a-fA-F]{6}/)?.[0]
         if (color) updateHex(color, record.summary)

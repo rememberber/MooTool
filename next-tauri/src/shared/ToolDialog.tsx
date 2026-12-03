@@ -2,11 +2,12 @@ import { X } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import './toolDialog.css'
 
-export function ToolDialog({ title, closeLabel, onClose, footer, children, width = 760 }: {
+export function ToolDialog({ title, closeLabel, onClose, footer, overlay, children, width = 760 }: {
   title: string
   closeLabel: string
   onClose: () => void
   footer?: ReactNode
+  overlay?: ReactNode
   children: ReactNode
   width?: number
 }) {
@@ -33,7 +34,7 @@ export function ToolDialog({ title, closeLabel, onClose, footer, children, width
         event.stopPropagation()
         if (event.key !== 'Tab' || event.defaultPrevented) return
         const dialog = event.currentTarget
-        const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]'))
+        const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button, input, select, textarea, summary, a[href], [tabindex]'))
           .filter((element) => element.closest('dialog') === dialog && element.tabIndex >= 0
             && !element.matches(':disabled') && element.getClientRects().length > 0)
         const first = controls[0]
@@ -55,6 +56,7 @@ export function ToolDialog({ title, closeLabel, onClose, footer, children, width
       </header>
       <div className="tool-dialog__body">{children}</div>
       {footer && <footer className="tool-dialog__footer">{footer}</footer>}
+      {overlay}
     </dialog>
   )
 }

@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { localDataApi } from '../../platform/api/localDataApi'
 import type { FavoriteFolder, NamedFavorite } from '../../platform/contracts/localData'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
+import { FavoriteActionDialog } from './FavoriteActionDialog'
 import { toolFavoriteMessages } from './toolFavoriteMessages'
 import './managedFavoritesDialog.css'
 
@@ -212,41 +213,15 @@ function FavoritesWindow({ kind, currentValue, initialFolderId, onClose, onApply
         ))}
       </div>
 
-      {request && <FavoriteActionDialog request={request} onClose={() => setRequest(undefined)} onConfirm={(title) => completeRequest(request, title)} />}
-    </ToolDialog>
-  )
-}
-
-function FavoriteActionDialog({ request, onConfirm, onClose }: {
-  request: FavoriteRequest
-  onConfirm(title: string): void
-  onClose: () => void
-}) {
-  const { t } = useLocalizedMessages(toolFavoriteMessages)
-  const formId = useId()
-  const [title, setTitle] = useState(request.kind === 'rename' ? request.folder.title : '')
-  const prompt = request.kind === 'create' || request.kind === 'rename'
-  const message = request.kind === 'deleteFolder'
-    ? t('dialog.deleteExpressionFolderConfirm', { name: request.folder.title })
-    : request.kind === 'deleteRecords' ? `${t('dialog.delete')} (${request.ids.length})` : ''
-  return (
-    <ToolDialog width={420} title={t(prompt ? 'dialog.folderPrompt' : 'dialog.confirm')} closeLabel={t('dialog.close')} onClose={onClose} footer={
-      <>
-        <button className="tool-dialog-command" type="button" data-dialog-initial-focus={prompt ? undefined : true} onClick={onClose}>{t('dialog.cancel')}</button>
-        {prompt
-          ? <button className="tool-dialog-command managed-favorite-primary" form={formId} type="submit" disabled={!title.trim()}>{t('dialog.save')}</button>
-          : <button className="tool-dialog-command tool-dialog-command--danger" type="button" onClick={() => onConfirm('')}>{t('dialog.yes')}</button>}
-      </>
-    }>
-      {prompt ? (
-        <form id={formId} className="managed-favorite-prompt" onSubmit={(event) => {
-          event.preventDefault()
-          if (title.trim()) onConfirm(title)
-        }}>
-          <input data-dialog-initial-focus aria-label={t('dialog.folderName')} value={title}
-            onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTitle(event.currentTarget.value)} />
-        </form>
-      ) : <p className="tool-dialog-message managed-favorite-message">{message}</p>}
+      {request && (request.kind === 'create' || request.kind === 'rename'
+        ? <FavoriteActionDialog onClose={() => setRequest(undefined)} prompt={{
+          initialValue: request.kind === 'rename' ? request.folder.title : undefined,
+          onConfirm: (title) => completeRequest(request, title)
+        }} />
+        : <FavoriteActionDialog onClose={() => setRequest(undefined)} onConfirm={() => completeRequest(request, '')}
+          message={request.kind === 'deleteFolder'
+            ? t('dialog.deleteExpressionFolderConfirm', { name: request.folder.title })
+            : `${t('dialog.delete')} (${request.ids.length})`} />)}
     </ToolDialog>
   )
 }

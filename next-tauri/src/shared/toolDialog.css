@@ -118,6 +118,17 @@
   background: var(--desktop-button-hover, var(--control));
 }
 
+.tool-dialog-command.tool-dialog-command--primary {
+  color: var(--desktop-button-prominent-text, var(--accent-contrast));
+  background: var(--desktop-button-prominent, var(--accent-strong));
+  border-color: var(--desktop-button-prominent, var(--accent-strong));
+}
+
+.tool-dialog-command.tool-dialog-command--primary:hover:not(:disabled) {
+  background: var(--desktop-button-prominent-hover, var(--accent-strong));
+  border-color: var(--desktop-button-prominent-hover, var(--accent-strong));
+}
+
 .tool-dialog-command--danger {
   color: var(--error-text);
   background: var(--desktop-danger-bg, var(--error-bg));

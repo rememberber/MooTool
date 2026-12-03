@@ -242,6 +242,30 @@ test('expression favorites visual baseline', async ({ page }) => {
   await expect(favorites).toHaveScreenshot('expression-favorites-zh-light.png', visualScreenshotOptions)
 })
 
+test('Color favorites manager and save dialog have stable layouts', async ({ page }) => {
+  await open(page, '/?surface=color', 1440, 900)
+  await page.evaluate(() => {
+    const createTime = '2025-06-15 16:30:00'
+    localStorage.setItem('mootool.named-favorites.v1', JSON.stringify({
+      folders: [{ id: 5, kind: 'color', title: '工作配色', createTime }],
+      favorites: [
+        { id: 11, name: '晨光', value: '#DE8F7D' },
+        { id: 12, name: '海蓝', value: '#4F83CC' },
+        { id: 13, name: '薄荷', value: '#81C5A4' }
+      ].map((entry, sortOrder) => ({ ...entry, kind: 'color', folderId: 5, description: '', sortOrder, createTime }))
+    }))
+  })
+  await page.getByRole('button', { name: '收藏夹', exact: true }).click()
+  const manager = page.getByRole('dialog', { name: '收藏夹', exact: true })
+  await expect(manager.locator('article')).toHaveCount(3)
+  await expect(manager).toHaveScreenshot('color-favorites-zh-light.png', visualScreenshotOptions)
+  await manager.getByRole('button', { name: '关闭 收藏夹', exact: true }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
+  const save = page.getByRole('dialog', { name: '颜色收藏', exact: true })
+  await expect(save.locator('option:checked')).toHaveText('工作配色')
+  await expect(save).toHaveScreenshot('color-favorite-save-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')
