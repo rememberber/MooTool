@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { alternateTargetLanguage, includesTranslationQuery, languageLabel } from './translationTools'
+import { translationLanguageLabel } from '../../platform/contracts/translationLanguages'
+import { alternateTargetLanguage, includesTranslationQuery } from './translationTools'
 
 describe('translation tools', () => {
   it('provides stable language labels and alternate targets', () => {
-    expect(languageLabel('jp', 'zh-CN')).toBe('日语')
-    expect(languageLabel('unknown')).toBe('unknown')
+    expect(translationLanguageLabel('jp', 'zh-CN')).toBe('日语')
+    expect(translationLanguageLabel('zh-CN', 'en-US')).toBe('Chinese (Simplified)')
+    expect(translationLanguageLabel('unknown', 'en-US')).toBe('unknown')
     expect(alternateTargetLanguage('zh-CN')).toBe('en')
     expect(alternateTargetLanguage('en')).toBe('zh-CN')
   })

@@ -3,13 +3,8 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   Copy,
-  History,
   Languages,
-  Plus,
-  Save,
-  Search,
   Star,
-  Trash2,
   TriangleAlert,
   X
 } from 'lucide-react'
@@ -21,25 +16,24 @@ import { localDataApi } from '../../platform/api/localDataApi'
 import { settingsApi } from '../../platform/api/settingsApi'
 import { translationApi } from '../../platform/api/translationApi'
 import { ResizableColumns } from '../../shared/ResizableColumns'
-import type { SaveTranslationWordInput, TranslationHistory, TranslationWord } from '../../platform/contracts/localData'
+import type { SaveTranslationWordInput, TranslationHistory } from '../../platform/contracts/localData'
 import type { TranslationProvider } from '../../platform/contracts/translation'
-import { supportsTranslationLanguage } from '../../platform/contracts/translationLanguages'
+import { supportsTranslationLanguage, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { errorMessage } from '../../shared/errors'
-import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useSettings } from '../settings/SettingsProvider'
 import {
   alternateTargetLanguage,
-  languageLabel,
   providerLabel,
-  translationLanguages
+  translationErrorMessage
 } from './translationTools'
 import { formatTranslationName, namingFormats, splitIdentifiers, type NamingFormat } from './translationNaming'
 import { translationMessages } from './translationMessages'
+import { TranslationHistoryPanel, TranslationWordBook } from './TranslationRecordPanels'
 
 type TranslationTab = 'translate' | 'words' | 'history'
 type TranslationMessageKey = LocalizedMessageKey<typeof translationMessages>
@@ -66,8 +60,8 @@ export function TranslationSurface() {
   const suppressNextAutomaticTranslation = useRef(false)
   const hydratedDefaults = useRef(false)
   const languageName = useCallback(
-    (code: string) => languageLabel(code, locale, t('language.auto')),
-    [locale, t]
+    (code: string) => translationLanguageLabel(code, locale),
+    [locale]
   )
   const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
 
@@ -87,8 +81,8 @@ export function TranslationSurface() {
   useEffect(() => {
     if (!settingsReady || hydratedDefaults.current) return
     hydratedDefaults.current = true
-    if (translationLanguages.some((code) => code === settings.tools.translationSourceLang)) setSourceLang(settings.tools.translationSourceLang)
-    if (translationLanguages.some((code) => code === settings.tools.translationTargetLang) && settings.tools.translationTargetLang !== 'auto') setTargetLang(settings.tools.translationTargetLang)
+    if (translationLanguageCodes.some((code) => code === settings.tools.translationSourceLang)) setSourceLang(settings.tools.translationSourceLang)
+    if (translationLanguageCodes.some((code) => code === settings.tools.translationTargetLang) && settings.tools.translationTargetLang !== 'auto') setTargetLang(settings.tools.translationTargetLang)
     setProvider(settings.tools.translationProvider)
   }, [settings.tools.translationProvider, settings.tools.translationSourceLang, settings.tools.translationTargetLang, settingsReady])
   useOperationRestore('translation', (entry) => {
@@ -271,10 +265,16 @@ export function TranslationSurface() {
   function applyRecord(item: SaveTranslationWordInput | TranslationHistory) {
     cancelActive()
     suppressNextAutomaticTranslation.current = true
+    setTranslating(false)
+    setProviderUsed(undefined)
+    setFallbackUsed(false)
+    setFailed(false)
+    setNotice({ key: 'notice.ready' })
     setSource(item.sourceText)
     setTarget(item.targetText)
     setSourceLang(item.sourceLang)
     setTargetLang(item.targetLang)
+    persistDefaults({ translationSourceLang: item.sourceLang, translationTargetLang: item.targetLang })
     setTab('translate')
   }
 
@@ -324,10 +324,11 @@ export function TranslationSurface() {
           </ResizableColumns>
         </section>
       )}
-      {tab === 'words' && <WordBook provider={provider} timeoutMs={settings.network.translationTimeoutMs} onApply={applyRecord} />}
-      {tab === 'history' && <HistoryPanel onApply={applyRecord} />}
+      {tab === 'words' && <TranslationWordBook provider={provider} timeoutMs={settings.network.translationTimeoutMs}
+        onApply={applyRecord} onSaved={() => { setFailed(false); setNotice({ key: 'notice.wordUpdated' }) }} />}
+      {tab === 'history' && <TranslationHistoryPanel onApply={applyRecord} />}
       <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
+        <span role="status">{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
         <span>{t('footer.capabilities')}</span>
         <code>{session.summary}</code>
       </footer>
@@ -340,110 +341,7 @@ function LanguageSelect({ provider, value, includeAuto = false, onChange }: { pr
   const { t, locale } = useLocalizedMessages(translationMessages)
   return (
     <select aria-label={includeAuto ? t('aria.sourceLanguage') : t('aria.targetLanguage')} value={value} onChange={(event) => onChange(event.target.value)}>
-      {translationLanguages.map((code) => includeAuto || code !== 'auto' ? <option key={code} value={code} disabled={!supportsTranslationLanguage(provider, code, includeAuto)}>{languageLabel(code, locale, t('language.auto'))}</option> : null)}
+      {translationLanguageCodes.map((code) => includeAuto || code !== 'auto' ? <option key={code} value={code} disabled={!supportsTranslationLanguage(provider, code, includeAuto)}>{translationLanguageLabel(code, locale)}</option> : null)}
     </select>
-  )
-}
-
-const deepLErrorCodes = ['DEEPL_KEY_REQUIRED', 'DEEPL_INVALID_KEY', 'DEEPL_QUOTA_EXCEEDED', 'DEEPL_RATE_LIMITED', 'DEEPL_UNSUPPORTED_LANGUAGE', 'DEEPL_EMPTY_RESPONSE'] as const
-
-function translationErrorMessage(cause: unknown, t: (key: TranslationMessageKey) => string): string {
-  const message = errorMessage(cause)
-  const code = deepLErrorCodes.find((value) => message.includes(value))
-  return code ? t(`error.${code}`) : message
-}
-
-function WordBook({ provider, timeoutMs, onApply }: { provider: TranslationProvider; timeoutMs: number; onApply: (word: SaveTranslationWordInput) => void }) {
-  const { t, locale } = useLocalizedMessages(translationMessages)
-  const dialog = useDesktopDialog()
-  const [items, setItems] = useState<TranslationWord[]>([])
-  const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<SaveTranslationWordInput>()
-  const [error, setError] = useState('')
-  const load = useCallback(async () => {
-    try {
-      const next = await localDataApi.listTranslationWords(query)
-      setItems(next)
-      setSelected((current) => current ? next.find((item) => item.id === current.id) ?? undefined : next[0])
-    } catch (cause) {
-      setError(errorMessage(cause))
-    }
-  }, [query])
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void load() }, 100)
-    return () => window.clearTimeout(timer)
-  }, [load])
-
-  function add() {
-    setSelected({ sourceText: '', targetText: '', sourceLang: 'auto', targetLang: 'zh-CN', remark: '' })
-  }
-
-  async function save() {
-    if (!selected?.sourceText.trim()) return
-    try {
-      const saved = await localDataApi.saveTranslationWord(selected)
-      setSelected(saved)
-      await load()
-    } catch (cause) { setError(errorMessage(cause)) }
-  }
-
-  async function retranslate(): Promise<void> {
-    if (!selected?.sourceText.trim()) return
-    try {
-      if (provider === 'deepl' && !(await credentialApi.getDeepLStatus()).stored) throw new Error('DEEPL_KEY_REQUIRED')
-      const result = await translationApi.translate({
-        requestId: `word-${Date.now()}`,
-        text: selected.sourceText,
-        sourceLang: selected.sourceLang,
-        targetLang: selected.targetLang,
-        preferredProvider: provider,
-        timeoutMs
-      })
-      const saved = await localDataApi.saveTranslationWord({ ...selected, targetText: result.text })
-      setSelected(saved)
-      setError('')
-      await load()
-    } catch (cause) {
-      setError(translationErrorMessage(cause, t))
-    }
-  }
-
-  async function remove() {
-    if (!selected || !await dialog.confirm(t('confirm.deleteWord'), { dangerous: true })) return
-    if (selected.id) await localDataApi.deleteTranslationWord(selected.id)
-    setSelected(undefined)
-    await load()
-  }
-
-  return (
-    <ResizableColumns id="translation-words" className="translation-record-layout" initialPrimary={220} defaultSizes={[220, 780]} minPrimary={170} minSecondary={360}>
-      <aside><label className="translation-search"><Search /><input aria-label={t('search.words')} value={query} placeholder={t('search.words')} onChange={(event) => setQuery(event.target.value)} /></label><div>{items.map((item) => <button className={selected?.id === item.id ? 'translation-record translation-record--active' : 'translation-record'} type="button" key={item.id} onClick={() => setSelected(item)}><strong>{item.sourceText}</strong><span>{item.targetText}</span></button>)}</div><footer><button className="icon-button" type="button" aria-label={t('action.new')} onClick={add}><Plus /></button><button className="icon-button" type="button" disabled={!selected?.id} aria-label={t('action.delete')} onClick={() => void remove()}><Trash2 /></button></footer></aside>
-      <section>{selected ? <><header><span>{languageLabel(selected.sourceLang, locale, t('language.auto'))} → {languageLabel(selected.targetLang, locale, t('language.auto'))}</span><div><button type="button" onClick={() => onApply(selected)}><Languages />{t('action.apply')}</button><button type="button" onClick={() => void retranslate()}><History />{t('action.retranslate')}</button></div></header><CodeEditor ariaLabel={t('field.source')} value={selected.sourceText} onChange={(sourceText) => setSelected({ ...selected, sourceText })} className="utility-code-editor" lineWrapping /><CodeEditor ariaLabel={t('field.target')} value={selected.targetText} onChange={(targetText) => setSelected({ ...selected, targetText })} className="utility-code-editor" lineWrapping /><input aria-label={t('field.remark')} value={selected.remark} placeholder={t('field.remark')} onChange={(event) => setSelected({ ...selected, remark: event.target.value })} /><button type="button" onClick={() => void save()}><Save />{t('action.save')}</button></> : <div className="translation-empty">{t('words.empty')}</div>}{error && <p className="translation-error">{error}</p>}</section>
-    </ResizableColumns>
-  )
-}
-
-function HistoryPanel({ onApply }: { onApply: (item: TranslationHistory) => void }) {
-  const { t, locale } = useLocalizedMessages(translationMessages)
-  const dialog = useDesktopDialog()
-  const [items, setItems] = useState<TranslationHistory[]>([])
-  const [query, setQuery] = useState('')
-  const [error, setError] = useState('')
-  const load = useCallback(async () => {
-    try { setItems(await localDataApi.listTranslationHistory(query)) } catch (cause) { setError(errorMessage(cause)) }
-  }, [query])
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void load() }, 100)
-    return () => window.clearTimeout(timer)
-  }, [load])
-  async function clearHistory() {
-    if (await dialog.confirm(t('confirm.clearHistory'), { dangerous: true })) await localDataApi.clearTranslationHistory().then(load)
-  }
-  return (
-    <section className="translation-history-panel">
-      <header><label className="translation-search"><Search /><input value={query} placeholder={t('search.history')} onChange={(event) => setQuery(event.target.value)} /></label><button type="button" disabled={!items.length} onClick={() => void clearHistory()}><Trash2 />{t('action.clearAll')}</button></header>
-      <div>{items.length ? items.map((item) => <article key={item.id}><button type="button" onClick={() => onApply(item)}><header><strong>{languageLabel(item.sourceLang, locale, t('language.auto'))} → {languageLabel(item.targetLang, locale, t('language.auto'))}</strong><span>{item.translatorType} · {item.createTime}</span></header><p>{item.sourceText}</p><p>{item.targetText}</p></button><button type="button" aria-label={t('history.delete')} onClick={() => void localDataApi.deleteTranslationHistory(item.id).then(load)}><Trash2 /></button></article>) : <div className="translation-empty">{t('history.empty')}</div>}</div>
-      {error && <p className="translation-error">{error}</p>}
-    </section>
   )
 }

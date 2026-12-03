@@ -6063,14 +6063,9 @@ input:focus {
   border-bottom: 1px solid var(--border);
 }
 
-.translation-main,
-.translation-record-layout,
-.translation-history-panel {
+.translation-main {
   min-height: 0;
   overflow: hidden;
-}
-
-.translation-main {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
 }
@@ -6094,15 +6089,11 @@ input:focus {
 }
 
 .translation-toolbar select,
-.translation-toolbar button,
-.translation-record-layout button,
-.translation-history-panel button {
+.translation-toolbar button {
   min-height: 30px;
 }
 
-.translation-toolbar button,
-.translation-record-layout button,
-.translation-history-panel button {
+.translation-toolbar button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6114,9 +6105,7 @@ input:focus {
   color: var(--text);
 }
 
-.translation-toolbar button svg,
-.translation-record-layout button svg,
-.translation-history-panel button svg {
+.translation-toolbar button svg {
   width: 13px;
   height: 13px;
 }
@@ -6187,170 +6176,6 @@ input:focus {
   border-radius: 0;
 }
 
-.translation-record-layout {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-}
-
-.translation-record-layout > aside {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  min-height: 0;
-  border-right: 1px solid var(--border);
-}
-
-.translation-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 10px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--panel-strong);
-}
-
-.translation-search svg {
-  width: 13px;
-  height: 13px;
-  color: var(--subtle);
-}
-
-.translation-search input {
-  width: 100%;
-  min-height: 30px;
-  border: 0;
-  background: transparent;
-}
-
-.translation-record-layout > aside > div {
-  overflow: auto;
-  padding: 0 8px;
-}
-
-.translation-record {
-  width: 100%;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start !important;
-  margin-bottom: 5px;
-  padding: 7px 9px !important;
-  text-align: left;
-}
-
-.translation-record strong,
-.translation-record span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.translation-record span {
-  color: var(--subtle);
-  font-size: 10px;
-}
-
-.translation-record--active {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border)) !important;
-  background: color-mix(in srgb, var(--accent) 10%, var(--panel-strong)) !important;
-}
-
-.translation-record-layout > aside > footer {
-  display: flex;
-  gap: 6px;
-  padding: 9px;
-  border-top: 1px solid var(--border);
-}
-
-.translation-record-layout > section {
-  display: grid;
-  grid-template-rows: auto minmax(90px, 1fr) minmax(90px, 1fr) auto auto;
-  gap: 8px;
-  min-height: 0;
-  padding: 12px;
-}
-
-.translation-record-layout > section > header,
-.translation-history-panel > header,
-.translation-history-panel article header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.translation-record-layout textarea {
-  min-height: 90px;
-  resize: none;
-}
-
-.translation-record-layout .primary-button {
-  justify-self: end;
-}
-
-.translation-history-panel {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.translation-history-panel > header {
-  padding-right: 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.translation-history-panel > header .translation-search {
-  width: min(460px, 60vw);
-}
-
-.translation-history-panel > div {
-  overflow: auto;
-  padding: 10px 14px;
-}
-
-.translation-history-panel article {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 7px;
-  margin-bottom: 8px;
-}
-
-.translation-history-panel article > button:first-child {
-  display: block;
-  min-width: 0;
-  padding: 10px 12px;
-  text-align: left;
-}
-
-.translation-history-panel article header span {
-  color: var(--subtle);
-  font-size: 10px;
-}
-
-.translation-history-panel article p {
-  margin: 7px 0 0;
-  overflow: hidden;
-  color: var(--subtle);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.translation-history-panel article p:last-child {
-  color: var(--text);
-}
-
-.translation-empty {
-  display: grid;
-  place-items: center;
-  min-height: 120px;
-  color: var(--subtle);
-}
-
-.translation-error {
-  margin: 0;
-  color: var(--danger);
-}
-
 @media (max-width: 900px) {
   .translation-toolbar {
     grid-template-columns: minmax(110px, 1fr) auto minmax(110px, 1fr);
@@ -6371,11 +6196,6 @@ input:focus {
   .translation-editor-grid > section + section {
     border-top: 1px solid var(--border);
     border-left: 0;
-  }
-
-  .translation-record-layout {
-    grid-template-columns: 190px minmax(360px, 1fr);
-    overflow: auto;
   }
 }
 

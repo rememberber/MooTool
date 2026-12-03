@@ -266,6 +266,32 @@ test('Color favorites manager and save dialog have stable layouts', async ({ pag
   await expect(save).toHaveScreenshot('color-favorite-save-zh-light.png', visualScreenshotOptions)
 })
 
+test('Translation word book and history visual baselines', async ({ page }) => {
+  await open(page, '/?surface=translation', 1192, 900)
+  await page.evaluate(() => {
+    const createTime = '2025-06-15 16:30:00'
+    const rows = [
+      { id: 1, sourceText: 'Version control', targetText: '版本控制', sourceLang: 'en', targetLang: 'zh-CN' },
+      { id: 2, sourceText: 'Quick Notes', targetText: '随手记', sourceLang: 'en', targetLang: 'zh-CN' }
+    ]
+    localStorage.setItem('mootool-next-tauri:translation-words:v2', JSON.stringify(rows.map((row) => ({
+      ...row, createTime, modifiedTime: createTime, remark: '开发文档'
+    }))))
+    localStorage.setItem('mootool-next-tauri:translation-history:v2', JSON.stringify(rows.map((row) => ({
+      ...row, createTime, translatorType: 'bing'
+    }))))
+  })
+  await page.getByRole('button', { name: '单词本', exact: true }).click()
+  const words = page.locator('.translation-record-layout')
+  await expect(words.locator('.translation-record')).toHaveCount(2)
+  await expect(words.getByRole('textbox', { name: '备注（可选）' })).toHaveValue('开发文档')
+  await expect(words).toHaveScreenshot('translation-words-zh-light.png', visualScreenshotOptions)
+  await page.getByRole('button', { name: '历史记录', exact: true }).click()
+  const history = page.locator('.translation-history')
+  await expect(history.locator('article')).toHaveCount(2)
+  await expect(history).toHaveScreenshot('translation-history-zh-light.png', visualScreenshotOptions)
+})
+
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')

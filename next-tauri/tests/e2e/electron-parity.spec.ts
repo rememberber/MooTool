@@ -900,6 +900,122 @@ test('Color favorites keep card order, edit colors and remember the selected fol
   await expect(name).toHaveValue('Color-#112233')
 })
 
+test('Translation records keep the latest search, preserve edits and restore the saved language pair', async ({ page }) => {
+  await page.clock.install({ time: new Date('2025-06-15T08:30:00Z') })
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('translation-record-fixture')) return
+    sessionStorage.setItem('translation-record-fixture', 'true')
+    const createTime = '2025-06-15 16:30:00'
+    const rows = [
+      { id: 1, sourceText: 'Alpha phrase', targetText: 'Alpha result', sourceLang: 'en', targetLang: 'de' },
+      { id: 2, sourceText: 'Beta phrase', targetText: 'Beta result', sourceLang: 'en', targetLang: 'fra' },
+      { id: 3, sourceText: 'Gamma phrase', targetText: 'Gamma result', sourceLang: 'jp', targetLang: 'en' }
+    ]
+    localStorage.setItem('mootool-next-tauri:translation-words:v2', JSON.stringify(rows.map((row) => ({
+      ...row, createTime, modifiedTime: createTime, remark: 'Original note'
+    }))))
+    localStorage.setItem('mootool-next-tauri:translation-history:v2', JSON.stringify(rows.map((row) => ({
+      ...row, createTime, translatorType: 'bing'
+    }))))
+  })
+  await page.route('**/src/platform/api/localDataApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      for (const [kind, key] of [['words', 'listTranslationWords'], ['history', 'listTranslationHistory']]) {
+        const read = localDataApi[key];
+        localDataApi[key] = async query => {
+          const rows = await read(query);
+          if (query === 'Alpha') {
+            document.documentElement.setAttribute('data-search-' + kind, 'pending');
+            await new Promise(resolve => window.addEventListener('resume-search-' + kind, resolve, { once: true }));
+            document.documentElement.setAttribute('data-search-' + kind, 'finished');
+          }
+          return rows;
+        };
+      }
+    ` })
+  })
+  await page.route('**/src/platform/api/translationApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      translationApi.translate = async request => {
+        document.documentElement.setAttribute('data-translation-request', request.text);
+        return { text: 'New translation', provider: 'bing', fallbackUsed: false };
+      };
+    ` })
+  })
+  await page.goto('/?surface=translation')
+  await page.getByRole('button', { name: 'Word book', exact: true }).click()
+  const wordTab = page.locator('.translation-record-layout')
+  const wordSearch = wordTab.getByRole('textbox', { name: 'Search words, translations, or notes' })
+  await expect(wordTab.locator('.translation-record')).toHaveCount(3)
+  await wordSearch.fill('Alpha')
+  await expect(page.locator('html')).toHaveAttribute('data-search-words', 'pending')
+  await wordSearch.fill('Beta')
+  await expect(wordTab.locator('.translation-record')).toHaveText(['Beta phraseBeta result'])
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-search-words')))
+  await expect(page.locator('html')).toHaveAttribute('data-search-words', 'finished')
+  await expect(wordTab.locator('.translation-record')).toHaveText(['Beta phraseBeta result'])
+
+  const note = wordTab.getByRole('textbox', { name: 'Note (optional)' })
+  await note.fill('Draft note')
+  await wordSearch.fill('Gamma')
+  await expect(wordTab.locator('.translation-record')).toHaveText(['Gamma phraseGamma result'])
+  await expect(note).toHaveValue('Draft note')
+  const target = wordTab.getByRole('textbox', { name: 'Translation', exact: true })
+  await wordTab.getByRole('button', { name: 'Translate again', exact: true }).click()
+  await expect(target).toHaveText('New translation')
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:translation-words:v2')!))
+  expect(saved).toContainEqual(expect.objectContaining({
+    id: 2, sourceText: 'Beta phrase', targetText: 'New translation', targetLang: 'fra', remark: 'Draft note'
+  }))
+  await wordTab.getByRole('button', { name: 'Apply to translation', exact: true }).click()
+  await page.clock.runFor(650)
+  await expect(page.getByRole('combobox', { name: 'Target language', exact: true })).toHaveValue('fra')
+  await expect(page.locator('.translation-result .cm-content')).toHaveText('New translation')
+
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.locator('.translation-history')
+  const historySearch = history.getByRole('textbox', { name: 'Search source, translation, or language' })
+  await expect(history.locator('article')).toHaveCount(3)
+  const clear = history.locator(':scope > footer').getByRole('button', { name: 'Clear all', exact: true })
+  await historySearch.fill('Alpha')
+  await expect(page.locator('html')).toHaveAttribute('data-search-history', 'pending')
+  await historySearch.fill('Gamma')
+  await expect(history.locator('article')).toHaveCount(1)
+  await expect(history.getByText('Gamma result', { exact: true })).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-search-history')))
+  await expect(page.locator('html')).toHaveAttribute('data-search-history', 'finished')
+  await expect(history.getByText('Gamma result', { exact: true })).toBeVisible()
+  await history.getByRole('button', { name: /Gamma phrase/ }).click()
+  await page.clock.runFor(650)
+  await expect(page.locator('.translation-result .cm-content')).toHaveText('Gamma result')
+  await expect(page.locator('html')).toHaveAttribute('data-translation-request', 'Beta phrase')
+
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await expect(history.locator('article')).toHaveCount(3)
+  await history.locator('article').filter({ hasText: 'Gamma phrase' }).getByRole('button', { name: 'Delete record', exact: true }).click()
+  await expect(history.locator('article')).toHaveCount(2)
+  await historySearch.fill('Beta')
+  await expect(history.locator('article')).toHaveCount(1)
+  await clear.click()
+  const confirmation = page.getByRole('dialog', { name: 'Confirm action', exact: true })
+  await expect(confirmation.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(confirmation).toHaveCount(0)
+  await expect(clear).toBeFocused()
+  await clear.click()
+  await confirmation.getByRole('button', { name: 'Clear all', exact: true }).click()
+  await expect(history.getByText('No history yet', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('mootool-next-tauri:translation-history:v2'))).toBeNull()
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'Source language', exact: true })).toHaveValue('jp')
+  await expect(page.getByRole('combobox', { name: 'Target language', exact: true })).toHaveValue('en')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await expect(history.getByText('No history yet', { exact: true })).toBeVisible()
+})
+
 test('Message Board initializes the unsaved default in the configured language', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'ja-JP' } }))

@@ -1,24 +1,7 @@
+import type { LocalizedMessageKey } from '../../app/localizedMessages'
 import type { TranslationProvider } from '../../platform/contracts/translation'
-
-export const translationLanguages = [
-  'auto', 'zh-CN', 'cht', 'en', 'jp', 'kor', 'fra', 'de', 'spa', 'it', 'pt', 'ru',
-  'ara', 'th', 'vie', 'nl', 'pl', 'swe', 'fin', 'dan', 'cs', 'el', 'hu', 'rom',
-  'slo', 'bul', 'est', 'yue', 'wyw'
-] as const
-
-const displayLanguageCodes: Record<string, string> = {
-  'zh-CN': 'zh-Hans', cht: 'zh-Hant', en: 'en', jp: 'ja', kor: 'ko', fra: 'fr', de: 'de',
-  spa: 'es', it: 'it', pt: 'pt', ru: 'ru', ara: 'ar', th: 'th', vie: 'vi', nl: 'nl',
-  pl: 'pl', swe: 'sv', fin: 'fi', dan: 'da', cs: 'cs', el: 'el', hu: 'hu', rom: 'ro',
-  slo: 'sl', bul: 'bg', est: 'et', yue: 'yue', wyw: 'lzh'
-}
-
-export function languageLabel(code: string, locale = 'en-US', autoLabel = 'Auto detect'): string {
-  if (code === 'auto') return autoLabel
-  const displayCode = displayLanguageCodes[code]
-  if (!displayCode) return code
-  return new Intl.DisplayNames([locale], { type: 'language' }).of(displayCode) ?? code
-}
+import { errorMessage } from '../../shared/errors'
+import type { translationMessages } from './translationMessages'
 
 export function alternateTargetLanguage(code: string): string {
   return code === 'zh-CN' ? 'en' : 'zh-CN'
@@ -38,4 +21,12 @@ export function includesTranslationQuery(
   if (!normalized) return true
   return [item.sourceText, item.targetText, item.sourceLang, item.targetLang, item.remark ?? '']
     .some((value) => value.toLocaleLowerCase().includes(normalized))
+}
+
+const deepLErrorCodes = ['DEEPL_KEY_REQUIRED', 'DEEPL_INVALID_KEY', 'DEEPL_QUOTA_EXCEEDED', 'DEEPL_RATE_LIMITED', 'DEEPL_UNSUPPORTED_LANGUAGE', 'DEEPL_EMPTY_RESPONSE'] as const
+
+export function translationErrorMessage(cause: unknown, t: (key: LocalizedMessageKey<typeof translationMessages>) => string): string {
+  const message = errorMessage(cause)
+  const code = deepLErrorCodes.find((value) => message.includes(value))
+  return code ? t(`error.${code}`) : message
 }
