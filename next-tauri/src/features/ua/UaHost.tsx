@@ -13,7 +13,7 @@ export function UaHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="ua" title={t('title')}>
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <UaSurface />
+        <UaSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseUserAgent, uaPresets, UaToolError } from './uaTools'
+import { parseUserAgent, restoreUserAgent, uaPresets, UaToolError } from './uaTools'
 
 describe('User-Agent analyzer', () => {
   it('parses desktop browser, engine and OS without a CPU field', () => {
@@ -38,5 +38,18 @@ describe('User-Agent analyzer', () => {
     expect(() => parseUserAgent('')).toThrowError(
       expect.objectContaining<Partial<UaToolError>>({ code: 'empty' })
     )
+  })
+
+  it('uses complete saved results even when the current parser returns different fields', () => {
+    const source = uaPresets[0][1]
+    const saved = { ...parseUserAgent(source), browser: 'Archived browser' }
+    expect(restoreUserAgent(source, JSON.stringify(saved))).toEqual(saved)
+  })
+
+  it('falls back to the original user agent when historical output is unusable', () => {
+    const source = uaPresets[3][1]
+    expect(restoreUserAgent(source, '{"browser":{"name":"invalid"}}')).toEqual(parseUserAgent(source))
+    expect(restoreUserAgent(source, '{')).toEqual(parseUserAgent(source))
+    expect(restoreUserAgent(' ', 'null')).toBeNull()
   })
 })

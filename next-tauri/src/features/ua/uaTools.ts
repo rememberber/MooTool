@@ -52,3 +52,26 @@ export function parseUserAgent(value: string): UaResult {
     bot
   }
 }
+
+const resultTextFields = [
+  'browser', 'browserVersion', 'engine', 'engineVersion', 'os', 'osVersion',
+  'deviceType', 'deviceBrand', 'deviceModel'
+] as const satisfies readonly (keyof UaResult)[]
+
+function isUaResult(value: unknown): value is UaResult {
+  if (!value || typeof value !== 'object') return false
+  const fields = value as Record<string, unknown>
+  return resultTextFields.every((field) => typeof fields[field] === 'string') &&
+    typeof fields.mobile === 'boolean' && typeof fields.bot === 'boolean'
+}
+
+export function restoreUserAgent(source: string, output: string): UaResult | null {
+  let saved: unknown
+  try {
+    saved = JSON.parse(output)
+  } catch {
+    // Earlier records may have saved text instead of a parsed result.
+  }
+  if (isUaResult(saved)) return saved
+  return source.trim() ? parseUserAgent(source) : null
+}

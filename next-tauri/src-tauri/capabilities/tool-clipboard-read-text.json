@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tool-clipboard-read-text",
+  "description": "Native text clipboard access for the User-Agent parser's paste action.",
+  "webviews": ["tool-ua"],
+  "permissions": ["clipboard-manager:allow-read-text"]
+}

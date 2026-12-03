@@ -1188,6 +1188,105 @@ test('Full-screen clock handles Escape before the desktop window and restores fo
   await expect(page.locator('html')).toHaveAttribute('data-window-dismissed', 'true')
 })
 
+test('UA Parser keeps presets and pasted text separate from the parsed result', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.route('**/src/platform/api/clipboardApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const readText = clipboardApi.readText;
+      clipboardApi.readText = async () => {
+        const text = await readText();
+        if (document.documentElement.dataset.delayUaPaste) {
+          document.documentElement.dataset.uaPastePending = 'true';
+          await new Promise(resolve => window.addEventListener('resume-ua-paste', resolve, { once: true }));
+          document.documentElement.dataset.uaPasteFinished = 'true';
+        }
+        return text;
+      };
+    ` })
+  })
+  await page.goto('/?surface=ua')
+  const editor = page.getByRole('textbox', { name: 'User-Agent input', exact: true })
+  const preset = page.getByRole('combobox', { name: 'Choose a preset UA…' })
+  const result = page.getByRole('region', { name: 'Result', exact: true })
+  const value = (label: string) => result.locator('.ua-result-row').filter({ has: page.getByText(label, { exact: true }) }).locator('strong')
+  const parse = page.getByRole('button', { name: 'Parse', exact: true })
+  const paste = page.getByRole('button', { name: 'Paste', exact: true })
+  await expect(result.locator('.ua-result-row')).toHaveCount(11)
+  await expect(value('Browser')).toHaveText('Chrome')
+  await expect(value('Device type')).toHaveText('desktop')
+  await expect(preset).toHaveValue('')
+
+  await preset.selectOption({ label: 'Safari (iPhone)' })
+  await expect(editor).toContainText('iPhone')
+  await expect(preset.locator('option:checked')).toHaveText('Safari (iPhone)')
+  await expect(value('Browser')).toHaveText('Chrome')
+  await parse.click()
+  await expect(value('Browser')).toHaveText('Mobile Safari')
+  await expect(value('Mobile')).toHaveText('Yes')
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1')!)[0])
+  expect(saved).toEqual(expect.objectContaining({ funcType: 'uaParse', extraData: 'UaParse', inputText: expect.stringContaining('iPhone') }))
+  expect(JSON.parse(saved.outputText)).toEqual(expect.objectContaining({ browser: 'Mobile Safari', mobile: true }))
+  expect(JSON.parse(saved.outputText)).not.toHaveProperty('cpu')
+
+  await page.evaluate(() => navigator.clipboard.writeText('Mozilla/5.0 Googlebot/2.1'))
+  await paste.click()
+  await expect(editor).toHaveText('Mozilla/5.0 Googlebot/2.1')
+  await expect(preset).toHaveValue('')
+  await expect(value('Browser')).toHaveText('Mobile Safari')
+  await parse.click()
+  await expect(value('Crawler / Bot')).toHaveText('Yes')
+
+  await page.evaluate(() => { document.documentElement.dataset.delayUaPaste = 'true' })
+  await paste.click()
+  await expect(page.locator('html')).toHaveAttribute('data-ua-paste-pending', 'true')
+  await editor.fill('New manual value')
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-ua-paste')))
+  await expect(page.locator('html')).toHaveAttribute('data-ua-paste-finished', 'true')
+  await expect(editor).toHaveText('New manual value')
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect(editor).toBeEmpty()
+  await expect(result.locator('.ua-result-row')).toHaveCount(0)
+  await parse.click()
+  await expect(page.getByRole('alert')).toHaveText('Enter a User-Agent')
+  await preset.selectOption({ label: 'Safari (iPhone)' })
+  await expect(editor).toContainText('iPhone')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('UA Parser restores saved fields and recovers malformed legacy records from their input', async ({ page }) => {
+  const record = {
+    browser: 'Archived browser', browserVersion: '1', engine: 'Archived engine', engineVersion: '1', os: 'Archived OS',
+    osVersion: '1', deviceType: 'desktop', deviceBrand: 'Unknown', deviceModel: 'Unknown', mobile: false, bot: false
+  }
+  await page.addInitScript((saved) => {
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify([
+      { id: 1, funcType: 'uaParse', summary: 'Saved UA', inputText: 'legacy/1', outputText: JSON.stringify(saved), createTime: '2025-06-15 16:30:00' },
+      { id: 2, funcType: 'uaParse', summary: 'Malformed UA', inputText: 'curl/8.7.1', outputText: '{"browser":{"name":"unusable"}}', createTime: '2025-06-15 16:30:01' }
+    ]))
+  }, record)
+  await page.goto('/?surface=ua')
+  const opener = page.getByRole('button', { name: 'History', exact: true })
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  const editor = page.getByRole('textbox', { name: 'User-Agent input', exact: true })
+  const result = page.getByRole('region', { name: 'Result', exact: true })
+  await opener.click()
+  await history.getByRole('button', { name: /Saved UA/ }).click()
+  await expect(editor).toHaveText('legacy/1')
+  await expect(result.getByText('Archived browser', { exact: true })).toBeVisible()
+  await expect(opener).toBeFocused()
+  await opener.click()
+  await history.getByRole('button', { name: /Malformed UA/ }).click()
+  await expect(editor).toHaveText('curl/8.7.1')
+  await expect(result.locator('.ua-result-row').first().locator('strong')).toHaveText('Unknown')
+
+  await page.evaluate((saved) => window.dispatchEvent(new CustomEvent('mootool-operation-restore', { detail: {
+    id: 'ua-fixture', toolId: 'ua', inputText: 'From general history', outputText: JSON.stringify(saved), metadataJson: '{}'
+  } })), record)
+  await expect(editor).toHaveText('From general history')
+  await expect(result.getByText('Archived browser', { exact: true })).toBeVisible()
+})
+
 test('Message Board initializes the unsaved default in the configured language', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'ja-JP' } }))

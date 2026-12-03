@@ -4,6 +4,7 @@ export const uaMessages = defineMessages({
   'zh-CN': {
     'title': 'UA 分析', 'session.label': '会话', 'session.summary': '{browser} · {os} · {device}',
     'action.copy': '复制', 'action.copied': '已复制', 'action.paste': '粘贴', 'action.clear': '清空', 'action.parse': '解析', 'action.history': '历史', 'preset': '选择预设 UA…',
+    'result.title': '结果', 'action.dismiss': '关闭提示', 'error.pasteFailed': '无法粘贴，请检查剪贴板权限',
     'input.label': 'User-Agent 输入', 'result.correct': '请修正 User-Agent',
     'fact.browser': '浏览器', 'fact.browserVersion': '浏览器版本', 'fact.engine': '渲染引擎', 'fact.engineVersion': '引擎版本',
     'fact.os': '操作系统', 'fact.osVersion': '系统版本', 'fact.cpu': 'CPU 架构',
@@ -19,6 +20,7 @@ export const uaMessages = defineMessages({
   'en-US': {
     'title': 'UA Parser', 'session.label': 'Session', 'session.summary': '{browser} · {os} · {device}',
     'action.copy': 'Copy', 'action.copied': 'Copied', 'action.paste': 'Paste', 'action.clear': 'Clear', 'action.parse': 'Parse', 'action.history': 'History', 'preset': 'Choose a preset UA…',
+    'result.title': 'Result', 'action.dismiss': 'Dismiss message', 'error.pasteFailed': 'Unable to paste. Check clipboard permission.',
     'input.label': 'User-Agent input', 'result.correct': 'Correct the User-Agent',
     'fact.browser': 'Browser', 'fact.browserVersion': 'Browser version', 'fact.engine': 'Rendering engine', 'fact.engineVersion': 'Engine version',
     'fact.os': 'Operating system', 'fact.osVersion': 'OS version', 'fact.cpu': 'CPU architecture',
@@ -34,6 +36,7 @@ export const uaMessages = defineMessages({
   'ja-JP': {
     'title': 'UA 解析', 'session.label': 'セッション', 'session.summary': '{browser} · {os} · {device}',
     'action.copy': 'コピー', 'action.copied': 'コピー済み', 'action.paste': '貼り付け', 'action.clear': 'クリア', 'action.parse': '解析', 'action.history': '履歴', 'preset': 'プリセット UA を選択…',
+    'result.title': '結果', 'action.dismiss': '通知を閉じる', 'error.pasteFailed': '貼り付けできません。クリップボードの権限を確認してください。',
     'input.label': 'User-Agent 入力', 'result.correct': 'User-Agent を修正してください',
     'fact.browser': 'ブラウザー', 'fact.browserVersion': 'ブラウザー版', 'fact.engine': 'レンダリングエンジン', 'fact.engineVersion': 'エンジン版',
     'fact.os': 'OS', 'fact.osVersion': 'OS バージョン', 'fact.cpu': 'CPU アーキテクチャ',

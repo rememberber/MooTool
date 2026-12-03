@@ -870,7 +870,6 @@
 .utility-workbench > .encode-layout,
 .utility-workbench > .config-layout,
 .utility-workbench > .cron-content,
-.utility-workbench > .ua-content,
 .utility-workbench > .translation-main,
 .utility-workbench > .protobuf-grid,
 .utility-workbench > .color-grid,
@@ -1018,7 +1017,6 @@
 
 .regex-grid,
 .cron-content,
-.ua-content,
 .reformat-editor-grid,
 .text-diff-editors,
 .translation-editor-grid {
@@ -1034,7 +1032,6 @@
   grid-template-columns: minmax(460px, 1.6fr) minmax(260px, 0.8fr);
 }
 
-.ua-content,
 .reformat-editor-grid,
 .text-diff-editors,
 .translation-editor-grid {

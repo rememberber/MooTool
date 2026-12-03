@@ -1,16 +1,23 @@
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
   readImage as readNativeImage,
+  readText as readNativeText,
   writeImage as writeNativeImage,
   writeText as writeNativeText
 } from '@tauri-apps/plugin-clipboard-manager'
 
 export interface ClipboardApi {
+  readText(): Promise<string>
   writeText(value: string): Promise<void>
   readImageFile(): Promise<File | null>
   writeImageDataUrl(value: string): Promise<void>
 }
 
 const browserApi: ClipboardApi = {
+  readText: async () => {
+    if (!navigator.clipboard?.readText) throw new Error('Clipboard text is unavailable')
+    return navigator.clipboard.readText()
+  },
   writeText: async (value) => {
     if (!navigator.clipboard?.writeText) throw new Error('当前浏览器未开放剪贴板写入')
     await navigator.clipboard.writeText(value)
@@ -32,6 +39,7 @@ const browserApi: ClipboardApi = {
 
 export const clipboardApi: ClipboardApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__
   ? {
+      readText: () => getCurrentWebview().label === 'tool-ua' ? readNativeText() : browserApi.readText(),
       writeText: writeNativeText,
       readImageFile: async () => {
         const image = await readNativeImage()

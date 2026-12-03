@@ -4456,186 +4456,6 @@ input:focus {
   font-size: 9px;
 }
 
-.ua-workbench {
-  grid-template-rows: auto auto minmax(300px, 1fr) auto;
-}
-
-.ua-presets {
-  display: flex;
-  min-width: 0;
-  gap: 5px;
-  overflow: auto hidden;
-}
-
-.ua-presets button {
-  min-height: 29px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 8px;
-  white-space: nowrap;
-}
-
-.ua-presets button:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  color: var(--accent);
-}
-
-.ua-content {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: minmax(300px, 1fr) minmax(320px, 0.8fr);
-  gap: 9px;
-}
-
-.ua-input {
-  position: relative;
-}
-
-.ua-input > header > div {
-  display: flex;
-}
-
-.ua-clear {
-  color: var(--danger);
-}
-
-.ua-run {
-  position: absolute;
-  z-index: 2;
-  right: 12px;
-  bottom: 12px;
-  min-height: 34px;
-  padding-inline: 11px;
-  font-size: 9px;
-}
-
-.ua-result {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--surface);
-}
-
-.ua-result__hero {
-  display: grid;
-  min-width: 0;
-  min-height: 84px;
-  align-items: center;
-  padding: 14px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--accent-soft) 42%, var(--surface));
-  grid-template-columns: 42px minmax(0, 1fr) auto;
-  gap: 10px;
-}
-
-.ua-result__hero > svg {
-  width: 30px;
-  height: 30px;
-  color: var(--accent);
-}
-
-.ua-result__hero > div {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.ua-result__hero strong,
-.ua-result__hero span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ua-result__hero strong {
-  color: var(--text);
-  font-size: 14px;
-}
-
-.ua-result__hero span {
-  color: var(--muted);
-  font-size: 9px;
-}
-
-.ua-result__hero em {
-  padding: 4px 6px;
-  border-radius: 5px;
-  background: var(--accent);
-  color: white;
-  font-size: 7px;
-  font-style: normal;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-}
-
-.ua-result__hero--error {
-  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
-}
-
-.ua-result__hero--error > svg,
-.ua-result__hero--error strong {
-  color: var(--danger);
-}
-
-.ua-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.ua-result-row { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.ua-facts {
-  display: grid;
-  min-width: 0;
-  margin: 0;
-  padding: 10px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.ua-facts > div {
-  min-width: 0;
-  padding: 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-muted);
-}
-
-.ua-facts dt {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--subtle);
-  font-size: 8px;
-}
-
-.ua-facts dt svg {
-  width: 12px;
-  height: 12px;
-}
-
-.ua-facts dd {
-  margin: 6px 0 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: 10px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ua-facts small {
-  display: block;
-  margin-top: 3px;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .result-panel {
   display: grid;
   min-height: 176px;
@@ -5130,9 +4950,6 @@ input:focus {
     grid-template-columns: minmax(340px, 1.1fr) minmax(230px, 0.7fr);
   }
 
-  .ua-content {
-    grid-template-columns: minmax(260px, 1fr) minmax(280px, 0.8fr);
-  }
 }
 
 @media (max-width: 760px) {
@@ -5365,8 +5182,7 @@ input:focus {
   }
 
   .config-workbench,
-  .cron-workbench,
-  .ua-workbench {
+  .cron-workbench {
     overflow: auto;
   }
 
@@ -5405,10 +5221,6 @@ input:focus {
     grid-template-columns: repeat(2, minmax(100px, 1fr));
   }
 
-  .ua-content {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(210px, 0.8fr) minmax(300px, 1fr);
-  }
 }
 
 /* Immersive product-surface contract: one native host title, flat content chrome. */
