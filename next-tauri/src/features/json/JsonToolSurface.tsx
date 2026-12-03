@@ -356,7 +356,7 @@ export function JsonToolSurface() {
     }
   }, [vault?.rootPath, vaultDocument?.relativePath])
 
-  useExternalFileImport(async (path) => {
+  useExternalFileImport('json', async (path) => {
     importedPath.current = path
     await refreshVault(false)
     setVaultQuery('')

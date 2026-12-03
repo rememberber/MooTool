@@ -1,14 +1,18 @@
-import { History } from 'lucide-react'
-import { ArrowLeft, Copy, FileInput, Save, Search, Star, WandSparkles, X } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { html } from '@codemirror/lang-html'
+import { json } from '@codemirror/lang-json'
+import { markdown } from '@codemirror/lang-markdown'
+import { ArrowLeft, Copy, FileInput, History, Save, Search, Star, WandSparkles, X } from 'lucide-react'
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { homeTool, navigationToolCatalog, type ToolId } from '../../app/toolCatalog'
 import { useI18n } from '../../app/i18n'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
+import { importCommandResult, queuePreviewFileImport, type ImportedFileTool } from '../../platform/api/externalFilesApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { vaultApi } from '../../platform/api/vaultApi'
+import { CodeEditor } from '../../shared/CodeEditor'
 import { useSettings } from '../settings/SettingsProvider'
 import { commandActions, runCommandAction, searchCommandActions, type CommandAction, type CommandActionMatch } from './commandActions'
 import { commandPaletteMessages } from './commandPaletteMessages'
@@ -35,6 +39,7 @@ interface CommandPaletteProps {
   actionRequest?: { actionId: CommandActionId; sequence: number } | null
   onClose(): void
   onOpenTool(toolId: ToolId): void
+  onOpenImportedTool(toolId: ImportedFileTool): void
   onOpenHistory(): void
 }
 
@@ -43,11 +48,18 @@ type Result =
   | { kind: 'tool'; id: ToolId; label: string; detail: string; section?: 'tools' }
   | { kind: 'action'; match: CommandActionMatch; label: string; detail: string; section?: CommandSection }
 
-export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool, onOpenHistory }: CommandPaletteProps) {
+const previewLanguages = { text: undefined, json: json(), html: html(), markdown: markdown() }
+
+export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool, onOpenImportedTool, onOpenHistory }: CommandPaletteProps) {
   const { t: shell, toolTitle, groupTitle } = useI18n()
   const { t } = useLocalizedMessages(commandPaletteMessages)
   const { settings } = useSettings()
   const inputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLElement>(null)
+  const copyRef = useRef<HTMLButtonElement>(null)
+  const revision = useRef(0)
+  const running = useRef(false)
+  const requestedSelection = useRef<CommandActionId | undefined>(undefined)
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [preferences, setPreferences] = useState<CommandPaletteState>(loadCommandPaletteState)
@@ -57,8 +69,9 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
   const [saved, setSaved] = useState('')
   const [fileFormat, setFileFormat] = useState<CommandFileFormat>('text')
   const [error, setError] = useState('')
+  const [preferenceError, setPreferenceError] = useState('')
   const handledRequest = useRef(0)
-  const runRequestedAction = useRef<(match: CommandActionMatch) => void>(() => undefined)
+  const runRequestedAction = useEffectEvent((action: CommandAction) => { void chooseAction({ action }, true) })
 
   const results = useMemo(() => {
     const tools = matchingTools(query, toolTitle, groupTitle)
@@ -73,40 +86,53 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
     return [...tools, ...actions.map((match) => actionResult(match.action, t))]
   }, [groupTitle, preferences, query, t, toolTitle])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    requestedSelection.current = undefined
+    setBusy(false)
     setQuery('')
     setSelectedIndex(0)
     setPreview(null)
     setError('')
     setCopied(false)
     setSaved('')
+    setPreferenceError('')
     setPreferences(loadCommandPaletteState())
-    window.requestAnimationFrame(() => inputRef.current?.focus())
+    return () => {
+      revision.current += 1
+      running.current = false
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+    }
   }, [open])
 
   useEffect(() => {
     setSelectedIndex((current) => Math.min(current, Math.max(results.length - 1, 0)))
   }, [results.length])
 
-  useEffect(() => {
-    if (!open) return
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      if (preview) setPreview(null)
-      else onClose()
+  useLayoutEffect(() => {
+    if (!requestedSelection.current) return
+    const index = results.findIndex((item) => item.kind === 'action' && item.match.action.id === requestedSelection.current)
+    if (index >= 0) {
+      setSelectedIndex(index)
+      requestedSelection.current = undefined
     }
-    window.addEventListener('keydown', closeOnEscape, true)
-    return () => window.removeEventListener('keydown', closeOnEscape, true)
-  }, [onClose, open, preview])
+  }, [results])
+
+  useLayoutEffect(() => {
+    if (open) (preview ? copyRef.current : inputRef.current)?.focus({ preventScroll: true })
+  }, [open, preview])
+
+  useEffect(() => {
+    if (open && !preview) dialogRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [open, preview, selectedIndex, results])
 
   useEffect(() => {
     if (!open || !actionRequest || handledRequest.current === actionRequest.sequence) return
     handledRequest.current = actionRequest.sequence
     const action = commandActions.find((item) => item.id === actionRequest.actionId)
     if (!action) return
-    runRequestedAction.current({ action })
+    runRequestedAction(action)
   }, [actionRequest, open])
 
   if (!open) return null
@@ -116,57 +142,112 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
   const pinned = selectedActionId !== null && preferences.pinnedActionIds.includes(selectedActionId)
 
   function applyPreference(operation: CommandPaletteOperation): void {
-    setPreferences((current) => {
-      const next = updateCommandPaletteState(current, operation)
+    requestedSelection.current = operation.type === 'clear-recent'
+      ? selectedActionId ?? undefined
+      : operation.actionId
+    try {
+      const next = updateCommandPaletteState(loadCommandPaletteState(), operation)
       saveCommandPaletteState(next)
+      setPreferences(next)
+      setPreferenceError('')
       void syncTrayQuickActions(next, (id) => {
         const action = commandActions.find((item) => item.id === id)
         return action ? t(action.titleKey) : id
-      })
-      return next
-    })
+      }).catch(() => setPreferenceError(t('preferencesFailed')))
+    } catch {
+      setPreferenceError(t('preferencesFailed'))
+    }
   }
 
   function chooseTool(toolId: ToolId): void {
     onOpenTool(toolId)
+    closePalette()
+  }
+
+  function invalidate(): void {
+    revision.current += 1
+    running.current = false
+    setBusy(false)
+  }
+
+  function closePalette(): void {
+    invalidate()
     onClose()
   }
 
-  async function chooseAction(match: CommandActionMatch): Promise<void> {
-    if (busy) return
+  function back(): void {
+    invalidate()
+    if (preview) {
+      const index = results.findIndex((item) => item.kind === 'action' && item.match.action.id === preview.actionId)
+      setSelectedIndex(Math.max(0, index))
+    }
+    setPreview(null)
+    setError('')
+    setCopied(false)
+    setSaved('')
+  }
+
+  function beginRequest(replace = false): number | undefined {
+    if (running.current && !replace) return
+    running.current = true
     setBusy(true)
     setError('')
     setCopied(false)
     setSaved('')
+    return ++revision.current
+  }
+
+  function finishRequest(request: number): void {
+    if (revision.current === request) {
+      running.current = false
+      setBusy(false)
+    }
+  }
+
+  async function chooseAction(match: CommandActionMatch, replace = false): Promise<void> {
+    const request = beginRequest(replace)
+    if (request === undefined) return
+    if (replace) {
+      requestedSelection.current = match.action.id
+      setQuery(match.action.aliases[0])
+      setPreview(null)
+    }
     try {
       const text = await runCommandAction(match, readClipboardText, readClipboardHtml, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
+      if (revision.current !== request) return
       setFileFormat(commandOutputFormat(match.action.id))
       setPreview({ actionId: match.action.id, title: t(match.action.titleKey), text })
       applyPreference({ type: 'record', actionId: match.action.id })
     } catch (cause) {
-      setError(actionError(cause, t))
+      if (revision.current === request) setError(actionError(cause, t))
     } finally {
-      setBusy(false)
+      finishRequest(request)
     }
   }
-  runRequestedAction.current = (requested) => { void chooseAction(requested) }
 
   async function importResult(): Promise<void> {
-    if (!preview || busy) return
-    setBusy(true)
-    setError('')
+    if (!preview) return
+    const request = beginRequest()
+    if (request === undefined) return
     try {
       if (preview.text.length > 1_000_000) throw new Error('importFailed')
-      if (commandImportTarget(preview.actionId) === 'json') {
+      const tool = commandImportTarget(preview.actionId)
+      const syntax = commandNoteSyntax(preview.actionId)
+      if (window.__TAURI_INTERNALS__) {
+        await importCommandResult(tool === 'json'
+          ? { kind: tool, content: preview.text }
+          : { kind: tool, title: preview.title, content: preview.text, syntax })
+      } else if (tool === 'json') {
         JSON.parse(preview.text)
         const snapshot = await vaultApi.snapshot()
+        if (revision.current !== request) return
         if (!snapshot.rootPath) throw new Error('importFailed')
-        await vaultApi.save({
+        const saved = await vaultApi.save({
           relativePath: uniqueSnippetPath(snapshot.files.map((file) => file.relativePath)),
           content: preview.text,
           expectedFingerprint: null
         })
-        onOpenTool('json')
+        if (revision.current === request) queuePreviewFileImport(tool, saved.relativePath)
       } else {
         const created = await localDataApi.createNote({
           title: preview.title,
@@ -175,98 +256,135 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
           fontSize: settings.editor.quickNoteFontSize,
           lineWrap: settings.editor.softWrap
         })
-        await localDataApi.saveNote({ ...created, content: preview.text, syntax: commandNoteSyntax(preview.actionId) })
-        onOpenTool('quick-note')
+        const saved = await localDataApi.saveNote({ ...created, content: preview.text, syntax })
+        if (revision.current === request) queuePreviewFileImport(tool, saved.relativePath)
       }
-      onClose()
+      if (revision.current !== request) return
+      onOpenImportedTool(tool)
+      closePalette()
     } catch {
-      setError(t('importFailed'))
+      if (revision.current === request) setError(t('importFailed'))
     } finally {
-      setBusy(false)
+      finishRequest(request)
     }
   }
 
   async function saveResult(): Promise<void> {
-    if (!preview || busy) return
+    if (!preview || running.current) return
     if (fileFormat === 'json') {
       try { JSON.parse(preview.text) } catch { setError(t('invalidJsonSave')); return }
     }
     if (preview.text.length > 20 * 1024 * 1024) { setError(t('saveFailed')); return }
-    setBusy(true)
-    setError('')
-    setSaved('')
-    setCopied(false)
+    const request = beginRequest()
+    if (request === undefined) return
     try {
       const path = await userFilesApi.exportText(`clipboard.${commandFileExtensions[fileFormat]}`, preview.text)
-      if (path) setSaved(path)
+      if (path && revision.current === request) setSaved(path)
     } catch {
-      setError(t('saveFailed'))
+      if (revision.current === request) setError(t('saveFailed'))
     } finally {
-      setBusy(false)
+      finishRequest(request)
     }
   }
 
   async function copyResult(): Promise<void> {
     if (!preview) return
+    const request = beginRequest()
+    if (request === undefined) return
     try {
       await clipboardApi.writeText(preview.text)
-      setCopied(true)
-      setError('')
+      if (revision.current === request) setCopied(true)
     } catch {
-      setError(t('copyFailed'))
+      if (revision.current === request) setError(t('copyFailed'))
+    } finally {
+      finishRequest(request)
+    }
+  }
+
+  function choose(result: Result): void {
+    if (result.kind === 'tool') chooseTool(result.id)
+    else void chooseAction(result.match)
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLElement>): void {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (preview) back()
+      else closePalette()
+    } else if (event.key === 'Tab') {
+      const controls = dialogRef.current?.querySelectorAll<HTMLElement>('input, select:not(:disabled), button:not(:disabled):not([tabindex="-1"]), .cm-content[tabindex="0"]')
+      const first = controls?.[0]
+      const last = controls?.[controls.length - 1]
+      if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+        event.preventDefault()
+        const next = event.shiftKey ? last : first
+        next?.focus()
+      }
+    } else if (event.key === 'Enter' && event.target === copyRef.current) {
+      event.preventDefault()
+      if (!event.repeat) void copyResult()
+    } else if (!preview && event.target === inputRef.current) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const offset = event.key === 'ArrowDown' ? 1 : -1
+        setSelectedIndex((index) => Math.max(0, Math.min(index + offset, results.length - 1)))
+      } else if (event.key === 'Enter') {
+        event.preventDefault()
+        if (!event.repeat && results[selectedIndex]) choose(results[selectedIndex])
+      }
     }
   }
 
   return createPortal(
-    <div className="command-palette-backdrop" role="presentation" onMouseDown={onClose}>
-      <section className="command-palette" role="dialog" aria-modal="true" aria-label={shell('shell.search')} aria-busy={busy} onMouseDown={(event) => event.stopPropagation()}>
+    <div className="command-palette-backdrop" role="presentation" onMouseDown={closePalette}>
+      <section ref={dialogRef} className="command-palette" role="dialog" aria-modal="true" aria-label={shell('shell.search')} aria-busy={busy}
+        onKeyDown={handleKeyDown} onMouseDown={(event) => event.stopPropagation()}>
         <div className="command-palette__search">
-          {preview ? <button className="icon-button" type="button" aria-label={t('back')} onClick={() => setPreview(null)}><ArrowLeft /></button> : <Search aria-hidden="true" />}
+          {preview ? <button className="icon-button" type="button" aria-label={t('back')} onClick={back}><ArrowLeft /></button> : <Search aria-hidden="true" />}
           {preview ? <strong>{preview.title}</strong> : (
             <input
               ref={inputRef}
               value={query}
               placeholder={shell('shell.search')}
               aria-label={shell('shell.search')}
+              role="combobox" aria-expanded="true" aria-autocomplete="list"
               aria-controls="command-palette-results"
               aria-activedescendant={results[selectedIndex] ? resultId(results[selectedIndex]) : undefined}
-              onChange={(event) => { setQuery(event.target.value); setSelectedIndex(0); setError('') }}
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowDown') { event.preventDefault(); setSelectedIndex((current) => Math.min(current + 1, results.length - 1)) }
-                else if (event.key === 'ArrowUp') { event.preventDefault(); setSelectedIndex((current) => Math.max(current - 1, 0)) }
-                else if (event.key === 'Enter' && results[selectedIndex]) {
-                  event.preventDefault()
-                  const result = results[selectedIndex]
-                  if (result.kind === 'tool') chooseTool(result.id)
-                  else void chooseAction(result.match)
-                }
+              onChange={(event) => {
+                invalidate()
+                requestedSelection.current = undefined
+                setQuery(event.target.value)
+                setSelectedIndex(0)
+                setError('')
               }}
             />
           )}
-          {!preview && <button className="icon-button" type="button" aria-label={shell('shell.history')} title={shell('shell.history')} onClick={onOpenHistory}><History /></button>}
-          <button className="icon-button" type="button" aria-label={shell('settings.close')} onClick={onClose}><X /></button>
+          {!preview && <button className="icon-button" type="button" aria-label={shell('shell.history')} title={shell('shell.history')} onClick={() => { invalidate(); onOpenHistory() }}><History /></button>}
+          <button className="icon-button" type="button" aria-label={shell('settings.close')} onClick={closePalette}><X /></button>
         </div>
         {preview ? (
           <div className="command-palette__preview">
-            <textarea aria-label={t('preview')} readOnly value={preview.text} />
+            <CodeEditor className="command-palette__code" ariaLabel={t('preview')} readOnly value={preview.text}
+              language={previewLanguages[commandOutputFormat(preview.actionId)]} />
             <div className="command-palette__preview-actions">
-              <span role="status">{copied ? t('copied') : saved ? t('saved') : ''}</span>
-              <button type="button" disabled={busy} onClick={() => void copyResult()}><Copy />{t('copy')}</button>
-              <button type="button" disabled={busy} onClick={() => void importResult()}><FileInput />{t(commandImportTarget(preview.actionId) === 'json' ? 'importJson' : 'importNote')}</button>
-              <label>
-                <span className="visually-hidden">{t('fileFormat')}</span>
+              <span role="status" title={saved}>{copied ? t('copied') : saved ? t('saved') : ''}</span>
+              <button ref={copyRef} className="tool-dialog-command" type="button" aria-disabled={busy} onClick={() => void copyResult()}><Copy />{t('copy')}</button>
+              <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => void importResult()}><FileInput />{t(commandImportTarget(preview.actionId) === 'json' ? 'importJson' : 'importNote')}</button>
+              <div className="command-palette__export">
                 <select aria-label={t('fileFormat')} value={fileFormat} disabled={busy} onChange={(event) => { setFileFormat(event.target.value as CommandFileFormat); setError(''); setSaved('') }}>
                   <option value="text">.txt</option>
                   <option value="markdown">.md</option>
                   <option value="json">.json</option>
                   <option value="html">.html</option>
                 </select>
-              </label>
-              <button type="button" disabled={busy} onClick={() => void saveResult()}><Save />{t('save')}</button>
+                <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => void saveResult()}><Save />{t('save')}</button>
+              </div>
             </div>
           </div>
         ) : (
-          <div id="command-palette-results" className="command-palette__results" role="listbox">
+          <div id="command-palette-results" className="command-palette__results" role="listbox" aria-label={shell('shell.search')}>
             {results.length === 0 ? <p className="command-palette__empty">{shell('shell.searchEmpty')}</p> : results.map((result, index) => {
               const Icon = result.kind === 'tool' ? toolIcon(result.id) : WandSparkles
               return (
@@ -277,9 +395,10 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
                     className={index === selectedIndex ? 'command-result command-result--selected' : 'command-result'}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={index === selectedIndex}
                     onMouseEnter={() => setSelectedIndex(index)}
-                    onClick={() => { if (result.kind === 'tool') chooseTool(result.id); else void chooseAction(result.match) }}
+                    onClick={() => choose(result)}
                   >
                     <Icon aria-hidden="true" />
                     <span>{result.label}<small>{result.detail}</small></span>
@@ -292,11 +411,16 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
         )}
         {(selectedActionId || preferences.recentActionIds.length > 0) && (
           <div className="command-palette__preferences">
-            {selectedActionId && <button type="button" aria-pressed={pinned} disabled={busy} onClick={() => applyPreference({ type: 'pin', actionId: selectedActionId, pinned: !pinned })}><Star />{t(pinned ? 'unpin' : 'pin')}</button>}
-            {preferences.recentActionIds.length > 0 && <button type="button" onClick={() => applyPreference({ type: 'clear-recent' })}>{t('clearRecent')}</button>}
+            {selectedActionId && <button className="tool-dialog-command" type="button" aria-pressed={pinned} disabled={busy} onClick={() => applyPreference({ type: 'pin', actionId: selectedActionId, pinned: !pinned })}><Star />{t(pinned ? 'unpin' : 'pin')}</button>}
+            {preferences.recentActionIds.length > 0 && <button className="tool-dialog-command" type="button" onClick={() => {
+              applyPreference({ type: 'clear-recent' })
+              const next = preview ? copyRef.current : inputRef.current
+              next?.focus({ preventScroll: true })
+            }}>{t('clearRecent')}</button>}
           </div>
         )}
         {error && <p className="command-palette__error" role="alert">{error}</p>}
+        {preferenceError && <p className="command-palette__error" role="alert">{preferenceError}</p>}
         <footer className="command-palette__hint">{busy ? t('busy') : t(preview ? 'previewHint' : 'hint')}</footer>
       </section>
     </div>,

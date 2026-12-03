@@ -218,7 +218,7 @@ export function QuickNoteSurface() {
   const { sessionId, reportError } = useToolSessionReport('quick-note', session.digest, session.summary)
   const recordOperation = useOperationHistory('quick-note')
 
-  useExternalFileImport(async (path) => {
+  useExternalFileImport('quick-note', async (path) => {
     recordQuickNoteActivity('Import external file')
     const [loaded, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
     const imported = loaded.find((note) => note.relativePath === path)

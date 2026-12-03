@@ -56,6 +56,7 @@ import { HistoryPanel } from '../features/history/HistoryPanel'
 import { WebviewLab } from '../features/webviewLab/WebviewLab'
 import { runtimeApi } from '../platform/api/runtimeApi'
 import { historyApi } from '../platform/api/historyApi'
+import { shellToolWindows } from '../platform/api/toolWindowApi'
 import { desktopApi } from '../platform/api/desktopApi'
 import { checkProductUpdate, downloadProductUpdate } from '../features/settings/productUpdates'
 import { OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
@@ -468,7 +469,10 @@ export function App() {
             className="icon-ghost"
             type="button"
             aria-label={t('shell.search')}
-            onClick={() => setCommandPaletteOpen(true)}
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true })
+              setCommandPaletteOpen(true)
+            }}
           >
             <Search size={17} />
           </button>
@@ -623,6 +627,12 @@ export function App() {
           actionRequest={commandActionRequest}
           onClose={() => setCommandPaletteOpen(false)}
           onOpenTool={openTool}
+          onOpenImportedTool={(toolId) => {
+            openTool(toolId)
+            if (toolWindows.detached.has(toolId)) {
+              void shellToolWindows.focus(toolId).catch((cause: unknown) => setNotice(errorMessage(cause)))
+            }
+          }}
           onOpenHistory={() => { setCommandPaletteOpen(false); setHistoryOpen(true) }}
         />
         {historyOpen && <HistoryPanel limit={OPERATION_HISTORY_LIMIT} onClose={() => setHistoryOpen(false)} onRestore={restoreOperation} />}

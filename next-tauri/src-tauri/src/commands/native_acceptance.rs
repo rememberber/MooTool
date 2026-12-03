@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager};
 use tokio::time::sleep;
 
 use crate::{
+    commands::external_files::{CommandResultImport, import_command_result_owned},
     commands::tool_webview::{
         PRODUCT_TOOLS, close_tool_webview_owned, detach_tool_webview_owned,
         dock_tool_webview_owned, dock_tool_webview_with_visibility, open_tool_webview_owned,
@@ -24,7 +25,7 @@ use crate::{
         local_data::{OperationHistory, QuickNote},
         product_import::ProductImportRecords,
     },
-    repositories::local_data::LocalDataRepository,
+    repositories::{local_data::LocalDataRepository, vault::VaultRepository},
     state::ToolWebviewManager,
 };
 
@@ -345,12 +346,36 @@ async fn exercise_tool(
     let state = app.state::<ToolWebviewManager>();
     let initial_bounds = acceptance_bounds();
     let open_started_at = Instant::now();
+    let cold_json = r#"{"fixture":"command result before opening JSON"}"#;
+    let warm_json = r#"{"fixture":"second command result with JSON already open"}"#;
+    if tool_id == ManagedToolId::Json {
+        app.state::<VaultRepository>()
+            .import_document("acceptance-existing", "{}")?;
+        import_command_result_owned(
+            app,
+            CommandResultImport::Json {
+                content: cold_json.into(),
+            },
+        )
+        .map_err(|error| error.to_string())?;
+    }
     if tool_id == ManagedToolId::TextDiff {
         queue_text_diff_fixture(app, "before", "cold restore")?;
     }
     eprintln!("[native-acceptance] {}: open", tool_id.as_str());
     open_tool_webview_owned(app, state.inner(), tool_id, initial_bounds)
         .map_err(|error| error.to_string())?;
+    if tool_id == ManagedToolId::Json {
+        wait_for_command_json(state.inner(), cold_json).await?;
+        import_command_result_owned(
+            app,
+            CommandResultImport::Json {
+                content: warm_json.into(),
+            },
+        )
+        .map_err(|error| error.to_string())?;
+        wait_for_command_json(state.inner(), warm_json).await?;
+    }
     if tool_id == ManagedToolId::TextDiff {
         wait_for_text_diff_fixture(state.inner(), "cold restore").await?;
         queue_text_diff_fixture(app, "before", "live restore request")?;
@@ -467,6 +492,19 @@ async fn wait_for_text_diff_fixture(state: &ToolWebviewManager, right: &str) -> 
     Err("Text Diff did not compute the restored history fixture".into())
 }
 
+async fn wait_for_command_json(state: &ToolWebviewManager, content: &str) -> Result<(), String> {
+    let started_at = Instant::now();
+    while started_at.elapsed() < SESSION_TIMEOUT {
+        let snapshot = state.snapshot(ManagedToolId::Json);
+        if let Ok(digest) = serde_json::from_str::<serde_json::Value>(&snapshot.state_digest)
+            && digest["contentLength"].as_u64() == Some(content.len() as u64)
+        {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Err("JSON did not open the newly imported command result".into())
+}
 async fn measure_memory_scaling(app: &AppHandle) -> Result<MemoryScalingReport, String> {
     sleep(Duration::from_millis(750)).await;
     let idle_bytes = process_tree_memory_bytes()?;

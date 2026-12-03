@@ -7,7 +7,7 @@ use std::{
     sync::Mutex,
 };
 
-use tauri::{AppHandle, Emitter, Manager, Url, Webview};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Url, Webview};
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
 };
@@ -101,6 +101,100 @@ pub fn take_external_file_import(caller: Webview, app: AppHandle) -> AppResult<O
         .map_err(|_| "External file queue is unavailable")?
         .imported
         .remove(label))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum CommandResultImport {
+    Json {
+        content: String,
+    },
+    QuickNote {
+        title: String,
+        content: String,
+        syntax: String,
+    },
+}
+
+#[tauri::command]
+pub async fn import_command_result(
+    caller: Webview,
+    app: AppHandle,
+    input: CommandResultImport,
+) -> AppResult<()> {
+    if caller.label() != "main" {
+        return Err("Command result import belongs to the main workbench".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || import_command_result_owned(&app, input))
+        .await
+        .map_err(|error| format!("Command result import failed: {error}"))?
+}
+
+pub(crate) fn import_command_result_owned(
+    app: &AppHandle,
+    input: CommandResultImport,
+) -> AppResult<()> {
+    let (tool, path) = match input {
+        CommandResultImport::Json { content } => {
+            validate_command_result_length(&content)?;
+            serde_json::from_str::<serde::de::IgnoredAny>(&content)
+                .map_err(|_| "Command result is not valid JSON")?;
+            let path = app
+                .state::<VaultRepository>()
+                .import_document("snippet", &content)?;
+            (ManagedToolId::Json, path)
+        }
+        CommandResultImport::QuickNote {
+            title,
+            content,
+            syntax,
+        } => {
+            validate_command_result_length(&content)?;
+            if !matches!(
+                syntax.as_str(),
+                "text/plain" | "text/markdown" | "text/html"
+            ) {
+                return Err("Invalid command result note format".into());
+            }
+            let editor = app.state::<SettingsRepository>().snapshot().editor;
+            let vault = super::quick_note_files::open_vault(app)?;
+            super::quick_note_files::import_sqlite_notes(
+                &vault,
+                &app.state::<LocalDataRepository>(),
+            )?;
+            let note = vault.create_with_content(NewQuickNote {
+                title: &title,
+                parent: "",
+                content: &content,
+                syntax: &syntax,
+                font_name: &editor.quick_note_font_name,
+                font_size: editor.quick_note_font_size.into(),
+                line_wrap: editor.soft_wrap,
+            })?;
+            (ManagedToolId::QuickNote, note.relative_path)
+        }
+    };
+    publish_imported_file(app, tool, path)?;
+    Ok(())
+}
+
+fn validate_command_result_length(content: &str) -> Result<(), String> {
+    if content.encode_utf16().count() > 1_000_000 {
+        return Err("Command result exceeds 1000000 characters".into());
+    }
+    Ok(())
+}
+
+fn publish_imported_file(app: &AppHandle, tool: ManagedToolId, path: String) -> Result<(), String> {
+    let label = tool.webview_label();
+    app.state::<ExternalFiles>()
+        .0
+        .lock()
+        .map_err(|_| "External file queue is unavailable")?
+        .imported
+        .insert(label, path);
+    let _ = app.emit_to(EventTarget::webview(label), IMPORTED_EVENT, ());
+    Ok(())
 }
 
 fn start_queue(app: &AppHandle) {
@@ -197,12 +291,7 @@ fn process_file(app: &AppHandle, path: &Path) {
             (ManagedToolId::QuickNote, note.relative_path)
         };
         let label = tool.webview_label();
-        app.state::<ExternalFiles>()
-            .0
-            .lock()
-            .map_err(|_| "External file queue is unavailable")?
-            .imported
-            .insert(label, imported);
+        publish_imported_file(app, tool, imported)?;
         super::desktop::emit_open_tool(app, if json { "json" } else { "quick-note" })?;
         if let Some(webview) = app.get_webview(label) {
             let window = webview.window();
@@ -211,7 +300,6 @@ fn process_file(app: &AppHandle, path: &Path) {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
-            let _ = app.emit_to(label, IMPORTED_EVENT, ());
         }
         Ok(())
     })();

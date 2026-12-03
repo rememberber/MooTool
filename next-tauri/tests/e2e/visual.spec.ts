@@ -72,7 +72,7 @@ test('main shell and compact navigation remain usable', async ({ page }) => {
 
   await page.keyboard.press('ControlOrMeta+K')
   await expect(page.getByRole('dialog')).toBeVisible()
-  await page.getByRole('textbox', { name: /搜索|Search|検索/ }).fill('JSON')
+  await page.getByRole('combobox', { name: /搜索|Search|検索/ }).fill('JSON')
   await page.keyboard.press('Enter')
   await expect(page.locator('.nav-button[aria-label="JSON"]')).toHaveAttribute('aria-current', 'page')
 

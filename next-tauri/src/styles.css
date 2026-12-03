@@ -452,6 +452,8 @@ svg {
 }
 
 .command-palette {
+  display: flex;
+  flex-direction: column;
   width: min(620px, 100%);
   max-height: min(620px, 76vh);
   overflow: hidden;
@@ -464,6 +466,7 @@ svg {
 .command-palette__search {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 10px;
   min-height: 54px;
   padding: 8px 10px 8px 16px;
@@ -473,6 +476,14 @@ svg {
 .command-palette__search > svg {
   flex: 0 0 auto;
   color: var(--muted);
+}
+
+.command-palette__search > strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .command-palette__search input {
@@ -494,6 +505,7 @@ svg {
 }
 
 .command-palette__results {
+  min-height: 0;
   max-height: min(550px, calc(76vh - 55px));
   padding: 7px;
   overflow: auto;
@@ -507,23 +519,48 @@ svg {
 }
 
 .command-palette__preview {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  padding: 8px;
-  gap: 8px;
+  padding: 16px;
+  gap: 12px;
+  overflow: auto;
 }
 
-.command-palette__preview textarea {
-  min-height: 160px;
-  resize: vertical;
+.command-palette__preview .command-palette__code {
+  height: min(240px, 36vh);
+  min-height: 110px;
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
 }
 
 .command-palette__preview-actions,
 .command-palette__preferences {
   display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  padding: 0 8px 8px;
+}
+
+.command-palette__preview-actions > [role='status'] {
+  flex: 1 1 100%;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.command-palette__export {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.command-palette__preferences {
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-soft);
 }
 
 .command-palette__error,

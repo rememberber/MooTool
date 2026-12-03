@@ -189,6 +189,90 @@ test('Electron import previews and reports custom tool groups', async ({ page })
   await expect(page.locator('.settings-import-result')).toContainText('Groups imported 1 · skipped 1')
 })
 
+test('command palette copies from the keyboard and ignores a superseded clipboard read', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      readText: () => new Promise<string>((resolve) => {
+        localStorage.setItem('palette-clipboard-started', 'true')
+        window.addEventListener('palette-clipboard-ready', () => resolve('stale clipboard'), { once: true })
+      }),
+      writeText: async (value: string) => { localStorage.setItem('palette-clipboard-value', value) }
+    } })
+  })
+  await page.goto('/')
+  const opener = page.getByRole('button', { name: 'Search tools', exact: true })
+  await opener.click()
+  const palette = page.getByRole('dialog', { name: 'Search tools' })
+  const input = palette.getByRole('combobox')
+  await expect(input).toBeFocused()
+  await input.fill('clipboard text')
+  await input.press('Enter')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('palette-clipboard-started'))).toBe('true')
+  await input.fill('uuid')
+  await input.press('ArrowDown')
+  await expect(palette.getByRole('option', { name: /Generate UUID/ })).toHaveAttribute('aria-selected', 'true')
+  await input.press('Enter')
+  const code = palette.getByRole('textbox', { name: 'Result preview' })
+  const uuid = /^[a-f0-9-]{36}$/i
+  await expect(code).toHaveText(uuid)
+  await page.evaluate(() => window.dispatchEvent(new Event('palette-clipboard-ready')))
+  await expect(code).toHaveText(uuid)
+  const copy = palette.getByRole('button', { name: 'Copy result' })
+  await expect(copy).toBeFocused()
+  await copy.press('Enter')
+  await expect(palette.getByText('Result copied', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('palette-clipboard-value'))).toMatch(uuid)
+  await page.keyboard.press('Escape')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('uuid')
+  await page.keyboard.press('Escape')
+  await expect(palette).toHaveCount(0)
+  await expect(opener).toBeFocused()
+})
+
+test('command imports select the exact new JSON or note even when another document is open', async ({ page }) => {
+  await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const documents = new Map([['existing.json', '{"old":true}'], ['snippet.json', '{"previous":true}']]);
+      vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath: '/fixture-json',
+        files: [...documents.keys()].map(relativePath => ({ relativePath, sizeBytes: 10, modifiedAt: 1 }))
+      });
+      vaultApi.read = async (relativePath) => ({ relativePath, content: documents.get(relativePath), fingerprint: relativePath, modifiedAt: 1 });
+      vaultApi.save = async ({ relativePath, content }) => {
+        if (documents.has(relativePath)) throw Error('The imported result would overwrite a file');
+        documents.set(relativePath, content);
+        return vaultApi.read(relativePath);
+      };
+    ` })
+  })
+
+  await page.goto('/')
+  const navigation = page.locator('.tool-nav')
+  await navigation.getByRole('button', { name: 'JSON', exact: true }).click()
+  const jsonEditor = page.locator('.json-workbench .cm-content').first()
+  await expect(jsonEditor).toHaveText('{"old":true}')
+  const opener = page.getByRole('button', { name: 'Search tools', exact: true })
+  const palette = page.getByRole('dialog', { name: 'Search tools' })
+  const input = palette.getByRole('combobox')
+  await opener.click()
+  await input.fill('json format {"new":1}')
+  await input.press('Enter')
+  await expect(palette.getByRole('textbox', { name: 'Result preview' })).toContainText('"new": 1')
+  await palette.getByRole('button', { name: 'Import to JSON workspace' }).click()
+  await expect(palette).toHaveCount(0)
+  await expect(jsonEditor).toContainText('"new": 1')
+  await expect(page.locator('.json-vault').getByText('snippet (2).json', { exact: true })).toBeVisible()
+
+  await opener.click()
+  await input.fill('clipboard text Imported note fixture')
+  await input.press('Enter')
+  await palette.getByRole('button', { name: 'Import to Quick Note' }).click()
+  await expect(palette).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Clipboard plain text')
+  await expect(page.getByRole('textbox', { name: 'Quick Note Markdown content' })).toHaveText('Imported note fixture')
+})
+
 test('Markdown outline jumps to headings in the editor and the rendered note', async ({ page }) => {
   await page.addInitScript(() => {
     const content = [
@@ -1974,8 +2058,8 @@ test('Message Board shares the preview with presentation and restores the editor
   await present.click()
   await page.keyboard.press('ControlOrMeta+K')
   const palette = page.getByRole('dialog')
-  await palette.getByRole('textbox').fill('Calculator')
-  await palette.getByRole('textbox').press('Enter')
+  await palette.getByRole('combobox').fill('Calculator')
+  await palette.getByRole('combobox').press('Enter')
   await expect(page.getByRole('button', { name: 'Calculator', exact: true })).toHaveAttribute('aria-current', 'page')
   await openBoard()
   await expect(editor).toBeVisible()
@@ -2234,7 +2318,7 @@ test('Layout settings update the sidebar immediately and visibility applies only
   await expect(page.locator('.nav-group--favorites').getByRole('button', { name: 'JSON', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Search tools', exact: true }).click()
-  const search = page.getByRole('dialog').getByRole('textbox')
+  const search = page.getByRole('dialog').getByRole('combobox')
   await search.fill('JSON')
   await page.getByRole('option', { name: /^JSON\s+Development & Format/i }).click()
   await expect(recent.getByRole('button', { name: 'JSON', exact: true })).toBeVisible()
