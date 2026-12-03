@@ -13,7 +13,7 @@ export function VariablesHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="variables" title={t('title')}>
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <VariablesSurface />
+        <VariablesSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

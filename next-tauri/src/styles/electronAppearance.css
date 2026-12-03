@@ -545,7 +545,6 @@ select {
 :root .code-runtime-toolbar,
 :root .quick-note-main-toolbar,
 :root .host-toolbar,
-:root .variables-toolbar,
 :root .image-toolbar {
   align-items: center;
   min-height: 48px;
@@ -611,8 +610,7 @@ select {
 
 :root .utility-toolbar > .utility-segments[role='tablist'],
 :root .network-tabs,
-:root .translation-tabs,
-:root .variables-tabs {
+:root .translation-tabs {
   align-self: flex-end;
   padding: 0 0 0;
   background: transparent;
@@ -623,8 +621,7 @@ select {
 
 :root .utility-toolbar > .utility-segments[role='tablist'] .utility-segment,
 :root .network-tabs .utility-segment,
-:root .translation-tabs .utility-segment,
-:root .variables-tabs .utility-segment {
+:root .translation-tabs .utility-segment {
   height: 37px;
   border-radius: 6px 6px 0 0;
   font-size: 13px;
@@ -632,8 +629,7 @@ select {
 
 :root .utility-toolbar > .utility-segments[role='tablist'] .utility-segment--active,
 :root .network-tabs .utility-segment--active,
-:root .translation-tabs .utility-segment--active,
-:root .variables-tabs .utility-segment--active {
+:root .translation-tabs .utility-segment--active {
   background: transparent;
   box-shadow: inset 0 -2px 0 var(--accent-strong);
   color: var(--text-strong);

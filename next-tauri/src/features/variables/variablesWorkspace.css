@@ -1,0 +1,326 @@
+.variables-workspace {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--surface-elevated);
+  -webkit-font-smoothing: antialiased;
+}
+
+.variables-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+  padding-right: 10px;
+  background: var(--toolbar);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.variables-tablist {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: 2px;
+  min-height: 45px;
+  padding: 7px 10px 0;
+}
+
+.variables-tablist button {
+  position: relative;
+  height: 37px;
+  padding: 0 14px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.variables-tablist button:hover {
+  color: var(--text-body);
+  background: var(--control);
+}
+
+.variables-tablist button[aria-selected='true'] {
+  color: var(--text-strong);
+}
+
+.variables-tablist button[aria-selected='true']::after {
+  position: absolute;
+  inset: auto 12px 0;
+  height: 2px;
+  background: var(--accent-strong);
+  content: '';
+}
+
+.variables-drag-zone {
+  min-height: 24px;
+  flex: 1;
+  align-self: stretch;
+}
+
+.variables-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.variables-scope select {
+  height: 34px;
+  padding-inline: 8px 10px;
+  font-weight: 600;
+}
+
+.variables-search {
+  display: flex;
+  width: min(260px, 38%);
+  min-width: 80px;
+  height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--desktop-control-border, var(--border-control));
+  border-radius: var(--desktop-control-radius, 9px);
+  box-shadow: var(--desktop-control-shadow);
+}
+
+.variables-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--desktop-control-focus);
+}
+
+.variables-search svg {
+  width: 13px;
+  height: 13px;
+}
+
+:root .variables-search input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  color: var(--text-body);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  font-size: 12px;
+}
+
+.variables-header-actions,
+.variables-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.variables-toolbar-button,
+.variables-row-actions button {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 9px;
+  color: var(--text-body);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--desktop-control-radius, 9px);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.variables-toolbar-button:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.variables-toolbar-button svg,
+.variables-row-actions svg {
+  width: 16px;
+  height: 16px;
+}
+
+.variables-row-actions {
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.variables-row-actions button {
+  width: 34px;
+  flex: 0 0 34px;
+  padding: 0;
+  color: var(--text-muted);
+  background: var(--control);
+  font-size: 12px;
+}
+
+.variables-row-actions button:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--control-active);
+}
+
+.variables-table-wrap {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.variables-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+
+.variables-data-table th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--text-faint);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.variables-data-table th:first-child { width: 34%; }
+.variables-data-table th:last-child { width: 116px; }
+
+.variables-data-table td {
+  height: 36px;
+  padding: 5px 10px;
+  overflow: hidden;
+  color: var(--text-body);
+  border-bottom: 1px solid var(--border-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.variables-data-table td code {
+  color: var(--editor-text);
+  font-size: 11px;
+}
+
+.variables-data-table .variables-empty {
+  height: 120px;
+  color: var(--text-faint);
+  text-align: center;
+  white-space: normal;
+}
+
+.variables-footer {
+  display: flex;
+  min-height: 30px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 11px;
+  color: var(--text-faint);
+  background: var(--toolbar);
+  border-top: 1px solid var(--border-soft);
+  font-size: 11px;
+}
+
+.variables-notice {
+  position: fixed;
+  z-index: 450;
+  right: 22px;
+  bottom: 46px;
+  display: flex;
+  max-width: min(420px, calc(100vw - 44px));
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px 7px 12px;
+  color: var(--text-body);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  box-shadow: 0 14px 34px var(--shadow);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.variables-notice[data-failed='true'],
+.variables-edit-error {
+  color: var(--error-text);
+}
+
+.variables-edit-form,
+.variables-edit-form label {
+  display: grid;
+  gap: 14px;
+}
+
+.variables-edit-form label {
+  min-width: 0;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.tool-dialog .variables-edit-form :is(input, textarea, select) {
+  width: 100%;
+  height: 34px;
+  min-height: 0;
+  padding: 0 10px;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--desktop-control-radius, 9px);
+}
+
+.tool-dialog .variables-edit-form textarea {
+  min-height: 120px;
+  padding: 9px 10px;
+  resize: vertical;
+  font: 11px/1.5 var(--font-mono, monospace);
+}
+
+.variables-edit-form p,
+.variables-delete-message {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.variables-edit-form .variables-edit-hint {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+@media (max-width: 880px) {
+  .variables-header {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 0 10px 6px;
+  }
+
+  .variables-tablist {
+    flex-basis: 100%;
+    padding-inline: 0;
+  }
+
+  .variables-search {
+    flex: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .variables-header-actions { margin-left: auto; }
+  .variables-data-table th:first-child { width: 30%; }
+}

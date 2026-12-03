@@ -6,7 +6,7 @@ export const variablesMessages = defineMessages({
     'state.revealed': '已显示', 'state.redacted': '已脱敏', 'notice.loading': '正在读取 Tauri 进程环境…',
     'notice.revealed': '敏感变量已临时显示，请注意屏幕共享与剪贴板', 'notice.redacted': '环境变量已读取，敏感值默认脱敏',
     'error.revealFirst': '请先显式显示敏感值再复制', 'notice.copied': '{name} 已复制', 'error.clipboard': '复制失败，请检查剪贴板权限',
-    'search.placeholder': '搜索名称或值', 'summary.sensitive': '{count} 项敏感变量', 'action.redact': '重新脱敏',
+    'search.placeholder': '搜索', 'summary.sensitive': '{count} 项敏感变量', 'action.redact': '重新脱敏',
     'action.reveal': '显示敏感值', 'action.refresh': '刷新', 'column.name': '名称', 'column.value': '值', 'column.action': '操作',
     'badge.sensitive': '敏感', 'action.copied': '已复制', 'action.copy': '复制', 'empty': '没有匹配的环境变量',
     'scope.aria': '环境变量作用域', 'scope.process': '当前进程（只读）', 'scope.runtime': '代码运行环境', 'action.add': '新增', 'action.edit': '编辑', 'action.delete': '删除', 'action.export': '导出',
@@ -17,7 +17,7 @@ export const variablesMessages = defineMessages({
     'scopeHint.user': '持久写入当前用户；新终端和应用启动后生效', 'scopeHint.system': '写入全局环境，可能需要管理员授权', 'scopeHint.process': '完整显示当前环境；编辑后可保存为用户变量或系统变量',
     'field.key': '键', 'field.value': '值', 'count.line': '显示 {count} / {total} 项', 'targetScope': '保存到', 'editor.addTitle': '新增环境变量', 'editor.editTitle': '编辑环境变量',
     'applyHint': '保存后会直接修改系统配置。已运行的程序通常需要重启才能读取新值。', 'notice.saved': '环境变量已更新', 'notice.removed': '环境变量已删除', 'confirm.remove': '确定删除环境变量“{key}”吗？', 'empty.none': '暂无变量，点击“新增”创建',
-    'action.cancel': '取消', 'action.save': '保存',
+    'action.cancel': '取消', 'action.save': '保存', 'action.close': '关闭',
     'host.loading': '正在加载环境变量…'
   },
   'en-US': {
@@ -25,7 +25,7 @@ export const variablesMessages = defineMessages({
     'state.revealed': 'Revealed', 'state.redacted': 'Redacted', 'notice.loading': 'Reading the Tauri process environment…',
     'notice.revealed': 'Sensitive values are temporarily visible; take care with screen sharing and clipboard use', 'notice.redacted': 'Environment loaded with sensitive values redacted by default',
     'error.revealFirst': 'Explicitly reveal sensitive values before copying', 'notice.copied': '{name} copied', 'error.clipboard': 'Copy failed; check clipboard permission',
-    'search.placeholder': 'Search names or values', 'summary.sensitive': '{count} sensitive entries', 'action.redact': 'Redact again',
+    'search.placeholder': 'Search', 'summary.sensitive': '{count} sensitive entries', 'action.redact': 'Redact again',
     'action.reveal': 'Reveal sensitive values', 'action.refresh': 'Refresh', 'column.name': 'Name', 'column.value': 'Value', 'column.action': 'Action',
     'badge.sensitive': 'Sensitive', 'action.copied': 'Copied', 'action.copy': 'Copy', 'empty': 'No matching environment variables',
     'scope.aria': 'Environment variable scope', 'scope.process': 'Current process (read-only)', 'scope.runtime': 'Code runtime environment', 'action.add': 'Add', 'action.edit': 'Edit', 'action.delete': 'Delete', 'action.export': 'Export',
@@ -36,7 +36,7 @@ export const variablesMessages = defineMessages({
     'scopeHint.user': 'Saved for this user; applies to newly started terminals and applications', 'scopeHint.system': 'Saved globally and may require administrator approval', 'scopeHint.process': 'Shows the complete current environment; edits can be saved for the user or system',
     'field.key': 'Key', 'field.value': 'Value', 'count.line': 'Showing {count} of {total}', 'targetScope': 'Save to', 'editor.addTitle': 'Add Environment Variable', 'editor.editTitle': 'Edit Environment Variable',
     'applyHint': 'Saving updates the operating-system configuration directly. Running applications usually need to restart to read the new value.', 'notice.saved': 'Environment variable updated', 'notice.removed': 'Environment variable deleted', 'confirm.remove': 'Delete environment variable “{key}”?', 'empty.none': 'No variables yet. Select Add to create one.',
-    'action.cancel': 'Cancel', 'action.save': 'Save',
+    'action.cancel': 'Cancel', 'action.save': 'Save', 'action.close': 'Close',
     'host.loading': 'Loading Environment Variables…'
   },
   'ja-JP': {
@@ -44,7 +44,7 @@ export const variablesMessages = defineMessages({
     'state.revealed': '表示中', 'state.redacted': '秘匿済み', 'notice.loading': 'Tauri プロセス環境を読み込み中…',
     'notice.revealed': '機密変数を一時表示しています。画面共有とクリップボードに注意してください', 'notice.redacted': '環境変数を読み込みました。機密値は既定で秘匿されます',
     'error.revealFirst': 'コピーする前に機密値を明示的に表示してください', 'notice.copied': '{name} をコピーしました', 'error.clipboard': 'コピーに失敗しました。クリップボード権限を確認してください',
-    'search.placeholder': '名前または値を検索', 'summary.sensitive': '機密変数 {count} 件', 'action.redact': '再び秘匿',
+    'search.placeholder': '検索', 'summary.sensitive': '機密変数 {count} 件', 'action.redact': '再び秘匿',
     'action.reveal': '機密値を表示', 'action.refresh': '更新', 'column.name': '名前', 'column.value': '値', 'column.action': '操作',
     'badge.sensitive': '機密', 'action.copied': 'コピー済み', 'action.copy': 'コピー', 'empty': '一致する環境変数はありません',
     'scope.aria': '環境変数のスコープ', 'scope.process': '現在のプロセス（読み取り専用）', 'scope.runtime': 'コード実行環境', 'action.add': '追加', 'action.edit': '編集', 'action.delete': '削除', 'action.export': 'エクスポート',
@@ -55,7 +55,7 @@ export const variablesMessages = defineMessages({
     'scopeHint.user': 'このユーザーに保存され、新しく起動するターミナルとアプリに反映されます', 'scopeHint.system': 'システム全体に保存され、管理者の承認が必要な場合があります', 'scopeHint.process': '現在の環境をすべて表示し、編集内容をユーザーまたはシステムに保存できます',
     'field.key': 'キー', 'field.value': '値', 'count.line': '{count} / {total} 件を表示', 'targetScope': '保存先', 'editor.addTitle': '環境変数を追加', 'editor.editTitle': '環境変数を編集',
     'applyHint': '保存すると OS の設定が直接更新されます。実行中のアプリは通常、再起動後に新しい値を読み込みます。', 'notice.saved': '環境変数を更新しました', 'notice.removed': '環境変数を削除しました', 'confirm.remove': '環境変数「{key}」を削除しますか？', 'empty.none': '変数がありません。「追加」から作成できます。',
-    'action.cancel': 'キャンセル', 'action.save': '保存',
+    'action.cancel': 'キャンセル', 'action.save': '保存', 'action.close': '閉じる',
     'host.loading': '環境変数を読み込み中…'
   }
 })
