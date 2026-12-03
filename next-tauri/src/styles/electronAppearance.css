@@ -654,7 +654,6 @@ select {
 :root .runtime-output-card,
 :root .http-request-card,
 :root .http-response-card,
-:root .qrcode-preview-card,
 :root .color-hero-card,
 :root .home-card {
   background: var(--surface);

@@ -1016,6 +1016,82 @@ test('Translation records keep the latest search, preserve edits and restore the
   await expect(history.getByText('No history yet', { exact: true })).toBeVisible()
 })
 
+test('QR history restores the generated settings and detaches the previous scan image', async ({ page }) => {
+  await page.addInitScript(() => {
+    const createTime = '2025-06-15 16:30:00'
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify([
+      { id: 1, funcType: 'qrCode', summary: 'Legacy scan', inputText: 'legacy.png', outputText: 'previous result', extraData: '{', createTime },
+      { id: 2, funcType: 'calculator', summary: 'Other tool record', inputText: '1 + 1', outputText: '2', createTime }
+    ]))
+  })
+  await page.goto('/?surface=qrcode')
+  const generateTab = page.getByRole('tab', { name: 'Generate' })
+  const recognizeTab = page.getByRole('tab', { name: 'Recognize' })
+  const historyTab = page.getByRole('tab', { name: 'History' })
+  const content = page.getByRole('textbox', { name: 'QR content' })
+  const size = page.getByRole('spinbutton', { name: 'Size' })
+  const correction = page.getByRole('combobox', { name: 'Error correction' })
+  const generate = page.getByRole('button', { name: 'Generate QR code', exact: true })
+  await content.fill('MooTool QR round trip')
+  await size.fill('256')
+  await correction.selectOption('H')
+  await generate.click()
+  const image = page.getByRole('img', { name: 'Generated QR Code' })
+  await expect(image).toBeVisible()
+  await expect(page.getByText('QR Code generated', { exact: true })).toBeVisible()
+  expect(await image.evaluate(async (element: HTMLImageElement) => { await element.decode(); return element.naturalWidth })).toBe(256)
+  const png = (await image.getAttribute('src'))!
+
+  const save = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  expect((await save).suggestedFilename()).toBe('mootool-qrcode.png')
+  await recognizeTab.click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Choose QR image', exact: true }).click()
+  await (await chooser).setFiles({ name: 'current.png', mimeType: 'image/png', buffer: Buffer.from(png.split(',')[1], 'base64') })
+  const result = page.getByRole('textbox', { name: 'Recognition result' })
+  const scan = page.getByRole('button', { name: 'Recognize QR code', exact: true })
+  await expect(result).toHaveText('MooTool QR round trip')
+  await expect(page.getByText('QR recognition complete', { exact: true })).toBeVisible()
+  const selectedImage = page.getByRole('img', { name: 'current.png', exact: true })
+  const oldUrl = await selectedImage.getAttribute('src')
+  await page.locator('input[type="file"]').nth(1).dispatchEvent('change')
+  await expect(selectedImage).toHaveAttribute('src', oldUrl!)
+
+  await historyTab.click()
+  const history = page.locator('.qrcode-history')
+  await expect(history.locator('article')).toHaveCount(3)
+  await history.getByRole('button', { name: /Legacy scan/ }).click()
+  await expect(recognizeTab).toHaveAttribute('aria-selected', 'true')
+  await expect(result).toHaveText('previous result')
+  await expect(page.getByText('legacy.png', { exact: true })).toBeVisible()
+  await expect(selectedImage).toHaveCount(0)
+  await expect(scan).toBeDisabled()
+
+  await generateTab.click()
+  await content.fill('Unsaved text')
+  await size.fill('620')
+  await correction.selectOption('L')
+  await historyTab.click()
+  await history.getByRole('button', { name: /Generate QR code/ }).click()
+  await expect(generateTab).toHaveAttribute('aria-selected', 'true')
+  await expect(content).toHaveText('MooTool QR round trip')
+  await expect(size).toHaveValue('256')
+  await expect(correction).toHaveValue('H')
+  await expect(image).toHaveAttribute('src', png)
+
+  await historyTab.click()
+  const legacy = history.locator('article').filter({ hasText: 'Legacy scan' })
+  await legacy.getByRole('button', { name: 'Delete record', exact: true }).click()
+  await expect(legacy).toHaveCount(0)
+  await expect(history.locator('article')).toHaveCount(2)
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1')!))
+  expect(stored).toContainEqual(expect.objectContaining({ funcType: 'calculator', summary: 'Other tool record' }))
+  expect(stored).toContainEqual(expect.objectContaining({
+    funcType: 'qrCode', inputText: 'MooTool QR round trip', extraData: '{"operation":"generate","size":256,"correction":"H"}'
+  }))
+})
+
 test('Message Board initializes the unsaved default in the configured language', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'ja-JP' } }))

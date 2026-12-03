@@ -25,7 +25,7 @@ export function useOperationRestore(toolId: string, restore: (entry: OperationHi
   }, [toolId])
 }
 
-export function parseOperationMetadata(entry: OperationHistory): Record<string, unknown> {
+export function parseOperationMetadata(entry: Pick<OperationHistory, 'metadataJson'>): Record<string, unknown> {
   try {
     const value = JSON.parse(entry.metadataJson) as unknown
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}

@@ -3374,8 +3374,6 @@ input:focus {
 .http-response-card,
 .http-request-panel,
 .http-response-panel,
-.qrcode-preview-card,
-.qrcode-scan-card,
 .color-hero-card,
 .color-format-card,
 .color-scale-card,
@@ -5713,8 +5711,6 @@ input:focus {
 .http-response-card,
 .http-request-panel,
 .http-response-panel,
-.qrcode-preview-card,
-.qrcode-scan-card,
 .color-hero-card,
 .color-format-card,
 .color-scale-card,
@@ -5762,32 +5758,6 @@ input:focus {
 
 .runtime-timeout input {
   width: 42px;
-}
-
-.qrcode-logo-input .secondary-button {
-  display: inline-flex;
-  max-width: 160px;
-  min-height: 28px;
-  align-items: center;
-  gap: 5px;
-  overflow: hidden;
-  padding-inline: 8px;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.qrcode-logo-input input {
-  display: none;
-}
-
-.qrcode-preview-actions select {
-  height: 31px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 10px;
 }
 
 /* Global operation history */
@@ -8469,212 +8439,16 @@ main.http-workbench {
   margin-top: 6px;
 }
 
-.qrcode-workbench {
-  grid-template-rows: auto auto minmax(340px, 1fr) auto;
-}
-
-.qrcode-tabs,
 .protobuf-tabs,
 .config-tabs {
   display: flex;
   gap: 6px;
 }
 
-.qrcode-tabs button[aria-selected='true'],
 .protobuf-tabs button[aria-selected='true'],
 .config-tabs button[aria-selected='true'] {
   background: var(--accent);
   color: var(--accent-contrast, #fff);
-}
-
-.qrcode-grid--generate {
-  grid-template-rows: minmax(280px, 1fr);
-}
-
-.qrcode-history article {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.qrcode-grid.resizable-columns {
-  grid-template-rows: minmax(280px, 1fr) !important;
-}
-
-.qrcode-grid {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: minmax(300px, 1fr) minmax(250px, 0.72fr);
-  grid-template-rows: minmax(225px, 1fr) minmax(120px, 0.48fr);
-  gap: 9px;
-}
-
-.qrcode-compose {
-  grid-template-rows: 35px minmax(130px, 1fr) auto;
-}
-
-.qrcode-compose > header > svg {
-  width: 14px;
-  height: 14px;
-  color: var(--accent);
-}
-
-.qrcode-options {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-
-.qrcode-options label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--subtle);
-  font-size: 8px;
-}
-
-.qrcode-options select,
-.qrcode-options input[type="number"] {
-  width: 76px;
-  height: 25px;
-  padding: 0 5px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 8px;
-}
-
-.qrcode-options input[type="color"] {
-  width: 27px;
-  height: 25px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-}
-
-.qrcode-preview-card,
-.qrcode-scan-card {
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--surface);
-  box-shadow: 0 4px 18px rgba(38, 48, 64, 0.04);
-}
-
-.qrcode-preview-card {
-  display: grid;
-  justify-items: center;
-  padding: 12px;
-  grid-template-rows: minmax(0, 1fr) auto auto;
-  gap: 8px;
-}
-
-.qrcode-preview {
-  display: grid;
-  width: min(100%, 230px);
-  min-height: 0;
-  place-items: center;
-  overflow: hidden;
-  border: 1px dashed var(--border);
-  border-radius: 9px;
-  background:
-    linear-gradient(45deg, var(--surface-muted) 25%, transparent 25%),
-    linear-gradient(-45deg, var(--surface-muted) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, var(--surface-muted) 75%),
-    linear-gradient(-45deg, transparent 75%, var(--surface-muted) 75%);
-  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
-  background-size: 10px 10px;
-}
-
-.qrcode-preview img {
-  display: block;
-  width: min(100%, 220px);
-  height: min(100%, 220px);
-  object-fit: contain;
-}
-
-.qrcode-preview > svg {
-  width: 42px;
-  height: 42px;
-  color: var(--subtle);
-}
-
-.qrcode-preview-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.qrcode-preview-card small {
-  color: var(--subtle);
-  font-size: 8px;
-}
-
-.qrcode-scan-card {
-  display: grid;
-  grid-template-rows: 40px minmax(0, 1fr);
-}
-
-.qrcode-scan-card > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--border);
-}
-
-.qrcode-scan-card > header > div {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text);
-  font-size: 9px;
-}
-
-.qrcode-scan-card header svg {
-  width: 13px;
-  height: 13px;
-  color: var(--accent);
-}
-
-.qrcode-upload {
-  position: relative;
-  min-height: 27px;
-  padding-inline: 8px;
-  overflow: hidden;
-  cursor: pointer;
-  font-size: 8px;
-}
-
-.qrcode-upload input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
-.qrcode-decoded {
-  position: relative;
-  min-height: 0;
-}
-
-.qrcode-decoded > .utility-copy {
-  position: absolute;
-  z-index: 2;
-  right: 9px;
-  bottom: 8px;
-  border-radius: 6px;
-  background: var(--surface);
 }
 
 .protobuf-workbench {
@@ -9251,16 +9025,12 @@ main.http-workbench {
     transform: rotate(90deg);
   }
 
-  .qrcode-grid,
   .protobuf-grid,
   .color-grid {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
   }
 
-  .qrcode-compose,
-  .qrcode-preview-card,
-  .qrcode-scan-card,
   .protobuf-schema,
   .protobuf-convert,
   .protobuf-wire,
@@ -11180,8 +10950,6 @@ main.http-workbench {
 .http-response-card,
 .http-request-panel,
 .http-response-panel,
-.qrcode-preview-card,
-.qrcode-scan-card,
 .color-hero-card,
 .color-format-card,
 .color-scale-card,

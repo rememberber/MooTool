@@ -36,7 +36,7 @@ export const qrcodeMessages = defineMessages({
     'option.background': '背景色',
     'option.logo': '中心 Logo',
     'option.outputFormat': '导出格式',
-    'preview.alt': '生成的二维码',
+    'preview.alt': '生成的二维码', 'preview.label': '二维码预览',
     'action.refresh': '刷新',
     'tab.generate': '生成',
     'tab.recognize': '识别',
@@ -56,10 +56,10 @@ export const qrcodeMessages = defineMessages({
     'preview.hint': '矢量输出，适合无损打印与跨尺寸使用',
     'scan.title': '识别二维码',
     'action.chooseImage': '选择二维码图片',
-    'scan.result': '二维码识别结果',
+    'scan.result': '识别结果',
     'action.copied': '已复制',
-    'action.copy': '复制结果',
-    'footer.capabilities': 'QR SVG · ZXing · 本地识别 · 原生导出',
+    'action.copy': '复制',
+    'footer.capabilities': 'QR PNG · ZXing · 本地识别 · 原生导出',
     'report.error': '二维码状态上报失败：{error}', 'host.loading': '正在加载二维码工具…'
   },
   'en-US': {
@@ -97,7 +97,7 @@ export const qrcodeMessages = defineMessages({
     'option.background': 'Background',
     'option.logo': 'Center logo',
     'option.outputFormat': 'Export format',
-    'preview.alt': 'Generated QR Code',
+    'preview.alt': 'Generated QR Code', 'preview.label': 'QR preview',
     'action.refresh': 'Refresh',
     'tab.generate': 'Generate',
     'tab.recognize': 'Recognize',
@@ -117,10 +117,10 @@ export const qrcodeMessages = defineMessages({
     'preview.hint': 'Vector output for lossless printing at any size',
     'scan.title': 'Recognize QR code',
     'action.chooseImage': 'Choose QR image',
-    'scan.result': 'QR Code scan result',
+    'scan.result': 'Recognition result',
     'action.copied': 'Copied',
-    'action.copy': 'Copy result',
-    'footer.capabilities': 'QR SVG · ZXing · Local scan · Native export',
+    'action.copy': 'Copy',
+    'footer.capabilities': 'QR PNG · ZXing · Local scan · Native export',
     'report.error': 'QR Code status reporting failed: {error}', 'host.loading': 'Loading QR Code tools…'
   },
   'ja-JP': {
@@ -158,7 +158,7 @@ export const qrcodeMessages = defineMessages({
     'option.background': '背景色',
     'option.logo': '中央ロゴ',
     'option.outputFormat': '書き出し形式',
-    'preview.alt': '生成した QR コード',
+    'preview.alt': '生成した QR コード', 'preview.label': 'QR プレビュー',
     'action.refresh': '更新',
     'tab.generate': '生成',
     'tab.recognize': '認識',
@@ -178,10 +178,10 @@ export const qrcodeMessages = defineMessages({
     'preview.hint': '任意のサイズで高品質に印刷できるベクター出力',
     'scan.title': 'QR コードを認識',
     'action.chooseImage': 'QR 画像を選択',
-    'scan.result': 'QR コード読み取り結果',
+    'scan.result': '認識結果',
     'action.copied': 'コピー済み',
-    'action.copy': '結果をコピー',
-    'footer.capabilities': 'QR SVG · ZXing · ローカル読み取り · ネイティブ書き出し',
+    'action.copy': 'コピー',
+    'footer.capabilities': 'QR PNG · ZXing · ローカル読み取り · ネイティブ書き出し',
     'report.error': 'QR コード状態の送信に失敗しました：{error}', 'host.loading': 'QR コードツールを読み込み中…'
   }
 })

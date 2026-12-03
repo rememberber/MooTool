@@ -58,10 +58,12 @@ async function open(
 }
 
 async function generateQrcodePreview(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /生成二维码|Generate QR code|QR コードを生成/ }).click()
-  const preview = page.locator('.qrcode-preview img')
+  const generate = page.getByRole('button', { name: /生成二维码|Generate QR code|QR コードを生成/ })
+  await generate.click()
+  const preview = page.locator('.qrcode-preview-panel > img')
   await expect(preview).toBeVisible()
   await preview.evaluate((image: HTMLImageElement) => image.decode())
+  await expect(generate).toBeEnabled()
 }
 
 test('main shell and compact navigation remain usable', async ({ page }) => {
@@ -290,6 +292,25 @@ test('Translation word book and history visual baselines', async ({ page }) => {
   const history = page.locator('.translation-history')
   await expect(history.locator('article')).toHaveCount(2)
   await expect(history).toHaveScreenshot('translation-history-zh-light.png', visualScreenshotOptions)
+})
+
+test('QR recognition and history visual baselines', async ({ page }) => {
+  await open(page, '/?surface=qrcode', 1192, 900)
+  await generateQrcodePreview(page)
+  await expect(page.getByRole('status').filter({ hasText: '二维码已生成' })).toBeVisible()
+  const png = await page.locator('.qrcode-preview-panel img').getAttribute('src')
+  await page.getByRole('tab', { name: '识别', exact: true }).click()
+  await page.locator('input[type="file"]').nth(1).setInputFiles({
+    name: 'mootool-qrcode.png', mimeType: 'image/png', buffer: Buffer.from(png!.split(',')[1], 'base64')
+  })
+  const recognition = page.locator('.qrcode-recognize-layout')
+  await expect(recognition.getByRole('textbox', { name: '识别结果' })).toHaveText('https://github.com/rememberber/MooTool')
+  await expect(page.getByRole('status').filter({ hasText: '二维码识别完成' })).toBeVisible()
+  await expect(recognition).toHaveScreenshot('qrcode-recognize-zh-light.png', visualScreenshotOptions)
+  await page.getByRole('tab', { name: '历史', exact: true }).click()
+  const history = page.locator('.qrcode-history')
+  await expect(history.locator('article')).toHaveCount(2)
+  await expect(history).toHaveScreenshot('qrcode-history-zh-light.png', visualScreenshotOptions)
 })
 
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
