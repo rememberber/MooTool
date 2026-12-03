@@ -51,6 +51,41 @@ export interface TimeConversion {
   offset: string
 }
 
+export interface RestoredTimeConversion {
+  timestamp?: string
+  localTime?: string
+  unit?: TimestampUnit
+  zone?: string
+}
+
+export function restoreTimeConversion(
+  input: string,
+  output: string,
+  metadata: Record<string, unknown>
+): RestoredTimeConversion {
+  const zone = typeof metadata.zone === 'string' && DateTime.fromMillis(0, { zone: metadata.zone }).isValid
+    ? metadata.zone : undefined
+  const recordedUnit = metadata.unit === 'second' || metadata.unit === 'millisecond' ? metadata.unit : undefined
+  const isTimestamp = (value: string) => /^[-+]?\d+$/.test(value.trim())
+  const isLocalTime = (value: string) => /^-?\d{4,6}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value.trim())
+
+  if (metadata.direction === 'toLocal' || (isTimestamp(input) && isLocalTime(output))) {
+    return { timestamp: input || undefined, localTime: output || undefined, unit: inferTimestampUnit(input, recordedUnit), zone }
+  }
+  if (metadata.direction === 'toTimestamp' || (isLocalTime(input) && isTimestamp(output))) {
+    return { timestamp: output || undefined, localTime: input || undefined, unit: recordedUnit ?? inferTimestampUnit(output), zone }
+  }
+  // Earlier history entries may contain only the result.
+  const value = output || input
+  return isTimestamp(value)
+    ? { timestamp: value, unit: recordedUnit ?? inferTimestampUnit(value), zone }
+    : { localTime: value || undefined, unit: recordedUnit, zone }
+}
+
+function inferTimestampUnit(value: string, fallback?: TimestampUnit): TimestampUnit | undefined {
+  return /^[-+]?\d{13,}$/.test(value.trim()) ? 'millisecond' : fallback
+}
+
 export function timestampToLocal(
   input: string,
   unit: TimestampUnit,
@@ -59,7 +94,7 @@ export function timestampToLocal(
 ): TimeConversion {
   const normalized = input.trim()
   if (!/^-?\d+$/.test(normalized)) throw new TimeToolError('timestampInteger')
-  const detectedUnit = normalized.replace('-', '').length >= 13 ? 'millisecond' : unit
+  const detectedUnit = inferTimestampUnit(normalized, unit) ?? unit
   const value = Number(normalized)
   const milliseconds = detectedUnit === 'second' ? value * 1000 : value
   if (!Number.isSafeInteger(milliseconds)) throw new TimeToolError('safeRange')

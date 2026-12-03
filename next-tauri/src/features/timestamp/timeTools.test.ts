@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatTimezoneLabel,
   localToTimestamp,
+  restoreTimeConversion,
   timestampToLocal
 } from './timeTools'
 
@@ -33,5 +34,20 @@ describe('time conversion tools', () => {
     expect(formatTimezoneLabel('Asia/Shanghai', Date.UTC(2026, 0, 1))).toBe(
       'Asia/Shanghai (GMT+08:00)'
     )
+  })
+
+  it('restores conversion direction and corrects the unit on older millisecond records', () => {
+    expect(restoreTimeConversion('1704067200123', '2024-01-01 00:00:00', { zone: 'UTC', unit: 'second' })).toEqual({
+      timestamp: '1704067200123', localTime: '2024-01-01 00:00:00', unit: 'millisecond', zone: 'UTC'
+    })
+    expect(restoreTimeConversion('1969-12-31 23:59:59', '-1000', { direction: 'toTimestamp', unit: 'millisecond', zone: 'UTC' })).toEqual({
+      timestamp: '-1000', localTime: '1969-12-31 23:59:59', unit: 'millisecond', zone: 'UTC'
+    })
+  })
+
+  it('reads output-only history and ignores invalid metadata', () => {
+    expect(restoreTimeConversion('', '2000-01-01 00:00:00', { zone: 'Invalid/TimeZone', unit: 'minutes' })).toEqual({
+      localTime: '2000-01-01 00:00:00', unit: undefined, zone: undefined
+    })
   })
 })

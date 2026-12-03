@@ -84,7 +84,7 @@ test('main shell and compact navigation remain usable', async ({ page }) => {
 for (const surface of productSurfaces) {
   for (const visual of visualMatrix) {
     test(`${surface} visual baseline · ${visual.key}`, async ({ page }) => {
-      if (surface === 'system') await page.clock.setFixedTime(new Date('2025-06-15T08:30:00.000Z'))
+      if (surface === 'system' || surface === 'timestamp') await page.clock.setFixedTime(new Date('2025-06-15T08:30:00.000Z'))
       await open(page, `/?surface=${surface}`, visual.width, 900, visual)
       await expect(page.locator('h1.visually-hidden')).toHaveCount(1)
       if (surface === 'system') {
@@ -311,6 +311,16 @@ test('QR recognition and history visual baselines', async ({ page }) => {
   const history = page.locator('.qrcode-history')
   await expect(history.locator('article')).toHaveCount(2)
   await expect(history).toHaveScreenshot('qrcode-history-zh-light.png', visualScreenshotOptions)
+})
+
+test('Time Converter full-screen clock visual baseline', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2025-06-15T08:31:00Z'))
+  await open(page, '/?surface=timestamp', 1440, 900)
+  await page.getByRole('button', { name: 'UTC', exact: true }).click()
+  await page.getByRole('button', { name: '大屏时钟', exact: true }).click()
+  const clock = page.getByRole('dialog', { name: '大屏时钟', exact: true })
+  await expect(clock.locator('strong')).toHaveText('08:31:00')
+  await expect(clock).toHaveScreenshot('timestamp-clock-zh-light.png', visualScreenshotOptions)
 })
 
 test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {

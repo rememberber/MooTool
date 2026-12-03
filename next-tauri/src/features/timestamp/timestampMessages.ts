@@ -3,7 +3,7 @@ import { defineMessages } from '../../app/localizedMessages'
 export const timestampMessages = defineMessages({
   'zh-CN': {
     'title': '时间转换', 'session.label': '会话', 'unit.second': '秒 (s)', 'unit.millisecond': '毫秒 (ms)', 'notice.ready': '时间转换器已就绪',
-    'notice.toLocal': '已转换为 {zone} 时间', 'notice.toTimestamp': '已转换为 Unix 时间戳', 'notice.now': '已使用当前时间',
+    'notice.toLocal': '已转换为 {zone} 时间', 'notice.toTimestamp': '已转换为 Unix 时间戳', 'notice.copied': '已复制', 'action.closeFeedback': '关闭提示',
     'error.clipboard': '复制失败，请检查剪贴板权限', 'error.timestamp': '请输入有效的 Unix 时间戳', 'error.localTime': '请按 yyyy-MM-dd HH:mm:ss 输入有效时间', 'error.timestampInteger': '时间戳必须是整数', 'error.safeRange': '时间戳超出安全范围',
     'error.invalidTimestamp': '无效时间戳：{detail}', 'error.localFormat': '本地时间必须使用 YYYY-MM-DD HH:mm:ss，并且在所选时区中有效',
     'error.invalidZone': '无效时区：{zone}', 'timezone.invalid': '无效', 'current.heading': '当前时间', 'current.title': '当前时间 · {zone}',
@@ -14,7 +14,7 @@ export const timestampMessages = defineMessages({
   },
   'en-US': {
     'title': 'Time Converter', 'session.label': 'Session', 'unit.second': 'Seconds (s)', 'unit.millisecond': 'Milliseconds (ms)', 'notice.ready': 'Time converter is ready',
-    'notice.toLocal': 'Converted to {zone} time', 'notice.toTimestamp': 'Converted to Unix timestamp', 'notice.now': 'Current time applied',
+    'notice.toLocal': 'Converted to {zone} time', 'notice.toTimestamp': 'Converted to Unix timestamp', 'notice.copied': 'Copied', 'action.closeFeedback': 'Dismiss message',
     'error.clipboard': 'Copy failed; check clipboard permission', 'error.timestamp': 'Enter a valid Unix timestamp', 'error.localTime': 'Enter a valid time in yyyy-MM-dd HH:mm:ss format', 'error.timestampInteger': 'Timestamp must be an integer', 'error.safeRange': 'Timestamp exceeds the safe range',
     'error.invalidTimestamp': 'Invalid timestamp: {detail}', 'error.localFormat': 'Local time must use YYYY-MM-DD HH:mm:ss and be valid in the selected timezone',
     'error.invalidZone': 'Invalid timezone: {zone}', 'timezone.invalid': 'invalid', 'current.heading': 'Current time', 'current.title': 'Current time · {zone}',
@@ -25,7 +25,7 @@ export const timestampMessages = defineMessages({
   },
   'ja-JP': {
     'title': '時刻変換', 'session.label': 'セッション', 'unit.second': '秒 (s)', 'unit.millisecond': 'ミリ秒 (ms)', 'notice.ready': '時刻変換の準備ができました',
-    'notice.toLocal': '{zone} の時刻に変換しました', 'notice.toTimestamp': 'Unix タイムスタンプに変換しました', 'notice.now': '現在時刻を使用しました',
+    'notice.toLocal': '{zone} の時刻に変換しました', 'notice.toTimestamp': 'Unix タイムスタンプに変換しました', 'notice.copied': 'コピーしました', 'action.closeFeedback': '通知を閉じる',
     'error.clipboard': 'コピーに失敗しました。クリップボード権限を確認してください', 'error.timestamp': '有効な Unix タイムスタンプを入力してください', 'error.localTime': 'yyyy-MM-dd HH:mm:ss 形式の時刻を入力してください', 'error.timestampInteger': 'タイムスタンプは整数にしてください', 'error.safeRange': 'タイムスタンプが安全な範囲を超えています',
     'error.invalidTimestamp': '無効なタイムスタンプです：{detail}', 'error.localFormat': 'ローカル時刻は YYYY-MM-DD HH:mm:ss を使用し、選択したタイムゾーンで有効な必要があります',
     'error.invalidZone': '無効なタイムゾーンです：{zone}', 'timezone.invalid': '無効', 'current.heading': '現在時刻', 'current.title': '現在時刻 · {zone}',

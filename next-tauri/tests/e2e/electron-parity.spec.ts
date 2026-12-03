@@ -1092,6 +1092,102 @@ test('QR history restores the generated settings and detaches the previous scan 
   }))
 })
 
+test('Time Converter restores the effective unit, zone and both fields from conversion history', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify([{
+      id: 1, funcType: 'timeConvert', summary: 'Older conversion', inputText: '', outputText: '2000-01-01 00:00:00',
+      extraData: '{"zone":"Invalid/TimeZone","unit":"minutes"}', createTime: '2000-01-01 00:00:00'
+    }]))
+  })
+  await page.goto('/?surface=timestamp')
+  const zone = page.getByRole('combobox', { name: 'Time zone', exact: true })
+  const unit = page.getByRole('combobox', { name: 'Unix timestamp', exact: true })
+  const timestamp = page.locator('#timestamp-input')
+  const local = page.locator('#local-time-input')
+  const historyButton = page.getByRole('button', { name: 'History', exact: true })
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+
+  await page.getByRole('button', { name: 'UTC', exact: true }).click()
+  await timestamp.fill('1704067200123')
+  await timestamp.press('Enter')
+  await expect(local).toHaveValue('2024-01-01 00:00:00')
+  await expect(unit).toHaveValue('millisecond')
+  await expect(page.getByRole('status')).toHaveText('Converted to UTC time')
+  const metadata = await page.evaluate(() => {
+    const rows = JSON.parse(localStorage.getItem('mootool.func-history.v1')!)
+    return JSON.parse(rows.find((row: { inputText: string }) => row.inputText === '1704067200123').extraData)
+  })
+  expect(metadata).toEqual({ direction: 'toLocal', zone: 'UTC', unit: 'millisecond' })
+
+  await page.getByRole('button', { name: '-5', exact: true }).click()
+  await unit.selectOption('second')
+  await timestamp.fill('0')
+  await historyButton.click()
+  await history.getByRole('button', { name: /Converted to UTC time/ }).click()
+  await expect(zone).toHaveValue('UTC')
+  await expect(unit).toHaveValue('millisecond')
+  await expect(timestamp).toHaveValue('1704067200123')
+  await expect(local).toHaveValue('2024-01-01 00:00:00')
+
+  await local.fill('1969-12-31 23:59:59')
+  await local.press('Enter')
+  await expect(timestamp).toHaveValue('-1000')
+  await expect(page.getByRole('status')).toHaveText('Converted to Unix timestamp')
+  await local.fill('2024-02-30 01:00:00')
+  await local.press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('Enter a valid time in yyyy-MM-dd HH:mm:ss format')
+  await historyButton.click()
+  await history.getByRole('button', { name: /Converted to Unix timestamp/ }).click()
+  await expect(local).toHaveValue('1969-12-31 23:59:59')
+  await expect(timestamp).toHaveValue('-1000')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await historyButton.click()
+  await history.getByRole('button', { name: /Older conversion/ }).click()
+  await expect(zone).toHaveValue('UTC')
+  await expect(local).toHaveValue('2000-01-01 00:00:00')
+  await expect(timestamp).toHaveValue('-1000')
+  await page.locator('.time-field-group').last().getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('2000-01-01 00:00:00')
+})
+
+test('Full-screen clock handles Escape before the desktop window and restores focus', async ({ page }) => {
+  await page.clock.install({ time: new Date('2025-06-15T08:30:00Z') })
+  await page.goto('/?surface=timestamp')
+  await page.getByRole('button', { name: 'UTC', exact: true }).click()
+  const openClock = page.getByRole('button', { name: 'Full-screen clock', exact: true })
+  await page.evaluate(() => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      configurable: true,
+      value: {
+        invoke: async (command: string) => {
+          if (command === 'dismiss_escape_window') document.documentElement.dataset.windowDismissed = 'true'
+        }
+      }
+    })
+  })
+  await openClock.click()
+  const clock = page.getByRole('dialog', { name: 'Full-screen clock', exact: true })
+  const close = clock.getByRole('button', { name: 'Exit full-screen clock', exact: true })
+  await expect(close).toBeFocused()
+  await expect(clock.locator('time')).toHaveAttribute('datetime', '2025-06-15')
+  const initial = await clock.locator('strong').textContent()
+  await page.clock.runFor(1200)
+  await expect(clock.locator('strong')).not.toHaveText(initial!)
+  await page.keyboard.press('Tab')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(clock).toHaveCount(0)
+  await expect(openClock).toBeFocused()
+  await page.clock.runFor(1)
+  await expect(page.locator('html')).not.toHaveAttribute('data-window-dismissed')
+  await openClock.click()
+  await close.click()
+  await expect(openClock).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('html')).toHaveAttribute('data-window-dismissed', 'true')
+})
+
 test('Message Board initializes the unsaved default in the configured language', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'ja-JP' } }))

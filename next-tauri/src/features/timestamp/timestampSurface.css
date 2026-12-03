@@ -1,0 +1,426 @@
+.time-workbench {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.time-workspace {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  overflow-y: auto;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 16px 34px var(--shadow-soft);
+}
+
+.time-current-band {
+  display: grid;
+  min-height: 104px;
+  grid-template-columns: auto minmax(480px, 1fr) minmax(32px, 0.4fr) max-content;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 22px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.time-current-band h2 {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.time-current-band__values {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(320px, 1.2fr);
+  align-items: center;
+  gap: 18px;
+}
+
+.time-current-band__drag-zone {
+  min-width: 32px;
+  align-self: stretch;
+}
+
+.time-current-band__actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.time-current-value {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+}
+
+.time-current-value > span {
+  grid-column: 1 / -1;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.time-current-value__copy {
+  display: flex;
+}
+
+.time-current-value strong {
+  min-width: 0;
+  overflow: hidden;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 18px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time-toolbar-button,
+.time-copy-button {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 11px;
+  color: var(--text-body);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--desktop-control-radius, 9px);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.time-copy-button {
+  width: 34px;
+  padding: 0;
+  color: var(--text-muted);
+  background: var(--control);
+  box-shadow: var(--desktop-control-shadow);
+}
+
+.time-toolbar-button:hover,
+.time-copy-button:hover {
+  color: var(--text-strong);
+  background: var(--control-hover);
+}
+
+.time-zone-status {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--text-muted);
+  background: var(--surface-card);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.time-zone-band {
+  display: grid;
+  grid-template-columns: auto minmax(260px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.time-zone-band > label,
+.time-field-group > label {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.time-zone-band > select,
+.time-input-row select {
+  height: 34px;
+  padding: 0 9px;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.time-input-row select {
+  field-sizing: content;
+}
+
+.time-quick-zones {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: var(--control);
+  border-radius: 7px;
+}
+
+.time-zone-button {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 7px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.time-zone-button:hover,
+.time-zone-button[aria-pressed='true'] {
+  color: var(--text-strong);
+  background: var(--surface);
+}
+
+.time-converter {
+  display: grid;
+  width: min(820px, calc(100% - 44px));
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+  margin: 0 auto;
+  padding: 34px 0 42px;
+}
+
+.time-field-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.time-input-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.time-input-row > input {
+  min-width: 0;
+  height: 46px;
+  padding: 0 14px;
+  color: var(--editor-text);
+  background: var(--workspace);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  outline: none;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 17px;
+}
+
+.time-input-row > input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.time-format-hint {
+  color: var(--text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.time-convert-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.time-convert-button {
+  display: inline-flex;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  color: var(--text-strong);
+  background: var(--control);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.time-convert-button:hover {
+  background: var(--control-active);
+}
+
+.time-feedback {
+  position: fixed;
+  z-index: 450;
+  right: 22px;
+  bottom: 22px;
+  display: grid;
+  width: min(360px, calc(100vw - 44px));
+  min-height: 48px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 9px 9px 13px;
+  color: var(--text-body);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 14px 34px var(--shadow);
+  backdrop-filter: blur(18px);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.time-feedback > svg {
+  color: var(--success-text);
+}
+
+.time-feedback--error > svg {
+  color: var(--error-text);
+}
+
+.time-feedback > button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.clock-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  grid-template-rows: 1fr auto auto auto 1fr;
+  place-items: center;
+  color: #f4f4f5;
+  background: #111113;
+  border: 0;
+}
+
+.clock-overlay[open] {
+  display: grid;
+}
+
+.clock-overlay > button {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: #b8b8bd;
+  background: #242427;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.clock-overlay > span {
+  grid-row: 2;
+  color: #a5a5aa;
+  font-size: 15px;
+}
+
+.clock-overlay > strong {
+  grid-row: 3;
+  margin: 16px 0;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 112px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.clock-overlay > time {
+  grid-row: 4;
+  color: #b8b8bd;
+  font-size: 22px;
+}
+
+@media (max-width: 1320px) {
+  .time-current-band {
+    grid-template-columns: auto minmax(32px, 1fr) max-content;
+  }
+
+  .time-current-band__values {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .time-zone-band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .time-quick-zones {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 860px) {
+  .clock-overlay > strong {
+    font-size: 72px;
+  }
+}
+
+@media (max-width: 640px) {
+  .time-current-band {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .time-current-band__values {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .time-current-band__drag-zone {
+    display: none;
+  }
+
+  .time-current-band__actions {
+    flex-wrap: wrap;
+  }
+
+  .time-converter {
+    width: calc(100% - 28px);
+  }
+
+  .time-input-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .time-input-row > input {
+    grid-column: 1 / -1;
+  }
+
+  .time-input-row > .time-copy-button {
+    justify-self: end;
+  }
+
+  .clock-overlay > strong {
+    font-size: clamp(32px, 12vw, 72px);
+  }
+}
