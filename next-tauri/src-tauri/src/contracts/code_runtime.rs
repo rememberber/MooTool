@@ -46,4 +46,5 @@ pub struct CodeRunResult {
     pub command: String,
     pub timed_out: bool,
     pub cancelled: bool,
+    pub truncated: bool,
 }

@@ -4,7 +4,7 @@ use std::{
     process::Stdio,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -26,7 +26,7 @@ mod discovery;
 use discovery::default_commands;
 pub(crate) use discovery::runtime_environment;
 
-const MAX_OUTPUT_BYTES: usize = 5 * 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct CodeExecutionManager {
@@ -70,7 +70,7 @@ impl CodeExecutionManager {
             control.cancelled.store(true, Ordering::SeqCst);
             let pid = control.pid.load(Ordering::SeqCst);
             if pid > 0 {
-                kill_process(pid);
+                kill_process(pid, false);
             }
             true
         } else {
@@ -133,35 +133,12 @@ async fn run_owned(
             let runtime = default_commands(spec.runtime)[0];
             format!("{runtime} runtime was not found")
         })?;
-    let (source_path, mut arguments) =
-        prepare_source(directory.path(), spec.runtime, &spec.code).await?;
-    if matches!(spec.runtime, CodeRuntimeId::Java) {
-        let javac = environment
-            .java_compiler(&runtime_settings, &program)
-            .ok_or_else(|| "javac is required to run Java source".to_string())?;
-        let compile = execute_child(
-            environment.command(&javac),
-            &[source_path.display().to_string()],
-            directory.path(),
-            Duration::from_millis(spec.timeout_ms),
-            control.clone(),
-            output.clone(),
-            &runtime_settings.environment,
-        )
-        .await?;
-        if compile.exit_code != Some(0) {
-            return Ok(CodeRunResult {
-                duration_ms: started.elapsed().as_millis(),
-                command: compile.command,
-                ..compile
-            });
-        }
-    }
+    let mut arguments = prepare_source(directory.path(), spec.runtime, &spec.code).await?;
     arguments.extend(spec.arguments);
     let working = if spec.working_directory.trim().is_empty() {
         directory.path().to_path_buf()
     } else {
-        PathBuf::from(spec.working_directory)
+        PathBuf::from(spec.working_directory.trim())
     };
     let mut result = execute_child(
         environment.command(&program),
@@ -181,23 +158,23 @@ async fn prepare_source(
     directory: &Path,
     runtime: CodeRuntimeId,
     code: &str,
-) -> Result<(PathBuf, Vec<String>), String> {
+) -> Result<Vec<String>, String> {
     let filename = match runtime {
         CodeRuntimeId::Java => "Main.java",
         CodeRuntimeId::Groovy => "main.groovy",
         CodeRuntimeId::Python => "main.py",
-        CodeRuntimeId::Node => "main.js",
+        CodeRuntimeId::Node => "main.mjs",
     };
     let path = directory.join(filename);
     tokio::fs::write(&path, code)
         .await
         .map_err(|error| format!("failed to write runtime source: {error}"))?;
-    let arguments = if matches!(runtime, CodeRuntimeId::Java) {
-        vec!["-cp".into(), directory.display().to_string(), "Main".into()]
-    } else {
-        vec![path.display().to_string()]
-    };
-    Ok((path, arguments))
+    let mut arguments = Vec::new();
+    if matches!(runtime, CodeRuntimeId::Python) {
+        arguments.push("-u".into());
+    }
+    arguments.push(path.display().to_string());
+    Ok(arguments)
 }
 
 async fn execute_child(
@@ -233,15 +210,25 @@ async fn execute_child(
     control
         .pid
         .store(child.id().unwrap_or_default(), Ordering::SeqCst);
+    if control.cancelled.load(Ordering::SeqCst) {
+        kill_process(control.pid.load(Ordering::SeqCst), true);
+    }
+    let budget = Arc::new(OutputBudget {
+        received: AtomicUsize::new(0),
+        truncated: AtomicBool::new(false),
+        control: control.clone(),
+    });
     let stdout_task = tokio::spawn(read_stream(
         child.stdout.take().ok_or("runtime stdout unavailable")?,
         "stdout",
         output.clone(),
+        budget.clone(),
     ));
     let stderr_task = tokio::spawn(read_stream(
         child.stderr.take().ok_or("runtime stderr unavailable")?,
         "stderr",
         output,
+        budget.clone(),
     ));
     let mut timed_out = false;
     let status = match tokio::time::timeout(timeout, child.wait()).await {
@@ -250,8 +237,9 @@ async fn execute_child(
             timed_out = true;
             let pid = control.pid.load(Ordering::SeqCst);
             if pid > 0 {
-                kill_process(pid);
+                kill_process(pid, true);
             }
+            let _ = child.start_kill();
             child
                 .wait()
                 .await
@@ -273,13 +261,33 @@ async fn execute_child(
         command: command_text,
         timed_out,
         cancelled: control.cancelled.load(Ordering::SeqCst),
+        truncated: budget.truncated.load(Ordering::SeqCst),
     })
+}
+
+struct OutputBudget {
+    received: AtomicUsize,
+    truncated: AtomicBool,
+    control: Arc<ProcessControl>,
+}
+
+impl OutputBudget {
+    fn claim(&self, count: usize) -> usize {
+        let received = self.received.fetch_add(count, Ordering::Relaxed);
+        let remaining = MAX_OUTPUT_BYTES.saturating_sub(received);
+        let allowed = remaining.min(count);
+        if allowed < count && !self.truncated.swap(true, Ordering::SeqCst) {
+            kill_process(self.control.pid.load(Ordering::SeqCst), true);
+        }
+        allowed
+    }
 }
 
 async fn read_stream(
     mut reader: impl AsyncRead + Unpin,
     stream: &str,
     output: Channel<CodeOutputEvent>,
+    budget: Arc<OutputBudget>,
 ) -> Result<String, String> {
     let mut collected = Vec::new();
     let mut buffer = [0u8; 4096];
@@ -291,11 +299,10 @@ async fn read_stream(
         if count == 0 {
             break;
         }
-        let remaining = MAX_OUTPUT_BYTES.saturating_sub(collected.len());
-        if remaining == 0 {
+        let take = budget.claim(count);
+        if take == 0 {
             break;
         }
-        let take = count.min(remaining);
         collected.extend_from_slice(&buffer[..take]);
         let _ = output.send(CodeOutputEvent {
             stream: stream.into(),
@@ -316,7 +323,7 @@ fn validate_spec(spec: &CodeRunSpec) -> Result<(), String> {
         return Err("runtime timeout must be between 1 and 120 seconds".into());
     }
     if !spec.working_directory.trim().is_empty() {
-        let path = Path::new(&spec.working_directory);
+        let path = Path::new(spec.working_directory.trim());
         if !path.is_absolute() || !path.is_dir() {
             return Err("runtime working directory must be an existing absolute directory".into());
         }
@@ -325,16 +332,25 @@ fn validate_spec(spec: &CodeRunSpec) -> Result<(), String> {
 }
 
 #[cfg(unix)]
-fn kill_process(pid: u32) {
-    let _ = std::process::Command::new("kill")
-        .args(["-TERM", &format!("-{pid}")])
-        .status();
+fn kill_process(pid: u32, force: bool) {
+    if pid > 0 {
+        let _ = std::process::Command::new("/bin/kill")
+            .args([
+                if force { "-KILL" } else { "-TERM" },
+                "--",
+                &format!("-{pid}"),
+            ])
+            .stderr(Stdio::null())
+            .status();
+    }
 }
 #[cfg(windows)]
-fn kill_process(pid: u32) {
-    let _ = std::process::Command::new("taskkill")
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
-        .status();
+fn kill_process(pid: u32, _force: bool) {
+    if pid > 0 {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status();
+    }
 }
 
 #[cfg(test)]
@@ -383,5 +399,58 @@ mod tests {
         .unwrap();
         assert_eq!(result.exit_code, Some(0));
         assert_eq!(result.stdout, "MooTool runtime fixture output");
+        assert!(result.command.contains("main.mjs"));
+        assert!(!result.truncated);
+    }
+
+    #[tokio::test]
+    async fn prepares_java_source_and_unbuffered_python() {
+        let directory = tempfile::tempdir().unwrap();
+        let java = prepare_source(directory.path(), CodeRuntimeId::Java, "class Example {}")
+            .await
+            .unwrap();
+        assert_eq!(
+            java,
+            [directory.path().join("Main.java").display().to_string()]
+        );
+        assert_eq!(
+            std::fs::read_to_string(&java[0]).unwrap(),
+            "class Example {}"
+        );
+
+        let python = prepare_source(directory.path(), CodeRuntimeId::Python, "print('ok')")
+            .await
+            .unwrap();
+        assert_eq!(
+            python,
+            [
+                "-u".into(),
+                directory.path().join("main.py").display().to_string()
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stops_a_process_when_stdout_and_stderr_exceed_the_shared_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let script = format!(
+            "printf 'diagnostic' >&2; head -c {MAX_OUTPUT_BYTES} /dev/zero | tr '\\000' x; exec sleep 15"
+        );
+        let result = execute_child(
+            Command::new("/bin/sh"),
+            &["-c".into(), script],
+            directory.path(),
+            Duration::from_secs(5),
+            Arc::new(ProcessControl::default()),
+            Channel::new(|_| Ok(())),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.stdout.len() + result.stderr.len(), MAX_OUTPUT_BYTES);
+        assert_eq!(result.stderr, "diagnostic");
+        assert!(result.truncated);
+        assert!(!result.timed_out);
     }
 }

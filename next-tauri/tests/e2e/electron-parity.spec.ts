@@ -314,19 +314,18 @@ test('runtime paths save from the settings page and refresh the open Code Runner
         };
         ${api === 'codeRuntimeApi' ? `codeRuntimeApi.run = async (spec) => ({
           command: spec.runtime, exitCode: 0, stdout: 'Node fixture output', stderr: '', durationMs: 1,
-          timedOut: false, cancelled: false
+          timedOut: false, cancelled: false, truncated: false
         });` : ''}
       ` })
     })
   }
   await page.goto('/')
   await page.locator('.tool-nav').getByRole('button', { name: 'Code Runner', exact: true }).click()
-  await page.getByRole('button', { name: 'Node.js', exact: true }).click()
-  const runtimeStatus = page.locator('.runtime-status-line')
-  await expect(runtimeStatus).not.toHaveClass(/runtime-status-line--ok/)
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('tab', { name: 'Node.js', exact: true }).click()
+  const run = page.getByRole('button', { name: 'Run', exact: true })
+  await expect(run).toBeDisabled()
+  await page.getByRole('button', { name: 'Open runtime settings', exact: true }).click()
   const settings = page.locator('.settings-page')
-  await settings.getByRole('button', { name: 'Runtimes', exact: true }).click()
   await expect(settings.getByRole('heading', { name: 'Local Runtimes', exact: true })).toBeVisible()
   const detect = settings.getByRole('button', { name: 'Detect again', exact: true })
   const node = settings.getByRole('textbox', { name: 'Node.js path', exact: true })
@@ -343,10 +342,85 @@ test('runtime paths save from the settings page and refresh the open Code Runner
   expect(persisted.nodePath).toBe('custom-node')
   expect(persisted).not.toHaveProperty('autoDetect')
   await settings.getByRole('button', { name: 'Back to workspace' }).click()
-  await expect(runtimeStatus).toHaveClass(/runtime-status-line--ok/)
-  await expect(runtimeStatus.getByText('custom-node', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(page.locator('.runtime-command-path')).toHaveText('custom-node')
+  await expect(run).toBeEnabled()
+  await run.click()
   await expect(page.locator('.runtime-stdout')).toHaveText('Node fixture output')
+})
+
+test('Code Runner keeps options per runtime and separates streamed output from the next session', async ({ page }) => {
+  await page.route('**/src/platform/api/codeRuntimeApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      codeRuntimeApi.detect = async () => ['java', 'groovy', 'python', 'node'].map(
+        id => ({ id, available: true, command: id, version: 'fixture' })
+      );
+      let stop;
+      codeRuntimeApi.run = async (spec, onOutput) => {
+        localStorage.setItem('runtime-run-fixture', JSON.stringify(spec));
+        onOutput({ stream: 'stdout', text: 'first output' });
+        onOutput({ stream: 'stderr', text: 'first diagnostic' });
+        return new Promise(resolve => {
+          stop = () => resolve({
+            exitCode: null, stdout: 'first output', stderr: 'first diagnostic', durationMs: 20,
+            command: 'node main.mjs', timedOut: false, cancelled: true, truncated: false
+          });
+        });
+      };
+      codeRuntimeApi.cancel = async () => { stop(); return true; };
+    ` })
+  })
+
+  await page.goto('/?surface=runtime')
+  const languages = page.getByRole('tablist', { name: 'Code Runner' })
+  const javaModes = page.getByRole('tablist', { name: 'Java / Groovy mode' })
+  await expect(languages.getByRole('tab')).toHaveText(['Java / Groovy', 'Python', 'Node.js'])
+  await javaModes.getByRole('tab', { name: 'Groovy' }).click()
+  await expect(javaModes.getByRole('tab', { name: 'Groovy' })).toHaveAttribute('aria-selected', 'true')
+  const node = languages.getByRole('tab', { name: 'Node.js' })
+  await node.click()
+  await expect(javaModes).toHaveCount(0)
+
+  const options = page.getByRole('button', { name: 'Run Options', exact: true })
+  const programArguments = page.getByRole('textbox', { name: 'Program arguments' })
+  await expect(programArguments).toHaveCount(0)
+  await options.click()
+  const dialog = page.getByRole('dialog', { name: 'Run Options · Node.js' })
+  await expect(dialog).toBeVisible()
+  await programArguments.fill("--name 'Moo Tool'")
+  await dialog.getByRole('textbox', { name: 'Working directory' }).fill('/opt/example/workspace')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(options).toBeFocused()
+
+  const source = page.getByRole('textbox', { name: 'Runtime source' })
+  await source.fill('console.log("fixture")')
+  await source.press('Control+Enter')
+  const consoleOutput = page.getByRole('region', { name: 'Console output' })
+  await expect(consoleOutput.getByText('first output', { exact: true })).toBeVisible()
+  await expect(consoleOutput.getByText('first diagnostic', { exact: true })).toBeVisible()
+  await expect(node).toBeDisabled()
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(consoleOutput.getByRole('status')).toHaveText('Run stopped')
+  await expect(consoleOutput).toContainText('node main.mjs')
+  await expect(consoleOutput).toContainText('20 ms')
+  const submitted = await page.evaluate(() => JSON.parse(localStorage.getItem('runtime-run-fixture')!))
+  expect(submitted).toMatchObject({
+    runtime: 'node', code: 'console.log("fixture")', arguments: ['--name', 'Moo Tool'], workingDirectory: '/opt/example/workspace'
+  })
+
+  await languages.getByRole('tab', { name: 'Python' }).click()
+  await expect(consoleOutput).toContainText('Run code to see output')
+  await expect(consoleOutput.getByText('first diagnostic', { exact: true })).toHaveCount(0)
+  await options.click()
+  await expect(programArguments).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await node.click()
+  await expect(source).toHaveText('console.log("fixture")')
+  await options.click()
+  await expect(programArguments).toHaveValue("--name 'Moo Tool'")
+  await page.keyboard.press('Escape')
+  await languages.getByRole('tab', { name: 'Java / Groovy' }).click()
+  await expect(javaModes.getByRole('tab', { name: 'Groovy' })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('Tool Defaults persist individually and DeepL credentials use their own controls', async ({ page }) => {

@@ -1,24 +1,20 @@
-import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
-import {
-  CheckCircle2,
-  CircleAlert,
-  Eraser,
-  FolderOpen,
-  History,
-  Play,
-  RefreshCw,
-  Square,
-  TriangleAlert,
-  WandSparkles
-} from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
+import { java } from '@codemirror/lang-java'
+import { javascript } from '@codemirror/lang-javascript'
+import { python } from '@codemirror/lang-python'
+import { CheckCircle2, CircleAlert, Eraser, FolderOpen, History, LoaderCircle, Play, Settings, SlidersHorizontal, Square, WandSparkles } from 'lucide-react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useLocalizedMessages } from '../../app/localizedMessages'
 import { codeRuntimeApi } from '../../platform/api/codeRuntimeApi'
 import { localDataApi } from '../../platform/api/localDataApi'
+import { settingsApi } from '../../platform/api/settingsApi'
 import type { CodeRunResult, CodeRuntimeId, CodeRuntimeStatus } from '../../platform/contracts/codeRuntime'
+import type { OperationHistory } from '../../platform/contracts/history'
 import type { RuntimeRunOption } from '../../platform/contracts/settings'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
+import { ToolDialog } from '../../shared/ToolDialog'
+import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
+import { errorMessage } from '../../shared/errors'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
@@ -27,12 +23,16 @@ import { useSettings } from '../settings/SettingsProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { runtimeMessages } from './runtimeMessages'
 import { formatRuntimeSource, parseRuntimeArguments, RuntimeToolError } from './runtimeTools'
+import './runtimeWorkspace.css'
 
-type RuntimeMessageKey = LocalizedMessageKey<typeof runtimeMessages>
-type RuntimeNotice = { key: RuntimeMessageKey; values?: MessageValues } | { raw: string }
-type RuntimeOptions = Record<CodeRuntimeId, RuntimeRunOption>
-
-const runtimeIds: CodeRuntimeId[] = ['java', 'groovy', 'python', 'node']
+const runtimeIds = ['java', 'groovy', 'python', 'node'] as const
+const primaryTabs = ['java', 'python', 'node'] as const
+const javaModes = ['java', 'groovy'] as const
+type PrimaryTab = (typeof primaryTabs)[number]
+type JavaMode = (typeof javaModes)[number]
+const javaLanguage = java()
+const languages = { java: javaLanguage, groovy: javaLanguage, python: python(), node: javascript() }
+const outputSeparator = '\n\u0000stderr\u0000\n'
 const samples: Record<CodeRuntimeId, string> = {
   java: `public class Main {
     public static void main(String[] args) {
@@ -52,297 +52,343 @@ tools.forEach((tool, index) => {
 })`
 }
 
-export function RuntimeSurface() {
+export function RuntimeSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(runtimeMessages)
-  const { settings, ready, save } = useSettings()
-  const [runtime, setRuntime] = useState<CodeRuntimeId>('java')
-  const [codes, setCodes] = useState<Record<CodeRuntimeId, string>>(() => resolveDrafts(settings.runtime.drafts))
-  const [options, setOptions] = useState<RuntimeOptions>(settings.runtime.options)
+  const { ready } = useSettings()
+  return ready ? <RuntimeWorkbench active={active} /> : <div className="tool-webview-placeholder">{t('host.loading')}</div>
+}
+
+function RuntimeWorkbench({ active }: { active: boolean }) {
+  const { t } = useLocalizedMessages(runtimeMessages)
+  const { settings, save } = useSettings()
+  const [primaryTab, setPrimaryTab] = useState<PrimaryTab>('java')
+  const [javaMode, setJavaMode] = useState<JavaMode>('java')
+  const [codes, setCodes] = useState(() => resolveDrafts(settings.runtime.drafts))
+  const [options, setOptions] = useState(settings.runtime.options)
   const [stacked, setStacked] = useState(false)
-  const [hydrated, setHydrated] = useState(false)
   const [statuses, setStatuses] = useState<CodeRuntimeStatus[]>([])
-  const [stdout, setStdout] = useState('')
-  const [stderr, setStderr] = useState('')
+  const [detecting, setDetecting] = useState(true)
+  const [output, setOutput] = useState({ stdout: '', stderr: '' })
   const [running, setRunning] = useState(false)
-  const [requestId, setRequestId] = useState('')
+  const [stopping, setStopping] = useState(false)
   const [result, setResult] = useState<CodeRunResult>()
-  const [notice, setNotice] = useState<RuntimeNotice>({ key: 'notice.detecting' })
-  const [failed, setFailed] = useState(false)
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [runError, setRunError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [dialog, setDialog] = useState<'history' | 'options'>()
+  const [pendingRestore, setPendingRestore] = useState<OperationHistory>()
+  const activeRun = useRef<string | undefined>(undefined)
   const detection = useRef(0)
-  const stdoutRef = useRef('')
-  const stderrRef = useRef('')
+  const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
+  const runtime = primaryTab === 'java' ? javaMode : primaryTab
   const code = codes[runtime]
   const option = options[runtime]
   const status = statuses.find((item) => item.id === runtime)
-  const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
+  const availableCount = statuses.filter((item) => item.available).length
+  const unavailable = !detecting && status?.available === false
+  const outputState = running
+    ? { label: t(stopping ? 'notice.stopping' : 'output.running'), tone: 'idle' }
+    : result?.truncated
+      ? { label: t('notice.truncated'), tone: 'error' }
+      : result?.timedOut
+        ? { label: t('notice.timeout'), tone: 'error' }
+        : result?.cancelled
+          ? { label: t('notice.cancelled'), tone: 'error' }
+          : result
+            ? { label: t(result.exitCode === 0 ? 'output.success' : 'output.failed'), tone: result.exitCode === 0 ? 'success' : 'error' }
+            : runError
+              ? { label: t('output.failed'), tone: 'error' }
+              : { label: t('output.ready'), tone: 'idle' }
 
   const session = useMemo(() => ({
     digest: JSON.stringify({ runtime, codeHash: contentFingerprint(code), running, exitCode: result?.exitCode }),
-    summary: `${runtimeName(runtime)} · ${running
-      ? t('session.running')
-      : result
-        ? t('session.exit', { code: result.exitCode ?? '-' })
-        : status?.available
-          ? t('session.available')
-          : t('session.missing')}`
+    summary: `${runtimeName(runtime)} · ${running ? t('session.running') : result
+      ? t('session.exit', { code: result.exitCode ?? '-' })
+      : t(status?.available ? 'session.available' : 'session.missing')}`
   }), [code, result, running, runtime, status, t])
-  const { sessionId, reportError } = useToolSessionReport('runtime', session.digest, session.summary)
+  const { reportError } = useToolSessionReport('runtime', session.digest, session.summary)
   const recordOperation = useOperationHistory('runtime')
 
   useEffect(() => {
-    if (!ready || hydrated) return
-    setCodes(resolveDrafts(settings.runtime.drafts))
-    setOptions(settings.runtime.options)
-    setHydrated(true)
-  }, [hydrated, ready, settings.runtime])
-
-  useEffect(() => {
-    if (!hydrated) return
-    const unchanged = runtimeIds.every((id) => (
-      settings.runtime.drafts[id] === codes[id]
+    const storedDrafts = resolveDrafts(settings.runtime.drafts)
+    if (runtimeIds.every((id) => storedDrafts[id] === codes[id]
       && settings.runtime.options[id].arguments === options[id].arguments
-      && settings.runtime.options[id].workingDirectory === options[id].workingDirectory
-    ))
-    if (unchanged) return
+      && settings.runtime.options[id].workingDirectory === options[id].workingDirectory)) return
     const timer = window.setTimeout(() => {
-      void save((current) => ({
-        ...current,
-        runtime: {
-          ...current.runtime,
-          drafts: codes,
-          options
-        }
-      })).catch(fail)
+      void save((current) => ({ ...current, runtime: { ...current.runtime, drafts: codes, options } }))
+        .catch((cause: unknown) => setNotice(errorMessage(cause, 'runtime.save')))
     }, 500)
     return () => window.clearTimeout(timer)
-  }, [codes, hydrated, options, save, settings.runtime])
+  }, [codes, options, save, settings.runtime.drafts, settings.runtime.options])
 
-  useOperationRestore('runtime', (entry) => {
-    const metadata = parseOperationMetadata(entry)
-    const nextRuntime = metadata.runtime
-    if (!isRuntimeId(nextRuntime)) return
-    setRuntime(nextRuntime)
-    setCodes((current) => ({ ...current, [nextRuntime]: entry.inputText }))
-    setOptions((current) => ({
-      ...current,
-      [nextRuntime]: {
-        arguments: typeof metadata.arguments === 'string' ? metadata.arguments : typeof metadata.argumentsText === 'string' ? metadata.argumentsText : '',
-        workingDirectory: typeof metadata.workingDirectory === 'string' ? metadata.workingDirectory : ''
-      }
-    }))
-    const [restoredStdout = '', restoredStderr = ''] = entry.outputText.split('\n\u0000stderr\u0000\n')
-    setStdout(restoredStdout)
-    setStderr(restoredStderr)
-    setFailed(false)
-  })
-
-  const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
+  useOperationRestore('runtime', setPendingRestore)
   useEffect(() => {
-    if (!ready) return
+    if (!pendingRestore || running) return
+    setPendingRestore(undefined)
+    const metadata = parseOperationMetadata(pendingRestore)
+    const nextRuntime = runtimeIds.find((id) => id === metadata.runtime)
+    if (!nextRuntime) return
+    setPrimaryTab(nextRuntime === 'groovy' ? 'java' : nextRuntime)
+    if (nextRuntime === 'java' || nextRuntime === 'groovy') setJavaMode(nextRuntime)
+    setCodes((current) => ({ ...current, [nextRuntime]: pendingRestore.inputText }))
+    setOptions((current) => ({ ...current, [nextRuntime]: {
+      arguments: typeof metadata.arguments === 'string' ? metadata.arguments : typeof metadata.argumentsText === 'string' ? metadata.argumentsText : '',
+      workingDirectory: typeof metadata.workingDirectory === 'string' ? metadata.workingDirectory : ''
+    } }))
+    const separator = pendingRestore.outputText.indexOf(outputSeparator)
+    setOutput(separator < 0 ? { stdout: pendingRestore.outputText, stderr: '' } : {
+      stdout: pendingRestore.outputText.slice(0, separator), stderr: pendingRestore.outputText.slice(separator + outputSeparator.length)
+    })
+    setResult(undefined)
+    setRunError('')
+  }, [pendingRestore, running])
+
+  useEffect(() => {
     setStatuses([])
     void detect()
     return () => { detection.current += 1 }
-  }, [ready, javaPath, groovyPath, pythonPath, nodePath])
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !running) {
-        event.preventDefault()
-        void run()
-      }
-    }
-    addEventListener('keydown', listener)
-    return () => removeEventListener('keydown', listener)
+  }, [javaPath, groovyPath, pythonPath, nodePath])
+
+  const runFromShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (dialog || !(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
+    event.preventDefault()
+    void run()
   })
+  useEffect(() => {
+    if (!active) return
+    const listener = (event: globalThis.KeyboardEvent) => runFromShortcut(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [active])
 
   async function detect() {
     const request = ++detection.current
+    setDetecting(true)
+    setNotice('')
     try {
       const loaded = await codeRuntimeApi.detect()
-      if (request !== detection.current) return
-      setStatuses(loaded)
-      setNotice({ key: 'notice.detected', values: { count: loaded.filter((item) => item.available).length } })
-      setFailed(false)
+      if (request === detection.current) setStatuses(loaded)
     } catch (cause) {
-      if (request === detection.current) fail(cause)
+      if (request === detection.current) setNotice(errorMessage(cause, 'runtime.detect'))
+    } finally {
+      if (request === detection.current) setDetecting(false)
     }
   }
 
   async function run() {
-    if (running) return
-    if (status && !status.available) {
-      setNotice({ key: 'error.runtimeMissing', values: { runtime: runtimeName(runtime) } })
-      setFailed(true)
+    if (activeRun.current || detecting || unavailable || dialog || !code.trim()) return
+    let args: string[]
+    try {
+      args = parseRuntimeArguments(option.arguments)
+    } catch (cause) {
+      setRunError(cause instanceof RuntimeToolError ? t(`error.${cause.code}`) : errorMessage(cause, 'runtime.arguments'))
+      setResult(undefined)
       return
     }
-    let args: string[]
-    try { args = parseRuntimeArguments(option.arguments) } catch (cause) { fail(cause); return }
+
     const id = crypto.randomUUID()
-    setRequestId(id)
+    activeRun.current = id
     setRunning(true)
-    setResult(undefined)
-    stdoutRef.current = ''
-    stderrRef.current = ''
-    setStdout('')
-    setStderr('')
-    setFailed(false)
+    clearOutput()
+    setNotice('')
     try {
       const completed = await codeRuntimeApi.run({
-        requestId: id,
-        runtime,
-        code,
-        timeoutMs: settings.network.requestTimeoutMs,
-        arguments: args,
-        workingDirectory: option.workingDirectory
-      }, (event) => {
-        if (event.stream === 'stdout') {
-          stdoutRef.current += event.text
-          setStdout(stdoutRef.current)
-        } else {
-          stderrRef.current += event.text
-          setStderr(stderrRef.current)
-        }
+        requestId: id, runtime, code, timeoutMs: settings.network.requestTimeoutMs,
+        arguments: args, workingDirectory: option.workingDirectory
+      }, ({ stream, text }) => {
+        if (activeRun.current === id) setOutput((current) => ({ ...current, [stream]: current[stream] + text }))
       })
+      if (activeRun.current !== id) return
       setResult(completed)
-      setStdout(completed.stdout)
-      setStderr(completed.stderr)
-      setNotice(completed.timedOut
-        ? { key: 'notice.timeout' }
-        : completed.cancelled
-          ? { key: 'notice.cancelled' }
-          : { key: 'notice.finished', values: { code: completed.exitCode ?? '-' } })
-      setFailed(completed.exitCode !== 0)
-      recordOperation(t('operation.run'), `${runtimeName(runtime)} · exit ${completed.exitCode ?? '-'} · ${completed.durationMs} ms`, completed.exitCode === 0 ? 'success' : 'error', {
+      setOutput({ stdout: completed.stdout, stderr: completed.stderr })
+      const succeeded = completed.exitCode === 0 && !completed.timedOut && !completed.cancelled && !completed.truncated
+      recordOperation(t('operation.run'), `${runtimeName(runtime)} · exit ${completed.exitCode ?? '-'} · ${completed.durationMs} ms`, succeeded ? 'success' : 'error', {
         inputText: code,
-        outputText: `${completed.stdout}\n\u0000stderr\u0000\n${completed.stderr}`,
+        outputText: `${completed.stdout}${outputSeparator}${completed.stderr}`,
         metadata: { runtime, ...option, exitCode: completed.exitCode, durationMs: completed.durationMs }
       })
       void localDataApi.saveFuncHistory({
-        funcType: `runtime-${runtime}`,
-        summary: `${runtimeName(runtime)} · ${completed.exitCode ?? '-'}`,
-        inputText: code,
-        outputText: [completed.stdout, completed.stderr].filter(Boolean).join('\n'),
-        extraData: JSON.stringify({ arguments: option.arguments, workingDirectory: option.workingDirectory })
-      })
+        funcType: `runtime-${runtime}`, summary: `${runtimeName(runtime)} · ${completed.exitCode ?? '-'}`,
+        inputText: code, outputText: [completed.stdout, completed.stderr].filter(Boolean).join('\n'), extraData: JSON.stringify(option)
+      }).catch(() => undefined)
     } catch (cause) {
-      fail(cause)
-      recordOperation(t('operation.run'), `${runtimeName(runtime)} · ${runtimeErrorText(cause, t)}`, 'error', {
-        inputText: code,
-        metadata: { runtime, ...option }
-      })
+      if (activeRun.current !== id) return
+      const message = errorMessage(cause, 'runtime.run')
+      setRunError(message)
+      recordOperation(t('operation.run'), `${runtimeName(runtime)} · ${message}`, 'error', { inputText: code, metadata: { runtime, ...option } })
     } finally {
-      setRunning(false)
-      setRequestId('')
+      if (activeRun.current === id) {
+        activeRun.current = undefined
+        setRunning(false)
+        setStopping(false)
+      }
     }
   }
 
   async function stop() {
-    if (!requestId) return
-    await codeRuntimeApi.cancel(requestId)
-    setNotice({ key: 'notice.stopping' })
+    const request = activeRun.current
+    if (!request || stopping) return
+    setStopping(true)
+    try {
+      const cancelled = await codeRuntimeApi.cancel(request)
+      if (!cancelled && activeRun.current === request) setStopping(false)
+    } catch (cause) {
+      if (activeRun.current !== request) return
+      setStopping(false)
+      setNotice(errorMessage(cause, 'runtime.stop'))
+    }
   }
 
   function clearOutput() {
-    stdoutRef.current = ''
-    stderrRef.current = ''
-    setStdout('')
-    setStderr('')
+    setOutput({ stdout: '', stderr: '' })
     setResult(undefined)
+    setRunError('')
+  }
+
+  function selectRuntime(next: CodeRuntimeId): void {
+    if (next === runtime || activeRun.current) return
+    setPrimaryTab(next === 'groovy' ? 'java' : next)
+    if (next === 'groovy' || next === 'java') setJavaMode(next)
+    clearOutput()
+    setNotice('')
+  }
+
+  function selectPrimaryTab(next: PrimaryTab): void {
+    selectRuntime(next === 'java' ? javaMode : next)
+  }
+
+  function changeTabWithKeyboard<T extends string>(event: KeyboardEvent<HTMLDivElement>, list: readonly T[], selected: T, change: (value: T) => void): void {
+    if (running) return
+    const index = list.indexOf(selected)
+    const next = event.key === 'Home' ? list[0] : event.key === 'End' ? list.at(-1)
+      : event.key === 'ArrowLeft' ? list[(index + list.length - 1) % list.length]
+        : event.key === 'ArrowRight' ? list[(index + 1) % list.length] : undefined
+    if (!next) return
+    event.preventDefault()
+    change(next)
+    event.currentTarget.querySelector<HTMLButtonElement>(`[data-runtime-tab="${next}"]`)?.focus()
   }
 
   async function formatSource() {
+    if (activeRun.current || !code.trim()) return
     try {
       const formatted = await formatRuntimeSource(code, runtime)
-      setCodes((current) => ({ ...current, [runtime]: formatted }))
-      setNotice({ key: 'notice.formatted' })
-      setFailed(false)
-    } catch (cause) { fail(cause) }
+      setCodes((current) => current[runtime] === code ? { ...current, [runtime]: formatted } : current)
+    } catch (cause) {
+      setNotice(errorMessage(cause, 'runtime.format'))
+    }
+  }
+
+  function patchOption(id: CodeRuntimeId, patch: Partial<RuntimeRunOption>) {
+    setOptions((current) => ({ ...current, [id]: { ...current[id], ...patch } }))
   }
 
   async function chooseWorkingDirectory() {
-    if (!window.__TAURI_INTERNALS__) return
     try {
       const { open } = await import('@tauri-apps/plugin-dialog')
-      const selection = await open({
-        directory: true,
-        multiple: false,
-        defaultPath: option.workingDirectory || undefined,
-        title: t('action.chooseDirectory')
-      })
-      const path = Array.isArray(selection) ? selection[0] : selection
-      if (path) patchOption({ workingDirectory: path })
-    } catch (cause) { fail(cause) }
+      const path = await open({ directory: true, multiple: false, defaultPath: option.workingDirectory || undefined, title: t('action.chooseDirectory') })
+      if (typeof path === 'string') patchOption(runtime, { workingDirectory: path })
+    } catch (cause) {
+      setNotice(errorMessage(cause, 'runtime.chooseDirectory'))
+    }
   }
 
-  function patchOption(patch: Partial<RuntimeRunOption>) {
-    setOptions((current) => ({ ...current, [runtime]: { ...current[runtime], ...patch } }))
-  }
-
-  function fail(cause: unknown) {
-    setNotice(cause instanceof RuntimeToolError
-      ? { key: `error.${cause.code}` }
-      : { raw: cause instanceof Error ? cause.message : String(cause) })
-    setFailed(true)
+  function openDialog(event: MouseEvent<HTMLButtonElement>, next: 'options' | 'history') {
+    event.currentTarget.focus({ preventScroll: true })
+    setDialog(next)
   }
 
   return (
-    <main className="utility-workbench code-runtime-workbench" onKeyDown={(event) => {
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'f') {
-        event.preventDefault()
-        void formatSource()
-      }
-    }}>
-      <header className="utility-header">
-        <h1 className="visually-hidden">{t('title')}</h1>
-        <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-      </header>
-      <section className="code-runtime-toolbar">
-        <div className="utility-segments">
-          {runtimeIds.map((item) => (
-            <button className={runtime === item ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" disabled={running} key={item} onClick={() => setRuntime(item)}>
-              {runtimeName(item)}<i className={statuses.find((entry) => entry.id === item)?.available ? 'runtime-dot runtime-dot--ok' : 'runtime-dot'} />
-            </button>
-          ))}
+    <main className="runtime-workbench">
+      <h1 className="visually-hidden">{t('title')}</h1>
+      <header className="runtime-tabbar">
+        <div className="runtime-tabs" role="tablist" aria-label={t('title')} onKeyDown={(event) => changeTabWithKeyboard(event, primaryTabs, primaryTab, selectPrimaryTab)}>
+          {primaryTabs.map((tab) => <button key={tab} type="button" role="tab" data-runtime-tab={tab} disabled={running}
+            aria-selected={primaryTab === tab} tabIndex={primaryTab === tab ? 0 : -1} onClick={() => selectPrimaryTab(tab)}>{tab === 'java' ? 'Java / Groovy' : runtimeName(tab)}</button>)}
         </div>
-        <label>{t('field.arguments')}<input value={option.arguments} placeholder="--name 'Moo Tool'" onChange={(event) => patchOption({ arguments: event.target.value })} /></label>
-        <label className="runtime-working-directory">{t('field.workingDirectory')}<input value={option.workingDirectory} placeholder={t('placeholder.workingDirectory')} onChange={(event) => patchOption({ workingDirectory: event.target.value })} /><button type="button" aria-label={t('action.chooseDirectory')} title={t('action.chooseDirectory')} onClick={() => void chooseWorkingDirectory()}><FolderOpen /></button></label>
-        <button className="secondary-button" type="button" disabled={running} onClick={() => void formatSource()}><WandSparkles size={13} />{t('action.format')}</button>
-        <button className="secondary-button" type="button" disabled={running} onClick={() => void detect()}><RefreshCw />{t('action.detect')}</button>
-        {running
-          ? <button className="primary-button runtime-stop" type="button" onClick={() => void stop()}><Square />{t('action.stop')}</button>
-          : <button className="primary-button" type="button" onClick={() => void run()}><Play />{t('action.run')}</button>}
-        <button className="secondary-button" type="button" onClick={clearOutput}><Eraser size={13} />{t('action.clear')}</button>
+        <span className="runtime-drag-zone" data-tauri-drag-region aria-hidden="true" />
+        <span className="runtime-detection" data-available={availableCount > 0} role="status">
+          {detecting ? <LoaderCircle className="spin" size={14} /> : availableCount ? <CheckCircle2 size={14} /> : <CircleAlert size={14} />}
+          {detecting ? t('notice.detecting') : t('notice.detected', { count: availableCount })}
+        </span>
+        <button className="runtime-control runtime-control--icon" type="button" disabled={running || detecting}
+          aria-label={t('action.detect')} title={t('action.detect')} onClick={() => void detect()}><Settings size={15} /></button>
+      </header>
+
+      <div className="runtime-toolbar">
+        {primaryTab === 'java' && <div className="utility-segments runtime-java-mode" role="tablist" aria-label={t('mode.java')}
+          onKeyDown={(event) => changeTabWithKeyboard(event, javaModes, javaMode, selectRuntime)}>
+          {javaModes.map((mode) => <button key={mode} className={`utility-segment${javaMode === mode ? ' utility-segment--active' : ''}`}
+            type="button" role="tab" data-runtime-tab={mode} aria-selected={javaMode === mode} tabIndex={javaMode === mode ? 0 : -1}
+            disabled={running} onClick={() => selectRuntime(mode)}>{runtimeName(mode)}</button>)}
+        </div>}
+        <button className="runtime-control" type="button" disabled={running || !code.trim()} onClick={() => void formatSource()}><WandSparkles size={14} />{t('action.format')}</button>
+        <button className="runtime-control runtime-control--primary" type="button" disabled={running || detecting || unavailable || !code.trim()} onClick={() => void run()}><Play size={14} />{t('action.run')}</button>
+        <button className="runtime-control" type="button" disabled={!running || stopping} onClick={() => void stop()}><Square size={13} />{t('action.stop')}</button>
+        <button className="runtime-control" type="button" onClick={clearOutput}><Eraser size={14} />{t('action.clear')}</button>
+        <button className="runtime-control" type="button" disabled={running} onClick={(event) => openDialog(event, 'history')}><History size={14} />{t('action.history')}</button>
+        <button className="runtime-control" type="button" disabled={running} onClick={(event) => openDialog(event, 'options')}><SlidersHorizontal size={14} />{t('action.options')}</button>
         <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
-        <button className="toolbar-button" type="button" disabled={running} onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
-      </section>
-      {status && <section className={status.available ? 'runtime-status-line runtime-status-line--ok' : 'runtime-status-line'}>{status.available ? <CheckCircle2 /> : <CircleAlert />}<strong>{runtimeName(runtime)}</strong><code>{status.command}</code><span>{status.version || t('status.notInstalled')}</span></section>}
-        <ResizableColumns id="runtime-editor-output" stacked={stacked} legacyId="runtime-source" className="code-runtime-layout" initialPrimary={520} defaultSizes={[1, 1]} minPrimary={300} minSecondary={300}>
-        <section className="utility-editor-card">
-          <header>
-            <span>{t('pane.source', { runtime: runtimeName(runtime) })}</span>
-            <div>
-              <button className="utility-copy" type="button" onClick={() => void formatSource()}><WandSparkles />{t('action.format')}</button>
-              <button className="utility-copy" type="button" onClick={() => setCodes((current) => ({ ...current, [runtime]: samples[runtime] }))}><Eraser />{t('action.restore')}</button>
-            </div>
-          </header>
-          <CodeEditor ariaLabel={t('aria.source')} value={code} onChange={(value) => setCodes((current) => ({ ...current, [runtime]: value }))} className="utility-code-editor" lineWrapping={false} />
+        <span className="runtime-toolbar-spacer" />
+        <code className="runtime-command-path" title={status?.version}>{status?.available ? status.command : unavailable ? t('error.runtimeMissing', { runtime: runtimeName(runtime) }) : ''}</code>
+      </div>
+
+      {unavailable && <div className="runtime-missing-banner">
+        <CircleAlert size={15} />
+        <span>{t('notice.configure', { runtime: runtimeName(runtime) })}</span>
+        <button className="runtime-control" type="button" onClick={() => {
+          void settingsApi.openWindow('runtime').catch((cause: unknown) => setNotice(errorMessage(cause, 'runtime.settings')))
+        }}>{t('action.openSettings')}</button>
+      </div>}
+
+      <ResizableColumns id="runtime-editor-output" stacked={stacked} legacyId="runtime-source" className="code-runtime-layout runtime-workspace"
+        initialPrimary={1} defaultSizes={[1, 1]} minPrimary={300} minSecondary={300} overlayDivider>
+        <section className="runtime-pane runtime-code-pane">
+          <header>{t('pane.editor')}<span>{runtimeName(runtime)}</span></header>
+          <div className="runtime-editor-wrap" onKeyDown={(event) => {
+            if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== 'f') return
+            event.preventDefault()
+            void formatSource()
+          }}>
+            <CodeEditor ariaLabel={t('aria.source')} value={code} onChange={(value) => setCodes((current) => ({ ...current, [runtime]: value }))}
+              language={code.length <= 1_000_000 ? languages[runtime] : undefined} className="runtime-code-editor" lineWrapping={false} />
+          </div>
         </section>
-        <section className="runtime-output-card">
-          <header><strong>{t('pane.output')}</strong>{result && <span>{result.durationMs} ms · exit {result.exitCode ?? '-'}</span>}</header>
-          <div>{stdout && <pre className="runtime-stdout">{stdout}</pre>}{stderr && <pre className="runtime-stderr">{stderr}</pre>}{!stdout && !stderr && <p>{t(running ? 'output.running' : 'output.empty')}</p>}</div>
-          {result && <footer title={result.command}><code>{result.command}</code></footer>}
+        <section className="runtime-pane runtime-output-pane" aria-label={t('pane.output')}>
+          <header>{t('pane.output')}<span data-tone={outputState.tone} className="runtime-output-state" role="status">{outputState.label}</span></header>
+          <div className="runtime-output-scroll">
+            {output.stdout && <pre className="runtime-stdout">{output.stdout}</pre>}
+            {output.stderr && <pre className="runtime-stderr">{output.stderr}</pre>}
+            {runError && <p role="alert" className="runtime-stderr">{runError}</p>}
+            {running && <div className="runtime-running"><LoaderCircle className="spin" size={14} />{t(stopping ? 'notice.stopping' : 'output.running')}</div>}
+            {!running && !output.stdout && !output.stderr && !runError && <p className="runtime-output-empty">{t('output.empty')}</p>}
+          </div>
+          {result && <footer className="runtime-result-footer">
+            <span title={result.command}>{t('output.command')} <code>{result.command}</code></span>
+            <span>{t('output.exit', { code: result.exitCode ?? '-' })}</span>
+            <span>{t('output.duration', { duration: result.durationMs })}</span>
+          </footer>}
         </section>
       </ResizableColumns>
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-        <span>{t('footer.capabilities', { seconds: Math.round(settings.network.requestTimeoutMs / 1_000) })}</span>
-        <code>{session.summary}</code>
-      </footer>
-      {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {historyOpen && <FuncHistoryDialog funcType={`runtime-${runtime}`} onClose={() => setHistoryOpen(false)} onApply={(record) => {
+
+      {active && (notice || reportError) && <div className="tool-surface-report-error" role="alert">{notice || t('report.error', { error: reportError })}</div>}
+      {active && dialog === 'history' && <FuncHistoryDialog funcType={`runtime-${runtime}`} onClose={() => setDialog(undefined)} onApply={(record) => {
         setCodes((current) => ({ ...current, [runtime]: record.outputText || record.inputText }))
-        setHistoryOpen(false)
       }} />}
+      {active && dialog === 'options' && <ToolDialog width={560} title={`${t('action.options')} · ${runtimeName(runtime)}`}
+        closeLabel={t('action.close')} onClose={() => setDialog(undefined)} footer={
+          <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={() => setDialog(undefined)}>{t('action.close')}</button>
+        }>
+        <div className="runtime-options-form">
+          <label><span>{t('field.arguments')}</span><input data-dialog-initial-focus value={option.arguments} placeholder="--name 'Moo Tool'"
+            onChange={(event) => patchOption(runtime, { arguments: event.target.value })} /></label>
+          <div>
+            <label><span>{t('field.workingDirectory')}</span><input value={option.workingDirectory} placeholder={t('placeholder.workingDirectory')}
+              onChange={(event) => patchOption(runtime, { workingDirectory: event.target.value })} /></label>
+            {Boolean(window.__TAURI_INTERNALS__) && <button className="tool-dialog-command" type="button" aria-label={t('action.chooseDirectory')}
+              title={t('action.chooseDirectory')} onClick={() => void chooseWorkingDirectory()}><FolderOpen size={16} /></button>}
+          </div>
+        </div>
+      </ToolDialog>}
     </main>
   )
 }
@@ -351,24 +397,13 @@ const legacySamples: Record<CodeRuntimeId, string> = {
   java: 'public class Main {\n  public static void main(String[] args) {\n    System.out.println("Hello from MooTool Tauri");\n  }\n}',
   groovy: `['Java', 'Python', 'Node.js'].eachWithIndex { item, i -> println "\${i + 1}. \${item}" }`,
   python: 'tools = ["Java", "Python", "Node.js"]\nfor index, tool in enumerate(tools, 1):\n    print(f"{index}. {tool}")',
-  node: "const tools = ['Java', 'Python', 'Node.js']\ntools.forEach((tool, index) => console.log(`\${index + 1}. \${tool}`))"
+  node: "const tools = ['Java', 'Python', 'Node.js']\ntools.forEach((tool, index) => console.log(\`\${index + 1}. \${tool}\`))"
 }
 
 function resolveDrafts(drafts: Record<CodeRuntimeId, string>): Record<CodeRuntimeId, string> {
-  return Object.fromEntries(runtimeIds.map((id) => {
-    const draft = drafts[id]
-    return [id, !draft || draft === legacySamples[id] ? samples[id] : draft]
-  })) as Record<CodeRuntimeId, string>
+  return Object.fromEntries(runtimeIds.map((id) => [id, !drafts[id] || drafts[id] === legacySamples[id] ? samples[id] : drafts[id]])) as Record<CodeRuntimeId, string>
 }
 
-function isRuntimeId(value: unknown): value is CodeRuntimeId {
-  return typeof value === 'string' && runtimeIds.includes(value as CodeRuntimeId)
-}
-
-function runtimeName(value: CodeRuntimeId) {
+function runtimeName(value: CodeRuntimeId): string {
   return { java: 'Java', groovy: 'Groovy', python: 'Python', node: 'Node.js' }[value]
-}
-
-function runtimeErrorText(cause: unknown, t: (key: RuntimeMessageKey) => string): string {
-  return cause instanceof RuntimeToolError ? t(`error.${cause.code}`) : cause instanceof Error ? cause.message : String(cause)
 }

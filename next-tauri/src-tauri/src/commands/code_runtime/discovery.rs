@@ -115,17 +115,6 @@ impl RuntimeEnvironment {
             .flatten()
     }
 
-    pub(super) fn java_compiler(&self, settings: &RuntimeSettings, java: &Path) -> Option<PathBuf> {
-        java.parent()
-            .and_then(|directory| find_in_directory(directory, &["javac"]))
-            .or_else(|| {
-                configured_runtime(settings, CodeRuntimeId::Java)
-                    .is_empty()
-                    .then(|| self.find_command(&["javac"]))
-                    .flatten()
-            })
-    }
-
     pub(super) async fn detect(
         &self,
         settings: &RuntimeSettings,

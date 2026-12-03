@@ -1,0 +1,294 @@
+.runtime-workbench {
+  --runtime-success: light-dark(#21835a, #73d9aa);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.runtime-tabbar,
+.runtime-toolbar,
+.runtime-missing-banner {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.runtime-tabbar {
+  padding-block: 3px 0;
+}
+
+.runtime-tabs {
+  display: flex;
+  align-self: stretch;
+}
+
+.runtime-tabs > button {
+  position: relative;
+  min-height: 36px;
+  padding: 0 clamp(10px, 2vw, 24px);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+  font: inherit;
+  cursor: pointer;
+}
+
+.runtime-tabs > button[aria-selected='true'] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.runtime-tabs > button[aria-selected='true']::after {
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 2px;
+  background: var(--accent);
+  content: '';
+}
+
+.runtime-drag-zone,
+.runtime-toolbar-spacer,
+.runtime-missing-banner > span {
+  flex: 1 1 auto;
+}
+
+.runtime-drag-zone {
+  align-self: stretch;
+}
+
+.runtime-detection {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.runtime-detection[data-available='true'],
+.runtime-output-state[data-tone='success'] {
+  color: var(--runtime-success);
+}
+
+.runtime-toolbar {
+  overflow-x: auto;
+}
+
+.runtime-java-mode {
+  flex: 0 0 auto;
+  margin-right: 3px;
+}
+
+.runtime-control {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.runtime-control:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.runtime-control--primary {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--accent-contrast, #fff);
+}
+
+.runtime-control--icon {
+  padding: 0 7px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.runtime-control:disabled,
+.runtime-tabs > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.runtime-command-path,
+.runtime-output-state,
+.runtime-result-footer > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtime-command-path {
+  flex-shrink: 0;
+  max-width: min(25vw, 280px);
+  color: var(--muted);
+  font: 10px var(--font-mono);
+}
+
+.runtime-missing-banner {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+  font-size: 11px;
+}
+
+.runtime-workbench .runtime-workspace {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.runtime-pane,
+.runtime-editor-wrap {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.runtime-pane {
+  flex-direction: column;
+}
+
+.runtime-output-pane {
+  border-left: 1px solid var(--border);
+}
+
+.runtime-workspace[data-pane-layout='stacked'] > .runtime-output-pane {
+  border-top: 1px solid var(--border);
+  border-left: 0;
+}
+
+.runtime-pane > header,
+.runtime-result-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 10px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.runtime-pane > header {
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.runtime-pane > header span {
+  font-weight: 400;
+}
+
+.runtime-output-state[data-tone='error'],
+.runtime-stderr {
+  color: var(--danger);
+}
+
+.runtime-editor-wrap,
+.runtime-output-scroll {
+  flex: 1 1 0;
+}
+
+.runtime-output-scroll {
+  min-height: 0;
+  padding: 12px 14px;
+  overflow: auto;
+}
+
+.runtime-output-scroll pre {
+  margin: 0 0 7px;
+  font: 12px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.runtime-output-empty {
+  display: grid;
+  min-height: 100%;
+  margin: 0;
+  place-items: center;
+  color: var(--subtle);
+  font-size: 11px;
+}
+
+.runtime-running {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.runtime-result-footer {
+  justify-content: flex-start;
+  border-top: 1px solid var(--border);
+}
+
+.runtime-result-footer > span:first-child {
+  flex: 1;
+}
+
+.runtime-options-form,
+.runtime-options-form label {
+  display: grid;
+  gap: 6px;
+}
+
+.runtime-options-form {
+  gap: 16px;
+}
+
+.runtime-options-form > div {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+}
+
+.runtime-options-form > div > label {
+  flex: 1;
+}
+
+.runtime-options-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+@media (max-width: 760px) {
+  .runtime-workbench .runtime-workspace {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  .runtime-workspace > .runtime-output-pane {
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
