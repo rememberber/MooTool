@@ -1287,6 +1287,119 @@ test('UA Parser restores saved fields and recovers malformed legacy records from
   await expect(result.getByText('Archived browser', { exact: true })).toBeVisible()
 })
 
+test('Text Diff cancels an active comparison and ignores a superseded result', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool:text-diff:draft', JSON.stringify({ left: '', right: '' }))
+    const terminated = document.createElement('meta')
+    terminated.name = 'terminated-diff-workers'
+    terminated.content = '0'
+    document.addEventListener('DOMContentLoaded', () => document.head.append(terminated))
+    const terminate = Worker.prototype.terminate
+    Worker.prototype.terminate = function () {
+      terminated.content = String(Number(terminated.content) + 1)
+      terminate.call(this)
+    }
+  })
+  // Only delay synthetic inputs so the real worker, cancellation and retry all run.
+  await page.route(/\/textDiff\.worker\.ts\?worker_file/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const compare = self.onmessage;
+      self.onmessage = event => {
+        if (event.data.left.startsWith('delayed')) setTimeout(() => compare(event), 1500);
+        else compare(event);
+      };
+    ` })
+  })
+  await page.goto('/?surface=text-diff')
+  const left = page.getByRole('textbox', { name: 'Original text', exact: true })
+  const right = page.getByRole('textbox', { name: 'New text', exact: true })
+  const compare = page.getByRole('button', { name: 'Compare', exact: true })
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+  const status = page.locator('.diff-status')
+  const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1') ?? '[]'))
+  await page.getByRole('combobox', { name: 'Display mode' }).selectOption('unified')
+  const unified = page.getByRole('textbox', { name: 'Unified diff', exact: true })
+  await right.fill('target line')
+  await left.fill('delayed cancel')
+  await compare.click()
+  await expect(cancel).toBeVisible()
+  await expect(status).toHaveText('Processing…')
+  const counter = page.locator('meta[name="terminated-diff-workers"]')
+  const previousTerminations = Number(await counter.getAttribute('content'))
+  await cancel.click()
+  await expect(status).toHaveText('Comparison cancelled')
+  await expect(counter).toHaveAttribute('content', String(previousTerminations + 1))
+  await expect(unified).toHaveText('')
+  expect(await history()).toEqual([])
+
+  await left.fill('delayed obsolete')
+  await compare.click()
+  await expect(cancel).toBeVisible()
+  await left.fill('latest input')
+  await expect(status).toContainText('Compare complete')
+  await expect(unified).toContainText('latest input')
+  await expect(unified).not.toContainText('delayed obsolete')
+  expect(await history()).toEqual([])
+
+  await compare.click()
+  await expect.poll(history).toEqual([expect.objectContaining({
+    funcType: 'textDiff', inputText: 'latest input', outputText: 'target line',
+    extraData: '{"ignoreWhitespace":false,"highlightMode":"both"}'
+  })])
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect(status).toHaveText('Cleared')
+  await expect(unified).toHaveText('')
+})
+
+test('Text Diff restores comparison options from both history entry points and accepts legacy records', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify([
+      { id: 1, funcType: 'textDiff', summary: 'Saved comparison', inputText: 'old content', outputText: 'new content', extraData: '{"ignoreWhitespace":true,"highlightMode":"lines"}', createTime: '2025-06-15 16:30:00' },
+      { id: 2, funcType: 'textDiff', summary: 'Legacy comparison', inputText: 'legacy source', outputText: 'legacy target', extraData: '{', createTime: '2025-06-15 16:30:01' }
+    ]))
+    localStorage.setItem('mootool-next-tauri:operation-history:v1', JSON.stringify([{
+      id: 'diff-operation', toolId: 'text-diff', action: 'Compare', summary: 'Operation fixture',
+      status: 'success', createdAt: 1, inputText: 'operation left', outputText: 'operation right',
+      metadataJson: '{"ignoreWhitespace":false,"highlightMode":"characters"}'
+    }]))
+  })
+  await page.goto('/?surface=text-diff')
+  const history = page.getByRole('button', { name: 'History', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'History', exact: true })
+  const left = page.getByRole('textbox', { name: 'Original text', exact: true })
+  const right = page.getByRole('textbox', { name: 'New text', exact: true })
+  const whitespace = page.getByRole('checkbox', { name: 'Ignore whitespace', exact: true })
+  const highlight = page.getByRole('combobox', { name: 'Highlight mode', exact: true })
+  await history.click()
+  await dialog.getByRole('button', { name: /Saved comparison/ }).click()
+  await expect(history).toBeFocused()
+  await expect(left).toHaveText('old content')
+  await expect(right).toHaveText('new content')
+  await expect(whitespace).toBeChecked()
+  await expect(highlight).toHaveValue('lines')
+  await expect(left.locator('.cm-diff-line-changed')).toBeVisible()
+  await expect(left.locator('.cm-diff-character-changed')).toHaveCount(0)
+
+  await history.click()
+  await dialog.getByRole('button', { name: /Legacy comparison/ }).click()
+  await expect(left).toHaveText('legacy source')
+  await expect(right).toHaveText('legacy target')
+  await expect(whitespace).toBeChecked()
+  await expect(highlight).toHaveValue('lines')
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.getByRole('button', { name: 'Operation history', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Operation history' }).getByRole('button', { name: 'Restore in tool', exact: true }).click()
+  await expect(left).toHaveText('operation left')
+  await expect(right).toHaveText('operation right')
+  await expect(whitespace).not.toBeChecked()
+  await expect(highlight).toHaveValue('characters')
+  await expect(left.locator('.cm-diff-character-changed').first()).toBeVisible()
+  await expect(left.locator('.cm-diff-line-changed')).toHaveCount(0)
+})
+
 test('Environment Variables keeps saved values in the process view after refreshing', async ({ page }) => {
   const userKey = 'mootool-next-tauri:environment-user'
   await page.addInitScript(() => {

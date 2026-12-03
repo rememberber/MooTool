@@ -13,13 +13,17 @@ use tokio::time::sleep;
 use crate::{
     commands::tool_webview::{
         PRODUCT_TOOLS, close_tool_webview_owned, detach_tool_webview_owned,
-        dock_tool_webview_owned, open_tool_webview_owned, set_tool_webview_visible_owned,
-        stress_tool_webview_reparent_owned, update_tool_webview_bounds_owned,
+        dock_tool_webview_owned, open_tool_webview_owned, queue_tool_operation_restore_owned,
+        set_tool_webview_visible_owned, stress_tool_webview_reparent_owned,
+        update_tool_webview_bounds_owned,
     },
     contracts::tool_webview::{
         ManagedToolId, ToolWebviewBounds, ToolWebviewPlacement, ToolWebviewSnapshot,
     },
-    contracts::{local_data::QuickNote, product_import::ProductImportRecords},
+    contracts::{
+        local_data::{OperationHistory, QuickNote},
+        product_import::ProductImportRecords,
+    },
     repositories::local_data::LocalDataRepository,
     state::ToolWebviewManager,
 };
@@ -341,9 +345,17 @@ async fn exercise_tool(
     let state = app.state::<ToolWebviewManager>();
     let initial_bounds = acceptance_bounds();
     let open_started_at = Instant::now();
+    if tool_id == ManagedToolId::TextDiff {
+        queue_text_diff_fixture(app, "before", "cold restore")?;
+    }
     eprintln!("[native-acceptance] {}: open", tool_id.as_str());
     open_tool_webview_owned(app, state.inner(), tool_id, initial_bounds)
         .map_err(|error| error.to_string())?;
+    if tool_id == ManagedToolId::TextDiff {
+        wait_for_text_diff_fixture(state.inner(), "cold restore").await?;
+        queue_text_diff_fixture(app, "before", "live restore request")?;
+        wait_for_text_diff_fixture(state.inner(), "live restore request").await?;
+    }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
@@ -419,6 +431,40 @@ async fn exercise_tool(
         detach_dock_duration_ms: detach_dock_started_at.elapsed().as_millis(),
         failure: None,
     })
+}
+
+fn queue_text_diff_fixture(app: &AppHandle, left: &str, right: &str) -> Result<(), String> {
+    queue_tool_operation_restore_owned(
+        app,
+        OperationHistory {
+            id: "native-text-diff-restore".into(),
+            tool_id: ManagedToolId::TextDiff.as_str().into(),
+            action: "Compare".into(),
+            summary: "Native acceptance fixture".into(),
+            status: "success".into(),
+            input_text: left.into(),
+            output_text: right.into(),
+            metadata_json: r#"{"ignoreWhitespace":true,"highlightMode":"lines"}"#.into(),
+            created_at: 0,
+        },
+    )
+    .map_err(|error| error.to_string())
+}
+
+async fn wait_for_text_diff_fixture(state: &ToolWebviewManager, right: &str) -> Result<(), String> {
+    let started_at = Instant::now();
+    while started_at.elapsed() < SESSION_TIMEOUT {
+        let snapshot = state.snapshot(ManagedToolId::TextDiff);
+        if let Ok(digest) = serde_json::from_str::<serde_json::Value>(&snapshot.state_digest)
+            && digest["rightLength"].as_u64() == Some(right.len() as u64)
+            && digest["ignoreWhitespace"].as_bool() == Some(true)
+            && digest["stats"]["changed"].as_u64() == Some(1)
+        {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Err("Text Diff did not compute the restored history fixture".into())
 }
 
 async fn measure_memory_scaling(app: &AppHandle) -> Result<MemoryScalingReport, String> {

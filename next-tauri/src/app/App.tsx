@@ -360,10 +360,15 @@ export function App() {
     setSettingsView((current) => current?.visible ? { ...current, visible: false } : current)
   }
 
-  function restoreOperation(entry: OperationHistory): void {
+  async function restoreOperation(entry: OperationHistory): Promise<void> {
     if (!isToolId(entry.toolId) || entry.toolId === 'home') return
     const toolId = entry.toolId
-    queueOperationRestore(entry)
+    try {
+      await queueOperationRestore(entry)
+    } catch (error) {
+      setNotice(errorMessage(error, 'history.restore.queue'))
+      return
+    }
     hideSettings()
     setActiveTool(toolId)
     setVisitedTools((current) => current.has(toolId) ? current : new Set([...current, toolId]))

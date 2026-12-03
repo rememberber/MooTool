@@ -1,7 +1,8 @@
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf, sync::Mutex};
 
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, State, Webview, WebviewUrl,
+    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, State, Webview,
+    WebviewUrl,
     webview::{PageLoadEvent, WebviewBuilder},
     window::WindowBuilder,
 };
@@ -9,6 +10,7 @@ use tauri::{
 use crate::{
     contracts::{
         error::AppResult,
+        local_data::OperationHistory,
         tool_webview::{
             ManagedToolId, ToolSessionReport, ToolWebviewBounds, ToolWebviewPlacement,
             ToolWebviewSnapshot,
@@ -19,6 +21,57 @@ use crate::{
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const SHELL_WEBVIEW_LABEL: &str = "main";
+const TOOL_OPERATION_RESTORE_EVENT: &str = "mootool://tool-operation-restore";
+
+#[derive(Default)]
+pub struct ToolOperationRestores(Mutex<HashMap<ManagedToolId, OperationHistory>>);
+
+#[tauri::command]
+pub fn queue_tool_operation_restore(
+    caller: Webview,
+    app: AppHandle,
+    entry: OperationHistory,
+) -> AppResult<()> {
+    require_shell(&caller)?;
+    queue_tool_operation_restore_owned(&app, entry)
+}
+
+pub(crate) fn queue_tool_operation_restore_owned(
+    app: &AppHandle,
+    entry: OperationHistory,
+) -> AppResult<()> {
+    entry.validate()?;
+    let tool_id = PRODUCT_TOOLS
+        .into_iter()
+        .find(|tool_id| tool_id.as_str() == entry.tool_id)
+        .ok_or("operation restore must target a product tool")?;
+    app.state::<ToolOperationRestores>()
+        .0
+        .lock()
+        .map_err(|_| "operation restore queue is unavailable")?
+        .insert(tool_id, entry);
+    app.emit_to(
+        EventTarget::webview(tool_id.webview_label()),
+        TOOL_OPERATION_RESTORE_EVENT,
+        (),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn take_tool_operation_restore(
+    caller: Webview,
+    state: State<'_, ToolOperationRestores>,
+) -> AppResult<Option<OperationHistory>> {
+    let tool_id = ManagedToolId::from_webview_label(caller.label())
+        .ok_or("operation restore must be received by an owned tool WebView")?;
+    Ok(state
+        .0
+        .lock()
+        .map_err(|_| "operation restore queue is unavailable")?
+        .remove(&tool_id))
+}
 
 pub(crate) const PRODUCT_TOOLS: [ManagedToolId; 27] = [
     ManagedToolId::Calculator,
@@ -99,6 +152,17 @@ pub(crate) fn open_tool_webview_owned(
                 .record_page_load(tool_id);
         }
     });
+
+    // The acceptance fixture restores a draft. Keep it out of the user's WebView data.
+    let builder = if tool_id == ManagedToolId::TextDiff
+        && app
+            .try_state::<super::native_acceptance::NativeAcceptanceConfig>()
+            .is_some()
+    {
+        builder.incognito(true)
+    } else {
+        builder
+    };
 
     // File Preview consumes browser File objects. On Windows the native handler
     // otherwise intercepts drops before they reach the HTML event.

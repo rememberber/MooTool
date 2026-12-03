@@ -12,7 +12,7 @@ export function TextDiffHost({ active }: { active: boolean }) {
   const { t } = useLocalizedMessages(textDiffMessages)
   const surface = (
     <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-      <TextDiffSurface />
+      <TextDiffSurface active={active} />
     </Suspense>
   )
   return (

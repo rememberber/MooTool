@@ -6,9 +6,10 @@ import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { DiffCodeEditor, type DiffEditorDecoration, type DiffEditorHandle, type DiffEditorScroll } from '../../shared/DiffCodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
+import { errorMessage } from '../../shared/errors'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
+import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useOperationHistory } from '../history/useOperationHistory'
-import { useSettings } from '../settings/SettingsProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import {
   compareText,
@@ -19,29 +20,28 @@ import {
 } from './diffSegments'
 import { describeTextDiffSession } from './textDiffSession'
 import { textDiffMessages } from './textDiffMessages'
+import { runTextDiff, type TextDiffInput } from './textDiffTask'
 
 type DiffMode = 'side' | 'unified'
 type HighlightMode = 'both' | 'characters' | 'lines'
 type StatusState =
-  | { kind: 'ready' | 'enterText' | 'complete' | 'cleared' | 'swapped' | 'copied' | 'noCopy' }
+  | { kind: 'ready' | 'enterText' | 'complete' | 'cleared' | 'swapped' | 'copied' | 'noCopy' | 'cancelled' }
   | { kind: 'navigation'; current: number; total: number }
 
 const textDiffDraftKey = 'mootool:text-diff:draft'
+const emptyResult = compareText('', '', false)
 
-export function TextDiffSurface() {
+export function TextDiffSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(textDiffMessages)
-  const { settings } = useSettings()
   const recordOperation = useOperationHistory('text-diff')
-  const initialDraft = useMemo(readTextDiffDraft, [])
-  const initialResult = useMemo(() => compareText('', '', false), [])
+  const [input, setInput] = useState<TextDiffInput>(() => ({ ...readTextDiffDraft(), ignoreWhitespace: false }))
+  const latestInput = useRef(input)
+  const { left, right, ignoreWhitespace } = input
   const [stacked, setStacked] = useState(false)
-  const [left, setLeft] = useState(initialDraft.left)
-  const [right, setRight] = useState(initialDraft.right)
   const [mode, setMode] = useState<DiffMode>('side')
   const [highlightMode, setHighlightMode] = useState<HighlightMode>('both')
-  const [ignoreWhitespace, setIgnoreWhitespace] = useState(false)
-  const [completed, setCompleted] = useState<DiffResult>(() => compareText(initialDraft.left, initialDraft.right, false))
-  const [status, setStatus] = useState<StatusState>(initialDraft.left || initialDraft.right ? { kind: 'complete' } : { kind: 'ready' })
+  const [completed, setCompleted] = useState<{ input: TextDiffInput; result: DiffResult }>()
+  const [status, setStatus] = useState<StatusState>({ kind: 'ready' })
   const [historyOpen, setHistoryOpen] = useState(false)
   const [calculating, setCalculating] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -50,9 +50,10 @@ export function TextDiffSurface() {
   const syncingScroll = useRef(false)
   const navigationIndex = useRef(-1)
   const timerRef = useRef<number | undefined>(undefined)
+  const controllerRef = useRef<AbortController | null>(null)
   const highlightModeRef = useRef(highlightMode)
   highlightModeRef.current = highlightMode
-  const result = completed.leftText === left && completed.rightText === right ? completed : initialResult
+  const result = completed?.input === input ? completed.result : emptyResult
   const visibleSegments = useMemo(
     () => highlightMode === 'characters' ? result.segments.filter((segment) => !segment.wholeLine) : result.segments,
     [highlightMode, result.segments]
@@ -83,37 +84,53 @@ export function TextDiffSurface() {
     changed: String(result.changed)
   }))
 
-  const compareNow = useCallback((saveHistory: boolean) => {
-    const next = compareText(left, right, ignoreWhitespace)
-    setCompleted(next)
-    navigationIndex.current = -1
-    setStatus(left || right ? { kind: 'complete' } : { kind: 'enterText' })
-    if (saveHistory && (left || right)) {
-      const summary = t('summary.line', { added: String(next.added), removed: String(next.removed), changed: String(next.changed) })
-      recordOperation(
-        t('action.compare'),
-        summary,
-        'success',
-        { inputText: left, outputText: right, metadata: { ignoreWhitespace, highlightMode: highlightModeRef.current } }
-      )
-      void localDataApi.saveFuncHistory({
-        funcType: 'textDiff',
-        summary,
-        inputText: left,
-        outputText: right,
-        extraData: JSON.stringify({ ignoreWhitespace, highlightMode: highlightModeRef.current })
-      })
+  const stopComparison = useCallback(() => {
+    window.clearTimeout(timerRef.current)
+    controllerRef.current?.abort()
+    controllerRef.current = null
+  }, [])
+
+  const compareNow = useCallback(async (saveHistory: boolean) => {
+    stopComparison()
+    setActionError('')
+    const request = latestInput.current
+    if (!request.left && !request.right) {
+      if (saveHistory) setStatus({ kind: 'enterText' })
+      setCalculating(false)
+      return
     }
-  }, [ignoreWhitespace, left, recordOperation, right, t])
+
+    const controller = new AbortController()
+    controllerRef.current = controller
+    const metadata = { ignoreWhitespace: request.ignoreWhitespace, highlightMode: highlightModeRef.current }
+    setCalculating(true)
+    try {
+      const next = await runTextDiff(request, controller.signal)
+      if (controller.signal.aborted || latestInput.current !== request) return
+      setCompleted({ input: request, result: next })
+      navigationIndex.current = -1
+      setStatus({ kind: 'complete' })
+      if (!saveHistory) return
+      const summary = t('summary.line', { added: next.added, removed: next.removed, changed: next.changed })
+      recordOperation(t('action.compare'), summary, 'success', { inputText: request.left, outputText: request.right, metadata })
+      void localDataApi.saveFuncHistory({
+        funcType: 'textDiff', summary, inputText: request.left, outputText: request.right, extraData: JSON.stringify(metadata)
+      }).catch(() => undefined)
+    } catch (error) {
+      if (!controller.signal.aborted) setActionError(errorMessage(error))
+    } finally {
+      if (controllerRef.current === controller) {
+        controllerRef.current = null
+        setCalculating(false)
+      }
+    }
+  }, [recordOperation, stopComparison, t])
 
   useEffect(() => {
-    setCalculating(true)
-    timerRef.current = window.setTimeout(() => {
-      compareNow(false)
-      setCalculating(false)
-    }, 160)
-    return () => window.clearTimeout(timerRef.current)
-  }, [compareNow])
+    setCalculating(false)
+    if (active) timerRef.current = window.setTimeout(() => { void compareNow(false) }, 160)
+    return stopComparison
+  }, [active, compareNow, input, stopComparison])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -126,6 +143,32 @@ export function TextDiffSurface() {
     return () => window.clearTimeout(timer)
   }, [left, right])
 
+  function changeInput(changes: Partial<TextDiffInput>): void {
+    const current = latestInput.current
+    const next = { ...current, ...changes }
+    if (next.left === current.left && next.right === current.right && next.ignoreWhitespace === current.ignoreWhitespace) return
+    stopComparison()
+    latestInput.current = next
+    setInput(next)
+    setCompleted(undefined)
+    setActionError('')
+    navigationIndex.current = -1
+    setStatus({ kind: next.left || next.right ? 'ready' : 'enterText' })
+  }
+
+  function restoreRecord(left: string, right: string, metadataText: string): void {
+    const metadata = parseOperationMetadata({ metadataJson: metadataText })
+    const changes: Partial<TextDiffInput> = { left, right }
+    if (typeof metadata.ignoreWhitespace === 'boolean') changes.ignoreWhitespace = metadata.ignoreWhitespace
+    changeInput(changes)
+    if (metadata.highlightMode === 'both' || metadata.highlightMode === 'characters' || metadata.highlightMode === 'lines') {
+      setHighlightMode(metadata.highlightMode)
+      navigationIndex.current = -1
+    }
+  }
+
+  useOperationRestore('text-diff', (entry) => restoreRecord(entry.inputText, entry.outputText, entry.metadataJson))
+
   function syncEditorScroll(scroll: DiffEditorScroll, target: DiffEditorHandle | null): void {
     if (!target || syncingScroll.current) return
     syncingScroll.current = true
@@ -134,21 +177,19 @@ export function TextDiffSurface() {
   }
 
   function clear(): void {
-    window.clearTimeout(timerRef.current)
-    setCalculating(false)
-    setLeft('')
-    setRight('')
-    setCompleted(compareText('', '', ignoreWhitespace))
+    changeInput({ left: '', right: '' })
     setStatus({ kind: 'cleared' })
-    navigationIndex.current = -1
   }
 
   function swap(): void {
-    window.clearTimeout(timerRef.current)
-    setCalculating(false)
-    setLeft(right)
-    setRight(left)
+    changeInput({ left: right, right: left })
     setStatus({ kind: 'swapped' })
+  }
+
+  function cancel(): void {
+    stopComparison()
+    setCalculating(false)
+    setStatus({ kind: 'cancelled' })
   }
 
   async function copyDiff(): Promise<void> {
@@ -158,6 +199,7 @@ export function TextDiffSurface() {
     }
     try {
       await clipboardApi.writeText(result.unified)
+      if (latestInput.current !== input) return
       setActionError('')
       setStatus({ kind: 'copied' })
     } catch {
@@ -178,7 +220,7 @@ export function TextDiffSurface() {
   }
 
   const editors = (
-    <ResizableColumns id="text-diff" stacked={stacked} className="diff-editor-grid" initialPrimary={480} defaultSizes={[1, 1]} minPrimary={240} minSecondary={240}>
+    <ResizableColumns id="text-diff" stacked={stacked} className="diff-editor-grid" initialPrimary={480} defaultSizes={[1, 1]} minPrimary={240} minSecondary={240} overlayDivider>
       <div className="diff-editor-pane">
         <span>{t('pane.original')}</span>
         <DiffCodeEditor
@@ -188,7 +230,7 @@ export function TextDiffSurface() {
           decorations={leftDecorations}
           readOnly={false}
           value={left}
-          onChange={setLeft}
+          onChange={(left) => changeInput({ left })}
           onScroll={(scroll) => syncEditorScroll(scroll, rightEditorRef.current)}
         />
       </div>
@@ -201,7 +243,7 @@ export function TextDiffSurface() {
           decorations={rightDecorations}
           readOnly={false}
           value={right}
-          onChange={setRight}
+          onChange={(right) => changeInput({ right })}
           onScroll={(scroll) => syncEditorScroll(scroll, leftEditorRef.current)}
         />
       </div>
@@ -214,8 +256,8 @@ export function TextDiffSurface() {
       <div className="local-tool-shell diff-workspace">
         <div className="diff-toolbar">
           <div className="diff-toolbar__commands">
-            <button className="primary-execution-button" type="button" onClick={() => compareNow(true)}><Play size={14} />{t('action.compare')}</button>
-            {calculating && <button type="button" onClick={() => { window.clearTimeout(timerRef.current); setCalculating(false) }}>{t('action.cancel')}</button>}
+            <button className="primary-execution-button" type="button" onClick={() => void compareNow(true)}><Play size={14} />{t('action.compare')}</button>
+            {calculating && <button type="button" onClick={cancel}>{t('action.cancel')}</button>}
             <button type="button" onClick={clear}><Trash2 size={14} />{t('action.clearShort')}</button>
             <button type="button" onClick={swap}><ArrowLeftRight size={14} />{t('action.swap')}</button>
             <button type="button" onClick={() => void copyDiff()}><Copy size={14} />{t('action.copy')}</button>
@@ -230,7 +272,7 @@ export function TextDiffSurface() {
           </div>
           <div className="diff-toolbar__options">
             <label>
-              <input type="checkbox" checked={ignoreWhitespace} onChange={(event) => setIgnoreWhitespace(event.target.checked)} />
+              <input type="checkbox" checked={ignoreWhitespace} onChange={(event) => changeInput({ ignoreWhitespace: event.target.checked })} />
               {t('option.whitespaceDiff')}
             </label>
             <select aria-label={t('highlight.mode')} value={highlightMode} onChange={(event) => {
@@ -246,11 +288,15 @@ export function TextDiffSurface() {
               <option value="side">{t('display.side')}</option>
               <option value="unified">{t('display.unified')}</option>
             </select>
+            <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
           </div>
           <div className="diff-toolbar__tail">
-            <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
+            <span className="diff-toolbar__drag-zone" data-tauri-drag-region aria-hidden="true" />
             <span className="diff-status" aria-live="polite">{calculating ? t('status.processing') : statusText(status, highlightMode, visibleSegments.length, t)}</span>
-            <button type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
+            <button type="button" onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true })
+              setHistoryOpen(true)
+            }}><History size={14} />{t('action.history')}</button>
           </div>
         </div>
         <div className={mode === 'unified' ? 'diff-content diff-content--unified' : 'diff-content'}>
@@ -269,16 +315,12 @@ export function TextDiffSurface() {
           )}
         </div>
       </div>
-      {(reportError || actionError) && <p className="tool-surface-report-error">{actionError || t('report.error', { error: reportError })}</p>}
-      {historyOpen && (
+      {active && (reportError || actionError) && <p className="tool-surface-report-error" role="alert">{actionError || t('report.error', { error: reportError })}</p>}
+      {active && historyOpen && (
         <FuncHistoryDialog
           funcType="textDiff"
           onClose={() => setHistoryOpen(false)}
-          onApply={(record) => {
-            setLeft(record.inputText)
-            setRight(record.outputText)
-            setHistoryOpen(false)
-          }}
+          onApply={(record) => restoreRecord(record.inputText, record.outputText, record.extraData ?? '')}
         />
       )}
     </main>
@@ -354,7 +396,7 @@ function statusText(
   status: StatusState,
   highlightMode: HighlightMode,
   differenceCount: number,
-  t: (key: 'status.navigation' | 'status.characterComplete' | 'status.complete' | 'status.ready' | 'status.enterText' | 'status.cleared' | 'status.swapped' | 'status.copied' | 'status.noCopy', values?: Record<string, string | number>) => string
+  t: (key: 'status.navigation' | 'status.characterComplete' | 'status.complete' | 'status.ready' | 'status.enterText' | 'status.cleared' | 'status.swapped' | 'status.copied' | 'status.noCopy' | 'status.cancelled', values?: Record<string, string | number>) => string
 ): string {
   if (status.kind === 'navigation') return t('status.navigation', { current: String(status.current), total: String(status.total) })
   if (status.kind === 'complete') {
@@ -368,7 +410,8 @@ function statusText(
     cleared: 'status.cleared',
     swapped: 'status.swapped',
     copied: 'status.copied',
-    noCopy: 'status.noCopy'
+    noCopy: 'status.noCopy',
+    cancelled: 'status.cancelled'
   } as const
   return t(statusKeys[status.kind])
 }

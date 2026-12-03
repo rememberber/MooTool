@@ -94,6 +94,9 @@ for (const surface of productSurfaces) {
       if (surface === 'qrcode') {
         await generateQrcodePreview(page)
       }
+      if (surface === 'text-diff') {
+        await expect(page.locator('.diff-editor-pane:first-child .cm-diff-character-changed').first()).toBeVisible()
+      }
       await expect(page.locator('#root')).toHaveScreenshot(`${surface}-${visual.key}.png`, visualScreenshotOptions)
     })
   }

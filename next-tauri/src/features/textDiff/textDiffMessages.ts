@@ -22,7 +22,7 @@ export const textDiffMessages = defineMessages({
     'summary.line': '新增 {added} · 删除 {removed} · 变更 {changed}',
     'status.ready': '准备就绪', 'status.enterText': '请输入要对比的文本', 'status.characterComplete': '字符差异 {count} 处', 'status.complete': '对比完成，共发现 {count} 处差异',
     'status.cleared': '已清空', 'status.swapped': '已交换文本', 'status.copied': '差异结果已复制到剪贴板', 'status.noCopy': '没有差异结果可复制',
-    'status.navigation': '跳至第 {current}/{total} 处差异', 'status.processing': '处理中…',
+    'status.navigation': '跳至第 {current}/{total} 处差异', 'status.processing': '处理中…', 'status.cancelled': '已取消对比',
     'host.loading': '正在加载文本对比…'
   },
   'en-US': {
@@ -46,7 +46,7 @@ export const textDiffMessages = defineMessages({
     'summary.line': 'Added {added} · removed {removed} · changed {changed}',
     'status.ready': 'Ready', 'status.enterText': 'Enter text to compare', 'status.characterComplete': '{count} character difference(s)', 'status.complete': 'Compare complete, {count} difference(s) found',
     'status.cleared': 'Cleared', 'status.swapped': 'Texts swapped', 'status.copied': 'Diff copied to clipboard', 'status.noCopy': 'No diff result to copy',
-    'status.navigation': 'Jump to difference {current}/{total}', 'status.processing': 'Processing…',
+    'status.navigation': 'Jump to difference {current}/{total}', 'status.processing': 'Processing…', 'status.cancelled': 'Comparison cancelled',
     'host.loading': 'Loading Text Diff…'
   },
   'ja-JP': {
@@ -70,7 +70,7 @@ export const textDiffMessages = defineMessages({
     'summary.line': '追加 {added} · 削除 {removed} · 変更 {changed}',
     'status.ready': '準備完了', 'status.enterText': '比較するテキストを入力してください', 'status.characterComplete': '文字差分 {count} 件', 'status.complete': '比較完了、{count} 件の差分があります',
     'status.cleared': 'クリアしました', 'status.swapped': 'テキストを入れ替えました', 'status.copied': '差分結果をクリップボードにコピーしました', 'status.noCopy': 'コピーできる差分結果がありません',
-    'status.navigation': '差分 {current}/{total} へ移動', 'status.processing': '処理中…',
+    'status.navigation': '差分 {current}/{total} へ移動', 'status.processing': '処理中…', 'status.cancelled': '比較をキャンセルしました',
     'host.loading': 'テキスト比較を読み込み中…'
   }
 })

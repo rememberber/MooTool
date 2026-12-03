@@ -55,6 +55,7 @@ pub fn run() {
         .manage(commands::desktop::DesktopLifecycle::default())
         .manage(commands::desktop::TrayMenuState::default())
         .manage(state::ToolWebviewManager::default())
+        .manage(commands::tool_webview::ToolOperationRestores::default())
         .manage(commands::http::HttpRequestManager::default())
         .manage(commands::code_runtime::CodeExecutionManager::default())
         .manage(commands::java_regex::JavaRegexManager::default())
@@ -315,7 +316,9 @@ pub fn run() {
             commands::tool_webview::dismiss_escape_window,
             commands::tool_webview::stress_tool_webview_reparent,
             commands::tool_webview::close_tool_webview,
-            commands::tool_webview::report_tool_webview_session
+            commands::tool_webview::report_tool_webview_session,
+            commands::tool_webview::queue_tool_operation_restore,
+            commands::tool_webview::take_tool_operation_restore
         ])
         .build(tauri::generate_context!())
         .expect("failed to build MooTool Next Tauri");
