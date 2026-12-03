@@ -825,7 +825,7 @@ pub fn show_main_window(app: &AppHandle) -> Result<(), String> {
                 .map_err(|_| "desktop lifecycle state poisoned".to_string())?,
         );
         for label in labels {
-            if let Some(window) = app.get_webview_window(&label) {
+            if let Some(window) = app.get_window(&label) {
                 window
                     .show()
                     .map_err(|error| format!("failed to restore window {label}: {error}"))?;
@@ -833,7 +833,7 @@ pub fn show_main_window(app: &AppHandle) -> Result<(), String> {
         }
     }
     let main = app
-        .get_webview_window("main")
+        .get_window("main")
         .ok_or_else(|| "main window is unavailable".to_string())?;
     main.show()
         .and_then(|_| main.unminimize())
@@ -871,7 +871,7 @@ fn hide_product_windows<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         .try_state::<DesktopLifecycle>()
         .ok_or_else(|| "desktop lifecycle state is unavailable".to_string())?;
     let mut hidden = BTreeSet::new();
-    for (label, window) in app.webview_windows() {
+    for (label, window) in app.windows() {
         if window.is_visible().unwrap_or(false) {
             window
                 .hide()

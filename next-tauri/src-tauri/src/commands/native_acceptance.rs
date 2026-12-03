@@ -13,9 +13,9 @@ use tokio::time::sleep;
 use crate::{
     commands::tool_webview::{
         PRODUCT_TOOLS, close_tool_webview_owned, detach_tool_webview_owned,
-        dock_tool_webview_owned, open_tool_webview_owned, queue_tool_operation_restore_owned,
-        set_tool_webview_visible_owned, stress_tool_webview_reparent_owned,
-        update_tool_webview_bounds_owned,
+        dock_tool_webview_owned, dock_tool_webview_with_visibility, open_tool_webview_owned,
+        queue_tool_operation_restore_owned, set_tool_webview_visible_owned,
+        stress_tool_webview_reparent_owned, update_tool_webview_bounds_owned,
     },
     contracts::tool_webview::{
         ManagedToolId, ToolWebviewBounds, ToolWebviewPlacement, ToolWebviewSnapshot,
@@ -651,10 +651,59 @@ async fn exercise_isolation(app: &AppHandle) -> Result<String, String> {
         json_after_detach.placement == ToolWebviewPlacement::Docked,
         "detaching calculator also changed JSON placement",
     )?;
-    dock_tool_webview_owned(app, state.inner(), ManagedToolId::Calculator, bounds)
+    let hidden_calculator = dock_tool_webview_with_visibility(
+        app,
+        state.inner(),
+        ManagedToolId::Calculator,
+        bounds,
+        false,
+    )
+    .map_err(|error| error.to_string())?;
+    require(
+        !hidden_calculator.visible,
+        "docking an inactive tool showed it over the current tool",
+    )?;
+    assert_session_preserved(&calculator, &hidden_calculator, "background dock")?;
+
+    let cold_tool = ManagedToolId::Regex;
+    let shell = app.get_webview("main").ok_or("main shell is unavailable")?;
+    shell
+        .eval("document.querySelector('button[data-tool-window-action=\"regex\"]').click()")
         .map_err(|error| error.to_string())?;
+    let regex = wait_for_session(state.inner(), cold_tool).await?;
+    require(
+        regex.placement == ToolWebviewPlacement::Detached,
+        "the sidebar did not open the cold tool in a detached window",
+    )?;
+    let detached_window = app
+        .get_window("tool-detached-regex")
+        .ok_or("detached window is unavailable")?;
+    let main_window = app.get_window("main").ok_or("main window is unavailable")?;
+    main_window.hide().map_err(|error| error.to_string())?;
+    detached_window.close().map_err(|error| error.to_string())?;
+    let returned = tokio::time::timeout(CLOSE_TIMEOUT, async {
+        loop {
+            let current = state.snapshot(cold_tool);
+            if current.placement == ToolWebviewPlacement::Docked
+                && !current.visible
+                && main_window.is_visible().unwrap_or(false)
+            {
+                break current;
+            }
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| "closing the detached window did not restore the main window and dock the tool in the background")?;
+    assert_session_preserved(&regex, &returned, "native window close")?;
+    assert_session_preserved(
+        &json,
+        &state.snapshot(ManagedToolId::Json),
+        "background window close",
+    )?;
+    close_and_wait(app, cold_tool).await;
     Ok(format!(
-        "isolated sessions {} and {}",
+        "isolated sessions {} and {}; cold open and window close preserved the background tool",
         calculator.session_id.unwrap_or_default(),
         json.session_id.unwrap_or_default()
     ))

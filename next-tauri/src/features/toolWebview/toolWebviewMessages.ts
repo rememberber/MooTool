@@ -2,6 +2,8 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const toolWebviewMessages = defineMessages({
   'zh-CN': {
+    'action.detachTool': '在独立窗口打开{title}', 'action.dockTool': '将{title}收回主窗口',
+    'action.focus': '前往独立窗口', 'busy.focus': '正在打开独立窗口',
     'placement.closed': '未启动', 'placement.docked': '已停靠', 'placement.detached': '独立窗口',
     'loads': '加载 {count}', 'waiting.state': '等待工具状态上报', 'action.start': '启动', 'action.detach': '分离',
     'action.dock': '收回', 'action.close': '关闭{title}', 'busy.start': '正在启动', 'busy.detach': '正在分离',
@@ -13,6 +15,8 @@ export const toolWebviewMessages = defineMessages({
     'error.containerNotReady': '工具 WebView 容器尚未就绪'
   },
   'en-US': {
+    'action.detachTool': 'Open {title} in a separate window', 'action.dockTool': 'Dock {title} in the main window',
+    'action.focus': 'Focus window', 'busy.focus': 'Focusing window',
     'placement.closed': 'Not started', 'placement.docked': 'Docked', 'placement.detached': 'Detached window',
     'loads': 'Loads {count}', 'waiting.state': 'Waiting for tool status', 'action.start': 'Start', 'action.detach': 'Detach',
     'action.dock': 'Dock', 'action.close': 'Close {title}', 'busy.start': 'Starting', 'busy.detach': 'Detaching',
@@ -24,6 +28,8 @@ export const toolWebviewMessages = defineMessages({
     'error.containerNotReady': 'The tool WebView container is not ready'
   },
   'ja-JP': {
+    'action.detachTool': '{title} を別ウィンドウで開く', 'action.dockTool': '{title} をメインウィンドウに戻す',
+    'action.focus': 'ウィンドウを表示', 'busy.focus': 'ウィンドウを表示中',
     'placement.closed': '未起動', 'placement.docked': 'ドッキング中', 'placement.detached': '別ウィンドウ',
     'loads': '読み込み {count}', 'waiting.state': 'ツール状態の報告を待機中', 'action.start': '起動', 'action.detach': '切り離す',
     'action.dock': '戻す', 'action.close': '{title} を閉じる', 'busy.start': '起動中', 'busy.detach': '切り離し中',

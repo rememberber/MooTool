@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toolWebviewApis } from '../../platform/api/toolWebviewApi'
+import { subscribeToolPlacement } from '../../platform/api/toolWindowApi'
 import {
   closedToolWebviewSnapshot,
   type ManagedToolId,
@@ -78,6 +79,28 @@ export function useToolWebviewSession({
       cancelled = true
     }
   }, [active, api, autoOpen, readBounds])
+
+  useEffect(() => {
+    if (!window.__TAURI_INTERNALS__) return
+    let disposed = false
+    let stop: (() => void) | undefined
+    void subscribeToolPlacement(({ toolId: changed, placement }) => {
+      if (changed !== toolId || disposed) return
+      void api.getSnapshot().then(async (current) => {
+        if (disposed) return current
+        if (placement === 'docked' && current.placement === 'docked' && current.visible !== active) {
+          return api.setVisible(active)
+        }
+        return current
+      }).then((next) => {
+        if (!disposed) setSnapshot(next)
+      }).catch(() => undefined)
+    }).then((unsubscribe) => {
+      if (disposed) unsubscribe()
+      else stop = unsubscribe
+    }).catch(() => undefined)
+    return () => { disposed = true; stop?.() }
+  }, [active, api, toolId])
 
   useEffect(() => {
     if (!active) return

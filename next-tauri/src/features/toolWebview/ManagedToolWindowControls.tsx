@@ -4,6 +4,7 @@ import { PanelTopClose, PanelTopOpen } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { useI18n } from '../../app/i18n'
+import { subscribeToolPlacement } from '../../platform/api/toolWindowApi'
 import type { ToolWebviewSnapshot } from '../../platform/contracts/toolWebview'
 import { toolWebviewMessages } from './toolWebviewMessages'
 
@@ -22,15 +23,23 @@ function WindowControls({ surface }: { surface: string }) {
 
   useEffect(() => {
     let disposed = false
+    let stop: (() => void) | undefined
     const refresh = () => {
       void invoke<ToolWebviewSnapshot>('get_tool_webview_snapshot', { toolId: surface }).then((snapshot) => {
         if (!disposed) setDetached(snapshot.placement === 'detached')
       }).catch(() => undefined)
     }
     refresh()
+    void subscribeToolPlacement(({ toolId, placement }) => {
+      if (!disposed && toolId === surface) setDetached(placement === 'detached')
+    }).then((unsubscribe) => {
+      if (disposed) unsubscribe()
+      else stop = unsubscribe
+    }).catch(() => undefined)
     window.addEventListener('focus', refresh)
     return () => {
       disposed = true
+      stop?.()
       window.removeEventListener('focus', refresh)
     }
   }, [surface])

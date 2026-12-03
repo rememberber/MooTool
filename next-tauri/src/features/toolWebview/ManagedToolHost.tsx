@@ -1,7 +1,8 @@
-import { ExternalLink, MoreHorizontal, PanelTop, Power, X } from 'lucide-react'
+import { LocateFixed, MoreHorizontal, PanelTopClose, Power, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import type { ManagedToolId } from '../../platform/contracts/toolWebview'
+import { shellToolWindows } from '../../platform/api/toolWindowApi'
 import { useToolWebviewSession } from './useToolWebviewSession'
 import { toolWebviewMessages } from './toolWebviewMessages'
 
@@ -55,20 +56,6 @@ export function ManagedToolHost({ active, toolId, title, children }: ManagedTool
           </summary>
           <div>
             <button
-              type="button"
-              disabled={busy !== '' || !snapshot.exists || snapshot.placement === 'detached'}
-              onClick={() => void run(t('busy.detach'), () => api.detach())}
-            >
-              <ExternalLink />{t('action.detach')}
-            </button>
-            <button
-              type="button"
-              disabled={busy !== '' || snapshot.placement !== 'detached'}
-              onClick={() => void run(t('busy.dock'), () => api.dock(readBounds()))}
-            >
-              <PanelTop />{t('action.dock')}
-            </button>
-            <button
               className="managed-tool-host__danger"
               type="button"
               disabled={busy !== '' || !snapshot.exists}
@@ -89,11 +76,20 @@ export function ManagedToolHost({ active, toolId, title, children }: ManagedTool
 
       <div ref={slotRef} className="calculator-webview-slot" aria-label={t('area', { title })}>
         {snapshot.placement === 'detached' && (
-          <div className="tool-webview-placeholder">
-            <ExternalLink />
-            <strong>{t('detached.title', { title })}</strong>
+          <section className="tool-webview-placeholder managed-tool-host__detached">
+            <PanelTopClose aria-hidden="true" />
+            <h1>{t('detached.title', { title })}</h1>
             <span>{t('detached.detail')}</span>
-          </div>
+            <div>
+              <button className="primary-button" type="button" disabled={busy !== ''} onClick={() => void run(t('busy.focus'), async () => {
+                await shellToolWindows.focus(toolId)
+                return api.getSnapshot()
+              })}><LocateFixed />{t('action.focus')}</button>
+              <button className="secondary-button" type="button" disabled={busy !== ''} onClick={() => void run(t('busy.dock'), () => api.dock(readBounds()))}>
+                <PanelTopClose />{t('action.dock')}
+              </button>
+            </div>
+          </section>
         )}
         {!snapshot.exists && (
           <div className="tool-webview-placeholder">

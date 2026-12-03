@@ -1374,6 +1374,20 @@ input:focus {
   position: relative;
 }
 
+.managed-tool-host__detached h1 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 18px;
+}
+
+.managed-tool-host__detached > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .managed-tool-host__toolbar {
   position: relative;
   z-index: 3;
@@ -7003,6 +7017,52 @@ main.http-workbench {
   padding-right: 29px;
 }
 
+:root .nav-button-row--window-action > .nav-button {
+  padding-right: 58px;
+}
+
+.nav-window-action {
+  position: absolute;
+  top: 50%;
+  right: 30px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  transform: translateY(-50%);
+  color: var(--subtle);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.nav-button-row:hover .nav-window-action,
+.nav-button-row:focus-within .nav-window-action,
+.nav-window-action--detached {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.nav-window-action--detached,
+.nav-window-action:hover,
+.nav-window-action:focus-visible {
+  color: var(--accent);
+}
+
+.nav-window-action:hover,
+.nav-window-action:focus-visible {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.nav-window-action svg {
+  width: 14px;
+  height: 14px;
+}
+
 .nav-favorite {
   position: absolute;
   top: 50%;
@@ -7022,6 +7082,7 @@ main.http-workbench {
 }
 
 .nav-button-row:hover .nav-favorite,
+.nav-button-row:focus-within .nav-favorite,
 .nav-favorite--active {
   opacity: 1;
 }

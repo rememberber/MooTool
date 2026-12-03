@@ -22,6 +22,7 @@ use crate::{
 const MAIN_WINDOW_LABEL: &str = "main";
 const SHELL_WEBVIEW_LABEL: &str = "main";
 const TOOL_OPERATION_RESTORE_EVENT: &str = "mootool://tool-operation-restore";
+const TOOL_WEBVIEW_PLACEMENT_EVENT: &str = "mootool://tool-webview-placement";
 
 #[derive(Default)]
 pub struct ToolOperationRestores(Mutex<HashMap<ManagedToolId, OperationHistory>>);
@@ -113,6 +114,86 @@ pub async fn get_tool_webview_snapshot(
         require_shell(&caller)?;
     }
     Ok(state.snapshot(tool_id))
+}
+
+#[tauri::command]
+pub fn get_detached_tool_webviews(
+    caller: Webview,
+    state: State<'_, ToolWebviewManager>,
+) -> AppResult<Vec<ManagedToolId>> {
+    require_shell(&caller)?;
+    Ok(PRODUCT_TOOLS
+        .into_iter()
+        .filter(|id| state.snapshot(*id).placement == ToolWebviewPlacement::Detached)
+        .collect())
+}
+
+#[tauri::command]
+pub async fn open_detached_tool_webview(
+    caller: Webview,
+    app: AppHandle,
+    state: State<'_, ToolWebviewManager>,
+    tool_id: ManagedToolId,
+    bounds: ToolWebviewBounds,
+) -> AppResult<ToolWebviewSnapshot> {
+    require_shell(&caller)?;
+    open_detached_tool_webview_owned(&app, state.inner(), tool_id, bounds)
+}
+
+fn open_detached_tool_webview_owned(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+    tool_id: ManagedToolId,
+    bounds: ToolWebviewBounds,
+) -> AppResult<ToolWebviewSnapshot> {
+    let cold = !state.snapshot(tool_id).exists;
+    if cold {
+        open_tool_webview_owned(app, state, tool_id, bounds)?;
+    }
+    let result = (|| {
+        if cold {
+            set_tool_webview_visible_owned(app, state, tool_id, false)?;
+        }
+        detach_tool_webview_owned(app, state, tool_id)
+    })();
+    if cold && result.is_err() {
+        let _ = close_tool_webview_owned(app, state, tool_id);
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn focus_detached_tool_webview(
+    caller: Webview,
+    app: AppHandle,
+    tool_id: ManagedToolId,
+) -> AppResult<()> {
+    require_shell(&caller)?;
+    focus_detached_tool_webview_owned(&app, tool_id)
+}
+
+fn focus_detached_tool_webview_owned(app: &AppHandle, tool_id: ManagedToolId) -> AppResult<()> {
+    let window = app
+        .get_window(tool_id.detached_window_label())
+        .ok_or("Detached tool window is unavailable")?;
+    window.unminimize().map_err(|error| error.to_string())?;
+    window.show().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())?;
+    tool_webview(app, tool_id)?
+        .set_focus()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn publish_placement(app: &AppHandle, tool_id: ManagedToolId, placement: ToolWebviewPlacement) {
+    let payload = serde_json::json!({ "toolId": tool_id, "placement": placement });
+    for label in [SHELL_WEBVIEW_LABEL, tool_id.webview_label()] {
+        let _ = app.emit_to(
+            EventTarget::webview(label),
+            TOOL_WEBVIEW_PLACEMENT_EVENT,
+            &payload,
+        );
+    }
 }
 
 #[tauri::command]
@@ -278,6 +359,7 @@ pub(crate) fn detach_tool_webview_owned(
         return Err("tool WebView has not been created".into());
     }
     if snapshot.placement == ToolWebviewPlacement::Detached {
+        focus_detached_tool_webview_owned(app, tool_id)?;
         return Ok(snapshot);
     }
 
@@ -294,15 +376,14 @@ pub(crate) fn detach_tool_webview_owned(
         .reparent(&detached)
         .map_err(|error| format!("failed to detach tool WebView: {error}"))?;
     fill_window(&webview, &detached)?;
-    detached
+    webview
         .show()
-        .map_err(|error| format!("failed to show detached tool window: {error}"))?;
-    detached
-        .set_focus()
-        .map_err(|error| format!("failed to focus detached tool window: {error}"))?;
+        .map_err(|error| format!("failed to show detached tool WebView: {error}"))?;
 
     state.record_reparent_operations(tool_id, 1);
     state.mark_detached(tool_id);
+    publish_placement(app, tool_id, ToolWebviewPlacement::Detached);
+    focus_detached_tool_webview_owned(app, tool_id)?;
     Ok(state.snapshot(tool_id))
 }
 
@@ -318,7 +399,8 @@ pub async fn toggle_own_tool_webview(
         let bounds = state
             .stored_bounds(tool_id)
             .ok_or("Docked tool bounds are unavailable")?;
-        let snapshot = dock_tool_webview_owned(&app, state.inner(), tool_id, bounds)?;
+        let snapshot =
+            dock_tool_webview_with_visibility(&app, state.inner(), tool_id, bounds, false)?;
         super::desktop::show_main_window(&app)?;
         super::desktop::emit_open_tool(&app, tool_id.as_str())?;
         Ok(snapshot)
@@ -347,11 +429,8 @@ pub async fn dismiss_escape_window(
 ) -> AppResult<()> {
     if let Some(tool_id) = ManagedToolId::from_webview_label(caller.label()) {
         let snapshot = state.snapshot(tool_id);
-        if snapshot.placement == ToolWebviewPlacement::Detached
-            && let Some(bounds) = state.stored_bounds(tool_id)
-        {
-            dock_tool_webview_owned(&app, state.inner(), tool_id, bounds)?;
-            return Ok(());
+        if snapshot.placement == ToolWebviewPlacement::Detached {
+            return return_detached_tool_to_main(&app, state.inner(), tool_id);
         }
     }
     caller
@@ -368,9 +447,16 @@ pub async fn dock_tool_webview(
     state: State<'_, ToolWebviewManager>,
     tool_id: ManagedToolId,
     bounds: ToolWebviewBounds,
+    visible: Option<bool>,
 ) -> AppResult<ToolWebviewSnapshot> {
     require_shell(&caller)?;
-    dock_tool_webview_owned(&app, state.inner(), tool_id, bounds)
+    dock_tool_webview_with_visibility(
+        &app,
+        state.inner(),
+        tool_id,
+        bounds,
+        visible.unwrap_or(true),
+    )
 }
 
 pub(crate) fn dock_tool_webview_owned(
@@ -378,6 +464,16 @@ pub(crate) fn dock_tool_webview_owned(
     state: &ToolWebviewManager,
     tool_id: ManagedToolId,
     bounds: ToolWebviewBounds,
+) -> AppResult<ToolWebviewSnapshot> {
+    dock_tool_webview_with_visibility(app, state, tool_id, bounds, true)
+}
+
+pub(crate) fn dock_tool_webview_with_visibility(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+    tool_id: ManagedToolId,
+    bounds: ToolWebviewBounds,
+    visible: bool,
 ) -> AppResult<ToolWebviewSnapshot> {
     let bounds = bounds.validate()?;
     let snapshot = state.snapshot(tool_id);
@@ -387,12 +483,15 @@ pub(crate) fn dock_tool_webview_owned(
     if snapshot.placement == ToolWebviewPlacement::Docked {
         let webview = tool_webview(app, tool_id)?;
         apply_docked_bounds(&webview, bounds)?;
-        state.mark_docked(tool_id, bounds);
-        return Ok(state.snapshot(tool_id));
+        state.update_bounds(tool_id, bounds);
+        return set_tool_webview_visible_owned(app, state, tool_id, visible);
     }
 
     let main = main_window(app)?;
     let webview = tool_webview(app, tool_id)?;
+    if !visible {
+        webview.hide().map_err(|error| error.to_string())?;
+    }
     webview
         .set_auto_resize(false)
         .map_err(|error| format!("failed to disable detached auto-resize: {error}"))?;
@@ -408,7 +507,9 @@ pub(crate) fn dock_tool_webview_owned(
 
     state.record_reparent_operations(tool_id, 1);
     state.mark_docked(tool_id, bounds);
-    Ok(state.snapshot(tool_id))
+    let snapshot = set_tool_webview_visible_owned(app, state, tool_id, visible)?;
+    publish_placement(app, tool_id, ToolWebviewPlacement::Docked);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -477,6 +578,8 @@ pub(crate) fn stress_tool_webview_reparent_owned(
         .map_err(|error| format!("failed to destroy stress window: {error}"))?;
     state.record_reparent_operations(tool_id, cycles.saturating_mul(2));
     state.mark_docked(tool_id, bounds);
+    set_tool_webview_visible_owned(app, state, tool_id, true)?;
+    publish_placement(app, tool_id, ToolWebviewPlacement::Docked);
     state.finish_stress(
         tool_id,
         cycles,
@@ -521,6 +624,7 @@ pub(crate) fn close_tool_webview_owned(
             .map_err(|error| format!("failed to destroy detached tool window: {error}"))?;
     }
     state.mark_closed(tool_id);
+    publish_placement(app, tool_id, ToolWebviewPlacement::Closed);
     Ok(state.snapshot(tool_id))
 }
 
@@ -778,15 +882,44 @@ fn ensure_detached_window(
         return Ok(window);
     }
 
-    WindowBuilder::new(app, tool_id.detached_window_label())
+    let window = WindowBuilder::new(app, tool_id.detached_window_label())
         .title(tool_id.detached_window_title())
         .inner_size(900.0, 680.0)
         .min_inner_size(520.0, 400.0)
         .center()
         .visible(false)
-        .closable(false)
         .build()
-        .map_err(|error| format!("failed to create detached tool window: {error}"))
+        .map_err(|error| format!("failed to create detached tool window: {error}"))?;
+    let app = app.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<ToolWebviewManager>();
+                if let Err(error) = return_detached_tool_to_main(&app, state.inner(), tool_id) {
+                    eprintln!("Failed to return the detached tool window: {error:?}");
+                }
+            });
+        }
+    });
+    Ok(window)
+}
+
+fn return_detached_tool_to_main(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+    tool_id: ManagedToolId,
+) -> AppResult<()> {
+    if state.snapshot(tool_id).placement != ToolWebviewPlacement::Detached {
+        return Ok(());
+    }
+    let bounds = state
+        .stored_bounds(tool_id)
+        .ok_or("Docked tool bounds are unavailable")?;
+    dock_tool_webview_with_visibility(app, state, tool_id, bounds, false)?;
+    super::desktop::show_main_window(app)?;
+    Ok(())
 }
 
 fn fill_window(webview: &Webview, window: &tauri::Window) -> Result<(), String> {
@@ -814,8 +947,5 @@ fn apply_docked_bounds(webview: &Webview, bounds: ToolWebviewBounds) -> Result<(
         .map_err(|error| format!("failed to position docked tool WebView: {error}"))?;
     webview
         .set_size(LogicalSize::new(bounds.width, bounds.height))
-        .map_err(|error| format!("failed to size docked tool WebView: {error}"))?;
-    webview
-        .show()
-        .map_err(|error| format!("failed to show docked tool WebView: {error}"))
+        .map_err(|error| format!("failed to size docked tool WebView: {error}"))
 }

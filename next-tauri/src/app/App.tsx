@@ -6,6 +6,8 @@ import {
   Languages,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelTopClose,
+  PanelTopOpen,
   Search,
   Star,
   Settings
@@ -43,6 +45,8 @@ import { TranslationHost } from '../features/translation/TranslationHost'
 import { UaHost } from '../features/ua/UaHost'
 import { VariablesHost } from '../features/variables/VariablesHost'
 import { SystemHost } from '../features/system/SystemHost'
+import { useDetachedToolWindows } from '../features/toolWebview/useDetachedToolWindows'
+import { toolWebviewMessages } from '../features/toolWebview/toolWebviewMessages'
 import { CommandPalette } from '../features/search/CommandPalette'
 import { commandActions } from '../features/search/commandActions'
 import { commandPaletteMessages } from '../features/search/commandPaletteMessages'
@@ -110,6 +114,9 @@ export function App() {
   const { settings, ready: settingsReady, error: settingsError, save } = useSettings()
   const { locale, t, toolTitle, groupTitle } = useI18n()
   const { t: commandLabel } = useLocalizedMessages(commandPaletteMessages)
+  const { t: windowLabel } = useLocalizedMessages(toolWebviewMessages)
+  const toolWindows = useDetachedToolWindows()
+  const workspaceRef = useRef<HTMLElement>(null)
   const [activeTool, setActiveTool] = useState<ToolId>('home')
   const [settingsView, setSettingsView] = useState<{ category?: string; visible: boolean }>()
   const settingsOpen = settingsView?.visible === true
@@ -405,6 +412,25 @@ export function App() {
     }).catch((cause: unknown) => setNotice(errorMessage(cause)))
   }
 
+  function windowAction(toolId: ToolId, title: string): NavWindowAction | undefined {
+    if (!toolWindows.available || hideNavigationTitles || toolId === 'home' || toolId === 'editor-lab' || toolId === 'webview-lab') return undefined
+    const detached = toolWindows.detached.has(toolId)
+    return {
+      toolId,
+      detached,
+      busy: toolWindows.pending.has(toolId),
+      label: windowLabel(detached ? 'action.dockTool' : 'action.detachTool', { title }),
+      onClick: () => {
+        const bounds = workspaceRef.current?.getBoundingClientRect()
+        if (!bounds) return
+        const visible = activeTool === toolId && !settingsOpen && !commandPaletteOpen && !historyOpen && !customGroupsOpen && !closeRequest
+        const { x, y, width, height } = bounds
+        void toolWindows.toggle(toolId, { x, y, width, height }, visible)
+          .catch((cause: unknown) => setNotice(errorMessage(cause)))
+      }
+    }
+  }
+
   function setLanguage(language: AppLanguage): void {
     void save((current) => ({
       ...current,
@@ -471,6 +497,7 @@ export function App() {
                   active={!settingsOpen && activeTool === tool.id}
                   compact={hideNavigationTitles}
                   favorite
+                  windowAction={windowAction(tool.id, toolTitle(tool))}
                   onToggleFavorite={() => toggleFavorite(tool.id)}
                   onClick={() => openTool(tool.id)}
                 />
@@ -488,6 +515,7 @@ export function App() {
                   active={!settingsOpen && activeTool === tool.id}
                   compact={hideNavigationTitles}
                   favorite={settings.tools.favorites.includes(tool.id)}
+                  windowAction={windowAction(tool.id, toolTitle(tool))}
                   onToggleFavorite={() => toggleFavorite(tool.id)}
                   onClick={() => openTool(tool.id)}
                 />
@@ -507,6 +535,7 @@ export function App() {
                   compact={hideNavigationTitles}
                   planned={!tool.ready}
                   favorite={settings.tools.favorites.includes(tool.id)}
+                  windowAction={tool.ready ? windowAction(tool.id, toolTitle(tool)) : undefined}
                   onToggleFavorite={() => toggleFavorite(tool.id)}
                   onClick={() => openTool(tool.id)}
                 />
@@ -568,7 +597,7 @@ export function App() {
         </footer>
       </aside>
 
-      <section className="workspace">
+      <section className="workspace" ref={workspaceRef}>
         <div className={!settingsOpen && activeTool === 'home' ? 'view-layer' : 'view-layer view-layer--hidden'}>
           <HomePage runtimeInfo={runtimeInfo} />
         </div>
@@ -649,6 +678,14 @@ function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
 }
 
 
+interface NavWindowAction {
+  toolId: ToolId
+  detached: boolean
+  busy: boolean
+  label: string
+  onClick(): void
+}
+
 function NavButton({
   icon: Icon,
   label,
@@ -656,6 +693,7 @@ function NavButton({
   compact,
   planned = false,
   favorite = false,
+  windowAction,
   onToggleFavorite,
   onClick
 }: {
@@ -665,12 +703,18 @@ function NavButton({
   compact: boolean
   planned?: boolean
   favorite?: boolean
+  windowAction?: NavWindowAction
   onToggleFavorite?(): void
   onClick(): void
 }) {
   const { t } = useI18n()
+  const WindowIcon = windowAction?.detached ? PanelTopClose : PanelTopOpen
   return (
-    <div className={onToggleFavorite && !compact ? 'nav-button-row tool-button-row nav-button-row--favoritable' : 'nav-button-row tool-button-row'}>
+    <div className={[
+      'nav-button-row tool-button-row',
+      onToggleFavorite && !compact ? 'nav-button-row--favoritable' : '',
+      windowAction ? 'nav-button-row--window-action' : ''
+    ].filter(Boolean).join(' ')}>
       <button
         className={`nav-button tool-button ${active ? 'nav-button--active tool-button--active' : ''}`}
         type="button"
@@ -683,6 +727,15 @@ function NavButton({
         <span>{label}</span>
         {planned && <i aria-label={t('shell.planned')} />}
       </button>
+      {windowAction && <button
+        className={windowAction.detached ? 'nav-window-action nav-window-action--detached' : 'nav-window-action'}
+        type="button"
+        aria-label={windowAction.label}
+        title={windowAction.label}
+        data-tool-window-action={windowAction.toolId}
+        disabled={windowAction.busy}
+        onClick={windowAction.onClick}
+      ><WindowIcon /></button>}
       {onToggleFavorite && !compact && (
         <button
           className={favorite ? 'nav-favorite nav-favorite--active' : 'nav-favorite'}

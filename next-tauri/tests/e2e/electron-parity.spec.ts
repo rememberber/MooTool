@@ -51,6 +51,64 @@ for (const example of layouts) {
   })
 }
 
+test('sidebar detaches a tool without changing the workspace and docks it in the right visibility', async ({ page }) => {
+  await page.route('**/src/platform/api/toolWindowApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      shellToolWindows.available = true;
+      shellToolWindows.listDetached = async () => ['regex'];
+      shellToolWindows.subscribe = async (onChange) => {
+        const notify = ({ detail }) => onChange(detail);
+        window.addEventListener('tool-placement-fixture', notify);
+        return () => window.removeEventListener('tool-placement-fixture', notify);
+      };
+      const changePlacement = (toolId, bounds, placement, visible) => {
+        localStorage.setItem('tool-window-request-fixture', JSON.stringify({ toolId, bounds, placement, visible }));
+        return { toolId, placement, visible };
+      };
+      shellToolWindows.detach = async (toolId, bounds) => changePlacement(toolId, bounds, 'detached', true);
+      shellToolWindows.dock = async (toolId, bounds, visible) => changePlacement(toolId, bounds, 'docked', visible);
+    ` })
+  })
+
+  await page.goto('/')
+  const navigation = page.locator('.tool-nav')
+  const home = navigation.getByRole('button', { name: 'MooTool', exact: true })
+  const calculator = navigation.getByRole('button', { name: 'Calculator', exact: true })
+  const detach = navigation.getByRole('button', { name: 'Open Calculator in a separate window', exact: true })
+  const dock = navigation.getByRole('button', { name: 'Dock Calculator in the main window', exact: true })
+  const lastRequest = () => page.evaluate(() => JSON.parse(localStorage.getItem('tool-window-request-fixture')!))
+
+  await expect(navigation.getByRole('button', { name: /^Dock .* in the main window$/ })).toHaveCount(1)
+  await calculator.hover()
+  await detach.click()
+  await expect(dock).toBeVisible()
+  await expect(home).toHaveAttribute('aria-current', 'page')
+  expect(await lastRequest()).toMatchObject({ toolId: 'calculator', placement: 'detached' })
+  expect((await lastRequest()).bounds.width).toBeGreaterThan(800)
+
+  await dock.click()
+  await expect(detach).toBeAttached()
+  expect(await lastRequest()).toMatchObject({ toolId: 'calculator', placement: 'docked', visible: false })
+  await expect(home).toHaveAttribute('aria-current', 'page')
+
+  await calculator.click()
+  await calculator.hover()
+  await detach.click()
+  await dock.click()
+  await expect(calculator).toHaveAttribute('aria-current', 'page')
+  expect(await lastRequest()).toMatchObject({ toolId: 'calculator', placement: 'docked', visible: true })
+
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('tool-placement-fixture', {
+    detail: { toolId: 'calculator', placement: 'detached' }
+  })))
+  await expect(dock).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('tool-placement-fixture', {
+    detail: { toolId: 'calculator', placement: 'docked' }
+  })))
+  await expect(detach).toBeAttached()
+})
+
 test('Markdown outline jumps to headings in the editor and the rendered note', async ({ page }) => {
   await page.addInitScript(() => {
     const content = [
