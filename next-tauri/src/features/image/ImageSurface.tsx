@@ -8,6 +8,7 @@ import {
   FolderOpen,
   List,
   ImageDown,
+  ImagePlus,
   ImageUp,
   Maximize2,
   Scaling,
@@ -15,6 +16,7 @@ import {
   Monitor,
   Pencil,
   Plus,
+  Save,
   ScanLine,
   ScanText,
   Shapes,
@@ -22,13 +24,12 @@ import {
   TriangleAlert,
   Type,
   Upload,
-  X,
-  ZoomIn
+  X
 } from 'lucide-react'
 import { Image as TauriImage } from '@tauri-apps/api/image'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readImage as readClipboardImage, writeImage as writeClipboardImage } from '@tauri-apps/plugin-clipboard-manager'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import {
   useLocalizedMessages,
   type LocalizedMessageKey,
@@ -42,11 +43,11 @@ import { ocrApi } from '../../platform/api/ocrApi'
 import type { OcrSource, OcrStatus } from '../../platform/contracts/ocr'
 import { ImageOcrDialog } from './ImageOcrDialog'
 import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions } from '../../platform/contracts/image'
-import type { ReactNode } from 'react'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
+import { ToolDialog } from '../../shared/ToolDialog'
 import {
   compressImage,
   ensureImageDataUrl,
@@ -64,14 +65,31 @@ import {
 } from './imageTools'
 import { claimScreenAction, subscribeScreenAction } from '../../app/screenTrayAction'
 import { imageMessages } from './imageMessages'
+import { runImageBatch, type ImageBatchProgress } from './imageBatch'
 
 type ImageMessageKey = LocalizedMessageKey<typeof imageMessages>
 type ImageNotice = { key: ImageMessageKey; values?: MessageValues } | { raw: string }
+type ProcessingMode = 'compress' | 'watermark' | 'resize' | 'base64-import' | 'base64-export' | 'svg'
+const processingTitles = {
+  compress: 'panel.compress', watermark: 'panel.watermark', resize: 'panel.resize',
+  'base64-import': 'panel.base64Import', 'base64-export': 'panel.base64Export', svg: 'panel.svg'
+} as const
+const processingActions = {
+  'base64-import': 'action.import', svg: 'svg.start', resize: 'resize.start',
+  compress: 'action.startCompress', watermark: 'action.addWatermark'
+} as const
 
 class ImageLocalizedError extends Error {
   constructor(readonly key: ImageMessageKey, readonly values?: MessageValues) {
     super(key)
     this.name = 'ImageLocalizedError'
+  }
+}
+
+function batchCounts(progress: ImageBatchProgress) {
+  return {
+    completed: progress.completed, total: progress.total,
+    succeeded: progress.succeeded, failed: progress.failures.length
   }
 }
 
@@ -92,13 +110,18 @@ export function ImageSurface() {
   const [assets, setAssets] = useState<ImageAssetSummary[]>([])
   const [listVisible, setListVisible] = useState(true)
   const [current, setCurrent] = useState<ImageAsset>()
+  const currentName = useRef<string | undefined>(undefined)
+  currentName.current = current?.name
   const [selected, setSelected] = useState<string[]>([])
   const [zoom, setZoom] = useState(1)
   const [fit, setFit] = useState(true)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<ImageNotice>({ key: 'notice.ready' })
   const [failed, setFailed] = useState(false)
-  const [panel, setPanel] = useState<'compress' | 'watermark' | 'resize' | 'base64-import' | 'base64-export' | 'svg' | null>(null)
+  const [panel, setPanel] = useState<ProcessingMode | null>(null)
+  const [batch, setBatch] = useState<ImageBatchProgress>()
+  const [cancellingBatch, setCancellingBatch] = useState(false)
+  const batchController = useRef<AbortController | undefined>(undefined)
   const [resizePreset, setResizePreset] = useState<'small' | 'medium' | 'large' | 'custom'>('medium')
   const [resizeWidth, setResizeWidth] = useState('1280')
   const [resizeHeight, setResizeHeight] = useState('720')
@@ -128,6 +151,7 @@ export function ImageSurface() {
   const [captureIntent, setCaptureIntent] = useState<'save' | 'ocr'>('save')
   const [ocrStatus, setOcrStatus] = useState<OcrStatus | null>(null)
   const [ocrSource, setOcrSource] = useState<OcrSource | null>(null)
+  const ocrHint = !ocrStatus ? t('ocr.working') : ocrStatus.available ? t('ocr.local') : t(`ocr.unavailable.${ocrStatus.reason ?? 'component'}`)
   const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
   const base64ExportValue = current
     ? base64DataUrl ? current.dataUrl : current.dataUrl.slice(current.dataUrl.indexOf(',') + 1)
@@ -137,21 +161,24 @@ export function ImageSurface() {
     try {
       const next = await imageApi.list()
       setAssets(next)
-      const name = preferredName ?? current?.name ?? next[0]?.name
-      if (!name) {
+      const name = preferredName ?? currentName.current
+      const available = next.find((item) => item.name === name) ?? next[0]
+      if (!available) {
         setCurrent(undefined)
         setSelected([])
         return
       }
-      const available = next.find((item) => item.name === name) ?? next[0]
-      if (available) {
-        setCurrent(await imageApi.read(available.name))
-        setSelected((values) => values.length ? values.filter((value) => next.some((item) => item.name === value)) : [available.name])
-      }
+      setCurrent(await imageApi.read(available.name))
+      setSelected((values) => values.length ? values.filter((value) => next.some((item) => item.name === value)) : [available.name])
+      if (available.name !== currentName.current) setFit(true)
     } catch (cause) { fail(cause) }
-  }, [current?.name])
+  }, [])
 
   useEffect(() => { void load() }, [])
+  useEffect(() => () => {
+    batchController.current?.abort()
+    batchController.current = undefined
+  }, [])
   useEffect(() => { void ocrApi.status().then(setOcrStatus).catch(() => setOcrStatus({ available: false, engine: null, languages: [], reason: 'component' })) }, [])
 
   const processingNames = useMemo(() => selected.length ? selected : current ? [current.name] : [], [current, selected])
@@ -161,7 +188,7 @@ export function ImageSurface() {
       ? `${current.name} · ${current.width}×${current.height} · ${formatBytes(current.sizeBytes)}`
       : t('session.library', { count: assets.length })
   }), [assets, current, fit, panel, t, zoom])
-  const { sessionId, reportError } = useToolSessionReport('image', session.digest, session.summary)
+  const { reportError } = useToolSessionReport('image', session.digest, session.summary)
   const recordOperation = useOperationHistory('image')
 
   useEffect(() => {
@@ -169,6 +196,7 @@ export function ImageSurface() {
     let disposed = false
     let unlisten: (() => void) | undefined
     void getCurrentWebview().onDragDropEvent((event) => {
+      if (batchController.current) return
       if (event.payload.type === 'enter' || event.payload.type === 'over') {
         setNativeDragActive(true)
         return
@@ -212,7 +240,7 @@ export function ImageSurface() {
   }
 
   async function importFiles(files: File[]) {
-    if (!files.length) return
+    if (!files.length || busy || batchController.current) return
     setBusy(true)
     let first = ''
     try {
@@ -268,7 +296,7 @@ export function ImageSurface() {
   }
 
   async function beginCapture(intent: 'save' | 'ocr') {
-    if (intent === 'ocr' && !ocrStatus?.available) return
+    if (busy || batchController.current || (intent === 'ocr' && !ocrStatus?.available)) return
     setCaptureIntent(intent)
     setBusy(true)
     if (window.__TAURI_INTERNALS__) {
@@ -391,25 +419,6 @@ export function ImageSurface() {
     return saved
   }
 
-  async function resizeSelected() {
-    if (!processingNames.length || !resizeReady) return
-    setBusy(true)
-    let first = ''
-    try {
-      for (const name of processingNames) {
-        const asset = await imageApi.read(name)
-        const dataUrl = await resizeImage(asset.dataUrl, resizeOptions)
-        const dimensions = await imageDimensions(dataUrl)
-        const saved = await saveProcessed(asset.name, dataUrl, dimensions, 'resized', resizeFormat)
-        first ||= saved.name
-      }
-      setPanel(null)
-      await load(first)
-      succeed('notice.processed', { count: processingNames.length })
-      recordOperation(t('operation.resize'), t('operation.imageCount', { count: processingNames.length }), 'success')
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
-  }
-
   function selectResizePreset(value: 'small' | 'medium' | 'large' | 'custom') {
     setResizePreset(value)
     const presets = { small: ['640', '480'], medium: ['1280', '720'], large: ['1920', '1080'] } as const
@@ -419,29 +428,67 @@ export function ImageSurface() {
     }
   }
 
-  async function processSelected(mode: 'compress' | 'watermark') {
-    if (!processingNames.length) return
+  async function processSelected(mode: 'compress' | 'watermark' | 'resize') {
+    if (!processingNames.length || busy || batchController.current || (mode === 'resize' && !resizeReady)) return
+    const transform = {
+      compress: (source: string) => compressImage(source, { quality, scale, format }),
+      watermark: (source: string) => watermarkImage(source, {
+        text: watermarkText, opacity: watermarkOpacity, color: watermarkColor,
+        fontSize: watermarkSize, position: watermarkPosition, diagonal: watermarkDiagonal
+      }),
+      resize: (source: string) => resizeImage(source, resizeOptions)
+    }[mode]
+    const suffix = { compress: 'compressed', watermark: 'watermarked', resize: 'resized' } as const
+    const outputFormat = mode === 'compress' ? format : mode === 'resize' ? resizeFormat : 'auto'
+
+    const controller = new AbortController()
+    batchController.current = controller
+    setPanel(null)
+    setNativeDragActive(false)
+    setCancellingBatch(false)
     setBusy(true)
     let first = ''
     try {
-      for (const name of processingNames) {
+      const result = await runImageBatch(processingNames, async (name, signal) => {
         const asset = await imageApi.read(name)
-        const dataUrl = mode === 'compress'
-          ? await compressImage(asset.dataUrl, { quality, scale, format })
-          : await watermarkImage(asset.dataUrl, { text: watermarkText, opacity: watermarkOpacity, color: watermarkColor, fontSize: watermarkSize, position: watermarkPosition, diagonal: watermarkDiagonal })
+        signal.throwIfAborted()
+        const dataUrl = await transform(asset.dataUrl)
         const dimensions = await imageDimensions(dataUrl)
-        const saved = await saveProcessed(asset.name, dataUrl, dimensions, mode === 'compress' ? 'compressed' : 'watermarked', mode === 'compress' ? format : 'auto')
+        signal.throwIfAborted()
+        const saved = await saveProcessed(asset.name, dataUrl, dimensions, suffix[mode], outputFormat)
         first ||= saved.name
+      }, controller.signal, (progress) => {
+        if (batchController.current === controller) setBatch(progress)
+      })
+      if (batchController.current !== controller) return
+      if (first) await load(first)
+      if (batchController.current !== controller) return
+      if (result.cancelled || result.failures.length) {
+        setFailed(result.failures.length > 0)
+        setNotice({ key: result.cancelled ? 'batch.cancelled' : 'batch.finished' })
+      } else {
+        succeed('notice.processed', { count: result.succeeded })
       }
-      setPanel(null)
-      await load(first)
-      succeed('notice.processed', { count: processingNames.length })
       recordOperation(
-        t(mode === 'compress' ? 'operation.compress' : 'operation.watermark'),
-        t('operation.imageCount', { count: processingNames.length }),
-        'success'
+        t(`operation.${mode}`), t('batch.summary', batchCounts(result)),
+        result.cancelled || result.failures.length ? 'error' : 'success'
       )
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
+    } finally {
+      if (batchController.current === controller) {
+        batchController.current = undefined
+        setBusy(false)
+        setCancellingBatch(false)
+      }
+    }
+  }
+
+  function closeBatch() {
+    if (batchController.current) {
+      batchController.current.abort()
+      setCancellingBatch(true)
+    } else {
+      setBatch(undefined)
+    }
   }
 
   async function copyImage() {
@@ -473,6 +520,18 @@ export function ImageSurface() {
       const renamed = await imageApi.rename(current.name, nextName)
       await load(renamed.name)
       succeed('notice.renamed')
+    } catch (cause) { fail(cause) }
+  }
+
+  async function saveCurrent() {
+    if (!current) return
+    const name = (await dialog.prompt(t('prompt.save'), current.name))?.trim()
+    if (!name) return
+    try {
+      const { dataUrl, width, height } = current
+      const saved = await imageApi.save({ name, dataUrl, width, height, createOnly: name !== current.name })
+      await load(saved.name)
+      succeed('notice.saved')
     } catch (cause) { fail(cause) }
   }
 
@@ -564,16 +623,17 @@ export function ImageSurface() {
 
   function fail(cause: unknown) {
     setFailed(true)
+    setNotice(imageError(cause))
+  }
+
+  function imageError(cause: unknown): ImageNotice {
     if (cause instanceof ImageLocalizedError) {
-      setNotice({ key: cause.key, values: cause.values })
-      return
+      return { key: cause.key, values: cause.values }
     }
     if (cause instanceof ImageToolError) {
-      const key: ImageMessageKey = `error.${cause.code}`
-      setNotice({ key })
-      return
+      return { key: `error.${cause.code}` }
     }
-    setNotice({ raw: cause instanceof Error ? cause.message : String(cause) })
+    return { raw: cause instanceof Error ? cause.message : String(cause) }
   }
 
   function succeed(key: ImageMessageKey, values?: MessageValues) {
@@ -581,42 +641,64 @@ export function ImageSurface() {
     setNotice({ key, values })
   }
 
+  function openPanel(mode: ProcessingMode) {
+    if (failed) succeed('notice.ready')
+    setPanel(mode)
+  }
+
+  const panelFooter = panel === 'base64-export' ? <>
+    <button className="tool-dialog-command" type="button" disabled={!base64ExportValue} onClick={() => void copyBase64()}><ClipboardCopy />{t('base64.copy')}</button>
+    <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={!base64ExportValue} onClick={() => void saveBase64()}><Download />{t('base64.save')}</button>
+  </> : panel && <>
+    <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => setPanel(null)}>{t('dialog.cancel')}</button>
+    <button className="tool-dialog-command tool-dialog-command--primary" type="button"
+      disabled={busy || (panel === 'resize' && !resizeReady) || (panel === 'watermark' && !watermarkText.trim()) || (panel === 'base64-import' && !base64Input.trim())}
+      onClick={() => {
+        if (panel === 'base64-import') void importBase64()
+        else if (panel === 'svg') void vectorizeSelected()
+        else void processSelected(panel)
+      }}>
+      {t(processingActions[panel])}
+    </button>
+  </>
+
   return (
     <main
       className={nativeDragActive ? 'utility-workbench image-workbench image-workbench--drag-active' : 'utility-workbench image-workbench'}
       onDragOver={window.__TAURI_INTERNALS__ ? undefined : (event) => event.preventDefault()}
       onDrop={window.__TAURI_INTERNALS__ ? undefined : (event) => { event.preventDefault(); void importFiles([...event.dataTransfer.files]) }}
     >
-      <header className="utility-header">
-        <h1 className="visually-hidden">{t('title')}</h1>
-        <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-      </header>
+      <h1 className="visually-hidden">{t('title')}</h1>
       <div className="image-toolbar">
         <button type="button" aria-pressed={listVisible} aria-label={t('action.toggleList')} title={t('action.toggleList')} onClick={() => setListVisible((value) => !value)}><List /></button>
         <button type="button" disabled={busy} onClick={() => void beginCapture('save')}><ScanLine />{t('action.screenshot')}</button>
-        <button type="button" disabled={busy || !ocrStatus?.available} title={!ocrStatus ? t('ocr.working') : ocrStatus.available ? t('ocr.local') : ocrStatus.reason === 'system' ? t('ocr.unavailable.system') : ocrStatus.reason === 'platform' ? t('ocr.unavailable.platform') : t('ocr.unavailable.component')} onClick={() => void beginCapture('ocr')}><ScanText />{t('ocr.capture')}</button>
+        <button type="button" disabled={busy || !ocrStatus?.available} title={ocrHint} onClick={() => void beginCapture('ocr')}><ScanText />{t('ocr.capture')}</button>
         <button type="button" disabled={busy} onClick={() => void importClipboard()}><ClipboardPaste />{t('action.clipboard')}</button>
         <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}><FolderOpen />{t('action.importImages')}</button>
-        <button type="button" onClick={() => setPanel('base64-import')}><ImageDown />{t('action.importBase64')}</button>
+        <button type="button" disabled={busy} onClick={() => openPanel('base64-import')}><ImageDown />{t('action.importBase64')}</button>
         <input ref={fileInput} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(event) => { void importFiles([...event.target.files ?? []]); event.target.value = '' }} />
-        <span />
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => setPanel('compress')}><Minus />{t('action.compress')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => setPanel('resize')}><Scaling />{t('action.resize')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => setPanel('watermark')}><Type />{t('action.watermark')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => setPanel('svg')}><Shapes />{t('action.vectorize')}</button>
+        <span className="image-toolbar-spacer" data-tauri-drag-region aria-hidden="true" />
+        <button type="button" disabled={!current || busy || !ocrStatus?.available} title={ocrHint} onClick={() => current && setOcrSource(current)}><ScanText />{t('ocr.title')}</button>
+        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('svg')}><Shapes />{t('action.vectorize')}</button>
+        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('resize')}><Scaling />{t('action.resize')}</button>
+        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('compress')}><Minus />{t('action.compress')}</button>
+        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('watermark')}><Type />{t('action.watermark')}</button>
+        <button type="button" disabled={!current || busy} onClick={() => void saveCurrent()}><Save />{t('action.save')}</button>
         <button type="button" disabled={!current} onClick={() => void copyImage()}><ClipboardCopy />{t('action.copy')}</button>
-        <button type="button" disabled={!current} onClick={() => setPanel('base64-export')}><ImageUp />{t('action.exportBase64')}</button>
-        <button type="button" disabled={!processingNames.length} onClick={() => void exportSelected()}><Download />{t('action.export')}</button>
+        <button type="button" disabled={!current || busy} onClick={() => openPanel('base64-export')}><ImageUp />{t('action.exportBase64')}</button>
       </div>
       <section className="image-layout">
         {nativeDragActive && <div className="image-drop-overlay"><Upload /><strong>{t('drop.title')}</strong><span>{t('drop.hint')}</span></div>}
         <ImageWorkspace listVisible={listVisible}>
         <aside className="image-library">
-          <header><strong>{t('library.title')}</strong><span>{assets.length}</span></header>
+          <header>
+            <strong>{t('library.title')}</strong>
+            <button type="button" disabled={busy} aria-label={t('action.importImages')} title={t('action.importImages')} onClick={() => fileInput.current?.click()}><ImagePlus /></button>
+          </header>
           <div>
             {assets.length ? assets.map((asset) => (
               <article className={current?.name === asset.name ? 'image-library-item image-library-item--active' : 'image-library-item'} key={asset.name}>
-                <input type="checkbox" checked={selected.includes(asset.name)} onChange={(event) => toggleSelection(asset.name, event.target.checked)} />
+                <input type="checkbox" aria-label={t('library.select', { name: asset.name })} checked={selected.includes(asset.name)} onChange={(event) => toggleSelection(asset.name, event.target.checked)} />
                 <button type="button" onClick={() => void selectAsset(asset.name)}>
                   <FileImage />
                   <span><strong>{asset.name}</strong><small>{asset.width}×{asset.height} · {formatBytes(asset.sizeBytes)}</small></span>
@@ -626,6 +708,7 @@ export function ImageSurface() {
           </div>
           <footer>
             <button type="button" disabled={!current} title={t('action.rename')} onClick={() => void renameCurrent()}><Pencil /></button>
+            <button type="button" disabled={!processingNames.length} title={t('action.export')} onClick={() => void exportSelected()}><Download /></button>
             <button type="button" disabled={!processingNames.length} title={t('action.delete')} onClick={() => void deleteSelected()}><Trash2 /></button>
           </footer>
         </aside>
@@ -638,31 +721,26 @@ export function ImageSurface() {
           <footer>
             <button type="button" title={t('action.zoomOut')} disabled={!current} onClick={() => { setFit(false); setZoom((value) => Math.max(0.1, value * 0.9)) }}><Minus /></button>
             <button type="button" title={t('action.zoomIn')} disabled={!current} onClick={() => { setFit(false); setZoom((value) => Math.min(5, value * 1.1)) }}><Plus /></button>
-            <button type="button" title={t('action.actualSize')} disabled={!current} onClick={() => { setFit(false); setZoom(1) }}><ZoomIn /></button>
-            <button type="button" title={t('action.fit')} disabled={!current} onClick={() => setFit(true)}><Maximize2 /></button>
+            <button type="button" aria-label={t('action.actualSize')} aria-pressed={!fit && zoom === 1} title={t('action.actualSize')} disabled={!current} onClick={() => { setFit(false); setZoom(1) }}>1:1</button>
+            <button type="button" title={t('action.fit')} aria-pressed={fit} disabled={!current} onClick={() => setFit(true)}><Maximize2 /></button>
             <span>{current ? `${current.width} × ${current.height} · ${formatBytes(current.sizeBytes)} · ${fit ? t('preview.fit') : `${Math.round(zoom * 100)}%`}` : ''}</span>
           </footer>
         </section>
         </ImageWorkspace>
-        {panel && (
-          <ProcessingPanel mode={panel} onClose={() => setPanel(null)}>
+      </section>
+      {panel && (
+          <ProcessingDialog mode={panel} onClose={() => { if (!busy) setPanel(null) }} footer={panelFooter}>
             {panel === 'base64-import' ? <>
-              <textarea value={base64Input} placeholder={t('base64.placeholder')} onChange={(event) => setBase64Input(event.target.value)} />
-              <button className="primary-button" type="button" disabled={!base64Input.trim() || busy} onClick={() => void importBase64()}><Upload />{t('action.import')}</button>
+              <textarea data-dialog-initial-focus aria-label={t('base64.placeholder')} value={base64Input} placeholder={t('base64.placeholder')} onChange={(event) => setBase64Input(event.target.value)} />
             </> : panel === 'base64-export' ? <>
               <label className="image-base64-mode"><input type="checkbox" checked={base64DataUrl} onChange={(event) => setBase64DataUrl(event.target.checked)} />{t('base64.includePrefix')}</label>
               <textarea readOnly value={base64ExportValue} aria-label={t('base64.output')} />
-              <div className="image-processing-actions">
-                <button type="button" disabled={!base64ExportValue} onClick={() => void copyBase64()}><ClipboardCopy />{t('base64.copy')}</button>
-                <button className="primary-button" type="button" disabled={!base64ExportValue} onClick={() => void saveBase64()}><Download />{t('base64.save')}</button>
-              </div>
             </> : panel === 'svg' ? <>
               <label>{t('svg.preset')} <select value={vectorizeOptions.preset} onChange={(event) => setVectorizeOptions((value) => ({ ...value, preset: event.target.value as ImageVectorizeOptions['preset'] }))}><option value="poster">{t('svg.poster')}</option><option value="photo">{t('svg.photo')}</option><option value="bw">{t('svg.bw')}</option></select></label>
               <label>{t('svg.colors')} <input type="number" min="2" max="64" disabled={vectorizeOptions.preset === 'bw'} value={vectorizeOptions.colorCount} onChange={(event) => setVectorizeOptions((value) => ({ ...value, colorCount: Math.min(64, Math.max(2, Number(event.target.value) || 2)) }))} /></label>
               <label>{t('svg.detail')} <select value={vectorizeOptions.detail} onChange={(event) => setVectorizeOptions((value) => ({ ...value, detail: event.target.value as ImageVectorizeOptions['detail'] }))}><option value="low">{t('svg.low')}</option><option value="medium">{t('svg.medium')}</option><option value="high">{t('svg.high')}</option></select></label>
               <label>{t('svg.speckle')} <input type="number" min="0" max="128" value={vectorizeOptions.filterSpeckle} onChange={(event) => setVectorizeOptions((value) => ({ ...value, filterSpeckle: Math.min(128, Math.max(0, Number(event.target.value) || 0)) }))} /></label>
               <p className="image-vectorize-hint">{t('svg.hint')}</p>
-              <button className="primary-button" type="button" disabled={busy} onClick={() => void vectorizeSelected()}><Shapes />{t('svg.start')}</button>
             </> : panel === 'resize' ? <>
               <label>{t('resize.preset')} <select aria-label={t('resize.preset')} value={resizePreset} onChange={(event) => selectResizePreset(event.target.value as 'small' | 'medium' | 'large' | 'custom')}><option value="small">{t('resize.small')} · 640 × 480</option><option value="medium">{t('resize.medium')} · 1280 × 720</option><option value="large">{t('resize.large')} · 1920 × 1080</option><option value="custom">{t('resize.custom')}</option></select></label>
               <label>{t('resize.width')} <input type="number" min={1} max={16384} placeholder={t('resize.auto')} value={resizeWidth} onChange={(event) => { setResizeWidth(event.target.value); setResizePreset('custom') }} /></label>
@@ -674,13 +752,11 @@ export function ImageSurface() {
               <p>{t(resizeFit === 'fit' ? 'resize.fitHint' : resizeFit === 'fill' ? 'resize.fillHint' : 'resize.stretchHint')}</p>
               <ul>{resizePreview.map((row) => <li key={row.name}>{row.name} → {row.output ?? '—'}</li>)}</ul>
               <OutputMode value={outputMode} onChange={setOutputMode} />
-              <button className="primary-button" type="button" disabled={busy || !resizeReady} onClick={() => void resizeSelected()}>{t('resize.start')}</button>
             </> : panel === 'compress' ? <>
               <label>{t('compress.quality')} <input type="range" min="10" max="100" value={Math.round(quality * 100)} onChange={(event) => setQuality(Number(event.target.value) / 100)} /><span>{Math.round(quality * 100)}%</span></label>
               <label>{t('compress.scale')} <input type="range" min="10" max="100" value={Math.round(scale * 100)} onChange={(event) => setScale(Number(event.target.value) / 100)} /><span>{Math.round(scale * 100)}%</span></label>
               <label>{t('compress.format')} <select value={format} onChange={(event) => setFormat(event.target.value as ImageFormat)}><option value="auto">{t('compress.auto')}</option><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>
               <OutputMode value={outputMode} onChange={setOutputMode} />
-              <button className="primary-button" type="button" disabled={busy} onClick={() => void processSelected('compress')}>{t('action.startCompress')}</button>
             </> : <>
               <label>{t('watermark.text')} <input value={watermarkText} onChange={(event) => setWatermarkText(event.target.value)} /></label>
               <label>{t('watermark.color')} <input type="color" value={watermarkColor} onChange={(event) => setWatermarkColor(event.target.value)} /></label>
@@ -689,12 +765,30 @@ export function ImageSurface() {
               <label>{t('watermark.position')} <select value={watermarkPosition} onChange={(event) => setWatermarkPosition(event.target.value as WatermarkPosition)}><option value="bottom-right">{t('watermark.bottomRight')}</option><option value="bottom-left">{t('watermark.bottomLeft')}</option><option value="top-right">{t('watermark.topRight')}</option><option value="top-left">{t('watermark.topLeft')}</option><option value="center">{t('watermark.center')}</option><option value="tile">{t('watermark.tile')}</option></select></label>
               <label><input type="checkbox" checked={watermarkDiagonal} onChange={(event) => setWatermarkDiagonal(event.target.checked)} />{t('watermark.diagonal')}</label>
               <OutputMode value={outputMode} onChange={setOutputMode} />
-              <button className="primary-button" type="button" disabled={busy || !watermarkText.trim()} onClick={() => void processSelected('watermark')}>{t('action.addWatermark')}</button>
             </>}
-          </ProcessingPanel>
-        )}
-      </section>
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}><span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span><span>{t('footer.capabilities')}</span><code>{session.summary}</code></footer>
+            {failed && <p className="image-processing-error" role="alert">{noticeText}</p>}
+          </ProcessingDialog>
+      )}
+      {batch && <ToolDialog
+        title={t('batch.title')} closeLabel={t(busy ? 'dialog.cancel' : 'dialog.close')} onClose={closeBatch} width={560}
+        footer={<button className="tool-dialog-command" data-dialog-initial-focus type="button" disabled={busy && cancellingBatch} onClick={closeBatch}>
+          {t(busy ? cancellingBatch ? 'batch.cancelling' : 'dialog.cancel' : 'dialog.close')}
+        </button>}>
+        <div className="image-batch-progress" role="status">
+          <progress aria-label={t('batch.title')} value={batch.completed} max={batch.total} />
+          <span>{busy ? batch.current || t('batch.working') : t(batch.cancelled ? 'batch.cancelled' : 'batch.finished')}</span>
+          <span>{t('batch.summary', batchCounts(batch))}</span>
+        </div>
+        {batch.failures.length > 0 && <ul className="image-batch-failures">
+          {batch.failures.map(({ name, error }) => {
+            const detail = imageError(error)
+            return <li key={name}><strong>{name}</strong><span>{'raw' in detail ? detail.raw : t(detail.key, detail.values)}</span></li>
+          })}
+        </ul>}
+      </ToolDialog>}
+      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'} role="status">
+        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
+      </footer>
       {captureAssets.length > 0 && (
         <CaptureEditor
           assets={captureAssets}
@@ -797,10 +891,13 @@ function OutputMode({ value, onChange }: { value: ImageOutputMode; onChange: (va
   return <fieldset><legend>{t('output.mode')}</legend><label><input type="radio" name="image-output-mode" value="keep" checked={value === 'keep'} onChange={() => onChange('keep')} />{t('output.keep')}</label><label><input type="radio" name="image-output-mode" value="overwrite" checked={value === 'overwrite'} onChange={() => onChange('overwrite')} />{t('output.overwrite')}</label></fieldset>
 }
 
-function ProcessingPanel({ mode, onClose, children }: { mode: 'compress' | 'watermark' | 'resize' | 'base64-import' | 'base64-export' | 'svg'; onClose: () => void; children: ReactNode }) {
+function ProcessingDialog({ mode, onClose, footer, children }: { mode: ProcessingMode; onClose: () => void; footer: ReactNode; children: ReactNode }) {
   const { t } = useLocalizedMessages(imageMessages)
-  const title = mode === 'compress' ? 'panel.compress' : mode === 'resize' ? 'panel.resize' : mode === 'watermark' ? 'panel.watermark' : mode === 'base64-import' ? 'panel.base64Import' : mode === 'base64-export' ? 'panel.base64Export' : 'panel.svg'
-  return <aside className="image-processing"><header><strong>{t(title)}</strong><button type="button" aria-label={t('panel.close')} onClick={onClose}>×</button></header>{children}</aside>
+  return (
+    <ToolDialog title={t(processingTitles[mode])} closeLabel={t('dialog.close')} width={mode.startsWith('base64') ? 680 : 560} onClose={onClose} footer={footer}>
+      <div className="image-processing">{children}</div>
+    </ToolDialog>
+  )
 }
 
 function fileToDataUrl(file: File): Promise<string> {

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
 
@@ -421,6 +421,92 @@ test('Code Runner keeps options per runtime and separates streamed output from t
   await page.keyboard.press('Escape')
   await languages.getByRole('tab', { name: 'Java / Groovy' }).click()
   await expect(javaModes.getByRole('tab', { name: 'Groovy' })).toHaveAttribute('aria-selected', 'true')
+})
+
+async function openImageBatchFixture(page: Page, mode: 'fail' | 'pause') {
+  await page.route('**/src/platform/api/imageApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const readFixture = imageApi.read;
+      imageApi.read = async (name) => {
+        if (name === 'second.png') {
+          if ('${mode}' === 'fail') throw new Error('Cannot decode second image');
+          await new Promise(resolve => window.addEventListener('fixture-image-resume', resolve, { once: true }));
+        }
+        return readFixture(name);
+      };
+    ` })
+  })
+  await page.goto('/?surface=image')
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 20
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#315da1'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  const sources = ['first.png', 'second.png', 'third.png']
+  await page.locator('input[type=file]').setInputFiles(sources.map((name) => ({
+    name, mimeType: 'image/png', buffer: Buffer.from(png, 'base64')
+  })))
+  const library = page.locator('.image-library')
+  for (const name of sources) await library.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check()
+  return library
+}
+
+test('image processing shows batch results and continues after a file fails', async ({ page }) => {
+  await page.route('**/src/platform/api/ocrApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      ocrApi.status = async () => ({ available: true, engine: 'apple-vision', languages: ['auto'], reason: null });
+    ` })
+  })
+  const library = await openImageBatchFixture(page, 'fail')
+  const compress = page.getByRole('button', { name: 'Compress', exact: true })
+  await compress.click()
+  const options = page.getByRole('dialog', { name: 'Compress images' })
+  await expect(options).toBeVisible()
+  await expect(options.getByRole('radio', { name: 'Keep original and create a new file' })).toBeChecked()
+  await options.getByRole('button', { name: 'Start compression' }).click()
+  const progress = page.getByRole('dialog', { name: 'Batch processing' })
+  await expect(progress.getByText('Batch finished', { exact: true })).toBeVisible()
+  await expect(progress.getByText('Processed 3/3 · 2 succeeded · 1 failed')).toBeVisible()
+  await expect(progress.getByText('Cannot decode second image')).toBeVisible()
+  await progress.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(library.getByRole('checkbox', { name: 'Select first_compressed.png', exact: true })).toBeVisible()
+  await expect(library.getByRole('checkbox', { name: 'Select third_compressed.png', exact: true })).toBeVisible()
+  await expect(library.getByRole('checkbox', { name: 'Select second.png', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  const save = page.getByRole('dialog')
+  await expect(save.getByRole('textbox')).toHaveValue('first_compressed.png')
+  await save.getByRole('textbox').fill('saved-copy.png')
+  await save.getByRole('textbox').press('Enter')
+  await expect(library.getByRole('checkbox', { name: 'Select saved-copy.png', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Recognize text', exact: true }).click()
+  const recognition = page.getByRole('dialog', { name: 'Recognize text' })
+  await expect(recognition.getByRole('img', { name: 'saved-copy.png' })).toBeVisible()
+  await expect(recognition.getByRole('button', { name: 'Start recognition' })).toBeEnabled()
+})
+
+test('image batch cancellation keeps finished files and stops before writing the next input', async ({ page }) => {
+  const library = await openImageBatchFixture(page, 'pause')
+  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  const options = page.getByRole('dialog', { name: 'Batch resize images' })
+  await options.getByRole('button', { name: 'Start', exact: true }).click()
+  const progress = page.getByRole('dialog', { name: 'Batch processing' })
+  await expect(progress.getByText('second.png', { exact: true })).toBeVisible()
+  await expect(progress.getByRole('progressbar')).toHaveAttribute('value', '1')
+  await progress.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(progress.getByRole('button', { name: 'Cancelling…', exact: true })).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture-image-resume')))
+  await expect(progress.getByText('Batch cancelled', { exact: true })).toBeVisible()
+  await expect(progress.getByText('Processed 1/3 · 1 succeeded · 0 failed')).toBeVisible()
+  await progress.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(library.getByRole('checkbox', { name: 'Select first_resized.png', exact: true })).toBeVisible()
+  await expect(library.getByRole('checkbox', { name: 'Select second_resized.png', exact: true })).toHaveCount(0)
+  await expect(library.getByRole('checkbox', { name: 'Select third_resized.png', exact: true })).toHaveCount(0)
 })
 
 test('Tool Defaults persist individually and DeepL credentials use their own controls', async ({ page }) => {
