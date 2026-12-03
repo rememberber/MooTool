@@ -1287,6 +1287,106 @@ test('UA Parser restores saved fields and recovers malformed legacy records from
   await expect(result.getByText('Archived browser', { exact: true })).toBeVisible()
 })
 
+test('Formatter highlights source, honors the shortcut and preserves newer edits', async ({ page }) => {
+  await page.route('**/src/features/reformat/reformatTools.ts*', async (route) => {
+    const response = await route.fetch()
+    const source = await response.text()
+    const signature = 'export async function formatCode(input, type, indent = 4) {'
+    await route.fulfill({ response, body: source.replace(signature, `${signature}
+      if (input.includes('delayed sample')) {
+        document.documentElement.dataset.formatterPending = 'true';
+        await new Promise(resolve => window.addEventListener('release-formatter', resolve, { once: true }));
+      }
+    `) })
+  })
+  await page.goto('/?surface=reformat')
+  const type = page.getByRole('combobox', { name: 'Type', exact: true })
+  const indent = page.getByRole('combobox', { name: 'Indent', exact: true })
+  const editor = page.getByRole('textbox', { name: 'Content to format' })
+  const format = page.getByRole('button', { name: 'Format', exact: true })
+  await expect(type).toHaveValue('nginx')
+  await indent.selectOption('2')
+  await editor.fill('server { return 200; }')
+  await editor.press('ControlOrMeta+Shift+F')
+  await expect(editor.locator('.cm-line')).toHaveText(['server {', '  return 200;', '}'])
+  const records = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1') ?? '[]'))
+  await expect.poll(records).toEqual([expect.objectContaining({
+    funcType: 'reformat', inputText: 'server { return 200; }', outputText: 'server {\n  return 200;\n}', extraData: 'nginx|text|2'
+  })])
+
+  await page.locator('.reformat-text .cm-editor').evaluate((element) => element.setAttribute('data-existing-editor', ''))
+  await type.selectOption('java')
+  await editor.fill('class Demo{int number=42;}')
+  await expect(editor.locator('.cm-line span').filter({ hasText: /^class$/ })).toBeVisible()
+  await expect(page.locator('.reformat-text .cm-editor')).toHaveAttribute('data-existing-editor', '')
+  await type.selectOption('nginx')
+  await expect(editor.locator('.cm-line span').filter({ hasText: /^class$/ })).toHaveCount(0)
+
+  await editor.fill('# delayed sample\nserver { return 201; }')
+  await format.click()
+  await expect(page.locator('html')).toHaveAttribute('data-formatter-pending', 'true')
+  await editor.fill('server { return 202; }')
+  await page.evaluate(() => window.dispatchEvent(new Event('release-formatter')))
+  await expect(format).toBeEnabled()
+  await expect(editor).toHaveText('server { return 202; }')
+  expect(await records()).toHaveLength(1)
+  await format.click()
+  await expect(editor.locator('.cm-line')).toHaveText(['server {', '  return 202;', '}'])
+  await expect.poll(records).toHaveLength(2)
+})
+
+test('Formatter keeps file source and result separate through export, clear, and history', async ({ page }) => {
+  await page.goto('/?surface=reformat')
+  await page.getByRole('tab', { name: 'Text', exact: true }).press('ArrowRight')
+  await expect(page.getByRole('tab', { name: 'File', exact: true })).toHaveAttribute('aria-selected', 'true')
+  const choose = page.getByRole('button', { name: 'Choose file', exact: true })
+  const pick = page.waitForEvent('filechooser')
+  await choose.click()
+  const cancelled = await pick
+  await cancelled.element().evaluate((input) => input.dispatchEvent(new Event('cancel')))
+  await expect(choose).toBeEnabled()
+
+  const selected = page.waitForEvent('filechooser')
+  await choose.click()
+  const content = '<root><tool id="mootool"><name>MooTool</name></tool></root>'
+  await (await selected).setFiles({ name: 'schema|raw.xml', mimeType: 'application/xml', buffer: Buffer.from(content) })
+  const original = page.getByRole('textbox', { name: 'Original', exact: true })
+  const result = page.getByRole('textbox', { name: 'Formatted result' })
+  const type = page.getByRole('combobox', { name: 'Type', exact: true })
+  const indent = page.getByRole('combobox', { name: 'Indent', exact: true })
+  const exportButton = page.getByRole('button', { name: 'Export', exact: true })
+  await expect(original).toHaveText(content)
+  await expect(result).not.toBeEditable()
+  await expect(exportButton).toBeDisabled()
+  await expect(type).toHaveValue('nginx')
+  await type.selectOption('xml')
+  await indent.selectOption('2')
+  await page.getByRole('button', { name: 'Format', exact: true }).click()
+  await expect(result.locator('.cm-line').nth(2)).toHaveText('    <name>MooTool</name>')
+  await expect(original).toHaveText(content)
+  const exported = page.waitForEvent('download')
+  await exportButton.click()
+  const download = await exported
+  expect(download.suggestedFilename()).toBe('schema_raw.xml')
+  expect(await readFile(await download.path(), 'utf8')).toContain('\n    <name>MooTool</name>')
+
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect(original).toBeEmpty()
+  await expect(result).toBeEmpty()
+  await expect(page.getByText('No file selected')).toBeVisible()
+  await type.selectOption('html')
+  await indent.selectOption('6')
+  const history = page.getByRole('button', { name: 'History', exact: true })
+  await history.click()
+  await page.getByRole('dialog', { name: 'History' }).getByRole('button', { name: /XML formatting/ }).click()
+  await expect(history).toBeFocused()
+  await expect(type).toHaveValue('xml')
+  await expect(indent).toHaveValue('2')
+  await expect(original).toHaveText(content)
+  await expect(page.getByText('schema|raw.xml', { exact: true })).toBeVisible()
+  await expect(result.locator('.cm-line').nth(2)).toHaveText('    <name>MooTool</name>')
+})
+
 test('Text Diff cancels an active comparison and ignores a superseded result', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool:text-diff:draft', JSON.stringify({ left: '', right: '' }))

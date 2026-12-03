@@ -6,6 +6,6 @@ export interface UserTextFile {
 
 export interface UserFilesApi {
   pickText(kind?: 'text' | 'source'): Promise<UserTextFile | null>
-  exportText(defaultName: string, content: string): Promise<string | null>
+  exportText(defaultName: string, content: string, kind?: 'source'): Promise<string | null>
   exportDataUrl(defaultName: string, dataUrl: string): Promise<string | null>
 }

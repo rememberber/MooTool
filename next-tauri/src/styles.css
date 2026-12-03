@@ -3694,23 +3694,6 @@ input:focus {
   white-space: nowrap;
 }
 
-.reformat-workbench {
-  grid-template-rows: auto auto minmax(260px, 1fr) auto;
-}
-
-.reformat-editor-grid {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: repeat(2, minmax(280px, 1fr));
-  gap: 8px;
-}
-
-.reformat-workbench .utility-toolbar > .icon-button {
-  margin-left: auto;
-  color: var(--danger);
-}
-
 .encode-workbench {
   grid-template-rows: auto auto minmax(300px, 1fr) auto;
 }

@@ -13,7 +13,7 @@ export function ReformatHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="reformat" title={t('title')}>
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <ReformatSurface />
+        <ReformatSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

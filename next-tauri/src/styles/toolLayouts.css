@@ -924,7 +924,6 @@
 .utility-workbench > .pdf-table-wrap,
 .utility-workbench > .host-layout,
 .utility-workbench > .code-runtime-layout,
-.utility-workbench > .reformat-editor-grid,
 .utility-workbench > .network-tab-content,
 .utility-workbench > .regex-test,
 .text-diff-workbench > .text-diff-editors {
@@ -1065,7 +1064,6 @@
 
 .regex-grid,
 .cron-content,
-.reformat-editor-grid,
 .text-diff-editors,
 .translation-editor-grid {
   gap: 0;
@@ -1080,7 +1078,6 @@
   grid-template-columns: minmax(460px, 1.6fr) minmax(260px, 0.8fr);
 }
 
-.reformat-editor-grid,
 .text-diff-editors,
 .translation-editor-grid {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -1305,8 +1302,7 @@
 }
 
 .text-diff-editor-pane + .text-diff-editor-pane,
-.translation-editor-grid > section + section,
-.reformat-editor-grid > section + section {
+.translation-editor-grid > section + section {
   border-left: 1px solid var(--border-soft);
 }
 

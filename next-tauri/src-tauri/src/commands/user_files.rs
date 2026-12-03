@@ -160,8 +160,12 @@ pub async fn pick_text_file(
             "selected text file must be a regular UTF-8 file up to 5 MiB".into()
         });
     }
-    let content = fs::read_to_string(&path)
-        .map_err(|error| format!("failed to read selected UTF-8 text file: {error}"))?;
+    let content = if kind.as_deref() == Some("source") {
+        read_source_text(&path)?
+    } else {
+        fs::read_to_string(&path)
+            .map_err(|error| format!("failed to read selected UTF-8 text file: {error}"))?
+    };
     let name = path
         .file_name()
         .and_then(|value| value.to_str())
@@ -173,24 +177,34 @@ pub async fn pick_text_file(
     }))
 }
 
+fn read_source_text(path: &Path) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(MAX_SOURCE_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|error| format!("failed to read selected source file: {error}"))?;
+    if bytes.len() as u64 > MAX_SOURCE_BYTES {
+        return Err("File exceeds 20 MB limit".into());
+    }
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
 #[tauri::command]
 pub async fn export_text_file(
     app: tauri::AppHandle,
     settings: tauri::State<'_, SettingsRepository>,
     default_name: String,
     content: String,
+    kind: Option<String>,
 ) -> AppResult<Option<String>> {
     validate_default_name(&default_name)?;
-    if content.len() as u64 > MAX_TEXT_BYTES {
-        return Err("exported text cannot exceed 5 MiB".into());
-    }
+    let source = kind.as_deref() == Some("source");
+    validate_text_export(&content, source)?;
+    let filter = text_pick(kind.as_deref());
     let mut dialog = app
         .dialog()
         .file()
-        .add_filter(
-            "Text files",
-            &["txt", "hosts", "conf", "md", "json", "yaml", "yml", "svg"],
-        )
+        .add_filter(filter.name, filter.extensions)
         .set_file_name(&default_name);
     if let Some(directory) = super::settings::configured_export_directory(&settings) {
         dialog = dialog.set_directory(directory);
@@ -206,6 +220,19 @@ pub async fn export_text_file(
     fs::write(&path, content)
         .map_err(|error| format!("failed to export text file {}: {error}", path.display()))?;
     Ok(Some(path.display().to_string()))
+}
+
+fn validate_text_export(content: &str, source: bool) -> Result<(), String> {
+    if source {
+        if content.len() as u64 > MAX_SOURCE_BYTES
+            && content.encode_utf16().count() as u64 > MAX_SOURCE_BYTES
+        {
+            return Err("Invalid text file".into());
+        }
+    } else if content.len() as u64 > MAX_TEXT_BYTES {
+        return Err("exported text cannot exceed 5 MiB".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -307,6 +334,23 @@ mod tests {
         assert!(validate_default_name("hosts.txt").is_ok());
         assert!(validate_default_name("../hosts").is_err());
         assert!(validate_default_name("C:hosts").is_err());
+    }
+
+    #[test]
+    fn uses_electron_source_decoding_and_export_limits() {
+        let directory = tempfile::TempDir::new().expect("source directory");
+        let path = directory.path().join("example.conf");
+        fs::write(&path, b"\xef\xbb\xbf# invalid \xff byte").expect("source fixture");
+        assert_eq!(
+            read_source_text(&path).unwrap(),
+            "\u{feff}# invalid \u{fffd} byte"
+        );
+        assert!(validate_text_export(&"x".repeat(MAX_TEXT_BYTES as usize + 1), true).is_ok());
+        assert!(validate_text_export(&"x".repeat(MAX_TEXT_BYTES as usize + 1), false).is_err());
+        let unicode_source = "界".repeat(MAX_SOURCE_BYTES as usize / 2);
+        assert!(unicode_source.len() as u64 > MAX_SOURCE_BYTES);
+        assert!(validate_text_export(&unicode_source, true).is_ok());
+        assert!(validate_text_export(&"x".repeat(MAX_SOURCE_BYTES as usize + 1), true).is_err());
     }
 
     #[test]

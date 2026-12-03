@@ -23,6 +23,7 @@ interface CodeEditorProps {
   onChange?(value: string): void
   onReady?(view: EditorView): void
   extensions?: Extension[]
+  language?: Extension
   className?: string
   readOnly?: boolean
   lineWrapping?: boolean
@@ -39,6 +40,7 @@ export function CodeEditor({
   onChange,
   onReady,
   extensions = [],
+  language,
   className = '',
   readOnly = false,
   lineWrapping = true,
@@ -51,6 +53,7 @@ export function CodeEditor({
   const viewRef = useRef<EditorView | undefined>(undefined)
   const searchCompartment = useRef(new Compartment())
   const placeholderCompartment = useRef(new Compartment())
+  const languageCompartment = useRef(new Compartment())
   const onChangeRef = useRef(onChange)
   const onReadyRef = useRef(onReady)
   const onViewStateChangeRef = useRef(onViewStateChange)
@@ -85,6 +88,7 @@ export function CodeEditor({
           ...(lineWrapping ? [EditorView.lineWrapping] : []),
           searchCompartment.current.of([]),
           placeholderCompartment.current.of([]),
+          languageCompartment.current.of([]),
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
           EditorView.contentAttributes.of({
@@ -127,6 +131,10 @@ export function CodeEditor({
       effects: placeholderCompartment.current.reconfigure(placeholder ? editorPlaceholder(placeholder) : [])
     })
   }, [ariaLabel, placeholder, readOnly, lineWrapping])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: languageCompartment.current.reconfigure(language ?? []) })
+  }, [ariaLabel, language, lineWrapping, readOnly])
 
   useEffect(() => {
     const view = viewRef.current
