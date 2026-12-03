@@ -106,13 +106,54 @@ export function matchRegex(
   return matches
 }
 
-export function replaceRegex(
-  pattern: string,
+export function replaceRegexMatches(
   source: string,
   replacement: string,
-  options: RegexOptions
-): string {
-  return source.replace(new RegExp(pattern, regexFlags(options)), replacement)
+  matches: RegexMatch[]
+): string | undefined {
+  const maxOutputLength = 1_000_000
+  if (replacement.length * matches.length > 2 * maxOutputLength) return undefined
+  const parts: string[] = []
+  let length = 0
+  const append = (value: string): boolean => {
+    length += value.length
+    if (length > maxOutputLength) return false
+    if (value) parts.push(value)
+    return true
+  }
+
+  let sourceOffset = 0
+  for (const match of matches) {
+    if (!append(source.slice(sourceOffset, match.index))) return undefined
+    let replacementOffset = 0
+    for (const token of replacement.matchAll(/\$(\$|&|\x60|'|<[^<>]*>|\d{1,2})/g)) {
+      if (!append(replacement.slice(replacementOffset, token.index))) return undefined
+      if (!append(replacementToken(token[1], match, source))) return undefined
+      replacementOffset = token.index + token[0].length
+    }
+    if (!append(replacement.slice(replacementOffset))) return undefined
+    sourceOffset = match.end
+  }
+  return append(source.slice(sourceOffset)) ? parts.join('') : undefined
+}
+
+function replacementToken(token: string, match: RegexMatch, source: string): string {
+  switch (token) {
+    case '$': return '$'
+    case '&': return match.value
+    case '`': return source.slice(0, match.index)
+    case "'": return source.slice(match.end)
+  }
+  if (token.startsWith('<')) {
+    const name = token.slice(1, -1)
+    if (!Object.keys(match.namedGroups).length) return `$${token}`
+    return Object.hasOwn(match.namedGroups, name) ? match.namedGroups[name] : ''
+  }
+  const number = Number(token)
+  if (number > 0 && number <= match.groups.length) return match.groups[number - 1]
+  const first = Number(token[0])
+  if (token.length === 2 && first > 0 && first <= match.groups.length) return match.groups[first - 1] + token[1]
+  return `$${token}`
 }
 
 function toRegexMatch(match: RegExpExecArray): RegexMatch {

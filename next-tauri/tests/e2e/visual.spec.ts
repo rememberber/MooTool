@@ -85,6 +85,17 @@ for (const surface of productSurfaces) {
   for (const visual of visualMatrix) {
     test(`${surface} visual baseline · ${visual.key}`, async ({ page }) => {
       if (surface === 'system' || surface === 'timestamp') await page.clock.setFixedTime(new Date('2025-06-15T08:30:00.000Z'))
+      if (surface === 'regex') {
+        await page.route('**/src/platform/api/javaRegexApi.ts', async (route) => {
+          const response = await route.fetch()
+          await route.fulfill({ response, body: `${await response.text()}
+            javaRegexApi.match = async () => ({ limited: false, matches: [
+              { index: 0, value: 'moo1', groups: ['moo', '1'] },
+              { index: 11, value: 'moo333', groups: ['moo', '333'] }
+            ] });
+          ` })
+        })
+      }
       await open(page, `/?surface=${surface}`, visual.width, 900, visual)
       await expect(page.locator('h1.visually-hidden')).toHaveCount(1)
       if (surface === 'system') {
@@ -97,6 +108,7 @@ for (const surface of productSurfaces) {
       if (surface === 'text-diff') {
         await expect(page.locator('.diff-editor-pane:first-child .cm-diff-character-changed').first()).toBeVisible()
       }
+      if (surface === 'regex') await expect(page.locator('.regex-match-list button')).toHaveCount(2)
       await expect(page.locator('#root')).toHaveScreenshot(`${surface}-${visual.key}.png`, visualScreenshotOptions)
     })
   }

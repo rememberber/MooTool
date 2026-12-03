@@ -1,0 +1,371 @@
+.regex-workbench {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--workspace);
+}
+
+.regex-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--toolbar);
+}
+
+.regex-tabs__drag {
+  flex: 1;
+  align-self: stretch;
+}
+
+.regex-tabs button,
+.regex-results button,
+.regex-source button {
+  white-space: nowrap;
+}
+
+.regex-test {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.regex-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.regex-controls > label,
+.regex-source header,
+.regex-replace label {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.regex-expression {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  align-items: center;
+  gap: 6px;
+}
+
+.regex-expression input,
+.regex-replace input,
+.regex-engine select {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  outline: none;
+  background: var(--workspace);
+  color: var(--text-body);
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.regex-expression input:focus,
+.regex-replace input:focus,
+.regex-engine select:focus,
+.regex-common__search:focus-within {
+  border-color: var(--accent);
+}
+
+.regex-icon.toolbar-button {
+  justify-content: center;
+  padding-inline: 6px;
+}
+
+.regex-engine,
+.regex-flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.regex-engine select {
+  width: auto;
+  height: 28px;
+  font: inherit;
+}
+
+.regex-engine .toolbar-button {
+  min-height: 26px;
+}
+
+.regex-flags {
+  gap: 6px 14px;
+}
+
+.regex-flags label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.regex-flags input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.regex-grid {
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.regex-source {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+}
+
+.regex-source header,
+.regex-results__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.regex-source small {
+  margin-inline-start: 5px;
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.regex-source-editor {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+}
+
+.regex-match-highlight {
+  background: color-mix(in srgb, #e4b64c 35%, transparent);
+  border-bottom: 1px solid #bd902f;
+}
+
+.regex-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-left: 1px solid var(--border-soft);
+  background: var(--surface-soft);
+}
+
+.regex-results__header {
+  align-items: flex-start;
+}
+
+.regex-results__status {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 5px;
+  color: var(--success-text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.regex-results__status svg {
+  flex: 0 0 auto;
+}
+
+.regex-results__status--error {
+  max-height: 8em;
+  overflow: auto;
+  align-items: flex-start;
+  padding-top: 6px;
+  color: var(--error-text);
+  white-space: pre-wrap;
+}
+
+.regex-results__limit,
+.regex-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.regex-navigation {
+  display: flex;
+  gap: 4px;
+}
+
+.regex-match-list,
+.regex-common__grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.regex-match-list button,
+.regex-common__grid button {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-body);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.regex-match-list button + button {
+  margin-top: 6px;
+}
+
+.regex-match-list button[aria-pressed='true'],
+.regex-match-list button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.regex-match-list button:hover,
+.regex-common__grid button:hover {
+  background: var(--control-hover);
+}
+
+.regex-match-list button > span {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.regex-match-list strong {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+
+.regex-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.regex-groups code {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--text-muted);
+}
+
+.regex-common {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 14px;
+}
+
+.regex-common__search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: min(420px, 100%);
+  padding: 7px 9px;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.regex-common__search input {
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-body);
+}
+
+.regex-common__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 8px;
+}
+
+.regex-common__grid button {
+  gap: 8px;
+  padding: 14px;
+  background: var(--surface-soft);
+}
+
+.regex-common__grid strong {
+  font-size: 12px;
+}
+
+.regex-common__grid code {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.regex-replace {
+  display: grid;
+  gap: 8px;
+}
+
+.regex-replace p,
+.regex-replace pre {
+  margin: 0;
+}
+
+.regex-replace pre {
+  min-height: 100px;
+  max-height: 36vh;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--workspace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@media (max-width: 760px) {
+  .regex-grid {
+    grid-template-rows: minmax(220px, 1fr) minmax(160px, .7fr);
+  }
+
+  .regex-results {
+    border-top: 1px solid var(--border-soft);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .regex-common__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .regex-tabs__drag {
+    display: none;
+  }
+}

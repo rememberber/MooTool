@@ -22,6 +22,59 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+test('regex keeps the editor and matches side by side and restores the complete test', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool.regex.draft', JSON.stringify({
+      pattern: '(?<name>moo)(\\d+)', source: 'moo1 moo22', replacement: '$<name>-$2', engine: 'javascript'
+    }))
+  })
+  await page.goto('/?surface=regex')
+  const editor = page.getByRole('textbox', { name: 'Regex test text' })
+  const pattern = page.getByRole('textbox', { name: 'Regular expression' })
+  const status = page.locator('.regex-results__status')
+  const matches = page.locator('.regex-match-list button')
+  await expect(status).toHaveText('2 matches')
+  const sourceBounds = (await page.locator('.regex-source').boundingBox())!
+  const resultsBounds = (await page.locator('.regex-results').boundingBox())!
+  expect(sourceBounds.y).toBe(resultsBounds.y)
+  expect(sourceBounds.x + sourceBounds.width).toBeCloseTo(resultsBounds.x)
+  expect((await page.locator('.regex-source-editor').boundingBox())!.height).toBeGreaterThan(600)
+  await expect(page.getByRole('dialog', { name: 'Replace', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next match', exact: true }).click()
+  await expect(matches.first()).toHaveAttribute('aria-pressed', 'true')
+  await expect(editor).toBeFocused()
+
+  await pattern.fill('moo(22)')
+  await expect(matches.filter({ hasText: 'moo1' })).toHaveCount(0)
+  await expect(status).toHaveText('1 matches')
+  expect(await page.evaluate(() => localStorage.getItem('mootool.func-history.v1'))).toBeNull()
+
+  await page.getByRole('button', { name: 'Replace', exact: true }).click()
+  const replacement = page.getByRole('dialog', { name: 'Replace', exact: true })
+  await replacement.getByRole('textbox', { name: 'Replacement expression' }).fill('cow$1')
+  await expect(replacement.locator('pre')).toHaveText('moo1 cow22')
+  await replacement.getByRole('button', { name: 'Apply replacement', exact: true }).click()
+  await expect(editor).toHaveText('moo1 cow22')
+
+  await page.getByRole('combobox', { name: 'Regex engine' }).selectOption('java')
+  await page.getByRole('tab', { name: 'Common patterns' }).click()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+    detail: {
+      id: 1, toolId: 'regex', inputText: 'COW9', outputText: '',
+      metadataJson: JSON.stringify({ pattern: '(cow)(\\d+)', engine: 'javascript', options: { ignoreCase: true }, replacement: '$2-$1' })
+    }
+  })))
+  await expect(pattern).toHaveValue('(cow)(\\d+)')
+  await expect(page.getByRole('combobox', { name: 'Regex engine' })).toHaveValue('javascript')
+  await expect(page.getByRole('checkbox', { name: 'i · Ignore case' })).toBeChecked()
+  await expect(status).toHaveText('1 matches')
+  await pattern.press('Enter')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1') ?? '[]').length)).toBe(1)
+  await page.getByRole('button', { name: 'Replace', exact: true }).click()
+  await expect(replacement.getByRole('textbox', { name: 'Replacement expression' })).toHaveValue('$2-$1')
+  await expect(replacement.locator('pre')).toHaveText('9-COW')
+})
+
 for (const example of layouts) {
   test(`${example.tool} switches pane layout without remounting its editors`, async ({ page }) => {
     await page.goto(`/?surface=${example.tool}`)

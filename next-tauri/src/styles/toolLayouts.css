@@ -749,58 +749,6 @@
 .diff-editor .cm-diff-character-changed,
 .unified-diff .cm-diff-character-changed { background: color-mix(in srgb, var(--warning-text, var(--warning)) 28%, transparent); }
 
-.regex-results {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-.regex-navigation {
-  display: flex;
-  gap: 6px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.regex-navigation button {
-  min-height: 26px;
-  padding: 0 8px;
-  color: var(--text-body, var(--text));
-  background: var(--surface);
-  border: 1px solid var(--border-control, var(--border));
-  border-radius: 5px;
-  font-size: 11px;
-}
-
-.regex-navigation button:disabled { opacity: 0.4; }
-
-.regex-match-highlight {
-  background: color-mix(in srgb, #e4b64c 35%, transparent);
-  border-bottom: 1px solid #bd902f;
-}
-
-.regex-results article.regex-match--selected {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
-}
-
-.regex-engine select {
-  height: 24px;
-  margin-left: 4px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
-
-.regex-engine-hint {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.regex-source-editor {
-  height: 100%;
-  min-height: 0;
-}
-
 .cron-field-tabs,
 .cron-mode-options,
 .cron-mode-values {
@@ -924,7 +872,6 @@
 .utility-workbench > .pdf-table-wrap,
 .utility-workbench > .host-layout,
 .utility-workbench > .network-tab-content,
-.utility-workbench > .regex-test,
 .text-diff-workbench > .text-diff-editors {
   flex: 1 1 auto;
   min-height: 0;
@@ -1061,16 +1008,11 @@
   font-weight: 600;
 }
 
-.regex-grid,
 .cron-content,
 .text-diff-editors,
 .translation-editor-grid {
   gap: 0;
   min-height: 0;
-}
-
-.regex-grid {
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.38fr);
 }
 
 .cron-content {
@@ -1285,7 +1227,6 @@
   height: 100%;
 }
 
-.regex-results,
 .cron-builder,
 .cron-runs,
 .text-diff-editor-pane,
@@ -1305,7 +1246,6 @@
   border-left: 1px solid var(--border-soft);
 }
 
-.regex-workbench > .regex-test,
 .crypto-workbench > :has(.crypto-editor-grid),
 .translation-workbench > .translation-main {
   display: flex;
@@ -1314,7 +1254,6 @@
   min-height: 0;
 }
 
-.regex-workbench .regex-grid,
 .translation-workbench .translation-editor-grid {
   flex: 1 1 auto;
   min-height: 0;

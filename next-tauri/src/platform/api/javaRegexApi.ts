@@ -15,29 +15,34 @@ interface JavaRegexRun {
 }
 
 export interface JavaRegexApi {
-  match(input: JavaRegexInput): Promise<JavaRegexResult>
-  cancel(): Promise<boolean>
+  match(input: JavaRegexInput, signal: AbortSignal): Promise<JavaRegexResult>
 }
 
 const browserApi: JavaRegexApi = {
   match: async () => {
     throw new Error('JAVA_REGEX_UNAVAILABLE')
-  },
-  cancel: async () => false
+  }
 }
 
 const desktopApi: JavaRegexApi = {
-  match: async (input) => {
+  match: async (input, signal) => {
+    signal.throwIfAborted()
     const requestId = `java-regex-${Date.now()}-${crypto.randomUUID()}`
-    const result = await invoke<JavaRegexRun>('match_java_regex', {
-      request: { requestId, stdin: buildJavaRegexStdin(input) }
-    })
-    if (result.cancelled) throw new Error('REGEX_CANCELLED')
-    if (result.timedOut) throw new Error('REGEX_TIMEOUT')
-    if (result.exitCode !== 0) throw new Error(result.stderr.trim() || 'JDK 11+ is required')
-    return parseJavaRegexStdout(result.stdout)
-  },
-  cancel: () => invoke<boolean>('cancel_java_regex', { requestId: '' })
+    const cancel = () => { void invoke<boolean>('cancel_java_regex', { requestId }).catch(() => undefined) }
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      const result = await invoke<JavaRegexRun>('match_java_regex', {
+        request: { requestId, stdin: buildJavaRegexStdin(input) }
+      })
+      signal.throwIfAborted()
+      if (result.cancelled) throw new Error('REGEX_CANCELLED')
+      if (result.timedOut) throw new Error('REGEX_TIMEOUT')
+      if (result.exitCode !== 0) throw new Error(result.stderr.trim() || 'JDK 11+ is required')
+      return parseJavaRegexStdout(result.stdout)
+    } finally {
+      signal.removeEventListener('abort', cancel)
+    }
+  }
 }
 
 export const javaRegexApi: JavaRegexApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__

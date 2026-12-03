@@ -1,5 +1,7 @@
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eraser,
   History,
@@ -9,13 +11,16 @@ import {
   Search,
   TriangleAlert
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { javaRegexApi } from '../../platform/api/javaRegexApi'
+import { settingsApi } from '../../platform/api/settingsApi'
 import { DiffCodeEditor, type DiffEditorDecoration, type DiffEditorHandle } from '../../shared/DiffCodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
+import { ToolDialog } from '../../shared/ToolDialog'
+import { errorMessage } from '../../shared/errors'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { ManagedFavoritesDialog } from '../favorites/ManagedFavoritesDialog'
@@ -25,7 +30,7 @@ import {
   commonRegexes,
   normalizeRegexDraft,
   regexFlags,
-  replaceRegex,
+  replaceRegexMatches,
   type RegexEngine,
   type RegexMatch,
   type RegexOptions
@@ -33,18 +38,11 @@ import {
 import { regexMessages } from './regexMessages'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
 import { readStoredToolDraft, writeStoredToolDraft } from '../toolDraft'
+import './regexWorkspace.css'
 
 type RegexTab = 'test' | 'common'
 
 const regexDraftKey = 'mootool.regex.draft'
-const defaultOptions: RegexOptions = {
-  global: true,
-  ignoreCase: false,
-  multiline: false,
-  dotAll: false,
-  unicode: false
-}
-
 function readRegexDraft() {
   try {
     return normalizeRegexDraft(JSON.parse(window.localStorage.getItem(regexDraftKey) ?? 'null'))
@@ -93,33 +91,32 @@ export function RegexSurface() {
   const [patternFilter, setPatternFilter] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [favoritesOpen, setFavoritesOpen] = useState(false)
+  const [replaceOpen, setReplaceOpen] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
-  const replacementPreview = useMemo(() => {
-    if (!hasRun || error) return source
-    try {
-      return replaceRegex(pattern, source, replacement, options)
-    } catch {
-      return source
-    }
-  }, [error, hasRun, options, pattern, replacement, source])
+  const [actionError, setActionError] = useState('')
+  const replacementPreview = useMemo(() => replaceOpen && !limited
+    ? replaceRegexMatches(source, replacement, matches) : undefined, [limited, matches, replaceOpen, replacement, source])
   const session = useMemo(() => ({
     digest: JSON.stringify({
       pattern,
       sourceLength: source.length,
       sourceHash: contentFingerprint(source),
       replacement,
+      engine,
       options,
       matches: matches.length,
       error: Boolean(error)
     }),
     summary: t('session.summary', { flags: regexFlags(options), count: matches.length, error: error ? t('session.error') : '' })
-  }), [error, matches.length, options, pattern, replacement, source, t])
-  const { sessionId, reportError } = useToolSessionReport('regex', session.digest, session.summary)
+  }), [engine, error, matches.length, options, pattern, replacement, source, t])
+  const sessionReady = draftReady && !busy && (tab !== 'test' || !pattern || hasRun)
+  const { reportError } = useToolSessionReport('regex', session.digest, session.summary, sessionReady)
   const recordOperation = useOperationHistory('regex')
   const editorRef = useRef<DiffEditorHandle>(null)
-  const requestSeq = useRef(0)
-  const workerRef = useRef<Worker | null>(null)
+  const matchListRef = useRef<HTMLDivElement>(null)
+  const debounceTimer = useRef<number | undefined>(undefined)
+  const activeRun = useRef<AbortController | null>(null)
+  const copyTimer = useRef<number | undefined>(undefined)
   const decorations = useMemo<DiffEditorDecoration[]>(() => matches.filter((match) => match.value.length).map((match) => ({
     from: match.index,
     to: match.index + match.value.length,
@@ -152,26 +149,36 @@ export function RegexSurface() {
     }, 250)
     return () => window.clearTimeout(timer)
   }, [draftReady, engine, options, pattern, replacement, source])
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void run(false) }, 300)
-    return () => {
-      window.clearTimeout(timer)
-      requestSeq.current += 1
-      workerRef.current?.terminate()
-      workerRef.current = null
-      void javaRegexApi.cancel()
-    }
-  }, [engine, options, pattern, source])
-  useOperationRestore('regex', (entry) => {
-    const metadata = parseOperationMetadata(entry)
-    if (typeof metadata.pattern === 'string') setPattern(metadata.pattern)
-    if (typeof metadata.replacement === 'string') setReplacement(metadata.replacement)
-    if (metadata.options && typeof metadata.options === 'object') setOptions({ ...defaultOptions, ...metadata.options as Partial<RegexOptions> })
-    setSource(entry.inputText)
+  const runAutomatically = useEffectEvent(() => { void run(false) })
+  useLayoutEffect(() => {
     setMatches([])
     setHasRun(false)
+    setSelected(-1)
     setError('')
+    setLimited(false)
+    const pending = draftReady && tab === 'test' && Boolean(pattern)
+    setBusy(pending)
+    if (pending) debounceTimer.current = window.setTimeout(runAutomatically, 300)
+    return () => {
+      window.clearTimeout(debounceTimer.current)
+      activeRun.current?.abort()
+    }
+  }, [draftReady, engine, options, pattern, source, tab])
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+
+  function restoreTest(pattern: string, source: string, metadata: Record<string, unknown>): void {
+    const draft = normalizeRegexDraft({ ...metadata, pattern, source })
+    setPattern(draft.pattern)
+    setSource(draft.source)
+    setEngine(draft.engine)
+    if (metadata.options && typeof metadata.options === 'object') setOptions(draft.options)
+    if (typeof metadata.replacement === 'string') setReplacement(draft.replacement)
     setTab('test')
+  }
+
+  useOperationRestore('regex', (entry) => {
+    const metadata = parseOperationMetadata(entry)
+    restoreTest(typeof metadata.pattern === 'string' ? metadata.pattern : pattern, entry.inputText, { engine, ...metadata })
   })
   const filteredPatterns = commonRegexes.filter((item) => (
     !patternFilter.trim()
@@ -179,13 +186,22 @@ export function RegexSurface() {
   ))
 
   async function run(saveHistory = true): Promise<void> {
-    const version = ++requestSeq.current
+    window.clearTimeout(debounceTimer.current)
+    activeRun.current?.abort()
+    const controller = new AbortController()
+    activeRun.current = controller
+    const { signal } = controller
     setBusy(true)
+    setMatches([])
+    setSelected(-1)
+    setLimited(false)
+    setError('')
     try {
+      if (pattern.length > 16_000 || source.length > 1_000_000) throw new Error('REGEX_INPUT_LIMIT')
       let result: RegexMatch[]
       let reachedLimit = false
       if (engine === 'java') {
-        const javaResult = await javaRegexApi.match({ pattern, source, options })
+        const javaResult = await javaRegexApi.match({ pattern, source, options }, signal)
         result = javaResult.matches.map((match) => ({
           index: match.index,
           end: match.index + match.value.length,
@@ -195,19 +211,16 @@ export function RegexSurface() {
         }))
         reachedLimit = javaResult.limited
       } else {
-        const scriptResult = await matchJavaScriptRegex(pattern, source, options, workerRef)
+        const scriptResult = await matchJavaScriptRegex(pattern, source, options, signal)
         result = scriptResult.matches
         reachedLimit = scriptResult.limited
       }
-      if (version !== requestSeq.current) return
+      if (signal.aborted) return
       setMatches(result)
-      setSelected(-1)
       setLimited(reachedLimit)
-      setError('')
       setHasRun(true)
       if (saveHistory) {
-        let outputText = source
-        try { outputText = replaceRegex(pattern, source, replacement, options) } catch { outputText = source }
+        const outputText = reachedLimit ? source : replaceRegexMatches(source, replacement, result) ?? source
         recordOperation(t('action.run'), `/${pattern}/${regexFlags(options)} · ${result.length}`, 'success', {
           inputText: source,
           outputText,
@@ -218,23 +231,18 @@ export function RegexSurface() {
           summary: t('result.matches', { count: String(result.length) }),
           inputText: pattern,
           outputText: source,
-          extraData: JSON.stringify({ options, engine, matchCount: result.length })
-        })
+          extraData: JSON.stringify({ options, engine, replacement, matchCount: result.length })
+        }).catch(() => undefined)
       }
     } catch (cause) {
-      if (version !== requestSeq.current) return
+      if (signal.aborted) return
       const message = cause instanceof Error ? cause.message : String(cause)
       if (message.includes('REGEX_CANCELLED')) return
-      const timedOut = message.includes('REGEX_TIMEOUT')
-      const display = timedOut
-        ? t('match.timeout')
-        : message.includes('JAVA_REGEX_UNAVAILABLE')
-          ? t('engine.hint')
-          : message
-      setMatches([])
-      setSelected(-1)
-      setLimited(false)
-      setError(timedOut ? 'REGEX_TIMEOUT' : display)
+      const display = message.includes('REGEX_TIMEOUT') ? t('match.timeout')
+        : message.includes('JAVA_REGEX_UNAVAILABLE') || message.includes('JDK 11+ is required') ? t('engine.hint')
+        : message.includes('REGEX_INPUT_LIMIT') ? t('match.inputLimit')
+        : t('result.invalid', { error: message })
+      setError(display)
       setHasRun(true)
       if (saveHistory) {
         recordOperation(t('action.run'), `/${pattern}/${regexFlags(options)} · ${display}`, 'error', {
@@ -243,7 +251,10 @@ export function RegexSurface() {
         })
       }
     } finally {
-      if (version === requestSeq.current) setBusy(false)
+      if (activeRun.current === controller) {
+        activeRun.current = null
+        if (!signal.aborted) setBusy(false)
+      }
     }
   }
 
@@ -252,7 +263,8 @@ export function RegexSurface() {
     const next = (index + matches.length) % matches.length
     const match = matches[next]
     setSelected(next)
-    editorRef.current?.selectRange(match.index, match.index + match.value.length)
+    editorRef.current?.selectRange(match.index, match.end)
+    matchListRef.current?.children.item(next)?.scrollIntoView({ block: 'nearest' })
   }
 
   function setOption(key: keyof RegexOptions, checked: boolean): void {
@@ -263,245 +275,194 @@ export function RegexSurface() {
     try {
       await clipboardApi.writeText(pattern)
       setCopied(true)
-      setCopyFailed(false)
-      window.setTimeout(() => setCopied(false), 1200)
+      setActionError('')
+      window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1200)
     } catch {
-      setCopyFailed(true)
+      setActionError(t('error.clipboard'))
     }
   }
 
   return (
-    <main className="utility-workbench regex-workbench">
-      <header className="utility-header">
-        <h1 className="visually-hidden">Regex</h1>
-        <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-      </header>
-
-      <section className="utility-toolbar regex-tabs">
+    <main className="regex-workbench">
+      <h1 className="visually-hidden">Regex</h1>
+      <header className="regex-tabs">
         <div className="utility-segments" role="tablist">
-          <button
-            className={tab === 'test' ? 'utility-segment utility-segment--active' : 'utility-segment'}
-            type="button"
-            role="tab"
-            aria-selected={tab === 'test'}
-            onClick={() => setTab('test')}
-          >
+          <button className={tab === 'test' ? 'utility-segment utility-segment--active' : 'utility-segment'}
+            type="button" role="tab" aria-selected={tab === 'test'} onClick={() => setTab('test')}>
             {t('tab.test')}
           </button>
-          <button
-            className={tab === 'common' ? 'utility-segment utility-segment--active' : 'utility-segment'}
-            type="button"
-            role="tab"
-            aria-selected={tab === 'common'}
-            onClick={() => setTab('common')}
-          >
+          <button className={tab === 'common' ? 'utility-segment utility-segment--active' : 'utility-segment'}
+            type="button" role="tab" aria-selected={tab === 'common'} onClick={() => setTab('common')}>
             {t('tab.common')}
           </button>
         </div>
+        <span className="regex-tabs__drag" data-tauri-drag-region aria-hidden="true" />
         <button className="toolbar-button" type="button" onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true })
           setFavoritesOpen(true)
         }}><Star size={14} />{t('favorite.title')}</button>
         <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
-        <button
-          className="icon-button"
-          type="button"
-          aria-label={t('action.clear')}
-          onClick={() => {
-            setPattern('')
-            setSource('')
-            setMatches([])
-            setHasRun(false)
-            setError('')
-          }}
-        >
-          <Eraser />
-        </button>
-      </section>
+      </header>
 
-      <ManagedFavoritesDialog open={favoritesOpen} kind="regex" currentValue={pattern} onClose={() => setFavoritesOpen(false)} onApply={(nextPattern) => {
-        setPattern(nextPattern)
-        setMatches([])
-        setHasRun(false)
-        setError('')
-        setTab('test')
-      }} />
-      {historyOpen && <FuncHistoryDialog funcType="regex" onClose={() => setHistoryOpen(false)} onApply={(record) => {
-        setPattern(record.inputText)
-        setSource(record.outputText)
-        try {
-          const meta = JSON.parse(record.extraData ?? '{}') as { options?: Partial<RegexOptions>; engine?: RegexEngine }
-          if (meta.options) setOptions({ ...defaultOptions, ...meta.options })
-          setEngine(meta.engine === 'javascript' ? 'javascript' : 'java')
-        } catch {
-          setEngine('java')
-        }
-        setMatches([])
-        setHasRun(false)
-        setError('')
-        setTab('test')
-        setHistoryOpen(false)
-      }} />}
-      {tab === 'test'
-        ? (
-            <section className="regex-test">
-              <div className="regex-expression">
-                <label htmlFor="regex-pattern">{t('field.pattern')}</label>
-                <div>
-                  <span>/</span>
-                  <input
-                    id="regex-pattern"
-                    value={pattern}
-                    spellCheck={false}
-                    onChange={(event) => {
-                      setPattern(event.target.value)
-                      setHasRun(false)
-                    }}
-                    onKeyDown={(event) => event.key === 'Enter' && run()}
-                  />
-                  <span>/{regexFlags(options)}</span>
-                  <button className="secondary-button" type="button" onClick={() => void copyPattern()}>
-                    <Copy />{t(copied ? 'action.copied' : 'action.copy')}
-                  </button>
-                  <button className="primary-button" type="button" onClick={() => run()}>
-                    <Play />{t('action.run')}
-                  </button>
-                </div>
-              </div>
-              <div className="regex-flags" aria-label={t('aria.flags')}>
-                <label className="regex-engine">{t('engine.label')}
-                  <select aria-label={t('engine.label')} value={engine} onChange={(event) => setEngine(event.target.value as RegexEngine)}>
-                    <option value="java">{t('engine.java')}</option>
-                    <option value="javascript">{t('engine.javascript')}</option>
-                  </select>
-                </label>
-                <Flag label={t('flag.global')} checked={options.global} onChange={(value) => setOption('global', value)} />
-                <Flag label={t('flag.ignoreCase')} checked={options.ignoreCase} onChange={(value) => setOption('ignoreCase', value)} />
-                <Flag label={t('flag.multiline')} checked={options.multiline} onChange={(value) => setOption('multiline', value)} />
-                <Flag label={t('flag.dotAll')} checked={options.dotAll} onChange={(value) => setOption('dotAll', value)} />
-                <Flag label="u · Unicode" checked={options.unicode} onChange={(value) => setOption('unicode', value)} />
-              </div>
-              {engine === 'java' && <p className="regex-engine-hint">{t('engine.hint')}</p>}
-              <ResizableColumns id="regex-test" className="regex-grid" initialPrimary={710} defaultSizes={[710, 290]} minPrimary={320} minSecondary={220}>
-                <section className="utility-editor-card regex-source">
-                  <header><span>{t('pane.source')}</span><code>{t('pane.characters', { count: source.length })}</code></header>
-                  <DiffCodeEditor
-                    ref={editorRef}
-                    ariaLabel={t('aria.source')}
-                    className="utility-code-editor regex-source-editor"
-                    decorations={decorations}
-                    readOnly={false}
-                    value={source}
-                    onChange={(value) => setSource(value)}
-                  />
-                </section>
-                <section className="regex-results">
-                  <header className={error ? 'regex-results__status regex-results__status--error' : 'regex-results__status'}>
-                    {error
-                      ? <><TriangleAlert />{error === 'REGEX_TIMEOUT' ? t('match.timeout') : t('result.invalid', { error })}</>
-                      : <><CheckCircle2 />{busy ? t('match.working') : hasRun ? t('result.matches', { count: matches.length }) : t('result.waiting')}</>}
-                  </header>
-                  <div className="regex-navigation">
-                    <button type="button" disabled={!matches.length} onClick={() => focusMatch(selected < 0 ? matches.length - 1 : selected - 1)}>{t('match.previous')}</button>
-                    <button type="button" disabled={!matches.length} onClick={() => focusMatch(selected + 1)}>{t('match.next')}</button>
-                  </div>
-                  {limited && <p role="status">{t('match.limited')}</p>}
-                  <div className="regex-match-list">
-                    {hasRun && !error && matches.length === 0 && (
-                      <p className="regex-empty">{t('result.empty')}</p>
-                    )}
-                    {!hasRun && <p className="regex-empty">{t('result.instructions')}</p>}
-                    {matches.map((match, index) => (
-                      <article
-                        className={selected === index ? 'regex-match--selected' : undefined}
-                        key={`${match.index}:${match.end}:${index}`}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => focusMatch(index)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault()
-                            focusMatch(index)
-                          }
-                        }}
-                      >
-                        <span>#{index + 1} · {match.index}–{match.end}</span>
-                        <strong>{match.value || '∅'}</strong>
-                        {match.groups.length > 0 && (
-                          <div className="regex-groups">
-                            {match.groups.map((group, groupIndex) => (
-                              <code key={groupIndex}>${groupIndex + 1} {group || '∅'}</code>
-                            ))}
-                            {Object.entries(match.namedGroups).map(([name, group]) => (
-                              <code key={name}>${`<${name}>`} {group || '∅'}</code>
-                            ))}
-                          </div>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                </section>
-              </ResizableColumns>
-              <section className="regex-replace">
-                <label>
-                  <Replace />{t('field.replace')}
-                  <input
-                    value={replacement}
-                    spellCheck={false}
-                    onChange={(event) => setReplacement(event.target.value)}
-                  />
-                </label>
-                <button
-                  className="secondary-button"
-                  type="button"
-                  disabled={!hasRun || Boolean(error)}
-                  onClick={() => {
-                    setSource(replacementPreview)
-                    setHasRun(false)
-                  }}
-                >
-                  {t('action.applyReplace')}
-                </button>
-                <pre>{replacementPreview}</pre>
-              </section>
+      {tab === 'test' ? (
+        <section className="regex-test">
+          <div className="regex-controls">
+            <label htmlFor="regex-pattern">{t('field.pattern')}</label>
+            <form className="regex-expression" onSubmit={(event) => {
+              event.preventDefault()
+              void run()
+            }}>
+              <input
+                id="regex-pattern"
+                value={pattern}
+                spellCheck={false}
+                onChange={(event) => setPattern(event.target.value)}
+              />
+              <button className="toolbar-button regex-icon" type="button"
+                aria-label={t(copied ? 'action.copied' : 'action.copy')}
+                title={t(copied ? 'action.copied' : 'action.copy')} onClick={() => void copyPattern()}>
+                {copied ? <CheckCircle2 size={14} /> : <Copy size={14} />}
+              </button>
+              <button className="toolbar-button regex-icon" type="button"
+                aria-label={t('action.clear')} title={t('action.clear')} onClick={() => {
+                  setPattern('')
+                  setSource('')
+                }}><Eraser size={14} /></button>
+              <button className="primary-button" type="submit">
+                <Play size={14} />{t('action.run')}
+              </button>
+            </form>
+            <div className="regex-engine">
+              <label htmlFor="regex-engine">{t('engine.label')}</label>
+              <select id="regex-engine" value={engine} onChange={(event) => setEngine(event.target.value as RegexEngine)}>
+                <option value="java">{t('engine.java')}</option>
+                <option value="javascript">{t('engine.javascript')}</option>
+              </select>
+              {engine === 'java' && <>
+                <span>{t('engine.hint')}</span>
+                <button className="toolbar-button" type="button" onClick={() => {
+                  setActionError('')
+                  void settingsApi.openWindow('runtime').catch((cause: unknown) => setActionError(errorMessage(cause, 'regex.settings')))
+                }}>{t('engine.settings')}</button>
+              </>}
+            </div>
+            <div className="regex-flags" role="group" aria-label={t('aria.flags')}>
+              <Flag label={t('flag.global')} checked={options.global} onChange={(value) => setOption('global', value)} />
+              <Flag label={t('flag.ignoreCase')} checked={options.ignoreCase} onChange={(value) => setOption('ignoreCase', value)} />
+              <Flag label={t('flag.multiline')} checked={options.multiline} onChange={(value) => setOption('multiline', value)} />
+              <Flag label={t('flag.dotAll')} checked={options.dotAll} onChange={(value) => setOption('dotAll', value)} />
+              {engine === 'javascript' && <Flag label="u · Unicode" checked={options.unicode} onChange={(value) => setOption('unicode', value)} />}
+            </div>
+          </div>
+          <ResizableColumns id="regex-test" className="regex-grid" initialPrimary={710} defaultSizes={[710, 290]} minPrimary={320} minSecondary={220} overlayDivider>
+            <section className="regex-source">
+              <header>
+                <span>{t('pane.source')} <small>{t('pane.characters', { count: source.length })}</small></span>
+                <button className="toolbar-button" type="button" onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true })
+                  setReplaceOpen(true)
+                }}><Replace size={14} />{t('action.replace')}</button>
+              </header>
+              <DiffCodeEditor
+                ref={editorRef}
+                ariaLabel={t('aria.source')}
+                className="regex-source-editor"
+                decorations={decorations}
+                readOnly={false}
+                value={source}
+                onChange={setSource}
+              />
             </section>
-          )
-        : (
-            <section className="regex-common">
-              <label className="regex-common__search">
-                <Search />
-                <input
-                  value={patternFilter}
-                  placeholder={t('search.placeholder')}
-                  onChange={(event) => setPatternFilter(event.target.value)}
-                />
-              </label>
-              <div className="regex-common__grid">
-                {filteredPatterns.map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    onClick={() => {
-                      setPattern(item.pattern)
-                      setTab('test')
-                      setHasRun(false)
-                    }}
-                  >
-                    <strong>{t(`common.${item.id}`)}</strong>
-                    <code>{item.pattern}</code>
+            <section className="regex-results">
+              <header className="regex-results__header">
+                <div role="status" className={error ? 'regex-results__status regex-results__status--error' : 'regex-results__status'}>
+                  {error ? <TriangleAlert size={13} /> : hasRun && !busy ? <CheckCircle2 size={13} /> : null}
+                  <span>{error || (busy ? t('match.working') : hasRun ? t('result.matches', { count: matches.length }) : t('result.waiting'))}</span>
+                </div>
+                <div className="regex-navigation">
+                  <button className="toolbar-button regex-icon" type="button" aria-label={t('match.previous')}
+                    title={t('match.previous')} disabled={!matches.length}
+                    onClick={() => focusMatch(selected < 0 ? matches.length - 1 : selected - 1)}><ChevronUp size={14} /></button>
+                  <button className="toolbar-button regex-icon" type="button" aria-label={t('match.next')}
+                    title={t('match.next')} disabled={!matches.length} onClick={() => focusMatch(selected + 1)}><ChevronDown size={14} /></button>
+                </div>
+              </header>
+              {limited && <p className="regex-results__limit" role="status">{t('match.limited')}</p>}
+              <div className="regex-match-list" ref={matchListRef}>
+                {hasRun && !error && !busy && matches.length === 0 && <p className="regex-empty">{t('result.empty')}</p>}
+                {!hasRun && !busy && <p className="regex-empty">{t('result.instructions')}</p>}
+                {matches.map((match, index) => (
+                  <button type="button" aria-pressed={selected === index} key={[match.index, match.end, index].join(':')} onClick={() => focusMatch(index)}>
+                    <span>#{index + 1} · {match.index}–{match.end}</span>
+                    <strong>{match.value || '∅'}</strong>
+                    {match.groups.length > 0 && (
+                      <span className="regex-groups">
+                        {match.groups.map((group, groupIndex) => (
+                          <code key={groupIndex}>{'$'}{groupIndex + 1} {group || '∅'}</code>
+                        ))}
+                        {Object.entries(match.namedGroups).map(([name, group]) => (
+                          <code key={name}>{'$<'}{name}{'>'} {group || '∅'}</code>
+                        ))}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
             </section>
-          )}
+          </ResizableColumns>
+        </section>
+      ) : (
+        <section className="regex-common">
+          <label className="regex-common__search">
+            <Search size={14} />
+            <input
+              value={patternFilter}
+              aria-label={t('search.placeholder')}
+              placeholder={t('search.placeholder')}
+              onChange={(event) => setPatternFilter(event.target.value)}
+            />
+          </label>
+          <div className="regex-common__grid">
+            {filteredPatterns.map((item) => (
+              <button type="button" key={item.id} onClick={() => {
+                setPattern(item.pattern)
+                setTab('test')
+              }}>
+                <strong>{t(`common.${item.id}`)}</strong>
+                <code>{item.pattern}</code>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
-      <footer className={error || copyFailed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{error || copyFailed ? <TriangleAlert /> : <CheckCircle2 />}
-          {copyFailed ? t('error.clipboard') : t(error ? 'status.error' : 'status.ready')}
-        </span>
-        <code>{session.summary}</code>
-      </footer>
-      {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
+      <ManagedFavoritesDialog open={favoritesOpen} kind="regex" currentValue={pattern} onClose={() => setFavoritesOpen(false)} onApply={(nextPattern) => {
+        setPattern(nextPattern)
+        setTab('test')
+      }} />
+      {historyOpen && <FuncHistoryDialog funcType="regex" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+        restoreTest(record.inputText, record.outputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))
+        setHistoryOpen(false)
+      }} />}
+      {replaceOpen && <ToolDialog title={t('action.replace')} closeLabel={t('action.close')} onClose={() => setReplaceOpen(false)} footer={
+        <button className="primary-button" type="button" disabled={busy || !matches.length || replacementPreview === undefined} onClick={() => {
+          if (replacementPreview === undefined) return
+          setSource(replacementPreview)
+          setReplaceOpen(false)
+        }}>{t('action.applyReplace')}</button>
+      }>
+        <div className="regex-replace">
+          <label htmlFor="regex-replacement">{t('field.replace')}</label>
+          <input id="regex-replacement" value={replacement} spellCheck={false} data-dialog-initial-focus
+            onChange={(event) => setReplacement(event.target.value)} />
+          <p>{t('field.preview')}</p>
+          {busy || error || replacementPreview === undefined
+            ? <p className="regex-empty" role="status">{error || t(busy ? 'match.working' : limited ? 'match.limited' : 'replace.limit')}</p>
+            : <pre aria-label={t('field.preview')}>{replacementPreview}</pre>}
+        </div>
+      </ToolDialog>}
+      {(actionError || reportError) && <p className="tool-surface-report-error" role="alert">{actionError || t('report.error', { error: reportError })}</p>}
     </main>
   )
 }
@@ -510,28 +471,32 @@ function matchJavaScriptRegex(
   pattern: string,
   source: string,
   options: RegexOptions,
-  workerRef: { current: Worker | null }
+  signal: AbortSignal
 ): Promise<{ matches: RegexMatch[]; limited: boolean }> {
-  workerRef.current?.terminate()
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
     const task = new Worker(new URL('./regex.worker.ts', import.meta.url), { type: 'module' })
-    workerRef.current = task
-    const timer = window.setTimeout(() => {
+    const finish = () => {
+      window.clearTimeout(timer)
+      signal.removeEventListener('abort', cancel)
       task.terminate()
-      if (workerRef.current === task) workerRef.current = null
+    }
+    const cancel = () => {
+      finish()
+      reject(signal.reason)
+    }
+    const timer = window.setTimeout(() => {
+      finish()
       reject(new Error('REGEX_TIMEOUT'))
     }, 2000)
+    signal.addEventListener('abort', cancel, { once: true })
     task.onmessage = (event: MessageEvent<{ matches?: RegexMatch[]; limited?: boolean; error?: string }>) => {
-      window.clearTimeout(timer)
-      task.terminate()
-      if (workerRef.current === task) workerRef.current = null
+      finish()
       if (event.data.error) reject(new Error(event.data.error))
       else resolve({ matches: event.data.matches ?? [], limited: Boolean(event.data.limited) })
     }
     task.onerror = (event) => {
-      window.clearTimeout(timer)
-      task.terminate()
-      if (workerRef.current === task) workerRef.current = null
+      finish()
       reject(new Error(event.message || 'REGEX_WORKER'))
     }
     task.postMessage({ pattern, source, options })
