@@ -1455,6 +1455,144 @@ test('PDF cancellation discards staged split outputs and makes the queue editabl
   expect(downloads).toEqual([])
 })
 
+test('HTTP imports multiline cURL with editable validation and keeps a late response out of the imported draft', async ({ page }) => {
+  let releaseResponse!: () => void
+  const responsePending = new Promise<void>((resolve) => { releaseResponse = resolve })
+  await page.route('**/http-fixture/slow', async (route) => {
+    await responsePending
+    await route.fulfill({ json: { oldResponse: true } })
+  })
+  await page.goto('/?surface=http')
+  const url = page.getByPlaceholder('https://api.example.com')
+  await url.fill('http://127.0.0.1:1421/http-fixture/slow')
+  const firstRequest = page.waitForRequest('**/http-fixture/slow')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await firstRequest
+  const opener = page.getByRole('button', { name: 'Import cURL', exact: true })
+  await opener.click()
+  const dialog = page.getByRole('dialog', { name: 'Import cURL', exact: true })
+  const command = dialog.getByRole('textbox', { name: 'Paste a cURL command' })
+  const submit = dialog.getByRole('button', { name: 'Import', exact: true })
+  await expect(command).toBeFocused()
+  await expect(submit).toBeDisabled()
+  await command.fill('curl')
+  await submit.click()
+  await expect(dialog.getByRole('alert')).toHaveText('The curl command has no URL')
+  await expect(command).toHaveValue('curl')
+
+  const endpoint = 'https://example.test/new'
+  const continuation = ' ' + '\\' + '\n  '
+  await command.fill([
+    `curl '${endpoint}'`,
+    "-H 'Content-Type: application/json; charset=UTF-8'",
+    `--data-raw '{"ok":true}'`
+  ].join(continuation))
+  await submit.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(opener).toBeFocused()
+  await expect(url).toHaveValue(endpoint)
+  await expect(page.getByRole('combobox', { name: 'HTTP method' })).toHaveValue('POST')
+  await expect(page.getByRole('combobox', { name: 'Request body type' })).toHaveValue('application/json; charset=UTF-8')
+  const body = page.getByRole('textbox', { name: 'HTTP request body' })
+  await expect(body).toHaveText('{"ok":true}')
+  await expect(body).toHaveAttribute('data-language', 'json')
+  await page.getByRole('button', { name: 'Format', exact: true }).click()
+  await expect(body.locator('.cm-line')).toHaveText(['{', '"ok": true', '}'])
+
+  releaseResponse()
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
+  await expect(page.getByText('Send a request to inspect its response')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'HTTP response' })).not.toContainText('oldResponse')
+  await expect(url).toHaveValue(endpoint)
+})
+
+test('HTTP history search follows the latest query and restoring a record uses its saved request link', async ({ page }) => {
+  await page.addInitScript(() => {
+    const details = {
+      method: 'GET', params: [], headers: [], cookies: [], body: '', bodyType: 'application/json',
+      responseBody: '', responseHeaders: '', responseCookies: '',
+      createTime: '2025-06-15 16:30:00', modifiedTime: '2025-06-15 16:30:00'
+    }
+    localStorage.setItem('mootool-next-tauri:http-saved:v2', JSON.stringify([
+      { ...details, id: 2, name: 'Original saved request', url: 'https://example.test/original' },
+      { ...details, id: 12, name: 'Unrelated saved request', url: 'https://example.test/unrelated' }
+    ]))
+    localStorage.setItem('mootool-next-tauri:http-history:v2', JSON.stringify([
+      {
+        ...details, id: 12, requestIdValue: 2, name: 'Linked record', title: 'Linked record', url: 'https://example.test/linked',
+        status: '201 Created', costTime: 42, responseBody: '{"linked":true}', responseHeaders: 'Content-Type: application/json'
+      },
+      {
+        ...details, id: 13, requestIdValue: 999, name: 'Orphan record', title: 'Orphan record', url: 'https://example.test/orphan',
+        status: '404 Not Found', costTime: 13, responseBody: 'historical response'
+      }
+    ]))
+  })
+  await page.route('**/src/platform/api/httpApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const listHistory = httpApi.listHistory;
+      httpApi.listHistory = async (query) => {
+        const result = await listHistory(query);
+        if (query === 'Linked') {
+          document.documentElement.dataset.httpHistoryPending = 'true';
+          await new Promise(resolve => window.addEventListener('resume-http-history', resolve, { once: true }));
+        }
+        return result;
+      };
+    ` })
+  })
+
+  await page.goto('/?surface=http')
+  const opener = page.getByRole('button', { name: 'History', exact: true })
+  const history = page.getByRole('dialog', { name: 'HTTP request history' })
+  const search = history.getByRole('textbox', { name: 'Search name or URL' })
+  const clear = history.getByRole('button', { name: 'Clear all' })
+  const url = page.getByPlaceholder('https://api.example.com')
+  await opener.click()
+  await expect(search).toBeFocused()
+  await expect(history.locator('article')).toHaveCount(2)
+  await search.fill('Linked')
+  await expect(page.locator('html')).toHaveAttribute('data-http-history-pending', 'true')
+  await search.fill('Orphan')
+  await expect(history.locator('article')).toHaveCount(1)
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-http-history')))
+  await expect(history.getByText('Linked record')).toHaveCount(0)
+  await history.getByRole('button', { name: /Orphan record/ }).click()
+  await expect(opener).toBeFocused()
+  await expect(url).toHaveValue('https://example.test/orphan')
+  await expect(page.getByRole('button', { name: 'Delete request' })).toBeDisabled()
+
+  await page.getByPlaceholder('Search', { exact: true }).fill('Unrelated')
+  await expect(page.getByRole('button', { name: /Original saved request/ })).toHaveCount(0)
+  await opener.click()
+  await history.getByRole('button', { name: /Linked record/ }).click()
+  await expect(url).toHaveValue('https://example.test/linked')
+  await expect(page.getByRole('textbox', { name: 'HTTP response' })).toHaveText('{"linked":true}')
+  await expect(page.locator('.http-status')).toHaveText('201')
+  await expect(page.getByRole('button', { name: 'Delete request' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Save request' }).click()
+  await page.getByRole('dialog', { name: 'Enter a value' }).getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('status')).toContainText('Request saved: Linked record')
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:http-saved:v2')!))
+  expect(saved).toHaveLength(2)
+  expect(saved).toContainEqual(expect.objectContaining({ id: 12, name: 'Unrelated saved request', url: 'https://example.test/unrelated' }))
+  expect(saved).toContainEqual(expect.objectContaining({ id: 2, name: 'Linked record', url: 'https://example.test/linked' }))
+
+  await opener.click()
+  await clear.click()
+  const confirm = page.getByRole('dialog', { name: 'Confirm action' })
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(clear).toBeFocused()
+  await expect(history.locator('article')).toHaveCount(2)
+  await clear.click()
+  await confirm.getByRole('button', { name: 'Clear all' }).click()
+  await expect(history.getByText('No request history')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(opener).toBeFocused()
+})
+
 test('Calculator restores saved conversions and older Electron integer operations to their input fields', async ({ page }) => {
   await page.addInitScript(() => {
     const key = 'mootool.func-history.v1'

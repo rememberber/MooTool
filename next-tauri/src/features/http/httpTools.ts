@@ -30,7 +30,7 @@ export function parseCurl(command: string, timeoutMs = 30_000): HttpRequestSpec 
   const tokens = tokenize(command.trim())
   const curlIndex = tokens.findIndex((token) => token === 'curl' || token.endsWith('/curl'))
   if (curlIndex < 0) throw new HttpToolError('curlStart')
-  let method: HttpMethod = 'GET'
+  let method: HttpMethod | undefined
   let url = ''
   let body = ''
   let bodyType = 'application/json'
@@ -50,7 +50,6 @@ export function parseCurl(command: string, timeoutMs = 30_000): HttpRequestSpec 
     }
     if (['-d', '--data', '--data-raw', '--data-binary', '--data-urlencode'].includes(token) && next) {
       body = next
-      if (method === 'GET') method = 'POST'
       index += 1
       continue
     }
@@ -66,6 +65,7 @@ export function parseCurl(command: string, timeoutMs = 30_000): HttpRequestSpec 
     if (!token.startsWith('-') && !url) url = token
   }
   if (!url) throw new HttpToolError('curlUrl')
+  method ??= body ? 'POST' : 'GET'
   if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(method)) {
     throw new HttpToolError('httpMethod', { method })
   }
@@ -126,8 +126,8 @@ export async function formatHttpBody(content: string, bodyType: string): Promise
   return content.split(/\r?\n/).map((line) => line.trimEnd()).join('\n').trimEnd()
 }
 
-function httpBodyLanguage(bodyType: string): 'json' | 'xml' | 'html' | 'javascript' | 'text' {
-  const normalized = bodyType.trim().toLocaleLowerCase()
+export function httpBodyLanguage(bodyType: string): 'json' | 'xml' | 'html' | 'javascript' | 'text' {
+  const normalized = bodyType.split(';', 1)[0].trim().toLowerCase()
   if (normalized === 'json' || normalized === 'application/json' || normalized.endsWith('+json')) return 'json'
   if (normalized === 'xml' || normalized === 'text/xml' || normalized === 'application/xml' || normalized.endsWith('+xml')) return 'xml'
   if (normalized === 'html' || normalized === 'text/html') return 'html'
@@ -171,9 +171,15 @@ function tokenize(value: string): string[] {
   let token = ''
   let quote: 'single' | 'double' | null = null
   let escaped = false
-  for (const character of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index]
     if (escaped) { token += character; escaped = false; continue }
-    if (character === '\\' && quote !== 'single') { escaped = true; continue }
+    if (character === '\\' && quote !== 'single') {
+      if (value[index + 1] === '\n') { index += 1; continue }
+      if (value.startsWith('\r\n', index + 1)) { index += 2; continue }
+      escaped = true
+      continue
+    }
     if (character === "'" && quote !== 'double') { quote = quote === 'single' ? null : 'single'; continue }
     if (character === '"' && quote !== 'single') { quote = quote === 'double' ? null : 'double'; continue }
     if (/\s/.test(character) && !quote) {

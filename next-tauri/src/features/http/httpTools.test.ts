@@ -7,6 +7,18 @@ describe('HTTP curl tools', () => {
     expect(request).toMatchObject({ name: 'Imported cURL', method: 'POST', url: 'https://example.com/api', body: '{"ok":true}' })
     expect(request.headers[0]).toMatchObject({ name: 'Content-Type', value: 'application/json', enabled: true })
   })
+  it('joins escaped physical lines without changing line breaks in quoted data', () => {
+    const continuation = '\\' + '\r\n'
+    const body = '{\n  "ok": true\n}'
+    const command = [
+      "curl 'https://example.com/api'",
+      "-H 'Content-Type: application/json; charset=UTF-8'",
+      `--data-raw '${body}'`
+    ].join(` ${continuation}  `)
+    expect(parseCurl(command)).toMatchObject({ method: 'POST', url: 'https://example.com/api', body, bodyType: 'application/json; charset=UTF-8' })
+    expect(parseCurl(`${command} -X GET`).method).toBe('GET')
+    expect(parseCurl(command.replace('curl ', 'curl -X GET ')).method).toBe('GET')
+  })
   it('builds a safely quoted curl command', () => {
     expect(buildCurl(parseCurl("curl -X GET 'https://example.com/a?q=1'"))).toBe("curl -X GET 'https://example.com/a?q=1'")
   })
@@ -19,6 +31,7 @@ describe('HTTP curl tools', () => {
 
   it('formats JSON, XML, HTML, JavaScript and plain text like Electron', async () => {
     await expect(formatHttpBody('{"a":1}', 'application/json')).resolves.toBe('{\n  "a": 1\n}')
+    await expect(formatHttpBody('{"a":1}', 'application/json; charset=UTF-8')).resolves.toBe('{\n  "a": 1\n}')
     await expect(formatHttpBody('<root><name>MooTool</name></root>', 'application/xml')).resolves.toContain('<name>MooTool</name>')
     await expect(formatHttpBody('<main><p>MooTool</p></main>', 'text/html')).resolves.toContain('<p>MooTool</p>')
     await expect(formatHttpBody('const value=1', 'application/javascript')).resolves.toContain('const value = 1')

@@ -137,7 +137,7 @@ const browserApi: HttpApi = {
     const current = index >= 0 ? values[index] : undefined
     const saved: SavedHttpRequest = {
       ...item,
-      id: current?.id ?? nextId(values),
+      id: current?.id ?? nextSavedId(values),
       name,
       url: item.url.trim(),
       bodyType: item.bodyType.trim() || 'application/json',
@@ -234,6 +234,11 @@ function prettyJson(value: string): string {
 
 function nextId(values: Array<{ id: number }>): number {
   return values.reduce((highest, item) => Math.max(highest, item.id), 0) + 1
+}
+
+function nextSavedId(values: SavedHttpRequest[]): number {
+  const history = readList<HttpRequestHistory>(HISTORY_KEY)
+  return history.reduce((next, item) => Math.max(next, (item.requestIdValue ?? 0) + 1), nextId(values))
 }
 
 function filterSaved(values: SavedHttpRequest[], query: string): SavedHttpRequest[] {

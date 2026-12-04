@@ -20,7 +20,11 @@ import {
   X
 } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { html } from '@codemirror/lang-html'
+import { javascript } from '@codemirror/lang-javascript'
+import { json } from '@codemirror/lang-json'
+import { xml } from '@codemirror/lang-xml'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { httpApi } from '../../platform/api/httpApi'
@@ -41,14 +45,18 @@ import { useSettings } from '../settings/SettingsProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useOperationRestore } from '../history/operationRestore'
+import { CurlImportDialog, HttpHistoryDialog } from './HttpDialogs'
 import { openHttpResponseWindow } from './HttpResponseWindow'
 import { httpMessages } from './httpMessages'
-import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, HttpToolError, parseCurl, type HttpMethod } from './httpTools'
+import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, httpBodyLanguage, HttpToolError, parseCurl, type HttpMethod } from './httpTools'
 
 type RequestTab = 'params' | 'headers' | 'cookies' | 'body'
 type ResponseTab = 'body' | 'headers' | 'cookies'
 type HttpMessageKey = LocalizedMessageKey<typeof httpMessages>
 type HttpNotice = { key: HttpMessageKey; values?: MessageValues } | { raw: string }
+const editorLanguages = { json: json(), xml: xml(), html: html(), javascript: javascript(), text: undefined }
+const bodyTypes = ['application/json', 'text/plain', 'application/xml', 'text/xml', 'text/html', 'application/javascript']
+const richCodeDocumentLimit = 1_000_000
 
 class HttpLocalizedError extends Error {
   constructor(readonly key: HttpMessageKey, readonly values?: MessageValues) {
@@ -65,7 +73,8 @@ export function HttpSurface() {
   const [saved, setSaved] = useState<SavedHttpRequest[]>([])
   const [stacked, setStacked] = useState(true)
   const [savedQuery, setSavedQuery] = useState('')
-  const [activeSavedId, setActiveSavedId] = useState<number | null>(null)
+  const [savedRevision, setSavedRevision] = useState(0)
+  const activeSavedId = request.savedId
   const [response, setResponse] = useState<HttpResponseData>()
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<HttpNotice>({ key: 'progress.ready' })
@@ -75,6 +84,7 @@ export function HttpSurface() {
   const [responseTab, setResponseTab] = useState<ResponseTab>('body')
   const [copied, setCopied] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [curlOpen, setCurlOpen] = useState(false)
   const [findVisible, setFindVisible] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(defaultFindReplaceOptions)
@@ -83,17 +93,26 @@ export function HttpSurface() {
   const responseEditor = useRef<EditorView | undefined>(undefined)
   const findInput = useRef<HTMLInputElement>(null)
   const openResponseFind = useRef<() => void>(() => undefined)
+  const workspaceRevision = useRef(0)
+  const activeExchange = useRef<{ id: string; revision: number } | undefined>(undefined)
   const progressText = localize(progress, t)
   const noticeText = localize(notice, t)
 
-  const loadSaved = useCallback(async (query = savedQuery) => {
-    setSaved(await httpApi.listSaved(query))
-  }, [savedQuery])
-
   useEffect(() => {
-    const timer = window.setTimeout(() => { void loadSaved().catch(fail) }, 120)
-    return () => window.clearTimeout(timer)
-  }, [loadSaved])
+    let disposed = false
+    const timer = window.setTimeout(async () => {
+      try {
+        const items = await httpApi.listSaved(savedQuery)
+        if (!disposed) setSaved(items)
+      } catch (cause) {
+        if (!disposed) fail(cause)
+      }
+    }, 120)
+    return () => {
+      disposed = true
+      window.clearTimeout(timer)
+    }
+  }, [savedQuery, savedRevision])
 
   const session = useMemo(() => ({
     digest: JSON.stringify({
@@ -110,12 +129,8 @@ export function HttpSurface() {
   useOperationRestore('http', (entry) => {
     try {
       const restored = JSON.parse(entry.inputText) as HttpRequestSpec
-      setRequest({ ...restored, requestId: crypto.randomUUID() })
-      setResponse(undefined)
-      setActiveSavedId(null)
-      setRequestTab('params')
-      setResponseTab('body')
-      setFailed(false)
+      openRequest({ ...restored, requestId: crypto.randomUUID(), savedId: undefined })
+      succeed('notice.historyRestored')
     } catch (cause) { fail(cause) }
   })
 
@@ -128,6 +143,13 @@ export function HttpSurface() {
     () => (findVisible && findQuery ? findAllMatches(responseOutput, findQuery, findOptions) : []),
     [findOptions, findQuery, findVisible, responseOutput]
   )
+  const requestLanguage = request.body.length <= richCodeDocumentLimit ? editorLanguages[httpBodyLanguage(request.bodyType)] : undefined
+  const responseStart = responseOutput.trimStart()[0]
+  const responseKind = httpBodyLanguage(response?.contentType ?? '')
+  const responseLanguageHint = responseKind !== 'text' ? responseKind
+    : responseStart === '{' || responseStart === '[' ? 'json' : responseStart === '<' ? 'xml' : 'text'
+  const responseLanguage = responseTab === 'body' && responseOutput.length <= richCodeDocumentLimit
+    ? editorLanguages[responseLanguageHint] : undefined
 
   useEffect(() => {
     if (!findVisible) return
@@ -150,73 +172,92 @@ export function HttpSurface() {
   }, [])
 
   async function send(separateWindow = false) {
-    if (running) return
+    if (activeExchange.current) return
     if (!request.url.trim()) { fail(new HttpLocalizedError('error.url')); return }
     const next: HttpRequestSpec = {
       ...request,
       requestId: crypto.randomUUID(),
-      savedId: activeSavedId ?? undefined,
       url: request.url.trim(),
       timeoutMs: clampTimeout(request.timeoutMs)
     }
+    const revision = workspaceRevision.current
+    const isCurrent = () => workspaceRevision.current === revision
+    activeExchange.current = { id: next.requestId, revision }
     setRequest(next)
     setRunning(true)
     setResponse(undefined)
     setFailed(false)
     try {
       const result = await httpApi.execute(next, (event) => {
+        if (!isCurrent()) return
         setProgress(event.kind === 'download'
           ? { key: 'progress.download', values: { size: formatBytes(event.receivedBytes) } }
           : event.kind === 'headers' ? { raw: `HTTP ${event.status}` } : { key: 'progress.connecting' })
       })
-      setResponse(result)
-      if (separateWindow) await openHttpResponseWindow(result)
-      if (result.status === 0) fail(new HttpLocalizedError(httpFailureKey(result.statusText)))
-      else succeed('notice.complete', { status: result.status })
+      if (isCurrent()) {
+        setResponse(result)
+        if (result.status === 0) fail(new HttpLocalizedError(httpFailureKey(result.statusText)))
+        else succeed('notice.complete', { status: result.status })
+      }
       const safeRequest = redactRequest(next)
       recordOperation(t('operation.send'), `${next.method} ${next.url} · HTTP ${result.status || result.statusText || 0} · ${result.durationMs} ms`, result.status > 0 && result.status < 400 ? 'success' : 'error', {
         inputText: JSON.stringify(safeRequest, null, 2),
         metadata: { status: result.status, durationMs: result.durationMs, redacted: JSON.stringify(safeRequest) !== JSON.stringify(next) }
       })
+      if (separateWindow) await openHttpResponseWindow(result).catch((cause) => { if (isCurrent()) fail(cause) })
     } catch (cause) {
-      fail(cause)
+      if (isCurrent()) fail(cause)
       recordOperation(t('operation.send'), `${next.method} ${next.url} · ${errorText(cause, t)}`, 'error', {
         inputText: JSON.stringify(redactRequest(next), null, 2), metadata: { redacted: true }
       })
     } finally {
+      activeExchange.current = undefined
       setRunning(false)
     }
   }
 
   async function cancel() {
-    if (request.requestId) {
-      await httpApi.cancel(request.requestId)
-      succeed('notice.cancelling')
+    const exchange = activeExchange.current
+    if (!exchange) return
+    try {
+      const cancelled = await httpApi.cancel(exchange.id)
+      if (cancelled && activeExchange.current === exchange && exchange.revision === workspaceRevision.current) succeed('notice.cancelling')
+    } catch (cause) {
+      if (activeExchange.current === exchange && exchange.revision === workspaceRevision.current) fail(cause)
     }
   }
 
-  function createNew() {
-    setRequest(emptyHttpRequest(settings.network.requestTimeoutMs, t('prompt.unnamed')))
-    setActiveSavedId(null)
-    setResponse(undefined)
+  function openRequest(next: HttpRequestSpec, nextResponse?: HttpResponseData): void {
+    workspaceRevision.current += 1
+    setRequest(next)
+    setResponse(nextResponse)
     setRequestTab('params')
     setResponseTab('body')
+    closeFind()
+  }
+
+  function createNew() {
+    openRequest(emptyHttpRequest(settings.network.requestTimeoutMs, t('prompt.unnamed')))
     succeed('notice.new')
   }
 
   function openSaved(item: SavedHttpRequest) {
-    setActiveSavedId(item.id)
-    setRequest(savedToRequest(item, request.timeoutMs, request.followRedirects))
-    setResponse(recordToResponse(item, '0'))
+    openRequest(savedToRequest(item, request.timeoutMs, request.followRedirects, item.id), recordToResponse(item))
     succeed('notice.opened', { name: item.name })
   }
 
+  function openHistory(item: HttpRequestHistory, savedId: number | undefined) {
+    openRequest(savedToRequest(item, request.timeoutMs, request.followRedirects, savedId), recordToResponse(item, item.status, item.costTime))
+    succeed('notice.historyRestored')
+  }
+
   async function saveRequest() {
+    const revision = workspaceRevision.current
     const name = (await dialog.prompt(t('prompt.requestName'), request.name || t('prompt.unnamed')))?.trim()
-    if (!name) return
+    if (!name || workspaceRevision.current !== revision) return
     try {
       const item = await httpApi.save({
-        id: activeSavedId ?? undefined,
+        id: activeSavedId,
         name,
         method: request.method,
         url: request.url,
@@ -229,34 +270,36 @@ export function HttpSurface() {
         responseHeaders: response?.headers.map(([headerName, value]) => `${headerName}: ${value}`).join('\n') ?? '',
         responseCookies: response?.headers.filter(([headerName]) => headerName.toLowerCase() === 'set-cookie').map(([, value]) => value).join('\n') ?? ''
       })
-      setActiveSavedId(item.id)
-      setRequest({ ...request, name: item.name, savedId: item.id })
-      await loadSaved()
-      succeed('notice.saved', { name: item.name })
-    } catch (cause) { fail(cause) }
+      setSavedRevision((value) => value + 1)
+      if (workspaceRevision.current === revision) {
+        setRequest((current) => ({ ...current, name: item.name, savedId: item.id }))
+        succeed('notice.saved', { name: item.name })
+      }
+    } catch (cause) { if (workspaceRevision.current === revision) fail(cause) }
   }
 
   async function removeSaved() {
     if (!activeSavedId) return
+    const revision = workspaceRevision.current
     const item = saved.find((value) => value.id === activeSavedId)
     if (!await dialog.confirm(t('confirm.deleteSaved', { name: item?.name ?? (request.name || t('prompt.unnamed')) }), { dangerous: true })) return
     try {
       await httpApi.deleteSaved(activeSavedId)
-      createNew()
-      await loadSaved()
-      succeed('notice.deleted')
-    } catch (cause) { fail(cause) }
+      setSavedRevision((value) => value + 1)
+      if (workspaceRevision.current === revision) {
+        createNew()
+        succeed('notice.deleted')
+      }
+    } catch (cause) { if (workspaceRevision.current === revision) fail(cause) }
   }
 
-  async function importCurl() {
-    const command = await dialog.prompt(t('prompt.curl'))
-    if (!command) return
-    try {
-      setRequest(parseCurl(command, request.timeoutMs))
-      setActiveSavedId(null)
-      setResponse(undefined)
-      succeed('notice.curlImported')
-    } catch (cause) { fail(cause) }
+  function importCurl(command: string) {
+    const imported = parseCurl(command, request.timeoutMs)
+    openRequest(imported)
+    if (imported.body) setRequestTab('body')
+    else if (imported.headers.length) setRequestTab('headers')
+    else if (imported.cookies.length) setRequestTab('cookies')
+    succeed('notice.curlImported')
   }
 
   async function copyCurl() {
@@ -269,11 +312,14 @@ export function HttpSurface() {
   }
 
   async function formatBody() {
+    const revision = workspaceRevision.current
     try {
       if (!request.body.trim()) return
-      setRequest({ ...request, body: await formatHttpBody(request.body, request.bodyType) })
+      const body = await formatHttpBody(request.body, request.bodyType)
+      if (workspaceRevision.current !== revision) return
+      setRequest((current) => current.body === request.body && current.bodyType === request.bodyType ? { ...current, body } : current)
       succeed('notice.bodyFormatted')
-    } catch (cause) { fail(cause) }
+    } catch (cause) { if (workspaceRevision.current === revision) fail(cause) }
   }
 
   function updateTimeout(value: number) {
@@ -345,7 +391,7 @@ export function HttpSurface() {
         <aside className="http-collection-panel">
           <header><label><Search /><input value={savedQuery} placeholder={t('search.saved')} onChange={(event) => setSavedQuery(event.target.value)} /></label><button type="button" title={t('action.new')} onClick={createNew}><Plus /></button></header>
           <div>{saved.length ? saved.map((item) => <button className={item.id === activeSavedId ? 'http-saved-request http-saved-request--active' : 'http-saved-request'} type="button" key={item.id} onClick={() => openSaved(item)}><strong>{item.name}</strong><span><em>{item.method}</em>{item.url || t('saved.noUrl')}</span></button>) : <p>{t('saved.empty')}</p>}</div>
-          <footer><button type="button" title={t('action.history')} onClick={() => setHistoryOpen(true)}><History /></button><button type="button" title={t('action.importCurl')} onClick={() => void importCurl()}><Import /></button><button type="button" title={t('action.copyCurl')} onClick={() => void copyCurl()}>{copied ? <Clipboard /> : <Code2 />}</button><button type="button" title={t('action.save')} onClick={() => void saveRequest()}><Save /></button><button type="button" title={t('action.delete')} disabled={!activeSavedId} onClick={() => void removeSaved()}><Trash2 /></button></footer>
+          <footer><button type="button" title={t('action.history')} onClick={(event) => { event.currentTarget.focus(); setHistoryOpen(true) }}><History /></button><button type="button" title={t('action.importCurl')} onClick={(event) => { event.currentTarget.focus(); setCurlOpen(true) }}><Import /></button><button type="button" title={t('action.copyCurl')} onClick={() => void copyCurl()}>{copied ? <Clipboard /> : <Code2 />}</button><button type="button" title={t('action.save')} onClick={() => void saveRequest()}><Save /></button><button type="button" title={t('action.delete')} disabled={!activeSavedId} onClick={() => void removeSaved()}><Trash2 /></button></footer>
         </aside>
         <section className="http-editor-grid" data-pane-layout={stacked ? 'stacked' : 'side-by-side'}>
           <div className="http-url-line">
@@ -367,7 +413,10 @@ export function HttpSurface() {
             {requestTab === 'params' && <EntryEditor values={request.params} onChange={(params) => setRequest({ ...request, params })} />}
             {requestTab === 'headers' && <EntryEditor values={request.headers} onChange={(headers) => setRequest({ ...request, headers })} />}
             {requestTab === 'cookies' && <CookieEditor values={request.cookies} onChange={(cookies) => setRequest({ ...request, cookies })} />}
-            {requestTab === 'body' && <div className="http-body-pane" onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') { event.preventDefault(); void formatBody() } }}><header><select value={request.bodyType} onChange={(event) => setRequest({ ...request, bodyType: event.target.value })}>{['application/json', 'text/plain', 'application/xml', 'text/xml', 'text/html', 'application/javascript'].map((value) => <option key={value}>{value}</option>)}</select><button type="button" disabled={!request.body.trim()} onClick={() => void formatBody()}><Braces />{t('action.format')}</button><button type="button" disabled={!request.body} onClick={() => setRequest({ ...request, body: '' })}><Eraser />{t('action.clear')}</button></header><CodeEditor ariaLabel={t('aria.requestBody')} value={request.body} onChange={(body) => setRequest({ ...request, body })} className="utility-code-editor" /></div>}
+            {requestTab === 'body' && <div className="http-body-pane" onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') { event.preventDefault(); void formatBody() } }}><header><select aria-label={t('aria.bodyType')} value={request.bodyType} onChange={(event) => setRequest({ ...request, bodyType: event.target.value })}>
+              {!bodyTypes.includes(request.bodyType) && <option>{request.bodyType}</option>}
+              {bodyTypes.map((type) => <option key={type}>{type}</option>)}
+            </select><button type="button" disabled={!request.body.trim()} onClick={() => void formatBody()}><Braces />{t('action.format')}</button><button type="button" disabled={!request.body} onClick={() => setRequest({ ...request, body: '' })}><Eraser />{t('action.clear')}</button></header><CodeEditor ariaLabel={t('aria.requestBody')} value={request.body} language={requestLanguage} onChange={(body) => setRequest({ ...request, body })} className="utility-code-editor" /></div>}
           </section>
           <section className="http-response-card">
             <header><Tabs values={['body', 'headers', 'cookies']} active={responseTab} labels={[t('tab.responseBody'), t('tab.responseHeaders'), t('tab.responseCookies')]} onChange={(value) => setResponseTab(value as ResponseTab)} /><div className="http-response-meta">{response && <><span className={response.status > 0 && response.status < 400 ? 'http-status http-status--ok' : 'http-status http-status--error'}>{response.status || response.statusText}</span><span>{formatBytes(response.sizeBytes)} · {response.durationMs} ms{response.truncated ? ` · ${t('response.truncated')}` : ''}</span><button type="button" aria-label={t('action.find')} title={t('action.find')} onClick={() => { if (findVisible) closeFind(); else openFind() }}><Search /></button><button type="button" title={t('action.copyResponse')} onClick={() => void clipboardApi.writeText(responseOutput).catch(fail)}><Copy /></button> <button type="button" aria-label={t('action.openResponse')} title={t('action.openResponse')} onClick={() => void openHttpResponseWindow(response).catch(fail)}><ExternalLink /></button></>}</div><PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly /></header>
@@ -385,12 +434,13 @@ export function HttpSurface() {
                 <button type="button" aria-label={t('action.close')} onClick={closeFind}><X /></button>
               </div>
             )}
-            <CodeEditor ariaLabel={t('aria.response')} placeholder={response ? undefined : t('response.empty')} value={responseOutput} readOnly className="utility-code-editor" searchQuery={findVisible ? findQuery : ''} searchOptions={findOptions} onReady={(view) => { responseEditor.current = view }} />
+            <CodeEditor ariaLabel={t('aria.response')} placeholder={response ? undefined : t('response.empty')} value={responseOutput} language={responseLanguage} readOnly className="utility-code-editor" searchQuery={findVisible ? findQuery : ''} searchOptions={findOptions} onReady={(view) => { responseEditor.current = view }} />
           </section>
         </section>
       </ResizableColumns>
       <footer role="status" className={failed ? 'utility-status utility-status--error' : 'utility-status'}><span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span><span>{t('footer.capabilities')}</span><code>{session.summary}</code></footer>
-      {historyOpen && <HttpHistoryDialog onClose={() => setHistoryOpen(false)} onApply={(item) => { setActiveSavedId(item.id); setRequest(savedToRequest(item, request.timeoutMs, request.followRedirects)); setResponse(recordToResponse(item, item.status, item.costTime)); setHistoryOpen(false); succeed('notice.historyRestored') }} />}
+      {historyOpen && <HttpHistoryDialog onClose={() => setHistoryOpen(false)} onApply={openHistory} />}
+      {curlOpen && <CurlImportDialog onClose={() => setCurlOpen(false)} onImport={importCurl} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )
@@ -444,22 +494,6 @@ function CookieEditor({ values, onChange }: { values: HttpCookieEntry[]; onChang
   return <div className="http-cookie-editor"><header><span /><span>{t('editor.name')}</span><span>{t('editor.value')}</span><span>Domain</span><span>Path</span><span>Expires</span><button type="button" aria-label={t('editor.addCookie')} title={t('editor.addCookie')} onClick={() => onChange([...values, cookie()])}><Plus /></button></header>{values.length ? values.map((item) => <div key={item.id}><input type="checkbox" checked={item.enabled} onChange={(event) => update(item.id, { enabled: event.target.checked })} />{(['name', 'value', 'domain', 'path', 'expires'] as const).map((key) => <input key={key} value={item[key]} placeholder={key === 'name' ? t('editor.name') : key === 'value' ? t('editor.value') : key} onChange={(event) => update(item.id, { [key]: event.target.value })} />)}<button type="button" aria-label={t('editor.removeCookie')} title={t('editor.removeCookie')} onClick={() => onChange(values.filter((value) => value.id !== item.id))}><X /></button></div>) : <button className="http-add-first" type="button" onClick={() => onChange([cookie()])}><Plus />{t('editor.addCookie')}</button>}</div>
 }
 
-function HttpHistoryDialog({ onClose, onApply }: { onClose: () => void; onApply: (item: HttpRequestHistory) => void }) {
-  const { t } = useLocalizedMessages(httpMessages)
-  const dialog = useDesktopDialog()
-  const [items, setItems] = useState<HttpRequestHistory[]>([])
-  const [query, setQuery] = useState('')
-  const [error, setError] = useState('')
-  const load = useCallback(async () => {
-    try { setItems(await httpApi.listHistory(query)); setError('') } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-  }, [query])
-  useEffect(() => { const timer = window.setTimeout(() => { void load() }, 100); return () => window.clearTimeout(timer) }, [load])
-  async function clearHistory() {
-    if (await dialog.confirm(t('history.clearConfirm'), { dangerous: true })) await httpApi.clearHistory().then(load)
-  }
-  return <section className="http-history-modal" role="dialog" aria-modal="true" aria-label={t('history.dialog')}><div><header><div><History /><strong>{t('history.title')}</strong><span>{t('history.recent')}</span></div><button type="button" aria-label={t('action.close')} onClick={onClose}><X /></button></header><label><Search /><input autoFocus value={query} placeholder={t('history.search')} onChange={(event) => setQuery(event.target.value)} /></label><main>{error && <p>{error}</p>}{items.length ? items.map((item) => <article key={item.id}><button type="button" onClick={() => onApply(item)}><strong><em>{item.method}</em>{item.title || item.url}</strong><span>{item.status} · {item.costTime} ms · {item.createTime}</span><small>{item.url}</small></button><button type="button" title={t('action.delete')} onClick={() => void httpApi.deleteHistory(item.id).then(load)}><Trash2 /></button></article>) : !error && <p>{t('history.empty')}</p>}</main><footer><button type="button" disabled={!items.length} onClick={() => void clearHistory()}><Trash2 />{t('history.clearAll')}</button><button type="button" onClick={onClose}>{t('action.close')}</button></footer></div></section>
-}
-
 function localize(notice: HttpNotice, t: (key: HttpMessageKey, values?: MessageValues) => string): string {
   return 'raw' in notice ? notice.raw : t(notice.key, notice.values)
 }
@@ -470,10 +504,10 @@ function errorText(cause: unknown, t: (key: HttpMessageKey, values?: MessageValu
   return cause instanceof Error ? cause.message : String(cause)
 }
 
-function savedToRequest(item: SavedHttpRequest, timeoutMs: number, followRedirects: boolean): HttpRequestSpec {
+function savedToRequest(item: SavedHttpRequest, timeoutMs: number, followRedirects: boolean, savedId?: number): HttpRequestSpec {
   return {
     requestId: crypto.randomUUID(),
-    savedId: item.id,
+    savedId,
     name: item.name,
     method: item.method,
     url: item.url,

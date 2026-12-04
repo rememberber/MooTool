@@ -5290,7 +5290,7 @@ input:focus {
 }
 
 .http-collection-panel > header label,
-.http-history-modal > div > label {
+.http-history-search {
   display: flex;
   min-width: 0;
   flex: 1;
@@ -5304,7 +5304,7 @@ input:focus {
 }
 
 .http-collection-panel input,
-.http-history-modal input {
+.http-history-search input {
   min-width: 0;
   flex: 1;
   border: 0;
@@ -5314,7 +5314,7 @@ input:focus {
 }
 
 .http-collection-panel svg,
-.http-history-modal svg {
+.http-history-search svg {
   width: 13px;
   height: 13px;
 }
@@ -5342,7 +5342,7 @@ input:focus {
 }
 
 .http-collection-panel > div > p,
-.http-history-modal main > p {
+.http-history-empty {
   padding: 18px 8px;
   color: var(--subtle);
   text-align: center;
@@ -5384,7 +5384,7 @@ input:focus {
 }
 
 .http-saved-request em,
-.http-history-modal article em {
+.http-history-record em {
   margin-right: 6px;
   color: var(--accent-strong);
   font-style: normal;
@@ -5644,117 +5644,73 @@ input:focus {
   font-style: normal;
 }
 
-.http-history-modal {
-  position: absolute;
-  z-index: 40;
-  inset: 0;
+.http-curl-command {
   display: grid;
-  padding: 24px;
-  place-items: center;
-  background: rgb(0 0 0 / 35%);
-  backdrop-filter: blur(4px);
-}
-
-.http-history-modal > div {
-  display: grid;
-  width: min(820px, 100%);
-  max-height: min(720px, 100%);
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--panel);
-  box-shadow: 0 22px 70px rgb(0 0 0 / 30%);
-}
-
-.http-history-modal > div > header,
-.http-history-modal > div > footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
 }
 
-.http-history-modal > div > header > div {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.http-history-modal > div > header span {
-  color: var(--subtle);
-  font-size: 10px;
-}
-
-.http-history-modal > div > header button,
-.http-history-modal > div > footer button,
-.http-history-modal article > button:last-child {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 29px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
+.http-curl-command textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: min(42vh, 240px);
+  padding: 10px;
+  resize: vertical;
+  color: var(--editor-text);
+  background: var(--editor-surface, var(--surface));
+  border: 1px solid var(--border-control);
   border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
+  font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace;
 }
 
-.http-history-modal > div > label {
-  margin: 9px 12px;
+.http-history-search:focus-within {
+  border-color: var(--accent);
 }
 
-.http-history-modal main {
-  min-height: 0;
-  padding: 0 12px 10px;
+.http-history-list {
+  min-height: min(34vh, 280px);
+  max-height: min(52vh, 460px);
   overflow: auto;
 }
 
-.http-history-modal article {
+.http-history-list article {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 7px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border-soft);
 }
 
-.http-history-modal article > button:first-child {
+.http-history-record {
   display: grid;
   min-width: 0;
   gap: 4px;
-  border: 0;
+  padding: 2px;
+  color: var(--text-body);
   background: transparent;
-  color: var(--text);
+  border: 0;
   text-align: left;
+  font: inherit;
 }
 
-.http-history-modal article strong,
-.http-history-modal article span,
-.http-history-modal article small {
+.http-history-record strong,
+.http-history-record span,
+.http-history-record small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.http-history-modal article span,
-.http-history-modal article small {
-  color: var(--subtle);
-  font-size: 9px;
+.http-history-record span,
+.http-history-record small {
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
-.http-history-modal > div > footer {
-  justify-content: flex-end;
-  border-top: 1px solid var(--border);
-  border-bottom: 0;
-}
-
-.http-history-modal > div > footer button:first-child {
-  margin-right: auto;
-  color: var(--danger);
+.http-dialog-error {
+  margin: 8px 0 0;
+  color: var(--error-text);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 900px) {
