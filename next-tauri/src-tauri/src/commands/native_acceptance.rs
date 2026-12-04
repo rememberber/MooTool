@@ -18,14 +18,14 @@ use crate::{
         queue_tool_operation_restore_owned, set_tool_webview_visible_owned,
         stress_tool_webview_reparent_owned, update_tool_webview_bounds_owned,
     },
+    contracts::local_data::{OperationHistory, QuickNote},
     contracts::tool_webview::{
         ManagedToolId, ToolWebviewBounds, ToolWebviewPlacement, ToolWebviewSnapshot,
     },
-    contracts::{
-        local_data::{OperationHistory, QuickNote},
-        product_import::ProductImportRecords,
+    repositories::{
+        local_data::{LocalDataRepository, ProductImportRecords},
+        vault::VaultRepository,
     },
-    repositories::{local_data::LocalDataRepository, vault::VaultRepository},
     state::ToolWebviewManager,
 };
 

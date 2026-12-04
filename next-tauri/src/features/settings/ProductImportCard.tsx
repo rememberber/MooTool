@@ -113,6 +113,11 @@ export function ProductImportCard({ disabled = false }: { disabled?: boolean }) 
           {result.preview.items.customGroups > 0 && <span>{t('settings.importGroupsResult', {
             imported: result.imported.customGroups, skipped: result.skipped.customGroups
           })}</span>}
+          {(['httpRequests', 'httpHistory'] as const).filter((key) => result.preview.items[key] > 0).map((key) => (
+            <span key={key}>{t('settings.importCategoryResult', {
+              category: t(`settings.importCount.${key}`), imported: result.imported[key], skipped: result.skipped[key]
+            })}</span>
+          ))}
         </div>
       )}
       {status && <div className="settings-import-status" aria-live="polite">{status}</div>}
@@ -133,6 +138,8 @@ function total(counts: ProductImportCounts): number {
 function warningText(warning: string, t: ReturnType<typeof useI18n>['t']): string {
   const known: Record<string, Parameters<typeof t>[0]> = {
     secretsSkipped: 'settings.importWarningSecrets',
+    httpContents: 'settings.importWarningHttpContents',
+    httpOnly: 'settings.importWarningHttpOnly',
     sourceRemainsReadOnly: 'settings.importWarningReadOnly',
     databaseNotFound: 'settings.importWarningDatabase',
     settingsNotFound: 'settings.importWarningSettings'

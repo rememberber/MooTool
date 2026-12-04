@@ -19,8 +19,8 @@ use crate::{
             HostProfile, OperationHistory, QuickNote, TranslationHistory, TranslationWord,
         },
         product_import::{
-            ProductImportCounts, ProductImportPreview, ProductImportRecords, ProductImportResult,
-            ProductImportSource,
+            ProductImportCounts, ProductImportPreview, ProductImportResult, ProductImportSource,
+            ProductImportStatus,
         },
         settings::{
             AccentColor, AppLanguage, AppSettings, CustomToolGroup, MAX_CUSTOM_GROUP_ID,
@@ -30,7 +30,9 @@ use crate::{
         translation::TranslationProvider,
     },
     repositories::{
-        local_data::LocalDataRepository, settings::SettingsRepository, vault::VaultRepository,
+        local_data::{LocalDataRepository, ProductImportRecords, http_import},
+        settings::SettingsRepository,
+        vault::VaultRepository,
     },
 };
 
@@ -335,8 +337,8 @@ fn scan_product_source(
                 root.join("images"),
             ),
             ProductImportSource::NextElectron => (
-                root.join("MooToolNext.db"),
-                root.join("mootool-next.json"),
+                electron_source_file(&root, "database", "MooToolNext.db")?,
+                electron_source_file(&root, "config", "mootool-next.json")?,
                 root.join("quick-notes"),
                 root.join("json-vault"),
                 root.join("images"),
@@ -417,8 +419,8 @@ fn scan_product_source(
         ProductImportRecords::default()
     };
     append_quick_note_files(&mut records, &quick_note_files, &fingerprint, base_time)?;
-    let images = scan_images(&image_files)?;
-    let settings_patch = if settings_found {
+    let mut images = scan_images(&image_files)?;
+    let mut settings_patch = if settings_found {
         let bytes = read_limited_file(&settings_path, MAX_SETTINGS_BYTES)?;
         match source_product {
             ProductImportSource::Java => parse_java_settings(&String::from_utf8_lossy(&bytes)),
@@ -433,6 +435,23 @@ fn scan_product_source(
                 .into(),
         );
     }
+    let status = local_data.product_import_status(&fingerprint)?;
+    let has_http = records.http.request_count > 0 || records.http.history_count > 0;
+    let http_only = status == ProductImportStatus::BeforeHttpSupport
+        && source_product == ProductImportSource::NextElectron
+        && has_http;
+    let mut vault_files = vault_files;
+    if http_only {
+        records = ProductImportRecords {
+            http: records.http,
+            http_only: true,
+            ..ProductImportRecords::default()
+        };
+        images.clear();
+        vault_files.clear();
+        settings_patch = SafeSettingsPatch::default();
+    }
+
     let mut counts = records.counts();
     counts.vault_files = vault_files.len();
     counts.images = images.len();
@@ -448,7 +467,13 @@ fn scan_product_source(
     if !settings_found {
         warnings.push("settingsNotFound".into());
     }
-    let already_imported = local_data.has_product_import(&fingerprint)?;
+    if has_http {
+        warnings.push("httpContents".into());
+    }
+    if http_only {
+        warnings.push("httpOnly".into());
+    }
+    let already_imported = status != ProductImportStatus::New && !http_only;
     let source_directory = root.display().to_string();
     let total_items = counts.total();
     Ok(ScannedSource {
@@ -468,6 +493,26 @@ fn scan_product_source(
         vault_files,
         images,
     })
+}
+
+fn electron_source_file(root: &Path, backup_folder: &str, name: &str) -> Result<PathBuf, String> {
+    let direct = root.join(name);
+    match direct.symlink_metadata() {
+        Ok(_) => return Ok(direct),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("failed to inspect Electron source {name}: {error}")),
+    }
+    let folder = root.join(backup_folder);
+    match folder.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => Ok(folder.join(name)),
+        Ok(_) => Err(format!(
+            "Electron backup {backup_folder} must be a real directory"
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(direct),
+        Err(error) => Err(format!(
+            "failed to inspect Electron backup {backup_folder}: {error}"
+        )),
+    }
 }
 
 fn resolve_source_root(app: &tauri::AppHandle, value: &str) -> Result<PathBuf, String> {
@@ -657,6 +702,9 @@ fn scan_database(
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("failed to open source database read-only: {error}"))?;
     connection
+        .execute_batch("BEGIN")
+        .map_err(|error| format!("failed to lock a read-only source snapshot: {error}"))?;
+    connection
         .query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
         .map_err(|error| format!("failed to check source database: {error}"))
         .and_then(|result| {
@@ -678,6 +726,9 @@ fn scan_database(
         base_time,
         &mut records,
     )?;
+    if source_product == ProductImportSource::NextElectron {
+        records.http = http_import::scan(connection)?;
+    }
     Ok(records)
 }
 
@@ -1684,6 +1735,135 @@ fn now_millis() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_electron_http_from_a_backup_and_relinks_history_without_replacing_local_requests() {
+        let source = tempfile::tempdir().expect("source");
+        let backup_database = source.path().join("database");
+        fs::create_dir(&backup_database).unwrap();
+        let database_path = backup_database.join("MooToolNext.db");
+        let source_db = Connection::open(&database_path).unwrap();
+        source_db.execute_batch(
+            r#"CREATE TABLE t_msg_http (id INTEGER PRIMARY KEY, msg_name TEXT UNIQUE, method TEXT, url TEXT,
+                 params TEXT, headers TEXT, cookies TEXT, body TEXT, body_type TEXT, create_time TEXT,
+                 modified_time TEXT, response_body TEXT, response_headers TEXT, response_cookies TEXT);
+             CREATE TABLE t_http_request_history (id INTEGER PRIMARY KEY, request_id INTEGER, title TEXT, method TEXT,
+                 url TEXT, params TEXT, headers TEXT, cookies TEXT, body TEXT, body_type TEXT,
+                 response_body TEXT, response_headers TEXT, response_cookies TEXT, status TEXT, cost_time INTEGER,
+                 create_time TEXT, modified_time TEXT);
+             INSERT INTO t_msg_http (id, msg_name, method, url, headers, cookies, create_time, modified_time, response_body)
+             VALUES (1, 'Status', 'POST', 'https://source.example/status',
+               '[{"name":"Authorization","value":"fixture"}]',
+               '[{"name":"session","value":"fixture","domain":"source.example","expiry":"2026-01-01","enabled":false}]',
+               '2025-07-01 10:00:00', '2025-07-01 10:00:01', 'saved response');"#,
+        ).unwrap();
+        source_db.execute_batch(
+            "INSERT INTO t_http_request_history (id, request_id, title, method, url, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time)
+             VALUES (1, 1, 'Recorded request', 'POST', 'https://source.example/status', 'first response', 'Content-Type: text/plain', 'test=value', '201 Created', 12, '2025-07-02 12:00:00', '2025-07-02 12:00:00'),
+                    (2, 99, '', 'GET', 'https://source.example/other', '', '', '', '404 Not Found', 9, '2025-07-02 12:00:00', '2025-07-02 12:00:00');",
+        ).unwrap();
+        drop(source_db);
+        let source_bytes = fs::read(&database_path).unwrap();
+        let resolved = electron_source_file(source.path(), "database", "MooToolNext.db").unwrap();
+        assert_eq!(resolved, database_path);
+
+        let target = tempfile::tempdir().expect("target");
+        let target_path = target.path().join("target.sqlite3");
+        let repo = LocalDataRepository::open(target_path.clone()).unwrap();
+        let conn = Connection::open(target_path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO t_msg_http VALUES
+               (1, 'Status', 'GET', 'https://local.example/status', '[]', '[]', '[]',
+                '', 'text/plain', '2025-09-01 12:00:00', '2025-09-01 12:00:00', '', '', '');
+             INSERT INTO t_http_request_history VALUES
+               (1, 1, 'Local history', 'GET', 'https://local.example/status', '[]', '[]', '[]',
+                '', 'text/plain', '', '', '', '200 OK', 2, '2025-09-01 12:00:00', '2025-09-01 12:00:00');",
+        ).unwrap();
+        let fingerprint = "a".repeat(64);
+        conn.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+             VALUES (?1, 'next-electron', '/backup', 1000, '{"quickNotes":2}')"#,
+            [&fingerprint],
+        ).unwrap();
+        assert_eq!(
+            repo.product_import_status(&fingerprint).unwrap(),
+            ProductImportStatus::BeforeHttpSupport
+        );
+
+        let mut records = scan_database(
+            &resolved,
+            ProductImportSource::NextElectron,
+            &fingerprint,
+            1000,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                records.counts().http_requests,
+                records.counts().http_history
+            ),
+            (1, 2)
+        );
+        records.http_only = true;
+        let (imported, skipped) = repo
+            .import_product_records("next-electron", "/backup", &fingerprint, records, 500, 1000)
+            .unwrap();
+        assert_eq!(
+            (
+                imported.http_requests,
+                imported.http_history,
+                skipped.total()
+            ),
+            (1, 2, 0)
+        );
+        let requests = repo.list_http_requests("").unwrap();
+        assert_eq!(requests[0].url, "https://local.example/status");
+        assert_eq!(requests[1].name, "Status (2)");
+        assert_eq!(requests[1].headers[0].name, "Authorization");
+        assert_eq!(requests[1].headers[0].id, "entry-0");
+        assert!(requests[1].headers[0].enabled);
+        assert!(!requests[1].cookies[0].enabled);
+        assert_eq!(requests[1].cookies[0].expires, "2026-01-01");
+        assert_eq!(requests[1].response_body, "saved response");
+        let history = repo.list_http_history("").unwrap();
+        assert_eq!(history[0].title, "Local history");
+        assert_eq!(history[1].request_id_value, None);
+        assert_eq!(history[2].request_id_value, Some(requests[1].id));
+        assert_eq!(history[2].status, "201 Created");
+        assert_eq!(history[2].cost_time, 12);
+        assert_eq!(history[2].response_cookies, "test=value");
+        assert_eq!(
+            repo.product_import_status(&fingerprint).unwrap(),
+            ProductImportStatus::Complete
+        );
+        let quick_notes: i64 = conn.query_row(
+            "SELECT json_extract(report_json, '$.quickNotes') FROM product_import_runs WHERE fingerprint = ?1",
+            [&fingerprint], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(quick_notes, 2);
+
+        let refreshed_fingerprint = "b".repeat(64);
+        let records = scan_database(
+            &resolved,
+            ProductImportSource::NextElectron,
+            &refreshed_fingerprint,
+            2000,
+        )
+        .unwrap();
+        let (imported, skipped) = repo
+            .import_product_records(
+                "next-electron",
+                "/backup",
+                &refreshed_fingerprint,
+                records,
+                500,
+                2000,
+            )
+            .unwrap();
+        assert_eq!((imported.http_requests, imported.http_history), (0, 0));
+        assert_eq!((skipped.http_requests, skipped.http_history), (1, 2));
+        assert_eq!(fs::read(&resolved).unwrap(), source_bytes);
+    }
 
     #[test]
     fn scans_source_database_without_changing_a_byte() {

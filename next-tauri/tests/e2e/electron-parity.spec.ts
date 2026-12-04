@@ -647,22 +647,23 @@ test('tool groups save membership and order, and deleting a group requires confi
   await expect(page.locator('.tool-nav .tool-group:not(.tool-group--custom)').getByRole('button', { name: 'Calculator', exact: true })).toBeVisible()
 })
 
-test('Electron import previews and reports custom tool groups', async ({ page }) => {
-  await page.route('**/src/platform/api/productImportApi.ts', async (route) => {
+test('Electron import previews and reports HTTP data and custom tool groups', async ({ page }) => {
+  await page.route(/\/src\/platform\/api\/productImportApi\.ts(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       const source = '/fixtures/electron-data';
       const fingerprint = 'a'.repeat(64);
       const preview = {
         sourceProduct: 'nextElectron', sourceDirectory: source, fingerprint,
-        databaseFound: false, settingsFound: true, alreadyImported: false,
-        items: { customGroups: 2 }, totalItems: 2, warnings: []
+        databaseFound: true, settingsFound: true, alreadyImported: false,
+        items: { customGroups: 2, httpRequests: 2, httpHistory: 3 }, totalItems: 7, warnings: ['httpContents']
       };
       productImportApi.chooseSourceDirectory = async () => source;
       productImportApi.preview = async () => preview;
       productImportApi.run = async (product, directory, expectedFingerprint) => {
         if (product !== 'nextElectron' || directory !== source || expectedFingerprint !== fingerprint) throw Error('Wrong import source');
-        return { preview, imported: { customGroups: 1 }, skipped: { customGroups: 1 },
+        return { preview, imported: { customGroups: 1, httpRequests: 2, httpHistory: 1 },
+          skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2 },
           backupPath: '/fixtures/backup', reportPath: '/fixtures/report.json', importedVaultPath: null };
       };
     ` })
@@ -674,11 +675,16 @@ test('Electron import previews and reports custom tool groups', async ({ page })
   await page.getByRole('button', { name: 'Choose Electron data directory' }).click()
   const preview = page.locator('.settings-import-preview')
   await expect(preview.getByText('Custom tool groups').locator('strong')).toHaveText('2')
+  await expect(preview.getByText('HTTP favorites', { exact: false }).locator('strong')).toHaveText('2')
+  await expect(preview.getByText('HTTP request history', { exact: false }).locator('strong')).toHaveText('3')
+  await expect(preview).toContainText('including headers, cookies, and bodies')
   await preview.getByRole('button', { name: 'Back up and import' }).click()
   const confirmation = page.getByRole('dialog')
-  await expect(confirmation).toContainText('Import 2 items from MooTool Next Electron?')
+  await expect(confirmation).toContainText('Import 7 items from MooTool Next Electron?')
   await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.locator('.settings-import-result')).toContainText('Groups imported 1 · skipped 1')
+  await expect(page.locator('.settings-import-result')).toContainText('HTTP favorites imported 2 · skipped 0')
+  await expect(page.locator('.settings-import-result')).toContainText('HTTP request history imported 1 · skipped 2')
 })
 
 test('command palette copies from the keyboard and ignores a superseded clipboard read', async ({ page }) => {

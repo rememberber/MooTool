@@ -47,7 +47,8 @@ export function CurlImportDialog({ onClose, onImport }: {
   </ToolDialog>
 }
 
-export function HttpHistoryDialog({ onClose, onApply }: {
+export function HttpHistoryDialog({ importRevision, onClose, onApply }: {
+  importRevision: number
   onClose(): void
   onApply(item: HttpRequestHistory, savedId: number | undefined): void
 }) {
@@ -84,7 +85,7 @@ export function HttpHistoryDialog({ onClose, onApply }: {
       disposed = true
       window.clearTimeout(timer)
     }
-  }, [query, revision])
+  }, [query, revision, importRevision])
 
   async function mutate(action: () => Promise<unknown>): Promise<void> {
     setBusy(true)

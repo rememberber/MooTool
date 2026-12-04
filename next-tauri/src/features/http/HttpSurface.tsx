@@ -20,6 +20,7 @@ import {
   X
 } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
+import { listen } from '@tauri-apps/api/event'
 import { html } from '@codemirror/lang-html'
 import { javascript } from '@codemirror/lang-javascript'
 import { json } from '@codemirror/lang-json'
@@ -74,6 +75,7 @@ export function HttpSurface() {
   const [stacked, setStacked] = useState(true)
   const [savedQuery, setSavedQuery] = useState('')
   const [savedRevision, setSavedRevision] = useState(0)
+  const [importRevision, setImportRevision] = useState(0)
   const activeSavedId = request.savedId
   const [response, setResponse] = useState<HttpResponseData>()
   const [running, setRunning] = useState(false)
@@ -99,6 +101,18 @@ export function HttpSurface() {
   const noticeText = localize(notice, t)
 
   useEffect(() => {
+    if (!window.__TAURI_INTERNALS__) return
+    let disposed = false
+    const subscription = listen<string>('mootool://local-data-changed', ({ payload }) => {
+      if (!disposed && payload === 'product-import') setImportRevision((revision) => revision + 1)
+    }).catch(() => undefined)
+    return () => {
+      disposed = true
+      void subscription.then((unlisten) => unlisten?.())
+    }
+  }, [])
+
+  useEffect(() => {
     let disposed = false
     const timer = window.setTimeout(async () => {
       try {
@@ -112,7 +126,7 @@ export function HttpSurface() {
       disposed = true
       window.clearTimeout(timer)
     }
-  }, [savedQuery, savedRevision])
+  }, [savedQuery, savedRevision, importRevision])
 
   const session = useMemo(() => ({
     digest: JSON.stringify({
@@ -439,7 +453,7 @@ export function HttpSurface() {
         </section>
       </ResizableColumns>
       <footer role="status" className={failed ? 'utility-status utility-status--error' : 'utility-status'}><span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span><span>{t('footer.capabilities')}</span><code>{session.summary}</code></footer>
-      {historyOpen && <HttpHistoryDialog onClose={() => setHistoryOpen(false)} onApply={openHistory} />}
+      {historyOpen && <HttpHistoryDialog importRevision={importRevision} onClose={() => setHistoryOpen(false)} onApply={openHistory} />}
       {curlOpen && <CurlImportDialog onClose={() => setCurlOpen(false)} onImport={importCurl} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>

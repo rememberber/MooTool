@@ -2,6 +2,8 @@ use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup, params};
 
+pub(crate) mod http_import;
+
 use crate::contracts::{
     backup::DATABASE_SCHEMA_VERSION,
     image::ImageAssetSummary,
@@ -16,7 +18,7 @@ use crate::contracts::{
         HttpRequestHistory, HttpRequestSpec, HttpResponseData, SaveHttpRequestInput,
         SavedHttpRequest, validate_saved_http_request,
     },
-    product_import::{ProductImportCounts, ProductImportRecords},
+    product_import::{ProductImportCounts, ProductImportStatus},
     translation::TranslationProvider,
 };
 
@@ -24,6 +26,34 @@ pub const DATABASE_FILE_NAME: &str = "mootool-tauri.sqlite3";
 
 pub struct LocalDataRepository {
     connection: Mutex<Connection>,
+}
+
+#[derive(Debug, Default)]
+pub struct ProductImportRecords {
+    pub quick_notes: Vec<QuickNote>,
+    pub host_profiles: Vec<HostProfile>,
+    pub translation_words: Vec<TranslationWord>,
+    pub translation_history: Vec<TranslationHistory>,
+    pub operation_history: Vec<OperationHistory>,
+    pub http: http_import::HttpImportSource,
+    pub http_only: bool,
+    pub images: Vec<ImageAssetSummary>,
+}
+
+impl ProductImportRecords {
+    pub fn counts(&self) -> ProductImportCounts {
+        ProductImportCounts {
+            quick_notes: self.quick_notes.len(),
+            host_profiles: self.host_profiles.len(),
+            translation_words: self.translation_words.len(),
+            translation_history: self.translation_history.len(),
+            operation_history: self.operation_history.len(),
+            http_requests: self.http.request_count,
+            http_history: self.http.history_count,
+            images: self.images.len(),
+            ..ProductImportCounts::default()
+        }
+    }
 }
 
 impl LocalDataRepository {
@@ -1184,7 +1214,7 @@ impl LocalDataRepository {
             ],
         ).map_err(database_error)?;
         connection.execute(
-            "DELETE FROM t_http_request_history WHERE id NOT IN (SELECT id FROM t_http_request_history ORDER BY id DESC LIMIT 500)",
+            "DELETE FROM t_http_request_history WHERE id NOT IN (SELECT id FROM t_http_request_history ORDER BY create_time DESC, id DESC LIMIT 500)",
             [],
         ).map_err(database_error)?;
         Ok(())
@@ -1196,10 +1226,10 @@ impl LocalDataRepository {
         let mut statement = connection
             .prepare(if trimmed.is_empty() {
                 "SELECT id, request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time
-                 FROM t_http_request_history ORDER BY id DESC LIMIT 500"
+                 FROM t_http_request_history ORDER BY create_time DESC, id DESC LIMIT 500"
             } else {
                 "SELECT id, request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time
-                 FROM t_http_request_history WHERE title LIKE ?1 OR url LIKE ?1 ORDER BY id DESC LIMIT 500"
+                 FROM t_http_request_history WHERE title LIKE ?1 OR url LIKE ?1 ORDER BY create_time DESC, id DESC LIMIT 500"
             })
             .map_err(database_error)?;
         let pattern = format!("%{trimmed}%");
@@ -1586,15 +1616,9 @@ impl LocalDataRepository {
             .map_err(database_error)
     }
 
-    pub fn has_product_import(&self, fingerprint: &str) -> Result<bool, String> {
+    pub fn product_import_status(&self, fingerprint: &str) -> Result<ProductImportStatus, String> {
         validate_import_marker(fingerprint, "fingerprint")?;
-        self.lock()?
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM product_import_runs WHERE fingerprint = ?1)",
-                [fingerprint],
-                |row| row.get(0),
-            )
-            .map_err(database_error)
+        product_import_status(&*self.lock()?, fingerprint)
     }
 
     pub fn import_product_records(
@@ -1651,17 +1675,15 @@ impl LocalDataRepository {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database_error)?;
-        let exists: bool = transaction
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM product_import_runs WHERE fingerprint = ?1)",
-                [fingerprint],
-                |row| row.get(0),
-            )
-            .map_err(database_error)?;
-        if exists {
+        let status = product_import_status(&transaction, fingerprint)?;
+        let updating_legacy = records.http_only
+            && status == ProductImportStatus::BeforeHttpSupport
+            && source_product == "next-electron";
+        if !updating_legacy && (status != ProductImportStatus::New || records.http_only) {
             return Err("this product source snapshot was already imported".into());
         }
 
+        http_import::merge(&transaction, records.http, &mut imported)?;
         for note in records.quick_notes {
             imported.quick_notes += transaction
                 .execute(
@@ -1769,20 +1791,28 @@ impl LocalDataRepository {
             .map_err(database_error)?;
         let report = serde_json::to_string(&imported)
             .map_err(|error| format!("failed to serialize product import report: {error}"))?;
-        transaction
-            .execute(
-                "INSERT INTO product_import_runs
+        if updating_legacy {
+            transaction.execute(
+                "UPDATE product_import_runs SET report_json = json_set(report_json, '$.httpRequests', ?1, '$.httpHistory', ?2)
+                 WHERE fingerprint = ?3",
+                params![imported.http_requests as i64, imported.http_history as i64, fingerprint],
+            ).map_err(database_error)?;
+        } else {
+            transaction
+                .execute(
+                    "INSERT INTO product_import_runs
                    (fingerprint, source_product, source_path, imported_at, report_json)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    fingerprint,
-                    source_product,
-                    source_path,
-                    imported_at,
-                    report
-                ],
-            )
-            .map_err(database_error)?;
+                    params![
+                        fingerprint,
+                        source_product,
+                        source_path,
+                        imported_at,
+                        report
+                    ],
+                )
+                .map_err(database_error)?;
+        }
         transaction.commit().map_err(database_error)?;
 
         let skipped = ProductImportCounts {
@@ -1799,6 +1829,10 @@ impl LocalDataRepository {
             operation_history: expected
                 .operation_history
                 .saturating_sub(imported.operation_history),
+            http_requests: expected
+                .http_requests
+                .saturating_sub(imported.http_requests),
+            http_history: expected.http_history.saturating_sub(imported.http_history),
             images: expected.images.saturating_sub(imported.images),
             ..ProductImportCounts::default()
         };
@@ -2319,6 +2353,22 @@ fn table_exists(connection: &Connection, name: &str) -> Result<bool, String> {
         .map_err(database_error)
 }
 
+fn product_import_status(
+    connection: &Connection,
+    fingerprint: &str,
+) -> Result<ProductImportStatus, String> {
+    let previous: Option<bool> = connection.query_row(
+        "SELECT json_type(report_json, '$.httpRequests') IS NOT NULL FROM product_import_runs WHERE fingerprint = ?1",
+        [fingerprint],
+        |row| row.get(0),
+    ).optional().map_err(database_error)?;
+    Ok(match previous {
+        None => ProductImportStatus::New,
+        Some(false) => ProductImportStatus::BeforeHttpSupport,
+        Some(true) => ProductImportStatus::Complete,
+    })
+}
+
 fn unique_host_name(connection: &Connection, name: &str) -> Result<String, String> {
     let mut candidate = name.chars().take(200).collect::<String>();
     let mut suffix = 2;
@@ -2345,25 +2395,57 @@ fn json_text<T: serde::Serialize>(value: &T) -> Result<String, String> {
 }
 
 fn json_headers(value: &str) -> Vec<crate::contracts::network::HttpHeader> {
-    let mut entries: Vec<crate::contracts::network::HttpHeader> =
-        serde_json::from_str(value).unwrap_or_default();
-    for (index, entry) in entries.iter_mut().enumerate() {
-        if entry.id.is_empty() {
-            entry.id = format!("entry-{index}");
-        }
-    }
-    entries
+    http_json_rows(value)
+        .enumerate()
+        .map(|(index, row)| crate::contracts::network::HttpHeader {
+            id: http_row_id(&row, "entry", index),
+            name: http_row_text(&row, "name"),
+            value: http_row_text(&row, "value"),
+            enabled: row["enabled"].as_bool() != Some(false),
+        })
+        .collect()
 }
 
 fn json_cookies(value: &str) -> Vec<crate::contracts::network::HttpCookie> {
-    let mut entries: Vec<crate::contracts::network::HttpCookie> =
-        serde_json::from_str(value).unwrap_or_default();
-    for (index, entry) in entries.iter_mut().enumerate() {
-        if entry.id.is_empty() {
-            entry.id = format!("cookie-{index}");
-        }
+    http_json_rows(value)
+        .enumerate()
+        .map(|(index, row)| {
+            let expires = http_row_text(&row, "expires");
+            crate::contracts::network::HttpCookie {
+                id: http_row_id(&row, "cookie", index),
+                name: http_row_text(&row, "name"),
+                value: http_row_text(&row, "value"),
+                domain: http_row_text(&row, "domain"),
+                path: http_row_text(&row, "path"),
+                expires: if expires.is_empty() {
+                    http_row_text(&row, "expiry")
+                } else {
+                    expires
+                },
+                enabled: row["enabled"].as_bool() != Some(false),
+            }
+        })
+        .collect()
+}
+
+fn http_json_rows(value: &str) -> impl Iterator<Item = serde_json::Value> {
+    serde_json::from_str::<Vec<serde_json::Value>>(value)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(serde_json::Value::is_object)
+}
+
+fn http_row_text(row: &serde_json::Value, key: &str) -> String {
+    row[key].as_str().unwrap_or_default().to_string()
+}
+
+fn http_row_id(row: &serde_json::Value, prefix: &str, index: usize) -> String {
+    let id = http_row_text(row, "id");
+    if id.is_empty() {
+        format!("{prefix}-{index}")
+    } else {
+        id
     }
-    entries
 }
 
 fn map_saved_http_request(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedHttpRequest> {
@@ -3567,10 +3649,11 @@ mod tests {
         assert_eq!(imported.quick_notes, 1);
         assert_eq!(imported.host_profiles, 1);
         assert_eq!(skipped.total(), 0);
-        assert!(
+        assert_eq!(
             repository
-                .has_product_import(&"a".repeat(64))
-                .expect("marker")
+                .product_import_status(&"a".repeat(64))
+                .expect("marker"),
+            ProductImportStatus::Complete
         );
         assert_eq!(repository.list_notes().expect("notes").len(), 1);
         assert_eq!(
