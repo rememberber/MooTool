@@ -60,7 +60,7 @@ import { clipboardApi } from '../../platform/api/clipboardApi'
 import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'
 import { quickNoteAttachmentApi } from '../../platform/api/quickNoteAttachmentApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
-import { normalizeNoteSyntax, type QuickNote, type QuickNoteAttachment, type QuickNoteFolder } from '../../platform/contracts/localData'
+import { normalizeNoteSyntax, sameQuickNote, type QuickNote, type QuickNoteAttachment, type QuickNoteFolder } from '../../platform/contracts/localData'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { FontSelect } from '../../shared/components/FontSelect'
 import { cssFontFamily } from '../../shared/fonts/systemFonts'
@@ -68,6 +68,7 @@ import { ResizableColumns } from '../../shared/ResizableColumns'
 import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { contentFingerprint } from '../../shared/fingerprint'
+import { toProductError } from '../../shared/errors'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useOperationRestore } from '../history/operationRestore'
@@ -166,18 +167,22 @@ export function QuickNoteSurface() {
   const [attachments, setAttachments] = useState<QuickNoteAttachment[]>([])
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [previousDrafts, setPreviousDrafts] = useState<string[]>([])
+  const [diskConflict, setDiskConflict] = useState<QuickNote>()
+  const [diskRevision, setDiskRevision] = useState(0)
   const editorViewRef = useRef<EditorView | undefined>(undefined)
   const previewRef = useRef<HTMLElement>(null)
   const outlineId = useId()
   const loadedWorkspace = useRef<string | undefined>(undefined)
+  const checkedDiskRevision = useRef(0)
   const importedSelection = useRef(false)
   const revisionRef = useRef(0)
   const saveInFlight = useRef<{ revision: number; promise: Promise<string | false> } | undefined>(undefined)
   const findIndexRef = useRef(0)
-  const activeNote = notes.find((note) => note.id === activeId)
+  const activeNote = diskConflict?.id === activeId ? diskConflict : notes.find((note) => note.id === activeId)
   const workspace = settings.vault.quickNotePath.trim() || `${settings.data.directory.trim()}/quick-notes`
-  const editorSnapshot = useRef({ activeNote, draft, dirty, gitOpen, mutating, workspace })
-  editorSnapshot.current = { activeNote, draft, dirty, gitOpen, mutating, workspace }
+  const workspaceLoaded = loadedWorkspace.current === workspace
+  const editorSnapshot = useRef({ activeNote, diskConflict, draft, dirty, gitOpen, mutating, workspace })
+  editorSnapshot.current = { activeNote, diskConflict, draft, dirty, gitOpen, mutating, workspace }
   const activeTreePath = activeNote
     ? activeNote.relativePath || (activeNote.folderPath ? `${activeNote.folderPath}/${activeNote.id}` : activeNote.id)
     : folderFilter === '*' ? '' : folderFilter
@@ -240,6 +245,10 @@ export function QuickNoteSurface() {
   useOperationRestore('quick-note', (entry) => {
     try {
       const restored = JSON.parse(entry.outputText || entry.inputText) as Partial<QuickNote>
+      if (editorSnapshot.current.diskConflict) {
+        preserveDraft(editorSnapshot.current)
+        setDiskConflict(undefined)
+      }
       revisionRef.current += 1
       setActiveId('')
       setDraft({
@@ -258,9 +267,7 @@ export function QuickNoteSurface() {
   useEffect(() => { setQuickNoteEditorDirty(dirty) }, [dirty])
 
   const preserveWorkspaceDraft = useEffectEvent(() => {
-    if (dirty && draft.content) {
-      setPreviousDrafts((drafts) => drafts.includes(draft.content) ? drafts : [...drafts, draft.content])
-    }
+    preserveDraft(editorSnapshot.current)
   })
   useEffect(() => {
     if (!settingsReady) return
@@ -287,7 +294,39 @@ export function QuickNoteSurface() {
       setFailed(false)
     }).catch((cause: unknown) => { if (!cancelled) fail(cause) })
     return () => { cancelled = true }
-  }, [settingsReady, settings.vault.hideGitignoredFiles, workspace])
+  }, [settingsReady, workspace])
+
+  useEffect(() => {
+    setDiskRevision((revision) => revision + 1)
+  }, [settings.vault.hideGitignoredFiles])
+
+  useEffect(() => {
+    if (!settingsReady) return
+    let disposed = false
+    let unlisten: (() => void) | undefined
+    const onChange = () => { if (!disposed) setDiskRevision((revision) => revision + 1) }
+    void localDataApi.watchNotes(onChange).then((dispose) => {
+      if (disposed) dispose()
+      else {
+        unlisten = dispose
+        onChange()
+      }
+    }).catch((cause: unknown) => { if (!disposed) fail(cause) })
+    return () => { disposed = true; unlisten?.() }
+  }, [settingsReady, workspace])
+
+  const applyDiskUpdate = useEffectEvent(reconcileNotes)
+  useEffect(() => {
+    if (!workspaceLoaded || busy || gitOpen || checkedDiskRevision.current === diskRevision) return
+    let cancelled = false
+    void Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()]).then(([loaded, loadedFolders]) => {
+      const current = editorSnapshot.current
+      if (cancelled || current.workspace !== workspace || current.gitOpen || current.mutating || saveInFlight.current) return
+      checkedDiskRevision.current = diskRevision
+      applyDiskUpdate(loaded, loadedFolders)
+    }).catch((cause: unknown) => { if (!cancelled) fail(cause) })
+    return () => { cancelled = true }
+  }, [busy, diskRevision, gitOpen, workspace, workspaceLoaded])
 
   useEffect(() => {
     if (settingsReady && loadedWorkspace.current === workspace && activeNote?.relativePath) {
@@ -345,12 +384,12 @@ export function QuickNoteSurface() {
   }, [activeId, draft.content, draft.title])
 
   useEffect(() => {
-    if (!dirty || busy || gitOpen || !activeNote || loadedWorkspace.current !== workspace) return
+    if (!dirty || busy || gitOpen || diskConflict || !activeNote || loadedWorkspace.current !== workspace) return
     const timer = window.setTimeout(() => {
       if (!editorSnapshot.current.gitOpen) void persistDraft(false)
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [activeNote, busy, dirty, draft, gitOpen, workspace])
+  }, [activeNote, busy, dirty, diskConflict, draft, gitOpen, workspace])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -370,16 +409,22 @@ export function QuickNoteSurface() {
 
   function applyNote(note: QuickNote): void {
     revisionRef.current += 1
+    const nextDraft = noteDraft(note)
+    editorSnapshot.current = { ...editorSnapshot.current, activeNote: note, diskConflict: undefined, draft: nextDraft, dirty: false }
+    setDiskConflict(undefined)
     setActiveId(note.id)
     setFolderFilter(note.folderPath)
-    setDraft(noteDraft(note))
+    setDraft(nextDraft)
     setDirty(false)
   }
 
   function applyEmptyDraft(): void {
     revisionRef.current += 1
+    const nextDraft = emptyDraft(folderFilter === '*' ? '' : folderFilter)
+    editorSnapshot.current = { ...editorSnapshot.current, activeNote: undefined, diskConflict: undefined, draft: nextDraft, dirty: false }
+    setDiskConflict(undefined)
     setActiveId('')
-    setDraft(emptyDraft(folderFilter === '*' ? '' : folderFilter))
+    setDraft(nextDraft)
     setAttachments([])
     setDirty(false)
     setViewMode('editor')
@@ -452,8 +497,8 @@ export function QuickNoteSurface() {
   }
 
   async function persistDraft(announce: boolean): Promise<string | false> {
-    const { activeNote, draft: snapshot, mutating, workspace: root } = editorSnapshot.current
-    if (loadedWorkspace.current !== root || mutating) return false
+    const { activeNote, diskConflict, draft: snapshot, mutating, workspace: root } = editorSnapshot.current
+    if (loadedWorkspace.current !== root || mutating || diskConflict) return false
     const inFlight = saveInFlight.current
     if (inFlight) {
       const saved = await inFlight.promise
@@ -499,7 +544,7 @@ export function QuickNoteSurface() {
         createdAt: activeNote?.createdAt ?? now,
         updatedAt: now
       }
-      const saved = await localDataApi.saveNote(note, root)
+      const saved = await localDataApi.saveNote(note, root, activeNote)
       if (loadedWorkspace.current !== root || editorSnapshot.current.workspace !== root) return false
       setNotes((items) => sortNotes([saved, ...items.filter((item) => item.id !== saved.id && item.id !== activeNote?.id)]))
       const current = editorSnapshot.current
@@ -525,7 +570,12 @@ export function QuickNoteSurface() {
       }
       return saved.id
     } catch (cause) {
-      fail(cause)
+      const current = editorSnapshot.current
+      if (activeNote && current.workspace === root && current.activeNote?.id === activeNote.id && toProductError(cause).code === 'conflict') {
+        markDiskConflict(activeNote)
+      } else {
+        fail(cause)
+      }
       return false
     }
   }
@@ -538,21 +588,63 @@ export function QuickNoteSurface() {
   }
 
   async function reloadAfterGitChange(): Promise<void> {
-    const before = editorSnapshot.current
-    const revision = revisionRef.current
     const [loaded, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
-    if (before.workspace !== workspace || editorSnapshot.current.workspace !== workspace || loadedWorkspace.current !== workspace) return
-    const activeNote = before.activeNote
-    const refreshed = activeNote && loaded.find((note) => note.relativePath === activeNote.relativePath || note.id === activeNote.id)
-    setNotes(loaded)
+    if (editorSnapshot.current.workspace === workspace && loadedWorkspace.current === workspace) {
+      reconcileNotes(loaded, loadedFolders)
+    }
+  }
+
+  function reconcileNotes(loaded: QuickNote[], loadedFolders: QuickNoteFolder[], loadDiskVersion = false): void {
+    const current = editorSnapshot.current
+    const baseline = current.activeNote
+    const refreshed = baseline && (
+      loaded.find((note) => note.id === baseline.id)
+      ?? (baseline.relativePath ? loaded.find((note) => note.relativePath === baseline.relativePath) : undefined)
+    )
+    const unchanged = baseline && sameQuickNote(baseline, refreshed)
+    setNotes(unchanged ? loaded.map((note) => note === refreshed ? baseline : note) : loaded)
     setFolders(loadedFolders)
-    if (!activeNote || revision !== revisionRef.current) return
+    if (!baseline) return
+    if (loadDiskVersion) {
+      preserveDraft(current)
+    } else {
+      if (unchanged || current.diskConflict) return
+      if (current.dirty) {
+        markDiskConflict(baseline)
+        return
+      }
+    }
     if (refreshed) {
       applyNote(refreshed)
     } else if (loaded[0]) {
       applyNote(loaded[0])
     } else {
       applyEmptyDraft()
+    }
+  }
+
+  function markDiskConflict(note: QuickNote): void {
+    editorSnapshot.current = { ...editorSnapshot.current, diskConflict: note }
+    setDiskConflict(note)
+  }
+
+  function preserveDraft({ dirty, draft }: { dirty: boolean; draft: Draft }): void {
+    if (dirty && draft.content) {
+      setPreviousDrafts((drafts) => drafts.includes(draft.content) ? drafts : [...drafts, draft.content])
+    }
+  }
+
+  async function loadDiskVersion(): Promise<void> {
+    setBusy(true)
+    try {
+      const [loaded, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
+      if (editorSnapshot.current.workspace === workspace && loadedWorkspace.current === workspace) {
+        reconcileNotes(loaded, loadedFolders, true)
+      }
+    } catch (cause) {
+      fail(cause)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -579,7 +671,7 @@ export function QuickNoteSurface() {
   }
 
   async function remove(): Promise<void> {
-    if (!activeNote || !await dialog.confirm(t('confirm.delete', { title: activeNote.title }), { dangerous: true })) return
+    if (!activeNote || diskConflict || !await dialog.confirm(t('confirm.delete', { title: activeNote.title }), { dangerous: true })) return
     setBusy(true)
     try {
       await localDataApi.deleteNote(activeNote.id)
@@ -781,6 +873,7 @@ export function QuickNoteSurface() {
       } catch (cause) { fail(cause) }
       return
     }
+    if (diskConflict?.relativePath.startsWith(`${node.path}/`)) return
     if (!await dialog.confirm(t('confirm.deleteFolder', { path: node.path }), { dangerous: true })) return
     try {
       const moved = await localDataApi.deleteNoteFolder(node.path)
@@ -1099,7 +1192,7 @@ export function QuickNoteSurface() {
 
   function succeed(key: QuickNoteMessageKey, values?: MessageValues): void { setNotice({ key, values }); setFailed(false) }
   function failMessage(key: QuickNoteMessageKey, values?: MessageValues): void { setNotice({ key, values }); setFailed(true) }
-  function fail(cause: unknown): void { setNotice({ raw: cause instanceof Error ? cause.message : String(cause) }); setFailed(true) }
+  function fail(cause: unknown): void { setNotice({ raw: toProductError(cause).message }); setFailed(true) }
 
   return (
     <main className="utility-workbench quick-note-workbench">
@@ -1108,6 +1201,12 @@ export function QuickNoteSurface() {
         <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
       </header>
       <section className="quick-note-main-toolbar">
+        {diskConflict && (
+          <div className="quick-note-disk-conflict">
+            <span role="alert">{t('notice.diskConflict')}</span>
+            <button type="button" disabled={busy} onClick={() => void loadDiskVersion()}>{t('action.loadDiskVersion')}</button>
+          </div>
+        )}
         <button type="button" onClick={() => void importNote()}><FileInput />{t('toolbar.import')}</button>
         <button type="button" disabled={!activeNote} onClick={() => { if (activeNote) void exportTreeNotes([activeNote]) }}><Download />{t('toolbar.export')}</button>
         <button type="button" disabled={!activeNote} onClick={() => void duplicate()}><CopyPlus />{t('toolbar.duplicate')}</button>
@@ -1198,8 +1297,8 @@ export function QuickNoteSurface() {
                 aria-pressed={outlineVisible} aria-controls={outlineVisible ? outlineId : undefined}
                 onClick={() => setOutlineOpen((open) => !open)}><ListTree /></button>
             )}
-            <button className="secondary-button quick-note-delete" type="button" disabled={!activeNote || busy} onClick={() => void remove()}><Trash2 />{t('action.delete')}</button>
-            <button className="primary-button" type="button" disabled={!activeNote || !dirty || busy} onClick={() => void persistDraft(true)}><Save />{t(busy ? 'action.saving' : 'action.save')}</button>
+            <button className="secondary-button quick-note-delete" type="button" disabled={!activeNote || busy || Boolean(diskConflict)} onClick={() => void remove()}><Trash2 />{t('action.delete')}</button>
+            <button className="primary-button" type="button" disabled={!activeNote || !dirty || busy || Boolean(diskConflict)} onClick={() => void persistDraft(true)}><Save />{t(busy ? 'action.saving' : 'action.save')}</button>
           </header>
           <div className="quick-note-editor-tools">
             <button type="button" title={t('format.bold')} disabled={!activeNote} onClick={() => insertMarkdown('**', '**', t('format.text'))}><Bold /></button>

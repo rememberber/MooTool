@@ -42,6 +42,7 @@ pub fn save_quick_note(
     settings: tauri::State<'_, SettingsRepository>,
     note: QuickNote,
     expected_workspace: Option<String>,
+    expected_note: Option<QuickNote>,
 ) -> AppResult<QuickNote> {
     let saved = super::quick_note_files::save_note(
         &app,
@@ -49,6 +50,7 @@ pub fn save_quick_note(
         note,
         &settings.snapshot(),
         expected_workspace.as_deref(),
+        expected_note.as_ref(),
     )?;
     emit_changed(&app, "quick-note")?;
     Ok(saved)

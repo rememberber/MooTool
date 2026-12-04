@@ -348,6 +348,15 @@ async fn exercise_tool(
     let open_started_at = Instant::now();
     let cold_json = r#"{"fixture":"command result before opening JSON"}"#;
     let warm_json = r#"{"fixture":"second command result with JSON already open"}"#;
+    let note_fixture = if tool_id == ManagedToolId::QuickNote {
+        let path = super::quick_note_files::open_vault(app)?
+            .root()
+            .join("acceptance-note.md");
+        fs::write(&path, "Original Quick Note").map_err(|error| error.to_string())?;
+        Some(path)
+    } else {
+        None
+    };
     if tool_id == ManagedToolId::Json {
         app.state::<VaultRepository>()
             .import_document("acceptance-existing", "{}")?;
@@ -414,6 +423,11 @@ async fn exercise_tool(
     }
     if tool_id == ManagedToolId::Calculator {
         wait_for_calculator_fixture(state.inner()).await?;
+    }
+    if let Some(path) = note_fixture {
+        wait_for_quick_note_fixture(state.inner(), "Original Quick Note").await?;
+        fs::write(path, "Updated from disk").map_err(|error| error.to_string())?;
+        wait_for_quick_note_fixture(state.inner(), "Updated from disk").await?;
     }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
@@ -490,6 +504,31 @@ async fn exercise_tool(
         detach_dock_duration_ms: detach_dock_started_at.elapsed().as_millis(),
         failure: None,
     })
+}
+
+async fn wait_for_quick_note_fixture(
+    state: &ToolWebviewManager,
+    content: &str,
+) -> Result<(), String> {
+    let hash = content.encode_utf16().fold(0x811c9dc5u32, |hash, unit| {
+        (hash ^ u32::from(unit)).wrapping_mul(0x01000193)
+    });
+    let expected = format!("{hash:08x}");
+    let started_at = Instant::now();
+    while started_at.elapsed() < SESSION_TIMEOUT {
+        let snapshot = state.snapshot(ManagedToolId::QuickNote);
+        if let Ok(digest) = serde_json::from_str::<serde_json::Value>(&snapshot.state_digest)
+            && digest["activeId"] == "acceptance-note.md"
+            && digest["contentHash"] == expected
+            && digest["dirty"] == false
+        {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Err(format!(
+        "Quick Note did not load its disk fixture: {content}"
+    ))
 }
 
 fn queue_text_diff_fixture(app: &AppHandle, left: &str, right: &str) -> Result<(), String> {

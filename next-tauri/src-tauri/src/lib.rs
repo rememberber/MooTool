@@ -64,6 +64,7 @@ pub fn run() {
         .manage(commands::network_tools::NetworkTaskManager::default())
         .manage(commands::pdf_files::PdfExportManager::default())
         .manage(repositories::vault::VaultRepository::default())
+        .manage(commands::quick_note_files::QuickNoteWatch::default())
         .manage(commands::vault::VaultGitManager::default())
         .manage(commands::update::ProductUpdateManager::default())
         .menu(commands::desktop::build_application_menu)
@@ -191,6 +192,7 @@ pub fn run() {
             commands::desktop::sync_tray_quick_actions,
             commands::local_data::list_quick_notes,
             commands::local_data::save_quick_note,
+            commands::quick_note_files::watch_quick_note_vault,
             commands::local_data::create_quick_note,
             commands::local_data::duplicate_quick_note,
             commands::local_data::rename_quick_note_entry,

@@ -1,9 +1,15 @@
 use crate::repositories::quick_note_vault::extension_for_syntax;
-use std::{fs, path::PathBuf, time::SystemTime};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::SystemTime,
+};
 
-use tauri::Manager;
+use tauri::{Emitter, EventTarget, Manager};
 
 use crate::{
+    contracts::tool_webview::ManagedToolId,
     contracts::{
         local_data::{QuickNote, QuickNoteFolder},
         settings::AppSettings,
@@ -11,10 +17,72 @@ use crate::{
     repositories::{
         local_data::LocalDataRepository,
         quick_note_vault::{QuickNoteFile, QuickNoteMetadata, QuickNoteVault},
+        vault::{VaultWatch, watch_directory},
     },
 };
 
 pub(super) const IMPORT_MARKER: &str = ".mootool-sqlite-imported";
+const NOTE_VAULT_CHANGED: &str = "mootool://quick-note-vault-changed";
+
+#[derive(Default)]
+pub struct QuickNoteWatch(Mutex<Option<(PathBuf, VaultWatch)>>);
+
+impl QuickNoteWatch {
+    pub(super) fn stop(&self) {
+        if let Ok(mut watcher) = self.0.lock() {
+            watcher.take();
+        }
+    }
+}
+
+#[tauri::command]
+pub fn watch_quick_note_vault(
+    app: tauri::AppHandle,
+    caller: tauri::Webview,
+    watch: tauri::State<'_, QuickNoteWatch>,
+) -> crate::contracts::error::AppResult<()> {
+    let label = ManagedToolId::QuickNote.webview_label();
+    if caller.label() != label {
+        return Err("Quick Note vault can only be watched by its owned WebView".into());
+    }
+    let root = open_vault(&app)?
+        .root()
+        .canonicalize()
+        .map_err(|error| format!("failed to resolve Quick Note vault: {error}"))?;
+    let mut current = watch
+        .0
+        .lock()
+        .map_err(|_| "Quick Note watcher state poisoned".to_string())?;
+    if current
+        .as_ref()
+        .is_some_and(|(watched_path, _)| *watched_path == root)
+    {
+        return Ok(());
+    }
+    let watched_root = root.clone();
+    let watcher = watch_directory(
+        &root,
+        move |event| quick_note_change(&watched_root, event),
+        move || {
+            let _ = app.emit_to(EventTarget::webview(label), NOTE_VAULT_CHANGED, ());
+        },
+    )?;
+    *current = Some((root, watcher));
+    Ok(())
+}
+
+fn quick_note_change(root: &Path, event: &notify::Event) -> bool {
+    !matches!(event.kind, notify::EventKind::Access(_))
+        && (event.paths.is_empty()
+            || event.paths.iter().any(|path| {
+                path.strip_prefix(root).is_ok_and(|relative| {
+                    relative.components().all(|component| {
+                        let name = component.as_os_str().to_string_lossy();
+                        name == ".gitignore" || !name.starts_with('.')
+                    })
+                })
+            }))
+}
 
 pub fn open_vault(app: &tauri::AppHandle) -> Result<QuickNoteVault, String> {
     let settings = app
@@ -70,15 +138,20 @@ pub fn save_note(
     note: QuickNote,
     settings: &AppSettings,
     expected_workspace: Option<&str>,
+    expected_note: Option<&QuickNote>,
 ) -> Result<QuickNote, String> {
     note.validate()?;
     check_workspace(settings, expected_workspace)?;
     let vault = QuickNoteVault::open(vault_root(app, settings)?)?;
     import_sqlite_notes(&vault, sqlite)?;
-    let previous = vault
-        .note_files()?
-        .into_iter()
-        .find(|file| file_matches_note(file, &note.id, &note.relative_path));
+    let previous = if let Some(expected) = expected_note {
+        Some(read_expected_note(&vault, expected)?)
+    } else {
+        vault
+            .note_files()?
+            .into_iter()
+            .find(|file| file_matches_note(file, &note.id, &note.relative_path))
+    };
     let previous_attachments = previous
         .as_ref()
         .map(|file| attachment_references(&file.content))
@@ -109,6 +182,19 @@ pub fn save_note(
     remove_unreferenced_attachments(&vault, &removed)?;
     sqlite.save_note(mapped.clone())?;
     Ok(mapped)
+}
+
+fn read_expected_note(
+    vault: &QuickNoteVault,
+    expected: &QuickNote,
+) -> Result<QuickNoteFile, String> {
+    let file = vault
+        .read(&expected.relative_path)
+        .map_err(|_| "Quick Note changed since it was opened".to_string())?;
+    if note_from_file(file.clone()) != *expected {
+        return Err("Quick Note changed since it was opened".into());
+    }
+    Ok(file)
 }
 
 fn check_workspace(settings: &AppSettings, expected: Option<&str>) -> Result<(), String> {
@@ -710,13 +796,35 @@ fn sample_note(
 #[cfg(test)]
 mod tests {
     use super::{
-        attachment_references, check_workspace, extension_for_syntax, file_syntax, path_ignored,
-        remove_unreferenced_attachments, sample_note, saved_note_path,
+        attachment_references, check_workspace, extension_for_syntax, file_syntax, note_from_file,
+        path_ignored, read_expected_note, remove_unreferenced_attachments, sample_note,
+        saved_note_path,
     };
     use crate::{
         contracts::settings::AppSettings,
         repositories::quick_note_vault::{QuickNoteFile, QuickNoteVault},
     };
+
+    #[test]
+    fn detects_replaced_and_deleted_notes_before_saving() {
+        let directory = tempfile::tempdir().expect("vault");
+        let vault = QuickNoteVault::open(directory.path().to_path_buf()).expect("open");
+        let original = vault
+            .create("Example", "", "ui-monospace", 14, true)
+            .expect("create");
+        let expected = note_from_file(original.clone());
+        assert!(read_expected_note(&vault, &expected).is_ok());
+        let replacement = QuickNoteFile {
+            content: "External content".into(),
+            ..original
+        };
+        vault.save(&replacement).expect("replace");
+        assert!(read_expected_note(&vault, &expected).is_err());
+        vault
+            .delete_entry(&replacement.relative_path)
+            .expect("delete");
+        assert!(read_expected_note(&vault, &expected).is_err());
+    }
 
     #[test]
     fn rejects_saves_queued_for_the_previous_folder_after_a_restore() {

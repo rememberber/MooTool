@@ -871,6 +871,72 @@ test('Quick Note preserves an unsaved draft when a restored folder becomes activ
   expect(await page.evaluate(() => localStorage.getItem('test-copied-note'))).toBe('Unsaved draft in the current folder')
 })
 
+test.describe('Quick Note external changes', () => {
+  const notesKey = 'mootool-next-tauri:quick-notes:v1'
+  const time = new Date('2025-06-15T08:30:00Z')
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.install({ time })
+    await page.addInitScript((key) => {
+      localStorage.setItem(key, JSON.stringify([{
+        id: 'watch.md', relativePath: 'watch.md', title: 'Watched note',
+        content: 'Original note', syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+      }]))
+    }, notesKey)
+    await page.route('**/src/platform/api/clipboardApi.ts', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        clipboardApi.writeText = async text => localStorage.setItem('test-copied-note', text);
+      ` })
+    })
+    await page.goto('/?surface=quick-note')
+    await expect(page.getByRole('textbox', { name: 'Quick Note Markdown content' })).toHaveText('Original note')
+    await page.clock.pauseAt(new Date(time.getTime() + 60_000))
+  })
+
+  test('refreshes clean notes and preserves a draft when the same file changes again', async ({ page }) => {
+    const editor = page.getByRole('textbox', { name: 'Quick Note Markdown content' })
+    await page.evaluate((key) => {
+      const [note] = JSON.parse(localStorage.getItem(key)!)
+      localStorage.setItem(key, JSON.stringify([{ ...note, title: 'Updated title', content: 'Updated on disk' }]))
+      window.dispatchEvent(new StorageEvent('storage', { key }))
+    }, notesKey)
+    await expect(editor).toHaveText('Updated on disk')
+    await expect(page.locator('[data-path="watch.md"]')).toContainText('Updated title')
+
+    await editor.fill('My unfinished draft')
+    await page.evaluate((key) => {
+      const [note] = JSON.parse(localStorage.getItem(key)!)
+      localStorage.setItem(key, JSON.stringify([{ ...note, content: 'Newer disk version' }]))
+      window.dispatchEvent(new StorageEvent('storage', { key }))
+    }, notesKey)
+    await expect(page.getByRole('alert')).toContainText('Autosave is paused')
+    await page.clock.runFor(1_000)
+    await expect(editor).toHaveText('My unfinished draft')
+    expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!)[0].content, notesKey)).toBe('Newer disk version')
+
+    await page.getByRole('button', { name: 'Load disk version' }).click()
+    await expect(editor).toHaveText('Newer disk version')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Copy previous draft' }).click()
+    expect(await page.evaluate(() => localStorage.getItem('test-copied-note'))).toBe('My unfinished draft')
+  })
+
+  test('rejects a save if the note was deleted before the watcher reported it', async ({ page }) => {
+    const editor = page.getByRole('textbox', { name: 'Quick Note Markdown content' })
+    await editor.fill('Unsaved note')
+    await page.evaluate((key) => localStorage.setItem(key, '[]'), notesKey)
+    await editor.press('ControlOrMeta+s')
+    await expect(page.getByRole('alert')).toContainText('Autosave is paused')
+    await expect(editor).toHaveText('Unsaved note')
+    expect(await page.evaluate((key) => localStorage.getItem(key), notesKey)).toBe('[]')
+
+    await page.getByRole('button', { name: 'Load disk version' }).click()
+    await expect(editor).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Copy previous draft' })).toBeVisible()
+  })
+})
+
 test.describe('Quick Note Git workspace', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {

@@ -60,6 +60,15 @@ export interface QuickNote {
   updatedAt: number
 }
 
+export function sameQuickNote(note: QuickNote, other: QuickNote | undefined): boolean {
+  if (!other) return false
+  return (Object.keys(note) as (keyof QuickNote)[]).every((key) =>
+    key === 'tags'
+      ? note.tags.length === other.tags.length && note.tags.every((tag, index) => tag === other.tags[index])
+      : note[key] === other[key]
+  )
+}
+
 export interface CreateQuickNoteInput {
   title: string
   parentPath: string
@@ -154,7 +163,8 @@ export interface SaveFuncHistoryInput {
 
 export interface LocalDataApi {
   listNotes(): Promise<QuickNote[]>
-  saveNote(note: QuickNote, expectedWorkspace?: string): Promise<QuickNote>
+  watchNotes(onChange: () => void): Promise<() => void>
+  saveNote(note: QuickNote, expectedWorkspace?: string, expectedNote?: QuickNote): Promise<QuickNote>
   createNote(input: CreateQuickNoteInput): Promise<QuickNote>
   duplicateNote(relativePath: string): Promise<QuickNote>
   moveNoteEntry(relativePath: string, targetDirectory: string): Promise<QuickNote>

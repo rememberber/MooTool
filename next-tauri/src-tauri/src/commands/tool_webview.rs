@@ -237,7 +237,10 @@ pub(crate) fn open_tool_webview_owned(
     // These acceptance fixtures update the workspace. Keep them out of the user's WebView data.
     let builder = if matches!(
         tool_id,
-        ManagedToolId::Calculator | ManagedToolId::Json | ManagedToolId::TextDiff
+        ManagedToolId::Calculator
+            | ManagedToolId::Json
+            | ManagedToolId::QuickNote
+            | ManagedToolId::TextDiff
     ) && app
         .try_state::<super::native_acceptance::NativeAcceptanceConfig>()
         .is_some()
@@ -624,6 +627,10 @@ pub(crate) fn close_tool_webview_owned(
         detached
             .destroy()
             .map_err(|error| format!("failed to destroy detached tool window: {error}"))?;
+    }
+    if tool_id == ManagedToolId::QuickNote {
+        app.state::<super::quick_note_files::QuickNoteWatch>()
+            .stop();
     }
     state.mark_closed(tool_id);
     publish_placement(app, tool_id, ToolWebviewPlacement::Closed);

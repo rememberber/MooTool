@@ -7286,6 +7286,24 @@ main.http-workbench {
   flex: 1;
 }
 
+.quick-note-disk-conflict {
+  display: flex;
+  flex: 0 0 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.quick-note-disk-conflict button {
+  flex-shrink: 0;
+}
+
 .quick-note-main-toolbar button {
   display: inline-flex;
   min-height: 31px;

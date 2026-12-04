@@ -1,9 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { listStoredHostProfiles, replaceStoredHostProfile, saveStoredHostProfile } from '../../features/host/hostProfileStore'
 import { listStoredTranslationHistory, listStoredTranslationWords, saveStoredTranslationWord } from '../../features/translation/translationRecords'
 import { clearFuncHistory, deleteFuncHistory, listFuncHistory, saveFuncHistory } from './funcHistoryStore'
 import {
   normalizeNoteSyntax,
+  sameQuickNote,
   type BoardMessage,
   type FuncHistoryRecord,
   type HostProfile,
@@ -33,8 +35,21 @@ const TRANSLATION_HISTORY_KEY = 'mootool-next-tauri:translation-history:v2'
 export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi {
   return {
     listNotes: () => invokeCommand<QuickNote[]>('list_quick_notes'),
-    saveNote: (note, expectedWorkspace) => invokeCommand<QuickNote>('save_quick_note',
-      expectedWorkspace === undefined ? { note } : { note, expectedWorkspace }),
+    watchNotes: async (onChange) => {
+      const unlisten = await getCurrentWebview().listen('mootool://quick-note-vault-changed', onChange)
+      try {
+        await invokeCommand<void>('watch_quick_note_vault')
+        return unlisten
+      } catch (cause) {
+        unlisten()
+        throw cause
+      }
+    },
+    saveNote: (note, expectedWorkspace, expectedNote) => invokeCommand<QuickNote>('save_quick_note', {
+      note,
+      ...(expectedWorkspace === undefined ? {} : { expectedWorkspace }),
+      ...(expectedNote === undefined ? {} : { expectedNote })
+    }),
     createNote: (input) => invokeCommand<QuickNote>('create_quick_note', { ...input }),
     duplicateNote: (relativePath) => invokeCommand<QuickNote>('duplicate_quick_note', { relativePath }),
     moveNoteEntry: (relativePath, targetDirectory) => invokeCommand<QuickNote>('move_quick_note_entry', { relativePath, targetDirectory }),
@@ -82,9 +97,19 @@ export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi
 function createBrowserLocalDataApi(): LocalDataApi {
   return {
     listNotes: async () => readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote),
-    saveNote: async (note) => {
+    watchNotes: async (onChange) => {
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === null || event.key === NOTES_KEY || event.key === NOTE_FOLDERS_KEY) onChange()
+      }
+      window.addEventListener('storage', onStorage)
+      return () => window.removeEventListener('storage', onStorage)
+    },
+    saveNote: async (note, _expectedWorkspace, expectedNote) => {
       const notes = readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote)
       const existing = notes.find((item) => item.id === note.id)
+      if (expectedNote && !sameQuickNote(expectedNote, existing)) {
+        throw { code: 'conflict', message: 'Quick Note changed since it was opened' }
+      }
       const normalized = normalizeQuickNote({ ...note, relativePath: note.relativePath || existing?.relativePath || '' })
       const saved = { ...normalized, relativePath: browserNotePath(normalized) }
       writeBrowserList(NOTES_KEY, upsert(notes, saved))

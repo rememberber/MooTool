@@ -27,7 +27,7 @@ enum WatchMessage {
     Stop,
 }
 
-struct VaultWatch {
+pub(crate) struct VaultWatch {
     _watcher: RecommendedWatcher,
     sender: mpsc::Sender<WatchMessage>,
 }
@@ -166,31 +166,50 @@ impl VaultRepository {
 }
 
 fn create_watch(app: tauri::AppHandle, root: &Path) -> Result<VaultWatch, String> {
+    watch_directory(
+        root,
+        |_| true,
+        move || {
+            let _ = app.emit(
+                VAULT_CHANGED_EVENT,
+                VaultChangedEvent {
+                    reason: "filesystem".into(),
+                },
+            );
+        },
+    )
+}
+
+pub(crate) fn watch_directory(
+    root: &Path,
+    accepts: impl Fn(&notify::Event) -> bool + Send + 'static,
+    on_change: impl Fn() + Send + 'static,
+) -> Result<VaultWatch, String> {
     let (sender, receiver) = mpsc::channel();
     let callback_sender = sender.clone();
     let mut watcher = RecommendedWatcher::new(
         move |result: notify::Result<notify::Event>| {
-            if result.is_ok() {
+            if result.is_ok_and(|event| accepts(&event)) {
                 let _ = callback_sender.send(WatchMessage::Changed);
             }
         },
         Config::default(),
     )
-    .map_err(|error| format!("failed to create JSON Vault watcher: {error}"))?;
+    .map_err(|error| format!("failed to create vault watcher: {error}"))?;
     watcher
         .watch(root, RecursiveMode::Recursive)
-        .map_err(|error| format!("failed to watch JSON Vault {}: {error}", root.display()))?;
+        .map_err(|error| format!("failed to watch vault {}: {error}", root.display()))?;
     thread::Builder::new()
         .name("mootool-vault-watch".into())
-        .spawn(move || watch_worker(app, receiver))
-        .map_err(|error| format!("failed to start JSON Vault watch worker: {error}"))?;
+        .spawn(move || watch_worker(on_change, receiver))
+        .map_err(|error| format!("failed to start vault watch worker: {error}"))?;
     Ok(VaultWatch {
         _watcher: watcher,
         sender,
     })
 }
 
-fn watch_worker(app: tauri::AppHandle, receiver: mpsc::Receiver<WatchMessage>) {
+fn watch_worker(on_change: impl Fn(), receiver: mpsc::Receiver<WatchMessage>) {
     while let Ok(WatchMessage::Changed) = receiver.recv() {
         loop {
             match receiver.recv_timeout(WATCH_DEBOUNCE) {
@@ -199,12 +218,7 @@ fn watch_worker(app: tauri::AppHandle, receiver: mpsc::Receiver<WatchMessage>) {
                 Err(mpsc::RecvTimeoutError::Timeout) => break,
             }
         }
-        let _ = app.emit(
-            VAULT_CHANGED_EVENT,
-            VaultChangedEvent {
-                reason: "filesystem".into(),
-            },
-        );
+        on_change();
     }
 }
 
