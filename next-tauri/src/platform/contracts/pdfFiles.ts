@@ -5,7 +5,15 @@ export interface PdfExportSession {
   cancel(): Promise<void>
 }
 
+export interface NativePdfSource {
+  path: string
+  name: string
+  size: number
+}
+
 export interface PdfFilesApi {
-  begin(names: string[]): Promise<PdfExportSession | null>
+  chooseSources?(): Promise<NativePdfSource[]>
+  readSource?(path: string, signal: AbortSignal): Promise<ArrayBuffer>
+  begin(names: string[], splitSources?: string[]): Promise<PdfExportSession | null>
   actOnOutput?(path: string, action: 'open' | 'reveal'): Promise<void>
 }

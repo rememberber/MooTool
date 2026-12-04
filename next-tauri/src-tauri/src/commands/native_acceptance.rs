@@ -429,6 +429,10 @@ async fn exercise_tool(
         fs::write(path, "Updated from disk").map_err(|error| error.to_string())?;
         wait_for_quick_note_fixture(state.inner(), "Updated from disk").await?;
     }
+    if tool_id == ManagedToolId::Pdf {
+        wait_for_session(state.inner(), tool_id).await?;
+        verify_pdf_split(app, state.inner()).await?;
+    }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
@@ -504,6 +508,63 @@ async fn exercise_tool(
         detach_dock_duration_ms: detach_dock_started_at.elapsed().as_millis(),
         failure: None,
     })
+}
+
+async fn verify_pdf_split(app: &AppHandle, state: &ToolWebviewManager) -> Result<(), String> {
+    let tool_id = ManagedToolId::Pdf;
+    let webview = app
+        .get_webview(tool_id.webview_label())
+        .ok_or("PDF WebView is unavailable")?;
+    webview
+        .eval("document.querySelector('.pdf-toolbar button').click()")
+        .map_err(|error| error.to_string())?;
+    wait_for_pdf_rows(state, "ready").await?;
+    webview
+        .eval(
+            r#"(() => {
+        const observer = new MutationObserver(() => {
+            const confirm = document.querySelector('.shared-dialog button[type="submit"]')
+            if (confirm) { observer.disconnect(); confirm.click() }
+        })
+        observer.observe(document.body, { childList: true, subtree: true })
+        document.querySelector('.pdf-toolbar button.primary-command').click()
+    })()"#,
+        )
+        .map_err(|error| error.to_string())?;
+    wait_for_pdf_rows(state, "done").await?;
+    let fixture = app
+        .state::<NativeAcceptanceConfig>()
+        .data_root
+        .join("pdf-fixtures");
+    for name in ["first/report_split-2.pdf", "second/report_split.pdf"] {
+        let output = fs::read(fixture.join(name))
+            .map_err(|error| format!("failed to read the adjacent PDF output {name}: {error}"))?;
+        require(output.starts_with(b"%PDF-"), "split did not produce a PDF")?;
+    }
+    let existing =
+        fs::read(fixture.join("first/report_split.pdf")).map_err(|error| error.to_string())?;
+    require(
+        existing == b"existing output",
+        "split replaced the existing PDF output",
+    )?;
+    Ok(())
+}
+
+async fn wait_for_pdf_rows(state: &ToolWebviewManager, status: &str) -> Result<(), String> {
+    let started_at = Instant::now();
+    while started_at.elapsed() < SESSION_TIMEOUT {
+        let snapshot = state.snapshot(ManagedToolId::Pdf);
+        if let Ok(digest) = serde_json::from_str::<serde_json::Value>(&snapshot.state_digest)
+            && digest["busy"] == false
+            && let Some(rows) = digest["split"].as_array()
+            && rows.len() == 2
+            && rows.iter().all(|row| row[3] == status)
+        {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Err(format!("PDF fixtures did not reach status {status}"))
 }
 
 async fn wait_for_quick_note_fixture(

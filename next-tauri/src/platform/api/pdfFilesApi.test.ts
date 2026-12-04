@@ -2,6 +2,28 @@ import { describe, expect, it, vi } from 'vitest'
 import { createPdfFilesApi } from './pdfFilesApi'
 
 describe('PDF files API adapter', () => {
+  it('reads a selected source in chunks and passes its path when splitting', async () => {
+    const source = { path: '/docs/Report.PDF', name: 'Report.PDF', size: 512 * 1024 + 2 }
+    const invoke = vi.fn()
+      .mockResolvedValueOnce([source])
+      .mockResolvedValueOnce(new ArrayBuffer(512 * 1024))
+      .mockResolvedValueOnce([41, 42])
+      .mockResolvedValueOnce({ sessionId: 'pdf-1', targetPaths: ['/docs/report_split.pdf'] })
+    const api = createPdfFilesApi(invoke)
+    await expect(api.chooseSources!()).resolves.toEqual([source])
+    const bytes = new Uint8Array(await api.readSource!(source.path, new AbortController().signal))
+    expect(bytes.length).toBe(source.size)
+    expect([...bytes.slice(-2)]).toEqual([41, 42])
+    const output = await api.begin(['report_split.pdf'], [source.path])
+    expect(output?.targetPaths).toEqual(['/docs/report_split.pdf'])
+    expect(invoke.mock.calls).toEqual([
+      ['choose_pdf_sources'],
+      ['read_pdf_source', { path: source.path, offset: 0 }],
+      ['read_pdf_source', { path: source.path, offset: 512 * 1024 }],
+      ['begin_pdf_export', { names: ['report_split.pdf'], splitSources: [source.path] }]
+    ])
+  })
+
   it('streams generated PDFs through an owned export session', async () => {
     const length = 600_000
     const invoke = vi.fn()

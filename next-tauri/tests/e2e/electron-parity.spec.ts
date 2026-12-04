@@ -1609,12 +1609,12 @@ test('PDF cancellation discards staged split outputs and makes the queue editabl
   const document = await PDFDocument.create()
   document.addPage()
   const buffer = Buffer.from(await document.save())
-  await page.route('**/src/platform/api/pdfFilesApi.ts', async (route) => {
+  await page.route(/\/src\/platform\/api\/pdfFilesApi\.ts(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       const begin = pdfFilesApi.begin;
-      pdfFilesApi.begin = async (names) => {
-        const session = await begin(names);
+      pdfFilesApi.begin = async (...args) => {
+        const session = await begin(...args);
         const write = session.write;
         session.write = async (...params) => {
           await write(...params);

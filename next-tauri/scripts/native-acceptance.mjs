@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { PDFDocument } from 'pdf-lib'
 
 const root = resolve(import.meta.dirname, '..')
 const skipBuild = process.argv.includes('--skip-build')
@@ -48,6 +49,17 @@ try {
   if (jsonPerformance.status !== 0) {
     throw new Error(`10 MiB JSON performance benchmark failed with exit code ${jsonPerformance.status ?? 1}`)
   }
+
+  const pdf = await PDFDocument.create()
+  pdf.addPage()
+  pdf.addPage()
+  const source = await pdf.save()
+  for (const directory of ['first', 'second']) {
+    const folder = join(dataRoot, 'pdf-fixtures', directory)
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'Report.PDF'), source)
+  }
+  await writeFile(join(dataRoot, 'pdf-fixtures', 'first', 'report_split.pdf'), 'existing output')
 
   const spawnEpochMs = Date.now()
   child = spawn(executable, [], {

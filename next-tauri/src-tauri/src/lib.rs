@@ -271,6 +271,8 @@ pub fn run() {
             commands::user_files::export_text_file,
             commands::user_files::export_binary_data_url,
             commands::user_files::digest_user_file,
+            commands::pdf_files::choose_pdf_sources,
+            commands::pdf_files::read_pdf_source,
             commands::pdf_files::begin_pdf_export,
             commands::pdf_files::write_pdf_export_chunk,
             commands::pdf_files::finish_pdf_export,

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { PdfFilesApi } from '../contracts/pdfFiles'
+import type { NativePdfSource, PdfFilesApi } from '../contracts/pdfFiles'
 
 interface NativePdfExportPlan { sessionId: string; targetPaths: string[] }
 
@@ -9,9 +9,31 @@ type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
 
 export function createPdfFilesApi(call: Invoke = invoke): PdfFilesApi {
   return {
+    chooseSources: () => call<NativePdfSource[]>('choose_pdf_sources'),
+    readSource: async (path, signal) => {
+      const chunks: Uint8Array[] = []
+      let offset = 0
+      while (true) {
+        signal.throwIfAborted()
+        const raw = await call<ArrayBuffer | number[]>('read_pdf_source', { path, offset })
+        const chunk = Array.isArray(raw) ? Uint8Array.from(raw) : new Uint8Array(raw)
+        signal.throwIfAborted()
+        chunks.push(chunk)
+        offset += chunk.length
+        if (chunk.length < CHUNK_BYTES) break
+      }
+      if (chunks.length === 1) return chunks[0]!.buffer as ArrayBuffer
+      const bytes = new Uint8Array(offset)
+      let position = 0
+      for (const chunk of chunks) {
+        bytes.set(chunk, position)
+        position += chunk.length
+      }
+      return bytes.buffer
+    },
     actOnOutput: (path, action) => call('act_on_pdf_output', { path, action }),
-    begin: async (names) => {
-      const plan = await call<NativePdfExportPlan | null>('begin_pdf_export', { names })
+    begin: async (names, splitSources) => {
+      const plan = await call<NativePdfExportPlan | null>('begin_pdf_export', splitSources ? { names, splitSources } : { names })
       if (!plan) return null
       let closed = false
       return {

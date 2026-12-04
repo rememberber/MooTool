@@ -1,25 +1,27 @@
 import { CircleHelp, FilePlus2, GripVertical, Merge, Play, Split, Trash2 } from 'lucide-react'
-import { PDFDocument } from 'pdf-lib'
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { pdfFilesApi } from '../../platform/api/pdfFilesApi'
-import type { PdfExportSession } from '../../platform/contracts/pdfFiles'
+import type { NativePdfSource, PdfExportSession } from '../../platform/contracts/pdfFiles'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import { toProductError } from '../../shared/errors'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
-import { PdfPageRangeError, parsePageSelection, selectSplitPages, splitOutputName, type PdfSplitRule } from './pageRanges'
+import { PdfPageRangeError, splitOutputName, type PdfSplitRule } from './pageRanges'
+import { PdfProcessor } from './pdfProcessing'
 import { pdfMessages } from './pdfMessages'
 import './pdfWorkspace.css'
 
 type Tab = 'split' | 'merge'
 type TaskStatus = 'ready' | 'running' | 'done' | 'error' | 'cancelled'
+type PdfSource = File | NativePdfSource
 interface PdfTask {
   id: string
   name: string
   sizeBytes: number
   pageCount: number
-  bytes: Uint8Array
+  source: PdfSource
   selected: boolean
   pageRange: string
   status: TaskStatus
@@ -75,36 +77,45 @@ export function PdfSurface() {
   function fail(cause: unknown) {
     const text = cause instanceof PdfPageRangeError
       ? t(`error.${cause.code}`, cause.values)
-      : cause instanceof Error ? cause.message : String(cause)
+      : toProductError(cause).message
     setSummary({ kind: 'error', text })
     return text
   }
 
-  async function addFiles(files: File[]) {
-    if (!files.length || activeJob.current) return
-    const known = new Set(currentTasks.map((task) => JSON.stringify([task.name, task.sizeBytes])))
-    const additions: File[] = []
-    for (const file of files) {
-      if (currentTasks.length + additions.length === 20) break
-      const key = JSON.stringify([file.name, file.size])
-      if (known.has(key)) continue
-      known.add(key)
-      additions.push(file)
-    }
-    if (!additions.length) return
-
-    const total = additions.length
-    const signal = startJob({ phase: 'reading', completed: 0, total })
+  async function addFiles(pickSources: () => Promise<PdfSource[]>) {
+    if (activeJob.current) return
+    const signal = startJob({ phase: 'choosing' })
+    let processor: PdfProcessor | undefined
     try {
+      const files = await pickSources()
+      signal.throwIfAborted()
+      const known = new Set(currentTasks.map((task) => sourceIdentity(task.source)))
+      const additions: PdfSource[] = []
+      for (const file of files) {
+        if (currentTasks.length + additions.length >= 20) break
+        const key = sourceIdentity(file)
+        if (known.has(key)) continue
+        known.add(key)
+        additions.push(file)
+      }
+      const total = additions.length
+      if (!total) return
       if ([...currentTasks.map((task) => task.sizeBytes), ...additions.map((file) => file.size)]
         .reduce((sum, size) => sum + size, 0) > 500 * 1024 * 1024) {
         throw new Error(t('error.queueLimit'))
       }
+      setProgress({ phase: 'reading', completed: 0, total })
+      processor = new PdfProcessor(signal)
       const inspected: PdfTask[] = []
       for (const [index, file] of additions.entries()) {
-        await yieldToUi()
         signal.throwIfAborted()
-        inspected.push(await inspectFile(file, t, signal))
+        if (!file.name.toLowerCase().endsWith('.pdf')) throw new Error(t('error.pdfOnly', { file: file.name }))
+        if (file.size === 0 || file.size > 200 * 1024 * 1024) throw new Error(t('error.fileLimit', { file: file.name }))
+        const pageCount = await processor.request({ kind: 'inspect', bytes: await readSource(file, signal) })
+        inspected.push({
+          id: crypto.randomUUID(), name: file.name, sizeBytes: file.size, pageCount, source: file,
+          selected: true, pageRange: `1-${pageCount}`, status: 'ready'
+        })
         setProgress({ phase: 'reading', completed: index + 1, total })
       }
       signal.throwIfAborted()
@@ -114,6 +125,7 @@ export function PdfSurface() {
       if (signal.aborted) setSummary({ kind: 'cancelled', text: t('status.cancelled') })
       else fail(cause)
     } finally {
+      processor?.close()
       finishJob()
     }
   }
@@ -127,6 +139,7 @@ export function PdfSurface() {
     }
     const signal = startJob({ phase: tab === 'split' ? 'confirming' : 'choosing' })
     let session: PdfExportSession | null = null
+    let processor: PdfProcessor | undefined
     const operation = t(`operation.${tab}`)
     const selectedIds = new Set(selected.map((task) => task.id))
     const updateStatus = <Task extends PdfTask,>(tasks: Task[], status: TaskStatus) => tasks.map((task) =>
@@ -138,11 +151,13 @@ export function PdfSurface() {
     try {
       if (tab === 'split' && !await dialog.confirm(t('action.confirmSplit'))) return
       signal.throwIfAborted()
-      setProgress({ phase: 'choosing' })
       const names = tab === 'split'
         ? selected.map((task) => splitOutputName(task.name))
         : ['merge.pdf']
-      session = await pdfFilesApi.begin(names)
+      const splitSources = tab === 'split' && pdfFilesApi.chooseSources
+        ? selected.flatMap(({ source }) => 'path' in source ? [source.path] : [])
+        : undefined
+      session = await pdfFilesApi.begin(names, splitSources)
       signal.throwIfAborted()
       if (!session) {
         setSummary({ kind: 'cancelled', text: t('status.cancelled') })
@@ -152,25 +167,29 @@ export function PdfSurface() {
       setStatus('running')
 
       const total = selected.length
-      let output = await PDFDocument.create()
+      processor = new PdfProcessor(signal)
       let pageCount = 0
       setProgress({ phase: 'processing', completed: 0, total })
       for (const [index, task] of selected.entries()) {
-        await yieldToUi()
         signal.throwIfAborted()
-        const source = await PDFDocument.load(task.bytes)
-        const pages = isSplitTask(task)
-          ? selectSplitPages(task.pageRange, task.rule, task.customRule, task.pageCount)
-          : parsePageSelection(task.pageRange, task.pageCount)
-        await appendPages(output, source, pages, signal)
-        pageCount += pages.length
+        pageCount += await processor.request({
+          kind: 'append',
+          bytes: await readSource(task.source, signal),
+          selection: {
+            pageRange: task.pageRange,
+            split: isSplitTask(task) ? { rule: task.rule, customRule: task.customRule } : undefined
+          }
+        })
         if (tab === 'split') {
-          await session.write(index, await output.save(), () => signal.throwIfAborted())
-          if (index + 1 < total) output = await PDFDocument.create()
+          const bytes = await processor.request({ kind: 'save' })
+          await session.write(index, new Uint8Array(bytes), () => signal.throwIfAborted())
         }
         setProgress({ phase: 'processing', completed: index + 1, total })
       }
-      if (tab === 'merge') await session.write(0, await output.save(), () => signal.throwIfAborted())
+      if (tab === 'merge') {
+        const bytes = await processor.request({ kind: 'save' })
+        await session.write(0, new Uint8Array(bytes), () => signal.throwIfAborted())
+      }
       signal.throwIfAborted()
       setProgress({ phase: 'saving', completed: 0, total: names.length })
       await yieldToUi()
@@ -190,6 +209,7 @@ export function PdfSurface() {
         recordOperation(operation, fail(cause), 'error')
       }
     } finally {
+      processor?.close()
       finishJob()
     }
   }
@@ -221,12 +241,16 @@ export function PdfSurface() {
         <button className="pdf-help-button toolbar-button" type="button" aria-label={t('action.help')} onClick={() => setHelpOpen(true)}><CircleHelp size={16} /></button>
       </div>
       <div className="pdf-toolbar">
-        <input ref={input} hidden multiple type="file" accept="application/pdf,.pdf" onChange={(event) => {
+        {!pdfFilesApi.chooseSources && <input ref={input} hidden multiple type="file" accept="application/pdf,.pdf" onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? [])
           event.currentTarget.value = ''
-          void addFiles(files)
-        }} />
-        <button className="secondary-button" type="button" disabled={busy || currentTasks.length >= 20} onClick={() => input.current?.click()}>
+          if (files.length) void addFiles(async () => files)
+        }} />}
+        <button className="secondary-button" type="button" disabled={busy || currentTasks.length >= 20} onClick={() => {
+          const chooseSources = pdfFilesApi.chooseSources
+          if (chooseSources) void addFiles(chooseSources)
+          else input.current?.click()
+        }}>
           <FilePlus2 size={14} />{t(tab === 'split' ? 'action.addSplit' : 'action.addMerge')}
         </button>
         <button className="primary-command" type="button" disabled={busy} onClick={() => void exportSelected()}>
@@ -277,7 +301,9 @@ function PdfHelp({ tab, t, onClose }: { tab: Tab; t: Translate; onClose: () => v
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
   const title = t(`help.${tab}.title`)
-  const lines = tab === 'split' ? (['split.1', 'split.2', 'split.3', 'split.4'] as const) : (['merge.1', 'merge.2', 'merge.3'] as const)
+  const lines = tab === 'split'
+    ? (['split.1', 'split.2', 'split.3', pdfFilesApi.chooseSources ? 'split.nativeOutput' : 'split.4'] as const)
+    : (['merge.1', 'merge.2', 'merge.3'] as const)
   return (
     <dialog className="shared-dialog pdf-help" ref={dialog} role="dialog" aria-label={title} onClose={onClose}>
       <h2>{title}</h2>
@@ -354,7 +380,7 @@ function FileCell({ task, t, children }: { task: PdfTask; t: Translate; children
   return (
     <td>
       <div className="pdf-file-cell">
-        <div><strong title={task.name}>{task.name}</strong><small>{t('pages', { count: task.pageCount })} · {formatBytes(task.sizeBytes)}</small></div>
+        <div><strong title={'path' in task.source ? task.source.path : task.name}>{task.name}</strong><small>{t('pages', { count: task.pageCount })} · {formatBytes(task.sizeBytes)}</small></div>
         {children}
       </div>
     </td>
@@ -365,26 +391,13 @@ function Status({ status, t }: { status: TaskStatus; t: Translate }) {
   return <span className={`pdf-status pdf-status--${status}`}>{status === 'running' && <Play size={12} />}{t(`status.${status}`)}</span>
 }
 
-async function inspectFile(file: File, t: Translate, signal: AbortSignal): Promise<PdfTask> {
-  if (!file.name.toLowerCase().endsWith('.pdf')) throw new Error(t('error.pdfOnly', { file: file.name }))
-  if (file.size === 0 || file.size > 200 * 1024 * 1024) throw new Error(t('error.fileLimit', { file: file.name }))
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  signal.throwIfAborted()
-  const document = await PDFDocument.load(bytes)
-  const pageCount = document.getPageCount()
-  return {
-    id: crypto.randomUUID(), name: file.name, sizeBytes: file.size, pageCount, bytes,
-    selected: true, pageRange: `1-${pageCount}`, status: 'ready'
-  }
+function sourceIdentity(source: PdfSource): string {
+  return 'path' in source ? source.path : JSON.stringify([source.name, source.size])
 }
 
-async function appendPages(output: PDFDocument, source: PDFDocument, pages: number[], signal: AbortSignal) {
-  for (let index = 0; index < pages.length; index += 10) {
-    signal.throwIfAborted()
-    const copied = await output.copyPages(source, pages.slice(index, index + 10).map((page) => page - 1))
-    for (const page of copied) output.addPage(page)
-    await yieldToUi()
-  }
+function readSource(source: PdfSource, signal: AbortSignal): Promise<ArrayBuffer> {
+  if (!('path' in source)) return source.arrayBuffer()
+  return pdfFilesApi.readSource!(source.path, signal)
 }
 
 function updateTask<T extends PdfTask>(setter: Dispatch<SetStateAction<T[]>>, id: string, patch: Partial<T>) {
