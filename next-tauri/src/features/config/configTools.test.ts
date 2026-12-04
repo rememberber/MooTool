@@ -17,7 +17,12 @@ describe('YAML and Properties conversion', () => {
     expect(yaml).toContain('second: ""')
     expect(yaml).toContain('- a\n    - b')
     expect(propertiesToYaml('app name')).toBe('app name: ""\n')
-    expect(propertiesToYaml('__proto__.polluted=true')).toBe('{}\n')
+  })
+
+  it('keeps keys with built-in JavaScript names as ordinary configuration data', () => {
+    expect(propertiesToYaml('__proto__=ordinary\nconstructor.display=example')).toBe(
+      '__proto__: ordinary\nconstructor:\n    display: example\n'
+    )
   })
 
   it('rejects a YAML root that is not an object', () => {

@@ -3822,77 +3822,6 @@ input:focus {
   color: var(--subtle);
 }
 
-.config-workbench {
-  grid-template-rows: auto auto minmax(300px, 1fr) auto;
-}
-
-.config-validation {
-  display: inline-flex;
-  min-height: 30px;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px;
-  color: #21835a;
-  font-size: 9px;
-}
-
-.config-validation svg {
-  width: 13px;
-  height: 13px;
-}
-
-.config-validation--error {
-  color: var(--danger);
-}
-
-.config-clear {
-  margin-left: auto;
-  color: var(--danger);
-}
-
-.config-validation-output {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: color-mix(in srgb, #21835a 12%, var(--surface));
-  color: #21835a;
-  font-size: 11px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
-
-.config-validation-output--error {
-  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
-  color: var(--danger);
-}
-
-.config-layout {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: minmax(220px, 1fr) 132px minmax(220px, 1fr);
-  gap: 9px;
-}
-
-.config-actions {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.config-actions button {
-  width: 100%;
-  min-height: 34px;
-  justify-content: center;
-  padding-inline: 7px;
-  font-size: 9px;
-}
-
 .result-panel {
   display: grid;
   min-height: 176px;
@@ -4370,11 +4299,6 @@ input:focus {
   .encode-layout {
     grid-template-columns: minmax(190px, 1fr) 114px minmax(190px, 1fr);
   }
-
-  .config-layout {
-    grid-template-columns: minmax(190px, 1fr) 110px minmax(190px, 1fr);
-  }
-
 }
 
 @media (max-width: 760px) {
@@ -4574,24 +4498,6 @@ input:focus {
 
   .encode-actions__mark {
     display: block;
-  }
-
-  .config-workbench {
-    overflow: auto;
-  }
-
-  .config-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(180px, 1fr) auto minmax(180px, 1fr);
-  }
-
-  .config-actions {
-    align-items: center;
-    flex-direction: row;
-  }
-
-  .config-actions button {
-    width: auto;
   }
 }
 
@@ -6960,16 +6866,6 @@ main.http-workbench {
 .qrcode-workbench,
 .color-workbench {
   grid-template-rows: auto auto minmax(300px, 1fr) auto;
-}
-
-.config-tabs {
-  display: flex;
-  gap: 6px;
-}
-
-.config-tabs button[aria-selected='true'] {
-  background: var(--accent);
-  color: var(--accent-contrast, #fff);
 }
 
 .color-workbench {

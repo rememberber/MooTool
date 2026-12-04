@@ -783,7 +783,6 @@
 }
 
 .utility-workbench > .encode-layout,
-.utility-workbench > .config-layout,
 .utility-workbench > .translation-main,
 .utility-workbench > .color-grid,
 .utility-workbench > .pdf-table-wrap,
@@ -793,21 +792,18 @@
   min-height: 0;
 }
 
-.encode-layout,
-.config-layout {
+.encode-layout {
   grid-template-columns: minmax(0, 1fr) 158px minmax(0, 1fr);
   gap: 12px;
   padding: 14px;
 }
 
-.encode-actions,
-.config-actions {
+.encode-actions {
   align-self: center;
   gap: 8px;
 }
 
-.encode-actions button,
-.config-actions button {
+.encode-actions button {
   min-height: 34px;
   color: var(--text-body);
   background: var(--control);
@@ -1076,13 +1072,13 @@
   grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
 }
 
-[data-pane-layout='stacked'] > :is(.encode-actions, .config-actions) {
+[data-pane-layout='stacked'] > .encode-actions {
   flex-flow: row wrap;
   align-items: center;
   justify-content: center;
 }
 
-[data-pane-layout='stacked'] > :is(.encode-actions, .config-actions) > :is(button, select, label) {
+[data-pane-layout='stacked'] > .encode-actions > :is(button, select, label) {
   width: auto;
 }
 
@@ -1428,7 +1424,7 @@
   margin-top: 0;
 }
 
-:is(.encode-workbench, .config-workbench) > .utility-status:not(.utility-status--error) {
+.encode-workbench > .utility-status:not(.utility-status--error) {
   position: absolute;
   width: 1px;
   height: 1px;

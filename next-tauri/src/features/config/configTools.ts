@@ -1,7 +1,7 @@
 import { parse, parseDocument, stringify } from 'yaml'
 
 export function propertiesToYaml(source: string): string {
-  const root: Record<string, unknown> = {}
+  const root = propertyMapping()
   for (const rawLine of source.split(/\r?\n/)) {
     const line = rawLine.trim()
     if (!line || line.startsWith('#') || line.startsWith('!')) continue
@@ -63,13 +63,17 @@ function assignPath(root: Record<string, unknown>, tokens: Array<string | number
     }
     const nextIsArray = typeof tokens[index + 1] === 'number'
     if (Array.isArray(current) && typeof token === 'number') {
-      current[token] ??= nextIsArray ? [] : {}
+      current[token] ??= nextIsArray ? [] : propertyMapping()
       current = current[token] as Record<string, unknown> | unknown[]
     } else if (!Array.isArray(current) && typeof token === 'string') {
-      current[token] ??= nextIsArray ? [] : {}
+      current[token] ??= nextIsArray ? [] : propertyMapping()
       current = current[token] as Record<string, unknown> | unknown[]
     }
   })
+}
+
+function propertyMapping(): Record<string, unknown> {
+  return Object.create(null) as Record<string, unknown>
 }
 
 function flattenYaml(value: unknown, prefix: string, lines: string[]): void {

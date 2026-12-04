@@ -22,6 +22,89 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+test('configuration conversion restores both panes and switches back from validation', async ({ page }) => {
+  await page.goto('/?surface=config')
+  const properties = page.getByRole('textbox', { name: 'Properties editor' })
+  const yaml = page.getByRole('textbox', { name: 'YAML editor' })
+  const conversionTab = page.getByRole('tab', { name: 'YAML / Properties', exact: true })
+  const validationTab = page.getByRole('tab', { name: 'YAML validation', exact: true })
+  await yaml.fill('server:\n  port: 9000')
+  await page.getByRole('button', { name: 'To Properties', exact: true }).click()
+  await expect(properties).toHaveText('server.port=9000')
+  await validationTab.click()
+  await yaml.fill('check: keep-this')
+
+  await page.evaluate(() => {
+    const records = JSON.parse(localStorage.getItem('mootool-next-tauri:operation-history:v1') ?? '[]')
+    const entry = records.find((item: { metadataJson: string }) => JSON.parse(item.metadataJson).direction === 'toProperties')
+    window.dispatchEvent(new CustomEvent('mootool-operation-restore', { detail: entry }))
+  })
+  await expect(conversionTab).toHaveAttribute('aria-selected', 'true')
+  await expect(properties).toHaveText('server.port=9000')
+  await expect(yaml.locator('.cm-line')).toHaveText(['server:', 'port: 9000'])
+
+  await yaml.fill('different: 42')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await history.getByRole('button', { name: /^To Properties/ }).click()
+  await expect(yaml.locator('.cm-line')).toHaveText(['server:', 'port: 9000'])
+
+  await validationTab.click()
+  await expect(yaml).toHaveText('check: keep-this')
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+    detail: {
+      id: 'legacy-config', toolId: 'config', status: 'success',
+      metadataJson: JSON.stringify({ target: 'properties' }),
+      inputText: JSON.stringify({ yaml: '{}', properties: 'old=unused' }), outputText: ''
+    }
+  })))
+  await expect(conversionTab).toHaveAttribute('aria-selected', 'true')
+  await expect(yaml).toHaveText('{}')
+  await expect(properties).toHaveText('')
+})
+
+test('YAML validation clears stale diagnostics and both histories restore the formatted document', async ({ page }) => {
+  await page.goto('/?surface=config')
+  await page.getByRole('tab', { name: 'YAML validation', exact: true }).click()
+  const yaml = page.getByRole('textbox', { name: 'YAML editor' })
+  const result = page.locator('.config-validation-output')
+  await yaml.fill('root: [')
+  await page.getByRole('button', { name: 'Validate', exact: true }).click()
+  await expect(result).toHaveAttribute('data-valid', 'false')
+  await expect(result).toContainText('Invalid YAML:')
+  await yaml.fill('root: {name: MooTool, enabled: true}')
+  await expect(result).not.toHaveAttribute('data-valid')
+  await expect(result).toHaveText('Validate or format YAML to see the result')
+  await page.getByRole('button', { name: 'Format', exact: true }).click()
+  const formatted = ['root: { name: MooTool, enabled: true }', '']
+  await expect(yaml.locator('.cm-line')).toHaveText(formatted)
+  await expect(result).toHaveAttribute('data-valid', 'true')
+
+  await page.getByRole('button', { name: 'Switch to stacked layout' }).click()
+  await expect(page.locator('.config-layout--validation')).toHaveAttribute('data-pane-layout', 'stacked')
+  await expect(yaml.locator('.cm-line')).toHaveText(formatted)
+  await yaml.fill('discard-this: true')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await history.getByRole('button', { name: /^Validate/ }).click()
+  await expect(result).toHaveAttribute('data-valid', 'false')
+  await expect(yaml).toHaveText('root: [')
+
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await history.getByRole('button', { name: /^Format/ }).click()
+  await expect(yaml.locator('.cm-line')).toHaveText(formatted)
+  await expect(result).toHaveText('YAML is valid')
+
+  await page.getByRole('tab', { name: 'YAML / Properties', exact: true }).click()
+  await page.evaluate(() => {
+    const records = JSON.parse(localStorage.getItem('mootool-next-tauri:operation-history:v1') ?? '[]')
+    const item = records.find((entry: { metadataJson: string }) => JSON.parse(entry.metadataJson).direction === 'format')
+    window.dispatchEvent(new CustomEvent('mootool-operation-restore', { detail: item }))
+  })
+  await expect(yaml.locator('.cm-line')).toHaveText(formatted)
+  await expect(result).toHaveText('YAML is valid')
+})
+
 test('Host keeps the profile editor open while viewing system hosts and highlights replacements in place', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=host')
