@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Equal, History, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
+import { useLocalizedMessages } from '../../app/localizedMessages'
 import {
   CalculatorToolError,
   type CalculatorToolErrorCode,
@@ -18,8 +18,10 @@ import { readStoredToolDraft, writeStoredToolDraft } from '../toolDraft'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
+import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
+import { useOperationHistory } from '../history/useOperationHistory'
+import { calculationDraftPatch, type Calculation } from './calculatorHistory'
 
-type CalculatorMessageKey = LocalizedMessageKey<typeof calculatorMessages>
 export interface CalculatorErrorState { code?: CalculatorToolErrorCode; raw?: string; values?: Record<string, string | number> }
 
 export interface CalculatorSessionState extends CalculatorDraft {
@@ -30,6 +32,7 @@ export function CalculatorPage({ onStateChange }: {
   onStateChange?(state: CalculatorSessionState): void
 }) {
   const { t } = useLocalizedMessages(calculatorMessages)
+  const recordOperation = useOperationHistory('calculator')
   const [draft, setDraft] = useState(readCalculatorDraft)
   const [draftReady, setDraftReady] = useState(false)
   const draftRevision = useRef(0)
@@ -41,6 +44,10 @@ export function CalculatorPage({ onStateChange }: {
   } = draft
   const floatBitCount = floatBits === '64' ? 64 : 32
   const errorText = error ? error.code ? t(`error.${error.code}`, error.values) : error.raw || t('error.unknown') : ''
+
+  useOperationRestore('calculator', (entry) => {
+    restoreCalculation(entry.action, entry.inputText, entry.outputText, parseOperationMetadata(entry))
+  }, draftReady)
 
   useEffect(() => {
     let alive = true
@@ -63,26 +70,36 @@ export function CalculatorPage({ onStateChange }: {
   }, [draft, draftReady])
 
   useEffect(() => {
-    onStateChange?.({ ...draft, error })
-  }, [draft, error, onStateChange])
+    if (draftReady) onStateChange?.({ ...draft, error })
+  }, [draft, draftReady, error, onStateChange])
 
   function setField<K extends keyof CalculatorDraft>(key: K, value: CalculatorDraft[K]): void {
     draftRevision.current += 1
     setDraft((current) => ({ ...current, [key]: value }))
   }
 
-  function run(summary: string, input: string, operation: () => string, apply?: (output: string) => Partial<CalculatorDraft>): void {
+  function restoreCalculation(summary: string, input: string, output: string, metadata: Record<string, unknown>): void {
+    draftRevision.current += 1
+    setError(null)
+    setDraft((current) => ({ ...current, ...calculationDraftPatch(summary, input, output, metadata) }))
+  }
+
+  function run(operation: Calculation, summary: string, input: string, calculate: () => string): void {
     draftRevision.current += 1
     try {
-      const output = operation()
+      const output = calculate()
+      const metadata = operation === 'floatHexToDec' ? { operation, floatBits, floatByteOrder } : { operation }
       setError(null)
       setDraft((current) => ({
         ...current,
-        ...apply?.(output),
-        result: output,
+        ...calculationDraftPatch(summary, input, output, metadata),
         log: [`${summary}: ${input} = ${output}`, ...current.log].slice(0, 12)
       }))
-      void localDataApi.saveFuncHistory({ funcType: 'calculator', summary, inputText: input, outputText: output })
+      void localDataApi.saveFuncHistory({
+        funcType: 'calculator', summary, inputText: input, outputText: output, extraData: JSON.stringify(metadata)
+      }).catch(() => undefined)
+      const preview = [input, output].map((value) => value.length > 80 ? `${value.slice(0, 80)}…` : value).join(' = ')
+      recordOperation(summary, preview, 'success', { inputText: input, outputText: output, metadata })
     } catch (cause) {
       setError(cause instanceof CalculatorToolError
         ? { code: cause.code, values: cause.values }
@@ -91,17 +108,12 @@ export function CalculatorPage({ onStateChange }: {
   }
 
   function evaluate(): void {
-    run('expression', expression, () => evaluateExpression(expression))
+    run('expression', t('history.expression'), expression, () => evaluateExpression(expression))
   }
 
   return (
     <section className="tool-page p3-tool">
-      <header className="tool-page__header">
-        <h1 className="visually-hidden">{t('title')}</h1>
-        <button className="toolbar-button" type="button" onClick={() => setField('log', [])}>
-          <RotateCcw size={14} />{t('action.clearHistory')}
-        </button>
-      </header>
+      <h1 className="visually-hidden">{t('title')}</h1>
 
       <div className="local-tool-shell calculator-workspace">
       <ResizableColumns id="calculator-panels" className="calculator-layout" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={360} minSecondary={320}>
@@ -109,7 +121,11 @@ export function CalculatorPage({ onStateChange }: {
           <section className="calculator-section calculator-arithmetic">
             <div className="embedded-tool-heading">
               <h2>{t('arithmetic.title')}</h2>
-              <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
+              <div className="workspace-drag-zone" data-tauri-drag-region aria-hidden="true" />
+              <button className="toolbar-button" type="button" onClick={(event) => {
+                event.currentTarget.focus()
+                setHistoryOpen(true)
+              }}><History size={14} />{t('action.history')}</button>
             </div>
             <div className="calculator-expression-row">
               <input
@@ -123,7 +139,6 @@ export function CalculatorPage({ onStateChange }: {
                 <Equal size={16} />
               </button>
             </div>
-            {error && <p className="calculator-hint error-message" role="alert">{errorText}</p>}
           </section>
 
           <section className="calculator-section calculator-base-panel">
@@ -133,14 +148,14 @@ export function CalculatorPage({ onStateChange }: {
               <label htmlFor="calculator-hex">{t('base.hex')}</label>
               <input id="calculator-hex" value={hex} onChange={(event) => setField('hex', event.target.value)} />
               <div className="calculator-base-actions">
-                <button className="panel-command" type="button" aria-label="HEX → DEC" onClick={() => run('HEX → DEC', hex, () => convertBase(hex, 16, 10), (value) => ({ decimal: value }))}><ArrowDown size={15} />{t('action.convert')}</button>
-                <button className="panel-command" type="button" aria-label="DEC → HEX" onClick={() => run('DEC → HEX', decimal, () => convertBase(decimal, 10, 16), (value) => ({ hex: value }))}><ArrowUp size={15} />{t('action.convert')}</button>
+                <button className="panel-command" type="button" aria-label="HEX → DEC" onClick={() => run('hexToDec', 'HEX → DEC', hex, () => convertBase(hex, 16, 10))}><ArrowDown size={15} />{t('action.convert')}</button>
+                <button className="panel-command" type="button" aria-label="DEC → HEX" onClick={() => run('decToHex', 'DEC → HEX', decimal, () => convertBase(decimal, 10, 16))}><ArrowUp size={15} />{t('action.convert')}</button>
               </div>
               <label htmlFor="calculator-decimal">{t('base.decimal')}</label>
               <input id="calculator-decimal" value={decimal} onChange={(event) => setField('decimal', event.target.value)} />
               <div className="calculator-base-actions">
-                <button className="panel-command" type="button" aria-label="DEC → BIN" onClick={() => run('DEC → BIN', decimal, () => convertBase(decimal, 10, 2), (value) => ({ binary: value }))}><ArrowDown size={15} />{t('action.convert')}</button>
-                <button className="panel-command" type="button" aria-label="BIN → DEC" onClick={() => run('BIN → DEC', binary, () => convertBase(binary, 2, 10), (value) => ({ decimal: value }))}><ArrowUp size={15} />{t('action.convert')}</button>
+                <button className="panel-command" type="button" aria-label="DEC → BIN" onClick={() => run('decToBin', 'DEC → BIN', decimal, () => convertBase(decimal, 10, 2))}><ArrowDown size={15} />{t('action.convert')}</button>
+                <button className="panel-command" type="button" aria-label="BIN → DEC" onClick={() => run('binToDec', 'BIN → DEC', binary, () => convertBase(binary, 2, 10))}><ArrowUp size={15} />{t('action.convert')}</button>
               </div>
               <label htmlFor="calculator-binary">{t('base.binary')}</label>
               <input id="calculator-binary" value={binary} onChange={(event) => setField('binary', event.target.value)} />
@@ -170,7 +185,7 @@ export function CalculatorPage({ onStateChange }: {
               <label htmlFor="calculator-float-hex">{t('base.hex')}</label>
               <input id="calculator-float-hex" aria-describedby="calculator-float-hint" placeholder={floatBitCount === 32 ? '3F800000' : '3FF0000000000000'} value={floatHex} onChange={(event) => setField('floatHex', event.target.value)} />
               <div className="calculator-base-actions">
-                <button className="panel-command" type="button" aria-label="IEEE 754 HEX → DEC" onClick={() => run(`IEEE 754 ${floatBitCount} (${floatByteOrder}) HEX → DEC`, floatHex, () => hexFloatToDecimal(floatHex, floatBitCount, floatByteOrder), (value) => ({ floatDecimal: value }))}><ArrowDown size={15} />{t('action.convert')}</button>
+                <button className="panel-command" type="button" aria-label="IEEE 754 HEX → DEC" onClick={() => run('floatHexToDec', `IEEE 754 ${floatBitCount} (${floatByteOrder}) HEX → DEC`, floatHex, () => hexFloatToDecimal(floatHex, floatBitCount, floatByteOrder))}><ArrowDown size={15} />{t('action.convert')}</button>
               </div>
               <label htmlFor="calculator-float-decimal">{t('base.decimal')}</label>
               <input id="calculator-float-decimal" value={floatDecimal} readOnly />
@@ -182,14 +197,14 @@ export function CalculatorPage({ onStateChange }: {
             values={[gcdFirst, gcdSecond]}
             onChange={([first, second]) => { draftRevision.current += 1; setDraft((current) => ({ ...current, gcdFirst: first, gcdSecond: second })) }}
             action={t('integer.calculateGcd')}
-            onRun={() => run(t('integer.gcd'), `${gcdFirst}, ${gcdSecond}`, () => greatestCommonDivisor(gcdFirst, gcdSecond))}
+            onRun={() => run('gcd', t('integer.gcd'), `${gcdFirst}, ${gcdSecond}`, () => greatestCommonDivisor(gcdFirst, gcdSecond))}
           />
           <IntegerOperation
             title={t('integer.lcm')}
             values={[lcmFirst, lcmSecond]}
             onChange={([first, second]) => { draftRevision.current += 1; setDraft((current) => ({ ...current, lcmFirst: first, lcmSecond: second })) }}
             action={t('integer.calculateLcm')}
-            onRun={() => run(t('integer.lcm'), `${lcmFirst}, ${lcmSecond}`, () => leastCommonMultiple(lcmFirst, lcmSecond))}
+            onRun={() => run('lcm', t('integer.lcm'), `${lcmFirst}, ${lcmSecond}`, () => leastCommonMultiple(lcmFirst, lcmSecond))}
           />
           <IntegerOperation
             title={t('integer.permutation')}
@@ -197,7 +212,7 @@ export function CalculatorPage({ onStateChange }: {
             values={[permutationN, permutationM]}
             onChange={([first, second]) => { draftRevision.current += 1; setDraft((current) => ({ ...current, permutationN: first, permutationM: second })) }}
             action="A(n,m)"
-            onRun={() => run(t('integer.permutation'), `${permutationN}, ${permutationM}`, () => permutation(permutationN, permutationM))}
+            onRun={() => run('permutation', t('integer.permutation'), `${permutationN}, ${permutationM}`, () => permutation(permutationN, permutationM))}
           />
           <IntegerOperation
             title={t('integer.combination')}
@@ -205,25 +220,33 @@ export function CalculatorPage({ onStateChange }: {
             values={[combinationN, combinationM]}
             onChange={([first, second]) => { draftRevision.current += 1; setDraft((current) => ({ ...current, combinationN: first, combinationM: second })) }}
             action="C(n,m)"
-            onRun={() => run(t('integer.combination'), `${combinationN}, ${combinationM}`, () => combination(combinationN, combinationM))}
+            onRun={() => run('combination', t('integer.combination'), `${combinationN}, ${combinationM}`, () => combination(combinationN, combinationM))}
           />
         </div>
 
         <section className="calculator-output-panel">
-          <output className="calculator-result" aria-label={t('result.title')}>{result}</output>
+          <div>
+            <output className="calculator-result" aria-label={t('result.title')}>{result}</output>
+            {error && <p className="calculator-hint error-message" role="alert">{errorText}</p>}
+          </div>
           <div className="calculator-log">
-            <h2>{t('history.title')}</h2>
-            {log.length === 0
-              ? <p className="empty-state">{t('history.empty')}</p>
-              : log.map((item, index) => <p key={`${index}-${item}`}>{item}</p>)}
+            <div className="calculator-log-heading">
+              <h2>{t('history.title')}</h2>
+              <button className="toolbar-button" type="button" aria-label={t('action.clearHistory')} title={t('action.clearHistory')} disabled={log.length === 0} onClick={() => setField('log', [])}>
+                <RotateCcw size={14} />
+              </button>
+            </div>
+            <div className="calculator-log-entries">
+              {log.length === 0
+                ? <p className="empty-state">{t('history.empty')}</p>
+                : log.map((item, index) => <p key={`${index}-${item}`}>{item}</p>)}
+            </div>
           </div>
         </section>
       </ResizableColumns>
       </div>
       {historyOpen && <FuncHistoryDialog funcType="calculator" onClose={() => setHistoryOpen(false)} onApply={(record) => {
-        draftRevision.current += 1
-        setDraft((current) => ({ ...current, expression: record.inputText, result: record.outputText }))
-        setHistoryOpen(false)
+        restoreCalculation(record.summary, record.inputText, record.outputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))
       }} />}
     </section>
   )

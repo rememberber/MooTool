@@ -12,6 +12,7 @@
 }
 
 .calculator-workspace {
+  container: calculator / inline-size;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -57,8 +58,9 @@
   margin: 0;
 }
 
-.calculator-arithmetic .embedded-tool-heading .toolbar-button {
-  margin-left: auto;
+.calculator-arithmetic .workspace-drag-zone {
+  flex: 1;
+  align-self: stretch;
 }
 
 .func-history-modal > div {
@@ -167,10 +169,11 @@
 }
 
 .calculator-result {
-  display: flex;
-  align-items: center;
+  display: block;
   min-height: 56px;
-  padding: 8px 14px;
+  max-height: 8rem;
+  padding: 11px 14px;
+  overflow: auto;
   color: var(--accent-strong);
   background: var(--workspace);
   border: 1px solid var(--border-control);
@@ -181,13 +184,25 @@
 }
 
 .calculator-log {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  padding: 14px;
-  overflow: auto;
+  padding: 0 14px 10px;
   background: var(--workspace);
   border: 1px solid var(--border-control);
   border-radius: 6px;
 }
+
+.calculator-log-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+}
+
+.calculator-log-heading h2 { margin: 0; }
+.calculator-log-entries { min-height: 0; overflow: auto; }
 
 .calculator-log p {
   margin: 0;
@@ -197,6 +212,34 @@
   font-family: ui-monospace, Menlo, monospace;
   font-size: 12px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@container calculator (width < 761px) {
+  .calculator-workspace > .calculator-layout.resizable-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden !important;
+  }
+
+  .calculator-layout > .resize-separator { display: none; }
+
+  .calculator-workspace .calculator-controls {
+    grid-row: 2;
+    padding-inline: 12px;
+    border-right: 0;
+    border-top: 1px solid var(--border-soft);
+  }
+
+  .calculator-output-panel { grid-row: 1; padding: 10px 12px; }
+  .calculator-result { max-height: 5rem; }
+  .calculator-log-entries { max-height: 4rem; }
+  .calculator-base-actions { flex-wrap: wrap; }
+}
+
+@container calculator (width < 460px) {
+  .calculator-operation-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .calculator-operation-row > button { grid-column: 1 / -1; justify-self: end; }
 }
 
 .primary-command,

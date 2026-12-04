@@ -234,8 +234,8 @@ pub(crate) fn open_tool_webview_owned(
         }
     });
 
-    // The acceptance fixture restores a draft. Keep it out of the user's WebView data.
-    let builder = if tool_id == ManagedToolId::TextDiff
+    // History fixtures restore drafts. Keep them out of the user's WebView data.
+    let builder = if matches!(tool_id, ManagedToolId::Calculator | ManagedToolId::TextDiff)
         && app
             .try_state::<super::native_acceptance::NativeAcceptanceConfig>()
             .is_some()

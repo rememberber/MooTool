@@ -362,6 +362,27 @@ async fn exercise_tool(
     if tool_id == ManagedToolId::TextDiff {
         queue_text_diff_fixture(app, "before", "cold restore")?;
     }
+    if tool_id == ManagedToolId::Calculator {
+        app.state::<LocalDataRepository>()
+            .save_tool_draft("calculator", r#"{"expression":"9 + 5"}"#)?;
+        queue_tool_operation_restore_owned(
+            app,
+            OperationHistory {
+                id: "native-calculator-restore".into(),
+                tool_id: tool_id.as_str().into(),
+                action: "IEEE 754 64 (little) HEX → DEC".into(),
+                summary: "Native acceptance fixture".into(),
+                status: "success".into(),
+                input_text: "000000000000F03F".into(),
+                output_text: "1.0".into(),
+                metadata_json:
+                    r#"{"operation":"floatHexToDec","floatBits":"64","floatByteOrder":"little"}"#
+                        .into(),
+                created_at: 0,
+            },
+        )
+        .map_err(|error| error.to_string())?;
+    }
     eprintln!("[native-acceptance] {}: open", tool_id.as_str());
     open_tool_webview_owned(app, state.inner(), tool_id, initial_bounds)
         .map_err(|error| error.to_string())?;
@@ -380,6 +401,9 @@ async fn exercise_tool(
         wait_for_text_diff_fixture(state.inner(), "cold restore").await?;
         queue_text_diff_fixture(app, "before", "live restore request")?;
         wait_for_text_diff_fixture(state.inner(), "live restore request").await?;
+    }
+    if tool_id == ManagedToolId::Calculator {
+        wait_for_calculator_fixture(state.inner()).await?;
     }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
@@ -490,6 +514,25 @@ async fn wait_for_text_diff_fixture(state: &ToolWebviewManager, right: &str) -> 
         sleep(Duration::from_millis(100)).await;
     }
     Err("Text Diff did not compute the restored history fixture".into())
+}
+
+async fn wait_for_calculator_fixture(state: &ToolWebviewManager) -> Result<(), String> {
+    let started_at = Instant::now();
+    while started_at.elapsed() < SESSION_TIMEOUT {
+        let snapshot = state.snapshot(ManagedToolId::Calculator);
+        if let Ok(digest) = serde_json::from_str::<serde_json::Value>(&snapshot.state_digest)
+            && digest["expression"] == "9 + 5"
+            && digest["floatHex"] == "000000000000F03F"
+            && digest["floatBits"] == "64"
+            && digest["floatByteOrder"] == "little"
+            && digest["floatDecimal"] == "1.0"
+            && digest["result"] == "1.0"
+        {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Err("Calculator did not restore the float conversion alongside the database draft".into())
 }
 
 async fn wait_for_command_json(state: &ToolWebviewManager, content: &str) -> Result<(), String> {

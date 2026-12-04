@@ -2,7 +2,7 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const calculatorMessages = defineMessages({
   'zh-CN': {
-    'title': '计算器', 'action.clearHistory': '清空记录', 'action.calculate': '计算', 'action.convert': '转换', 'action.history': '历史',
+    'title': '计算器', 'action.clearHistory': '清空最近计算记录', 'action.calculate': '计算', 'action.convert': '转换', 'action.history': '历史',
     'arithmetic.title': '四则运算', 'expression.label': '表达式', 'base.title': '进制转换',
     'base.hex': '十六进制', 'base.decimal': '十进制', 'base.binary': '二进制',
     'base.hint': '支持整数和小数，例如 A.F → 10.9375；可带 0x / 0b 前缀。仅转换目标进制中可有限表示的小数。',
@@ -34,7 +34,7 @@ export const calculatorMessages = defineMessages({
     'host.error.containerNotReady': 'Calculator WebView 容器尚未就绪'
   },
   'en-US': {
-    'title': 'Calculator', 'action.clearHistory': 'Clear history', 'action.calculate': 'Calculate', 'action.convert': 'Convert', 'action.history': 'History',
+    'title': 'Calculator', 'action.clearHistory': 'Clear recent calculations', 'action.calculate': 'Calculate', 'action.convert': 'Convert', 'action.history': 'History',
     'arithmetic.title': 'Arithmetic', 'expression.label': 'Expression', 'base.title': 'Base conversion',
     'base.hex': 'Hexadecimal', 'base.decimal': 'Decimal', 'base.binary': 'Binary',
     'base.hint': 'Supports integers and fractions, e.g. A.F → 10.9375, with optional 0x / 0b prefixes. Fractions must terminate in the target base.',
@@ -66,7 +66,7 @@ export const calculatorMessages = defineMessages({
     'host.error.containerNotReady': 'The Calculator WebView container is not ready'
   },
   'ja-JP': {
-    'title': '電卓', 'action.clearHistory': '履歴をクリア', 'action.calculate': '計算', 'action.convert': '変換', 'action.history': '履歴',
+    'title': '電卓', 'action.clearHistory': '最近の計算履歴をクリア', 'action.calculate': '計算', 'action.convert': '変換', 'action.history': '履歴',
     'arithmetic.title': '四則演算', 'expression.label': '式', 'base.title': '基数変換',
     'base.hex': '16 進数', 'base.decimal': '10 進数', 'base.binary': '2 進数',
     'base.hint': '整数と小数に対応（例：A.F → 10.9375）。0x / 0b 接頭辞も使用できます。変換先の基数で有限小数になる値のみ変換できます。',

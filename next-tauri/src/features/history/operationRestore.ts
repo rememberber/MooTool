@@ -17,10 +17,11 @@ export async function queueOperationRestore(entry: OperationHistory): Promise<vo
   window.dispatchEvent(new CustomEvent<OperationHistory>(RESTORE_EVENT, { detail: entry }))
 }
 
-export function useOperationRestore(toolId: string, restore: (entry: OperationHistory) => void): void {
+export function useOperationRestore(toolId: string, restore: (entry: OperationHistory) => void, ready = true): void {
   const restoreRef = useRef(restore)
   restoreRef.current = restore
   useEffect(() => {
+    if (!ready) return
     const apply = (entry: OperationHistory | undefined) => {
       if (!entry || entry.toolId !== toolId || (!entry.inputText && !entry.outputText && entry.metadataJson === '{}')) return
       restoreRef.current(entry)
@@ -53,7 +54,7 @@ export function useOperationRestore(toolId: string, restore: (entry: OperationHi
     window.addEventListener(RESTORE_EVENT, listener)
     apply(pending)
     return () => window.removeEventListener(RESTORE_EVENT, listener)
-  }, [toolId])
+  }, [toolId, ready])
 }
 
 export function parseOperationMetadata(entry: Pick<OperationHistory, 'metadataJson'>): Record<string, unknown> {

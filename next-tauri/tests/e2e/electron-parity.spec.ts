@@ -1455,6 +1455,87 @@ test('PDF cancellation discards staged split outputs and makes the queue editabl
   expect(downloads).toEqual([])
 })
 
+test('Calculator restores saved conversions and older Electron integer operations to their input fields', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'mootool.func-history.v1'
+    if (localStorage.getItem(key)) return
+    const legacy = { funcType: 'calculator', extraData: null, createTime: '2025-06-15 16:30:00' }
+    localStorage.setItem(key, JSON.stringify([
+      { ...legacy, id: 1, summary: '最大公約数', inputText: '18, 12', outputText: '6' },
+      { ...legacy, id: 2, summary: 'IEEE 754 32 (big) HEX → DEC', inputText: '40000000', outputText: '2.0' }
+    ]))
+  })
+  await page.goto('/?surface=calculator')
+  const expression = page.getByRole('textbox', { name: 'Expression' })
+  const result = page.getByRole('status', { name: 'Result' })
+  const hex = page.locator('#calculator-hex')
+  const decimal = page.locator('#calculator-decimal')
+  const floatHex = page.locator('#calculator-float-hex')
+  const format = page.getByRole('combobox', { name: 'Float format' })
+  const byteOrder = page.getByRole('combobox', { name: 'Byte order' })
+  const floatConvert = page.getByRole('button', { name: 'IEEE 754 HEX → DEC' })
+  const historyButton = page.getByRole('button', { name: 'History', exact: true })
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await expression.fill('9 + 5')
+  await hex.fill('2a')
+  await page.getByRole('button', { name: 'HEX → DEC', exact: true }).click()
+  await expect(result).toHaveText('42')
+  await hex.fill('ff')
+  await decimal.fill('255')
+  await page.getByRole('button', { name: 'Clear recent calculations' }).click()
+  await expect(page.getByText('No calculation history')).toBeVisible()
+
+  await historyButton.click()
+  await history.getByRole('button', { name: /HEX → DEC.*42/ }).click()
+  await expect(hex).toHaveValue('2a')
+  await expect(decimal).toHaveValue('42')
+  await expect(expression).toHaveValue('9 + 5')
+  await historyButton.click()
+  await history.getByRole('button', { name: /最大公約数/ }).click()
+  const gcd = page.locator('.calculator-operation-panel').filter({ has: page.getByRole('heading', { name: 'GCD', exact: true }) })
+  await expect(gcd.getByRole('textbox', { name: 'Value 1' })).toHaveValue('18')
+  await expect(gcd.getByRole('textbox', { name: 'Value 2' })).toHaveValue('12')
+  await expect(result).toHaveText('6')
+
+  await format.selectOption('64')
+  await byteOrder.selectOption('little')
+  await floatHex.fill('000000000000F03F')
+  await floatConvert.click()
+  await expect(result).toHaveText('1.0')
+  await historyButton.click()
+  await history.getByRole('button', { name: /IEEE 754 32 \(big\)/ }).click()
+  await expect(format).toHaveValue('32')
+  await expect(byteOrder).toHaveValue('big')
+  await expect(floatHex).toHaveValue('40000000')
+  await expect(result).toHaveText('2.0')
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.getByRole('button', { name: 'Operation history', exact: true }).click()
+  const operations = page.getByRole('dialog', { name: 'Operation history' })
+  await operations.locator('article').filter({ hasText: 'IEEE 754 64 (little) HEX → DEC' })
+    .getByRole('button', { name: 'Restore in tool', exact: true }).click()
+  await expect(format).toHaveValue('64')
+  await expect(byteOrder).toHaveValue('little')
+  await expect(floatHex).toHaveValue('000000000000F03F')
+  await expect(page.locator('#calculator-float-decimal')).toHaveValue('1.0')
+  await expect(result).toHaveText('1.0')
+  await expect(expression).toHaveValue('9 + 5')
+})
+
+test('Calculator keeps results and errors in view while using lower sections in a narrow workspace', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 620 })
+  await page.goto('/?surface=calculator')
+  const result = page.getByRole('status', { name: 'Result' })
+  await page.getByRole('button', { name: 'C(n,m)', exact: true }).click()
+  await expect(result).toHaveText('10')
+  await expect(result).toBeInViewport({ ratio: 1 })
+  await page.locator('#calculator-float-hex').fill('1')
+  await page.getByRole('button', { name: 'IEEE 754 HEX → DEC' }).click()
+  await expect(page.getByRole('alert')).toHaveText('IEEE 754 32-bit input requires exactly 8 hexadecimal digits')
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 })
+})
+
 test('Tool history keeps the latest search and applies, copies, deletes and clears records', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.addInitScript(() => {
