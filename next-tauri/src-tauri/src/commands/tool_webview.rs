@@ -234,11 +234,13 @@ pub(crate) fn open_tool_webview_owned(
         }
     });
 
-    // History fixtures restore drafts. Keep them out of the user's WebView data.
-    let builder = if matches!(tool_id, ManagedToolId::Calculator | ManagedToolId::TextDiff)
-        && app
-            .try_state::<super::native_acceptance::NativeAcceptanceConfig>()
-            .is_some()
+    // These acceptance fixtures update the workspace. Keep them out of the user's WebView data.
+    let builder = if matches!(
+        tool_id,
+        ManagedToolId::Calculator | ManagedToolId::Json | ManagedToolId::TextDiff
+    ) && app
+        .try_state::<super::native_acceptance::NativeAcceptanceConfig>()
+        .is_some()
     {
         builder.incognito(true)
     } else {

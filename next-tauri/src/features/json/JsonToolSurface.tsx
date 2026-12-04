@@ -85,6 +85,7 @@ import { selectTreePaths, type SelectionGesture } from '../../shared/vaultSelect
 import { selectVaultRows, type VaultListSort } from './jsonVaultList'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import { ToolDialog } from '../../shared/ToolDialog'
 import { canMoveVaultEntry, readDraggedVaultEntry, renamedVaultPath, uniqueDuplicatePath, vaultDragDestination, vaultDragKindType, vaultDragPathType } from './jsonVaultActions'
 import { GitDiffView } from '../quickNote/QuickNoteGitPanel'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -98,28 +99,15 @@ import { FontSelect } from '../../shared/components/FontSelect'
 import { recordJsonVaultActivity, setJsonVaultEditorDirty } from '../settings/vaultCheckpoints'
 import { describeJsonSession } from './jsonSession'
 import { jsonMessages } from './jsonMessages'
-import {
-  analyzeJson,
-  escapeJavaString,
-  escapeJsonString,
-  findDuplicateJsonKeys,
-  formatJson,
-  javaBeanToJson,
-  jsonToJavaBean,
-  jsonToXml,
-  listJsonPaths,
-  minifyJson,
-  queryJsonPath,
-  swapJsonKeysAndValues,
-  unescapeJsonString,
-  unescapeJsonText,
-  validateJson,
-  xmlToJson,
-  JsonToolError
-} from './jsonTools'
+import { validateJson, JsonToolError } from './jsonTools'
+import { JsonTaskError, runJsonTask, type JsonInspection, type JsonPathPreview, type JsonTask, type JsonTaskResult } from './jsonTask'
+import './jsonDialogs.css'
 
 type JsonMessageKey = LocalizedMessageKey<typeof jsonMessages>
 type JsonNotice = { key: JsonMessageKey; values?: MessageValues } | { raw: string }
+type JsonAction = Exclude<JsonTask, { kind: 'inspect' }>
+type JsonTransform = Exclude<JsonAction, { kind: 'paths' }>
+const backgroundValidationThreshold = 50_000
 
 const jsonHistorySummary: Partial<Record<JsonMessageKey, JsonMessageKey>> = {
   'notice.formatted': 'action.format',
@@ -136,37 +124,37 @@ const jsonHistorySummary: Partial<Record<JsonMessageKey, JsonMessageKey>> = {
 }
 
 function JsonPathPicker({ entries, selectedPath, onClose, onChoose }: {
-  entries: Array<{ path: string; label: string; depth: number; value: unknown }>
+  entries: JsonPathPreview[]
   selectedPath: string
   onClose: () => void
   onChoose: (path: string) => void
 }) {
   const { t } = useLocalizedMessages(jsonMessages)
-  const [selected, setSelected] = useState(selectedPath || '$')
+  const [selected, setSelected] = useState(entries.some((entry) => entry.path === selectedPath) ? selectedPath : '$')
   const current = entries.find((entry) => entry.path === selected)
-  const preview = current == null || current.value === undefined
-    ? ''
-    : typeof current.value === 'string' ? current.value : JSON.stringify(current.value, null, 2)
   return (
-    <section className="http-history-modal func-history-modal" role="dialog" aria-modal="true" aria-label={t('pathPicker.title')}>
-      <div>
-        <header><div><strong>{t('pathPicker.title')}</strong></div><button type="button" aria-label={t('dialog.cancel')} onClick={onClose}><X /></button></header>
-        <div>
-          {entries.map((entry) => (
-            <button type="button" key={entry.path} onClick={() => setSelected(entry.path)} onDoubleClick={() => onChoose(entry.path)}>
-              <span style={{ paddingLeft: entry.depth * 18 }}>{entry.label}</span>
-              <small>{entry.path}</small>
-            </button>
-          ))}
-        </div>
-        <label>{t('pathPicker.path')}<code>{current?.path ?? ''}</code></label>
-        <label>{t('pathPicker.preview')}<pre>{preview}</pre></label>
-        <footer>
-          <button type="button" onClick={onClose}>{t('dialog.cancel')}</button>
-          <button type="button" disabled={!current} onClick={() => { if (current) onChoose(current.path) }}>{t('pathPicker.use')}</button>
-        </footer>
+    <ToolDialog title={t('pathPicker.title')} closeLabel={t('find.close')} onClose={onClose} footer={
+      <>
+        <button className="tool-dialog-command" type="button" onClick={onClose}>{t('dialog.cancel')}</button>
+        <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={!current}
+          onClick={() => { if (current) onChoose(current.path) }}>{t('pathPicker.use')}</button>
+      </>
+    }>
+      <div className="json-path-picker-list">
+        {entries.map((entry) => (
+          <button type="button" key={entry.path} aria-pressed={entry.path === selected}
+            data-dialog-initial-focus={entry.path === selected ? true : undefined}
+            onClick={() => setSelected(entry.path)} onDoubleClick={() => onChoose(entry.path)}>
+            <span style={{ paddingInlineStart: Math.min(entry.depth, 14) * 14 }}>{entry.label}</span>
+            <code>{entry.path}</code>
+          </button>
+        ))}
       </div>
-    </section>
+      <dl className="json-path-picker-preview">
+        <dt>{t('pathPicker.path')}</dt><dd><code>{current?.path ?? ''}</code></dd>
+        <dt>{t('pathPicker.preview')}</dt><dd><pre>{current?.preview ?? ''}</pre></dd>
+      </dl>
+    </ToolDialog>
   )
 }
 
@@ -208,6 +196,10 @@ export function JsonToolSurface() {
   const [outputDialog, setOutputDialog] = useState<{ title: string; value: string } | null>(null)
   const [inputConversion, setInputConversion] = useState<'xmlToJson' | 'beanToJson' | null>(null)
   const [conversionInput, setConversionInput] = useState('')
+  const [conversionError, setConversionError] = useState('')
+  const [calculating, setCalculating] = useState(false)
+  const [taskError, setTaskError] = useState('')
+  const taskController = useRef<AbortController | undefined>(undefined)
   const readOnlyCompartment = useRef(new Compartment())
   const hostRef = useRef<HTMLDivElement>(null)
   const importedPath = useRef<string | undefined>(undefined)
@@ -238,7 +230,10 @@ export function JsonToolSurface() {
   const [className, setClassName] = useState('Root')
   const [jsonPath, setJsonPath] = useState('$')
   const [pathResult, setPathResult] = useState('')
-  const [pathPickerOpen, setPathPickerOpen] = useState(false)
+  const [pathEntries, setPathEntries] = useState<JsonPathPreview[]>()
+  const [inspection, setInspection] = useState<{ input: string; details: boolean; ignoreCase: boolean } & (
+    { result: JsonInspection } | { error: unknown }
+  )>()
   const [notice, setNotice] = useState<JsonNotice>({ key: 'notice.ready' })
   const [copied, setCopied] = useState(false)
   const [compositionStarts, setCompositionStarts] = useState(0)
@@ -381,6 +376,12 @@ export function JsonToolSurface() {
   }, [settings.editor.softWrap])
 
   const inspectorVisible = inspectorOpen && Boolean(vaultDocument)
+  const filePath = vaultDocument?.relativePath
+
+  useEffect(() => () => { taskController.current?.abort() }, [
+    filePath, vault?.rootPath, conversionInput, inputConversion, jsonPath, className,
+    indent, sortKeys, ignoreCase, checkDuplicateKeys, locale
+  ])
 
   useEffect(() => {
     const desktopLayout = window.matchMedia('(min-width: 1321px)')
@@ -426,7 +427,11 @@ export function JsonToolSurface() {
           })),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged && !update.selectionSet) return
-            if (update.docChanged) setNotice({ key: 'notice.ready' })
+            if (update.docChanged) {
+              taskController.current?.abort()
+              setNotice({ key: 'notice.ready' })
+              setTaskError('')
+            }
             const selection = update.state.selection.main
             setMetrics((current) => ({
               ...current,
@@ -552,15 +557,35 @@ export function JsonToolSurface() {
     })
   }, [t])
 
-  const validation = useMemo(() => validateJson(metrics.content), [metrics.content])
+  const inspectInBackground = metrics.content.length >= backgroundValidationThreshold || (inspectorVisible && Boolean(metrics.content))
+  const smallValidation = useMemo(() => inspectInBackground ? undefined : validateJson(metrics.content), [inspectInBackground, metrics.content])
+  useEffect(() => {
+    if (!inspectInBackground) return
+    const controller = new AbortController()
+    const input = metrics.content
+    const details = inspectorVisible
+    const timer = window.setTimeout(() => {
+      void runJsonTask({ kind: 'inspect', input, details, ignoreCase }, controller.signal).then((result) => {
+        if (!controller.signal.aborted) setInspection({ input, details, ignoreCase, result })
+      }).catch((error: unknown) => {
+        if (!controller.signal.aborted) setInspection({ input, details, ignoreCase, error })
+      })
+    }, 150)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [metrics.content, ignoreCase, inspectorVisible, inspectInBackground])
+
+  const currentInspection = inspectInBackground && inspection?.input === metrics.content
+    && inspection.details === inspectorVisible && inspection.ignoreCase === ignoreCase ? inspection : undefined
+  const inspected = currentInspection && 'result' in currentInspection ? currentInspection.result : undefined
+  const validation = smallValidation ?? (currentInspection && 'error' in currentInspection ? { kind: 'error' as const, cause: currentInspection.error }
+    : inspected?.status === 'valid' ? { kind: 'valid' as const, rootType: inspected.rootType }
+    : { kind: inspected ? 'idle' as const : 'pending' as const })
   const findMatches = useMemo(() => findAllMatches(metrics.content, findQuery, findOptions), [findOptions, findQuery, metrics.content])
-  const analysis = useMemo(() => analyzeJson(metrics.content), [metrics.content])
-  const duplicates = useMemo(() => {
-    try { return findDuplicateJsonKeys(metrics.content, ignoreCase) } catch { return [] }
-  }, [ignoreCase, metrics.content])
-  const pathEntries = useMemo(() => {
-    try { return listJsonPaths(metrics.content) } catch { return [] }
-  }, [metrics.content])
+  const analysis = inspected?.analysis
+  const duplicates = inspected?.duplicates ?? []
   const session = useMemo(() => describeJsonSession({
     ...metrics,
     wrap,
@@ -585,11 +610,9 @@ export function JsonToolSurface() {
     to: session.selectionTo
   })
   const inspectorShowsValidation = !('raw' in notice) && notice.key === 'notice.ready'
-  const validationText = validation.kind === 'idle'
-    ? t('validation.idle')
-    : validation.kind === 'valid'
-      ? t('validation.valid', { type: validation.rootType })
-      : jsonErrorText(validation.cause, t)
+  const validationText = validation.kind === 'valid' ? t('validation.valid', { type: validation.rootType })
+    : validation.kind === 'error' ? jsonErrorText(validation.cause, t)
+    : t(validation.kind === 'pending' ? 'validation.pending' : 'validation.idle')
 
   useEffect(() => {
     revision.current += 1
@@ -604,6 +627,7 @@ export function JsonToolSurface() {
   }, [session.digest, sessionSummary])
 
   function replaceDocument(content: string, message: JsonNotice): void {
+    taskController.current?.abort()
     const view = editorRef.current
     if (!view) return
     view.dispatch({
@@ -678,59 +702,104 @@ export function JsonToolSurface() {
     })
   }
 
-  function showOutput(transform: () => string, titleKey: JsonMessageKey): void {
+  async function calculate<T extends JsonAction>(task: T): Promise<JsonTaskResult<T>> {
+    taskController.current?.abort()
+    const controller = new AbortController()
+    taskController.current = controller
+    setCalculating(true)
+    setTaskError('')
     try {
-      const input = metrics.content
-      const output = transform()
+      const result = await runJsonTask(task, controller.signal)
+      controller.signal.throwIfAborted()
+      return result
+    } finally {
+      if (taskController.current === controller) {
+        taskController.current = undefined
+        setCalculating(false)
+      }
+    }
+  }
+
+  function cancelCalculation(): void {
+    taskController.current?.abort()
+    setCalculating(false)
+  }
+
+  async function showOutput(task: JsonTransform, titleKey: JsonMessageKey): Promise<void> {
+    const input = task.input
+    try {
+      const output = await calculate(task)
       setOutputDialog({ title: t(titleKey), value: output })
       setNotice({ raw: t(titleKey) })
       recordOperation(t(titleKey), t('operation.content', { length: input.length }), 'success', {
         inputText: input, outputText: output, metadata: { indent, sortKeys, ignoreCase, checkDuplicateKeys, wrap, jsonPath, className }
       })
-      void localDataApi.saveFuncHistory({ funcType: 'json', summary: t(titleKey), inputText: input, outputText: output })
+      void localDataApi.saveFuncHistory({ funcType: 'json', summary: t(titleKey), inputText: input, outputText: output }).catch(() => undefined)
     } catch (cause) {
+      if (isJsonAbort(cause)) return
       const message = jsonErrorText(cause, t)
+      setTaskError(message)
       setNotice({ raw: message })
       recordOperation(t(titleKey), message, 'error', {
-        inputText: metrics.content, metadata: { indent, sortKeys, ignoreCase, checkDuplicateKeys, wrap, jsonPath, className }
+        inputText: input, metadata: { indent, sortKeys, ignoreCase, checkDuplicateKeys, wrap, jsonPath, className }
       })
     }
   }
 
-  function runInputConversion(): void {
+  function closeInputConversion(): void {
+    cancelCalculation()
+    setInputConversion(null)
+    setConversionError('')
+  }
+
+  function openInputConversion(kind: 'xmlToJson' | 'beanToJson', opener: HTMLButtonElement): void {
+    cancelCalculation()
+    setConversionInput('')
+    setConversionError('')
+    setInputConversion(kind)
+    if (opener.getClientRects().length) opener.focus()
+  }
+
+  async function runInputConversion(): Promise<void> {
     if (!inputConversion) return
+    const input = conversionInput
     const summaryKey = inputConversion === 'xmlToJson' ? 'history.toJson' : 'history.beanToJson'
+    setConversionError('')
     try {
-      const output = inputConversion === 'xmlToJson' ? xmlToJson(conversionInput) : javaBeanToJson(conversionInput)
-      replaceDocument(output, { raw: t(summaryKey) })
-      recordOperation(t(summaryKey), t('operation.content', { length: conversionInput.length }), 'success', {
-        inputText: conversionInput, outputText: output, metadata: { indent, sortKeys, className }
-      })
-      void localDataApi.saveFuncHistory({ funcType: 'json', summary: t(summaryKey), inputText: conversionInput, outputText: output })
+      const output = await calculate({ kind: inputConversion === 'xmlToJson' ? 'fromXml' : 'fromBean', input })
       setInputConversion(null)
       setConversionInput('')
+      replaceDocument(output, { raw: t(summaryKey) })
+      recordOperation(t(summaryKey), t('operation.content', { length: input.length }), 'success', {
+        inputText: input, outputText: output, metadata: { indent, sortKeys, className }
+      })
+      void localDataApi.saveFuncHistory({ funcType: 'json', summary: t(summaryKey), inputText: input, outputText: output }).catch(() => undefined)
     } catch (cause) {
+      if (isJsonAbort(cause)) return
       const message = jsonErrorText(cause, t)
+      setConversionError(message)
       setNotice({ raw: message })
-      recordOperation(t(summaryKey), message, 'error', { inputText: conversionInput, metadata: { indent, className } })
+      recordOperation(t(summaryKey), message, 'error', { inputText: input, metadata: { indent, className } })
     }
   }
 
-  function runTransform(transform: () => string, success: JsonMessageKey, summary?: JsonMessageKey): void {
+  async function runTransform(task: JsonTransform, success: JsonMessageKey, summary?: JsonMessageKey): Promise<void> {
+    const input = task.input
     try {
-      const input = metrics.content
-      const output = transform()
+      const output = await calculate(task)
       replaceDocument(output, { key: success })
       recordOperation(t(success), t('operation.content', { length: input.length }), 'success', {
         inputText: input, outputText: output, metadata: { indent, sortKeys, ignoreCase, checkDuplicateKeys, wrap, jsonPath, className }
       })
       const summaryKey = summary ?? jsonHistorySummary[success]
-      if (summaryKey) void localDataApi.saveFuncHistory({ funcType: 'json', summary: t(summaryKey), inputText: input, outputText: output })
+      if (summaryKey) void localDataApi.saveFuncHistory({ funcType: 'json', summary: t(summaryKey), inputText: input, outputText: output }).catch(() => undefined)
     } catch (cause) {
+      if (isJsonAbort(cause)) return
       const message = jsonErrorText(cause, t)
+      setTaskError(message)
       setNotice({ raw: message })
       recordOperation(t(success), message, 'error', {
-        inputText: metrics.content, metadata: { indent, sortKeys, ignoreCase, checkDuplicateKeys, wrap, jsonPath, className }
+        inputText: input, metadata: { indent, sortKeys, ignoreCase, checkDuplicateKeys, wrap, jsonPath, className }
       })
     }
   }
@@ -740,13 +809,14 @@ export function JsonToolSurface() {
       const file = await userFilesApi.pickText()
       if (!file) return
       const content = file.name.toLocaleLowerCase().endsWith('.xml')
-        ? xmlToJson(file.content)
+        ? await calculate({ kind: 'fromXml', input: file.content })
         : file.content
       replaceDocument(content, { key: 'notice.imported', values: { name: file.name } })
       recordOperation(t('operation.import'), `${file.name} · ${content.length}`, 'success', {
         outputText: content, metadata: { fileName: file.name, indent, sortKeys, wrap, jsonPath }
       })
     } catch (cause) {
+      if (isJsonAbort(cause)) return
       const message = jsonErrorText(cause, t)
       setNotice({ raw: message })
       recordOperation(t('operation.import'), message, 'error')
@@ -766,21 +836,36 @@ export function JsonToolSurface() {
     }
   }
 
-  function runJsonPath(): void {
+  async function openPathPicker(): Promise<void> {
     try {
-      const output = queryJsonPath(metrics.content, jsonPath) ?? t('path.noMatch')
+      const entries = await calculate({ kind: 'paths', input: metrics.content })
+      setPathEntries(entries)
+    } catch (cause) {
+      if (isJsonAbort(cause)) return
+      const message = jsonErrorText(cause, t)
+      setTaskError(message)
+      setNotice({ raw: message })
+    }
+  }
+
+  async function runJsonPath(): Promise<void> {
+    const input = metrics.content
+    try {
+      const output = await calculate({ kind: 'query', input, path: jsonPath })
       setPathResult(output)
       setOutputDialog({ title: t('history.query'), value: output })
       setNotice({ raw: t('history.query') })
       recordOperation(t('action.query'), `${jsonPath} · ${output.length}`, 'success', {
-        inputText: metrics.content, outputText: output, metadata: { operation: 'jsonPath', jsonPath, indent, sortKeys, wrap }
+        inputText: input, outputText: output, metadata: { operation: 'jsonPath', jsonPath, indent, sortKeys, wrap }
       })
-      void localDataApi.saveFuncHistory({ funcType: 'json', summary: t('history.query'), inputText: metrics.content, outputText: output })
+      void localDataApi.saveFuncHistory({ funcType: 'json', summary: t('history.query'), inputText: input, outputText: output }).catch(() => undefined)
     } catch (cause) {
+      if (isJsonAbort(cause)) return
       const message = jsonErrorText(cause, t)
+      setTaskError(message)
       setPathResult(message)
       setNotice({ raw: message })
-      recordOperation(t('action.query'), message, 'error', { inputText: metrics.content, metadata: { operation: 'jsonPath', jsonPath } })
+      recordOperation(t('action.query'), message, 'error', { inputText: input, metadata: { operation: 'jsonPath', jsonPath } })
     }
   }
 
@@ -858,6 +943,7 @@ export function JsonToolSurface() {
 
   async function openVaultDocument(relativePath: string): Promise<void> {
     if ((vaultDirty || detachedVaultDraft.current) && !await dialog.confirm(t('confirm.openDirty'), { dangerous: true })) return
+    cancelCalculation()
     setVaultBusy(true)
     try {
       const document = await vaultApi.read(relativePath)
@@ -1311,8 +1397,9 @@ export function JsonToolSurface() {
         <button
           className="secondary-button"
           type="button"
-          onClick={() => runTransform(
-            () => formatJson(metrics.content, { indent: 2, sortKeys: false, checkDuplicateKeys: false }),
+          data-json-command="format"
+          onClick={() => void runTransform(
+            { kind: 'format', input: metrics.content, options: { indent: 2, sortKeys: false, checkDuplicateKeys: false } },
             'notice.formatted'
           )}
         >
@@ -1321,7 +1408,7 @@ export function JsonToolSurface() {
         <button
           className="secondary-button"
           type="button"
-          onClick={() => runTransform(() => minifyJson(metrics.content), 'notice.minified')}
+          onClick={() => void runTransform({ kind: 'compress', input: metrics.content }, 'notice.minified')}
         >
           <UnfoldHorizontal />{t('action.minify')}
         </button>
@@ -1343,15 +1430,15 @@ export function JsonToolSurface() {
           <summary className="secondary-button"><MoreHorizontal />{t('action.more')}</summary>
           <div>
             <button type="button" onClick={() => void copyContent()}>{copied ? <Clipboard /> : <Copy />}{copied ? t('action.copied') : t('action.copy')}</button>
-            <button type="button" onClick={() => runTransform(() => escapeJsonString(metrics.content), 'notice.escaped')}><Braces />{t('action.escape')}</button>
-            <button type="button" onClick={() => runTransform(() => unescapeJsonString(metrics.content), 'notice.unescaped')}><CodeXml />{t('action.unescape')}</button>
-            <button type="button" onClick={() => runTransform(() => escapeJavaString(metrics.content), 'notice.escapedText')}><Braces />{t('action.escapeText')}</button>
-            <button type="button" onClick={() => runTransform(() => unescapeJsonText(metrics.content), 'notice.unescapedText')}><CodeXml />{t('action.unescapeText')}</button>
-            <button type="button" onClick={() => runTransform(() => swapJsonKeysAndValues(metrics.content), 'notice.swapped')}><ArrowLeftRight />{t('action.swap')}</button>
-            <button type="button" onClick={() => showOutput(() => jsonToXml(metrics.content), 'history.toXml')}><CodeXml />{t('action.toXml')}</button>
-            <button type="button" onClick={() => { setConversionInput(''); setInputConversion('xmlToJson') }}><Braces />{t('action.toJson')}</button>
-            <button type="button" onClick={() => showOutput(() => jsonToJavaBean(metrics.content, className), 'history.toBean')}><CodeXml />{t('action.jsonToBean')}</button>
-            <button type="button" onClick={() => { setConversionInput(''); setInputConversion('beanToJson') }}><Braces />{t('action.beanToJson')}</button>
+            <button type="button" onClick={() => void runTransform({ kind: 'escape', input: metrics.content }, 'notice.escaped')}><Braces />{t('action.escape')}</button>
+            <button type="button" onClick={() => void runTransform({ kind: 'unescape', input: metrics.content }, 'notice.unescaped')}><CodeXml />{t('action.unescape')}</button>
+            <button type="button" onClick={() => void runTransform({ kind: 'escapeText', input: metrics.content }, 'notice.escapedText')}><Braces />{t('action.escapeText')}</button>
+            <button type="button" onClick={() => void runTransform({ kind: 'unescapeText', input: metrics.content }, 'notice.unescapedText')}><CodeXml />{t('action.unescapeText')}</button>
+            <button type="button" onClick={() => void runTransform({ kind: 'swap', input: metrics.content }, 'notice.swapped')}><ArrowLeftRight />{t('action.swap')}</button>
+            <button type="button" onClick={() => void showOutput({ kind: 'toXml', input: metrics.content }, 'history.toXml')}><CodeXml />{t('action.toXml')}</button>
+            <button type="button" onClick={(event) => openInputConversion('xmlToJson', event.currentTarget)}><Braces />{t('action.toJson')}</button>
+            <button type="button" onClick={() => void showOutput({ kind: 'toBean', input: metrics.content, className }, 'history.toBean')}><CodeXml />{t('action.jsonToBean')}</button>
+            <button type="button" onClick={(event) => openInputConversion('beanToJson', event.currentTarget)}><Braces />{t('action.beanToJson')}</button>
           </div>
         </details>
         <button
@@ -1514,6 +1601,11 @@ export function JsonToolSurface() {
               {validation.kind === 'valid' ? <CheckCircle2 size={12} /> : validation.kind === 'error' ? <XCircle size={12} /> : <FileJson size={12} />}
               <span>{validationText}</span>
             </span>
+            {calculating && !inputConversion && <span className="json-task-status">
+              <span role="status">{t('task.running')}</span>
+              <button className="toolbar-button" type="button" onClick={cancelCalculation}>{t('task.cancel')}</button>
+            </span>}
+            {taskError && <span className="json-task-status" role="alert">{taskError}</span>}
           </footer>
         </div>
         <aside className="json-inspector">
@@ -1530,7 +1622,7 @@ export function JsonToolSurface() {
             <div><dt>{t('analysis.nodes')}</dt><dd>{analysis?.nodes ?? '—'}</dd></div>
             <div><dt>{t('analysis.keys')}</dt><dd>{analysis?.keys ?? '—'}</dd></div>
             <div><dt>{t('analysis.maxDepth')}</dt><dd>{analysis?.maxDepth ?? '—'}</dd></div>
-            <div><dt>{t('analysis.duplicates')}</dt><dd className={duplicates.length ? 'json-duplicate-count json-duplicate-count--error' : 'json-duplicate-count'}>{duplicates.length}</dd></div>
+            <div><dt>{t('analysis.duplicates')}</dt><dd className={duplicates.length ? 'json-duplicate-count json-duplicate-count--error' : 'json-duplicate-count'}>{validation.kind === 'pending' ? '—' : duplicates.length}</dd></div>
             <div><dt>UTF-8</dt><dd>{analysis ? `${analysis.bytes} B` : '—'}</dd></div>
           </dl>
 
@@ -1548,8 +1640,8 @@ export function JsonToolSurface() {
             <label className="json-toolbar__check"><input type="checkbox" checked={sortKeys} onChange={(event) => setSortKeys(event.target.checked)} />{t('option.sortKeys')}</label>
             <label className="json-toolbar__check"><input type="checkbox" checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{t('option.ignoreCase')}</label>
             <label className="json-toolbar__check"><input type="checkbox" checked={checkDuplicateKeys} onChange={(event) => setCheckDuplicateKeys(event.target.checked)} />{t('option.duplicateKeys')}</label>
-            <button className="secondary-button" type="button" onClick={() => runTransform(
-              () => formatJson(metrics.content, { indent, sortKeys, ignoreCase, checkDuplicateKeys }),
+            <button className="secondary-button" type="button" onClick={() => void runTransform(
+              { kind: 'format', input: metrics.content, options: { indent, sortKeys, ignoreCase, checkDuplicateKeys } },
               'notice.formatted',
               'format.apply'
             )}><Sparkles size={14} />{t('format.apply')}</button>
@@ -1559,7 +1651,10 @@ export function JsonToolSurface() {
             <input value={className} spellCheck={false} onChange={(event) => setClassName(event.target.value)} />
           </label>
 
-          <button className="secondary-button" type="button" onClick={() => setPathPickerOpen(true)}>{t('path.picker')}</button>
+          <button className="secondary-button" type="button" onClick={(event) => {
+            event.currentTarget.focus()
+            void openPathPicker()
+          }}>{t('path.picker')}</button>
 
           <label className="json-path-field">
             JSONPath
@@ -1568,11 +1663,11 @@ export function JsonToolSurface() {
               spellCheck={false}
               onChange={(event) => setJsonPath(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') runJsonPath()
+                if (event.key === 'Enter') void runJsonPath()
               }}
             />
           </label>
-          <button className="secondary-button" type="button" onClick={runJsonPath}>
+          <button className="secondary-button" type="button" onClick={() => void runJsonPath()}>
             {t('action.query')}
           </button>
           <pre className="json-path-result">{pathResult}</pre>
@@ -1680,30 +1775,45 @@ export function JsonToolSurface() {
       {reportError && (
         <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>
       )}
-      {pathPickerOpen && <JsonPathPicker entries={pathEntries} selectedPath={jsonPath} onClose={() => setPathPickerOpen(false)} onChoose={(path) => { setJsonPath(path); setNotice({ key: 'notice.pathApplied' }); setPathPickerOpen(false) }} />}
+      {pathEntries && <JsonPathPicker entries={pathEntries} selectedPath={jsonPath} onClose={() => setPathEntries(undefined)} onChoose={(path) => {
+        setJsonPath(path)
+        setNotice({ key: 'notice.pathApplied' })
+        setPathEntries(undefined)
+      }} />}
       {outputDialog && (
-        <section className="http-history-modal func-history-modal" role="dialog" aria-modal="true" aria-label={outputDialog.title}>
-          <div>
-            <header><div><strong>{outputDialog.title}</strong></div><button type="button" aria-label={t('find.close')} onClick={() => setOutputDialog(null)}><X /></button></header>
-            <label>{t('dialog.output')}<textarea readOnly spellCheck={false} value={outputDialog.value} /></label>
-            <footer>
-              <button type="button" onClick={() => void clipboardApi.writeText(outputDialog.value)}>{t('action.copy')}</button>
-              <button type="button" onClick={() => { replaceDocument(outputDialog.value, { raw: outputDialog.title }); setOutputDialog(null) }}>{t('dialog.useOutput')}</button>
-            </footer>
-          </div>
-        </section>
+        <ToolDialog title={outputDialog.title} closeLabel={t('find.close')} onClose={() => setOutputDialog(null)} footer={
+          <>
+            <button className="tool-dialog-command" type="button" data-dialog-initial-focus onClick={() => {
+              void clipboardApi.writeText(outputDialog.value).catch(() => setNotice({ key: 'notice.copyFailed' }))
+            }}><Copy size={14} />{t('action.copy')}</button>
+            <button className="tool-dialog-command tool-dialog-command--primary" type="button"
+              onClick={() => { replaceDocument(outputDialog.value, { raw: outputDialog.title }); setOutputDialog(null) }}>
+              {t('dialog.useOutput')}
+            </button>
+          </>
+        }>
+          <label className="json-dialog-editor">{t('dialog.output')}<textarea readOnly spellCheck={false} value={outputDialog.value} /></label>
+        </ToolDialog>
       )}
       {inputConversion && (
-        <section className="http-history-modal func-history-modal" role="dialog" aria-modal="true" aria-label={t(inputConversion === 'xmlToJson' ? 'history.toJson' : 'history.beanToJson')}>
-          <div>
-            <header><div><strong>{t(inputConversion === 'xmlToJson' ? 'history.toJson' : 'history.beanToJson')}</strong></div><button type="button" aria-label={t('dialog.cancel')} onClick={() => setInputConversion(null)}><X /></button></header>
-            <label>{t('dialog.input')}<textarea spellCheck={false} value={conversionInput} onChange={(event) => setConversionInput(event.target.value)} /></label>
-            <footer>
-              <button type="button" onClick={() => setInputConversion(null)}>{t('dialog.cancel')}</button>
-              <button type="button" onClick={runInputConversion}>{t('dialog.run')}</button>
-            </footer>
-          </div>
-        </section>
+        <ToolDialog title={t(inputConversion === 'xmlToJson' ? 'history.toJson' : 'history.beanToJson')}
+          closeLabel={t('find.close')} onClose={closeInputConversion} footer={
+            <>
+              <button className="tool-dialog-command" type="button" onClick={closeInputConversion}>{t('dialog.cancel')}</button>
+              <button className="tool-dialog-command tool-dialog-command--primary" type="button"
+                disabled={!conversionInput.trim() || calculating} onClick={() => void runInputConversion()}>
+                {t(calculating ? 'task.running' : 'dialog.run')}
+              </button>
+            </>
+          }>
+          <label className="json-dialog-editor">{t('dialog.input')}
+            <textarea data-dialog-initial-focus spellCheck={false} value={conversionInput} onChange={(event) => {
+              setConversionError('')
+              setConversionInput(event.currentTarget.value)
+            }} />
+          </label>
+          {conversionError && <p className="json-dialog-error" role="alert">{conversionError}</p>}
+        </ToolDialog>
       )}
       {historyOpen && <FuncHistoryDialog funcType="json" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         replaceDocument(record.outputText || record.inputText, { key: 'notice.ready' })
@@ -1757,5 +1867,10 @@ function localizeNotice(notice: JsonNotice, t: (key: JsonMessageKey, values?: Me
 
 function jsonErrorText(cause: unknown, t: (key: JsonMessageKey, values?: MessageValues) => string): string {
   if (cause instanceof JsonToolError) return t(`error.${cause.code}`, cause.values)
+  if (cause instanceof JsonTaskError) return t(`error.${cause.key}`)
   return cause instanceof Error ? cause.message : t('error.parse')
+}
+
+function isJsonAbort(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === 'AbortError'
 }

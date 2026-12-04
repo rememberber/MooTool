@@ -2964,6 +2964,120 @@ test('Vault settings preserve legacy paths and save paths, Git configuration and
   await expect(settings.getByRole('status')).toHaveText('Git token cleared')
 })
 
+test.describe('JSON background processing and dialogs', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        vaultApi.snapshot = async () => ({
+          ...browserSnapshot, rootPath: '/json-worker-fixture',
+          files: [{ relativePath: 'sample.json', sizeBytes: 19, modifiedAt: 1 }]
+        });
+        vaultApi.read = async () => ({
+          relativePath: 'sample.json', content: '{"item":{"count":3}}', fingerprint: 'fixture', modifiedAt: 1
+        });
+      ` })
+    })
+  })
+
+  test('background validation uses a worker and formatting stops on cancellation or editing', async ({ page }) => {
+    await page.addInitScript(() => {
+      const RealWorker = window.Worker
+      let cancelled = 0
+      window.Worker = class extends RealWorker {
+        private delayed = false
+
+        postMessage(task: { kind?: string; input?: string }): void {
+          if (task.kind === 'inspect' && (task.input?.length ?? 0) > 50_000) {
+            document.documentElement.dataset.jsonLargeWorker = 'true'
+          }
+          if (task.kind === 'format' && task.input?.includes('"hold"')) {
+            this.delayed = true
+            return
+          }
+          super.postMessage(task)
+        }
+
+        terminate(): void {
+          if (this.delayed) document.documentElement.dataset.jsonTasksCancelled = String(++cancelled)
+          super.terminate()
+        }
+      }
+    })
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    const format = page.getByRole('button', { name: 'Format', exact: true })
+    const cancel = page.getByRole('button', { name: 'Cancel processing' })
+    const status = page.locator('.json-statusbar__validation')
+    await expect(editor).toHaveText('{"item":{"count":3}}')
+    await editor.fill(JSON.stringify({ payload: 'x'.repeat(51_000) }))
+    await expect(page.locator('html')).toHaveAttribute('data-json-large-worker', 'true')
+    await expect(status).toContainText('Valid JSON · Object')
+
+    const heldInput = '{"hold":[1,2]}'
+    await editor.fill(heldInput)
+    await format.click()
+    await cancel.click()
+    await expect(page.locator('html')).toHaveAttribute('data-json-tasks-cancelled', '1')
+    await expect(editor).toHaveText(heldInput)
+    await format.click()
+    await expect(cancel).toBeVisible()
+    await editor.fill('{"fresh":4}')
+    await expect(cancel).toHaveCount(0)
+    await expect(page.locator('html')).toHaveAttribute('data-json-tasks-cancelled', '2')
+    await expect(editor).toHaveText('{"fresh":4}')
+    const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1') || '[]'))
+    expect(await history()).toEqual([])
+    await format.click()
+    await expect(editor.locator('.cm-line')).toHaveText(['{', '"fresh": 4', '}'])
+    await expect.poll(history).toEqual([expect.objectContaining({ funcType: 'json', inputText: '{"fresh":4}', outputText: '{\n  "fresh": 4\n}' })])
+  })
+
+  test('input and result dialogs keep the draft until applied and the path picker restores focus', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor).toHaveText('{"item":{"count":3}}')
+    const more = page.locator('.json-toolbar').getByText('More', { exact: true })
+    await more.click()
+    await page.getByRole('button', { name: 'JSON → XML', exact: true }).click()
+    const xml = page.getByRole('dialog', { name: 'JSON to XML' })
+    await expect(xml.getByRole('button', { name: 'Copy', exact: true })).toBeFocused()
+    await expect(xml.getByRole('textbox', { name: 'Output' })).toHaveValue(/<count>3<\/count>/u)
+    await page.keyboard.press('Escape')
+    await expect(xml).toHaveCount(0)
+    await expect(editor).toHaveText('{"item":{"count":3}}')
+
+    if (!await page.getByRole('button', { name: 'JavaBean → JSON', exact: true }).isVisible()) await more.click()
+    await page.getByRole('button', { name: 'JavaBean → JSON', exact: true }).click()
+    const bean = page.getByRole('dialog', { name: 'JavaBean to JSON' })
+    const conversionInput = bean.getByRole('textbox', { name: 'Input' })
+    await expect(conversionInput).toBeFocused()
+    await conversionInput.fill('class Bad {}')
+    await bean.getByRole('button', { name: 'Convert', exact: true }).click()
+    await expect(bean.getByRole('alert')).toHaveText('No convertible Java fields were found')
+    await expect(conversionInput).toHaveValue('class Bad {}')
+    await conversionInput.fill('class Sample { private int count; }')
+    await bean.getByRole('button', { name: 'Convert', exact: true }).click()
+    await expect(bean).toHaveCount(0)
+    await expect(editor.locator('.cm-line')).toHaveText(['{', '"count": 0', '}'])
+
+    await page.getByRole('button', { name: 'Structure and query' }).click()
+    const selectPath = page.getByRole('button', { name: 'Visual picker' })
+    await selectPath.click()
+    const picker = page.getByRole('dialog', { name: 'Select JSON Path' })
+    await picker.getByRole('button', { name: /count.*\$\.count/ }).click()
+    await expect(picker.locator('pre')).toHaveText('0')
+    await picker.getByRole('button', { name: 'Use this path' }).click()
+    await expect(selectPath).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'JSONPath' })).toHaveValue('$.count')
+    await page.getByRole('button', { name: 'Query', exact: true }).click()
+    const result = page.getByRole('dialog', { name: 'JSON Path' })
+    await expect(result.getByRole('textbox', { name: 'Output' })).toHaveValue('0')
+    await result.getByRole('button', { name: 'Use output' }).click()
+    await expect(editor).toHaveText('0')
+  })
+})
+
 test('JSON workspace refreshes a changed Vault path without overwriting unsaved text', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'en-US' }, vault: { jsonPath: '/old-vault' } }))

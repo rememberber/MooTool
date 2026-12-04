@@ -396,6 +396,16 @@ async fn exercise_tool(
         )
         .map_err(|error| error.to_string())?;
         wait_for_command_json(state.inner(), warm_json).await?;
+        app.get_webview(tool_id.webview_label())
+            .ok_or("JSON WebView is unavailable")?
+            .eval("document.querySelector('[data-json-command=format]').click()")
+            .map_err(|error| error.to_string())?;
+        wait_for_command_json(
+            state.inner(),
+            "{\n  \"fixture\": \"second command result with JSON already open\"\n}",
+        )
+        .await
+        .map_err(|error| format!("Background formatting did not finish: {error}"))?;
     }
     if tool_id == ManagedToolId::TextDiff {
         wait_for_text_diff_fixture(state.inner(), "cold restore").await?;

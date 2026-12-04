@@ -1,0 +1,88 @@
+.json-dialog-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.json-dialog-editor textarea,
+.json-path-picker-preview pre {
+  min-width: 0;
+  padding: 10px;
+  color: var(--editor-text);
+  background: var(--editor-surface, var(--surface));
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+}
+
+.json-dialog-editor textarea {
+  min-height: min(40vh, 240px);
+  resize: vertical;
+}
+
+.json-path-picker-list {
+  display: grid;
+  max-height: min(36vh, 280px);
+  overflow: auto;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+}
+
+.json-path-picker-list button {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.7fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 10px;
+  color: var(--text-body);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+  text-align: left;
+}
+
+.json-path-picker-list button:hover,
+.json-path-picker-list button[aria-pressed='true'] {
+  background: var(--control-active);
+}
+
+.json-path-picker-list button > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.json-path-picker-preview {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 0;
+}
+
+.json-path-picker-preview dd,
+.json-path-picker-preview pre {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.json-path-picker-preview pre {
+  max-height: 15vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.json-dialog-error {
+  margin: 8px 0 0;
+  color: var(--error-text);
+  overflow-wrap: anywhere;
+}
+
+.json-task-status {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.json-task-status[role='alert'] {
+  color: var(--error-text);
+  overflow-wrap: anywhere;
+}

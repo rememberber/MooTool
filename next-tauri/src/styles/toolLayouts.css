@@ -63,10 +63,6 @@
   align-self: stretch;
 }
 
-.func-history-modal > div {
-  width: min(760px, 100%);
-}
-
 .calculator-section h2,
 .calculator-log h2 {
   margin: 0 0 12px;
