@@ -871,6 +871,128 @@ test('Quick Note preserves an unsaved draft when a restored folder becomes activ
   expect(await page.evaluate(() => localStorage.getItem('test-copied-note'))).toBe('Unsaved draft in the current folder')
 })
 
+test.describe('Quick Note Git workspace', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+        id: 'sample.md', relativePath: 'sample.md', title: 'Sample', content: 'Original note',
+        syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+      }]))
+      localStorage.setItem('mootool-next-tauri:quick-note-folders:v1', JSON.stringify([
+        { path: 'Moved', createdAt: 1, updatedAt: 1 }
+      ]))
+    })
+    await page.route('**/src/platform/api/quickNoteGitApi.ts', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        const noteKey = 'mootool-next-tauri:quick-notes:v1';
+        const changes = () => [{ path: 'sample.md', status: ' M', conflict: false }];
+        quickNoteGitApi.status = async () => ({
+          ...emptyStatus(), available: true, repository: true, branch: 'main',
+          remote: 'file:///fixture/notes.git', changes: changes()
+        });
+        quickNoteGitApi.diff = async () => ({
+          files: [{ path: 'sample.md', status: ' M', before: 'Original note',
+            after: 'Latest draft', preview: 'text' }]
+        });
+        quickNoteGitApi.action = async ({ action }) => {
+          const notes = JSON.parse(localStorage.getItem(noteKey));
+          const log = JSON.parse(localStorage.getItem('quick-note-git-actions') || '[]');
+          localStorage.setItem('quick-note-git-actions', JSON.stringify([...log, { action, content: notes[0].content }]));
+          if (action === 'pull' || action === 'discard') {
+            const content = action === 'pull' ? 'Pulled note' : 'Original note';
+            localStorage.setItem(noteKey, JSON.stringify(notes.map(note => ({ ...note, content }))));
+          }
+          return { success: true, message: action === 'pull' ? 'Pulled fixture' : 'Git action completed' };
+        };
+      ` })
+    })
+    await page.route('**/src/platform/api/localDataApi.ts', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        const saveNote = localDataApi.saveNote;
+        localDataApi.saveNote = async (...args) => {
+          if (localStorage.getItem('quick-note-fail-save') === 'true') throw new Error('Could not save fixture');
+          if (args[0].content === 'Initial pending edit') {
+            document.documentElement.dataset.quickNoteSavePending = 'true';
+            await new Promise(resolve => window.addEventListener('release-note-save', resolve, { once: true }));
+            const saved = await saveNote(...args);
+            const key = 'mootool-next-tauri:quick-notes:v1';
+            const moved = { ...saved, id: saved.relativePath };
+            localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key))
+              .map(note => note.id === saved.id ? moved : note)));
+            return moved;
+          }
+          return saveNote(...args);
+        };
+      ` })
+    })
+  })
+
+  test('waits for autosave and commits the latest editor content before reloading a pull', async ({ page }) => {
+    await page.goto('/?surface=quick-note')
+    const editor = page.getByRole('textbox', { name: 'Quick Note Markdown content' })
+    await expect(editor).toHaveText('Original note')
+    await page.getByRole('combobox', { name: 'Move to folder' }).selectOption('Moved')
+    await editor.fill('Initial pending edit')
+    await expect(page.locator('html')).toHaveAttribute('data-quick-note-save-pending', 'true')
+    await editor.fill('Latest draft')
+    const opener = page.getByRole('button', { name: 'Git sync', exact: true })
+    await opener.click()
+    const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
+    await expect(git).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new Event('release-note-save')))
+    await git.getByRole('button', { name: 'Commit', exact: true }).click()
+    await expect(git.getByRole('status')).toHaveText('Git action completed')
+    await git.getByRole('button', { name: 'Pull', exact: true }).click()
+    await expect(git.getByRole('status')).toHaveText('Pulled fixture')
+    await page.keyboard.press('Escape')
+    await expect(opener).toBeFocused()
+    await expect(editor).toHaveText('Pulled note')
+    const files = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:quick-notes:v1')!))
+    expect(files).toEqual([expect.objectContaining({ relativePath: 'Moved/sample.md', content: 'Pulled note' })])
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quick-note-git-actions')!))).toEqual([
+      { action: 'commit', content: 'Latest draft' },
+      { action: 'pull', content: 'Latest draft' }
+    ])
+  })
+
+  test('keeps a failed save in the editor and requires confirmation before Git discards it', async ({ page }) => {
+    await page.goto('/?surface=quick-note')
+    const editor = page.getByRole('textbox', { name: 'Quick Note Markdown content' })
+    await expect(editor).toHaveText('Original note')
+    await page.evaluate(() => localStorage.setItem('quick-note-fail-save', 'true'))
+    await editor.fill('Unsaved note')
+    await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+    const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
+    const alert = git.getByRole('alert')
+    await expect(alert).toContainText('The current note could not be saved')
+    await git.getByRole('button', { name: 'Pull', exact: true }).click()
+    await expect(alert).toContainText('The current note could not be saved')
+    expect(await page.evaluate(() => localStorage.getItem('quick-note-git-actions'))).toBeNull()
+
+    await page.evaluate(() => localStorage.removeItem('quick-note-fail-save'))
+    await git.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await git.getByRole('button', { name: /sample\.md/ }).click()
+    const discard = git.getByRole('button', { name: 'Discard', exact: true })
+    await discard.click()
+    const confirmation = git.getByRole('dialog', { name: 'Discard', exact: true })
+    await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(discard).toBeFocused()
+    expect(await page.evaluate(() => localStorage.getItem('quick-note-git-actions'))).toBeNull()
+
+    await discard.click()
+    await confirmation.getByRole('button', { name: 'Discard', exact: true }).click()
+    await expect(git.getByRole('status')).toHaveText('Git action completed')
+    await git.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(editor).toHaveText('Original note')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quick-note-git-actions')!))).toEqual([
+      { action: 'discard', content: 'Unsaved note' }
+    ])
+  })
+})
+
 test('File Preview fills the workspace and restores per-file reading controls', async ({ page }) => {
   await page.goto('/?surface=file-preview')
   const preview = page.locator('.file-preview-workbench')

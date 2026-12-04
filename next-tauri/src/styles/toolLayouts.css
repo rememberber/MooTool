@@ -478,6 +478,49 @@
   border-radius: 12px;
 }
 
+.quick-note-git.quick-note-git--modal {
+  width: 100%;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.quick-note-git--modal .quick-note-git__status,
+.quick-note-git--modal .quick-note-git__status > div,
+.quick-note-git--modal .quick-note-git__change-actions {
+  flex-wrap: wrap;
+}
+
+.quick-note-git--modal :is(.quick-note-git__status > div, .quick-note-git__remote, .quick-note-git__commit, .quick-note-git__change-actions) > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 9px;
+  color: var(--text-body);
+  background: var(--desktop-control-bg, var(--surface));
+  border: 1px solid var(--desktop-control-border, var(--border-control));
+  border-radius: var(--desktop-control-radius, 8px);
+}
+
+.quick-note-git--modal .quick-note-git__notice[role='alert'] {
+  color: var(--error-text);
+}
+
+@media (max-width: 700px) {
+  .quick-note-git--modal .quick-note-git__workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quick-note-git--modal .quick-note-git__list {
+    min-height: 0;
+    max-height: 160px;
+  }
+}
+
 .quick-note-git__status,
 .quick-note-git__remote,
 .quick-note-git__commit,

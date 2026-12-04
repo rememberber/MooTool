@@ -146,7 +146,9 @@ export function QuickNoteSurface() {
   const [dirty, setDirty] = useState(false)
   const [notice, setNotice] = useState<Notice>({ key: 'notice.loading' })
   const [failed, setFailed] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [mutating, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const busy = mutating || saving
   const [findVisible, setFindVisible] = useState(false)
   const [find, setFind] = useState('')
   const [replace, setReplace] = useState('')
@@ -170,9 +172,12 @@ export function QuickNoteSurface() {
   const loadedWorkspace = useRef<string | undefined>(undefined)
   const importedSelection = useRef(false)
   const revisionRef = useRef(0)
+  const saveInFlight = useRef<{ revision: number; promise: Promise<string | false> } | undefined>(undefined)
   const findIndexRef = useRef(0)
   const activeNote = notes.find((note) => note.id === activeId)
   const workspace = settings.vault.quickNotePath.trim() || `${settings.data.directory.trim()}/quick-notes`
+  const editorSnapshot = useRef({ activeNote, draft, dirty, gitOpen, mutating, workspace })
+  editorSnapshot.current = { activeNote, draft, dirty, gitOpen, mutating, workspace }
   const activeTreePath = activeNote
     ? activeNote.relativePath || (activeNote.folderPath ? `${activeNote.folderPath}/${activeNote.id}` : activeNote.id)
     : folderFilter === '*' ? '' : folderFilter
@@ -340,10 +345,12 @@ export function QuickNoteSurface() {
   }, [activeId, draft.content, draft.title])
 
   useEffect(() => {
-    if (!dirty || busy || !activeNote || loadedWorkspace.current !== workspace) return
-    const timer = window.setTimeout(() => { void persistDraft(false) }, 250)
+    if (!dirty || busy || gitOpen || !activeNote || loadedWorkspace.current !== workspace) return
+    const timer = window.setTimeout(() => {
+      if (!editorSnapshot.current.gitOpen) void persistDraft(false)
+    }, 250)
     return () => window.clearTimeout(timer)
-  }, [activeId, activeNote, busy, dirty, draft.color, draft.content, draft.editorFont, draft.folderPath, draft.lineHeight, draft.lineWrapping, draft.syntax, draft.title, workspace])
+  }, [activeNote, busy, dirty, draft, gitOpen, workspace])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -435,20 +442,43 @@ export function QuickNoteSurface() {
 
   function patchDraft(patch: Partial<Draft>): void {
     revisionRef.current += 1
+    editorSnapshot.current = {
+      ...editorSnapshot.current,
+      draft: { ...editorSnapshot.current.draft, ...patch },
+      dirty: true
+    }
     setDraft((current) => ({ ...current, ...patch }))
     setDirty(true)
   }
 
   async function persistDraft(announce: boolean): Promise<string | false> {
-    if (busy || loadedWorkspace.current !== workspace) return false
-    if (!draft.title.trim() && !draft.content.trim()) {
+    const { activeNote, draft: snapshot, mutating, workspace: root } = editorSnapshot.current
+    if (loadedWorkspace.current !== root || mutating) return false
+    const inFlight = saveInFlight.current
+    if (inFlight) {
+      const saved = await inFlight.promise
+      const current = editorSnapshot.current
+      if (!saved || current.workspace !== root || (current.activeNote?.id !== activeNote?.id && current.activeNote?.id !== saved)) return false
+      return inFlight.revision === revisionRef.current ? saved : persistDraft(announce)
+    }
+    if (!snapshot.title.trim() && !snapshot.content.trim()) {
       if (announce) failMessage('notice.empty')
       return false
     }
-    setBusy(true)
+    const revision = revisionRef.current
+    setSaving(true)
+    const promise = saveNoteSnapshot(snapshot, activeNote, root, revision, announce)
+    saveInFlight.current = { revision, promise }
     try {
-      const revision = revisionRef.current
-      const snapshot = draft
+      return await promise
+    } finally {
+      saveInFlight.current = undefined
+      setSaving(false)
+    }
+  }
+
+  async function saveNoteSnapshot(snapshot: Draft, activeNote: QuickNote | undefined, root: string, revision: number, announce: boolean): Promise<string | false> {
+    try {
       const now = Date.now()
       const note: QuickNote = {
         id: activeNote?.id ?? crypto.randomUUID(),
@@ -469,14 +499,21 @@ export function QuickNoteSurface() {
         createdAt: activeNote?.createdAt ?? now,
         updatedAt: now
       }
-      const saved = await localDataApi.saveNote(note, workspace)
-      if (loadedWorkspace.current !== workspace) return false
-      setNotes((items) => sortNotes([saved, ...items.filter((item) => item.id !== saved.id)]))
-      setActiveId(saved.id)
-      const unchanged = revisionRef.current === revision
-      if (unchanged) {
-        setDraft(noteDraft(saved))
-        setDirty(false)
+      const saved = await localDataApi.saveNote(note, root)
+      if (loadedWorkspace.current !== root || editorSnapshot.current.workspace !== root) return false
+      setNotes((items) => sortNotes([saved, ...items.filter((item) => item.id !== saved.id && item.id !== activeNote?.id)]))
+      const current = editorSnapshot.current
+      const stillSelected = current.activeNote?.id === activeNote?.id
+      const unchanged = stillSelected && revisionRef.current === revision
+      if (stillSelected) {
+        editorSnapshot.current = { ...current, activeNote: saved }
+        setActiveId(saved.id)
+        if (unchanged) {
+          const savedDraft = noteDraft(saved)
+          editorSnapshot.current = { ...editorSnapshot.current, draft: savedDraft, dirty: false }
+          setDraft(savedDraft)
+          setDirty(false)
+        }
       }
       recordQuickNoteActivity(activeNote ? 'Update Quick Note' : 'Create Quick Note')
       if (announce) {
@@ -490,7 +527,33 @@ export function QuickNoteSurface() {
     } catch (cause) {
       fail(cause)
       return false
-    } finally { setBusy(false) }
+    }
+  }
+
+  async function prepareGitAction(): Promise<boolean> {
+    const current = editorSnapshot.current
+    if (current.workspace !== workspace || loadedWorkspace.current !== workspace || current.mutating) return false
+    if (!current.activeNote || (!current.dirty && !saveInFlight.current)) return true
+    return Boolean(await persistDraft(false))
+  }
+
+  async function reloadAfterGitChange(): Promise<void> {
+    const before = editorSnapshot.current
+    const revision = revisionRef.current
+    const [loaded, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
+    if (before.workspace !== workspace || editorSnapshot.current.workspace !== workspace || loadedWorkspace.current !== workspace) return
+    const activeNote = before.activeNote
+    const refreshed = activeNote && loaded.find((note) => note.relativePath === activeNote.relativePath || note.id === activeNote.id)
+    setNotes(loaded)
+    setFolders(loadedFolders)
+    if (!activeNote || revision !== revisionRef.current) return
+    if (refreshed) {
+      applyNote(refreshed)
+    } else if (loaded[0]) {
+      applyNote(loaded[0])
+    } else {
+      applyEmptyDraft()
+    }
   }
 
   async function copyPreviousDraft(): Promise<void> {
@@ -1051,7 +1114,10 @@ export function QuickNoteSurface() {
         <span />
         {previousDrafts.length > 0 && <button type="button" onClick={() => void copyPreviousDraft()}><CopyPlus />{t('toolbar.copyPreviousDraft')}</button>}
         <button type="button" disabled={!activeNote} onClick={() => { if (findVisible) { setFindVisible(false); setReplacedCount(0) } else openFind() }}><Search />{t('toolbar.findReplace')}</button>
-        <button type="button" onClick={() => setGitOpen(true)}><GitBranch />{t('tree.git')}</button>
+        <button type="button" onClick={(event) => {
+          event.currentTarget.focus()
+          setGitOpen(true)
+        }}><GitBranch />{t('tree.git')}</button>
       </section>
       <QuickNoteWorkspace treeOpen={treeOpen} replaceOpen={quickReplaceOpen} replace={(
         <aside className="quick-replace-panel">
@@ -1247,16 +1313,12 @@ export function QuickNoteSurface() {
         <code>{session.summary}</code>
       </footer>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      <QuickNoteGitPanel
-        open={gitOpen}
+      {gitOpen && <QuickNoteGitPanel
+        key={workspace}
         onClose={() => setGitOpen(false)}
-        onChanged={() => {
-          void Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()]).then(([loaded, loadedFolders]) => {
-            setNotes(loaded)
-            setFolders(loadedFolders)
-          }).catch(fail)
-        }}
-      />
+        prepareWorkspace={prepareGitAction}
+        onWorkingTreeChange={reloadAfterGitChange}
+      />}
       {entryAction && (
         <div className="shared-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEntryAction(null) }}>
           <form className="shared-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-note-entry-title" onSubmit={(event) => { event.preventDefault(); void submitEntryAction() }}>

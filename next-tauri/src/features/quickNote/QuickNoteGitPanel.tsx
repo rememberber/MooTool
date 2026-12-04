@@ -1,23 +1,26 @@
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import { CloudDownload, CloudUpload, GitBranch, GitCommitHorizontal, RefreshCw, Undo2 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'
 import type { QuickNoteGitAction, QuickNoteGitCommit, QuickNoteGitDiffFile, QuickNoteGitDiffResult, QuickNoteGitStatus } from '../../platform/contracts/quickNoteGit'
 import { DiffCodeEditor, type DiffEditorHandle, type DiffEditorScroll } from '../../shared/DiffCodeEditor'
-import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import { ToolDialog } from '../../shared/ToolDialog'
+import { toProductError } from '../../shared/errors'
 import { useSettings } from '../settings/SettingsProvider'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { gitDiffDecorations, gitDiffLanguage } from './gitDiffDecorations'
 import { quickNoteMessages } from './quickNoteMessages'
 
-export function QuickNoteGitPanel({ open, onClose, onChanged }: {
-  open: boolean
+type GitConfirmation = { action: 'abort-merge' } | { action: 'discard'; path: string }
+const changesWorkingTree = new Set<QuickNoteGitAction>(['pull', 'discard', 'abort-merge', 'resolve-conflict', 'continue-operation'])
+
+export function QuickNoteGitPanel({ onClose, prepareWorkspace, onWorkingTreeChange }: {
   onClose(): void
-  onChanged(): void
+  prepareWorkspace(): Promise<boolean>
+  onWorkingTreeChange(): Promise<void>
 }) {
   const { t } = useLocalizedMessages(quickNoteMessages)
   const { settings } = useSettings()
-  const dialog = useDesktopDialog()
   const [status, setStatus] = useState<QuickNoteGitStatus | null>(null)
   const [history, setHistory] = useState<QuickNoteGitCommit[]>([])
   const [tab, setTab] = useState<'changes' | 'history'>('changes')
@@ -25,58 +28,92 @@ export function QuickNoteGitPanel({ open, onClose, onChanged }: {
   const [diff, setDiff] = useState<QuickNoteGitDiffResult>({ files: [] })
   const [remote, setRemote] = useState('')
   const [message, setMessage] = useState(() => t('git.defaultMessage'))
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(true)
+  const [runningAction, setRunningAction] = useState(false)
+  const [notice, setNotice] = useState<{ text: string; failed: boolean }>()
+  const [confirmation, setConfirmation] = useState<GitConfirmation>()
 
-  const load = useCallback(async () => {
+  async function load(): Promise<void> {
+    const [nextStatus, nextHistory] = await Promise.all([quickNoteGitApi.status(), quickNoteGitApi.history()])
+    setStatus(nextStatus)
+    setHistory(nextHistory)
+    setRemote(nextStatus.remote || settings.vault.gitRemote)
+  }
+
+  async function refresh(): Promise<void> {
     setBusy(true)
     try {
-      const [nextStatus, nextHistory] = await Promise.all([quickNoteGitApi.status(), quickNoteGitApi.history()])
-      setStatus(nextStatus)
-      setHistory(nextHistory)
-      setRemote(nextStatus.remote || settings.vault.gitRemote)
-      setNotice('')
+      const prepared = await prepareWorkspace()
+      await load()
+      setNotice(prepared ? undefined : { text: t('git.saveBlocked'), failed: true })
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : String(cause))
+      reportError(cause)
     } finally {
       setBusy(false)
     }
-  }, [settings.vault.gitRemote])
+  }
 
-  useEffect(() => {
-    if (open) void load()
-  }, [load, open])
+  const loadOnOpen = useEffectEvent(refresh)
+  useEffect(() => { void loadOnOpen() }, [])
+
+  function reportError(cause: unknown): void {
+    setNotice({ text: toProductError(cause).message, failed: true })
+  }
+
+  function close(): void {
+    if (!runningAction) onClose()
+  }
+
+  function clearDiff(): void {
+    setSelected('')
+    setDiff({ files: [] })
+  }
 
   async function run(action: QuickNoteGitAction, extra: { message?: string; remote?: string; path?: string; strategy?: 'ours' | 'theirs' } = {}): Promise<void> {
+    if (busy) return
     setBusy(true)
+    setRunningAction(true)
+    setNotice(undefined)
     try {
+      const refreshNotes = changesWorkingTree.has(action)
+      if ((refreshNotes || action === 'init' || action === 'commit') && !await prepareWorkspace()) {
+        setNotice({ text: t('git.saveBlocked'), failed: true })
+        return
+      }
       const result = await quickNoteGitApi.action({ action, ...extra })
-      setNotice(result.message)
-      if (action === 'pull' || action === 'discard' || action === 'abort-merge' || action === 'resolve-conflict' || action === 'continue-operation') onChanged()
+      if (refreshNotes) {
+        clearDiff()
+        await onWorkingTreeChange()
+      } else if (result.success && action === 'commit') clearDiff()
       await load()
+      setNotice({ text: result.message, failed: !result.success })
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : String(cause))
+      reportError(cause)
+    } finally {
       setBusy(false)
+      setRunningAction(false)
     }
   }
 
   async function showDiff(path: string): Promise<void> {
     setSelected(path)
     setBusy(true)
-    try { setDiff(await quickNoteGitApi.diff({ path })) } catch (cause) { setNotice(cause instanceof Error ? cause.message : String(cause)); setDiff({ files: [] }) } finally { setBusy(false) }
+    try { setDiff(await quickNoteGitApi.diff({ path })) } catch (cause) { reportError(cause); setDiff({ files: [] }) } finally { setBusy(false) }
   }
 
   async function showCommit(commit: QuickNoteGitCommit): Promise<void> {
     setSelected(commit.hash)
     setBusy(true)
-    try { setDiff(await quickNoteGitApi.diff({ commit: commit.hash })) } catch (cause) { setNotice(cause instanceof Error ? cause.message : String(cause)); setDiff({ files: [] }) } finally { setBusy(false) }
+    try { setDiff(await quickNoteGitApi.diff({ commit: commit.hash })) } catch (cause) { reportError(cause); setDiff({ files: [] }) } finally { setBusy(false) }
   }
 
-  if (!open) return null
   const selectedChange = status?.changes.find((change) => change.path === selected)
+  const confirmationTitle = confirmation?.action === 'discard' ? t('git.discard') : t('git.abortMerge')
   return (
-    <div className="quick-note-git-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <section className="quick-note-git" role="dialog" aria-modal="true" aria-label={t('git.title')}>
+    <ToolDialog title={t('git.title')} closeLabel={t('git.close')} onClose={close} width={960} footer={
+      <button className="tool-dialog-command" type="button" disabled={runningAction} onClick={close}>{t('git.close')}</button>
+    }>
+      <section className="quick-note-git quick-note-git--modal" aria-busy={busy}>
         <header className="quick-note-git__status">
           <div>
             <GitBranch size={15} />
@@ -84,17 +121,19 @@ export function QuickNoteGitPanel({ open, onClose, onChanged }: {
             {status?.repository && <span>{t('git.sync', { ahead: String(status.ahead), behind: String(status.behind) })}</span>}
           </div>
           <div>
-            <button type="button" disabled={busy} onClick={() => void load()}><RefreshCw size={13} />{t('git.refresh')}</button>
+            <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => void refresh()}><RefreshCw size={13} />{t('git.refresh')}</button>
             {!status?.repository && <button type="button" disabled={busy || status?.available === false} onClick={() => void run('init')}><GitBranch size={13} />{t('git.init')}</button>}
             {status?.repository && <button type="button" disabled={busy || !status.remote} onClick={() => void run('fetch')}><CloudDownload size={13} />{t('git.fetch')}</button>}
             {status?.repository && <button type="button" disabled={busy || !status.remote || status.merging} onClick={() => void run('pull')}>{t('git.pull')}</button>}
             {status?.repository && <button type="button" disabled={busy || !status.remote || status.merging} onClick={() => void run('push')}><CloudUpload size={13} />{t('git.push')}</button>}
-            {status?.repository && (status.merging || status.conflicts > 0) && <button type="button" disabled={busy} onClick={() => { void dialog.confirm(t('git.confirmAbort'), { dangerous: true }).then((confirmed) => { if (confirmed) return run('abort-merge') }) }}>{t('git.abortMerge')}</button>}
+            {status?.repository && (status.merging || status.conflicts > 0) && <button type="button" disabled={busy} onClick={(event) => {
+              event.currentTarget.focus()
+              setConfirmation({ action: 'abort-merge' })
+            }}>{t('git.abortMerge')}</button>}
             {status?.repository && status.merging && status.conflicts === 0 && <button type="button" disabled={busy} onClick={() => void run('continue-operation')}>{t('git.continueOperation')}</button>}
-            <button type="button" onClick={onClose}>{t('git.close')}</button>
           </div>
         </header>
-        {notice && <p className="quick-note-git__notice">{notice}</p>}
+        {notice && <p className="quick-note-git__notice" role={notice.failed ? 'alert' : 'status'}>{notice.text}</p>}
         {status?.available === false ? <div className="quick-note-git__empty">{t('git.unavailable')}</div> : (
           <>
             <div className="quick-note-git__remote">
@@ -105,19 +144,19 @@ export function QuickNoteGitPanel({ open, onClose, onChanged }: {
             <div className="quick-note-git__workspace">
               <div>
                 <div className="quick-note-git__tabs" role="tablist">
-                  <button className={tab === 'changes' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => { setTab('changes'); setSelected(''); setDiff({ files: [] }) }}>{t('git.changes', { count: status?.changes.length ?? 0 })}</button>
-                  <button className={tab === 'history' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => { setTab('history'); setSelected(''); setDiff({ files: [] }) }}>{t('git.history')}</button>
+                  <button className={tab === 'changes' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" role="tab" aria-selected={tab === 'changes'} disabled={busy} onClick={() => { setTab('changes'); clearDiff() }}>{t('git.changes', { count: status?.changes.length ?? 0 })}</button>
+                  <button className={tab === 'history' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" role="tab" aria-selected={tab === 'history'} disabled={busy} onClick={() => { setTab('history'); clearDiff() }}>{t('git.history')}</button>
                 </div>
                 <div className="quick-note-git__list">
                   {tab === 'changes' ? (
                     status?.changes.length ? status.changes.map((change) => (
-                      <button className={selected === change.path ? 'quick-note-git__item quick-note-git__item--selected' : 'quick-note-git__item'} type="button" key={`${change.status}-${change.path}`} onClick={() => void showDiff(change.path)}>
+                      <button className={selected === change.path ? 'quick-note-git__item quick-note-git__item--selected' : 'quick-note-git__item'} type="button" disabled={busy} key={`${change.status}-${change.path}`} onClick={() => void showDiff(change.path)}>
                         <code>{change.status}</code><span>{change.path}</span>{change.conflict && <em>{t('git.conflict')}</em>}
                       </button>
                     )) : <div className="quick-note-git__empty">{t('git.emptyChanges')}</div>
                   ) : (
                     history.length ? history.map((commit) => (
-                      <button className={selected === commit.hash ? 'quick-note-git__item quick-note-git__item--selected' : 'quick-note-git__item'} type="button" key={commit.hash} onClick={() => void showCommit(commit)}>
+                      <button className={selected === commit.hash ? 'quick-note-git__item quick-note-git__item--selected' : 'quick-note-git__item'} type="button" disabled={busy} key={commit.hash} onClick={() => void showCommit(commit)}>
                         <code>{commit.shortHash}</code><span><strong>{commit.message}</strong><small>{commit.author} · {new Date(commit.date).toLocaleString()}</small></span>
                       </button>
                     )) : <div className="quick-note-git__empty">{t('git.emptyHistory')}</div>
@@ -125,7 +164,10 @@ export function QuickNoteGitPanel({ open, onClose, onChanged }: {
                 </div>
                 {status?.repository && tab === 'changes' && selectedChange && (
                   <div className="quick-note-git__change-actions">
-                    <button type="button" disabled={busy} onClick={() => { void dialog.confirm(t('git.confirmDiscard', { path: selectedChange.path }), { dangerous: true }).then((confirmed) => { if (confirmed) return run('discard', { path: selectedChange.path }) }) }}><Undo2 size={13} />{t('git.discard')}</button>
+                    <button type="button" disabled={busy} onClick={(event) => {
+                      event.currentTarget.focus()
+                      setConfirmation({ action: 'discard', path: selectedChange.path })
+                    }}><Undo2 size={13} />{t('git.discard')}</button>
                     {selectedChange.conflict && <>
                       <button type="button" disabled={busy} onClick={() => void run('resolve-conflict', { path: selectedChange.path, strategy: 'ours' })}>{t('git.useOurs')}</button>
                       <button type="button" disabled={busy} onClick={() => void run('resolve-conflict', { path: selectedChange.path, strategy: 'theirs' })}>{t('git.useTheirs')}</button>
@@ -157,7 +199,22 @@ export function QuickNoteGitPanel({ open, onClose, onChanged }: {
           </>
         )}
       </section>
-    </div>
+      {confirmation && <ToolDialog width={420} title={confirmationTitle} closeLabel={t('git.close')}
+        onClose={() => setConfirmation(undefined)} footer={
+          <>
+            <button className="tool-dialog-command" type="button" data-dialog-initial-focus onClick={() => setConfirmation(undefined)}>
+              {t('note.createCancel')}
+            </button>
+            <button className="tool-dialog-command tool-dialog-command--danger" type="button" onClick={() => {
+              setConfirmation(undefined)
+              void (confirmation.action === 'discard' ? run('discard', { path: confirmation.path }) : run('abort-merge'))
+            }}>{confirmationTitle}</button>
+          </>
+        }>
+        <p className="tool-dialog-message">{confirmation.action === 'discard'
+          ? t('git.confirmDiscard', { path: confirmation.path }) : t('git.confirmAbort')}</p>
+      </ToolDialog>}
+    </ToolDialog>
   )
 }
 
