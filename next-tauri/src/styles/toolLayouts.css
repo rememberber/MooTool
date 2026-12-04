@@ -787,7 +787,6 @@
 .utility-workbench > .translation-main,
 .utility-workbench > .color-grid,
 .utility-workbench > .pdf-table-wrap,
-.utility-workbench > .host-layout,
 .utility-workbench > .network-tab-content,
 .text-diff-workbench > .text-diff-editors {
   flex: 1 1 auto;
@@ -978,29 +977,6 @@
 
 .app-shell--compact .language-menu {
   display: none;
-}
-
-.host-workbench > .host-layout {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  flex: 1 1 auto;
-  min-height: 0;
-  height: 100%;
-}
-
-.host-workbench .host-layout > aside {
-  min-height: 0;
-  overflow: auto;
-  background: var(--surface-soft);
-  border-right: 1px solid var(--border-soft);
-}
-
-.host-workbench .host-editor {
-  min-width: 0;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
 }
 
 .network-workbench .network-diagnostics {

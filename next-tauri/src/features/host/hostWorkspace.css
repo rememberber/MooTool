@@ -1,0 +1,362 @@
+.host-profile-menu {
+  position: fixed;
+  z-index: 40;
+  display: grid;
+  min-width: 156px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.host-profile-menu button {
+  min-height: 30px;
+  padding: 0 9px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.host-profile-menu button:hover,
+.host-profile-menu button:focus-visible {
+  background: var(--navigation-hover, rgb(0 0 0 / 4%));
+  outline: none;
+}
+
+.host-find-replace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.host-find-replace__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.host-find-replace__row > input {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.host-find-replace label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.host-find-replace span {
+  color: var(--subtle);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.host-find-replace button {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.host-find-replace svg {
+  width: 12px;
+  height: 12px;
+}
+
+.host-workbench {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--workspace);
+  container: host / inline-size;
+}
+
+.host-layout {
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.host-profiles,
+.host-editor {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.host-profiles {
+  background: var(--surface-soft);
+}
+
+.host-profiles > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.host-profile-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 29px;
+  padding: 0 7px;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.host-profile-search svg {
+  flex: 0 0 auto;
+}
+
+.host-profile-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-body);
+  font-size: 11px;
+}
+
+.host-profile-search:focus-within {
+  border-color: var(--accent);
+}
+
+.host-search-content {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.host-search-content input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.host-profile-list {
+  flex: 1;
+  min-height: 0;
+  padding: 5px;
+  overflow: auto;
+}
+
+.host-profile-list p {
+  margin: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.host-profile {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 3px;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-body);
+  cursor: pointer;
+  text-align: left;
+}
+
+.host-profile:hover,
+.host-profile--active {
+  background: var(--control);
+}
+
+.host-profile :is(strong, span) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-profile strong {
+  font-size: 12px;
+}
+
+.host-profile span {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.host-profiles > footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.host-icon.toolbar-button {
+  justify-content: center;
+  padding-inline: 6px;
+}
+
+.host-editor {
+  border-inline-start: 1px solid var(--border-soft);
+}
+
+.host-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--toolbar);
+}
+
+.host-name,
+.host-dns-form input {
+  min-width: 0;
+  min-height: 31px;
+  padding: 0 9px;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-body);
+}
+
+.host-name {
+  width: min(300px, 37%);
+  min-width: 128px;
+}
+
+.host-editor-toolbar__drag {
+  flex: 1;
+  align-self: stretch;
+}
+
+.host-editor-toolbar .primary-button {
+  min-height: 32px;
+  padding-inline: 10px;
+}
+
+.host-code-editor {
+  flex: 1;
+  min-height: 0;
+}
+
+.host-code-editor .cm-editor {
+  height: 100%;
+}
+
+.host-code-editor .cm-searchMatch {
+  background: color-mix(in srgb, #e4b64c 38%, transparent);
+  border-bottom: 1px solid #bd902f;
+}
+
+.host-notice {
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-soft);
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.host-notice--error {
+  color: var(--error-text);
+}
+
+.host-system-meta {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.host-system-content {
+  width: 100%;
+  height: min(46vh, 410px);
+  min-height: 140px;
+  padding: 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  background: var(--workspace);
+  color: var(--text-body);
+  font: 12px/1.55 ui-monospace, Menlo, monospace;
+  resize: vertical;
+}
+
+.host-dns-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.host-dns-form input {
+  flex: 1;
+}
+
+.host-dns-addresses {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+@container host (width < 761px) {
+  .host-layout.resizable-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(140px, .43fr) minmax(320px, 1fr);
+    overflow: auto;
+  }
+
+  .host-layout > .resize-separator {
+    display: none;
+  }
+
+  .host-editor {
+    border-inline-start: 0;
+    border-top: 1px solid var(--border-soft);
+  }
+
+  .host-editor-toolbar__drag {
+    display: none;
+  }
+}

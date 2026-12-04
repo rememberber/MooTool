@@ -22,6 +22,95 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+test('Host keeps the profile editor open while viewing system hosts and highlights replacements in place', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/?surface=host')
+  const sidebar = page.locator('.host-profiles')
+  await expect(sidebar.getByRole('button', { name: 'Import', exact: true })).toBeVisible()
+  const editor = page.getByRole('textbox', { name: 'Host profile', exact: true })
+  await editor.fill('sample.test')
+  await editor.press('ControlOrMeta+a')
+  await editor.press('ControlOrMeta+f')
+  const find = page.getByRole('textbox', { name: 'Find', exact: true })
+  await expect(find).toBeFocused()
+  await expect(find).toHaveValue('sample.test')
+  await page.keyboard.press('Escape')
+  await expect(find).toHaveCount(0)
+  await expect(editor).toBeFocused()
+
+  await editor.fill('127.0.0.1 sample.test\n::1 sample.test')
+  await page.getByRole('button', { name: 'Find & replace', exact: true }).click()
+  await expect(page.locator('.host-code-editor .cm-searchMatch')).toHaveCount(2)
+  await page.getByRole('textbox', { name: 'Replace with', exact: true }).fill('renamed.test')
+  await page.getByRole('button', { name: 'Replace all', exact: true }).click()
+  await expect(editor.locator('.cm-line')).toHaveText(['127.0.0.1 renamed.test', '::1 renamed.test'])
+  await page.keyboard.press('Escape')
+
+  await editor.evaluate((element) => element.setAttribute('data-original-editor', ''))
+  const opener = page.getByRole('button', { name: 'View system hosts', exact: true })
+  await opener.click()
+  const system = page.getByRole('dialog', { name: 'System hosts', exact: true })
+  const systemContent = system.getByRole('textbox', { name: 'System hosts', exact: true })
+  await expect(systemContent).toHaveAttribute('readonly', '')
+  await expect(systemContent).toHaveValue(/127\.0\.0\.1 localhost/)
+  await system.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await system.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('127.0.0.1 localhost')
+  await page.keyboard.press('Escape')
+  await expect(system).toHaveCount(0)
+  await expect(opener).toBeFocused()
+  await expect(editor).toHaveAttribute('data-original-editor', '')
+  await expect(editor).toContainText('renamed.test')
+
+  await page.getByRole('button', { name: 'Resolve hostname', exact: true }).click()
+  const dns = page.getByRole('dialog', { name: 'Resolve hostname', exact: true })
+  await dns.getByRole('button', { name: 'Resolve', exact: true }).click()
+  await expect(dns.getByText('127.0.0.1', { exact: true })).toBeVisible()
+})
+
+test('Host ignores outdated search responses and preserves typing during initial profile loading', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:host-profiles:v2', JSON.stringify(['Alpha', 'Beta'].map((name, index) => ({
+      id: index + 1, name, content: '# Profile ' + name, createTime: '2025-06-15 16:30:00', modifiedTime: '2025-06-15 16:30:00'
+    }))))
+  })
+  await page.route('**/src/platform/api/localDataApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const list = localDataApi.listHostProfiles;
+      localDataApi.listHostProfiles = async (keyword, includeContent) => {
+        const result = await list(keyword, includeContent);
+        if (!keyword || keyword === 'Alpha') {
+          const key = keyword || 'initial';
+          document.documentElement.dataset.hostSearchPending = key;
+          await new Promise(resolve => window.addEventListener('resume-host-search-' + key, resolve, { once: true }));
+          document.documentElement.dataset.hostSearchReleased = key;
+        }
+        return result;
+      };
+    ` })
+  })
+  await page.goto('/?surface=host')
+  await expect(page.locator('html')).toHaveAttribute('data-host-search-pending', 'initial')
+  const editor = page.getByRole('textbox', { name: 'Host profile', exact: true })
+  await editor.fill('# Unsaved draft')
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-host-search-initial')))
+  const list = page.locator('.host-profile-list')
+  await expect(list.getByRole('button')).toHaveCount(2)
+  await expect(editor).toHaveText('# Unsaved draft')
+
+  const search = page.getByRole('textbox', { name: 'Search profiles' })
+  await search.fill('Alpha')
+  await expect(page.locator('html')).toHaveAttribute('data-host-search-pending', 'Alpha')
+  await search.fill('Beta')
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await expect(list.getByRole('button', { name: /^Beta/ })).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-host-search-Alpha')))
+  await expect(page.locator('html')).toHaveAttribute('data-host-search-released', 'Alpha')
+  await expect(list.getByRole('button', { name: /^Alpha/ })).toHaveCount(0)
+  await expect(editor).toHaveText('# Unsaved draft')
+})
+
 test('crypto keeps paired editors independent and restores reverse operations to the original sides', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=crypto')
