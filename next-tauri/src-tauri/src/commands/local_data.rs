@@ -1,23 +1,27 @@
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use serde::Serialize;
 use tauri::{Emitter, Manager};
 
 use crate::{
     contracts::error::AppResult,
     contracts::local_data::{
         BoardMessage, FavoriteFolder, FuncHistoryRecord, HostProfile, NamedFavorite, QuickNote,
-        QuickNoteAttachment, QuickNoteAttachmentDataRequest, QuickNoteAttachmentImportRequest,
-        QuickNoteFolder, SaveFuncHistoryInput, SaveHostProfileInput, SaveNamedFavoriteInput,
+        QuickNoteAttachmentDataRequest, QuickNoteAttachmentImportRequest, QuickNoteFolder,
+        SaveFuncHistoryInput, SaveHostProfileInput, SaveNamedFavoriteInput,
         SaveTranslationWordInput, SystemHostsFile, ToolFavorite, TranslationHistory,
         TranslationWord,
     },
-    repositories::{local_data::LocalDataRepository, settings::SettingsRepository},
+    repositories::{
+        local_data::LocalDataRepository,
+        quick_note_vault::{MAX_ATTACHMENT_BYTES, QuickNoteVault, image_mime},
+        settings::SettingsRepository,
+    },
 };
 
 pub const LOCAL_DATA_CHANGED_EVENT: &str = "mootool://local-data-changed";
@@ -308,120 +312,92 @@ pub fn delete_tool_favorite(
     Ok(deleted)
 }
 
-#[tauri::command]
-pub fn list_quick_note_attachments(
-    repository: tauri::State<'_, LocalDataRepository>,
-    note_id: String,
-) -> AppResult<Vec<QuickNoteAttachment>> {
-    Ok(repository.list_note_attachments(&note_id)?)
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedQuickNoteAttachment {
+    name: String,
+    relative_path: String,
+    markdown: String,
+    data_url: String,
 }
 
 #[tauri::command]
 pub fn import_quick_note_attachment(
     app: tauri::AppHandle,
-    repository: tauri::State<'_, LocalDataRepository>,
     request: QuickNoteAttachmentImportRequest,
-) -> AppResult<QuickNoteAttachment> {
-    let path = PathBuf::from(&request.source_path);
-    let metadata = fs::symlink_metadata(&path)
+) -> AppResult<ImportedQuickNoteAttachment> {
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &request.workspace)?;
+    Ok(import_attachment_path(
+        &vault,
+        &PathBuf::from(request.source_path),
+    )?)
+}
+
+fn import_attachment_path(
+    vault: &QuickNoteVault,
+    path: &std::path::Path,
+) -> Result<ImportedQuickNoteAttachment, String> {
+    let metadata = fs::symlink_metadata(path)
         .map_err(|error| format!("failed to inspect attachment source: {error}"))?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
+    if !metadata.is_file() {
         return Err("attachment source must be a regular file".into());
     }
-    if metadata.len() > 20 * 1024 * 1024 {
+    if metadata.len() == 0 || metadata.len() > MAX_ATTACHMENT_BYTES {
         return Err("Attachment exceeds 20 MB limit".into());
     }
-    let name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .ok_or_else(|| "attachment filename must be valid UTF-8".to_string())?
-        .to_string();
-    let data = fs::read(&path).map_err(|error| format!("failed to read attachment: {error}"))?;
-    let extension = PathBuf::from(&name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_string();
-    let saved = store_vault_attachment(
-        &app,
-        &repository,
-        &request.id,
-        &request.note_id,
-        &extension,
-        request.created_at,
-        &data,
-    )?;
-    emit_changed(&app, "quick-note-attachment")?;
-    Ok(saved)
+    let extension = image_extension(path);
+    let data = fs::read(path).map_err(|error| format!("failed to read attachment: {error}"))?;
+    store_quick_note_attachment(vault, &extension, &data)
 }
 
 #[tauri::command]
 pub fn import_quick_note_attachment_data(
     app: tauri::AppHandle,
-    repository: tauri::State<'_, LocalDataRepository>,
     request: QuickNoteAttachmentDataRequest,
-) -> AppResult<QuickNoteAttachment> {
-    if request.data_base64.len() > 28 * 1024 * 1024 {
-        return Err("Attachment exceeds 20 MB limit".into());
-    }
-    let data = BASE64
-        .decode(&request.data_base64)
-        .map_err(|_| "attachment data is not valid Base64".to_string())?;
-    if data.is_empty() || data.len() > 20 * 1024 * 1024 {
-        return Err("Attachment exceeds 20 MB limit".into());
-    }
-    let expected_mime_type = attachment_mime_type(&request.name);
-    if !request.mime_type.starts_with("image/") || expected_mime_type != request.mime_type {
-        return Err("Unsupported image attachment".into());
-    }
-    validate_image_attachment_signature(&request.mime_type, &data)?;
-    let extension = PathBuf::from(&request.name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_string();
-    let saved = store_vault_attachment(
-        &app,
-        &repository,
-        &request.id,
-        &request.note_id,
-        &extension,
-        request.created_at,
-        &data,
-    )?;
-    emit_changed(&app, "quick-note-attachment")?;
-    Ok(saved)
+) -> AppResult<ImportedQuickNoteAttachment> {
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &request.workspace)?;
+    Ok(import_attachment_data(
+        &vault,
+        &request.mime_type,
+        &request.data_base64,
+    )?)
 }
 
-fn store_vault_attachment(
-    app: &tauri::AppHandle,
-    repository: &LocalDataRepository,
-    id: &str,
-    note_id: &str,
+fn import_attachment_data(
+    vault: &QuickNoteVault,
+    mime_type: &str,
+    data_base64: &str,
+) -> Result<ImportedQuickNoteAttachment, String> {
+    if data_base64.len() > 28 * 1024 * 1024 {
+        return Err("Attachment exceeds 20 MB limit".into());
+    }
+    let extension = match mime_type {
+        "image/png" => ".png",
+        "image/jpeg" => ".jpg",
+        "image/gif" => ".gif",
+        "image/bmp" => ".bmp",
+        "image/webp" => ".webp",
+        _ => return Err("Unsupported image attachment".into()),
+    };
+    let data = BASE64
+        .decode(data_base64)
+        .map_err(|_| "attachment data is not valid Base64".to_string())?;
+    store_quick_note_attachment(vault, extension, &data)
+}
+
+fn store_quick_note_attachment(
+    vault: &QuickNoteVault,
     extension: &str,
-    created_at: i64,
     data: &[u8],
-) -> Result<QuickNoteAttachment, String> {
-    let vault = super::quick_note_files::open_vault(app)?;
+) -> Result<ImportedQuickNoteAttachment, String> {
+    validate_image_attachment_signature(image_mime(extension), data)?;
     let stored = vault.store_attachment(data, extension)?;
-    let attachment = QuickNoteAttachment {
-        id: id.into(),
-        note_id: note_id.into(),
+    Ok(ImportedQuickNoteAttachment {
         name: stored.name,
-        mime_type: stored.mime_type.clone(),
-        size_bytes: stored.size_bytes,
-        created_at,
-        relative_path: stored.relative_path.clone(),
+        relative_path: stored.relative_path,
         markdown: stored.markdown,
         data_url: format!("data:{};base64,{}", stored.mime_type, BASE64.encode(data)),
-    };
-    match repository.save_note_attachment(attachment.clone(), data) {
-        Ok(saved) => Ok(saved),
-        Err(error) => {
-            let _ = vault.delete_attachment(&stored.relative_path);
-            Err(error)
-        }
-    }
+    })
 }
 
 fn validate_image_attachment_signature(mime_type: &str, data: &[u8]) -> Result<(), String> {
@@ -439,98 +415,22 @@ fn validate_image_attachment_signature(mime_type: &str, data: &[u8]) -> Result<(
 }
 
 #[tauri::command]
-pub fn export_quick_note_attachment(
-    app: tauri::AppHandle,
-    repository: tauri::State<'_, LocalDataRepository>,
-    id: String,
-    destination_path: String,
-) -> AppResult<()> {
-    let (attachment, sqlite_data) = repository.note_attachment_data(&id)?;
-    let data = super::quick_note_files::open_vault(&app)
-        .ok()
-        .and_then(|vault| {
-            vault
-                .read_attachment(&format!("attachments/{}", attachment.name))
-                .ok()
-        })
-        .unwrap_or(sqlite_data);
-    let destination = PathBuf::from(destination_path);
-    let parent = destination
-        .parent()
-        .ok_or_else(|| "attachment destination has no parent directory".to_string())?;
-    if let Ok(metadata) = fs::symlink_metadata(&destination)
-        && metadata.file_type().is_symlink()
-    {
-        return Err("attachment destination cannot be a symbolic link".into());
-    }
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)
-        .map_err(|error| format!("failed to create temporary attachment export: {error}"))?;
-    temporary
-        .write_all(&data)
-        .and_then(|_| temporary.as_file().sync_all())
-        .map_err(|error| format!("failed to write attachment export: {error}"))?;
-    temporary
-        .persist(&destination)
-        .map_err(|error| format!("failed to finish attachment export: {}", error.error))?;
-    Ok(())
-}
-
-#[tauri::command]
-pub fn delete_quick_note_attachment(
-    app: tauri::AppHandle,
-    repository: tauri::State<'_, LocalDataRepository>,
-    id: String,
-) -> AppResult<bool> {
-    let existing = repository.note_attachment_data(&id).ok();
-    let deleted = repository.delete_note_attachment(&id)?;
-    if deleted {
-        if let Some((attachment, _)) = existing
-            && let Ok(vault) = super::quick_note_files::open_vault(&app)
-        {
-            let _ = vault.delete_attachment(&format!("attachments/{}", attachment.name));
-        }
-        emit_changed(&app, "quick-note-attachment")?;
-    }
-    Ok(deleted)
-}
-
-#[tauri::command]
 pub fn read_quick_note_attachment_file(
     app: tauri::AppHandle,
+    workspace: String,
     relative_path: String,
 ) -> AppResult<String> {
-    let vault = super::quick_note_files::open_vault(&app)?;
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &workspace)?;
     let data = vault.read_attachment(&relative_path)?;
-    let extension = PathBuf::from(&relative_path)
-        .extension()
-        .and_then(|value| value.to_str())
-        .map(|value| format!(".{value}"))
-        .unwrap_or_default();
-    let mime = crate::repositories::quick_note_vault::image_mime(&extension);
+    let mime = image_mime(&image_extension(std::path::Path::new(&relative_path)));
     Ok(format!("data:{mime};base64,{}", BASE64.encode(data)))
 }
 
-fn attachment_mime_type(name: &str) -> &'static str {
-    match PathBuf::from(name)
-        .extension()
+fn image_extension(path: &std::path::Path) -> String {
+    path.extension()
         .and_then(|value| value.to_str())
+        .map(|value| format!(".{}", value.to_ascii_lowercase()))
         .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "bmp" => "image/bmp",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "pdf" => "application/pdf",
-        "json" => "application/json",
-        "md" | "txt" | "log" => "text/plain",
-        "csv" => "text/csv",
-        "zip" => "application/zip",
-        _ => "application/octet-stream",
-    }
 }
 
 fn now_millis() -> i64 {
@@ -1003,7 +903,28 @@ fn emit_changed(app: &tauri::AppHandle, kind: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_hosts_content;
+    use super::*;
+
+    #[test]
+    fn stores_attachments_in_the_vault_without_a_sqlite_note() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let vault = QuickNoteVault::open(directory.path().join("quick-notes")).expect("vault");
+        let data = b"\x89PNG\r\n\x1a\nfixture";
+        let file = directory.path().join("IMAGE.PNG");
+        fs::write(&file, data).expect("image file");
+        let imported = import_attachment_path(&vault, &file).expect("import image path");
+        let pasted =
+            import_attachment_data(&vault, "image/png", &BASE64.encode(data)).expect("paste image");
+        assert_ne!(imported.relative_path, pasted.relative_path);
+        assert_eq!(vault.read_attachment(&pasted.relative_path).unwrap(), data);
+        assert_eq!(
+            vault.read_attachment(&imported.relative_path).unwrap(),
+            data
+        );
+        assert!(import_attachment_data(&vault, "image/jpeg", &BASE64.encode(data)).is_err());
+        fs::write(&file, b"not an image").expect("invalid image file");
+        assert!(import_attachment_path(&vault, &file).is_err());
+    }
 
     #[test]
     fn normalizes_hosts_content_like_electron() {

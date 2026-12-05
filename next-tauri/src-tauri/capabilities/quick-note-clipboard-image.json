@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick-note-clipboard-image",
+  "description": "Read a native clipboard image when a Quick Note paste event exposes no image file.",
+  "webviews": ["tool-quick-note"],
+  "permissions": ["clipboard-manager:allow-read-image", "core:image:allow-rgba", "core:image:allow-size"]
+}

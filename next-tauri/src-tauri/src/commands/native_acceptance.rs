@@ -447,6 +447,7 @@ async fn exercise_tool(
             .await?;
         verify_quick_note_import(app, state.inner()).await?;
         verify_quick_note_workspace_bootstrap(app, state.inner()).await?;
+        verify_quick_note_attachment(app, state.inner()).await?;
     }
     if tool_id == ManagedToolId::Pdf {
         wait_for_session(state.inner(), tool_id).await?;
@@ -855,6 +856,75 @@ async fn verify_quick_note_workspace_bootstrap(
         .map_err(|error| error.to_string())?;
     starter?;
     wait_for_quick_note_fixture(state, imported, &source.content, 2).await
+}
+
+async fn verify_quick_note_attachment(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+) -> Result<(), String> {
+    let vault = super::quick_note_files::open_vault(app)?;
+    fs::write(
+        vault.root().join("External image note.txt"),
+        "---\ntitle: External image note\nsyntax: text/plain\n---\nExternal plain text",
+    )
+    .map_err(|error| error.to_string())?;
+    let webview = app
+        .get_webview(ManagedToolId::QuickNote.webview_label())
+        .ok_or("Quick Note WebView is unavailable")?;
+    let select_note = r#"(() => {
+        const entry = document.querySelector('[data-path="External image note.txt"]');
+        if (!entry) return false;
+        entry.click();
+        return true;
+    })()"#;
+    require(
+        wait_for_webview_predicate(&webview, select_note).await?,
+        "Quick Note did not list the external plain-text file",
+    )?;
+    wait_for_quick_note_fixture(state, "External image note.txt", "External plain text", 3).await?;
+    let sqlite = app.state::<LocalDataRepository>();
+    require(
+        !sqlite
+            .list_notes()?
+            .iter()
+            .any(|note| note.id == "External image note.txt"),
+        "the external Quick Note already has a SQLite row",
+    )?;
+    webview
+        .eval(r#"(() => {
+          const image = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWEQAAAAASUVORK5CYII='), char => char.charCodeAt(0));
+          const data = new DataTransfer();
+          data.items.add(new File([image], 'pasted.png', { type: 'image/png' }));
+          document.querySelector('.quick-note-content .cm-content').dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+          );
+        })()"#)
+        .map_err(|error| error.to_string())?;
+
+    tokio::time::timeout(SESSION_TIMEOUT, async {
+        loop {
+            if let Ok(note) = vault.read("External image note.md")
+                && let Some(relative) = note.content.lines().find_map(|line| {
+                    line.strip_prefix("![image](")
+                        .and_then(|path| path.strip_suffix(')'))
+                })
+            {
+                require(
+                    note.metadata.syntax == "text/markdown",
+                    "pasting did not save Markdown syntax",
+                )?;
+                let bytes = vault.read_attachment(relative)?;
+                require(
+                    bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+                    "the image was not stored in the active Vault",
+                )?;
+                return Ok(());
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| "Quick Note did not save the pasted image in the external note".to_string())?
 }
 
 fn queue_text_diff_fixture(app: &AppHandle, left: &str, right: &str) -> Result<(), String> {

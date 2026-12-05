@@ -20,11 +20,11 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
+  ImagePlus,
   LocateFixed,
   NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
-  Paperclip,
   Palette,
   Pencil,
   Replace,
@@ -40,7 +40,7 @@ import {
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { crosshairCursor, rectangularSelection, EditorView } from '@codemirror/view'
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactElement } from 'react'
 import {
   defaultFindReplaceOptions,
   findAllMatches,
@@ -58,7 +58,7 @@ import {
 import { localDataApi } from '../../platform/api/localDataApi'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'
-import { quickNoteAttachmentApi } from '../../platform/api/quickNoteAttachmentApi'
+import { isQuickNoteImageFile, quickNoteAttachmentApi } from '../../platform/api/quickNoteAttachmentApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { normalizeNoteSyntax, sameQuickNote, type QuickNote, type QuickNoteAttachment, type QuickNoteFolder } from '../../platform/contracts/localData'
 import { CodeEditor } from '../../shared/CodeEditor'
@@ -97,6 +97,15 @@ interface Draft {
   syntax: QuickNote['syntax']
 }
 type ViewMode = 'editor' | 'split' | 'preview'
+type AttachmentSource = (workspace: string) => Promise<QuickNoteAttachment | null>
+type AttachmentSelection = { from: number; to: number }
+type AttachmentInsertion = {
+  session: number
+  sourceContent: string
+  selection: AttachmentSelection
+  content: string
+  caret: number
+}
 type QuickNoteMessageKey = LocalizedMessageKey<typeof quickNoteMessages>
 type Notice = { key: QuickNoteMessageKey; values?: MessageValues } | { raw: string }
 
@@ -160,11 +169,9 @@ export function QuickNoteSurface() {
   const [gitOpen, setGitOpen] = useState(false)
   const [treeOpen, setTreeOpen] = useState(true)
   const [quickReplaceOpen, setQuickReplaceOpen] = useState(false)
-  const [nativeDragActive, setNativeDragActive] = useState(false)
   const [createMode, setCreateMode] = useState<'note' | 'folder' | null>(null)
   const [createName, setCreateName] = useState('')
   const [entryAction, setEntryAction] = useState<{ mode: 'rename' | 'move'; node: NoteTreeNode; value: string } | null>(null)
-  const [attachments, setAttachments] = useState<QuickNoteAttachment[]>([])
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [previousDrafts, setPreviousDrafts] = useState<string[]>([])
   const [diskConflict, setDiskConflict] = useState<QuickNote>()
@@ -176,6 +183,8 @@ export function QuickNoteSurface() {
   const checkedDiskRevision = useRef(0)
   const importedSelection = useRef(false)
   const revisionRef = useRef(0)
+  const noteSession = useRef(0)
+  const attachmentQueue = useRef<Promise<AttachmentInsertion | undefined>>(Promise.resolve(undefined))
   const saveInFlight = useRef<{ revision: number; promise: Promise<string | false> } | undefined>(undefined)
   const findIndexRef = useRef(0)
   const activeNote = diskConflict?.id === activeId ? diskConflict : notes.find((note) => note.id === activeId)
@@ -187,6 +196,7 @@ export function QuickNoteSurface() {
     ? activeNote.relativePath || (activeNote.folderPath ? `${activeNote.folderPath}/${activeNote.id}` : activeNote.id)
     : folderFilter === '*' ? '' : folderFilter
   const isMarkdown = Boolean(activeNote) && draft.syntax === 'text/markdown'
+  const editorLanguage = useMemo(() => quickNoteLanguage(draft.syntax), [draft.syntax])
   const outlineVisible = isMarkdown && outlineOpen
   const previewVisible = Boolean(activeNote) && viewMode !== 'editor'
   const markdown = useMemo(
@@ -250,6 +260,7 @@ export function QuickNoteSurface() {
         setDiskConflict(undefined)
       }
       revisionRef.current += 1
+      noteSession.current += 1
       setActiveId('')
       setDraft({
         title: restored.title ?? '', content: restored.content ?? '', tags: restored.tags ?? [],
@@ -274,7 +285,6 @@ export function QuickNoteSurface() {
     if (loadedWorkspace.current !== undefined && loadedWorkspace.current !== workspace) {
       preserveWorkspaceDraft()
       setAttachmentUrls({})
-      setAttachments([])
     }
     let cancelled = false
     const current = () => !cancelled && editorSnapshot.current.workspace === workspace
@@ -332,54 +342,18 @@ export function QuickNoteSurface() {
     }
   }, [activeNote?.relativePath, settingsReady, workspace])
 
-  useEffect(() => {
-    if (!activeNote) {
-      setAttachments([])
-      return
-    }
-    if (loadedWorkspace.current !== workspace) return
-    let active = true
-    void quickNoteAttachmentApi.list(activeNote.id)
-      .then((loaded) => { if (active) setAttachments(loaded) })
-      .catch((cause) => { if (active) fail(cause) })
-    return () => { active = false }
-  }, [activeNote, workspace])
-
   const attachmentKey = useMemo(() => attachmentPaths(draft.content).join('\n'), [draft.content])
   useEffect(() => {
     const missing = (attachmentKey ? attachmentKey.split('\n') : []).filter((path) => path && !attachmentUrls[path])
-    if (!missing.length || !window.__TAURI_INTERNALS__ || loadedWorkspace.current !== workspace) return
+    if (!previewVisible || !missing.length || !window.__TAURI_INTERNALS__ || loadedWorkspace.current !== workspace) return
     let cancelled = false
-    void Promise.all(missing.map(async (path) => [path, await quickNoteAttachmentApi.read(path)] as const)).then((entries) => {
+    void Promise.all(missing.map(async (path) => [path, await quickNoteAttachmentApi.read(workspace, path).catch(() => '')] as const)).then((entries) => {
       if (cancelled) return
-      setAttachmentUrls((current) => {
-        const next = { ...current }
-        for (const [path, url] of entries) if (url) next[path] = url
-        return next
-      })
-    }).catch(() => undefined)
+      const sources = entries.filter(([, url]) => url)
+      if (sources.length) setAttachmentUrls((current) => ({ ...current, ...Object.fromEntries(sources) }))
+    })
     return () => { cancelled = true }
-  }, [attachmentKey, attachmentUrls, workspace])
-
-  useEffect(() => {
-    if (!window.__TAURI_INTERNALS__) return
-    let disposed = false
-    let unlisten: (() => void) | undefined
-    void getCurrentWebview().onDragDropEvent((event) => {
-      if (event.payload.type === 'enter' || event.payload.type === 'over') {
-        setNativeDragActive(true)
-        return
-      }
-      setNativeDragActive(false)
-      if (event.payload.type !== 'drop') return
-      const paths = event.payload.paths.filter((path) => /\.(?:png|jpe?g|gif|bmp|webp)$/i.test(path)).slice(0, 20)
-      if (paths.length) void attachImagePaths(paths)
-    }).then((dispose) => {
-      if (disposed) dispose()
-      else unlisten = dispose
-    }).catch((cause: unknown) => { if (!disposed) fail(cause) })
-    return () => { disposed = true; unlisten?.() }
-  }, [activeId, draft.content, draft.title])
+  }, [attachmentKey, attachmentUrls, previewVisible, workspace])
 
   useEffect(() => {
     if (!dirty || busy || gitOpen || diskConflict || !activeNote || loadedWorkspace.current !== workspace) return
@@ -406,6 +380,7 @@ export function QuickNoteSurface() {
   })
 
   function applyNote(note: QuickNote): void {
+    noteSession.current += 1
     revisionRef.current += 1
     const nextDraft = noteDraft(note)
     editorSnapshot.current = { ...editorSnapshot.current, activeNote: note, diskConflict: undefined, draft: nextDraft, dirty: false }
@@ -417,6 +392,7 @@ export function QuickNoteSurface() {
   }
 
   function applyEmptyDraft(): void {
+    noteSession.current += 1
     revisionRef.current += 1
     const nextDraft = emptyDraft()
     editorSnapshot.current = { ...editorSnapshot.current, activeNote: undefined, diskConflict: undefined, draft: nextDraft, dirty: false }
@@ -424,7 +400,6 @@ export function QuickNoteSurface() {
     setActiveId('')
     setFolderFilter('')
     setDraft(nextDraft)
-    setAttachments([])
     setDirty(false)
     setViewMode('editor')
   }
@@ -457,11 +432,11 @@ export function QuickNoteSurface() {
 
   async function selectFolder(path: string): Promise<void> {
     if (dirty && activeNote && !await persistDraft(false)) return
+    noteSession.current += 1
     revisionRef.current += 1
     setActiveId('')
     setFolderFilter(path)
     setDraft(emptyDraft(path === '*' ? '' : path))
-    setAttachments([])
     setDirty(false)
     setInfoVisible(false)
     setFindVisible(false)
@@ -676,7 +651,7 @@ export function QuickNoteSurface() {
   }
 
   function updateNoteContent(content: string): void {
-    if (content !== draft.content && loadedWorkspace.current === workspace) patchDraft({ content })
+    if (content !== editorSnapshot.current.draft.content && loadedWorkspace.current === workspace) patchDraft({ content })
   }
 
   async function duplicate(): Promise<void> {
@@ -754,10 +729,10 @@ export function QuickNoteSurface() {
       setFolders((current) => sortFolders([saved, ...current.filter((folder) => folder.path !== saved.path)]))
       setCreateMode(null)
       revisionRef.current += 1
+      noteSession.current += 1
       setActiveId('')
       setFolderFilter(saved.path)
       setDraft(emptyDraft(saved.path))
-      setAttachments([])
       setDirty(false)
       recordQuickNoteActivity('Create Quick Note folder')
       succeed('notice.folderCreated', { path: saved.path })
@@ -1097,119 +1072,95 @@ export function QuickNoteSurface() {
     })
   }
 
-  async function importAttachment(): Promise<void> {
-    if (!activeNote || busy) return
-    setBusy(true)
-    try {
-      const attachment = await quickNoteAttachmentApi.chooseAndImport(activeNote.id)
-      if (!attachment) return
-      setAttachments((items) => [attachment, ...items])
-      rememberAttachment(attachment)
-      insertRawMarkdown(attachment.markdown || `![image](attachments/${attachment.name})`)
-      recordQuickNoteActivity('Add Quick Note attachment')
-      succeed('notice.attachmentImported', { name: attachment.name })
-      recordOperation(t('operation.attach'), `${attachment.name} · ${formatBytes(attachment.sizeBytes)}`, 'success')
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
+  function attachmentEditor(): EditorView | undefined {
+    const editor = editorViewRef.current
+    return editor?.dom.isConnected ? editor : undefined
   }
 
-  async function ensureAttachmentNote(suggestedName: string): Promise<string | undefined> {
-    if (activeId) return activeId
-    if (draft.title.trim() || draft.content.trim()) {
-      const savedId = await persistDraft(false)
-      return savedId || undefined
-    }
-    const now = Date.now()
-    const note: QuickNote = {
-      id: crypto.randomUUID(),
-      title: suggestedName.replace(/\.[^.]+$/, '').slice(0, 256) || t('note.untitled'),
-      content: '',
-      tags: [],
-      color: 'default',
-      folderPath: folderFilter === '*' ? '' : folderFilter,
-      editorFont: 'default',
-      lineHeight: 'normal',
-      fontSize: settings.editor.quickNoteFontSize,
-      fontName: settings.editor.quickNoteFontName,
-      lineSpacing: 1,
-      relativePath: '',
-      lineWrapping: settings.editor.softWrap,
-      syntax: 'text/markdown',
-      pinned: false,
-      createdAt: now,
-      updatedAt: now
-    }
-    const saved = await localDataApi.saveNote(note, workspace)
-    setNotes((items) => sortNotes([saved, ...items]))
-    applyNote(saved)
-    recordQuickNoteActivity('Create Quick Note')
-    return saved.id
-  }
+  function enqueueAttachments(sources: AttachmentSource[], requestedSelection?: AttachmentSelection): void {
+    const { activeNote, diskConflict, draft, mutating, workspace: root } = editorSnapshot.current
+    if (!sources.length || !activeNote || diskConflict || mutating || loadedWorkspace.current !== root) return
+    const session = noteSession.current
+    const sourceContent = draft.content
+    const selection = requestedSelection ?? attachmentEditor()?.state.selection.main
+      ?? { from: sourceContent.length, to: sourceContent.length }
+    const stillSelected = () => editorSnapshot.current.workspace === root && noteSession.current === session && Boolean(editorSnapshot.current.activeNote)
 
-  async function attachImageFiles(files: File[]): Promise<void> {
-    const images = files.filter((file) => /^image\/(png|jpeg|gif|bmp|webp)$/.test(file.type)).slice(0, 20)
-    if (!images.length || busy) return
-    try {
-      const noteId = await ensureAttachmentNote(images[0].name || 'Pasted-image.png')
-      if (!noteId) return
-      setBusy(true)
+    attachmentQueue.current = attachmentQueue.current.then(async (previous) => {
+      if (!stillSelected()) return
       const imported: QuickNoteAttachment[] = []
-      for (const file of images) imported.push(await quickNoteAttachmentApi.importImageFile(noteId, file))
-      setAttachments((items) => [...imported, ...items])
-      imported.forEach(rememberAttachment)
-      insertRawMarkdown(imported.map((attachment) => attachment.markdown || `![image](attachments/${attachment.name})`).join('\n'))
-      recordQuickNoteActivity('Paste Quick Note attachment')
-      succeed('notice.imagesAttached', { count: imported.length })
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
-  }
-
-  async function attachImagePaths(paths: string[]): Promise<void> {
-    if (!paths.length || busy) return
-    try {
-      const name = paths[0].split(/[\\/]/).at(-1) || 'Dropped-image.png'
-      const noteId = await ensureAttachmentNote(name)
-      if (!noteId) return
-      setBusy(true)
-      const imported: QuickNoteAttachment[] = []
-      for (const path of paths) imported.push(await quickNoteAttachmentApi.importPath(noteId, path))
-      setAttachments((items) => [...imported, ...items])
-      imported.forEach(rememberAttachment)
-      insertRawMarkdown(imported.map((attachment) => attachment.markdown || `![image](attachments/${attachment.name})`).join('\n'))
+      let failure: unknown
+      for (const source of sources) {
+        try {
+          const attachment = await source(root)
+          if (!stillSelected()) return
+          if (attachment) imported.push(attachment)
+        } catch (cause) {
+          if (!stillSelected()) return
+          failure ??= cause
+        }
+      }
+      if (failure) fail(failure)
+      if (!imported.length) return previous
+      const editor = attachmentEditor()
+      const current = editorSnapshot.current.draft
+      const offset = previous?.session === session && previous.content === current.content
+        && previous.sourceContent === sourceContent && previous.selection.from === selection.from
+        && previous.selection.to === selection.to ? previous.caret : undefined
+      const fallback = editor?.state.selection.main.head ?? current.content.length
+      const target = offset !== undefined ? { from: offset, to: offset }
+        : current.content === sourceContent ? selection : { from: fallback, to: fallback }
+      const from = Math.min(target.from, current.content.length)
+      const to = Math.min(target.to, current.content.length)
+      const before = from > 0 && current.content[from - 1] !== '\n' ? '\n' : ''
+      const after = to < current.content.length && current.content[to] !== '\n' ? '\n' : ''
+      const insertion = before + imported.map((attachment) => attachment.markdown).join('\n') + after
+      const content = current.content.slice(0, from) + insertion + current.content.slice(to)
+      const caret = from + insertion.length
+      if (editor?.state.doc.toString() === current.content) {
+        editor.dispatch({ changes: { from, to, insert: insertion }, selection: { anchor: caret }, scrollIntoView: true })
+        editor.focus()
+      }
+      if (editorSnapshot.current.draft.content !== content || current.syntax !== 'text/markdown') {
+        patchDraft({ content, syntax: 'text/markdown' })
+      }
+      setAttachmentUrls((urls) => {
+        const next = { ...urls }
+        for (const { relativePath, dataUrl } of imported) {
+          if (relativePath) next[relativePath] = dataUrl
+        }
+        return next
+      })
       recordQuickNoteActivity('Add Quick Note attachment')
-      succeed('notice.imagesAttached', { count: imported.length })
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
+      if (!failure) succeed('notice.imagesAttached', { count: imported.length })
+      recordOperation(t('operation.attach'), imported.map(({ name }) => name).join(', '), 'success')
+      return { session, sourceContent, selection, content, caret }
+    }).catch((cause: unknown) => { if (stillSelected()) fail(cause); return undefined })
   }
 
-  function insertRawMarkdown(value: string): void {
-    const selection = editorViewRef.current?.state.selection.main
-    const from = selection?.from ?? draft.content.length
-    const to = selection?.to ?? from
-    const before = from > 0 && !draft.content.slice(0, from).endsWith('\n') ? '\n' : ''
-    const after = to < draft.content.length && !draft.content.slice(to).startsWith('\n') ? '\n' : ''
-    const insertion = `${before}${value}${after}`
-    patchDraft({ content: `${draft.content.slice(0, from)}${insertion}${draft.content.slice(to)}` })
-    window.requestAnimationFrame(() => editorViewRef.current?.dispatch({ selection: { anchor: from + insertion.length }, scrollIntoView: true }))
+  function handleImagePaste(event: ClipboardEvent): void {
+    if (!attachmentEditor()?.dom.contains(event.target as Node)) return
+    const { clipboardData } = event
+    const file = transferredImages(clipboardData)[0]
+    if (!file && !Array.from(clipboardData.types).some((type) => type.startsWith('image/'))
+      && !Array.from(clipboardData.items).some((item) => item.type.startsWith('image/'))) return
+    event.preventDefault()
+    enqueueAttachments([async (root) => {
+      const image = file ?? await clipboardApi.readImageFile()
+      if (!image) throw new Error(t('notice.clipboardImageEmpty'))
+      return quickNoteAttachmentApi.importImageFile(root, image)
+    }])
   }
 
-  async function exportAttachment(attachment: QuickNoteAttachment): Promise<void> {
-    try {
-      const path = await quickNoteAttachmentApi.exportFile(attachment, settings.tools.exportDirectory)
-      if (path) succeed('notice.attachmentExported', { path })
-    } catch (cause) { fail(cause) }
-  }
-
-  async function removeAttachment(attachment: QuickNoteAttachment): Promise<void> {
-    if (!await dialog.confirm(t('confirm.deleteAttachment', { name: attachment.name }), { dangerous: true })) return
-    try {
-      await quickNoteAttachmentApi.delete(attachment.id)
-      setAttachments((items) => items.filter((item) => item.id !== attachment.id))
-      succeed('notice.attachmentDeleted', { name: attachment.name })
-    } catch (cause) { fail(cause) }
-  }
-
-  function rememberAttachment(attachment: QuickNoteAttachment): void {
-    if (attachment.relativePath && attachment.dataUrl) {
-      setAttachmentUrls((current) => ({ ...current, [attachment.relativePath!]: attachment.dataUrl! }))
-    }
+  function handleImageDrop(event: DragEvent): void {
+    if (!hasTransferredFiles(event.dataTransfer)) return
+    event.preventDefault()
+    const editor = attachmentEditor()
+    if (!editor?.dom.contains(event.target as Node)) return
+    const offset = editor.posAtCoords({ x: event.clientX, y: event.clientY })
+    const sources = transferredImages(event.dataTransfer).slice(0, 20)
+      .map((file): AttachmentSource => (root) => quickNoteAttachmentApi.importImageFile(root, file))
+    enqueueAttachments(sources, offset === null ? undefined : { from: offset, to: offset })
   }
 
   function succeed(key: QuickNoteMessageKey, values?: MessageValues): void { setNotice({ key, values }); setFailed(false) }
@@ -1217,7 +1168,15 @@ export function QuickNoteSurface() {
   function fail(cause: unknown): void { setNotice({ raw: toProductError(cause).message }); setFailed(true) }
 
   return (
-    <main className="utility-workbench quick-note-workbench">
+    <main
+      className="utility-workbench quick-note-workbench"
+      onDragOverCapture={(event) => {
+        if (!hasTransferredFiles(event.dataTransfer)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = attachmentEditor()?.dom.contains(event.target as Node) ? 'copy' : 'none'
+      }}
+      onDropCapture={handleImageDrop}
+    >
       <header className="utility-header">
         <h1 className="visually-hidden">{t('title')}</h1>
         <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
@@ -1331,7 +1290,7 @@ export function QuickNoteSurface() {
             <button type="button" title={t('format.document')} disabled={!activeNote || !draft.content.trim() || busy} onClick={() => void formatCurrent()}><WandSparkles /></button>
             <button type="button" title={t('replace.title')} onClick={() => setQuickReplaceOpen((value) => !value)}><Replace /></button>
             <button type="button" title={t('replace.openVault')} onClick={() => void openVault()}><FolderOpen /></button>
-            <button type="button" title={t('attachment.add')} disabled={!activeNote || busy} onClick={() => void importAttachment()}><Paperclip /></button>
+            <button type="button" title={t('attachment.add')} disabled={!activeNote || busy} onClick={() => enqueueAttachments([quickNoteAttachmentApi.chooseAndImport])}><ImagePlus /></button>
             <label className="quick-note-transform"><Sparkles /><select aria-label={t('transform.label')} disabled={!activeNote} value={transform} onChange={(event) => setTransform(event.target.value)}><option value="uppercase">{t('transform.uppercase')}</option><option value="lowercase">{t('transform.lowercase')}</option><option value="trimLines">{t('transform.trimLines')}</option><option value="sortLines">{t('transform.sortLines')}</option><option value="uniqueLines">{t('transform.uniqueLines')}</option><option value="jsonPretty">{t('transform.jsonPretty')}</option></select><button type="button" disabled={!activeNote} onClick={applyQuickTransform}>{t('transform.apply')}</button></label>
             <label><Palette /><select value={draft.color} disabled={!activeNote} aria-label={t('color.label')} onChange={(event) => patchDraft({ color: event.target.value as QuickNote['color'] })}>{NOTE_COLORS.map((color) => <option key={color} value={color}>{t(`color.${color}` as QuickNoteMessageKey)}</option>)}</select></label>
             <label><Folder /><select value={draft.folderPath} disabled={!activeNote} aria-label={t('folder.move')} onChange={(event) => patchDraft({ folderPath: event.target.value })}><option value="">{t('folder.root')}</option>{folders.map((folder) => <option key={folder.path} value={folder.path}>{folder.path}</option>)}</select></label>
@@ -1380,23 +1339,20 @@ export function QuickNoteSurface() {
             </div>
           )}
           <div
-            className={`quick-note-content quick-note-content--${viewMode}${outlineVisible ? ' quick-note-content--outline' : ''}${nativeDragActive ? ' quick-note-content--drag-active' : ''}`}
+            className={`quick-note-content quick-note-content--${viewMode}${outlineVisible ? ' quick-note-content--outline' : ''}`}
             style={{ ['--quick-note-note-font-size' as string]: `${draft.fontSize}px`, ['--quick-note-note-font-family' as string]: cssFontFamily(draft.fontName), ['--quick-note-note-line-spacing' as string]: String(draft.lineSpacing) }}
-            onDragOver={window.__TAURI_INTERNALS__ ? undefined : (event) => event.preventDefault()}
-            onDrop={window.__TAURI_INTERNALS__ ? undefined : (event) => { event.preventDefault(); void attachImageFiles([...event.dataTransfer.files]) }}
-            onPaste={(event) => { const images = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/')); if (images.length) { event.preventDefault(); void attachImageFiles(images) } }}
+            onPasteCapture={handleImagePaste}
           >
             {activeNote ? (
               <>
-                {nativeDragActive && <div className="quick-note-image-drop"><Paperclip />{t('attachment.dropImages')}</div>}
                 {viewMode === 'split' ? (
                   <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
-                    <CodeEditor key={draft.syntax} ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} extensions={[...quickNoteLanguage(draft.syntax), ...QUICK_NOTE_EDITOR_EXTENSIONS]} />
+                    <CodeEditor ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS} />
                     <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} />
                   </ResizableColumns>
                 ) : (
                   <>
-                    {viewMode !== 'preview' && <CodeEditor key={draft.syntax} ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} extensions={[...quickNoteLanguage(draft.syntax), ...QUICK_NOTE_EDITOR_EXTENSIONS]} />}
+                    {viewMode !== 'preview' && <CodeEditor ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS} />}
                     {viewMode !== 'editor' && <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} />}
                   </>
                 )}
@@ -1420,7 +1376,6 @@ export function QuickNoteSurface() {
               </>
             ) : <div className="quick-note-select-empty">{t('status.empty')}</div>}
           </div>
-          {!!attachments.length && <div className="quick-note-attachments"><strong><Paperclip />{t('attachment.title', { count: attachments.length })}</strong><div>{attachments.map((attachment) => <span key={attachment.id}><button type="button" title={t('attachment.export')} onClick={() => void exportAttachment(attachment)}><Download />{attachment.name}<small>{formatBytes(attachment.sizeBytes)}</small></button><button type="button" aria-label={t('attachment.delete', { name: attachment.name })} onClick={() => void removeAttachment(attachment)}><X /></button></span>)}</div></div>}
           <footer className="quick-note-statusbar">
             <span>{activeNote ? activeNote.relativePath || activeTreePath : t('status.empty')}</span>
             <span>{activeNote ? t(dirty ? 'status.unsaved' : 'status.saved') : ''}</span>
@@ -1485,6 +1440,19 @@ function NotePreview({ previewRef, value, html }: {
   return html === undefined
     ? <article ref={previewRef} className="quick-note-preview"><pre>{value}</pre></article>
     : <article ref={previewRef} className="quick-note-preview" dangerouslySetInnerHTML={{ __html: html }} />
+}
+
+function transferredImages(data: DataTransfer): File[] {
+  const files = Array.from(data.files).filter(isQuickNoteImageFile)
+  if (files.length) return files
+  return Array.from(data.items).flatMap((item) => {
+    const file = item.kind === 'file' ? item.getAsFile() : null
+    return file && isQuickNoteImageFile(file) ? [file] : []
+  })
+}
+
+function hasTransferredFiles(data: DataTransfer): boolean {
+  return data.files.length > 0 || data.types.includes('Files') || Array.from(data.items).some((item) => item.kind === 'file')
 }
 
 function attachmentPaths(content: string): string[] {
@@ -1603,4 +1571,3 @@ function formatNoteDate(value: number | undefined, locale: string): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString(locale)
 }
 const NOTE_COLORS: QuickNote['color'][] = ['default', 'coral', 'yellow', 'green', 'blue', 'purple', 'red']
-function formatBytes(value: number): string { return value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / (1024 * 1024)).toFixed(1)} MB` }

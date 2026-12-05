@@ -7704,7 +7704,7 @@ main.http-workbench {
   display: grid;
   min-width: 0;
   min-height: 0;
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
 }
 
 .quick-note-editor > header {
@@ -7937,21 +7937,6 @@ main.http-workbench {
 .quick-note-code--line-normal .cm-scroller { line-height: 1.6; }
 .quick-note-code--line-relaxed .cm-scroller { line-height: 2; }
 
-.quick-note-image-drop {
-  position: absolute;
-  z-index: 6;
-  inset: 10px;
-  display: grid;
-  place-items: center;
-  gap: 8px;
-  border: 2px dashed var(--accent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent-soft) 92%, transparent);
-  color: var(--accent-strong);
-  font-weight: 700;
-  pointer-events: none;
-}
-
 .quick-note-info {
   display: grid;
   margin: 0;
@@ -8017,7 +8002,7 @@ main.http-workbench {
   background: var(--toolbar, var(--surface-muted));
   color: var(--text-muted, var(--subtle));
   font-size: 10px;
-  grid-row: 6;
+  grid-row: 5;
 }
 
 .quick-note-statusbar span:first-child {
@@ -8025,40 +8010,6 @@ main.http-workbench {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.quick-note-attachments {
-  display: flex;
-  min-width: 0;
-  min-height: 34px;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  overflow-x: auto;
-  border-top: 1px solid var(--border);
-  background: var(--surface-muted);
-  grid-row: 5;
-}
-
-.quick-note-attachments > strong,
-.quick-note-attachments > strong svg {
-  flex: 0 0 auto;
-}
-
-.quick-note-attachments > strong {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 8px;
-}
-
-.quick-note-attachments > strong svg { width: 11px; }
-.quick-note-attachments > div { display: flex; gap: 4px; }
-.quick-note-attachments > div > span { display: flex; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); }
-.quick-note-attachments button { display: inline-flex; min-height: 25px; align-items: center; gap: 4px; padding: 0 6px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 8px; }
-.quick-note-attachments button + button { padding-inline: 4px; color: var(--danger); }
-.quick-note-attachments button svg { width: 10px; }
-.quick-note-attachments small { color: var(--subtle); font-size: 7px; }
 
 .quick-note-preview {
   min-height: 0;

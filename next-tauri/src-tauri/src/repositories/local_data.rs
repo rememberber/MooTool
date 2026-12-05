@@ -1,3 +1,6 @@
+#[cfg(test)]
+use crate::contracts::local_data::QuickNoteAttachment;
+
 use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup, params};
@@ -10,11 +13,10 @@ use crate::contracts::{
     backup::{DATABASE_SCHEMA_VERSION, QuickNoteBackup},
     image::ImageAssetSummary,
     local_data::{
-        BoardMessage, HostProfile, OperationHistory, QuickNote, QuickNoteAttachment,
-        QuickNoteFolder, SaveHostProfileInput, SaveTranslationHistoryInput,
-        SaveTranslationWordInput, ToolFavorite, TranslationHistory, TranslationWord,
-        validate_host_content, validate_host_name, validate_note_folder_path, validate_note_id,
-        validate_translation_word_fields,
+        BoardMessage, HostProfile, OperationHistory, QuickNote, QuickNoteFolder,
+        SaveHostProfileInput, SaveTranslationHistoryInput, SaveTranslationWordInput, ToolFavorite,
+        TranslationHistory, TranslationWord, validate_host_content, validate_host_name,
+        validate_note_folder_path, validate_note_id, validate_translation_word_fields,
     },
     network::{
         HttpRequestHistory, HttpRequestSpec, HttpResponseData, SaveHttpRequestInput,
@@ -437,6 +439,7 @@ impl LocalDataRepository {
             .map_err(database_error)
     }
 
+    #[cfg(test)]
     pub fn list_note_attachments(&self, note_id: &str) -> Result<Vec<QuickNoteAttachment>, String> {
         validate_note_id(note_id)?;
         let connection = self.lock()?;
@@ -465,6 +468,7 @@ impl LocalDataRepository {
         rows.collect::<Result<Vec<_>, _>>().map_err(database_error)
     }
 
+    #[cfg(test)]
     pub fn save_note_attachment(
         &self,
         attachment: QuickNoteAttachment,
@@ -516,6 +520,7 @@ impl LocalDataRepository {
         Ok(attachment)
     }
 
+    #[cfg(test)]
     pub fn note_attachment_data(&self, id: &str) -> Result<(QuickNoteAttachment, Vec<u8>), String> {
         validate_delete_id(id)?;
         self.lock()?
@@ -540,14 +545,6 @@ impl LocalDataRepository {
                     ))
                 },
             )
-            .map_err(database_error)
-    }
-
-    pub fn delete_note_attachment(&self, id: &str) -> Result<bool, String> {
-        validate_delete_id(id)?;
-        self.lock()?
-            .execute("DELETE FROM quick_note_attachments WHERE id = ?1", [id])
-            .map(|affected| affected > 0)
             .map_err(database_error)
     }
 

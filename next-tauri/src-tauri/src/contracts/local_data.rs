@@ -208,6 +208,7 @@ fn default_true() -> bool {
     true
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickNoteAttachment {
@@ -225,6 +226,7 @@ pub struct QuickNoteAttachment {
     pub data_url: String,
 }
 
+#[cfg(test)]
 impl QuickNoteAttachment {
     pub fn validate(&self) -> Result<(), String> {
         validate_id(&self.id)?;
@@ -252,21 +254,16 @@ impl QuickNoteAttachment {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickNoteAttachmentImportRequest {
-    pub id: String,
-    pub note_id: String,
+    pub workspace: String,
     pub source_path: String,
-    pub created_at: i64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickNoteAttachmentDataRequest {
-    pub id: String,
-    pub note_id: String,
-    pub name: String,
+    pub workspace: String,
     pub mime_type: String,
     pub data_base64: String,
-    pub created_at: i64,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

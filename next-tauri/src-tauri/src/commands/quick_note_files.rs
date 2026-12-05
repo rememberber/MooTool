@@ -94,6 +94,17 @@ pub fn open_vault(app: &tauri::AppHandle) -> Result<QuickNoteVault, String> {
     QuickNoteVault::open(vault_root(app, &settings)?)
 }
 
+pub(super) fn open_vault_in_workspace(
+    app: &tauri::AppHandle,
+    workspace: &str,
+) -> Result<QuickNoteVault, String> {
+    let settings = app
+        .state::<crate::repositories::settings::SettingsRepository>()
+        .snapshot();
+    check_workspace(&settings, Some(workspace))?;
+    QuickNoteVault::open(vault_root(app, &settings)?)
+}
+
 pub(super) fn open_vault_with_migration(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,

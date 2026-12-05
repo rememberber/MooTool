@@ -1,113 +1,83 @@
 import { invoke } from '@tauri-apps/api/core'
-import { open, save } from '@tauri-apps/plugin-dialog'
+import { open } from '@tauri-apps/plugin-dialog'
 import type { QuickNoteAttachment } from '../contracts/localData'
 
-const imageExtensions = ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp']
+const imageTypes = new Map([
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['bmp', 'image/bmp'],
+  ['webp', 'image/webp']
+])
+const supportedImageTypes = new Set(imageTypes.values())
 
-export interface QuickNoteAttachmentApi {
-  list(noteId: string): Promise<QuickNoteAttachment[]>
-  chooseAndImport(noteId: string): Promise<QuickNoteAttachment | null>
-  importPath(noteId: string, sourcePath: string): Promise<QuickNoteAttachment>
-  importImageFile(noteId: string, file: File): Promise<QuickNoteAttachment>
-  exportFile(attachment: QuickNoteAttachment, defaultDirectory?: string): Promise<string | null>
-  delete(id: string): Promise<boolean>
-  read(relativePath: string): Promise<string>
+function mimeFromPath(path: string): string | undefined {
+  const extension = /\.([a-z]+)$/i.exec(path)?.[1]
+  return extension ? imageTypes.get(extension.toLowerCase()) : undefined
+}
+
+export function isQuickNoteImageFile(file: File): boolean {
+  return supportedImageTypes.has(file.type) || Boolean(mimeFromPath(file.name))
+}
+
+interface QuickNoteAttachmentApi {
+  chooseAndImport(workspace: string): Promise<QuickNoteAttachment | null>
+  importImageFile(workspace: string, file: File): Promise<QuickNoteAttachment>
+  read(workspace: string, relativePath: string): Promise<string>
 }
 
 const desktopApi: QuickNoteAttachmentApi = {
-  list: (noteId) => invoke<QuickNoteAttachment[]>('list_quick_note_attachments', { noteId }),
-  chooseAndImport: async (noteId) => {
+  chooseAndImport: async (workspace) => {
     const selected = await open({
       multiple: false,
       directory: false,
       title: 'Attach an image to Quick Note',
-      filters: [{ name: 'Images', extensions: imageExtensions }]
+      filters: [{ name: 'Images', extensions: [...imageTypes.keys()] }]
     })
     const sourcePath = Array.isArray(selected) ? selected[0] : selected
-    if (!sourcePath) return null
-    return desktopApi.importPath(noteId, sourcePath)
+    return sourcePath ? invoke('import_quick_note_attachment', { request: { workspace, sourcePath } }) : null
   },
-  importPath: (noteId, sourcePath) => invoke<QuickNoteAttachment>('import_quick_note_attachment', {
-    request: { id: crypto.randomUUID(), noteId, sourcePath, createdAt: Date.now() }
-  }),
-  importImageFile: async (noteId, file) => {
-    if (!/^image\/(png|jpeg|gif|bmp|webp)$/.test(file.type) || file.size === 0 || file.size > 20 * 1024 * 1024) {
-      throw new Error('Only PNG, JPEG, GIF, BMP, or WebP images up to 20 MB can be attached')
-    }
-    return invoke<QuickNoteAttachment>('import_quick_note_attachment_data', {
-      request: {
-        id: crypto.randomUUID(),
-        noteId,
-        name: normalizedImageName(file.name, file.type),
-        mimeType: file.type,
-        dataBase64: await fileBase64(file),
-        createdAt: Date.now()
-      }
+  importImageFile: async (workspace, file) => {
+    const { mimeType, dataUrl } = await readImageFile(file)
+    return invoke('import_quick_note_attachment_data', {
+      request: { workspace, mimeType, dataBase64: dataUrl.slice(dataUrl.indexOf(',') + 1) }
     })
   },
-  exportFile: async (attachment, defaultDirectory) => {
-    const destinationPath = await save({
-      defaultPath: joinDialogPath(defaultDirectory, attachment.name),
-      title: 'Export Quick Note attachment'
-    })
-    if (!destinationPath) return null
-    await invoke('export_quick_note_attachment', { id: attachment.id, destinationPath })
-    return destinationPath
-  },
-  delete: (id) => invoke<boolean>('delete_quick_note_attachment', { id }),
-  read: (relativePath) => invoke<string>('read_quick_note_attachment_file', { relativePath })
+  read: (workspace, relativePath) => invoke('read_quick_note_attachment_file', { workspace, relativePath })
 }
 
 const browserApi: QuickNoteAttachmentApi = {
-  list: async () => [],
-  chooseAndImport: async () => { throw new Error('Quick Note attachments require the Tauri desktop app') },
-  importPath: async () => { throw new Error('Native file drops require the Tauri desktop app') },
-  importImageFile: async (noteId, file) => {
-    const dataUrl = await readFileAsDataUrl(file)
+  chooseAndImport: async () => {
+    throw new Error('The image picker requires the Tauri desktop app')
+  },
+  importImageFile: async (_workspace, file) => {
+    const { dataUrl } = await readImageFile(file)
     return {
-      id: crypto.randomUUID(),
-      noteId,
       name: file.name || 'Pasted-image.png',
-      mimeType: file.type,
-      sizeBytes: file.size,
-      createdAt: Date.now(),
-      dataUrl,
-      markdown: `![image](${dataUrl})`
+      relativePath: '',
+      markdown: `![image](${dataUrl})`,
+      dataUrl
     }
   },
-  exportFile: async () => { throw new Error('Quick Note attachments require the Tauri desktop app') },
-  delete: async () => false,
   read: async () => ''
 }
 
 export const quickNoteAttachmentApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__ ? desktopApi : browserApi
 
-function joinDialogPath(directory: string | undefined, name: string): string {
-  if (!directory) return name
-  if (/[\\/]$/.test(directory)) return `${directory}${name}`
-  return `${directory}${directory.includes('\\') ? '\\' : '/'}${name}`
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
+async function readImageFile(file: File): Promise<{ mimeType: string; dataUrl: string }> {
+  const mimeType = supportedImageTypes.has(file.type) ? file.type : mimeFromPath(file.name)
+  if (!mimeType || file.size === 0 || file.size > 20 * 1024 * 1024) {
+    throw new Error('Only PNG, JPEG, GIF, BMP, or WebP images up to 20 MB can be attached')
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result)
+      else reject(new Error('Unable to read image attachment'))
+    }
     reader.onerror = () => reject(reader.error ?? new Error('Unable to read image attachment'))
-    reader.readAsDataURL(file)
+    reader.readAsDataURL(file.type === mimeType ? file : new Blob([file], { type: mimeType }))
   })
-}
-
-function fileBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
-    reader.onerror = () => reject(reader.error ?? new Error('Unable to read image attachment'))
-    reader.readAsDataURL(file)
-  })
-}
-
-function normalizedImageName(name: string, mimeType: string): string {
-  const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/webp': 'webp' }[mimeType] ?? 'png'
-  const safe = name.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 240)
-  return safe && /\.(?:png|jpe?g|gif|bmp|webp)$/i.test(safe) ? safe : `${safe || 'Pasted-image'}.${extension}`
+  return { mimeType, dataUrl }
 }

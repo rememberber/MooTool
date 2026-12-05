@@ -917,6 +917,88 @@ test('Markdown outline jumps to headings in the editor and the rendered note', a
   await expect(preview).toContainText('Missing attachment')
 })
 
+test('Quick Note queues image pastes at the selection, switches to Markdown and previews both images', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+      id: 'Illustrations.txt', relativePath: 'Illustrations.txt', title: 'Illustrations',
+      content: 'head\nreplace\ntail', syntax: 'text/plain', createdAt: 1, updatedAt: 1
+    }]))
+  })
+  await page.route('**/src/platform/api/quickNoteAttachmentApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const importFile = quickNoteAttachmentApi.importImageFile;
+      quickNoteAttachmentApi.importImageFile = async (root, file) => {
+        if (file.name === 'first.png') {
+          document.documentElement.dataset.imageImportPending = 'true';
+          await new Promise(resolve => window.addEventListener('finish-image-import', resolve, { once: true }));
+        }
+        const attachment = await importFile(root, file);
+        return { ...attachment, markdown: attachment.markdown.replace('[image]', '[' + file.name + ']') };
+      };
+    ` })
+  })
+  await page.goto('/?surface=quick-note')
+  const editor = page.getByRole('textbox', { name: 'Quick Note Markdown content' })
+  await editor.locator('.cm-line').nth(1).dblclick()
+  const paste = (name: string) => editor.evaluate((element, fileName) => {
+    const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWEQAAAAASUVORK5CYII='), (char) => char.charCodeAt(0))
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([bytes], fileName, { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+  }, name)
+  await paste('first.png')
+  await expect(page.locator('html')).toHaveAttribute('data-image-import-pending', 'true')
+  await paste('second.png')
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-image-import')))
+  await expect(editor.locator('.cm-line')).toHaveText([
+    'head', /^!\[first\.png\]\(data:image\/png;base64,/, /^!\[second\.png\]\(data:image\/png;base64,/, 'tail'
+  ])
+  await page.getByRole('button', { name: 'Split', exact: true }).click()
+  const preview = page.locator('.quick-note-preview')
+  await expect(preview.getByRole('img', { name: 'first.png' })).toBeVisible()
+  await expect(preview.getByRole('img', { name: 'second.png' })).toBeVisible()
+  await expect.poll(() => preview.locator('img').evaluateAll((images) =>
+    images.every((image) => (image as HTMLImageElement).naturalWidth === 1))).toBe(true)
+  await expect.poll(() => page.evaluate(() => {
+    const notes = JSON.parse(localStorage.getItem('mootool-next-tauri:quick-notes:v1') ?? '[]')
+    return notes[0]?.syntax
+  })).toBe('text/markdown')
+})
+
+test('Quick Note drops images at the pointer and keeps successful imports if another image fails', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+      id: 'Drop.md', relativePath: 'Drop.md', title: 'Drop',
+      content: 'head\ntarget\ntail', syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+    }]))
+  })
+  await page.route('**/src/platform/api/quickNoteAttachmentApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const importFile = quickNoteAttachmentApi.importImageFile;
+      quickNoteAttachmentApi.importImageFile = (root, file) => file.name === 'broken.png'
+        ? Promise.reject(new Error('Broken image fixture')) : importFile(root, file);
+    ` })
+  })
+  await page.goto('/?surface=quick-note')
+  const lines = page.getByRole('textbox', { name: 'Quick Note Markdown content' }).locator('.cm-line')
+  await lines.last().click()
+  await lines.nth(1).evaluate((line) => {
+    const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWEQAAAAASUVORK5CYII='), (char) => char.charCodeAt(0))
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File([bytes], 'broken.png', { type: 'image/png' }))
+    dataTransfer.items.add(new File([bytes], 'dropped.PNG'))
+    dataTransfer.items.add(new File(['not an image'], 'ignored.txt', { type: 'text/plain' }))
+    const { left, top, height } = line.getBoundingClientRect()
+    line.dispatchEvent(new DragEvent('drop', {
+      dataTransfer, clientX: left + 2, clientY: top + height / 2, bubbles: true, cancelable: true
+    }))
+  })
+  await expect(lines).toHaveText(['head', /^!\[image\]\(data:image\/png;base64,/, 'target', 'tail'])
+  await expect(page.getByText('Broken image fixture')).toBeVisible()
+})
+
 test('Quick Note restores the last selected file by relative path', async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify(

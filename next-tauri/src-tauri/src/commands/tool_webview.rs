@@ -250,10 +250,11 @@ pub(crate) fn open_tool_webview_owned(
         builder
     };
 
-    // File Preview consumes browser File objects. On Windows the native handler
-    // otherwise intercepts drops before they reach the HTML event.
-    #[cfg(target_os = "windows")]
-    let builder = if tool_id == ManagedToolId::FilePreview {
+    // Quick Note uses DOM coordinates to insert images at the editor's drop position.
+    // File Preview also needs HTML drops on Windows to read browser File objects.
+    let uses_html_drop = tool_id == ManagedToolId::QuickNote
+        || (cfg!(target_os = "windows") && tool_id == ManagedToolId::FilePreview);
+    let builder = if uses_html_drop {
         builder.disable_drag_drop_handler()
     } else {
         builder

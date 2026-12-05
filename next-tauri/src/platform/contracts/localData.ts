@@ -121,15 +121,10 @@ export interface FavoriteFolder {
 }
 
 export interface QuickNoteAttachment {
-  id: string
-  noteId: string
   name: string
-  mimeType: string
-  sizeBytes: number
-  createdAt: number
-  relativePath?: string
-  markdown?: string
-  dataUrl?: string
+  relativePath: string
+  markdown: string
+  dataUrl: string
 }
 
 export type BoardMessageColor = 'blue' | 'green' | 'yellow' | 'pink' | 'purple' | 'gray'
