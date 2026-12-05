@@ -2,6 +2,17 @@ import { describe, expect, it, vi } from 'vitest'
 import { CLOSE_REQUESTED_EVENT, createDesktopApi } from './desktopApi'
 
 describe('desktopApi', () => {
+  it('reads and writes the active workspace tool through the desktop commands', async () => {
+    const invoke = vi.fn().mockResolvedValueOnce('calculator').mockResolvedValueOnce(undefined)
+    const api = createDesktopApi(invoke)
+
+    await expect(api.getActiveWorkspaceTool()).resolves.toBe('calculator')
+    await api.setActiveWorkspaceTool('home')
+
+    expect(invoke).toHaveBeenNthCalledWith(1, 'get_active_workspace_tool')
+    expect(invoke).toHaveBeenNthCalledWith(2, 'set_active_workspace_tool', { toolId: 'home' })
+  })
+
   it('resolves close requests through the owned Tauri command', async () => {
     const invoke = vi.fn().mockResolvedValue(undefined)
     const api = createDesktopApi(invoke)

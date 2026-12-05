@@ -40,6 +40,8 @@ impl WindowPlacement {
 pub struct WindowStateFile {
     pub schema_version: u32,
     pub windows: BTreeMap<String, WindowPlacement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_tool_id: Option<String>,
 }
 
 impl Default for WindowStateFile {
@@ -47,6 +49,7 @@ impl Default for WindowStateFile {
         Self {
             schema_version: WINDOW_STATE_SCHEMA_VERSION,
             windows: BTreeMap::new(),
+            active_tool_id: None,
         }
     }
 }

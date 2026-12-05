@@ -18,6 +18,7 @@ const PERSIST_DEBOUNCE: Duration = Duration::from_millis(300);
 struct WindowStateInner {
     file_path: PathBuf,
     current: Mutex<WindowStateFile>,
+    write_lock: Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -32,6 +33,7 @@ impl WindowStateRepository {
         let inner = Arc::new(WindowStateInner {
             file_path,
             current: Mutex::new(state),
+            write_lock: Mutex::new(()),
         });
         let (persist_tx, persist_rx) = mpsc::channel();
         let worker_inner = Arc::clone(&inner);
@@ -56,6 +58,32 @@ impl WindowStateRepository {
             .lock()
             .expect("window state repository poisoned")
             .clone()
+    }
+
+    pub fn active_tool_id(&self) -> Result<Option<String>, String> {
+        Ok(self
+            .inner
+            .current
+            .lock()
+            .map_err(|_| "window state repository poisoned".to_string())?
+            .active_tool_id
+            .clone())
+    }
+
+    pub fn remember_active_tool(&self, tool_id: String) -> Result<(), String> {
+        let mut state = self
+            .inner
+            .current
+            .lock()
+            .map_err(|_| "window state repository poisoned".to_string())?;
+        if state.active_tool_id.as_ref() == Some(&tool_id) {
+            return Ok(());
+        }
+        state.active_tool_id = Some(tool_id);
+        drop(state);
+        self.persist_tx
+            .send(())
+            .map_err(|_| "window state persistence worker stopped".to_string())
     }
 
     pub fn remember_window<R: Runtime>(&self, window: &Window<R>) -> Result<(), String> {
@@ -158,6 +186,10 @@ fn persist_worker(inner: Arc<WindowStateInner>, receiver: mpsc::Receiver<()>) {
 }
 
 fn persist_snapshot(inner: &WindowStateInner) -> Result<(), String> {
+    let _write = inner
+        .write_lock
+        .lock()
+        .map_err(|_| "window state persistence lock poisoned".to_string())?;
     let state = inner
         .current
         .lock()
@@ -261,6 +293,7 @@ mod tests {
         let directory = TempDir::new().expect("temporary directory");
         let path = directory.path().join(WINDOW_STATE_FILE_NAME);
         let repository = WindowStateRepository::open(path.clone()).expect("open state");
+        assert_eq!(repository.active_tool_id(), Ok(None));
         let placement = WindowPlacement {
             x: 32,
             y: 48,
@@ -273,8 +306,16 @@ mod tests {
             .expect("store placement");
         repository.flush().expect("flush state");
 
-        let reopened = WindowStateRepository::open(path).expect("reopen state");
-        assert_eq!(reopened.placement("main"), Some(placement));
+        let reopened = WindowStateRepository::open(path.clone()).expect("reopen state");
+        assert_eq!(reopened.active_tool_id(), Ok(None));
+        reopened
+            .remember_active_tool("calculator".into())
+            .expect("remember tool");
+        reopened.flush().expect("flush tool");
+
+        let restored = WindowStateRepository::open(path).expect("restore workspace");
+        assert_eq!(restored.placement("main"), Some(placement));
+        assert_eq!(restored.active_tool_id(), Ok(Some("calculator".into())));
     }
 
     #[test]

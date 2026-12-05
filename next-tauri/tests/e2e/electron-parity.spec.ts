@@ -22,6 +22,97 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+test('main workspace restores the selected tool and remembers returning home', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'mootool-next-tauri:settings'
+    const settings = JSON.parse(localStorage.getItem(key) ?? '{}')
+    if (settings.layout?.showRecent) return
+    localStorage.setItem(key, JSON.stringify({
+      ...settings,
+      general: { ...settings.general, language: 'en-US' },
+      layout: { ...settings.layout, showRecent: true }
+    }))
+  })
+  await page.goto('/')
+  const navigation = page.locator('.tool-nav')
+  const home = navigation.getByRole('button', { name: 'MooTool', exact: true })
+  const calculator = navigation.getByRole('button', { name: 'Calculator', exact: true })
+  const regex = navigation.getByRole('button', { name: 'Regex', exact: true })
+  const recent = page.locator('.recent-list .recent-item')
+  const history = () => page.evaluate(() => localStorage.getItem('mootool-next-tauri:operation-history:v1'))
+
+  await expect(home).toHaveAttribute('aria-current', 'page')
+  await regex.click()
+  await calculator.click()
+  await expect(calculator).toHaveAttribute('aria-current', 'page')
+  await expect(recent).toHaveText(['Calculator', 'Regex'])
+  const savedHistory = await history()
+  expect(JSON.parse(savedHistory ?? '[]')).toHaveLength(2)
+
+  await page.reload()
+  await expect(calculator).toHaveAttribute('aria-current', 'page')
+  await expect(recent).toHaveText(['Calculator', 'Regex'])
+  expect(await history()).toBe(savedHistory)
+
+  await page.evaluate(() => {
+    const key = 'mootool-next-tauri:operation-history:v1'
+    const records = JSON.parse(localStorage.getItem(key) ?? '[]')
+    localStorage.setItem(key, JSON.stringify([{
+      id: 'saved-regex-test',
+      toolId: 'regex',
+      action: 'Run regex',
+      summary: 'Saved regex test',
+      status: 'success',
+      inputText: 'moo',
+      outputText: '',
+      metadataJson: JSON.stringify({ pattern: 'moo', engine: 'javascript' }),
+      createdAt: Date.now()
+    }, ...records]))
+  })
+  const historyWithRegex = await history()
+  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.getByRole('button', { name: 'Operation history', exact: true }).click()
+  const operations = page.getByRole('dialog', { name: 'Operation history', exact: true })
+  await operations.locator('article').filter({ hasText: 'Saved regex test' })
+    .getByRole('button', { name: 'Restore in tool' }).click()
+  await expect(regex).toHaveAttribute('aria-current', 'page')
+  await page.reload()
+  await expect(regex).toHaveAttribute('aria-current', 'page')
+  await expect(recent).toHaveText(['Calculator', 'Regex'])
+  expect(await history()).toBe(historyWithRegex)
+
+  await home.click()
+  await page.reload()
+  await expect(home).toHaveAttribute('aria-current', 'page')
+  await expect(recent).toHaveText(['Calculator', 'Regex'])
+  expect(await history()).toBe(historyWithRegex)
+
+  await page.evaluate(() => localStorage.setItem('mootool-next-tauri:active-workspace-tool', 'editor-lab'))
+  await page.reload()
+  await expect(home).toHaveAttribute('aria-current', 'page')
+})
+
+test('main workspace keeps explicit navigation when a saved tool finishes loading late', async ({ page }) => {
+  await page.route('**/src/platform/api/desktopApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const loaded = new Promise(resolve => window.addEventListener('load-saved-workspace', resolve, { once: true }));
+      desktopApi.getActiveWorkspaceTool = async () => {
+        await loaded;
+        document.documentElement.dataset.savedWorkspaceLoaded = 'true';
+        return 'regex';
+      };
+    ` })
+  })
+  await page.goto('/')
+  const navigation = page.locator('.tool-nav')
+  const calculator = navigation.getByRole('button', { name: 'Calculator', exact: true })
+  await calculator.click()
+  await page.evaluate(() => window.dispatchEvent(new Event('load-saved-workspace')))
+  await expect(page.locator('html')).toHaveAttribute('data-saved-workspace-loaded', 'true')
+  await expect(calculator).toHaveAttribute('aria-current', 'page')
+})
+
 test('configuration conversion restores both panes and switches back from validation', async ({ page }) => {
   await page.goto('/?surface=config')
   const properties = page.getByRole('textbox', { name: 'Properties editor' })

@@ -192,6 +192,8 @@ pub fn run() {
             commands::secure_credentials::get_deepl_credential_status,
             commands::secure_credentials::set_deepl_api_key,
             commands::desktop::resolve_close_request,
+            commands::desktop::get_active_workspace_tool,
+            commands::desktop::set_active_workspace_tool,
             commands::desktop::sync_tray_quick_actions,
             commands::local_data::list_quick_notes,
             commands::local_data::ensure_quick_note_workspace_document,

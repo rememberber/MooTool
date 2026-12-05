@@ -8,6 +8,7 @@ import type {
 } from '../contracts/desktop'
 
 export const CLOSE_REQUESTED_EVENT = 'mootool://close-requested'
+const ACTIVE_WORKSPACE_TOOL_KEY = 'mootool-next-tauri:active-workspace-tool'
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
 type Listen = (
@@ -20,6 +21,8 @@ export function createDesktopApi(
   listenEvent: Listen = listen
 ): DesktopApi {
   return {
+    getActiveWorkspaceTool: () => invokeCommand<string>('get_active_workspace_tool'),
+    setActiveWorkspaceTool: (toolId) => invokeCommand<void>('set_active_workspace_tool', { toolId }),
     resolveCloseRequest: (decision: DesktopCloseDecision) => invokeCommand<void>(
       'resolve_close_request',
       { decision }
@@ -32,6 +35,8 @@ export function createDesktopApi(
 }
 
 const browserDesktopApi: DesktopApi = {
+  getActiveWorkspaceTool: async () => window.localStorage.getItem(ACTIVE_WORKSPACE_TOOL_KEY) ?? 'home',
+  setActiveWorkspaceTool: async (toolId) => window.localStorage.setItem(ACTIVE_WORKSPACE_TOOL_KEY, toolId),
   resolveCloseRequest: async (decision) => {
     if (decision === 'quit') window.close()
   },

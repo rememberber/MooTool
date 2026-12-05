@@ -1365,11 +1365,43 @@ async fn exercise_isolation(app: &AppHandle) -> Result<String, String> {
         "background window close",
     )?;
     close_and_wait(app, cold_tool).await;
+    verify_workspace_restore(&shell).await?;
     Ok(format!(
-        "isolated sessions {} and {}; cold open and window close preserved the background tool",
+        "isolated sessions {} and {}; cold open, window close and workspace restore passed",
         calculator.session_id.unwrap_or_default(),
         json.session_id.unwrap_or_default()
     ))
+}
+
+async fn verify_workspace_restore(shell: &tauri::Webview) -> Result<(), String> {
+    shell
+        .eval(r#"
+          document.documentElement.dataset.beforeWorkspaceReload = 'true';
+          document.querySelector('button[data-tool-window-action="calculator"]').previousElementSibling.click();
+        "#)
+        .map_err(|error| error.to_string())?;
+    let active_calculator = r#"Boolean(document.querySelector('.nav-button[aria-current="page"] + [data-tool-window-action="calculator"]'))"#;
+    require(
+        wait_for_webview_predicate(shell, active_calculator).await?,
+        "sidebar did not select the calculator in the main workspace",
+    )?;
+    shell
+        .eval("window.location.reload()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            shell,
+            &format!(
+                "!document.documentElement.dataset.beforeWorkspaceReload && {active_calculator}"
+            ),
+        )
+        .await?,
+        "main workspace did not restore the calculator after reload",
+    )?;
+    shell
+        .eval(r#"document.querySelector('.tool-nav button[aria-label="MooTool"]').click()"#)
+        .map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 async fn exercise_stress(app: &AppHandle, cycles: u32) -> Result<String, String> {

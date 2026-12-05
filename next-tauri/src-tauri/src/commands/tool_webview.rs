@@ -880,11 +880,11 @@ impl ManagedToolId {
     }
 }
 
-fn require_shell(caller: &Webview) -> Result<(), String> {
+pub(crate) fn require_shell(caller: &Webview) -> Result<(), String> {
     if caller.label() == SHELL_WEBVIEW_LABEL {
         Ok(())
     } else {
-        Err("tool WebView lifecycle commands are restricted to the main shell".into())
+        Err("this command is restricted to the main shell".into())
     }
 }
 

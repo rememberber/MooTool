@@ -10,7 +10,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    App, AppHandle, Emitter, Manager, Runtime, Window, WindowEvent,
+    App, AppHandle, Emitter, Manager, Runtime, State, Webview, Window, WindowEvent,
     menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, SubmenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -18,6 +18,7 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::{
+    commands::tool_webview::{PRODUCT_TOOLS, require_shell},
     contracts::{
         desktop::CloseDecision,
         error::AppResult,
@@ -776,6 +777,35 @@ pub fn flush_window_state(app: &AppHandle) {
     {
         eprintln!("MooTool Next Tauri could not flush window state: {error}");
     }
+}
+
+fn is_workspace_tool(tool_id: &str) -> bool {
+    tool_id == "home" || PRODUCT_TOOLS.iter().any(|tool| tool.as_str() == tool_id)
+}
+
+#[tauri::command]
+pub fn get_active_workspace_tool(
+    caller: Webview,
+    repository: State<'_, WindowStateRepository>,
+) -> AppResult<String> {
+    require_shell(&caller)?;
+    Ok(repository
+        .active_tool_id()?
+        .filter(|id| is_workspace_tool(id))
+        .unwrap_or_else(|| "home".into()))
+}
+
+#[tauri::command]
+pub fn set_active_workspace_tool(
+    caller: Webview,
+    repository: State<'_, WindowStateRepository>,
+    tool_id: String,
+) -> AppResult<()> {
+    require_shell(&caller)?;
+    if !is_workspace_tool(&tool_id) {
+        return Err("invalid workspace tool".into());
+    }
+    Ok(repository.remember_active_tool(tool_id)?)
 }
 
 #[tauri::command]

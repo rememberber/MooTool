@@ -118,7 +118,7 @@ export function App() {
   const { t: windowLabel } = useLocalizedMessages(toolWebviewMessages)
   const toolWindows = useDetachedToolWindows()
   const workspaceRef = useRef<HTMLElement>(null)
-  const [activeTool, setActiveTool] = useState<ToolId>('home')
+  const [activeTool, setActiveTool] = useState<ToolId | null>(null)
   const [settingsView, setSettingsView] = useState<{ category?: string; visible: boolean }>()
   const settingsOpen = settingsView?.visible === true
   const openSettings = useCallback((category?: string) => setSettingsView({ category, visible: true }), [])
@@ -133,6 +133,26 @@ export function App() {
   const [closeRequest, setCloseRequest] = useState<DesktopCloseRequest>()
   const [rememberCloseChoice, setRememberCloseChoice] = useState(false)
   const openToolRef = useRef<(toolId: ToolId) => void>(() => undefined)
+  const hasNavigated = useRef(false)
+
+  const activateTool = useCallback((toolId: ToolId) => {
+    setActiveTool(toolId)
+    setVisitedTools((current) => current.has(toolId) ? current : new Set([...current, toolId]))
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void desktopApi.getActiveWorkspaceTool().then((toolId) => {
+      if (cancelled || hasNavigated.current) return
+      const tool = productToolCatalog.find((item) => item.id === toolId && item.ready)
+      activateTool(tool?.id ?? 'home')
+    }).catch((cause: unknown) => {
+      if (cancelled || hasNavigated.current) return
+      activateTool('home')
+      setNotice(errorMessage(cause))
+    })
+    return () => { cancelled = true }
+  }, [activateTool])
 
   useEffect(() => {
     if (!notice) return
@@ -331,15 +351,22 @@ export function App() {
       .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool))
   })).filter((group) => group.tools.length > 0), [settings.layout.customGroups])
 
+  function navigateToTool(toolId: ToolId): void {
+    hasNavigated.current = true
+    hideSettings()
+    activateTool(toolId)
+    if (toolId === 'home' || productToolCatalog.some((tool) => tool.id === toolId)) {
+      void desktopApi.setActiveWorkspaceTool(toolId).catch((cause: unknown) => setNotice(errorMessage(cause)))
+    }
+  }
+
   function openTool(toolId: ToolId): void {
     const tool = toolCatalog.find((item) => item.id === toolId)
     if (tool && !tool.ready) {
       setNotice(t('shell.queued', { tool: toolTitle(tool) }))
       return
     }
-    hideSettings()
-    setActiveTool(toolId)
-    setVisitedTools((current) => current.has(toolId) ? current : new Set([...current, toolId]))
+    navigateToTool(toolId)
     setNotice('')
     if (toolId !== 'home' && settingsReady) {
       void historyApi.record({
@@ -377,9 +404,7 @@ export function App() {
       setNotice(errorMessage(error, 'history.restore.queue'))
       return
     }
-    hideSettings()
-    setActiveTool(toolId)
-    setVisitedTools((current) => current.has(toolId) ? current : new Set([...current, toolId]))
+    navigateToTool(toolId)
     setHistoryOpen(false)
     setNotice(t('history.summary.restored', { tool: resolveToolName(toolId) }))
   }
@@ -445,7 +470,7 @@ export function App() {
     settings.layout.compactNavigation ? 'app-shell--compact-nav' : '',
     settings.layout.showSeparators ? 'app-shell--nav-separators' : '',
     settings.appearance.unifiedBackground ? 'app-shell--unified-background' : '',
-    settingsOpen || activeTool !== 'home' ? 'app-shell--immersive-tool' : '',
+    settingsOpen || (activeTool !== null && activeTool !== 'home') ? 'app-shell--immersive-tool' : '',
     settingsOpen ? 'app-shell--settings' : '',
     `app-shell--nav-${settings.layout.navigationStyle}`
   ].filter(Boolean).join(' ')

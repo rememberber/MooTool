@@ -7,6 +7,8 @@ export interface DesktopCloseRequest {
 export type UnlistenDesktop = () => void
 
 export interface DesktopApi {
+  getActiveWorkspaceTool(): Promise<string>
+  setActiveWorkspaceTool(toolId: string): Promise<void>
   resolveCloseRequest(decision: DesktopCloseDecision): Promise<void>
   subscribeCloseRequested(
     listener: (request: DesktopCloseRequest) => void
