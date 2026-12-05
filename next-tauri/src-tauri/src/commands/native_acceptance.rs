@@ -420,6 +420,7 @@ async fn exercise_tool(
         .map_err(|error| format!("Background formatting did not finish: {error}"))?;
         verify_electron_json_vault_import(app).await?;
         verify_json_workspace_bootstrap(app).await?;
+        verify_java_database_json_import(app).await?;
     }
     if tool_id == ManagedToolId::TextDiff {
         wait_for_text_diff_fixture(state.inner(), "cold restore", true).await?;
@@ -740,6 +741,44 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
               && document.querySelector('.json-editor .cm-content')?.textContent === '{"fixture": 9007199254740993,  "fixture": true}')
         "#).await?,
         "JSON workbench could not open the imported JSON",
+    )
+}
+
+async fn verify_java_database_json_import(app: &AppHandle) -> Result<(), String> {
+    let fixture = import_fixture_directory(app)?;
+    {
+        let database = rusqlite::Connection::open(fixture.path().join("MooTool.db"))
+            .map_err(|error| error.to_string())?;
+        database.execute_batch(
+            "CREATE TABLE t_json_beauty (id INTEGER PRIMARY KEY, name TEXT, content TEXT, create_time DATETIME, modified_time DATETIME);
+             INSERT INTO t_json_beauty VALUES (1, 'Example JSON', '{\"legacy\": 9007199254740993,  \"legacy\": true}', NULL, '2025-06-01 10:00:00');"
+        ).map_err(|error| error.to_string())?;
+    }
+    let result = import_fixture(app, ProductImportSource::Java, fixture.path(), |items| {
+        items.vault_files == 1 && items.vault_folders == 0
+    })?;
+    require(
+        result.imported.vault_files == 1,
+        "Java database JSON was not reported as imported",
+    )?;
+    let webview = app
+        .get_webview(ManagedToolId::Json.webview_label())
+        .ok_or("JSON WebView is unavailable")?;
+    require(
+        wait_for_webview_predicate(&webview, r#"(() => {
+            const entry = document.querySelector('[data-path="Imported MooTool Java/Example JSON.json"]')
+            if (!entry) return false
+            entry.click()
+            return true
+        })()"#).await?,
+        "Java database JSON was absent from the open JSON workbench",
+    )?;
+    require(
+        wait_for_webview_predicate(&webview, r#"
+            Boolean(document.querySelector('.json-statusbar [title="Imported MooTool Java/Example JSON.json"]')
+              && document.querySelector('.json-editor .cm-content')?.textContent === '{"legacy": 9007199254740993,  "legacy": true}')
+        "#).await?,
+        "The workbench did not open the original Java database JSON text",
     )
 }
 

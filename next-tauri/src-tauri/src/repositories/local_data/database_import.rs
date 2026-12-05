@@ -16,6 +16,10 @@ pub struct DatabaseImportSource {
 }
 
 impl DatabaseImportSource {
+    pub(crate) fn source_connection(&self) -> Option<&Connection> {
+        self.connection.as_ref()
+    }
+
     pub fn has_http(&self) -> bool {
         self.http.request_count > 0 || self.http.history_count > 0
     }

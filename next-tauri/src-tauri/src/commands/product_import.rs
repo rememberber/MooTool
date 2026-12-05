@@ -217,7 +217,12 @@ pub fn run_product_import(
     if !source.json_vault.is_empty() {
         let result = (|| {
             let root = independent_import_destination(&vault.root()?, &source.source_paths)?;
-            json_vault::install(&root, &source.json_vault, source_product)
+            json_vault::install(
+                &root,
+                &source.json_vault,
+                source_product,
+                source.records.database.source_connection(),
+            )
         })();
         match result {
             Ok(path) => installed.vault_path = Some(path),
@@ -452,14 +457,15 @@ fn scan_resolved_source(
             quick_notes: quick_note_root.display().to_string(),
             json_vault: vault_root.display().to_string(),
         });
-    let quick_notes_migrated = || {
+    let has_database_migration_marker = |root: &Path| {
         source_product == ProductImportSource::Java
-            && quick_note_root
+            && root
                 .join(".migrated-from-db")
                 .symlink_metadata()
                 .is_ok_and(|entry| entry.is_file())
     };
-    let exclude_database_notes = quick_notes_migrated();
+    let exclude_database_notes = has_database_migration_marker(quick_note_root);
+    let exclude_database_json = has_database_migration_marker(vault_root);
     let database_found = validate_optional_file(database_path, MAX_DATABASE_BYTES)?;
     let database_wal_path = sqlite_sidecar_path(database_path, "-wal");
     let database_wal_found =
@@ -540,7 +546,7 @@ fn scan_resolved_source(
         &json_vault.folders,
         b"\0json-vault-folder\0",
     );
-    let fingerprint = if exclude_database_notes {
+    let quick_note_migration_fingerprint = if exclude_database_notes {
         fingerprint_with_folders(
             folder_fingerprint.clone(),
             &[PathBuf::from(".migrated-from-db")],
@@ -548,6 +554,15 @@ fn scan_resolved_source(
         )
     } else {
         folder_fingerprint.clone()
+    };
+    let fingerprint = if exclude_database_json {
+        fingerprint_with_folders(
+            quick_note_migration_fingerprint.clone(),
+            &[PathBuf::from(".migrated-from-db")],
+            b"\0java-json-vault-migrated\0",
+        )
+    } else {
+        quick_note_migration_fingerprint.clone()
     };
     let base_time = now_millis();
     let mut records = if database_found {
@@ -561,6 +576,12 @@ fn scan_resolved_source(
     } else {
         ProductImportRecords::default()
     };
+    if source_product == ProductImportSource::Java
+        && !exclude_database_json
+        && let Some(connection) = records.database.source_connection()
+    {
+        json_vault.scan_java_database(connection)?;
+    }
     let mut images = scan_images(&image_files)?;
     let mut settings_patch = if let Some(bytes) = &settings_bytes {
         match source_product {
@@ -575,7 +596,8 @@ fn scan_resolved_source(
         || validate_optional_file(database_path, MAX_DATABASE_BYTES)? != database_found
         || (database_found && validate_optional_file(&database_wal_path, MAX_DATABASE_BYTES)?)
             != database_wal_found
-        || quick_notes_migrated() != exclude_database_notes
+        || has_database_migration_marker(quick_note_root) != exclude_database_notes
+        || has_database_migration_marker(vault_root) != exclude_database_json
     {
         return Err(
             "source changed while it was being scanned; try again after closing the source product"
@@ -586,6 +608,7 @@ fn scan_resolved_source(
         local_data,
         &[
             &fingerprint,
+            &quick_note_migration_fingerprint,
             &folder_fingerprint,
             &note_fingerprint,
             &legacy_fingerprint,
@@ -595,23 +618,37 @@ fn scan_resolved_source(
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
     let has_history = records.database.tool_history_count() > 0;
     let has_favorites = records.database.has_favorites();
-    let (repair_http, repair_notes, repair_history, repair_favorites, repair_vault) = match status {
-        ProductImportStatus::New => (false, false, false, false, false),
+    let (
+        repair_http,
+        repair_notes,
+        repair_history,
+        repair_favorites,
+        repair_vault,
+        repair_java_json,
+    ) = match status {
+        ProductImportStatus::New => (false, false, false, false, false, false),
         ProductImportStatus::Imported {
             http,
             quick_note_files,
             tool_history,
             tool_favorites,
             json_vault: vault_imported,
+            java_database_json,
         } => (
             has_http && !http,
             has_notes && !quick_note_files,
             has_history && !tool_history,
             has_favorites && !tool_favorites,
-            !json_vault.is_empty() && !vault_imported,
+            json_vault.has_files() && !vault_imported,
+            !json_vault.database_documents.is_empty() && !java_database_json,
         ),
     };
-    let repair = repair_http || repair_notes || repair_history || repair_favorites || repair_vault;
+    let repair = repair_http
+        || repair_notes
+        || repair_history
+        || repair_favorites
+        || repair_vault
+        || repair_java_json;
     if repair {
         records
             .database
@@ -631,13 +668,18 @@ fn scan_resolved_source(
         }
         images.clear();
         if !repair_vault {
-            json_vault = json_vault::VaultSource::default();
+            json_vault.files.clear();
+            json_vault.folders.clear();
+        }
+        if !repair_java_json {
+            json_vault.database_documents.clear();
         }
         settings_patch = SafeSettingsPatch::default();
     }
 
     records.vault_files = json_vault.files.len();
     records.vault_folders = json_vault.folders.len();
+    records.java_database_json_files = json_vault.database_documents.len();
     let mut counts = records.counts();
     counts.quick_notes += quick_notes.notes.len();
     counts.quick_note_folders = quick_notes.folders.len();
@@ -2019,6 +2061,135 @@ mod tests {
     use super::*;
 
     #[test]
+    fn supplements_older_java_imports_with_database_json_without_copying_files_twice() {
+        let source = tempfile::tempdir().unwrap();
+        let source_path = source.path().join("MooTool.db");
+        let vault = source.path().join("json-beauty");
+        fs::create_dir(&vault).unwrap();
+        fs::write(vault.join("sample.json"), r#"{"file":true}"#).unwrap();
+        let database = Connection::open(&source_path).unwrap();
+        database
+            .execute_batch(
+                "
+            CREATE TABLE t_json_beauty (id INTEGER PRIMARY KEY, name TEXT, content TEXT,
+                create_time DATETIME, modified_time DATETIME);
+        ",
+            )
+            .unwrap();
+        let raw = "  { \"id\": 9007199254740993, \"id\": true }\n";
+        database
+            .execute(
+                "INSERT INTO t_json_beauty VALUES (1, 'Sample', ?1, NULL, '1970-01-02 00:00:00Z'),
+                 (2, ' . .Regex/limits.json', '{not validated}', NULL, NULL)",
+                [raw],
+            )
+            .unwrap();
+        drop(database);
+        let original = fs::read(&source_path).unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let target_db = target.path().join("local.sqlite");
+        let repository = LocalDataRepository::open(target_db.clone()).unwrap();
+        let scan = || {
+            scan_resolved_source(
+                source.path(),
+                &repository,
+                ProductImportSource::Java,
+                None,
+                &[],
+            )
+            .unwrap()
+        };
+        let preview = scan();
+        let fingerprint = preview.preview.fingerprint.clone();
+        assert_eq!(preview.preview.items.vault_files, 3);
+        let fresh = target.path().join("fresh");
+        fs::create_dir(&fresh).unwrap();
+        let first = json_vault::install(
+            &fresh,
+            &preview.json_vault,
+            ProductImportSource::Java,
+            preview.records.database.source_connection(),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(first.join("sample.json")).unwrap(),
+            r#"{"file":true}"#
+        );
+        let imported = first.join("Sample (Legacy).json");
+        assert_eq!(fs::read_to_string(&imported).unwrap(), raw);
+        use std::time::{Duration, UNIX_EPOCH};
+        assert_eq!(
+            fs::metadata(imported).unwrap().modified().unwrap(),
+            UNIX_EPOCH + Duration::from_secs(86_400)
+        );
+        assert_eq!(
+            fs::read_to_string(first.join("Regex_limits.json")).unwrap(),
+            "{not validated}"
+        );
+        drop(preview);
+
+        let migration_marker = vault.join(".migrated-from-db");
+        fs::write(&migration_marker, b"done").unwrap();
+        let marked = scan();
+        assert_ne!(marked.preview.fingerprint, fingerprint);
+        assert_eq!(marked.preview.items.vault_files, 1);
+        assert!(marked.json_vault.database_documents.is_empty());
+        drop(marked);
+        fs::remove_file(migration_marker).unwrap();
+
+        let target_connection = Connection::open(target_db).unwrap();
+        target_connection.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'java', 'legacy', 1000, '{"vaultFiles":1,"vaultFolders":0,"javaHttpAndFavorites":true}')"#,
+            [&fingerprint],
+        ).unwrap();
+        let supplement = scan();
+        assert_eq!(supplement.preview.fingerprint, fingerprint);
+        assert_eq!(supplement.preview.items.vault_files, 2);
+        assert!(
+            supplement
+                .preview
+                .warnings
+                .iter()
+                .any(|warning| warning == "missingDataOnly")
+        );
+        assert!(supplement.json_vault.files.is_empty());
+        let second = json_vault::install(
+            &fresh,
+            &supplement.json_vault,
+            ProductImportSource::Java,
+            supplement.records.database.source_connection(),
+        )
+        .unwrap();
+        assert_ne!(second, first);
+        assert!(!second.join("sample.json").exists());
+        assert_eq!(
+            fs::read_to_string(second.join("Sample (Legacy).json")).unwrap(),
+            raw
+        );
+        let (imported, skipped) = repository
+            .import_product_records(
+                "java",
+                "legacy",
+                &fingerprint,
+                supplement.records,
+                500,
+                2000,
+            )
+            .unwrap();
+        assert_eq!((imported.vault_files, skipped.vault_files), (2, 0));
+        let counts: (u32, u32) = target_connection.query_row(
+            "SELECT json_extract(report_json, '$.vaultFiles'), json_extract(report_json, '$.javaDatabaseJsonFiles')
+             FROM product_import_runs WHERE fingerprint = ?1",
+            [&fingerprint],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert_eq!(counts, (3, 2));
+        assert!(scan().preview.already_imported);
+        assert_eq!(fs::read(&source_path).unwrap(), original);
+    }
+
+    #[test]
     fn follows_configured_java_paths_and_honors_the_note_migration_marker() {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path().join("legacy");
@@ -2099,8 +2270,13 @@ mod tests {
             ProductImportSource::Java,
         )
         .unwrap();
-        let vault_import =
-            json_vault::install(&target, &scanned.json_vault, ProductImportSource::Java).unwrap();
+        let vault_import = json_vault::install(
+            &target,
+            &scanned.json_vault,
+            ProductImportSource::Java,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             fs::read_to_string(vault_import.join("sample.json")).unwrap(),
             r#"{"external":true}"#
@@ -2458,6 +2634,7 @@ mod tests {
                 tool_history: true,
                 tool_favorites: true,
                 json_vault: false,
+                java_database_json: false,
             }
         );
         let replay = "b".repeat(64);
@@ -2620,6 +2797,7 @@ mod tests {
                 tool_history: true,
                 tool_favorites: false,
                 json_vault: false,
+                java_database_json: false,
             }
         );
         assert_eq!(fs::read(source_path).unwrap(), before);
@@ -2649,6 +2827,7 @@ mod tests {
                 tool_history: false,
                 tool_favorites: false,
                 json_vault: false,
+                java_database_json: false,
             }
         );
         let records = ProductImportRecords {
@@ -2683,6 +2862,7 @@ mod tests {
                     tool_history: false,
                     tool_favorites: false,
                     json_vault: false,
+                    java_database_json: false,
                 }
             )
         );
@@ -2736,7 +2916,8 @@ mod tests {
         let existing = destination.join("Imported Next Electron").join("Project");
         fs::create_dir_all(&existing).unwrap();
         fs::write(existing.join("draft.JSON"), "[]").unwrap();
-        let installed = json_vault::install(&destination, &scanned.json_vault, product).unwrap();
+        let installed =
+            json_vault::install(&destination, &scanned.json_vault, product, None).unwrap();
         assert_eq!(installed, destination.join("Imported Next Electron-2"));
         assert!(installed.join("Project/Empty").is_dir());
         assert_eq!(
@@ -2833,6 +3014,7 @@ mod tests {
                 tool_history: false,
                 tool_favorites: false,
                 json_vault: false,
+                java_database_json: false,
             }
         );
 
@@ -2887,6 +3069,7 @@ mod tests {
                 tool_history: false,
                 tool_favorites: false,
                 json_vault: false,
+                java_database_json: false,
             }
         );
         let quick_notes: i64 = conn.query_row(

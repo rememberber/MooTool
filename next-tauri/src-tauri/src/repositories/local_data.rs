@@ -47,6 +47,7 @@ pub struct ProductImportRecords {
     pub quick_note_files: QuickNoteBackup,
     pub vault_files: usize,
     pub vault_folders: usize,
+    pub java_database_json_files: usize,
     pub images: Vec<ImageAssetSummary>,
 }
 
@@ -68,7 +69,7 @@ impl ProductImportRecords {
             tool_history: self.database.tool_history_count(),
             tool_favorite_folders: self.database.favorites.folder_count(),
             tool_favorites: self.database.favorites.favorite_count(),
-            vault_files: self.vault_files,
+            vault_files: self.vault_files + self.java_database_json_files,
             vault_folders: self.vault_folders,
             images: self.images.len(),
             ..ProductImportCounts::default()
@@ -1693,7 +1694,7 @@ impl LocalDataRepository {
                 .quick_note_files
                 .file_count
                 .saturating_sub(records.quick_note_files.note_count),
-            vault_files: records.vault_files,
+            vault_files: expected.vault_files,
             vault_folders: records.vault_folders,
             ..ProductImportCounts::default()
         };
@@ -1709,14 +1710,16 @@ impl LocalDataRepository {
             || imported.quick_note_attachments > 0;
         let repairs_history = expected.tool_history > 0;
         let repairs_favorites = expected.tool_favorite_folders > 0 || expected.tool_favorites > 0;
-        let repairs_vault = expected.vault_files > 0 || expected.vault_folders > 0;
+        let repairs_vault = records.vault_files > 0 || records.vault_folders > 0;
+        let repairs_java_database_json = records.java_database_json_files > 0;
         if let Some(previous) = prior {
             let previous_status = product_import_status(&transaction, previous)?;
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites, json_vault }
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites, json_vault, java_database_json }
                 if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
                     && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
                     && (!repairs_vault || !json_vault)
-                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites || repairs_vault));
+                    && (!repairs_java_database_json || !java_database_json)
+                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites || repairs_vault || repairs_java_database_json));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1858,10 +1861,33 @@ impl LocalDataRepository {
                 updated["toolFavorites"] = report["toolFavorites"].take();
             }
             if repairs_vault {
-                updated["vaultFiles"] = report["vaultFiles"].take();
                 updated["vaultFolders"] = report["vaultFolders"].take();
             }
+            if repairs_vault || repairs_java_database_json {
+                let previous_database_files = updated["javaDatabaseJsonFiles"]
+                    .as_u64()
+                    .unwrap_or_default();
+                let previous_files = updated["vaultFiles"]
+                    .as_u64()
+                    .unwrap_or_default()
+                    .saturating_sub(previous_database_files);
+                let file_count = if repairs_vault {
+                    records.vault_files as u64
+                } else {
+                    previous_files
+                };
+                let database_file_count = if repairs_java_database_json {
+                    records.java_database_json_files as u64
+                } else {
+                    previous_database_files
+                };
+                updated["vaultFiles"] =
+                    serde_json::json!(file_count.saturating_add(database_file_count));
+            }
             report = updated;
+        }
+        if repairs_java_database_json {
+            report["javaDatabaseJsonFiles"] = serde_json::json!(records.java_database_json_files);
         }
         if source_product == ProductImportSource::Java.id() {
             report["javaHttpAndFavorites"] = serde_json::Value::Bool(true);
@@ -2460,7 +2486,8 @@ fn product_import_status(
                 CASE WHEN source_product = 'java'
                      THEN COALESCE(json_type(report_json, '$.javaHttpAndFavorites') = 'true', 0)
                      ELSE json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL END,
-                json_type(report_json, '$.vaultFolders') IS NOT NULL
+                json_type(report_json, '$.vaultFolders') IS NOT NULL,
+                COALESCE(json_extract(report_json, '$.javaDatabaseJsonFiles') > 0, 0)
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
             |row| {
@@ -2470,6 +2497,7 @@ fn product_import_status(
                     tool_history: row.get(2)?,
                     tool_favorites: row.get(3)?,
                     json_vault: row.get(4)?,
+                    java_database_json: row.get(5)?,
                 })
             },
         )
@@ -3780,6 +3808,7 @@ mod tests {
                 tool_history: true,
                 tool_favorites: true,
                 json_vault: true,
+                java_database_json: false,
             }
         );
         assert_eq!(repository.list_notes().expect("notes").len(), 1);
