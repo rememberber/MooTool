@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core'
-import type { ImageApi, ImageAsset, ImageAssetSummary } from '../contracts/image'
+import { Channel, invoke } from '@tauri-apps/api/core'
+import type { ImageApi, ImageAsset, ImageAssetSummary, ImageBatchProgress, ImageVectorizeResult } from '../contracts/image'
 
 const previewAssets = new Map<string, ImageAsset>()
 
@@ -10,7 +10,27 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
       importPaths: (paths) => invoke<ImageAssetSummary[]>('import_image_files', { paths }),
       read: (name) => invoke<ImageAsset>('read_image_asset', { name }),
       export: (names) => invoke<string[] | null>('export_image_assets', { names }),
-      vectorize: (names, options) => invoke<string[] | null>('vectorize_image_assets', { names, options }),
+      vectorize: async (names, options, signal, onProgress) => {
+        signal.throwIfAborted()
+        const jobId = crypto.randomUUID()
+        const progress = new Channel<ImageBatchProgress>()
+        const cancel = () => { void invoke('cancel_image_vectorization', { jobId }).catch(() => undefined) }
+        let registered = false
+        progress.onmessage = (update) => {
+          // The first message confirms the backend has registered the job.
+          if (!registered && signal.aborted && !update.cancelled) cancel()
+          registered = true
+          onProgress(update)
+        }
+        signal.addEventListener('abort', cancel, { once: true })
+        try {
+          return await invoke<ImageVectorizeResult | null>('vectorize_image_assets', {
+            input: { names, options, jobId }, progress
+          })
+        } finally {
+          signal.removeEventListener('abort', cancel)
+        }
+      },
       rename: (name, nextName) => invoke<ImageAssetSummary>('rename_image_asset', { name, nextName }),
       delete: (names) => invoke<number>('delete_image_assets', { names })
     }

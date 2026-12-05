@@ -6018,6 +6018,10 @@ input:focus {
   accent-color: var(--accent);
 }
 
+.image-batch-output {
+  overflow-wrap: anywhere;
+}
+
 .image-batch-failures li > span {
   display: block;
 }

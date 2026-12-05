@@ -64,6 +64,7 @@ pub fn run() {
         .manage(commands::native_desktop::NativeDesktopManager::default())
         .manage(commands::network_tools::NetworkTaskManager::default())
         .manage(commands::pdf_files::PdfExportManager::default())
+        .manage(commands::images::vectorization::ImageVectorizeJobs::default())
         .manage(repositories::vault::VaultRepository::default())
         .manage(commands::quick_note_files::QuickNoteWatch::default())
         .manage(commands::vault::VaultGitManager::default())
@@ -292,7 +293,8 @@ pub fn run() {
             commands::images::import_image_files,
             commands::images::read_image_asset,
             commands::images::export_image_assets,
-            commands::images::vectorize_image_assets,
+            commands::images::vectorization::vectorize_image_assets,
+            commands::images::vectorization::cancel_image_vectorization,
             commands::images::rename_image_asset,
             commands::images::delete_image_assets,
             commands::ocr::image_text_recognition_status,

@@ -42,12 +42,13 @@ import { nativeDesktopApi } from '../../platform/api/nativeDesktopApi'
 import { ocrApi } from '../../platform/api/ocrApi'
 import type { OcrSource, OcrStatus } from '../../platform/contracts/ocr'
 import { ImageOcrDialog } from './ImageOcrDialog'
-import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions } from '../../platform/contracts/image'
+import type { ImageAsset, ImageAssetSummary, ImageBatchProgress, ImageVectorizeOptions } from '../../platform/contracts/image'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { ToolDialog } from '../../shared/ToolDialog'
+import { toProductError } from '../../shared/errors'
 import {
   compressImage,
   ensureImageDataUrl,
@@ -65,7 +66,7 @@ import {
 } from './imageTools'
 import { claimScreenAction, subscribeScreenAction } from '../../app/screenTrayAction'
 import { imageMessages } from './imageMessages'
-import { runImageBatch, type ImageBatchProgress } from './imageBatch'
+import { runImageBatch, startImageBatch } from './imageBatch'
 
 type ImageMessageKey = LocalizedMessageKey<typeof imageMessages>
 type ImageNotice = { key: ImageMessageKey; values?: MessageValues } | { raw: string }
@@ -120,6 +121,7 @@ export function ImageSurface() {
   const [failed, setFailed] = useState(false)
   const [panel, setPanel] = useState<ProcessingMode | null>(null)
   const [batch, setBatch] = useState<ImageBatchProgress>()
+  const [batchOutputPath, setBatchOutputPath] = useState('')
   const [cancellingBatch, setCancellingBatch] = useState(false)
   const batchController = useRef<AbortController | undefined>(undefined)
   const [resizePreset, setResizePreset] = useState<'small' | 'medium' | 'large' | 'custom'>('medium')
@@ -381,16 +383,36 @@ export function ImageSurface() {
   }
 
   async function vectorizeSelected() {
-    if (!processingNames.length) return
-    setBusy(true)
+    if (!processingNames.length || busy || batchController.current) return
+    const controller = beginBatch()
     try {
-      const paths = await imageApi.vectorize(processingNames, vectorizeOptions)
-      if (!paths) return
-      setPanel(null)
-      succeed(paths.length === 1 ? 'notice.svgExportedOne' : 'notice.svgExported',
-        paths.length === 1 ? { path: paths[0] ?? '' } : { count: paths.length })
-      recordOperation(t('operation.vectorize'), t('operation.imageCount', { count: paths.length }), 'success')
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
+      const result = await imageApi.vectorize(processingNames, vectorizeOptions, controller.signal, (progress) => {
+        if (batchController.current === controller) setBatch(progress)
+      })
+      if (batchController.current !== controller) return
+      if (!result) {
+        setBatch(undefined)
+        return
+      }
+      setBatch(result.progress)
+      if (result.files.length) setBatchOutputPath(result.outputPath)
+      if (result.progress.cancelled || result.progress.failures.length) {
+        setFailed(result.progress.failures.length > 0)
+        setNotice({ key: result.progress.cancelled ? 'batch.cancelled' : 'batch.finished' })
+      } else {
+        succeed(result.files.length === 1 ? 'notice.svgExportedOne' : 'notice.svgExported',
+          result.files.length === 1 ? { path: result.files[0] } : { count: result.files.length })
+      }
+      recordOperation(t('operation.vectorize'), t('batch.summary', batchCounts(result.progress)),
+        result.progress.cancelled ? 'info' : result.progress.failures.length ? 'error' : 'success')
+    } catch (cause) {
+      if (batchController.current === controller) {
+        setBatch(undefined)
+        fail(cause)
+      }
+    } finally {
+      finishBatch(controller)
+    }
   }
 
   const resizeOptions: ResizeImageOptions = {
@@ -441,12 +463,7 @@ export function ImageSurface() {
     const suffix = { compress: 'compressed', watermark: 'watermarked', resize: 'resized' } as const
     const outputFormat = mode === 'compress' ? format : mode === 'resize' ? resizeFormat : 'auto'
 
-    const controller = new AbortController()
-    batchController.current = controller
-    setPanel(null)
-    setNativeDragActive(false)
-    setCancellingBatch(false)
-    setBusy(true)
+    const controller = beginBatch()
     let first = ''
     try {
       const result = await runImageBatch(processingNames, async (name, signal) => {
@@ -474,12 +491,27 @@ export function ImageSurface() {
         result.cancelled || result.failures.length ? 'error' : 'success'
       )
     } finally {
-      if (batchController.current === controller) {
-        batchController.current = undefined
-        setBusy(false)
-        setCancellingBatch(false)
-      }
+      finishBatch(controller)
     }
+  }
+
+  function beginBatch(): AbortController {
+    const controller = new AbortController()
+    batchController.current = controller
+    setBatch(startImageBatch(processingNames.length))
+    setBatchOutputPath('')
+    setPanel(null)
+    setNativeDragActive(false)
+    setCancellingBatch(false)
+    setBusy(true)
+    return controller
+  }
+
+  function finishBatch(controller: AbortController) {
+    if (batchController.current !== controller) return
+    batchController.current = undefined
+    setBusy(false)
+    setCancellingBatch(false)
   }
 
   function closeBatch() {
@@ -633,7 +665,7 @@ export function ImageSurface() {
     if (cause instanceof ImageToolError) {
       return { key: `error.${cause.code}` }
     }
-    return { raw: cause instanceof Error ? cause.message : String(cause) }
+    return { raw: toProductError(cause).message }
   }
 
   function succeed(key: ImageMessageKey, values?: MessageValues) {
@@ -775,6 +807,7 @@ export function ImageSurface() {
           {t(busy ? cancellingBatch ? 'batch.cancelling' : 'dialog.cancel' : 'dialog.close')}
         </button>}>
         <div className="image-batch-progress" role="status">
+          {batchOutputPath && <code className="image-batch-output">{batchOutputPath}</code>}
           <progress aria-label={t('batch.title')} value={batch.completed} max={batch.total} />
           <span>{busy ? batch.current || t('batch.working') : t(batch.cancelled ? 'batch.cancelled' : 'batch.finished')}</span>
           <span>{t('batch.summary', batchCounts(batch))}</span>

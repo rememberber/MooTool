@@ -1,10 +1,7 @@
-export interface ImageBatchProgress {
-  total: number
-  completed: number
-  succeeded: number
-  current: string
-  failures: { name: string; error: unknown }[]
-  cancelled: boolean
+import type { ImageBatchProgress } from '../../platform/contracts/image'
+
+export function startImageBatch(total: number): ImageBatchProgress {
+  return { total, completed: 0, succeeded: 0, current: '', failures: [], cancelled: false }
 }
 
 export async function runImageBatch(
@@ -13,14 +10,7 @@ export async function runImageBatch(
   signal: AbortSignal,
   onProgress: (progress: ImageBatchProgress) => void
 ): Promise<ImageBatchProgress> {
-  const progress: ImageBatchProgress = {
-    total: names.length,
-    completed: 0,
-    succeeded: 0,
-    current: '',
-    failures: [],
-    cancelled: false
-  }
+  const progress = startImageBatch(names.length)
   const publish = () => onProgress({ ...progress, failures: [...progress.failures] })
 
   for (const name of names) {

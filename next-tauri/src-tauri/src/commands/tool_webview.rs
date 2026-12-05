@@ -643,6 +643,10 @@ pub(crate) fn close_tool_webview_owned(
         app.state::<super::pdf_files::PdfExportManager>()
             .close_workspace(tool_id.webview_label());
     }
+    if tool_id == ManagedToolId::Image {
+        app.state::<super::images::vectorization::ImageVectorizeJobs>()
+            .close_workspace(tool_id.webview_label());
+    }
     state.mark_closed(tool_id);
     publish_placement(app, tool_id, ToolWebviewPlacement::Closed);
     Ok(state.snapshot(tool_id))

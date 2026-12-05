@@ -29,13 +29,29 @@ export interface ImageVectorizeOptions {
   filterSpeckle: number
 }
 
+export interface ImageBatchProgress {
+  total: number
+  completed: number
+  succeeded: number
+  current: string
+  failures: { name: string; error: unknown }[]
+  cancelled: boolean
+}
+
+export interface ImageVectorizeResult {
+  outputPath: string
+  files: string[]
+  progress: ImageBatchProgress
+}
+
 export interface ImageApi {
   list(): Promise<ImageAssetSummary[]>
   save(input: ImageAssetInput): Promise<ImageAssetSummary>
   importPaths(paths: string[]): Promise<ImageAssetSummary[]>
   read(name: string): Promise<ImageAsset>
   export(names: string[]): Promise<string[] | null>
-  vectorize(names: string[], options: ImageVectorizeOptions): Promise<string[] | null>
+  vectorize(names: string[], options: ImageVectorizeOptions, signal: AbortSignal,
+    onProgress: (progress: ImageBatchProgress) => void): Promise<ImageVectorizeResult | null>
   rename(name: string, nextName: string): Promise<ImageAssetSummary>
   delete(names: string[]): Promise<number>
 }

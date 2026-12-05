@@ -38,3 +38,37 @@ pub struct ImageVectorizeOptions {
     pub detail: String,
     pub filter_speckle: usize,
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageVectorizeRequest {
+    pub names: Vec<String>,
+    pub options: ImageVectorizeOptions,
+    pub job_id: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageVectorizeProgress {
+    pub total: usize,
+    pub completed: usize,
+    pub succeeded: usize,
+    pub current: String,
+    pub failures: Vec<ImageVectorizeFailure>,
+    pub cancelled: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageVectorizeFailure {
+    pub name: String,
+    pub error: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageVectorizeResult {
+    pub output_path: String,
+    pub files: Vec<String>,
+    pub progress: ImageVectorizeProgress,
+}

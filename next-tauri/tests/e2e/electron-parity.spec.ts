@@ -1351,18 +1351,33 @@ test('Code Runner keeps options per runtime and separates streamed output from t
   await expect(javaModes.getByRole('tab', { name: 'Groovy' })).toHaveAttribute('aria-selected', 'true')
 })
 
-async function openImageBatchFixture(page: Page, mode: 'fail' | 'pause') {
+async function openImageBatchFixture(page: Page, mode: 'fail' | 'pause' | 'svg') {
   await page.route('**/src/platform/api/imageApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
-      const readFixture = imageApi.read;
-      imageApi.read = async (name) => {
-        if (name === 'second.png') {
-          if ('${mode}' === 'fail') throw new Error('Cannot decode second image');
-          await new Promise(resolve => window.addEventListener('fixture-image-resume', resolve, { once: true }));
-        }
-        return readFixture(name);
-      };
+      if ('${mode}' === 'svg') {
+        imageApi.vectorize = async (names, options, signal, publish) => {
+          if (names.join(',') !== 'first.png,second.png,third.png' || options.preset !== 'poster') {
+            throw new Error('Unexpected SVG batch inputs');
+          }
+          const outputPath = '/fixtures/svg output';
+          const current = { total: 3, completed: 2, succeeded: 1, current: 'third.png',
+            failures: [{ name: 'second.png', error: 'Cannot decode second image' }], cancelled: false };
+          publish(current);
+          await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+          return { outputPath, files: [outputPath + '/first.svg'],
+            progress: { ...current, current: '', cancelled: true } };
+        };
+      } else {
+        const readFixture = imageApi.read;
+        imageApi.read = async (name) => {
+          if (name === 'second.png') {
+            if ('${mode}' === 'fail') throw new Error('Cannot decode second image');
+            await new Promise(resolve => window.addEventListener('fixture-image-resume', resolve, { once: true }));
+          }
+          return readFixture(name);
+        };
+      }
     ` })
   })
   await page.goto('/?surface=image')
@@ -1435,6 +1450,26 @@ test('image batch cancellation keeps finished files and stops before writing the
   await expect(library.getByRole('checkbox', { name: 'Select first_resized.png', exact: true })).toBeVisible()
   await expect(library.getByRole('checkbox', { name: 'Select second_resized.png', exact: true })).toHaveCount(0)
   await expect(library.getByRole('checkbox', { name: 'Select third_resized.png', exact: true })).toHaveCount(0)
+})
+
+test('SVG batch shows file progress and preserves export location and failures after cancellation', async ({ page }) => {
+  const library = await openImageBatchFixture(page, 'svg')
+  const convert = page.getByRole('button', { name: 'To SVG', exact: true })
+  await convert.click()
+  const options = page.getByRole('dialog', { name: 'SVG vectorization' })
+  await options.getByRole('button', { name: 'Export SVG' }).click()
+  const batch = page.getByRole('dialog', { name: 'Batch processing' })
+  await expect(options).toHaveCount(0)
+  await expect(batch.getByRole('progressbar')).toHaveAttribute('value', '2')
+  await expect(batch.getByText('third.png', { exact: true })).toBeVisible()
+  await expect(batch.getByText('Cannot decode second image')).toBeVisible()
+  await batch.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(batch.getByText('Batch cancelled', { exact: true })).toBeVisible()
+  await expect(batch.getByText('Processed 2/3 · 1 succeeded · 1 failed')).toBeVisible()
+  await expect(batch.getByText('/fixtures/svg output', { exact: true })).toBeVisible()
+  await batch.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(convert).toBeEnabled()
+  await expect(library.getByRole('checkbox')).toHaveCount(3)
 })
 
 test('Tool Defaults persist individually and DeepL credentials use their own controls', async ({ page }) => {
