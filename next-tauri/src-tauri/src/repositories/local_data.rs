@@ -2,7 +2,8 @@ use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup, params};
 
-pub(crate) mod http_import;
+pub(crate) mod electron_import;
+mod http_import;
 
 use crate::contracts::{
     backup::{DATABASE_SCHEMA_VERSION, QuickNoteBackup},
@@ -23,6 +24,7 @@ use crate::contracts::{
 };
 
 pub const DATABASE_FILE_NAME: &str = "mootool-tauri.sqlite3";
+const FUNC_HISTORY_LIMIT: u32 = 200;
 
 pub struct LocalDataRepository {
     connection: Mutex<Connection>,
@@ -35,7 +37,7 @@ pub struct ProductImportRecords {
     pub translation_words: Vec<TranslationWord>,
     pub translation_history: Vec<TranslationHistory>,
     pub operation_history: Vec<OperationHistory>,
-    pub http: http_import::HttpImportSource,
+    pub electron: electron_import::ElectronImportSource,
     pub repair_from: Option<String>,
     pub quick_note_files: QuickNoteBackup,
     pub images: Vec<ImageAssetSummary>,
@@ -54,8 +56,9 @@ impl ProductImportRecords {
             translation_words: self.translation_words.len(),
             translation_history: self.translation_history.len(),
             operation_history: self.operation_history.len(),
-            http_requests: self.http.request_count,
-            http_history: self.http.history_count,
+            http_requests: self.electron.http.request_count,
+            http_history: self.electron.http.history_count,
+            tool_history: self.electron.tool_history_count(),
             images: self.images.len(),
             ..ProductImportCounts::default()
         }
@@ -715,9 +718,9 @@ impl LocalDataRepository {
                    SELECT id FROM t_func_history
                    WHERE func_type = ?1
                    ORDER BY create_time DESC, id DESC
-                   LIMIT 200
+                   LIMIT ?2
                  )",
-                params![func_type],
+                params![func_type, FUNC_HISTORY_LIMIT],
             )
             .map_err(database_error)?;
         connection
@@ -1695,10 +1698,12 @@ impl LocalDataRepository {
         let repairs_notes = imported.quick_notes > 0
             || imported.quick_note_folders > 0
             || imported.quick_note_attachments > 0;
+        let repairs_history = expected.tool_history > 0;
         if let Some(previous) = prior {
             let previous_status = product_import_status(&transaction, previous)?;
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files }
-                if (!repairs_http || !http) && (!repairs_notes || !quick_note_files) && (repairs_http || repairs_notes));
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history }
+                if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
+                    && (!repairs_history || !tool_history) && (repairs_http || repairs_notes || repairs_history));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1706,7 +1711,7 @@ impl LocalDataRepository {
             return Err("this product source snapshot was already imported".into());
         }
 
-        http_import::merge(&transaction, records.http, &mut imported)?;
+        records.electron.merge(&transaction, &mut imported)?;
         for note in records.quick_notes {
             imported.quick_notes += transaction
                 .execute(
@@ -1832,6 +1837,9 @@ impl LocalDataRepository {
                 updated["quickNoteFolders"] = report["quickNoteFolders"].take();
                 updated["quickNoteAttachments"] = report["quickNoteAttachments"].take();
             }
+            if repairs_history {
+                updated["toolHistory"] = report["toolHistory"].take();
+            }
             report = updated;
         }
         if prior == Some(fingerprint) {
@@ -1879,6 +1887,7 @@ impl LocalDataRepository {
             operation_history: expected
                 .operation_history
                 .saturating_sub(imported.operation_history),
+            tool_history: expected.tool_history.saturating_sub(imported.tool_history),
             http_requests: expected
                 .http_requests
                 .saturating_sub(imported.http_requests),
@@ -2407,21 +2416,23 @@ fn product_import_status(
     connection: &Connection,
     fingerprint: &str,
 ) -> Result<ProductImportStatus, String> {
-    let previous: Option<(bool, bool)> = connection
+    let previous: Option<(bool, bool, bool)> = connection
         .query_row(
             "SELECT json_type(report_json, '$.httpRequests') IS NOT NULL,
-                json_type(report_json, '$.quickNoteAttachments') IS NOT NULL
+                json_type(report_json, '$.quickNoteAttachments') IS NOT NULL,
+                json_type(report_json, '$.toolHistory') IS NOT NULL
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(database_error)?;
     Ok(match previous {
         None => ProductImportStatus::New,
-        Some((http, quick_note_files)) => ProductImportStatus::Imported {
+        Some((http, quick_note_files, tool_history)) => ProductImportStatus::Imported {
             http,
             quick_note_files,
+            tool_history,
         },
     })
 }
@@ -3712,7 +3723,8 @@ mod tests {
                 .expect("marker"),
             ProductImportStatus::Imported {
                 http: true,
-                quick_note_files: true
+                quick_note_files: true,
+                tool_history: true
             }
         );
         assert_eq!(repository.list_notes().expect("notes").len(), 1);

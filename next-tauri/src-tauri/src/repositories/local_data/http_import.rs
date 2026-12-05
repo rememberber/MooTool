@@ -24,14 +24,13 @@ const READ_HISTORY: &str = "SELECT id, request_id, COALESCE(title, ''), COALESCE
     FROM t_http_request_history";
 
 #[derive(Debug, Default)]
-pub struct HttpImportSource {
-    connection: Option<Connection>,
+pub(super) struct HttpImportCounts {
     pub request_count: usize,
     pub history_count: usize,
 }
 
-pub(crate) fn scan(source: Connection) -> Result<HttpImportSource, String> {
-    let request_count = if table_exists(&source, "t_msg_http")? {
+pub(super) fn scan(source: &Connection) -> Result<HttpImportCounts, String> {
+    let request_count = if table_exists(source, "t_msg_http")? {
         source.prepare(READ_REQUESTS).map_err(database_error)?;
         source
             .query_row("SELECT COUNT(*) FROM t_msg_http", [], read_count)
@@ -39,7 +38,7 @@ pub(crate) fn scan(source: Connection) -> Result<HttpImportSource, String> {
     } else {
         0
     };
-    let history_count = if table_exists(&source, "t_http_request_history")? {
+    let history_count = if table_exists(source, "t_http_request_history")? {
         source.prepare(READ_HISTORY).map_err(database_error)?;
         source
             .query_row(
@@ -51,8 +50,7 @@ pub(crate) fn scan(source: Connection) -> Result<HttpImportSource, String> {
     } else {
         0
     };
-    Ok(HttpImportSource {
-        connection: Some(source),
+    Ok(HttpImportCounts {
         request_count,
         history_count,
     })
@@ -60,12 +58,10 @@ pub(crate) fn scan(source: Connection) -> Result<HttpImportSource, String> {
 
 pub(super) fn merge(
     target: &Connection,
-    records: HttpImportSource,
+    source: &Connection,
+    records: &HttpImportCounts,
     imported: &mut ProductImportCounts,
 ) -> Result<(), String> {
-    let Some(source) = records.connection else {
-        return Ok(());
-    };
     let mut request_ids = HashMap::new();
     if records.request_count > 0 {
         let mut statement = source.prepare(READ_REQUESTS).map_err(database_error)?;
@@ -81,7 +77,7 @@ pub(super) fn merge(
         }
     }
     if records.history_count > 0 {
-        imported.http_history = import_history(target, &source, &request_ids)?;
+        imported.http_history = import_history(target, source, &request_ids)?;
     }
     Ok(())
 }

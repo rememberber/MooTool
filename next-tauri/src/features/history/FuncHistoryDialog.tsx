@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { clipboardApi } from '../../platform/api/clipboardApi'
+import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type { FuncHistoryRecord } from '../../platform/contracts/localData'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
@@ -20,6 +21,7 @@ export function FuncHistoryDialog({ funcType, onClose, onApply }: {
   const [records, setRecords] = useState<FuncHistoryRecord[]>([])
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
+  const importRevision = useProductImportRevision()
   const [loading, setLoading] = useState(true)
   const [mutating, setMutating] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -46,7 +48,7 @@ export function FuncHistoryDialog({ funcType, onClose, onApply }: {
       disposed = true
       window.clearTimeout(timer)
     }
-  }, [funcType, query, revision])
+  }, [funcType, query, revision, importRevision])
 
   useEffect(() => {
     if (feedback?.kind !== 'copied') return

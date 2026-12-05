@@ -8,6 +8,7 @@ export interface ProductImportCounts {
   translationWords: number
   translationHistory: number
   operationHistory: number
+  toolHistory: number
   httpRequests: number
   httpHistory: number
   vaultFiles: number

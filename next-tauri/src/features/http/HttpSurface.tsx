@@ -20,7 +20,6 @@ import {
   X
 } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
-import { listen } from '@tauri-apps/api/event'
 import { html } from '@codemirror/lang-html'
 import { javascript } from '@codemirror/lang-javascript'
 import { json } from '@codemirror/lang-json'
@@ -29,6 +28,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { httpApi } from '../../platform/api/httpApi'
+import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type {
   HttpCookieEntry,
   HttpEntry,
@@ -75,7 +75,7 @@ export function HttpSurface() {
   const [stacked, setStacked] = useState(true)
   const [savedQuery, setSavedQuery] = useState('')
   const [savedRevision, setSavedRevision] = useState(0)
-  const [importRevision, setImportRevision] = useState(0)
+  const importRevision = useProductImportRevision()
   const activeSavedId = request.savedId
   const [response, setResponse] = useState<HttpResponseData>()
   const [running, setRunning] = useState(false)
@@ -99,18 +99,6 @@ export function HttpSurface() {
   const activeExchange = useRef<{ id: string; revision: number } | undefined>(undefined)
   const progressText = localize(progress, t)
   const noticeText = localize(notice, t)
-
-  useEffect(() => {
-    if (!window.__TAURI_INTERNALS__) return
-    let disposed = false
-    const subscription = listen<string>('mootool://local-data-changed', ({ payload }) => {
-      if (!disposed && payload === 'product-import') setImportRevision((revision) => revision + 1)
-    }).catch(() => undefined)
-    return () => {
-      disposed = true
-      void subscription.then((unlisten) => unlisten?.())
-    }
-  }, [])
 
   useEffect(() => {
     let disposed = false

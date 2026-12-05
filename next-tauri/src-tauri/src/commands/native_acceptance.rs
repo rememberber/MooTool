@@ -420,9 +420,10 @@ async fn exercise_tool(
         .map_err(|error| format!("Background formatting did not finish: {error}"))?;
     }
     if tool_id == ManagedToolId::TextDiff {
-        wait_for_text_diff_fixture(state.inner(), "cold restore").await?;
+        wait_for_text_diff_fixture(state.inner(), "cold restore", true).await?;
         queue_text_diff_fixture(app, "before", "live restore request")?;
-        wait_for_text_diff_fixture(state.inner(), "live restore request").await?;
+        wait_for_text_diff_fixture(state.inner(), "live restore request", true).await?;
+        verify_electron_tool_history_import(app, state.inner()).await?;
     }
     if tool_id == ManagedToolId::Calculator {
         wait_for_calculator_fixture(state.inner()).await?;
@@ -584,10 +585,7 @@ async fn wait_for_quick_note_fixture(
     content: &str,
     count: usize,
 ) -> Result<(), String> {
-    let hash = content.encode_utf16().fold(0x811c9dc5u32, |hash, unit| {
-        (hash ^ u32::from(unit)).wrapping_mul(0x01000193)
-    });
-    let expected = format!("{hash:08x}");
+    let expected = content_fingerprint(content);
     let started_at = Instant::now();
     while started_at.elapsed() < SESSION_TIMEOUT {
         let snapshot = state.snapshot(ManagedToolId::QuickNote);
@@ -682,13 +680,18 @@ fn queue_text_diff_fixture(app: &AppHandle, left: &str, right: &str) -> Result<(
     .map_err(|error| error.to_string())
 }
 
-async fn wait_for_text_diff_fixture(state: &ToolWebviewManager, right: &str) -> Result<(), String> {
+async fn wait_for_text_diff_fixture(
+    state: &ToolWebviewManager,
+    right: &str,
+    ignore_whitespace: bool,
+) -> Result<(), String> {
     let started_at = Instant::now();
+    let hash = content_fingerprint(right);
     while started_at.elapsed() < SESSION_TIMEOUT {
         let snapshot = state.snapshot(ManagedToolId::TextDiff);
         if let Ok(digest) = serde_json::from_str::<serde_json::Value>(&snapshot.state_digest)
-            && digest["rightLength"].as_u64() == Some(right.len() as u64)
-            && digest["ignoreWhitespace"].as_bool() == Some(true)
+            && digest["rightHash"].as_str() == Some(hash.as_str())
+            && digest["ignoreWhitespace"].as_bool() == Some(ignore_whitespace)
             && digest["stats"]["changed"].as_u64() == Some(1)
         {
             return Ok(());
@@ -696,6 +699,123 @@ async fn wait_for_text_diff_fixture(state: &ToolWebviewManager, right: &str) -> 
         sleep(Duration::from_millis(100)).await;
     }
     Err("Text Diff did not compute the restored history fixture".into())
+}
+
+fn content_fingerprint(content: &str) -> String {
+    let hash = content.encode_utf16().fold(0x811c9dc5u32, |hash, unit| {
+        (hash ^ u32::from(unit)).wrapping_mul(0x01000193)
+    });
+    format!("{hash:08x}")
+}
+
+async fn verify_electron_tool_history_import(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+) -> Result<(), String> {
+    let acceptance = app.state::<NativeAcceptanceConfig>();
+    let fixture = tempfile::tempdir_in(
+        acceptance
+            .data_root
+            .parent()
+            .ok_or("acceptance directory has no parent")?,
+    )
+    .map_err(|error| error.to_string())?;
+    let database_dir = fixture.path().join("database");
+    fs::create_dir(&database_dir).map_err(|error| error.to_string())?;
+    let output = "restored from the Electron history";
+    {
+        let source = rusqlite::Connection::open(database_dir.join("MooToolNext.db"))
+            .map_err(|error| error.to_string())?;
+        source.execute(
+            "CREATE TABLE t_func_history (id INTEGER PRIMARY KEY, func_type TEXT NOT NULL, summary TEXT,
+               input_text TEXT, output_text TEXT, extra_data TEXT, create_time TEXT)",
+            [],
+        ).map_err(|error| error.to_string())?;
+        source.execute(
+            r#"INSERT INTO t_func_history VALUES
+                (1, 'textDiff', 'Imported comparison', 'left text', ?1, '{"ignoreWhitespace":false,"highlightMode":"lines"}', '2025-06-07 12:00:00')"#,
+            [output],
+        ).map_err(|error| error.to_string())?;
+    }
+
+    let webview = app
+        .get_webview(ManagedToolId::TextDiff.webview_label())
+        .ok_or("Text Diff WebView is unavailable")?;
+    webview
+        .eval("document.querySelector('.diff-toolbar__tail button').click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview,
+        r#"Boolean(document.querySelector('.func-history-list[aria-busy="false"] .func-history-empty'))"#).await?,
+        "Text Diff history did not finish loading before import")?;
+    let source = fixture.path().to_string_lossy().into_owned();
+    let product = ProductImportSource::NextElectron;
+    let preview = super::product_import::preview_product_import(
+        app.clone(),
+        app.state(),
+        product,
+        source.clone(),
+    )
+    .map_err(|error| error.to_string())?;
+    require(
+        preview.items.tool_history == 1,
+        "Electron tool history preview count differs",
+    )?;
+    let result = super::product_import::run_product_import(
+        app.clone(),
+        app.state(),
+        app.state(),
+        app.state(),
+        product,
+        source,
+        preview.fingerprint,
+    )
+    .map_err(|error| error.to_string())?;
+    require(
+        result.imported.tool_history == 1,
+        "Electron tool history import count differs",
+    )?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            r#"(() => {
+        const match = [...document.querySelectorAll('.func-history-item__main')].find(
+            row => row.querySelector('strong')?.textContent === 'Imported comparison'
+        )
+        if (!match || match.disabled) return false
+        match.click()
+        return true
+    })()"#,
+        )
+        .await?,
+        "Text Diff history did not refresh after import",
+    )?;
+    wait_for_text_diff_fixture(state, output, false).await
+}
+
+async fn wait_for_webview_predicate(
+    webview: &tauri::Webview,
+    script: &str,
+) -> Result<bool, String> {
+    let started_at = Instant::now();
+    while started_at.elapsed() < SESSION_TIMEOUT {
+        let (send, mut receive) = tokio::sync::mpsc::channel(1);
+        webview
+            .eval_with_callback(script, move |value| {
+                let _ = send.try_send(value);
+            })
+            .map_err(|error| error.to_string())?;
+        if tokio::time::timeout(Duration::from_secs(1), receive.recv())
+            .await
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("true")
+        {
+            return Ok(true);
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Ok(false)
 }
 
 async fn wait_for_calculator_fixture(state: &ToolWebviewManager) -> Result<(), String> {

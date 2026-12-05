@@ -31,7 +31,7 @@ use crate::{
         translation::TranslationProvider,
     },
     repositories::{
-        local_data::{LocalDataRepository, ProductImportRecords, http_import},
+        local_data::{LocalDataRepository, ProductImportRecords, electron_import},
         settings::SettingsRepository,
         vault::VaultRepository,
     },
@@ -484,23 +484,27 @@ fn scan_product_source(
         );
     }
     let (previous, status) = prior_product_import(local_data, &fingerprint, &legacy_fingerprint)?;
-    let mut has_http = records.http.request_count > 0 || records.http.history_count > 0;
+    let has_http = records.electron.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
-    let (repair_http, repair_notes) = match status {
-        ProductImportStatus::New => (false, false),
+    let has_history = records.electron.tool_history_count() > 0;
+    let (repair_http, repair_notes, repair_history) = match status {
+        ProductImportStatus::New => (false, false, false),
         ProductImportStatus::Imported {
             http,
             quick_note_files,
-        } => (has_http && !http, has_notes && !quick_note_files),
+            tool_history,
+        } => (
+            has_http && !http,
+            has_notes && !quick_note_files,
+            has_history && !tool_history,
+        ),
     };
+    let repair = repair_http || repair_notes || repair_history;
     let mut vault_files = vault_files;
-    if repair_http || repair_notes {
+    if repair {
+        records.electron.keep(repair_http, repair_history);
         records = ProductImportRecords {
-            http: if repair_http {
-                records.http
-            } else {
-                Default::default()
-            },
+            electron: records.electron,
             quick_notes: if repair_notes {
                 records.quick_notes
             } else {
@@ -509,7 +513,6 @@ fn scan_product_source(
             repair_from: Some(previous.to_string()),
             ..ProductImportRecords::default()
         };
-        has_http = repair_http;
         if !repair_notes {
             quick_notes = quick_notes::NotesSource::default();
         }
@@ -536,20 +539,13 @@ fn scan_product_source(
     if !settings_found {
         warnings.push("settingsNotFound".into());
     }
-    if has_http {
+    if records.electron.has_http() {
         warnings.push("httpContents".into());
     }
-    if repair_http && !repair_notes {
-        warnings.push("httpOnly".into());
+    if repair {
+        warnings.push("missingDataOnly".into());
     }
-    if repair_notes {
-        warnings.push(if repair_http {
-            "notesAndHttpOnly".into()
-        } else {
-            "quickNotesOnly".into()
-        });
-    }
-    let already_imported = status != ProductImportStatus::New && !repair_http && !repair_notes;
+    let already_imported = status != ProductImportStatus::New && !repair;
     let source_directory = root.display().to_string();
     let total_items = counts.total();
     Ok(ScannedSource {
@@ -852,15 +848,15 @@ fn scan_database(
     read_database_hosts(&connection, fingerprint, base_time, &mut records)?;
     read_database_translation_words(&connection, fingerprint, base_time, &mut records)?;
     read_database_translation_history(&connection, fingerprint, base_time, &mut records)?;
-    read_database_operation_history(
-        &connection,
-        source_product,
-        fingerprint,
-        base_time,
-        &mut records,
-    )?;
-    if source_product == ProductImportSource::NextElectron {
-        records.http = http_import::scan(connection)?;
+    match source_product {
+        ProductImportSource::NextElectron => records.electron = electron_import::scan(connection)?,
+        ProductImportSource::Java => read_database_operation_history(
+            &connection,
+            source_product,
+            fingerprint,
+            base_time,
+            &mut records,
+        )?,
     }
     Ok(records)
 }
@@ -1829,6 +1825,88 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repairs_tool_history_with_original_payload_and_keeps_the_recent_local_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let source_path = temp.path().join("MooToolNext.db");
+        let source = Connection::open(&source_path).unwrap();
+        source.execute_batch(r#"
+            CREATE TABLE t_func_history (id INTEGER PRIMARY KEY, func_type TEXT NOT NULL, summary TEXT,
+                 input_text TEXT, output_text TEXT, extra_data TEXT, create_time TEXT);
+            INSERT INTO t_func_history VALUES
+                (1, 'textDiff', 'Earlier diff', 'start', 'old', NULL, '2025-10-01 12:00:00'),
+                (2, 'textDiff', 'Saved diff', 'left side', 'right side',
+                    '{"ignoreWhitespace":true,"highlightMode":"lines"}', '2025-11-01 12:00:00'),
+                (3, 'calculator', 'Sum', '1 + 2', '3', NULL, '2025-11-02 12:00:00'),
+                (4, 'not a type', 'Invalid category', 'x', 'y', NULL, '2025-11-02 12:00:00');
+        "#).unwrap();
+        drop(source);
+        let before = fs::read(&source_path).unwrap();
+
+        let target_path = temp.path().join("target.sqlite");
+        let target = LocalDataRepository::open(target_path.clone()).unwrap();
+        let conn = Connection::open(target_path).unwrap();
+        conn.execute_batch(r#"
+            WITH RECURSIVE fixture(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM fixture WHERE id < 199)
+            INSERT INTO t_func_history (func_type, summary, input_text, output_text, create_time)
+            SELECT 'textDiff', 'Local ' || id, 'unchanged', 'local result', '2025-12-01 12:00:00' FROM fixture;
+            INSERT INTO t_func_history (func_type, summary, input_text, output_text, create_time)
+                VALUES ('calculator', 'Sum', '1 + 2', '3', '2025-11-02 12:00:00');
+        "#).unwrap();
+        let fingerprint = "a".repeat(64);
+        conn.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'next-electron', '/backup', 1000, '{"operationHistory":4,"httpRequests":1,"quickNoteAttachments":3}')"#,
+            [&fingerprint],
+        ).unwrap();
+        let mut records = scan_database(
+            &source_path,
+            ProductImportSource::NextElectron,
+            &fingerprint,
+            1000,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                records.counts().tool_history,
+                records.counts().operation_history
+            ),
+            (3, 0)
+        );
+        records.repair_from = Some(fingerprint.clone());
+        let (imported, skipped) = target
+            .import_product_records("next-electron", "/backup", &fingerprint, records, 500, 1000)
+            .unwrap();
+        assert_eq!((imported.tool_history, skipped.tool_history), (1, 2));
+        let all = target.list_func_history("textDiff", "").unwrap();
+        assert_eq!(all.len(), 200);
+        assert_eq!(all[0].summary, "Local 199");
+        let history = all.last().unwrap();
+        assert_eq!(
+            (
+                &*history.summary,
+                &*history.input_text,
+                &*history.output_text
+            ),
+            ("Saved diff", "left side", "right side")
+        );
+        assert_eq!(
+            history.extra_data.as_deref(),
+            Some(r#"{"ignoreWhitespace":true,"highlightMode":"lines"}"#)
+        );
+        assert_eq!(history.create_time, "2025-11-01 12:00:00");
+        assert_eq!(target.list_func_history("calculator", "").unwrap().len(), 1);
+        assert_eq!(
+            target.product_import_status(&fingerprint).unwrap(),
+            ProductImportStatus::Imported {
+                http: true,
+                quick_note_files: true,
+                tool_history: true
+            }
+        );
+        assert_eq!(fs::read(source_path).unwrap(), before);
+    }
+
+    #[test]
     fn repairs_note_files_from_a_legacy_fingerprint_without_reimporting_http() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("import.sqlite");
@@ -1847,7 +1925,8 @@ mod tests {
             status,
             ProductImportStatus::Imported {
                 http: true,
-                quick_note_files: false
+                quick_note_files: false,
+                tool_history: false
             }
         );
         let records = ProductImportRecords {
@@ -1878,7 +1957,8 @@ mod tests {
                 current.as_str(),
                 ProductImportStatus::Imported {
                     http: true,
-                    quick_note_files: true
+                    quick_note_files: true,
+                    tool_history: false
                 }
             )
         );
@@ -1942,7 +2022,8 @@ mod tests {
             repo.product_import_status(&fingerprint).unwrap(),
             ProductImportStatus::Imported {
                 http: false,
-                quick_note_files: false
+                quick_note_files: false,
+                tool_history: false
             }
         );
 
@@ -1992,7 +2073,8 @@ mod tests {
             repo.product_import_status(&fingerprint).unwrap(),
             ProductImportStatus::Imported {
                 http: true,
-                quick_note_files: false
+                quick_note_files: false,
+                tool_history: false
             }
         );
         let quick_notes: i64 = conn.query_row(

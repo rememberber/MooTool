@@ -26,6 +26,7 @@ pub struct ProductImportCounts {
     pub translation_words: usize,
     pub translation_history: usize,
     pub operation_history: usize,
+    pub tool_history: usize,
     pub http_requests: usize,
     pub http_history: usize,
     pub vault_files: usize,
@@ -43,6 +44,7 @@ impl ProductImportCounts {
             + self.translation_words
             + self.translation_history
             + self.operation_history
+            + self.tool_history
             + self.http_requests
             + self.http_history
             + self.vault_files
@@ -81,5 +83,9 @@ pub struct ProductImportResult {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProductImportStatus {
     New,
-    Imported { http: bool, quick_note_files: bool },
+    Imported {
+        http: bool,
+        quick_note_files: bool,
+        tool_history: bool,
+    },
 }
