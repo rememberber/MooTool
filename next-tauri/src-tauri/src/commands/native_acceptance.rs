@@ -1104,9 +1104,18 @@ async fn verify_electron_cron_favorites_import(
 
 async fn verify_java_http_and_favorites_import(app: &AppHandle) -> Result<(), String> {
     let fixture = import_fixture_directory(app)?;
+    let storage = import_fixture_directory(app)?;
+    let database_path = storage.path().join("MooTool.db");
+    let config = fixture.path().join("config");
+    fs::create_dir(&config).map_err(|error| error.to_string())?;
+    fs::write(
+        config.join("config.setting"),
+        format!("[func.advanced]\ndbFilePath={}\n", storage.path().display()),
+    )
+    .map_err(|error| error.to_string())?;
     {
-        let source = rusqlite::Connection::open(fixture.path().join("MooTool.db"))
-            .map_err(|error| error.to_string())?;
+        let source =
+            rusqlite::Connection::open(&database_path).map_err(|error| error.to_string())?;
         source
             .execute_batch(
                 "CREATE TABLE t_msg_http (id INTEGER PRIMARY KEY, msg_name TEXT, method TEXT, url TEXT,
@@ -1138,6 +1147,14 @@ async fn verify_java_http_and_favorites_import(app: &AppHandle) -> Result<(), St
     let result = import_fixture(app, ProductImportSource::Java, fixture.path(), |items| {
         items.http_requests == 1 && items.tool_favorite_folders == 1 && items.tool_favorites == 1
     })?;
+    require(
+        result
+            .preview
+            .source_locations
+            .as_ref()
+            .is_some_and(|locations| Path::new(&locations.database) == database_path),
+        "Java import preview did not identify the configured database",
+    )?;
     require(
         result.imported.http_requests == 1 && result.imported.tool_favorites == 1,
         "Java requests or favorites were missing from the import result",

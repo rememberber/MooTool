@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs::{self, File},
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -20,8 +20,8 @@ use crate::{
             HostProfile, OperationHistory, QuickNote, TranslationHistory, TranslationWord,
         },
         product_import::{
-            ProductImportCounts, ProductImportPreview, ProductImportResult, ProductImportSource,
-            ProductImportStatus,
+            ProductImportCounts, ProductImportLocations, ProductImportPreview, ProductImportResult,
+            ProductImportSource, ProductImportStatus,
         },
         settings::{
             AccentColor, AppLanguage, AppSettings, CustomToolGroup, MAX_CUSTOM_GROUP_ID,
@@ -153,6 +153,7 @@ impl SafeSettingsPatch {
 
 struct ScannedSource {
     preview: ProductImportPreview,
+    source_paths: [PathBuf; 4],
     records: ProductImportRecords,
     settings_patch: SafeSettingsPatch,
     json_vault: json_vault::VaultSource,
@@ -215,10 +216,7 @@ pub fn run_product_import(
     let mut installed = install_images(&image_library, timestamp, &source.images, &local_data)?;
     if !source.json_vault.is_empty() {
         let result = (|| {
-            let root = independent_import_destination(
-                &vault.root()?,
-                Path::new(&source.preview.source_directory),
-            )?;
+            let root = independent_import_destination(&vault.root()?, &source.source_paths)?;
             json_vault::install(&root, &source.json_vault, source_product)
         })();
         match result {
@@ -232,8 +230,7 @@ pub fn run_product_import(
     if !source.quick_notes.is_empty() || !source.records.quick_notes.is_empty() {
         let result = (|| {
             let root = super::quick_note_files::vault_root(&app, &settings.snapshot())?;
-            let root =
-                independent_import_destination(&root, Path::new(&source.preview.source_directory))?;
+            let root = independent_import_destination(&root, &source.source_paths)?;
             quick_notes::install(
                 &root,
                 &source.quick_notes,
@@ -373,41 +370,104 @@ fn scan_product_source(
     source_product: ProductImportSource,
     requested_directory: &str,
 ) -> Result<ScannedSource, String> {
-    let root = resolve_source_root(app, requested_directory)?;
-    scan_resolved_source(&root, local_data, source_product)
+    let root = resolve_source_root(requested_directory)?;
+    let settings = app.state::<SettingsRepository>().snapshot();
+    let data = super::settings::data_directory(app, &settings)?;
+    let mut destinations = vec![
+        import_data_root(app)?,
+        settings.vault.resolved_json_vault(&data),
+        super::quick_note_files::vault_root(app, &settings)?,
+        data,
+    ];
+    if let Some(root) = app.state::<VaultRepository>().configured_root()? {
+        destinations.push(root);
+    }
+    let home = app.path().home_dir().ok();
+    scan_resolved_source(
+        &root,
+        local_data,
+        source_product,
+        home.as_deref(),
+        &destinations,
+    )
 }
 
 fn scan_resolved_source(
     root: &Path,
     local_data: &LocalDataRepository,
     source_product: ProductImportSource,
+    home: Option<&Path>,
+    destinations: &[PathBuf],
 ) -> Result<ScannedSource, String> {
-    let (database_path, settings_path, quick_note_root, vault_root, image_root) =
-        match source_product {
-            ProductImportSource::Java => (
-                root.join("MooTool.db"),
-                root.join("config").join("config.setting"),
-                root.join("quick-notes"),
-                root.join("json-beauty"),
-                root.join("images"),
-            ),
-            ProductImportSource::NextElectron => (
-                electron_source_file(root, "database", "MooToolNext.db")?,
-                electron_source_file(root, "config", "mootool-next.json")?,
-                root.join("quick-notes"),
-                root.join("json-vault"),
-                root.join("images"),
-            ),
-        };
-    let database_found = validate_optional_file(&database_path, MAX_DATABASE_BYTES)?;
-    let database_wal_path = sqlite_sidecar_path(&database_path, "-wal");
+    independent_imports(destinations, &[root.to_path_buf()])?;
+    let settings_path = match source_product {
+        ProductImportSource::Java => root.join("config").join("config.setting"),
+        ProductImportSource::NextElectron => {
+            electron_source_file(root, "config", "mootool-next.json")?
+        }
+    };
+    let settings_bytes = read_import_settings(&settings_path)?;
+    let settings_found = settings_bytes.is_some();
+    let java_settings = settings_bytes
+        .as_deref()
+        .filter(|_| source_product == ProductImportSource::Java)
+        .map(|bytes| parse_sectioned_settings(&String::from_utf8_lossy(bytes)))
+        .unwrap_or_default();
+    let [database_path, quick_note_root, vault_root] = match source_product {
+        ProductImportSource::Java => [
+            java_source_directory(root, home, &java_settings, "func.advanced.dbFilePath", "")?
+                .join("MooTool.db"),
+            java_source_directory(
+                root,
+                home,
+                &java_settings,
+                "func.quickNote.quickNoteVaultPath",
+                "quick-notes",
+            )?,
+            java_source_directory(
+                root,
+                home,
+                &java_settings,
+                "func.jsonBeauty.jsonBeautyVaultPath",
+                "json-beauty",
+            )?,
+        ],
+        ProductImportSource::NextElectron => [
+            electron_source_file(root, "database", "MooToolNext.db")?,
+            root.join("quick-notes"),
+            root.join("json-vault"),
+        ],
+    };
+    let source_paths = [
+        root.to_path_buf(),
+        database_path,
+        quick_note_root,
+        vault_root,
+    ];
+    let [_, database_path, quick_note_root, vault_root] = &source_paths;
+    independent_imports(destinations, &source_paths[1..])?;
+    let source_locations =
+        (source_product == ProductImportSource::Java).then(|| ProductImportLocations {
+            database: database_path.display().to_string(),
+            quick_notes: quick_note_root.display().to_string(),
+            json_vault: vault_root.display().to_string(),
+        });
+    let quick_notes_migrated = || {
+        source_product == ProductImportSource::Java
+            && quick_note_root
+                .join(".migrated-from-db")
+                .symlink_metadata()
+                .is_ok_and(|entry| entry.is_file())
+    };
+    let exclude_database_notes = quick_notes_migrated();
+    let database_found = validate_optional_file(database_path, MAX_DATABASE_BYTES)?;
+    let database_wal_path = sqlite_sidecar_path(database_path, "-wal");
     let database_wal_found =
         database_found && validate_optional_file(&database_wal_path, MAX_DATABASE_BYTES)?;
-    let settings_found = validate_optional_file(&settings_path, MAX_SETTINGS_BYTES)?;
-    let mut quick_notes = quick_notes::scan(&quick_note_root)?;
-    let mut json_vault = json_vault::scan(&vault_root, source_product)?;
+    let mut quick_notes = quick_notes::scan(quick_note_root)?;
+    let mut json_vault = json_vault::scan(vault_root, source_product)?;
     let image_files = collect_files(
-        &image_root,
+        &root.join("images"),
         &["png", "jpg", "jpeg", "webp", "gif"],
         MAX_IMAGE_BYTES,
     )?;
@@ -432,7 +492,7 @@ fn scan_resolved_source(
     }
     if database_wal_found {
         fingerprint_files.push(SourceFile {
-            source: database_wal_path,
+            source: database_wal_path.clone(),
             relative: PathBuf::from("database-wal"),
         });
     }
@@ -475,28 +535,48 @@ fn scan_resolved_source(
         &quick_notes.folders,
         b"\0quick-note-folder\0",
     );
-    let fingerprint = fingerprint_with_folders(
+    let folder_fingerprint = fingerprint_with_folders(
         note_fingerprint.clone(),
         &json_vault.folders,
         b"\0json-vault-folder\0",
     );
+    let fingerprint = if exclude_database_notes {
+        fingerprint_with_folders(
+            folder_fingerprint.clone(),
+            &[PathBuf::from(".migrated-from-db")],
+            b"\0java-quick-note-migrated\0",
+        )
+    } else {
+        folder_fingerprint.clone()
+    };
     let base_time = now_millis();
     let mut records = if database_found {
-        scan_database(&database_path, source_product, &fingerprint, base_time)?
+        scan_database(
+            database_path,
+            source_product,
+            &fingerprint,
+            base_time,
+            exclude_database_notes,
+        )?
     } else {
         ProductImportRecords::default()
     };
     let mut images = scan_images(&image_files)?;
-    let mut settings_patch = if settings_found {
-        let bytes = read_limited_file(&settings_path, MAX_SETTINGS_BYTES)?;
+    let mut settings_patch = if let Some(bytes) = &settings_bytes {
         match source_product {
-            ProductImportSource::Java => parse_java_settings(&String::from_utf8_lossy(&bytes)),
-            ProductImportSource::NextElectron => parse_electron_settings(&bytes)?,
+            ProductImportSource::Java => parse_java_settings(&java_settings),
+            ProductImportSource::NextElectron => parse_electron_settings(bytes)?,
         }
     } else {
         SafeSettingsPatch::default()
     };
-    if source_fingerprint(source_product, &fingerprint_files)? != files_fingerprint {
+    if source_fingerprint(source_product, &fingerprint_files)? != files_fingerprint
+        || read_import_settings(&settings_path)? != settings_bytes
+        || validate_optional_file(database_path, MAX_DATABASE_BYTES)? != database_found
+        || (database_found && validate_optional_file(&database_wal_path, MAX_DATABASE_BYTES)?)
+            != database_wal_found
+        || quick_notes_migrated() != exclude_database_notes
+    {
         return Err(
             "source changed while it was being scanned; try again after closing the source product"
                 .into(),
@@ -504,7 +584,12 @@ fn scan_resolved_source(
     }
     let (previous, status) = prior_product_import(
         local_data,
-        &[&fingerprint, &note_fingerprint, &legacy_fingerprint],
+        &[
+            &fingerprint,
+            &folder_fingerprint,
+            &note_fingerprint,
+            &legacy_fingerprint,
+        ],
     )?;
     let has_http = records.database.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
@@ -583,6 +668,7 @@ fn scan_resolved_source(
         preview: ProductImportPreview {
             source_product,
             source_directory,
+            source_locations,
             fingerprint,
             database_found,
             settings_found,
@@ -591,6 +677,7 @@ fn scan_resolved_source(
             total_items,
             warnings,
         },
+        source_paths,
         records,
         settings_patch,
         json_vault,
@@ -601,7 +688,7 @@ fn scan_resolved_source(
 
 fn prior_product_import<'a>(
     local_data: &LocalDataRepository,
-    fingerprints: &[&'a str; 3],
+    fingerprints: &[&'a str],
 ) -> Result<(&'a str, ProductImportStatus), String> {
     for (index, &fingerprint) in fingerprints.iter().enumerate() {
         if fingerprints[..index].contains(&fingerprint) {
@@ -615,22 +702,93 @@ fn prior_product_import<'a>(
     Ok((fingerprints[0], ProductImportStatus::New))
 }
 
-fn independent_import_destination(target: &Path, source: &Path) -> Result<PathBuf, String> {
-    let destination = target
-        .ancestors()
-        .find_map(|ancestor| {
-            let canonical = ancestor.canonicalize().ok()?;
-            let remainder = target.strip_prefix(ancestor).ok()?;
-            remainder
-                .components()
-                .all(|part| matches!(part, std::path::Component::Normal(_)))
-                .then(|| canonical.join(remainder))
-        })
-        .ok_or("failed to resolve the import destination")?;
-    if destination.starts_with(source) || source.starts_with(&destination) {
-        return Err("Import source and destination must use separate directories".into());
+fn independent_imports(destinations: &[PathBuf], sources: &[PathBuf]) -> Result<(), String> {
+    for target in destinations {
+        independent_import_destination(target, sources)?;
+    }
+    Ok(())
+}
+
+fn independent_import_destination(target: &Path, sources: &[PathBuf]) -> Result<PathBuf, String> {
+    let destination = canonical_import_path(target)?;
+    for source in sources {
+        let source = canonical_import_path(source)?;
+        if destination.starts_with(&source) || source.starts_with(&destination) {
+            return Err("Import source and destination must use separate directories".into());
+        }
     }
     Ok(destination)
+}
+
+fn canonical_import_path(path: &Path) -> Result<PathBuf, String> {
+    path.ancestors()
+        .find_map(|ancestor| {
+            let canonical = ancestor.canonicalize().ok()?;
+            let remainder = path.strip_prefix(ancestor).ok()?;
+            remainder
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+                .then(|| canonical.join(remainder))
+        })
+        .ok_or_else(|| format!("failed to resolve import path: {}", path.display()))
+}
+
+fn java_source_directory(
+    root: &Path,
+    home: Option<&Path>,
+    settings: &HashMap<String, String>,
+    key: &str,
+    default: &str,
+) -> Result<PathBuf, String> {
+    let Some(value) = settings
+        .get(key)
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(root.join(default));
+    };
+    if value.len() > 4096 || value.chars().any(char::is_control) {
+        return Err(format!("invalid Java data directory for {key}"));
+    }
+    let home_relative = value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"));
+    let path = if value == "~" || home_relative.is_some() {
+        home.ok_or("failed to resolve the home directory for Java data import")?
+            .join(home_relative.unwrap_or_default())
+    } else {
+        root.join(value)
+    };
+    if !path.is_absolute() {
+        return Err(format!(
+            "unable to resolve the Java data directory for {key}"
+        ));
+    }
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            Component::CurDir => {}
+            _ => normalized.push(component),
+        }
+    }
+    match normalized.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => {
+            return Err(format!(
+                "Java data directory for {key} must be a regular directory"
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!(
+                "failed to inspect Java data directory for {key}: {error}"
+            ));
+        }
+    }
+    Ok(normalized)
 }
 
 fn electron_source_file(root: &Path, backup_folder: &str, name: &str) -> Result<PathBuf, String> {
@@ -653,7 +811,7 @@ fn electron_source_file(root: &Path, backup_folder: &str, name: &str) -> Result<
     }
 }
 
-fn resolve_source_root(app: &tauri::AppHandle, value: &str) -> Result<PathBuf, String> {
+fn resolve_source_root(value: &str) -> Result<PathBuf, String> {
     let requested = PathBuf::from(value.trim());
     if value.trim().is_empty() || value.len() > 4_096 || !requested.is_absolute() {
         return Err("product import source must be an absolute directory".into());
@@ -663,19 +821,9 @@ fn resolve_source_root(app: &tauri::AppHandle, value: &str) -> Result<PathBuf, S
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err("product import source must be a real directory, not a symbolic link".into());
     }
-    let root = requested
+    requested
         .canonicalize()
-        .map_err(|error| format!("failed to canonicalize product import source: {error}"))?;
-    let app_data = import_data_root(app)?;
-    fs::create_dir_all(&app_data)
-        .map_err(|error| format!("failed to initialize Tauri data directory: {error}"))?;
-    let app_data = app_data
-        .canonicalize()
-        .map_err(|error| format!("failed to canonicalize Tauri data directory: {error}"))?;
-    if root.starts_with(&app_data) || app_data.starts_with(&root) {
-        return Err("another product source and Tauri data must use separate directories".into());
-    }
-    Ok(root)
+        .map_err(|error| format!("failed to canonicalize product import source: {error}"))
 }
 
 fn import_data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -688,8 +836,15 @@ fn import_data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 fn validate_optional_file(path: &Path, maximum: u64) -> Result<bool, String> {
-    let Ok(metadata) = fs::symlink_metadata(path) else {
-        return Ok(false);
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(format!(
+                "failed to inspect source file {}: {error}",
+                path.display()
+            ));
+        }
     };
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > maximum {
         return Err(format!(
@@ -698,6 +853,13 @@ fn validate_optional_file(path: &Path, maximum: u64) -> Result<bool, String> {
         ));
     }
     Ok(true)
+}
+
+fn read_import_settings(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    if !validate_optional_file(path, MAX_SETTINGS_BYTES)? {
+        return Ok(None);
+    }
+    Ok(Some(read_limited_file(path, MAX_SETTINGS_BYTES)?))
 }
 
 fn collect_files(
@@ -855,6 +1017,7 @@ fn scan_database(
     source_product: ProductImportSource,
     fingerprint: &str,
     base_time: i64,
+    exclude_database_notes: bool,
 ) -> Result<ProductImportRecords, String> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("failed to open source database read-only: {error}"))?;
@@ -872,7 +1035,9 @@ fn scan_database(
             }
         })?;
     let mut records = ProductImportRecords::default();
-    read_database_notes(&connection, fingerprint, base_time, &mut records)?;
+    if !exclude_database_notes {
+        read_database_notes(&connection, fingerprint, base_time, &mut records)?;
+    }
     read_database_hosts(&connection, fingerprint, base_time, &mut records)?;
     read_database_translation_words(&connection, fingerprint, base_time, &mut records)?;
     read_database_translation_history(&connection, fingerprint, base_time, &mut records)?;
@@ -1346,6 +1511,7 @@ fn prepare_import_report(
         "targetProduct": "next-tauri",
         "sourceProduct": preview.source_product,
         "sourceDirectory": preview.source_directory,
+        "sourceLocations": preview.source_locations,
         "fingerprint": preview.fingerprint,
         "createdAt": timestamp
     });
@@ -1368,6 +1534,7 @@ fn write_import_report(
         "targetProduct": "next-tauri",
         "sourceProduct": preview.source_product,
         "sourceDirectory": preview.source_directory,
+        "sourceLocations": preview.source_locations,
         "fingerprint": preview.fingerprint,
         "imported": imported,
         "skipped": skipped,
@@ -1388,8 +1555,7 @@ fn write_report_value(path: &Path, report: &Value) -> Result<(), String> {
     fs::write(path, bytes).map_err(|error| format!("failed to write migration report: {error}"))
 }
 
-fn parse_java_settings(contents: &str) -> SafeSettingsPatch {
-    let values = parse_sectioned_settings(contents);
+fn parse_java_settings(values: &HashMap<String, String>) -> SafeSettingsPatch {
     let get =
         |section: &str, key: &str| values.get(&format!("{section}.{key}")).map(String::as_str);
     SafeSettingsPatch {
@@ -1853,6 +2019,130 @@ mod tests {
     use super::*;
 
     #[test]
+    fn follows_configured_java_paths_and_honors_the_note_migration_marker() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().join("legacy");
+        let home = workspace.path().join("home");
+        let database = workspace.path().join("database").join("MooTool.db");
+        let notes = workspace.path().join("Shared Notes");
+        let vault = home.join("JSON Archive");
+        for path in [
+            root.join("config"),
+            root.join("quick-notes"),
+            root.join("json-beauty"),
+            database.parent().unwrap().into(),
+            notes.clone(),
+            vault.clone(),
+        ] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::write(root.join("config").join("config.setting"), format!(
+            "[func.advanced]\ndbFilePath=../database\n[func.quickNote]\nquickNoteVaultPath=\"{}\"\n[func.jsonBeauty]\njsonBeautyVaultPath=~/JSON Archive\n",
+            notes.display(),
+        )).unwrap();
+        fs::write(root.join("MooTool.db"), b"old default database").unwrap();
+        fs::write(root.join("quick-notes/Old.md"), "old default text").unwrap();
+        fs::write(root.join("json-beauty/old.json"), "{}").unwrap();
+        let note = notes.join("Notes.md");
+        fs::write(&note, "configured note").unwrap();
+        let document = vault.join("sample.json");
+        fs::write(&document, r#"{"external":true}"#).unwrap();
+        let marker = notes.join(".migrated-from-db");
+        fs::write(&marker, b"done").unwrap();
+        let connection = Connection::open(&database).unwrap();
+        connection
+            .execute_batch(
+                "
+            CREATE TABLE t_quick_note (id INTEGER PRIMARY KEY, name TEXT, content TEXT);
+            INSERT INTO t_quick_note VALUES (1, 'Database note', 'migrated earlier');
+        ",
+            )
+            .unwrap();
+        drop(connection);
+        let original = fs::read(&database).unwrap();
+        let repository = LocalDataRepository::open_in_memory().unwrap();
+
+        let scanned = scan_resolved_source(
+            &root,
+            &repository,
+            ProductImportSource::Java,
+            Some(&home),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            scanned.preview.source_locations.as_ref(),
+            Some(&ProductImportLocations {
+                database: database.display().to_string(),
+                quick_notes: notes.display().to_string(),
+                json_vault: vault.display().to_string(),
+            })
+        );
+        assert!(scanned.preview.database_found);
+        assert_eq!(
+            (
+                scanned.preview.items.quick_notes,
+                scanned.preview.items.vault_files
+            ),
+            (1, 1)
+        );
+        assert_eq!(scanned.quick_notes.notes[0].source, note);
+        assert_eq!(scanned.json_vault.files[0].source, document);
+        assert!(scanned.records.quick_notes.is_empty());
+
+        let target = workspace.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let quick_note_import = quick_notes::install(
+            &target,
+            &scanned.quick_notes,
+            &scanned.records.quick_notes,
+            ProductImportSource::Java,
+        )
+        .unwrap();
+        let vault_import =
+            json_vault::install(&target, &scanned.json_vault, ProductImportSource::Java).unwrap();
+        assert_eq!(
+            fs::read_to_string(vault_import.join("sample.json")).unwrap(),
+            r#"{"external":true}"#
+        );
+        assert_eq!(
+            fs::read_to_string(quick_note_import.directory.unwrap().join("Notes.md")).unwrap(),
+            "configured note"
+        );
+        assert_eq!(fs::read(&database).unwrap(), original);
+
+        let overlapping = scan_resolved_source(
+            &root,
+            &repository,
+            ProductImportSource::Java,
+            Some(&home),
+            &[vault.join("target")],
+        );
+        assert!(matches!(overlapping, Err(message) if message.contains("separate directories")));
+        fs::remove_file(marker).unwrap();
+        let unmarked = scan_resolved_source(
+            &root,
+            &repository,
+            ProductImportSource::Java,
+            Some(&home),
+            &[],
+        )
+        .unwrap();
+        assert_ne!(scanned.preview.fingerprint, unmarked.preview.fingerprint);
+        assert_eq!(unmarked.preview.items.quick_notes, 2);
+        fs::write(&document, r#"{"external":false}"#).unwrap();
+        let changed = scan_resolved_source(
+            &root,
+            &repository,
+            ProductImportSource::Java,
+            Some(&home),
+            &[],
+        )
+        .unwrap();
+        assert_ne!(unmarked.preview.fingerprint, changed.preview.fingerprint);
+    }
+
+    #[test]
     fn repairs_java_http_and_favorites_without_reimporting_the_snapshot() {
         let source = tempfile::tempdir().unwrap();
         let source_path = source.path().join("MooTool.db");
@@ -1901,7 +2191,8 @@ mod tests {
         let repo = LocalDataRepository::open(target_path.clone()).unwrap();
         let connection = Connection::open(target_path).unwrap();
         let initial =
-            scan_resolved_source(source.path(), &repo, ProductImportSource::Java).unwrap();
+            scan_resolved_source(source.path(), &repo, ProductImportSource::Java, None, &[])
+                .unwrap();
         assert_eq!(initial.preview.items.operation_history, 1);
         assert_eq!(
             (
@@ -1932,7 +2223,9 @@ mod tests {
             INSERT INTO t_next_favorite (kind, folder_id, name, value, description, create_time, sort_order)
                 VALUES ('regex', 1, 'Pattern', 'local', '', '2025-06-01', 0);
         "#).unwrap();
-        let repair = scan_resolved_source(source.path(), &repo, ProductImportSource::Java).unwrap();
+        let repair =
+            scan_resolved_source(source.path(), &repo, ProductImportSource::Java, None, &[])
+                .unwrap();
         assert_eq!(repair.preview.fingerprint, fingerprint);
         assert_eq!(repair.preview.total_items, 11);
         assert!(!repair.preview.already_imported);
@@ -2003,7 +2296,7 @@ mod tests {
             "#008080"
         );
         assert!(
-            scan_resolved_source(source.path(), &repo, ProductImportSource::Java)
+            scan_resolved_source(source.path(), &repo, ProductImportSource::Java, None, &[])
                 .unwrap()
                 .preview
                 .already_imported
@@ -2025,8 +2318,14 @@ mod tests {
         drop(connection);
         let repository = LocalDataRepository::open(source.path().join("target.sqlite")).unwrap();
         let fingerprint = "c".repeat(64);
-        let records =
-            scan_database(&source_path, ProductImportSource::Java, &fingerprint, 1000).unwrap();
+        let records = scan_database(
+            &source_path,
+            ProductImportSource::Java,
+            &fingerprint,
+            1000,
+            false,
+        )
+        .unwrap();
         assert_eq!(
             (
                 records.counts().http_requests,
@@ -2090,6 +2389,7 @@ mod tests {
             ProductImportSource::NextElectron,
             &fingerprint,
             1000,
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -2166,6 +2466,7 @@ mod tests {
             ProductImportSource::NextElectron,
             &replay,
             2000,
+            false,
         )
         .unwrap();
         let (imported, skipped) = target
@@ -2197,6 +2498,7 @@ mod tests {
             ProductImportSource::NextElectron,
             &fingerprint,
             1000,
+            false,
         )
         .unwrap();
         let target = LocalDataRepository::open(directory.path().join("target.sqlite")).unwrap();
@@ -2277,6 +2579,7 @@ mod tests {
             ProductImportSource::NextElectron,
             &fingerprint,
             1000,
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -2419,7 +2722,7 @@ mod tests {
             [&previous],
         ).unwrap();
 
-        let scanned = scan_resolved_source(&root, &repository, product).unwrap();
+        let scanned = scan_resolved_source(&root, &repository, product, None, &[]).unwrap();
         assert_ne!(scanned.preview.fingerprint, previous);
         assert_eq!(
             scanned.records.repair_from.as_deref(),
@@ -2466,7 +2769,7 @@ mod tests {
         ).unwrap();
         assert_eq!(http_count, 3);
         assert!(
-            scan_resolved_source(&root, &repository, product)
+            scan_resolved_source(&root, &repository, product, None, &[])
                 .unwrap()
                 .preview
                 .already_imported
@@ -2538,6 +2841,7 @@ mod tests {
             ProductImportSource::NextElectron,
             &fingerprint,
             1000,
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -2597,6 +2901,7 @@ mod tests {
             ProductImportSource::NextElectron,
             &refreshed_fingerprint,
             2000,
+            false,
         )
         .unwrap();
         let (imported, skipped) = repo
@@ -2637,6 +2942,7 @@ mod tests {
             ProductImportSource::Java,
             &"a".repeat(64),
             1_000,
+            false,
         )
         .expect("read-only scan");
 
@@ -2650,12 +2956,12 @@ mod tests {
 
     #[test]
     fn parses_only_safe_settings_and_skips_secrets() {
-        let patch = parse_java_settings(
+        let patch = parse_java_settings(&parse_sectioned_settings(
             "[setting.common]\nlocale=ja_JP\nautoCheckUpdate=false\n\
              [setting.http]\nhttpProxyPassword=secret\n\
              [setting.custom]\ntabCompact=true\n\
              [func.jsonBeauty]\njsonBeautyFontSize=16",
-        );
+        ));
         assert_eq!(patch.language, Some(AppLanguage::Japanese));
         assert_eq!(patch.auto_check_updates, Some(false));
         assert_eq!(patch.hide_navigation_titles, Some(true));

@@ -62,9 +62,19 @@ impl ProductImportCounts {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProductImportLocations {
+    pub database: String,
+    pub quick_notes: String,
+    pub json_vault: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProductImportPreview {
     pub source_product: ProductImportSource,
     pub source_directory: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_locations: Option<ProductImportLocations>,
     pub fingerprint: String,
     pub database_found: bool,
     pub settings_found: bool,

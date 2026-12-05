@@ -88,6 +88,13 @@ export function ProductImportCard({ disabled = false }: { disabled?: boolean }) 
             </div>
             <span>{t('settings.importItemCount', { count: preview.totalItems })}</span>
           </header>
+          {preview.sourceLocations && (
+            <dl className="settings-import-locations">
+              <dt>{t('settings.importSourceDatabase')}</dt><dd><code>{preview.sourceLocations.database}</code></dd>
+              <dt>{t('settings.importSourceQuickNotes')}</dt><dd><code>{preview.sourceLocations.quickNotes}</code></dd>
+              <dt>{t('settings.importSourceJsonVault')}</dt><dd><code>{preview.sourceLocations.jsonVault}</code></dd>
+            </dl>
+          )}
           <div className="settings-import-counts">
             {entries.length
               ? entries.map(([key, count]) => <span key={key}>{t(`settings.importCount.${key}`)} <strong>{count}</strong></span>)

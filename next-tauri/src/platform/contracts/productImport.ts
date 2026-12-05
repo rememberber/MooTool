@@ -23,6 +23,7 @@ export interface ProductImportCounts {
 export interface ProductImportPreview {
   sourceProduct: ProductImportSource
   sourceDirectory: string
+  sourceLocations?: { database: string; quickNotes: string; jsonVault: string }
   fingerprint: string
   databaseFound: boolean
   settingsFound: boolean

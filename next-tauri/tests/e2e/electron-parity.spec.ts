@@ -738,6 +738,42 @@ test('tool groups save membership and order, and deleting a group requires confi
   await expect(page.locator('.tool-nav .tool-group:not(.tool-group--custom)').getByRole('button', { name: 'Calculator', exact: true })).toBeVisible()
 })
 
+test('Java import preview shows configured source locations before confirmation', async ({ page }) => {
+  await page.route(/\/src\/platform\/api\/productImportApi\.ts(?:\?|$)/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      productImportApi.chooseSourceDirectory = async () => '/fixtures/java-settings';
+      productImportApi.preview = async (product, directory) => {
+        if (product !== 'java' || directory !== '/fixtures/java-settings') throw Error('Wrong import source');
+        return {
+          sourceProduct: 'java', sourceDirectory: directory, fingerprint: 'f'.repeat(64),
+          sourceLocations: {
+            database: '/external/Database/MooTool.db',
+            quickNotes: '/external/Quick Notes',
+            jsonVault: '/external/JSON Vault'
+          },
+          databaseFound: true, settingsFound: true, alreadyImported: false,
+          items: { httpRequests: 1, quickNotes: 1, vaultFiles: 1 }, totalItems: 3,
+          warnings: ['sourceRemainsReadOnly']
+        };
+      };
+    ` })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.settings-page').getByRole('button', { name: 'Data & Backup', exact: true }).click()
+  await page.getByRole('button', { name: 'Choose Java data directory' }).click()
+  const preview = page.locator('.settings-import-preview')
+  await expect(preview.locator('.settings-import-locations dt')).toHaveText([
+    'Source database', 'Quick Note source folder', 'JSON Vault source folder'
+  ])
+  await expect(preview.locator('.settings-import-locations dd')).toHaveText([
+    '/external/Database/MooTool.db', '/external/Quick Notes', '/external/JSON Vault'
+  ])
+  await preview.getByRole('button', { name: 'Back up and import' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Import 3 items from MooTool Java?')
+})
+
 test('Electron import previews and reports restored files, history and favorites', async ({ page }) => {
   await page.route(/\/src\/platform\/api\/productImportApi\.ts(?:\?|$)/, async (route) => {
     const response = await route.fetch()

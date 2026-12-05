@@ -6597,6 +6597,20 @@ main.http-workbench {
   font-weight: 650;
 }
 
+.settings-import-locations {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.settings-import-locations dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .settings-import-counts {
   display: flex;
   flex-wrap: wrap;
