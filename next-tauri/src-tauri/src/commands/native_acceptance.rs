@@ -23,7 +23,7 @@ use crate::{
     },
     contracts::{
         local_data::{OperationHistory, QuickNote},
-        product_import::ProductImportSource,
+        product_import::{ProductImportCounts, ProductImportResult, ProductImportSource},
     },
     repositories::{
         local_data::{LocalDataRepository, ProductImportRecords},
@@ -428,6 +428,10 @@ async fn exercise_tool(
     if tool_id == ManagedToolId::Calculator {
         wait_for_calculator_fixture(state.inner()).await?;
     }
+    if tool_id == ManagedToolId::Cron {
+        wait_for_session(state.inner(), tool_id).await?;
+        verify_electron_cron_favorites_import(app, state.inner()).await?;
+    }
     if let Some(path) = note_fixture {
         wait_for_quick_note_fixture(
             state.inner(),
@@ -608,14 +612,7 @@ async fn verify_quick_note_import(
     app: &AppHandle,
     state: &ToolWebviewManager,
 ) -> Result<(), String> {
-    let acceptance = app.state::<NativeAcceptanceConfig>();
-    let fixture = tempfile::tempdir_in(
-        acceptance
-            .data_root
-            .parent()
-            .ok_or("acceptance directory has no parent")?,
-    )
-    .map_err(|error| error.to_string())?;
+    let fixture = electron_fixture_directory(app)?;
     let path = fixture.path().join("quick-notes").join("Guides");
     fs::create_dir_all(&path).map_err(|error| error.to_string())?;
     let content = "Imported from the Electron backup";
@@ -624,29 +621,9 @@ async fn verify_quick_note_import(
         format!("---\ntitle: Guide\nsyntax: text/markdown\n---\n{content}"),
     )
     .map_err(|error| error.to_string())?;
-    let source = fixture.path().to_string_lossy().into_owned();
-    let product = ProductImportSource::NextElectron;
-    let preview = super::product_import::preview_product_import(
-        app.clone(),
-        app.state(),
-        product,
-        source.clone(),
-    )
-    .map_err(|error| error.to_string())?;
-    require(
-        preview.items.quick_notes == 1 && preview.items.quick_note_folders == 1,
-        "Quick Note import preview count differs",
-    )?;
-    let result = super::product_import::run_product_import(
-        app.clone(),
-        app.state(),
-        app.state(),
-        app.state(),
-        product,
-        source,
-        preview.fingerprint,
-    )
-    .map_err(|error| error.to_string())?;
+    let result = import_electron_fixture(app, fixture.path(), |items| {
+        items.quick_notes == 1 && items.quick_note_folders == 1
+    })?;
     require(
         result.imported.quick_notes == 1,
         "Quick Note import did not report the new note",
@@ -712,14 +689,7 @@ async fn verify_electron_tool_history_import(
     app: &AppHandle,
     state: &ToolWebviewManager,
 ) -> Result<(), String> {
-    let acceptance = app.state::<NativeAcceptanceConfig>();
-    let fixture = tempfile::tempdir_in(
-        acceptance
-            .data_root
-            .parent()
-            .ok_or("acceptance directory has no parent")?,
-    )
-    .map_err(|error| error.to_string())?;
+    let fixture = electron_fixture_directory(app)?;
     let database_dir = fixture.path().join("database");
     fs::create_dir(&database_dir).map_err(|error| error.to_string())?;
     let output = "restored from the Electron history";
@@ -747,29 +717,7 @@ async fn verify_electron_tool_history_import(
     require(wait_for_webview_predicate(&webview,
         r#"Boolean(document.querySelector('.func-history-list[aria-busy="false"] .func-history-empty'))"#).await?,
         "Text Diff history did not finish loading before import")?;
-    let source = fixture.path().to_string_lossy().into_owned();
-    let product = ProductImportSource::NextElectron;
-    let preview = super::product_import::preview_product_import(
-        app.clone(),
-        app.state(),
-        product,
-        source.clone(),
-    )
-    .map_err(|error| error.to_string())?;
-    require(
-        preview.items.tool_history == 1,
-        "Electron tool history preview count differs",
-    )?;
-    let result = super::product_import::run_product_import(
-        app.clone(),
-        app.state(),
-        app.state(),
-        app.state(),
-        product,
-        source,
-        preview.fingerprint,
-    )
-    .map_err(|error| error.to_string())?;
+    let result = import_electron_fixture(app, fixture.path(), |items| items.tool_history == 1)?;
     require(
         result.imported.tool_history == 1,
         "Electron tool history import count differs",
@@ -790,6 +738,120 @@ async fn verify_electron_tool_history_import(
         "Text Diff history did not refresh after import",
     )?;
     wait_for_text_diff_fixture(state, output, false).await
+}
+
+async fn verify_electron_cron_favorites_import(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+) -> Result<(), String> {
+    let fixture = electron_fixture_directory(app)?;
+    let expression = "0 15 10 ? * MON-FRI";
+    {
+        let source = rusqlite::Connection::open(fixture.path().join("MooToolNext.db"))
+            .map_err(|error| error.to_string())?;
+        source.execute_batch(
+            "CREATE TABLE t_next_favorite_folder (id INTEGER PRIMARY KEY, kind TEXT, title TEXT, create_time TEXT);
+             CREATE TABLE t_next_favorite (id INTEGER PRIMARY KEY, kind TEXT, folder_id INTEGER, name TEXT,
+                 value TEXT, description TEXT, create_time TEXT, sort_order INTEGER);
+             INSERT INTO t_next_favorite_folder VALUES (42, 'cron', 'Imported schedules', '2025-06-01 12:00:00');"
+        ).map_err(|error| error.to_string())?;
+        source.execute(
+            "INSERT INTO t_next_favorite VALUES
+                (1, 'cron', 42, 'Weekdays', ?1, 'From the Electron folder', '2025-06-02 12:00:00', 0)",
+            [expression],
+        ).map_err(|error| error.to_string())?;
+    }
+    let tool = ManagedToolId::Cron;
+    let webview = app
+        .get_webview(tool.webview_label())
+        .ok_or("Cron WebView is unavailable")?;
+    webview
+        .eval("document.querySelector('.cron-builder__header button').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            r#"Boolean(document.querySelector('.managed-favorite-list[aria-busy="false"]'))"#,
+        )
+        .await?,
+        "Cron favorites did not finish loading before import",
+    )?;
+    let result = import_electron_fixture(app, fixture.path(), |items| {
+        items.tool_favorite_folders == 1 && items.tool_favorites == 1
+    })?;
+    require(
+        result.imported.tool_favorites == 1,
+        "Cron favorite was not imported",
+    )?;
+    require(wait_for_webview_predicate(&webview, r#"(() => {
+        const select = document.querySelector('.managed-favorite-toolbar select[aria-disabled="false"]')
+        const option = [...(select?.options ?? [])].find(item => item.text === 'Imported schedules')
+        if (!option) return false
+        select.value = option.value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        return true
+    })()"#).await?, "The open Cron favorites did not refresh its folder list")?;
+    require(wait_for_webview_predicate(&webview, r#"(() => {
+        const preset = document.querySelector('.managed-favorite-item__apply:not(:disabled)')
+        if (preset?.querySelector('strong')?.textContent !== 'Weekdays'
+            || preset.querySelector('span')?.textContent !== 'From the Electron folder') return false
+        preset.click()
+        return true
+    })()"#).await?, "Cron could not apply the imported favorite")?;
+    let hash = content_fingerprint(expression);
+    let started = Instant::now();
+    while started.elapsed() < SESSION_TIMEOUT {
+        let snapshot = state.snapshot(tool);
+        if let Ok(digest) = serde_json::from_str::<serde_json::Value>(&snapshot.state_digest)
+            && digest["expressionHash"] == hash
+            && digest["valid"] == true
+        {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Err("Cron did not restore the imported expression".into())
+}
+
+fn electron_fixture_directory(app: &AppHandle) -> Result<tempfile::TempDir, String> {
+    let acceptance = app.state::<NativeAcceptanceConfig>();
+    tempfile::tempdir_in(
+        acceptance
+            .data_root
+            .parent()
+            .ok_or("acceptance directory has no parent")?,
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn import_electron_fixture(
+    app: &AppHandle,
+    fixture: &Path,
+    expected: impl FnOnce(&ProductImportCounts) -> bool,
+) -> Result<ProductImportResult, String> {
+    let source = fixture.to_string_lossy().into_owned();
+    let product = ProductImportSource::NextElectron;
+    let preview = super::product_import::preview_product_import(
+        app.clone(),
+        app.state(),
+        product,
+        source.clone(),
+    )
+    .map_err(|error| error.to_string())?;
+    require(
+        expected(&preview.items),
+        "Electron fixture import preview counts differ",
+    )?;
+    super::product_import::run_product_import(
+        app.clone(),
+        app.state(),
+        app.state(),
+        app.state(),
+        product,
+        source,
+        preview.fingerprint,
+    )
+    .map_err(|error| error.to_string())
 }
 
 async fn wait_for_webview_predicate(

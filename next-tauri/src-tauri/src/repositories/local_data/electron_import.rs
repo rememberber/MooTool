@@ -3,14 +3,15 @@ use rusqlite::{Connection, params};
 use crate::contracts::product_import::ProductImportCounts;
 
 use super::{
-    FUNC_HISTORY_LIMIT, database_error, http_import, map_func_history, normalize_func_type,
-    table_exists,
+    FUNC_HISTORY_LIMIT, database_error, favorite_import, http_import, map_func_history,
+    normalize_func_type, table_exists,
 };
 
 #[derive(Debug, Default)]
 pub struct ElectronImportSource {
     connection: Option<Connection>,
     pub(super) http: http_import::HttpImportCounts,
+    pub(super) favorites: favorite_import::FavoriteImportSource,
     history_types: Vec<(String, usize)>,
 }
 
@@ -23,12 +24,19 @@ impl ElectronImportSource {
         self.history_types.iter().map(|(_, count)| count).sum()
     }
 
-    pub fn keep(&mut self, http: bool, tool_history: bool) {
+    pub fn has_favorites(&self) -> bool {
+        self.favorites.folder_count() > 0 || self.favorites.favorite_count() > 0
+    }
+
+    pub fn keep(&mut self, http: bool, tool_history: bool, tool_favorites: bool) {
         if !http {
             self.http = Default::default();
         }
         if !tool_history {
             self.history_types.clear();
+        }
+        if !tool_favorites {
+            self.favorites = Default::default();
         }
     }
 
@@ -43,6 +51,9 @@ impl ElectronImportSource {
         if self.has_http() {
             http_import::merge(target, source, &self.http, imported)?;
         }
+        if self.has_favorites() {
+            favorite_import::merge(target, source, &self.favorites, imported)?;
+        }
         for (kind, _) in &self.history_types {
             imported.tool_history += import_tool_history(target, source, kind)?;
         }
@@ -52,6 +63,7 @@ impl ElectronImportSource {
 
 pub(crate) fn scan(source: Connection) -> Result<ElectronImportSource, String> {
     let http = http_import::scan(&source)?;
+    let favorites = favorite_import::scan(&source)?;
     let history_types = if table_exists(&source, "t_func_history")? {
         let mut statement = source
             .prepare(
@@ -76,6 +88,7 @@ pub(crate) fn scan(source: Connection) -> Result<ElectronImportSource, String> {
     Ok(ElectronImportSource {
         connection: Some(source),
         http,
+        favorites,
         history_types,
     })
 }

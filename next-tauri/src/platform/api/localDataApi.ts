@@ -422,8 +422,8 @@ function listBrowserFavoriteFolders(kind: NamedFavoriteKind): FavoriteFolder[] {
 }
 
 function createBrowserFavoriteFolder(kind: NamedFavoriteKind, title: string): FavoriteFolder {
-  const name = title.trim()
-  if (!favoriteKinds.includes(kind) || !name || [...name].length > 80) throw new Error('Invalid favorite folder')
+  const name = trimFavoriteField(title, 120)
+  if (!favoriteKinds.includes(kind) || !name) throw new Error('Invalid favorite folder')
   const store = readNamedFavoriteStore()
   if (store.folders.some((folder) => folder.kind === kind && folder.title === name)) throw new Error('Favorite folder already exists')
   const folder: FavoriteFolder = { id: Math.max(0, ...store.folders.map((item) => item.id)) + 1, kind, title: name, createTime: sqliteNow() }
@@ -433,8 +433,8 @@ function createBrowserFavoriteFolder(kind: NamedFavoriteKind, title: string): Fa
 }
 
 function renameBrowserFavoriteFolder(id: number, title: string): FavoriteFolder {
-  const name = title.trim()
-  if (!name || [...name].length > 80) throw new Error('Invalid favorite folder')
+  const name = trimFavoriteField(title, 120)
+  if (!name) throw new Error('Invalid favorite folder')
   const store = readNamedFavoriteStore()
   const folder = store.folders.find((item) => item.id === id)
   if (!folder) throw new Error('Favorite folder was not found')
@@ -468,9 +468,10 @@ function listBrowserNamedFavorites(kind: NamedFavoriteKind, folderId?: number): 
 }
 
 function saveBrowserNamedFavorite(input: SaveNamedFavoriteInput): NamedFavorite {
-  const name = input.name.trim()
-  const value = input.value.trim()
-  if (!favoriteKinds.includes(input.kind) || !name || !value || [...name].length > 80) throw new Error('Invalid favorite')
+  const name = trimFavoriteField(input.name, 120)
+  const value = trimFavoriteField(input.value, 100_000)
+  const description = trimFavoriteField(input.description ?? '', 1000)
+  if (!favoriteKinds.includes(input.kind) || !name || !value) throw new Error('Invalid favorite')
   const store = readNamedFavoriteStore()
   const folderId = input.folderId ?? ensureBrowserFavoriteFolder(input.kind).folderId
   const folder = store.folders.find((item) => item.id === folderId) ?? ensureBrowserFavoriteFolder(input.kind).store.folders.find((item) => item.id === folderId)
@@ -479,7 +480,7 @@ function saveBrowserNamedFavorite(input: SaveNamedFavoriteInput): NamedFavorite 
   if (input.id != null) {
     const current = currentStore.favorites.find((item) => item.id === input.id && item.kind === input.kind)
     if (!current) throw new Error('Favorite was not found')
-    const saved = { ...current, folderId, name, value, description: input.description ?? '' }
+    const saved = { ...current, folderId, name, value, description }
     currentStore.favorites = currentStore.favorites.map((item) => item.id === saved.id ? saved : item)
     writeNamedFavoriteStore(currentStore)
     const { sortOrder: _sortOrder, ...record } = saved
@@ -487,12 +488,19 @@ function saveBrowserNamedFavorite(input: SaveNamedFavoriteInput): NamedFavorite 
   }
   const current = currentStore.favorites.find((item) => item.kind === input.kind && item.folderId === folderId && item.name === name)
   const saved: StoredFavorite = current
-    ? { ...current, value, description: input.description ?? '', createTime: sqliteNow() }
-    : { id: Math.max(0, ...currentStore.favorites.map((item) => item.id)) + 1, kind: input.kind, folderId, name, value, description: input.description ?? '', createTime: sqliteNow(), sortOrder: 0 }
+    ? { ...current, value, description, createTime: sqliteNow() }
+    : { id: Math.max(0, ...currentStore.favorites.map((item) => item.id)) + 1, kind: input.kind, folderId, name, value, description, createTime: sqliteNow(), sortOrder: 0 }
   currentStore.favorites = [saved, ...currentStore.favorites.filter((item) => item.id !== saved.id)]
   writeNamedFavoriteStore(currentStore)
   const { sortOrder: _sortOrder, ...record } = saved
   return record
+}
+
+function trimFavoriteField(value: string, limit: number): string {
+  const text = value.trim()
+  if (text.length <= limit) return text
+  const code = text.charCodeAt(limit - 1)
+  return text.slice(0, code >= 0xD800 && code <= 0xDBFF ? limit - 1 : limit)
 }
 
 function moveBrowserNamedFavorite(id: number, direction: -1 | 1): void {

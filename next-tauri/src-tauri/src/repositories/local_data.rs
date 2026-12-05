@@ -3,6 +3,7 @@ use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup, params};
 
 pub(crate) mod electron_import;
+mod favorite_import;
 mod http_import;
 
 use crate::contracts::{
@@ -25,6 +26,8 @@ use crate::contracts::{
 
 pub const DATABASE_FILE_NAME: &str = "mootool-tauri.sqlite3";
 const FUNC_HISTORY_LIMIT: u32 = 200;
+const DEFAULT_FAVORITE_FOLDER: &str = "默认收藏夹";
+const FAVORITE_LABEL_LIMIT: usize = 120;
 
 pub struct LocalDataRepository {
     connection: Mutex<Connection>,
@@ -59,6 +62,8 @@ impl ProductImportRecords {
             http_requests: self.electron.http.request_count,
             http_history: self.electron.http.history_count,
             tool_history: self.electron.tool_history_count(),
+            tool_favorite_folders: self.electron.favorites.folder_count(),
+            tool_favorites: self.electron.favorites.favorite_count(),
             images: self.images.len(),
             ..ProductImportCounts::default()
         }
@@ -869,12 +874,13 @@ impl LocalDataRepository {
         input: crate::contracts::local_data::SaveNamedFavoriteInput,
     ) -> Result<crate::contracts::local_data::NamedFavorite, String> {
         let kind = normalize_favorite_kind(&input.kind)?;
-        let name = input.name.trim();
-        let value = input.value.trim();
-        if name.is_empty() || value.is_empty() || name.chars().count() > 80 {
+        let name = trim_favorite_field(&input.name, FAVORITE_LABEL_LIMIT);
+        let value = trim_favorite_field(&input.value, 100_000);
+        if name.is_empty() || value.is_empty() {
             return Err("Invalid favorite".into());
         }
-        let description = input.description.unwrap_or_default();
+        let description =
+            trim_favorite_field(input.description.as_deref().unwrap_or_default(), 1000);
         let connection = self.lock()?;
         let folder_id = match input.folder_id {
             Some(folder_id) => favorite_folder_for_kind(&connection, folder_id, &kind)?,
@@ -1699,11 +1705,13 @@ impl LocalDataRepository {
             || imported.quick_note_folders > 0
             || imported.quick_note_attachments > 0;
         let repairs_history = expected.tool_history > 0;
+        let repairs_favorites = expected.tool_favorite_folders > 0 || expected.tool_favorites > 0;
         if let Some(previous) = prior {
             let previous_status = product_import_status(&transaction, previous)?;
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history }
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites }
                 if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
-                    && (!repairs_history || !tool_history) && (repairs_http || repairs_notes || repairs_history));
+                    && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
+                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1840,6 +1848,10 @@ impl LocalDataRepository {
             if repairs_history {
                 updated["toolHistory"] = report["toolHistory"].take();
             }
+            if repairs_favorites {
+                updated["toolFavoriteFolders"] = report["toolFavoriteFolders"].take();
+                updated["toolFavorites"] = report["toolFavorites"].take();
+            }
             report = updated;
         }
         if prior == Some(fingerprint) {
@@ -1888,6 +1900,12 @@ impl LocalDataRepository {
                 .operation_history
                 .saturating_sub(imported.operation_history),
             tool_history: expected.tool_history.saturating_sub(imported.tool_history),
+            tool_favorite_folders: expected
+                .tool_favorite_folders
+                .saturating_sub(imported.tool_favorite_folders),
+            tool_favorites: expected
+                .tool_favorites
+                .saturating_sub(imported.tool_favorites),
             http_requests: expected
                 .http_requests
                 .saturating_sub(imported.http_requests),
@@ -2416,24 +2434,28 @@ fn product_import_status(
     connection: &Connection,
     fingerprint: &str,
 ) -> Result<ProductImportStatus, String> {
-    let previous: Option<(bool, bool, bool)> = connection
+    let previous: Option<(bool, bool, bool, bool)> = connection
         .query_row(
             "SELECT json_type(report_json, '$.httpRequests') IS NOT NULL,
                 json_type(report_json, '$.quickNoteAttachments') IS NOT NULL,
-                json_type(report_json, '$.toolHistory') IS NOT NULL
+                json_type(report_json, '$.toolHistory') IS NOT NULL,
+                json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(database_error)?;
     Ok(match previous {
         None => ProductImportStatus::New,
-        Some((http, quick_note_files, tool_history)) => ProductImportStatus::Imported {
-            http,
-            quick_note_files,
-            tool_history,
-        },
+        Some((http, quick_note_files, tool_history, tool_favorites)) => {
+            ProductImportStatus::Imported {
+                http,
+                quick_note_files,
+                tool_history,
+                tool_favorites,
+            }
+        }
     })
 }
 
@@ -2733,18 +2755,30 @@ fn ensure_default_favorite_folder(
     connection
         .execute(
             "INSERT INTO t_next_favorite_folder (kind, title, create_time) VALUES (?1, ?2, ?3)",
-            params![kind, "默认收藏夹", sqlite_date_now()],
+            params![kind, DEFAULT_FAVORITE_FOLDER, sqlite_date_now()],
         )
         .map_err(database_error)?;
     Ok(connection.last_insert_rowid())
 }
 
 fn normalize_folder_title(title: &str) -> Result<String, String> {
-    let title = title.trim();
-    if title.is_empty() || title.chars().count() > 80 {
+    let title = trim_favorite_field(title, FAVORITE_LABEL_LIMIT);
+    if title.is_empty() {
         return Err("Invalid favorite folder".into());
     }
-    Ok(title.to_string())
+    Ok(title)
+}
+
+fn trim_favorite_field(value: &str, limit: usize) -> String {
+    let mut units = 0;
+    value
+        .trim()
+        .chars()
+        .take_while(|character| {
+            units += character.len_utf16();
+            units <= limit
+        })
+        .collect()
 }
 
 fn favorite_folder_for_kind(
@@ -3724,7 +3758,8 @@ mod tests {
             ProductImportStatus::Imported {
                 http: true,
                 quick_note_files: true,
-                tool_history: true
+                tool_history: true,
+                tool_favorites: true
             }
         );
         assert_eq!(repository.list_notes().expect("notes").len(), 1);

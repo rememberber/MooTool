@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { localDataApi } from '../../platform/api/localDataApi'
+import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type { FavoriteFolder, NamedFavorite } from '../../platform/contracts/localData'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
@@ -47,6 +48,8 @@ function FavoritesWindow({ kind, currentValue, initialFolderId, onClose, onApply
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const running = useRef(false)
+  const importRevision = useProductImportRevision()
+  const loadedImportRevision = useRef(0)
   const selectAllRef = useRef<HTMLInputElement>(null)
   const folder = folders.find((item) => item.id === folderId)
   const selection = new Set(selected)
@@ -82,6 +85,11 @@ function FavoritesWindow({ kind, currentValue, initialFolderId, onClose, onApply
   }
 
   useEffect(() => { void run(() => load(initialFolderId)) }, [kind, initialFolderId])
+  useEffect(() => {
+    if (busy || loadedImportRevision.current === importRevision) return
+    loadedImportRevision.current = importRevision
+    void run(() => load())
+  }, [busy, importRevision])
   useEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = selected.length > 0 && !allSelected
   }, [allSelected, selected.length])

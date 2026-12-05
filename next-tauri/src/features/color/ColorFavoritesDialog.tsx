@@ -2,6 +2,7 @@ import { Check, FolderPlus, MoreHorizontal, Star } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { localDataApi } from '../../platform/api/localDataApi'
+import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type { FavoriteFolder, NamedFavorite } from '../../platform/contracts/localData'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
@@ -56,6 +57,8 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const running = useRef(false)
+  const importRevision = useProductImportRevision()
+  const loadedImportRevision = useRef(0)
   const anchor = useRef<number | undefined>(undefined)
   const menuRef = useRef<HTMLDivElement>(null)
   const folder = folders.find((item) => item.id === folderId)
@@ -91,6 +94,11 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
   }
 
   useEffect(() => { void run(() => load(initialFolder)) }, [initialFolder])
+  useEffect(() => {
+    if (busy || loadedImportRevision.current === importRevision) return
+    loadedImportRevision.current = importRevision
+    void run(() => load())
+  }, [busy, importRevision])
 
   useLayoutEffect(() => {
     const element = menuRef.current

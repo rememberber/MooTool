@@ -487,22 +487,27 @@ fn scan_product_source(
     let has_http = records.electron.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
     let has_history = records.electron.tool_history_count() > 0;
-    let (repair_http, repair_notes, repair_history) = match status {
-        ProductImportStatus::New => (false, false, false),
+    let has_favorites = records.electron.has_favorites();
+    let (repair_http, repair_notes, repair_history, repair_favorites) = match status {
+        ProductImportStatus::New => (false, false, false, false),
         ProductImportStatus::Imported {
             http,
             quick_note_files,
             tool_history,
+            tool_favorites,
         } => (
             has_http && !http,
             has_notes && !quick_note_files,
             has_history && !tool_history,
+            has_favorites && !tool_favorites,
         ),
     };
-    let repair = repair_http || repair_notes || repair_history;
+    let repair = repair_http || repair_notes || repair_history || repair_favorites;
     let mut vault_files = vault_files;
     if repair {
-        records.electron.keep(repair_http, repair_history);
+        records
+            .electron
+            .keep(repair_http, repair_history, repair_favorites);
         records = ProductImportRecords {
             electron: records.electron,
             quick_notes: if repair_notes {
@@ -1825,6 +1830,198 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repairs_electron_favorites_and_keeps_local_order_and_conflicting_values() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("MooToolNext.db");
+        let source = Connection::open(&source_path).unwrap();
+        source.execute_batch(r#"
+            CREATE TABLE t_next_favorite_folder (id INTEGER PRIMARY KEY, kind TEXT, title TEXT, create_time TEXT);
+            CREATE TABLE t_next_favorite (id INTEGER PRIMARY KEY, kind TEXT, folder_id INTEGER, name TEXT,
+                value TEXT, description TEXT, create_time TEXT, sort_order INTEGER);
+            INSERT INTO t_next_favorite_folder VALUES
+                (7, 'regex', 'Utilities', '2025-06-01'), (8, 'regex', 'Empty folder', '2025-06-02'),
+                (9, 'color', 'Utilities', '2025-06-02'), (10, 'cron', 'Schedules', '2025-06-02');
+            INSERT INTO t_next_favorite VALUES
+                (1, 'regex', 7, 'A later', 'a+', '', '2025-06-03', 20),
+                (2, 'regex', 7, 'Z first', 'z+', '', '2025-06-03', 0),
+                (3, 'regex', 7, 'Find', 'incoming', 'Source note', '2025-06-03', 10),
+                (4, 'regex', 7, 'Duplicate', 'same', 'Equal note', '2025-06-03', 12),
+                (5, 'color', 9, 'Teal', '#008080', 'Palette note', '2025-06-04', 3),
+                (6, 'cron', 10, 'Weekly', '0 15 10 ? * MON-FRI', 'Weekdays', '2025-06-04', 2);
+        "#).unwrap();
+        drop(source);
+        let original = fs::read(&source_path).unwrap();
+
+        let target_path = directory.path().join("target.sqlite");
+        let target = LocalDataRepository::open(target_path.clone()).unwrap();
+        let conn = Connection::open(&target_path).unwrap();
+        conn.execute_batch(r#"
+            INSERT INTO t_next_favorite_folder VALUES
+                (1, 'regex', 'Utilities', '2025-12-01'), (7, 'regex', 'Local folder', '2025-12-02');
+            INSERT INTO t_next_favorite (kind, folder_id, name, value, description, create_time, sort_order) VALUES
+                ('regex', 1, 'Z local', 'local', '', '2025-12-01', 0),
+                ('regex', 1, 'Duplicate', 'same', 'Equal note', '2025-12-01', 60),
+                ('regex', 1, 'Find', 'kept', 'Local note', '2025-12-01', 90);
+        "#).unwrap();
+        let fingerprint = "a".repeat(64);
+        conn.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'next-electron', '/backup', 1000, '{"toolHistory":5,"httpRequests":1,"quickNoteAttachments":0}')"#,
+            [&fingerprint],
+        ).unwrap();
+        let mut records = scan_database(
+            &source_path,
+            ProductImportSource::NextElectron,
+            &fingerprint,
+            1000,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                records.counts().tool_favorite_folders,
+                records.counts().tool_favorites
+            ),
+            (4, 6)
+        );
+        records.repair_from = Some(fingerprint.clone());
+        let (imported, skipped) = target
+            .import_product_records("next-electron", "/backup", &fingerprint, records, 500, 1000)
+            .unwrap();
+        assert_eq!(
+            (imported.tool_favorite_folders, imported.tool_favorites),
+            (3, 5)
+        );
+        assert_eq!(
+            (skipped.tool_favorite_folders, skipped.tool_favorites),
+            (1, 1)
+        );
+        let list = target.list_named_favorites("regex", Some(1)).unwrap();
+        assert_eq!(
+            list.iter()
+                .map(|favorite| favorite.name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Z local",
+                "Duplicate",
+                "Find",
+                "Z first",
+                "Find (2)",
+                "A later",
+            ]
+        );
+        assert_eq!(list[2].value, "kept");
+        assert_eq!(list[4].value, "incoming");
+        assert_eq!(list[4].description, "Source note");
+        assert_eq!(list[4].create_time, "2025-06-03");
+        assert!(
+            target
+                .list_named_favorites("regex", Some(7))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            target
+                .list_favorite_folders("regex")
+                .unwrap()
+                .iter()
+                .any(|folder| folder.title == "Empty folder")
+        );
+        assert_eq!(
+            target.list_named_favorites("color", None).unwrap()[0].value,
+            "#008080"
+        );
+        assert_eq!(
+            target.list_named_favorites("cron", None).unwrap()[0].description,
+            "Weekdays"
+        );
+        assert_eq!(
+            target.product_import_status(&fingerprint).unwrap(),
+            ProductImportStatus::Imported {
+                http: true,
+                quick_note_files: true,
+                tool_history: true,
+                tool_favorites: true,
+            }
+        );
+        let replay = "b".repeat(64);
+        let records = scan_database(
+            &source_path,
+            ProductImportSource::NextElectron,
+            &replay,
+            2000,
+        )
+        .unwrap();
+        let (imported, skipped) = target
+            .import_product_records("next-electron", "/backup", &replay, records, 500, 2000)
+            .unwrap();
+        assert_eq!(imported.tool_favorites, 0);
+        assert_eq!(skipped.tool_favorites, 6);
+        assert_eq!(fs::read(source_path).unwrap(), original);
+    }
+
+    #[test]
+    fn imports_older_flat_favorites_into_the_default_folder_and_can_edit_electron_names() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("MooToolNext.db");
+        let source = Connection::open(&source_path).unwrap();
+        source.execute_batch(
+            "CREATE TABLE t_next_favorite (id INTEGER PRIMARY KEY, kind TEXT, name TEXT, value TEXT, description TEXT, create_time TEXT);
+             INSERT INTO t_next_favorite VALUES (1, 'regex', 'Second', 'b', '', '2025-06-01');",
+        ).unwrap();
+        let long_name = "月".repeat(120);
+        source.execute(
+            "INSERT INTO t_next_favorite VALUES (2, 'regex', ?1, 'a', 'Original note', '2025-06-01')",
+            [&long_name],
+        ).unwrap();
+        drop(source);
+        let fingerprint = "a".repeat(64);
+        let records = scan_database(
+            &source_path,
+            ProductImportSource::NextElectron,
+            &fingerprint,
+            1000,
+        )
+        .unwrap();
+        let target = LocalDataRepository::open(directory.path().join("target.sqlite")).unwrap();
+        let (imported, _) = target
+            .import_product_records("next-electron", "/backup", &fingerprint, records, 500, 1000)
+            .unwrap();
+        assert_eq!(
+            (imported.tool_favorite_folders, imported.tool_favorites),
+            (1, 2)
+        );
+        let folders = target.list_favorite_folders("regex").unwrap();
+        assert_eq!(
+            (folders.len(), folders[0].title.as_str()),
+            (1, "默认收藏夹")
+        );
+        let records = target
+            .list_named_favorites("regex", Some(folders[0].id))
+            .unwrap();
+        assert_eq!(records[0].name, "Second");
+        assert_eq!(records[1].name, long_name);
+        let saved = target
+            .save_named_favorite(crate::contracts::local_data::SaveNamedFavoriteInput {
+                id: Some(records[1].id),
+                kind: "regex".into(),
+                folder_id: Some(records[1].folder_id),
+                name: long_name.clone(),
+                value: records[1].value.clone(),
+                description: Some("Updated note".into()),
+            })
+            .unwrap();
+        assert_eq!(saved.name, long_name);
+        assert_eq!(saved.description, "Updated note");
+        assert_eq!(
+            target
+                .rename_favorite_folder(folders[0].id, &long_name)
+                .unwrap()
+                .title,
+            long_name
+        );
+    }
+
+    #[test]
     fn repairs_tool_history_with_original_payload_and_keeps_the_recent_local_entries() {
         let temp = tempfile::tempdir().unwrap();
         let source_path = temp.path().join("MooToolNext.db");
@@ -1900,7 +2097,8 @@ mod tests {
             ProductImportStatus::Imported {
                 http: true,
                 quick_note_files: true,
-                tool_history: true
+                tool_history: true,
+                tool_favorites: false
             }
         );
         assert_eq!(fs::read(source_path).unwrap(), before);
@@ -1926,7 +2124,8 @@ mod tests {
             ProductImportStatus::Imported {
                 http: true,
                 quick_note_files: false,
-                tool_history: false
+                tool_history: false,
+                tool_favorites: false
             }
         );
         let records = ProductImportRecords {
@@ -1958,7 +2157,8 @@ mod tests {
                 ProductImportStatus::Imported {
                     http: true,
                     quick_note_files: true,
-                    tool_history: false
+                    tool_history: false,
+                    tool_favorites: false
                 }
             )
         );
@@ -2023,7 +2223,8 @@ mod tests {
             ProductImportStatus::Imported {
                 http: false,
                 quick_note_files: false,
-                tool_history: false
+                tool_history: false,
+                tool_favorites: false
             }
         );
 
@@ -2074,7 +2275,8 @@ mod tests {
             ProductImportStatus::Imported {
                 http: true,
                 quick_note_files: false,
-                tool_history: false
+                tool_history: false,
+                tool_favorites: false
             }
         );
         let quick_notes: i64 = conn.query_row(
