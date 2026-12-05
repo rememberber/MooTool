@@ -5,7 +5,7 @@ use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup, params};
 
-pub(crate) mod electron_import;
+pub(crate) mod database_import;
 mod favorite_import;
 mod http_import;
 
@@ -22,7 +22,7 @@ use crate::contracts::{
         HttpRequestHistory, HttpRequestSpec, HttpResponseData, SaveHttpRequestInput,
         SavedHttpRequest, validate_saved_http_request,
     },
-    product_import::{ProductImportCounts, ProductImportStatus},
+    product_import::{ProductImportCounts, ProductImportSource, ProductImportStatus},
     translation::TranslationProvider,
 };
 
@@ -42,7 +42,7 @@ pub struct ProductImportRecords {
     pub translation_words: Vec<TranslationWord>,
     pub translation_history: Vec<TranslationHistory>,
     pub operation_history: Vec<OperationHistory>,
-    pub electron: electron_import::ElectronImportSource,
+    pub database: database_import::DatabaseImportSource,
     pub repair_from: Option<String>,
     pub quick_note_files: QuickNoteBackup,
     pub vault_files: usize,
@@ -63,11 +63,11 @@ impl ProductImportRecords {
             translation_words: self.translation_words.len(),
             translation_history: self.translation_history.len(),
             operation_history: self.operation_history.len(),
-            http_requests: self.electron.http.request_count,
-            http_history: self.electron.http.history_count,
-            tool_history: self.electron.tool_history_count(),
-            tool_favorite_folders: self.electron.favorites.folder_count(),
-            tool_favorites: self.electron.favorites.favorite_count(),
+            http_requests: self.database.http.request_count,
+            http_history: self.database.http.history_count,
+            tool_history: self.database.tool_history_count(),
+            tool_favorite_folders: self.database.favorites.folder_count(),
+            tool_favorites: self.database.favorites.favorite_count(),
             vault_files: self.vault_files,
             vault_folders: self.vault_folders,
             images: self.images.len(),
@@ -1724,7 +1724,7 @@ impl LocalDataRepository {
             return Err("this product source snapshot was already imported".into());
         }
 
-        records.electron.merge(&transaction, &mut imported)?;
+        records.database.merge(&transaction, &mut imported)?;
         for note in records.quick_notes {
             imported.quick_notes += transaction
                 .execute(
@@ -1862,6 +1862,9 @@ impl LocalDataRepository {
                 updated["vaultFolders"] = report["vaultFolders"].take();
             }
             report = updated;
+        }
+        if source_product == ProductImportSource::Java.id() {
+            report["javaHttpAndFavorites"] = serde_json::Value::Bool(true);
         }
         if prior == Some(fingerprint) {
             transaction
@@ -2449,10 +2452,14 @@ fn product_import_status(
 ) -> Result<ProductImportStatus, String> {
     let previous = connection
         .query_row(
-            "SELECT json_type(report_json, '$.httpRequests') IS NOT NULL,
+            "SELECT CASE WHEN source_product = 'java'
+                        THEN COALESCE(json_type(report_json, '$.javaHttpAndFavorites') = 'true', 0)
+                        ELSE json_type(report_json, '$.httpRequests') IS NOT NULL END,
                 json_type(report_json, '$.quickNoteAttachments') IS NOT NULL,
                 json_type(report_json, '$.toolHistory') IS NOT NULL,
-                json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL,
+                CASE WHEN source_product = 'java'
+                     THEN COALESCE(json_type(report_json, '$.javaHttpAndFavorites') = 'true', 0)
+                     ELSE json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL END,
                 json_type(report_json, '$.vaultFolders') IS NOT NULL
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],

@@ -1,6 +1,6 @@
 use rusqlite::{Connection, params};
 
-use crate::contracts::product_import::ProductImportCounts;
+use crate::contracts::product_import::{ProductImportCounts, ProductImportSource};
 
 use super::{
     FUNC_HISTORY_LIMIT, database_error, favorite_import, http_import, map_func_history,
@@ -8,14 +8,14 @@ use super::{
 };
 
 #[derive(Debug, Default)]
-pub struct ElectronImportSource {
+pub struct DatabaseImportSource {
     connection: Option<Connection>,
     pub(super) http: http_import::HttpImportCounts,
     pub(super) favorites: favorite_import::FavoriteImportSource,
     history_types: Vec<(String, usize)>,
 }
 
-impl ElectronImportSource {
+impl DatabaseImportSource {
     pub fn has_http(&self) -> bool {
         self.http.request_count > 0 || self.http.history_count > 0
     }
@@ -61,10 +61,18 @@ impl ElectronImportSource {
     }
 }
 
-pub(crate) fn scan(source: Connection) -> Result<ElectronImportSource, String> {
+pub(crate) fn scan(
+    source: Connection,
+    product: ProductImportSource,
+) -> Result<DatabaseImportSource, String> {
     let http = http_import::scan(&source)?;
-    let favorites = favorite_import::scan(&source)?;
-    let history_types = if table_exists(&source, "t_func_history")? {
+    let favorites = match product {
+        ProductImportSource::Java => favorite_import::scan_java(&source)?,
+        ProductImportSource::NextElectron => favorite_import::scan(&source)?,
+    };
+    let history_types = if product == ProductImportSource::NextElectron
+        && table_exists(&source, "t_func_history")?
+    {
         let mut statement = source
             .prepare(
                 "SELECT func_type, MIN(COUNT(*), ?1) FROM t_func_history
@@ -85,7 +93,7 @@ pub(crate) fn scan(source: Connection) -> Result<ElectronImportSource, String> {
     } else {
         Vec::new()
     };
-    Ok(ElectronImportSource {
+    Ok(DatabaseImportSource {
         connection: Some(source),
         http,
         favorites,

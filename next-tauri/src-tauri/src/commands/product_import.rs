@@ -32,7 +32,7 @@ use crate::{
         vault::VaultChangedEvent,
     },
     repositories::{
-        local_data::{LocalDataRepository, ProductImportRecords, electron_import},
+        local_data::{LocalDataRepository, ProductImportRecords, database_import},
         settings::SettingsRepository,
         vault::{VAULT_CHANGED_EVENT, VaultRepository},
     },
@@ -506,10 +506,10 @@ fn scan_resolved_source(
         local_data,
         &[&fingerprint, &note_fingerprint, &legacy_fingerprint],
     )?;
-    let has_http = records.electron.has_http();
+    let has_http = records.database.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
-    let has_history = records.electron.tool_history_count() > 0;
-    let has_favorites = records.electron.has_favorites();
+    let has_history = records.database.tool_history_count() > 0;
+    let has_favorites = records.database.has_favorites();
     let (repair_http, repair_notes, repair_history, repair_favorites, repair_vault) = match status {
         ProductImportStatus::New => (false, false, false, false, false),
         ProductImportStatus::Imported {
@@ -529,10 +529,10 @@ fn scan_resolved_source(
     let repair = repair_http || repair_notes || repair_history || repair_favorites || repair_vault;
     if repair {
         records
-            .electron
+            .database
             .keep(repair_http, repair_history, repair_favorites);
         records = ProductImportRecords {
-            electron: records.electron,
+            database: records.database,
             quick_notes: if repair_notes {
                 records.quick_notes
             } else {
@@ -570,7 +570,7 @@ fn scan_resolved_source(
     if !settings_found {
         warnings.push("settingsNotFound".into());
     }
-    if records.electron.has_http() {
+    if records.database.has_http() {
         warnings.push("httpContents".into());
     }
     if repair {
@@ -876,16 +876,16 @@ fn scan_database(
     read_database_hosts(&connection, fingerprint, base_time, &mut records)?;
     read_database_translation_words(&connection, fingerprint, base_time, &mut records)?;
     read_database_translation_history(&connection, fingerprint, base_time, &mut records)?;
-    match source_product {
-        ProductImportSource::NextElectron => records.electron = electron_import::scan(connection)?,
-        ProductImportSource::Java => read_database_operation_history(
+    if source_product == ProductImportSource::Java {
+        read_database_operation_history(
             &connection,
             source_product,
             fingerprint,
             base_time,
             &mut records,
-        )?,
+        )?;
     }
+    records.database = database_import::scan(connection, source_product)?;
     Ok(records)
 }
 
@@ -1851,6 +1851,199 @@ fn now_millis() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repairs_java_http_and_favorites_without_reimporting_the_snapshot() {
+        let source = tempfile::tempdir().unwrap();
+        let source_path = source.path().join("MooTool.db");
+        let connection = Connection::open(&source_path).unwrap();
+        connection.execute_batch(r#"
+            CREATE TABLE t_msg_http (id INTEGER PRIMARY KEY, msg_name TEXT UNIQUE, method TEXT, url TEXT,
+                params TEXT, headers TEXT, cookies TEXT, body TEXT, body_type TEXT, create_time DATETIME,
+                modified_time DATETIME, response_body TEXT, response_headers TEXT, response_cookies TEXT);
+            CREATE TABLE t_http_request_history (id INTEGER PRIMARY KEY, request_id INTEGER, title TEXT,
+                method TEXT, url TEXT, params TEXT, headers TEXT, cookies TEXT, body TEXT, body_type TEXT,
+                response_body TEXT, response_headers TEXT, response_cookies TEXT, status TEXT, cost_time INTEGER,
+                create_time DATETIME, modified_time DATETIME);
+            INSERT INTO t_msg_http VALUES (41, 'Catalog', 'POST', 'https://example.test/catalog',
+                '[{"name":"limit","value":"20"}]', '[{"name":"X-Source","value":"java"}]',
+                '[{"name":"session","value":"sample","expiry":"2027-01-01"}]', '{"active":true}',
+                'application/json', '2025-06-01 12:00:00', '2025-06-01 12:00:01', '{"id":1}',
+                'Content-Type: application/json', 'session=new');
+            INSERT INTO t_http_request_history VALUES (8, 41, 'Catalog history', 'POST', 'https://example.test/catalog',
+                '[]', '[]', '[]', '{}', 'application/json', '{"id":2}', '', '', '201 Created', 17,
+                '2025-06-01 12:01:00', '2025-06-01 12:01:00');
+            CREATE TABLE t_favorite_regex_list (id INTEGER PRIMARY KEY, title TEXT, remark TEXT, create_time DATETIME);
+            CREATE TABLE t_favorite_regex_item (id INTEGER PRIMARY KEY, list_id INTEGER, name TEXT,
+                value TEXT, sort_num INTEGER, remark TEXT, create_time DATETIME);
+            INSERT INTO t_favorite_regex_list VALUES
+                (7, 'Validation', 'From Java', 1574434141000), (8, 'Empty folder', '', '2025-06-01');
+            INSERT INTO t_favorite_regex_item VALUES
+                (1, 7, 'Later', 'a+', 30, 'Item note', '2025-06-01'),
+                (2, 7, 'Pattern', 'z+', 10, '', '2025-06-01');
+            CREATE TABLE t_favorite_cron_list (id INTEGER PRIMARY KEY, title TEXT, remark TEXT, create_time DATETIME);
+            CREATE TABLE t_favorite_cron_item (id INTEGER PRIMARY KEY, list_id INTEGER, name TEXT,
+                value TEXT, sort_num INTEGER, remark TEXT, create_time DATETIME);
+            INSERT INTO t_favorite_cron_list VALUES (1, '默认收藏夹', '', '2025-06-01');
+            INSERT INTO t_favorite_cron_item VALUES (2, 1, 'Daily', '0 0 9 * * ?', 0, '', '2025-06-01'),
+                (3, 99, 'Orphaned', '0 0 8 * * ?', 1, '', '2025-06-01');
+            CREATE TABLE t_favorite_color_item (id INTEGER PRIMARY KEY, list_id INTEGER, name TEXT,
+                value TEXT, sort_num INTEGER, remark TEXT, create_time DATETIME);
+            INSERT INTO t_favorite_color_item VALUES (1, NULL, 'Teal', '#008080', 0, 'Accent', '2025-06-01');
+            CREATE TABLE t_func_history (id INTEGER PRIMARY KEY, func_type TEXT, summary TEXT);
+            INSERT INTO t_func_history VALUES (1, 'Regex', 'Previous operation');
+        "#).unwrap();
+        drop(connection);
+        let original = fs::read(&source_path).unwrap();
+
+        let target = tempfile::tempdir().unwrap();
+        let target_path = target.path().join("target.sqlite");
+        let repo = LocalDataRepository::open(target_path.clone()).unwrap();
+        let connection = Connection::open(target_path).unwrap();
+        let initial =
+            scan_resolved_source(source.path(), &repo, ProductImportSource::Java).unwrap();
+        assert_eq!(initial.preview.items.operation_history, 1);
+        assert_eq!(
+            (
+                initial.preview.items.http_requests,
+                initial.preview.items.http_history
+            ),
+            (1, 1)
+        );
+        assert_eq!(
+            (
+                initial.preview.items.tool_favorite_folders,
+                initial.preview.items.tool_favorites
+            ),
+            (4, 5)
+        );
+        let fingerprint = initial.preview.fingerprint;
+        drop(initial.records);
+        connection.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+                VALUES (?1, 'java', 'legacy', 1000,
+                    '{"operationHistory":1,"httpRequests":0,"httpHistory":0,"toolFavoriteFolders":0,"toolFavorites":0}')"#,
+            [&fingerprint],
+        ).unwrap();
+        connection.execute_batch(r#"
+            INSERT INTO t_msg_http VALUES (1, 'Catalog', 'GET', 'https://example.test/local',
+                '[]', '[]', '[]', '', 'text/plain', '', '', '', '', '');
+            INSERT INTO t_next_favorite_folder VALUES (1, 'regex', 'Validation', '2025-06-01');
+            INSERT INTO t_next_favorite (kind, folder_id, name, value, description, create_time, sort_order)
+                VALUES ('regex', 1, 'Pattern', 'local', '', '2025-06-01', 0);
+        "#).unwrap();
+        let repair = scan_resolved_source(source.path(), &repo, ProductImportSource::Java).unwrap();
+        assert_eq!(repair.preview.fingerprint, fingerprint);
+        assert_eq!(repair.preview.total_items, 11);
+        assert!(!repair.preview.already_imported);
+        assert!(
+            repair
+                .preview
+                .warnings
+                .iter()
+                .any(|entry| entry == "missingDataOnly")
+        );
+        assert!(
+            repair
+                .preview
+                .warnings
+                .iter()
+                .any(|entry| entry == "httpContents")
+        );
+        let (imported, skipped) = repo
+            .import_product_records("java", "legacy", &fingerprint, repair.records, 500, 2000)
+            .unwrap();
+        assert_eq!(
+            (
+                imported.http_requests,
+                imported.http_history,
+                imported.operation_history
+            ),
+            (1, 1, 0)
+        );
+        assert_eq!(
+            (
+                imported.tool_favorite_folders,
+                imported.tool_favorites,
+                skipped.tool_favorite_folders
+            ),
+            (3, 5, 1)
+        );
+        let requests = repo.list_http_requests("").unwrap();
+        let request = requests
+            .iter()
+            .find(|request| request.name == "Catalog (2)")
+            .unwrap();
+        assert_eq!(request.headers[0].value, "java");
+        assert_eq!(request.params[0].value, "20");
+        assert_eq!(request.cookies[0].expires, "2027-01-01");
+        assert_eq!(request.response_body, r#"{"id":1}"#);
+        let history = repo.list_http_history("").unwrap();
+        assert_eq!(history[0].request_id_value, Some(request.id));
+        assert_eq!(history[0].status, "201 Created");
+        assert_eq!(history[0].cost_time, 17);
+        let regex = repo.list_named_favorites("regex", Some(1)).unwrap();
+        assert_eq!(
+            regex
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Pattern", "Pattern (2)", "Later"]
+        );
+        assert_eq!(regex[2].description, "Item note\nFrom Java");
+        assert!(
+            repo.list_favorite_folders("regex")
+                .unwrap()
+                .iter()
+                .any(|folder| folder.title == "Empty folder")
+        );
+        assert_eq!(repo.list_named_favorites("cron", None).unwrap().len(), 2);
+        assert_eq!(
+            repo.list_named_favorites("color", None).unwrap()[0].value,
+            "#008080"
+        );
+        assert!(
+            scan_resolved_source(source.path(), &repo, ProductImportSource::Java)
+                .unwrap()
+                .preview
+                .already_imported
+        );
+        assert_eq!(fs::read(&source_path).unwrap(), original);
+    }
+
+    #[test]
+    fn imports_java_requests_saved_before_the_http_history_upgrade() {
+        let source = tempfile::tempdir().unwrap();
+        let source_path = source.path().join("MooTool.db");
+        let connection = Connection::open(&source_path).unwrap();
+        connection.execute_batch("
+            CREATE TABLE t_msg_http (id INTEGER PRIMARY KEY, msg_name TEXT UNIQUE, method TEXT, url TEXT,
+                params TEXT, headers TEXT, cookies TEXT, body TEXT, body_type TEXT, create_time DATETIME, modified_time DATETIME);
+            INSERT INTO t_msg_http VALUES (1, 'Old request', 'GET', 'https://example.test/old',
+                '[]', '[]', '[]', '', 'text/plain', 1574434141000, '2025-06-01 12:00:00');
+        ").unwrap();
+        drop(connection);
+        let repository = LocalDataRepository::open(source.path().join("target.sqlite")).unwrap();
+        let fingerprint = "c".repeat(64);
+        let records =
+            scan_database(&source_path, ProductImportSource::Java, &fingerprint, 1000).unwrap();
+        assert_eq!(
+            (
+                records.counts().http_requests,
+                records.counts().http_history
+            ),
+            (1, 0)
+        );
+        let (imported, _) = repository
+            .import_product_records("java", "legacy", &fingerprint, records, 500, 1000)
+            .unwrap();
+        assert_eq!(imported.http_requests, 1);
+        let requests = repository.list_http_requests("").unwrap();
+        assert_eq!(requests[0].url, "https://example.test/old");
+        assert!(requests[0].response_body.is_empty());
+        assert!(requests[0].response_headers.is_empty());
+        assert!(requests[0].response_cookies.is_empty());
+    }
 
     #[test]
     fn repairs_electron_favorites_and_keeps_local_order_and_conflicting_values() {

@@ -9,34 +9,51 @@ use crate::contracts::{
 
 use super::{database_error, json_text, map_http_history, map_saved_http_request, table_exists};
 
-const READ_REQUESTS: &str =
+const REQUEST_FIELDS: &str =
     "SELECT id, COALESCE(msg_name, ''), COALESCE(method, 'GET'), COALESCE(url, ''),
     COALESCE(params, '[]'), COALESCE(headers, '[]'), COALESCE(cookies, '[]'),
     COALESCE(body, ''), COALESCE(body_type, 'application/json'),
-    COALESCE(create_time, ''), COALESCE(modified_time, ''),
-    COALESCE(response_body, ''), COALESCE(response_headers, ''), COALESCE(response_cookies, '')
-    FROM t_msg_http ORDER BY id";
-const READ_HISTORY: &str = "SELECT id, request_id, COALESCE(title, ''), COALESCE(method, 'GET'), COALESCE(url, ''),
+    CAST(COALESCE(create_time, '') AS TEXT), CAST(COALESCE(modified_time, '') AS TEXT)";
+const READ_HISTORY: &str =
+    "SELECT id, request_id, COALESCE(title, ''), COALESCE(method, 'GET'), COALESCE(url, ''),
     COALESCE(params, '[]'), COALESCE(headers, '[]'), COALESCE(cookies, '[]'),
     COALESCE(body, ''), COALESCE(body_type, 'application/json'),
     COALESCE(response_body, ''), COALESCE(response_headers, ''), COALESCE(response_cookies, ''),
-    COALESCE(status, ''), COALESCE(cost_time, 0), COALESCE(create_time, ''), COALESCE(modified_time, '')
+    COALESCE(status, ''), COALESCE(cost_time, 0), CAST(COALESCE(create_time, '') AS TEXT),
+    CAST(COALESCE(modified_time, '') AS TEXT)
     FROM t_http_request_history";
 
 #[derive(Debug, Default)]
 pub(super) struct HttpImportCounts {
     pub request_count: usize,
     pub history_count: usize,
+    request_query: Option<String>,
 }
 
 pub(super) fn scan(source: &Connection) -> Result<HttpImportCounts, String> {
-    let request_count = if table_exists(source, "t_msg_http")? {
-        source.prepare(READ_REQUESTS).map_err(database_error)?;
-        source
+    let (request_count, request_query) = if table_exists(source, "t_msg_http")? {
+        let fields = source
+            .prepare("SELECT * FROM t_msg_http LIMIT 0")
+            .map_err(database_error)?;
+        let columns = fields.column_names();
+        // Java databases created before HTTP history do not have these response columns.
+        let response_fields = ["response_body", "response_headers", "response_cookies"]
+            .map(|field| {
+                if columns.contains(&field) {
+                    format!("COALESCE({field}, '')")
+                } else {
+                    "''".into()
+                }
+            })
+            .join(", ");
+        let query = format!("{REQUEST_FIELDS}, {response_fields} FROM t_msg_http ORDER BY id");
+        source.prepare(&query).map_err(database_error)?;
+        let count = source
             .query_row("SELECT COUNT(*) FROM t_msg_http", [], read_count)
-            .map_err(database_error)?
+            .map_err(database_error)?;
+        (count, Some(query))
     } else {
-        0
+        (0, None)
     };
     let history_count = if table_exists(source, "t_http_request_history")? {
         source.prepare(READ_HISTORY).map_err(database_error)?;
@@ -53,6 +70,7 @@ pub(super) fn scan(source: &Connection) -> Result<HttpImportCounts, String> {
     Ok(HttpImportCounts {
         request_count,
         history_count,
+        request_query,
     })
 }
 
@@ -63,8 +81,8 @@ pub(super) fn merge(
     imported: &mut ProductImportCounts,
 ) -> Result<(), String> {
     let mut request_ids = HashMap::new();
-    if records.request_count > 0 {
-        let mut statement = source.prepare(READ_REQUESTS).map_err(database_error)?;
+    if let Some(query) = &records.request_query {
+        let mut statement = source.prepare(query).map_err(database_error)?;
         let rows = statement
             .query_map([], map_saved_http_request)
             .map_err(database_error)?;

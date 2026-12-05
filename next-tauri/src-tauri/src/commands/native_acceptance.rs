@@ -433,6 +433,7 @@ async fn exercise_tool(
     if tool_id == ManagedToolId::Cron {
         wait_for_session(state.inner(), tool_id).await?;
         verify_electron_cron_favorites_import(app, state.inner()).await?;
+        verify_java_http_and_favorites_import(app).await?;
     }
     if let Some(path) = note_fixture {
         wait_for_quick_note_fixture(
@@ -689,7 +690,7 @@ async fn wait_for_quick_note_fixture(
 }
 
 async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String> {
-    let fixture = electron_fixture_directory(app)?;
+    let fixture = import_fixture_directory(app)?;
     let source = fixture.path().join("json-vault").join("Project");
     fs::create_dir_all(source.join("Empty")).map_err(|error| error.to_string())?;
     let content = "{\"fixture\": 9007199254740993,  \"fixture\": true}";
@@ -743,7 +744,7 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
 }
 
 async fn verify_json_workspace_bootstrap(app: &AppHandle) -> Result<(), String> {
-    let empty = electron_fixture_directory(app)?;
+    let empty = import_fixture_directory(app)?;
     let repository = app.state::<VaultRepository>();
     let previous_root = repository.root()?;
     let webview = app
@@ -796,7 +797,7 @@ async fn verify_quick_note_import(
     app: &AppHandle,
     state: &ToolWebviewManager,
 ) -> Result<(), String> {
-    let fixture = electron_fixture_directory(app)?;
+    let fixture = import_fixture_directory(app)?;
     let path = fixture.path().join("quick-notes").join("Guides");
     fs::create_dir_all(&path).map_err(|error| error.to_string())?;
     let content = "Imported from the Electron backup";
@@ -837,7 +838,7 @@ async fn verify_quick_note_workspace_bootstrap(
     sqlite.save_note(source.clone())?;
 
     let previous = settings.snapshot();
-    let empty = electron_fixture_directory(app)?;
+    let empty = import_fixture_directory(app)?;
     let mut next = previous.clone();
     next.vault.quick_note_path = empty.path().display().to_string();
     let saved = settings.replace(next)?;
@@ -977,7 +978,7 @@ async fn verify_electron_tool_history_import(
     app: &AppHandle,
     state: &ToolWebviewManager,
 ) -> Result<(), String> {
-    let fixture = electron_fixture_directory(app)?;
+    let fixture = import_fixture_directory(app)?;
     let database_dir = fixture.path().join("database");
     fs::create_dir(&database_dir).map_err(|error| error.to_string())?;
     let output = "restored from the Electron history";
@@ -1032,7 +1033,7 @@ async fn verify_electron_cron_favorites_import(
     app: &AppHandle,
     state: &ToolWebviewManager,
 ) -> Result<(), String> {
-    let fixture = electron_fixture_directory(app)?;
+    let fixture = import_fixture_directory(app)?;
     let expression = "0 15 10 ? * MON-FRI";
     {
         let source = rusqlite::Connection::open(fixture.path().join("MooToolNext.db"))
@@ -1101,7 +1102,73 @@ async fn verify_electron_cron_favorites_import(
     Err("Cron did not restore the imported expression".into())
 }
 
-fn electron_fixture_directory(app: &AppHandle) -> Result<tempfile::TempDir, String> {
+async fn verify_java_http_and_favorites_import(app: &AppHandle) -> Result<(), String> {
+    let fixture = import_fixture_directory(app)?;
+    {
+        let source = rusqlite::Connection::open(fixture.path().join("MooTool.db"))
+            .map_err(|error| error.to_string())?;
+        source
+            .execute_batch(
+                "CREATE TABLE t_msg_http (id INTEGER PRIMARY KEY, msg_name TEXT, method TEXT, url TEXT,
+                    params TEXT, headers TEXT, cookies TEXT, body TEXT, body_type TEXT, create_time DATETIME, modified_time DATETIME);
+                 INSERT INTO t_msg_http VALUES (1, 'Java request', 'GET', 'https://example.test/java',
+                    '[]', '[]', '[]', '', 'text/plain', '2025-06-01', '2025-06-01');
+                 CREATE TABLE t_favorite_cron_list (id INTEGER PRIMARY KEY, title TEXT, remark TEXT, create_time DATETIME);
+                 CREATE TABLE t_favorite_cron_item (id INTEGER PRIMARY KEY, list_id INTEGER, name TEXT,
+                    value TEXT, sort_num INTEGER, remark TEXT, create_time DATETIME);
+                 INSERT INTO t_favorite_cron_list VALUES (1, 'Java schedules', 'From Java', '2025-06-01');
+                 INSERT INTO t_favorite_cron_item VALUES (1, 1, 'Java weekday', '0 30 10 ? * MON-FRI', 1, '', '2025-06-01');",
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    let webview = app
+        .get_webview(ManagedToolId::Cron.webview_label())
+        .ok_or("Cron WebView is unavailable")?;
+    webview
+        .eval("document.querySelector('.cron-builder__header button').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            r#"Boolean(document.querySelector('.managed-favorite-list[aria-busy="false"]'))"#,
+        )
+        .await?,
+        "Cron favorites did not finish loading before the Java import",
+    )?;
+    let result = import_fixture(app, ProductImportSource::Java, fixture.path(), |items| {
+        items.http_requests == 1 && items.tool_favorite_folders == 1 && items.tool_favorites == 1
+    })?;
+    require(
+        result.imported.http_requests == 1 && result.imported.tool_favorites == 1,
+        "Java requests or favorites were missing from the import result",
+    )?;
+    let requests = app
+        .state::<LocalDataRepository>()
+        .list_http_requests("Java request")?;
+    require(
+        requests
+            .first()
+            .is_some_and(|request| request.url == "https://example.test/java"),
+        "The HTTP tool could not read the Java request",
+    )?;
+    require(wait_for_webview_predicate(&webview, r#"(() => {
+        const select = document.querySelector('.managed-favorite-toolbar select[aria-disabled="false"]')
+        const option = [...(select?.options ?? [])].find(item => item.text === 'Java schedules')
+        if (!option) return false
+        if (select.value !== option.value) {
+            select.value = option.value
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+        const preset = document.querySelector('.managed-favorite-item__apply:not(:disabled)')
+        if (preset?.querySelector('strong')?.textContent !== 'Java weekday'
+            || preset.querySelector('span')?.textContent !== 'From Java') return false
+        preset.click()
+        return true
+    })()"#).await?, "The open Cron tool did not show the Java favorite and folder note")?;
+    Ok(())
+}
+
+fn import_fixture_directory(app: &AppHandle) -> Result<tempfile::TempDir, String> {
     let acceptance = app.state::<NativeAcceptanceConfig>();
     tempfile::tempdir_in(
         acceptance
@@ -1117,8 +1184,16 @@ fn import_electron_fixture(
     fixture: &Path,
     expected: impl FnOnce(&ProductImportCounts) -> bool,
 ) -> Result<ProductImportResult, String> {
+    import_fixture(app, ProductImportSource::NextElectron, fixture, expected)
+}
+
+fn import_fixture(
+    app: &AppHandle,
+    product: ProductImportSource,
+    fixture: &Path,
+    expected: impl FnOnce(&ProductImportCounts) -> bool,
+) -> Result<ProductImportResult, String> {
     let source = fixture.to_string_lossy().into_owned();
-    let product = ProductImportSource::NextElectron;
     let preview = super::product_import::preview_product_import(
         app.clone(),
         app.state(),
@@ -1128,7 +1203,7 @@ fn import_electron_fixture(
     .map_err(|error| error.to_string())?;
     require(
         expected(&preview.items),
-        "Electron fixture import preview counts differ",
+        "Product fixture import preview counts differ",
     )?;
     super::product_import::run_product_import(
         app.clone(),
