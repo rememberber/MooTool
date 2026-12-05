@@ -3372,6 +3372,71 @@ test.describe('JSON background processing and dialogs', () => {
   })
 })
 
+test('JSON workspace initializes an empty Vault and restores the current document across switches and deletion', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'en-US' } }))
+    localStorage.setItem('mootool-next-tauri:vault-selection:' + JSON.stringify(['json', '/populated-vault']), 'z-selected.json')
+  })
+  await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      let active = '/empty-vault';
+      let starterRuns = 0;
+      const roots = {
+        '/empty-vault': new Map(),
+        '/populated-vault': new Map([
+          ['a-root.json', '{"root":true}'],
+          ['folder/first.json', '{"folder":true}'],
+          ['z-selected.json', '{"previous":true}']
+        ])
+      };
+      const read = (relativePath) => ({
+        relativePath, content: roots[active].get(relativePath), fingerprint: relativePath, modifiedAt: 1
+      });
+      vaultApi.snapshot = async () => ({
+        ...browserSnapshot, rootPath: active, directories: active === '/populated-vault' ? ['folder'] : [],
+        files: [...roots[active].keys()].map(relativePath => ({ relativePath, sizeBytes: 12, modifiedAt: 1 }))
+      });
+      vaultApi.chooseRootDirectory = async () => active === '/empty-vault' ? '/populated-vault' : '/empty-vault';
+      vaultApi.configure = async (root) => { active = root; return vaultApi.snapshot(); };
+      vaultApi.read = async (relativePath, root) => {
+        if ((root && root !== active) || !roots[active].has(relativePath)) throw new Error('Wrong Vault document');
+        return read(relativePath);
+      };
+      vaultApi.ensureWorkspaceDocument = async (root) => {
+        if (root !== active || roots[active].size) throw new Error('Unexpected request for a starter document');
+        roots[active].set('snippet.json', '{}');
+        document.documentElement.dataset.starterRuns = String(++starterRuns);
+        return read('snippet.json');
+      };
+      vaultApi.deleteEntry = async (relativePath) => {
+        roots[active].delete(relativePath);
+        return { relativePath, recoveryPath: '' };
+      };
+    ` })
+  })
+  await page.goto('/?surface=json')
+  const editor = page.locator('.json-editor .cm-content')
+  const switchVault = page.getByRole('button', { name: 'Switch Vault', exact: true })
+  const activeRow = page.locator('.json-vault__file--active')
+  await expect(activeRow).toHaveAttribute('data-path', 'snippet.json')
+  await expect(editor).toHaveText('{}')
+  await expect(editor).toHaveAttribute('contenteditable', 'true')
+  await switchVault.click()
+  await expect(activeRow).toHaveAttribute('data-path', 'z-selected.json')
+  await expect(editor).toHaveText('{"previous":true}')
+  await activeRow.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete snippet', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: 'Confirm action' })
+  await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(activeRow).toHaveAttribute('data-path', 'folder/first.json')
+  await expect(editor).toHaveText('{"folder":true}')
+  await switchVault.click()
+  await expect(activeRow).toHaveAttribute('data-path', 'snippet.json')
+  await expect(editor).toHaveText('{}')
+  await expect(page.locator('html')).toHaveAttribute('data-starter-runs', '1')
+})
+
 test('JSON workspace refreshes a changed Vault path without overwriting unsaved text', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'en-US' }, vault: { jsonPath: '/old-vault' } }))

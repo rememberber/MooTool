@@ -188,7 +188,7 @@ type VaultSelection = { path: string; kind: 'file' | 'folder' }
 
 export function JsonToolSurface() {
   const dialog = useDesktopDialog()
-  const { settings, save } = useSettings()
+  const { settings, save, ready: settingsReady } = useSettings()
   const { t, locale } = useLocalizedMessages(jsonMessages)
   const { t: settingsText } = useI18n()
   const recordOperation = useOperationHistory('json')
@@ -275,6 +275,8 @@ export function JsonToolSurface() {
   const vaultDocumentRef = useRef(vaultDocument)
   const vaultSnapshotRef = useRef<VaultSnapshot | undefined>(undefined)
   const vaultRefreshRequest = useRef(0)
+  const vaultOpenRequest = useRef(0)
+  const openWorkspaceRequested = useRef(false)
   const detachedVaultDraft = useRef(false)
   metricsRef.current = metrics
   vaultDocumentRef.current = vaultDocument
@@ -353,10 +355,15 @@ export function JsonToolSurface() {
 
   useExternalFileImport('json', async (path) => {
     importedPath.current = path
-    await refreshVault(false)
-    setVaultQuery('')
-    await openVaultDocument(path)
-    recordJsonVaultActivity('Import external file')
+    vaultOpenRequest.current += 1
+    try {
+      await refreshVault(false)
+      setVaultQuery('')
+      await openVaultDocument(path)
+      recordJsonVaultActivity('Import external file')
+    } finally {
+      importedPath.current = undefined
+    }
   }, (cause) => setNotice({ raw: errorMessage(cause, 'json.vault.import') }))
 
   useOperationRestore('json', (entry) => {
@@ -474,14 +481,10 @@ export function JsonToolSurface() {
   }, [vaultDocument])
 
   useEffect(() => {
+    if (!settingsReady) return
     let cancelled = false
     let dispose: (() => void) | undefined
-    void refreshVault(false).then(async (snapshot) => {
-      if (cancelled || snapshot !== vaultSnapshotRef.current || !snapshot.rootPath || vaultDocumentRef.current || importedPath.current || detachedVaultDraft.current) return
-      const previous = readVaultSelection('json', snapshot.rootPath)
-      const next = snapshot.files.find((entry) => entry.relativePath === previous) ?? snapshot.files[0]
-      if (next) await openVaultDocument(next.relativePath)
-    }).catch((cause: unknown) => {
+    void refreshVault(false, true).catch((cause: unknown) => {
       if (!cancelled) setNotice({ raw: errorMessage(cause, 'json.vault.snapshot') })
     })
     void vaultApi.subscribe(() => {
@@ -498,7 +501,7 @@ export function JsonToolSurface() {
       cancelled = true
       dispose?.()
     }
-  }, [settings.data.directory, settings.vault.hideGitignoredFiles, settings.vault.jsonPath, settings.vault.rootDirectory])
+  }, [settingsReady, settings.data.directory, settings.vault.hideGitignoredFiles, settings.vault.jsonPath, settings.vault.rootDirectory])
 
   useEffect(() => {
     if (!vaultMenu) return
@@ -880,7 +883,8 @@ export function JsonToolSurface() {
     }
   }
 
-  async function refreshVault(external: boolean): Promise<VaultSnapshot> {
+  async function refreshVault(external: boolean, openWorkspace = false): Promise<VaultSnapshot> {
+    if (openWorkspace) openWorkspaceRequested.current = true
     const request = ++vaultRefreshRequest.current
     const snapshot = await vaultApi.snapshot()
     if (request !== vaultRefreshRequest.current) return snapshot
@@ -888,16 +892,23 @@ export function JsonToolSurface() {
     vaultSnapshotRef.current = snapshot
     setVault(snapshot)
     const opened = vaultDocumentRef.current
-    if (previousRoot && previousRoot !== snapshot.rootPath) {
-      detachedVaultDraft.current ||= Boolean(opened && metricsRef.current.content !== opened.content)
-      vaultDocumentRef.current = undefined
-      setVaultDocument(undefined)
-      setVaultSelection(undefined)
-      setSelectedVaultPaths([])
-      vaultSelectionAnchor.current = ''
-      if (detachedVaultDraft.current) setNotice({ key: 'notice.vaultChangedDraft' })
-      else replaceDocument('', { key: 'notice.ready' })
-      return snapshot
+    if (previousRoot !== snapshot.rootPath) {
+      openWorkspaceRequested.current = true
+      if (previousRoot) {
+        vaultOpenRequest.current += 1
+        detachedVaultDraft.current ||= Boolean(opened && metricsRef.current.content !== opened.content)
+        clearVaultDocument()
+        setVaultQuery('')
+        if (detachedVaultDraft.current) setNotice({ key: 'notice.vaultChangedDraft' })
+        else replaceDocument('', { key: 'notice.ready' })
+      }
+    }
+    if (openWorkspaceRequested.current) {
+      openWorkspaceRequested.current = false
+      if (!vaultDocumentRef.current && snapshot.rootPath && !detachedVaultDraft.current && !importedPath.current) {
+        await openVaultWorkspace(snapshot, snapshot.rootPath)
+        return vaultSnapshotRef.current ?? snapshot
+      }
     }
     setVaultSelection((selected) => {
       if (!selected) return selected
@@ -906,7 +917,7 @@ export function JsonToolSurface() {
         : snapshot.directories.includes(selected.path)
       return exists ? selected : undefined
     })
-    if (!opened || !snapshot.rootPath) return snapshot
+    if (!opened || opened !== vaultDocumentRef.current || !snapshot.rootPath) return snapshot
     if (!snapshot.files.some((file) => file.relativePath === opened.relativePath)) {
       if (external) setNotice({ key: 'notice.externalRemoved', values: { path: opened.relativePath } })
       return snapshot
@@ -915,8 +926,9 @@ export function JsonToolSurface() {
       if (external) setNotice({ key: 'notice.externalDirty' })
       return snapshot
     }
-    const latest = await vaultApi.read(opened.relativePath)
-    if (request !== vaultRefreshRequest.current) return snapshot
+    const latest = await vaultApi.read(opened.relativePath, snapshot.rootPath)
+    if (request !== vaultRefreshRequest.current || opened !== vaultDocumentRef.current
+      || metricsRef.current.content !== opened.content) return snapshot
     if (latest.fingerprint !== opened.fingerprint) {
       setVaultDocument(latest)
       replaceDocument(latest.content, { key: 'notice.externalLoaded', values: { path: latest.relativePath } })
@@ -924,16 +936,52 @@ export function JsonToolSurface() {
     return snapshot
   }
 
+  async function openVaultWorkspace(snapshot: VaultSnapshot, root: string): Promise<void> {
+    const request = ++vaultOpenRequest.current
+    const current = () => request === vaultOpenRequest.current && root === vaultSnapshotRef.current?.rootPath
+      && !vaultDocumentRef.current && !detachedVaultDraft.current && !importedPath.current
+    const previous = readVaultSelection('json', root)
+    const path = snapshot.files.find((entry) => entry.relativePath === previous)?.relativePath
+      ?? selectVaultRows(snapshot.files, snapshot.directories, '', false, new Set(), 'name')
+        .find((entry) => entry.kind === 'file')?.file.relativePath
+    try {
+      const document = path ? await vaultApi.read(path, root) : await vaultApi.ensureWorkspaceDocument(root)
+      if (!document || !current()) return
+      activateVaultDocument(document)
+      if (!path) {
+        recordJsonVaultActivity('Create JSON snippet')
+        await refreshVault(false)
+      }
+    } catch (cause) {
+      if (current()) throw cause
+    }
+  }
+
+  function activateVaultDocument(document: VaultDocument): void {
+    detachedVaultDraft.current = false
+    vaultDocumentRef.current = document
+    setVaultDocument(document)
+    setVaultSelection({ path: document.relativePath, kind: 'file' })
+    setSelectedVaultPaths([document.relativePath])
+    vaultSelectionAnchor.current = document.relativePath
+    replaceDocument(document.content, { key: 'notice.opened', values: { path: document.relativePath } })
+  }
+
+  function clearVaultDocument(): void {
+    vaultDocumentRef.current = undefined
+    setVaultDocument(undefined)
+    setVaultSelection(undefined)
+    setSelectedVaultPaths([])
+    vaultSelectionAnchor.current = ''
+  }
+
   async function chooseVault(): Promise<void> {
     const root = await vaultApi.chooseRootDirectory()
     if (!root) return
     setVaultBusy(true)
     try {
-      const snapshot = await vaultApi.configure(root)
-      setVault(snapshot)
-      setVaultDocument(undefined)
-      setVaultSelection(undefined)
-      setNotice({ key: 'notice.vaultConnected', values: { root } })
+      await vaultApi.configure(root)
+      await refreshVault(false, true)
     } catch (cause) {
       setNotice({ raw: errorMessage(cause, 'json.vault.configure') })
     } finally {
@@ -943,18 +991,15 @@ export function JsonToolSurface() {
 
   async function openVaultDocument(relativePath: string): Promise<void> {
     if ((vaultDirty || detachedVaultDraft.current) && !await dialog.confirm(t('confirm.openDirty'), { dangerous: true })) return
+    const request = ++vaultOpenRequest.current
+    const root = vaultSnapshotRef.current?.rootPath ?? undefined
     cancelCalculation()
     setVaultBusy(true)
     try {
-      const document = await vaultApi.read(relativePath)
-      detachedVaultDraft.current = false
-      setVaultDocument(document)
-      setVaultSelection({ path: relativePath, kind: 'file' })
-      setSelectedVaultPaths([relativePath])
-      vaultSelectionAnchor.current = relativePath
-      replaceDocument(document.content, { key: 'notice.opened', values: { path: relativePath } })
+      const document = await vaultApi.read(relativePath, root)
+      if (request === vaultOpenRequest.current) activateVaultDocument(document)
     } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.read') })
+      if (request === vaultOpenRequest.current) setNotice({ raw: errorMessage(cause, 'json.vault.read') })
     } finally {
       setVaultBusy(false)
     }
@@ -1242,14 +1287,16 @@ export function JsonToolSurface() {
       const removesOpenDocument = vaultDocument?.relativePath === selected.path
         || (selected.kind === 'folder' && vaultDocument?.relativePath.startsWith(`${selected.path}/`))
       if (removesOpenDocument) {
-        setVaultDocument(undefined)
+        vaultOpenRequest.current += 1
+        clearVaultDocument()
+        setVaultQuery('')
         replaceDocument('', { key: 'notice.recovered' })
       } else {
         setNotice({ key: 'notice.recovered' })
       }
       setVaultSelection(undefined)
       recordJsonVaultActivity('Delete JSON Vault entry')
-      await refreshVault(false)
+      await refreshVault(false, Boolean(removesOpenDocument))
     } catch (cause) {
       setNotice({ raw: errorMessage(cause, 'json.vault.delete') })
     } finally {
@@ -1262,10 +1309,10 @@ export function JsonToolSurface() {
     setVaultBusy(true)
     try {
       await vaultApi.disconnect()
-      setVaultDocument(undefined)
-      setVaultSelection(undefined)
-      setVault(await vaultApi.snapshot())
-      setNotice({ key: 'notice.disconnected' })
+      vaultOpenRequest.current += 1
+      clearVaultDocument()
+      if (!detachedVaultDraft.current) replaceDocument('', { key: 'notice.disconnected' })
+      await refreshVault(false, true)
     } catch (cause) {
       setNotice({ raw: errorMessage(cause, 'json.vault.disconnect') })
     } finally {

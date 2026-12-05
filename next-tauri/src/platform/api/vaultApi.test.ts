@@ -20,6 +20,8 @@ describe('Vault API', () => {
     await api.configure('/tmp/vault')
     await api.disconnect()
     await api.read('example.json')
+    await api.read('example.json', '/tmp/vault')
+    await api.ensureWorkspaceDocument('/tmp/vault')
     await api.save(save)
     await api.createDirectory('examples')
     await api.move('example.json', 'examples/example.json', 'fingerprint')
@@ -37,6 +39,8 @@ describe('Vault API', () => {
       ['configure_vault', { rootDirectory: '/tmp/vault' }],
       ['disconnect_vault'],
       ['read_vault_document', { relativePath: 'example.json' }],
+      ['read_vault_document', { relativePath: 'example.json', rootDirectory: '/tmp/vault' }],
+      ['ensure_vault_workspace_document', { rootDirectory: '/tmp/vault' }],
       ['save_vault_document', { request: save }],
       ['create_vault_directory', { relativePath: 'examples' }],
       ['move_vault_entry', { relativePath: 'example.json', destinationPath: 'examples/example.json', expectedFingerprint: 'fingerprint' }],

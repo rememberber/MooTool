@@ -109,7 +109,8 @@ export interface VaultApi {
   snapshot(): Promise<VaultSnapshot>
   configure(rootDirectory: string): Promise<VaultSnapshot>
   disconnect(): Promise<void>
-  read(relativePath: string): Promise<VaultDocument>
+  read(relativePath: string, rootDirectory?: string): Promise<VaultDocument>
+  ensureWorkspaceDocument(rootDirectory: string): Promise<VaultDocument | null>
   save(request: VaultSaveRequest): Promise<VaultDocument>
   createDirectory(relativePath: string): Promise<string>
   move(relativePath: string, destinationPath: string, expectedFingerprint: string | null): Promise<string>

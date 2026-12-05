@@ -185,8 +185,31 @@ pub fn disconnect_vault(
 pub fn read_vault_document(
     repository: tauri::State<'_, VaultRepository>,
     relative_path: String,
+    root_directory: Option<String>,
 ) -> AppResult<VaultDocument> {
-    Ok(repository.read_document(&relative_path)?)
+    Ok(match root_directory.as_deref() {
+        Some(root) => repository.read_workspace_document(Path::new(root), &relative_path)?,
+        None => repository.read_document(&relative_path)?,
+    })
+}
+
+#[tauri::command]
+pub fn ensure_vault_workspace_document(
+    repository: tauri::State<'_, VaultRepository>,
+    settings: tauri::State<'_, SettingsRepository>,
+    root_directory: String,
+) -> AppResult<Option<VaultDocument>> {
+    let root = Path::new(&root_directory);
+    if repository.configured_root()?.as_deref() != Some(root) {
+        return Ok(None);
+    }
+    let patterns = if settings.snapshot().vault.hide_gitignored_files {
+        super::quick_note_files::gitignore_patterns(root)
+    } else {
+        Vec::new()
+    };
+    Ok(repository
+        .ensure_workspace_document(root, |path| visible_vault_path(path, false, &patterns))?)
 }
 
 #[tauri::command]

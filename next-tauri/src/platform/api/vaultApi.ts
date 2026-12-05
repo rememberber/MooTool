@@ -23,7 +23,10 @@ export function createVaultApi(invokeCommand: Invoke = invoke): Omit<VaultApi, '
     snapshot: () => invokeCommand<VaultSnapshot>('get_vault_snapshot'),
     configure: (rootDirectory) => invokeCommand<VaultSnapshot>('configure_vault', { rootDirectory }),
     disconnect: () => invokeCommand<void>('disconnect_vault'),
-    read: (relativePath) => invokeCommand<VaultDocument>('read_vault_document', { relativePath }),
+    read: (relativePath, rootDirectory) => invokeCommand<VaultDocument>('read_vault_document', {
+      relativePath, ...(rootDirectory ? { rootDirectory } : {})
+    }),
+    ensureWorkspaceDocument: (rootDirectory) => invokeCommand<VaultDocument | null>('ensure_vault_workspace_document', { rootDirectory }),
     save: (request: VaultSaveRequest) => invokeCommand<VaultDocument>('save_vault_document', { request }),
     createDirectory: (relativePath) => invokeCommand<string>('create_vault_directory', { relativePath }),
     move: (relativePath, destinationPath, expectedFingerprint) => invokeCommand<string>(
@@ -92,6 +95,7 @@ export const vaultApi: VaultApi = typeof window !== 'undefined' && window.__TAUR
       configure: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       disconnect: async () => undefined,
       read: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
+      ensureWorkspaceDocument: async () => null,
       save: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       createDirectory: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       move: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },

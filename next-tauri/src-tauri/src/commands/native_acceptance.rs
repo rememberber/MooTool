@@ -419,6 +419,7 @@ async fn exercise_tool(
         .await
         .map_err(|error| format!("Background formatting did not finish: {error}"))?;
         verify_electron_json_vault_import(app).await?;
+        verify_json_workspace_bootstrap(app).await?;
     }
     if tool_id == ManagedToolId::TextDiff {
         wait_for_text_diff_fixture(state.inner(), "cold restore", true).await?;
@@ -737,6 +738,56 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
         "#).await?,
         "JSON workbench could not open the imported JSON",
     )
+}
+
+async fn verify_json_workspace_bootstrap(app: &AppHandle) -> Result<(), String> {
+    let empty = electron_fixture_directory(app)?;
+    let repository = app.state::<VaultRepository>();
+    let previous_root = repository.root()?;
+    let webview = app
+        .get_webview(ManagedToolId::Json.webview_label())
+        .ok_or("JSON WebView is unavailable")?;
+
+    super::vault::configure_vault(
+        app.clone(),
+        app.state(),
+        app.state(),
+        empty.path().display().to_string(),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    let starter = async {
+        require(
+            wait_for_webview_predicate(
+                &webview,
+                r#"
+            Boolean(document.querySelector('.json-vault__file--active[data-path="snippet.json"]')
+              && document.querySelector('.json-editor .cm-content')?.textContent === '{}')
+        "#,
+            )
+            .await?,
+            "An empty JSON Vault did not open its starter document",
+        )?;
+        require(
+            repository.list_files()?.len() == 1,
+            "The empty JSON Vault created more than one starter",
+        )
+    }
+    .await;
+    let restore = super::vault::configure_vault(
+        app.clone(),
+        app.state(),
+        app.state(),
+        previous_root.display().to_string(),
+    )
+    .await
+    .map_err(|error| error.to_string());
+    starter?;
+    restore?;
+    require(wait_for_webview_predicate(&webview, r#"
+        Boolean(document.querySelector('.json-vault__file--active[data-path="Imported Next Electron/Project/imported.json"]')
+          && document.querySelector('.json-editor .cm-content')?.textContent.includes('9007199254740993'))
+    "#).await?, "Returning to the original JSON Vault did not restore its selected document")
 }
 
 async fn verify_quick_note_import(

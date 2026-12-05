@@ -163,6 +163,7 @@ pub fn run() {
             commands::vault::configure_vault,
             commands::vault::disconnect_vault,
             commands::vault::read_vault_document,
+            commands::vault::ensure_vault_workspace_document,
             commands::vault::save_vault_document,
             commands::vault::create_vault_directory,
             commands::vault::move_vault_entry,

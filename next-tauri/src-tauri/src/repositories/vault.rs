@@ -103,6 +103,41 @@ impl VaultRepository {
         read_document_at(&self.root()?, relative_path)
     }
 
+    pub(crate) fn read_workspace_document(
+        &self,
+        expected_root: &Path,
+        relative_path: &str,
+    ) -> Result<VaultDocument, String> {
+        let root = self.root()?;
+        if root != expected_root {
+            return Err("JSON Vault changed before the document could be opened".into());
+        }
+        read_document_at(&root, relative_path)
+    }
+
+    pub(crate) fn ensure_workspace_document(
+        &self,
+        expected_root: &Path,
+        visible: impl Fn(&str) -> bool,
+    ) -> Result<Option<VaultDocument>, String> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| "vault repository state poisoned")?;
+        let Some(root) = state.root.as_deref().filter(|root| *root == expected_root) else {
+            return Ok(None);
+        };
+        let files = list_json_files(root)?;
+        if let Some(file) = files.iter().find(|file| visible(&file.relative_path)) {
+            return read_document_at(root, &file.relative_path).map(Some);
+        }
+        if !files.is_empty() || !visible("snippet.json") {
+            return Ok(None);
+        }
+        let path = import_document_at(root, "snippet", "{}")?;
+        read_document_at(root, &path).map(Some)
+    }
+
     pub fn save_document(&self, request: VaultSaveRequest) -> Result<VaultDocument, String> {
         save_document_at(&self.root()?, request)
     }
@@ -697,6 +732,71 @@ fn modified_millis(metadata: &fs::Metadata) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_workspace_opens_one_starter_when_opened_concurrently() {
+        let directory = tempfile::tempdir().unwrap();
+        let repository = VaultRepository::default();
+        repository
+            .configure_without_watcher(directory.path().to_path_buf())
+            .unwrap();
+        let root = repository.root().unwrap();
+        thread::scope(|scope| {
+            let requests = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        repository
+                            .ensure_workspace_document(&root, |_| true)
+                            .unwrap()
+                            .unwrap()
+                    })
+                })
+                .collect::<Vec<_>>();
+            for request in requests {
+                let opened = request.join().unwrap();
+                assert_eq!(opened.relative_path, "snippet.json");
+                assert_eq!(opened.content, "{}");
+            }
+        });
+        assert_eq!(repository.list_files().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn workspace_recovery_rejects_stale_roots_and_leaves_filtered_files_intact() {
+        let previous = tempfile::tempdir().unwrap();
+        let next = tempfile::tempdir().unwrap();
+        fs::write(next.path().join("existing.json"), "[]").unwrap();
+        let repository = VaultRepository::default();
+        repository
+            .configure_without_watcher(next.path().to_path_buf())
+            .unwrap();
+        let root = repository.root().unwrap();
+        let stale = previous.path().canonicalize().unwrap();
+        assert!(
+            repository
+                .ensure_workspace_document(&stale, |_| true)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            repository
+                .read_workspace_document(&stale, "existing.json")
+                .is_err()
+        );
+        assert!(
+            repository
+                .ensure_workspace_document(&root, |_| false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(!root.join("snippet.json").exists());
+        let existing = repository
+            .ensure_workspace_document(&root, |_| true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(existing.relative_path, "existing.json");
+        assert_eq!(existing.content, "[]");
+    }
 
     #[test]
     fn imports_raw_content_without_overwriting_an_existing_document() {
