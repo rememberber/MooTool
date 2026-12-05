@@ -450,6 +450,10 @@ async fn exercise_tool(
         wait_for_session(state.inner(), tool_id).await?;
         verify_pdf_split(app, state.inner()).await?;
     }
+    if tool_id == ManagedToolId::Http {
+        wait_for_session(state.inner(), tool_id).await?;
+        verify_http_response_windows(app).await?;
+    }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
@@ -525,6 +529,78 @@ async fn exercise_tool(
         detach_dock_duration_ms: detach_dock_started_at.elapsed().as_millis(),
         failure: None,
     })
+}
+
+async fn verify_http_response_windows(app: &AppHandle) -> Result<(), String> {
+    let http = app
+        .get_webview(ManagedToolId::Http.webview_label())
+        .ok_or("HTTP WebView is unavailable")?;
+    http.eval(r#"
+        (async () => {
+          const open = window.__TAURI_INTERNALS__.invoke;
+          const large = 'first response\n' + '0123456789abcdef\n'.repeat(375000);
+          await open('open_http_response_window', { response: {
+            finalUrl: 'https://example.test/first', status: 200, statusText: 'OK', durationMs: 12,
+            headers: [['Set-Cookie', 'fixture=first']], bodyText: large, bodyBase64: '',
+            contentType: 'text/plain', sizeBytes: large.length, truncated: false
+          } });
+          await open('open_http_response_window', { response: {
+            finalUrl: 'https://example.test/second', status: 404, statusText: 'Not Found', durationMs: 24,
+            headers: [], bodyText: 'second response', bodyBase64: '',
+            contentType: 'text/plain', sizeBytes: 15, truncated: false
+          } });
+        })().catch(error => { document.documentElement.dataset.responseWindowError = error.message || String(error) })
+    "#).map_err(|error| error.to_string())?;
+
+    let first_label = "http-response-0";
+    let second_label = "http-response-1";
+    let started = Instant::now();
+    while started.elapsed() < SESSION_TIMEOUT && app.get_webview(second_label).is_none() {
+        sleep(Duration::from_millis(100)).await;
+    }
+    let first = app
+        .get_webview(first_label)
+        .ok_or("First scripted HTTP response window did not open")?;
+    let second = app
+        .get_webview(second_label)
+        .ok_or("Second scripted HTTP response window did not open")?;
+    require(wait_for_webview_predicate(&first, r#"
+          Boolean(document.querySelector('.http-response-window header strong')?.textContent === 'https://example.test/first'
+            && document.querySelector('.http-response-window .cm-content')?.textContent.startsWith('first response'))
+    "#).await?, "First HTTP response window did not load the large response")?;
+    require(wait_for_webview_predicate(&second, r#"
+          Boolean(document.querySelector('.http-response-window header strong')?.textContent === 'https://example.test/second'
+            && document.querySelector('.http-response-window .cm-content')?.textContent === 'second response')
+    "#).await?, "Second HTTP response window did not load its own response")?;
+    first
+        .eval("document.querySelectorAll('.http-response-window [role=tab]')[2].click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &first,
+            r#"
+        document.querySelector('.http-response-window .cm-content')?.textContent === 'fixture=first'
+    "#,
+        )
+        .await?,
+        "First response window lost its own cookies",
+    )?;
+
+    second
+        .eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+        .map_err(|error| error.to_string())?;
+    let windows = app.state::<super::http::response_window::HttpResponseWindows>();
+    let started = Instant::now();
+    while started.elapsed() < CLOSE_TIMEOUT && windows.snapshot(second_label)?.is_some() {
+        sleep(Duration::from_millis(100)).await;
+    }
+    require(
+        app.get_webview(second_label).is_none()
+            && windows.snapshot(second_label)?.is_none()
+            && app.get_webview(first_label).is_some(),
+        "Escape did not close and release only the focused HTTP response",
+    )?;
+    first.window().close().map_err(|error| error.to_string())
 }
 
 async fn verify_pdf_split(app: &AppHandle, state: &ToolWebviewManager) -> Result<(), String> {

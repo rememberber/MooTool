@@ -10,7 +10,7 @@ use reqwest::{
     header::{CONTENT_TYPE, COOKIE, HeaderName, HeaderValue},
     redirect::Policy,
 };
-use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, ipc::Channel};
+use tauri::{Emitter, ipc::Channel};
 use tokio::sync::Notify;
 
 use crate::contracts::{
@@ -22,6 +22,8 @@ use crate::contracts::{
     settings::NetworkSettings,
 };
 use crate::repositories::{local_data::LocalDataRepository, settings::SettingsRepository};
+
+pub(crate) mod response_window;
 
 const MAX_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
 
@@ -466,26 +468,6 @@ fn validate_request(request: &HttpRequestSpec) -> Result<(), String> {
         return Err("HTTP timeout must be between 1 and 120 seconds".into());
     }
     prepare_http_exchange(request).map(|_| ())
-}
-
-#[tauri::command]
-pub fn open_http_response_window(app: tauri::AppHandle) -> AppResult<()> {
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_millis())
-        .unwrap_or(0);
-    WebviewWindowBuilder::new(
-        &app,
-        format!("http-response-{millis}"),
-        WebviewUrl::App("index.html?surface=http-response".into()),
-    )
-    .title("HTTP Response")
-    .inner_size(1000.0, 760.0)
-    .min_inner_size(560.0, 400.0)
-    .center()
-    .build()
-    .map_err(|error| format!("failed to open HTTP response window: {error}"))?;
-    Ok(())
 }
 
 #[cfg(test)]

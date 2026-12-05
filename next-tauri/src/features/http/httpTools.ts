@@ -1,6 +1,14 @@
-import type { HttpCookieEntry, HttpEntry, HttpRequestSpec } from '../../platform/contracts/http'
+import type { HttpCookieEntry, HttpEntry, HttpRequestSpec, HttpResponseData } from '../../platform/contracts/http'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS'
+export type HttpResponsePane = 'body' | 'headers' | 'cookies'
+
+export function httpResponsePaneText(response: HttpResponseData | undefined, pane: HttpResponsePane, binaryLabel: string): string {
+  if (!response) return ''
+  if (pane === 'headers') return response.headers.map(([name, value]) => `${name}: ${value}`).join('\n')
+  if (pane === 'cookies') return response.headers.filter(([name]) => name.toLowerCase() === 'set-cookie').map(([, value]) => value).join('\n')
+  return response.bodyText || (response.bodyBase64 ? `${binaryLabel}\n${response.bodyBase64}` : '')
+}
 export type HttpToolErrorCode = 'curlStart' | 'curlHeader' | 'curlUrl' | 'httpMethod' | 'curlUnclosed'
 
 export class HttpToolError extends Error {

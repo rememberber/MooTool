@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "http-response-windows",
+  "description": "Settings synchronization and text copy in standalone HTTP response windows.",
+  "webviews": ["http-response-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "clipboard-manager:allow-write-text"]
+}

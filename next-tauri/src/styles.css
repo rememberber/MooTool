@@ -2026,37 +2026,75 @@ input:focus {
 }
 
 .http-response-window {
-  display: grid;
-  height: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   min-height: 0;
-  padding: 12px;
   background: var(--surface);
-  grid-template-rows: auto auto auto minmax(0, 1fr);
-  gap: 8px;
 }
 
 .http-response-window > header {
   display: flex;
-  min-width: 0;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  overflow-wrap: anywhere;
 }
 
-.http-response-window > header strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.http-response-window__tabs {
+  display: flex;
+  align-items: flex-end;
+  min-height: 45px;
+  gap: 2px;
+  padding: 7px 10px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.http-response-window__tabs > button {
+  position: relative;
+  height: 37px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
   white-space: nowrap;
+}
+
+.http-response-window__tabs > button:hover {
+  background: var(--control, var(--surface));
+  border-radius: 6px 6px 0 0;
+}
+
+.http-response-window__tabs > button[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.http-response-window__tabs > button[aria-selected="true"]::after {
+  position: absolute;
+  inset: auto 12px 0;
+  height: 2px;
+  background: var(--accent-strong);
+  content: "";
 }
 
 .http-response-window__actions {
   display: flex;
-  gap: 6px;
   align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
 }
 
 .http-response-window__actions input {
   min-width: 0;
+  flex: 1;
+}
+
+.http-response-window > .utility-code-editor {
+  min-height: 0;
   flex: 1;
 }
 

@@ -432,6 +432,13 @@ pub async fn dismiss_escape_window(
     app: AppHandle,
     state: State<'_, ToolWebviewManager>,
 ) -> AppResult<()> {
+    if super::http::response_window::is_response_window(caller.label()) {
+        caller
+            .window()
+            .close()
+            .map_err(|error| format!("failed to close HTTP response window: {error}"))?;
+        return Ok(());
+    }
     if let Some(tool_id) = ManagedToolId::from_webview_label(caller.label()) {
         let snapshot = state.snapshot(tool_id);
         if snapshot.placement == ToolWebviewPlacement::Detached {

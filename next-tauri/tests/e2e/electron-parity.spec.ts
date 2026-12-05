@@ -1720,6 +1720,51 @@ test('HTTP imports multiline cURL with editable validation and keeps a late resp
   await expect(url).toHaveValue(endpoint)
 })
 
+test('HTTP response windows keep independent responses, find matches and copy the selected pane', async ({ context, page }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { document.documentElement.dataset.copiedText = text } }
+    })
+  })
+  await page.route('**/http-window-fixture/*', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)!
+    await route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/json', 'x-fixture': id },
+      body: JSON.stringify({ message: `response ${id}` })
+    })
+  })
+  await page.goto('/?surface=http')
+  const firstUrl = new URL('/http-window-fixture/first', page.url()).href
+  const secondUrl = new URL('/http-window-fixture/second', page.url()).href
+  const url = page.getByPlaceholder('https://api.example.com')
+  await url.fill(firstUrl)
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'HTTP response' })).toContainText('response first')
+  const firstOpened = page.waitForEvent('popup')
+  await page.getByRole('button', { name: 'Open response window' }).click()
+  const first = await firstOpened
+  await expect(first.locator('.http-response-window header strong')).toHaveText(firstUrl)
+  const find = first.getByRole('textbox', { name: 'Find', exact: true })
+  await find.fill('response first')
+  await expect(first.locator('.cm-searchMatch')).toHaveText('response first')
+
+  await url.fill(secondUrl)
+  const secondOpened = page.waitForEvent('popup')
+  await page.getByRole('button', { name: 'Send to response window' }).click()
+  const second = await secondOpened
+  await expect(second.getByLabel('Response Body', { exact: true })).toContainText('response second')
+  await expect(first.getByLabel('Response Body', { exact: true })).toContainText('response first')
+  await first.getByRole('tab', { name: 'Response Headers' }).click()
+  await expect(first.getByLabel('Response Headers', { exact: true })).toContainText('x-fixture: first')
+  await first.getByRole('button', { name: 'Copy current response' }).click()
+  await expect(first.locator('html')).toHaveAttribute('data-copied-text', /x-fixture: first/)
+  await second.close()
+  await expect(first.getByLabel('Response Headers', { exact: true })).toContainText('x-fixture: first')
+  await first.close()
+})
+
 test('HTTP history search follows the latest query and restoring a record uses its saved request link', async ({ page }) => {
   await page.addInitScript(() => {
     const details = {

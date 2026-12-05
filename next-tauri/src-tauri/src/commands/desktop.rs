@@ -720,6 +720,15 @@ pub fn handle_tray_event(app: &AppHandle, event: TrayIconEvent) {
 
 pub fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
+    if super::http::response_window::is_response_window(window.label()) {
+        if matches!(event, WindowEvent::Destroyed)
+            && let Some(windows) =
+                app.try_state::<super::http::response_window::HttpResponseWindows>()
+        {
+            windows.remove(window.label());
+        }
+        return;
+    }
     if matches!(
         event,
         WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }

@@ -28,6 +28,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { httpApi } from '../../platform/api/httpApi'
+import { openHttpResponseWindow, prepareHttpResponseWindow } from '../../platform/api/httpResponseWindowApi'
 import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type {
   HttpCookieEntry,
@@ -47,12 +48,10 @@ import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useOperationRestore } from '../history/operationRestore'
 import { CurlImportDialog, HttpHistoryDialog } from './HttpDialogs'
-import { openHttpResponseWindow } from './HttpResponseWindow'
 import { httpMessages } from './httpMessages'
-import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, httpBodyLanguage, HttpToolError, parseCurl, type HttpMethod } from './httpTools'
+import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, httpBodyLanguage, httpResponsePaneText, HttpToolError, parseCurl, type HttpMethod, type HttpResponsePane } from './httpTools'
 
 type RequestTab = 'params' | 'headers' | 'cookies' | 'body'
-type ResponseTab = 'body' | 'headers' | 'cookies'
 type HttpMessageKey = LocalizedMessageKey<typeof httpMessages>
 type HttpNotice = { key: HttpMessageKey; values?: MessageValues } | { raw: string }
 const editorLanguages = { json: json(), xml: xml(), html: html(), javascript: javascript(), text: undefined }
@@ -83,7 +82,7 @@ export function HttpSurface() {
   const [notice, setNotice] = useState<HttpNotice>({ key: 'notice.ready' })
   const [failed, setFailed] = useState(false)
   const [requestTab, setRequestTab] = useState<RequestTab>('params')
-  const [responseTab, setResponseTab] = useState<ResponseTab>('body')
+  const [responseTab, setResponseTab] = useState<HttpResponsePane>('body')
   const [copied, setCopied] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [curlOpen, setCurlOpen] = useState(false)
@@ -136,11 +135,7 @@ export function HttpSurface() {
     } catch (cause) { fail(cause) }
   })
 
-  const responseOutput = responseTab === 'headers'
-    ? response?.headers.map(([name, value]) => `${name}: ${value}`).join('\n') ?? ''
-    : responseTab === 'cookies'
-      ? response?.headers.filter(([name]) => name.toLowerCase() === 'set-cookie').map(([, value]) => value).join('\n') ?? ''
-      : response?.bodyText || (response?.bodyBase64 ? `${t('response.binary')}\n${response.bodyBase64}` : '')
+  const responseOutput = httpResponsePaneText(response, responseTab, t('response.binary'))
   const responseMatches = useMemo(
     () => (findVisible && findQuery ? findAllMatches(responseOutput, findQuery, findOptions) : []),
     [findOptions, findQuery, findVisible, responseOutput]
@@ -184,6 +179,7 @@ export function HttpSurface() {
     }
     const revision = workspaceRevision.current
     const isCurrent = () => workspaceRevision.current === revision
+    const responseWindow = separateWindow ? prepareHttpResponseWindow() : undefined
     activeExchange.current = { id: next.requestId, revision }
     setRequest(next)
     setRunning(true)
@@ -206,8 +202,14 @@ export function HttpSurface() {
         inputText: JSON.stringify(safeRequest, null, 2),
         metadata: { status: result.status, durationMs: result.durationMs, redacted: JSON.stringify(safeRequest) !== JSON.stringify(next) }
       })
-      if (separateWindow) await openHttpResponseWindow(result).catch((cause) => { if (isCurrent()) fail(cause) })
+      if (responseWindow) {
+        await responseWindow.show(result).catch((cause) => {
+          responseWindow.close()
+          if (isCurrent()) fail(cause)
+        })
+      }
     } catch (cause) {
+      responseWindow?.close()
       if (isCurrent()) fail(cause)
       recordOperation(t('operation.send'), `${next.method} ${next.url} · ${errorText(cause, t)}`, 'error', {
         inputText: JSON.stringify(redactRequest(next), null, 2), metadata: { redacted: true }
@@ -421,7 +423,7 @@ export function HttpSurface() {
             </select><button type="button" disabled={!request.body.trim()} onClick={() => void formatBody()}><Braces />{t('action.format')}</button><button type="button" disabled={!request.body} onClick={() => setRequest({ ...request, body: '' })}><Eraser />{t('action.clear')}</button></header><CodeEditor ariaLabel={t('aria.requestBody')} value={request.body} language={requestLanguage} onChange={(body) => setRequest({ ...request, body })} className="utility-code-editor" /></div>}
           </section>
           <section className="http-response-card">
-            <header><Tabs values={['body', 'headers', 'cookies']} active={responseTab} labels={[t('tab.responseBody'), t('tab.responseHeaders'), t('tab.responseCookies')]} onChange={(value) => setResponseTab(value as ResponseTab)} /><div className="http-response-meta">{response && <><span className={response.status > 0 && response.status < 400 ? 'http-status http-status--ok' : 'http-status http-status--error'}>{response.status || response.statusText}</span><span>{formatBytes(response.sizeBytes)} · {response.durationMs} ms{response.truncated ? ` · ${t('response.truncated')}` : ''}</span><button type="button" aria-label={t('action.find')} title={t('action.find')} onClick={() => { if (findVisible) closeFind(); else openFind() }}><Search /></button><button type="button" title={t('action.copyResponse')} onClick={() => void clipboardApi.writeText(responseOutput).catch(fail)}><Copy /></button> <button type="button" aria-label={t('action.openResponse')} title={t('action.openResponse')} onClick={() => void openHttpResponseWindow(response).catch(fail)}><ExternalLink /></button></>}</div><PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly /></header>
+            <header><Tabs values={['body', 'headers', 'cookies']} active={responseTab} labels={[t('tab.responseBody'), t('tab.responseHeaders'), t('tab.responseCookies')]} onChange={(value) => setResponseTab(value as HttpResponsePane)} /><div className="http-response-meta">{response && <><span className={response.status > 0 && response.status < 400 ? 'http-status http-status--ok' : 'http-status http-status--error'}>{response.status || response.statusText}</span><span>{formatBytes(response.sizeBytes)} · {response.durationMs} ms{response.truncated ? ` · ${t('response.truncated')}` : ''}</span><button type="button" aria-label={t('action.find')} title={t('action.find')} onClick={() => { if (findVisible) closeFind(); else openFind() }}><Search /></button><button type="button" title={t('action.copyResponse')} onClick={() => void clipboardApi.writeText(responseOutput).catch(fail)}><Copy /></button> <button type="button" aria-label={t('action.openResponse')} title={t('action.openResponse')} onClick={() => void openHttpResponseWindow(response).catch(fail)}><ExternalLink /></button></>}</div><PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly /></header>
             {findVisible && (
               <div className="http-find" onKeyDown={(event) => { if (event.key === 'ArrowUp') { event.preventDefault(); findAround(false) } else if (event.key === 'ArrowDown') { event.preventDefault(); findAround(true) } else if (event.key === 'Escape') { event.preventDefault(); closeFind() } }}>
                 <input ref={findInput} aria-label={t('find.placeholder')} placeholder={t('find.placeholder')} value={findQuery} onChange={(event) => { setFindNotice(''); setFindQuery(event.target.value) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); findAround(!event.shiftKey); event.currentTarget.focus() } }} />

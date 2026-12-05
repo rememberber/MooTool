@@ -57,6 +57,7 @@ pub fn run() {
         .manage(state::ToolWebviewManager::default())
         .manage(commands::tool_webview::ToolOperationRestores::default())
         .manage(commands::http::HttpRequestManager::default())
+        .manage(commands::http::response_window::HttpResponseWindows::default())
         .manage(commands::code_runtime::CodeExecutionManager::default())
         .manage(commands::java_regex::JavaRegexManager::default())
         .manage(commands::translation::TranslationManager::default())
@@ -266,7 +267,8 @@ pub fn run() {
             commands::http::list_http_request_history,
             commands::http::delete_http_request_history,
             commands::http::clear_http_request_history,
-            commands::http::open_http_response_window,
+            commands::http::response_window::open_http_response_window,
+            commands::http::response_window::get_http_response_snapshot,
             commands::user_files::pick_text_file,
             commands::user_files::export_text_file,
             commands::user_files::export_binary_data_url,
