@@ -13,7 +13,7 @@ use crate::contracts::{
         BoardMessage, HostProfile, OperationHistory, QuickNote, QuickNoteAttachment,
         QuickNoteFolder, SaveHostProfileInput, SaveTranslationHistoryInput,
         SaveTranslationWordInput, ToolFavorite, TranslationHistory, TranslationWord,
-        validate_host_content, validate_host_name, validate_note_folder_path,
+        validate_host_content, validate_host_name, validate_note_folder_path, validate_note_id,
         validate_translation_word_fields,
     },
     network::{
@@ -430,7 +430,7 @@ impl LocalDataRepository {
     }
 
     pub fn delete_note(&self, id: &str) -> Result<bool, String> {
-        validate_delete_id(id)?;
+        validate_note_id(id)?;
         self.lock()?
             .execute("DELETE FROM quick_notes WHERE id = ?1", [id])
             .map(|affected| affected > 0)
@@ -438,7 +438,7 @@ impl LocalDataRepository {
     }
 
     pub fn list_note_attachments(&self, note_id: &str) -> Result<Vec<QuickNoteAttachment>, String> {
-        validate_delete_id(note_id)?;
+        validate_note_id(note_id)?;
         let connection = self.lock()?;
         let mut statement = connection
             .prepare(

@@ -35,6 +35,7 @@ const TRANSLATION_HISTORY_KEY = 'mootool-next-tauri:translation-history:v2'
 export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi {
   return {
     listNotes: () => invokeCommand<QuickNote[]>('list_quick_notes'),
+    ensureNoteWorkspaceDocument: (workspace) => invokeCommand<QuickNote | null>('ensure_quick_note_workspace_document', { workspace }),
     watchNotes: async (onChange) => {
       const unlisten = await getCurrentWebview().listen('mootool://quick-note-vault-changed', onChange)
       try {
@@ -97,6 +98,7 @@ export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi
 function createBrowserLocalDataApi(): LocalDataApi {
   return {
     listNotes: async () => readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote),
+    ensureNoteWorkspaceDocument: async () => null,
     watchNotes: async (onChange) => {
       const onStorage = (event: StorageEvent) => {
         if (event.key === null || event.key === NOTES_KEY || event.key === NOTE_FOLDERS_KEY) onChange()

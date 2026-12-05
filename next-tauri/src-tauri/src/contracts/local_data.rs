@@ -37,7 +37,7 @@ pub struct QuickNote {
 
 impl QuickNote {
     pub fn validate(&self) -> Result<(), String> {
-        validate_id(&self.id)?;
+        validate_note_id(&self.id)?;
         if self.title.chars().count() > 256 {
             return Err("note title cannot exceed 256 characters".into());
         }
@@ -160,6 +160,26 @@ fn validate_note_relative_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn validate_note_id(id: &str) -> Result<(), String> {
+    if validate_id(id).is_ok() {
+        return Ok(());
+    }
+    validate_note_relative_path(id)?;
+    if id.contains(':')
+        || id.split('/').any(|part| part.starts_with('.'))
+        || !id.rsplit('/').next().is_some_and(|name| {
+            name.rsplit_once('.').is_some_and(|(stem, extension)| {
+                !stem.is_empty()
+                    && !extension.is_empty()
+                    && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            })
+        })
+    {
+        return Err("invalid Quick Note ID".into());
+    }
+    Ok(())
+}
+
 fn default_note_color() -> String {
     "default".into()
 }
@@ -208,7 +228,7 @@ pub struct QuickNoteAttachment {
 impl QuickNoteAttachment {
     pub fn validate(&self) -> Result<(), String> {
         validate_id(&self.id)?;
-        validate_id(&self.note_id)?;
+        validate_note_id(&self.note_id)?;
         if self.name.trim().is_empty()
             || self.name.chars().count() > 255
             || self.name.contains('/')

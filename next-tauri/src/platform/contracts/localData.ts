@@ -163,6 +163,7 @@ export interface SaveFuncHistoryInput {
 
 export interface LocalDataApi {
   listNotes(): Promise<QuickNote[]>
+  ensureNoteWorkspaceDocument(workspace: string): Promise<QuickNote | null>
   watchNotes(onChange: () => void): Promise<() => void>
   saveNote(note: QuickNote, expectedWorkspace?: string, expectedNote?: QuickNote): Promise<QuickNote>
   createNote(input: CreateQuickNoteInput): Promise<QuickNote>

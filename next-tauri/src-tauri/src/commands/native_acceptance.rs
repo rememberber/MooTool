@@ -7,7 +7,7 @@ use std::{
 
 use serde::Serialize;
 use sysinfo::{Pid, System};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::time::sleep;
 
 use crate::{
@@ -446,6 +446,7 @@ async fn exercise_tool(
         wait_for_quick_note_fixture(state.inner(), "acceptance-note.md", "Updated from disk", 1)
             .await?;
         verify_quick_note_import(app, state.inner()).await?;
+        verify_quick_note_workspace_bootstrap(app, state.inner()).await?;
     }
     if tool_id == ManagedToolId::Pdf {
         wait_for_session(state.inner(), tool_id).await?;
@@ -819,6 +820,41 @@ async fn verify_quick_note_import(
     webview.eval(r#"document.querySelector('[data-path="Imported Next Electron/Guides/Guide.md"]').click()"#)
         .map_err(|error| error.to_string())?;
     wait_for_quick_note_fixture(state, imported, content, 2).await
+}
+
+async fn verify_quick_note_workspace_bootstrap(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+) -> Result<(), String> {
+    let settings = app.state::<crate::repositories::settings::SettingsRepository>();
+    let sqlite = app.state::<LocalDataRepository>();
+    let imported = "Imported Next Electron/Guides/Guide.md";
+    let source = super::quick_note_files::list_notes(app, &sqlite, false)?
+        .into_iter()
+        .find(|note| note.relative_path == imported)
+        .ok_or("Imported Quick Note is unavailable")?;
+    sqlite.save_note(source.clone())?;
+
+    let previous = settings.snapshot();
+    let empty = electron_fixture_directory(app)?;
+    let mut next = previous.clone();
+    next.vault.quick_note_path = empty.path().display().to_string();
+    let saved = settings.replace(next)?;
+    app.emit(super::settings::SETTINGS_CHANGED_EVENT, &saved)
+        .map_err(|error| error.to_string())?;
+    let starter = async {
+        wait_for_quick_note_fixture(state, "Untitled.txt", "", 1).await?;
+        require(
+            empty.path().join("Untitled.txt").is_file() && !empty.path().join(imported).exists(),
+            "The new Quick Note Vault should contain its own starter",
+        )
+    }
+    .await;
+    let restored = settings.replace(previous)?;
+    app.emit(super::settings::SETTINGS_CHANGED_EVENT, &restored)
+        .map_err(|error| error.to_string())?;
+    starter?;
+    wait_for_quick_note_fixture(state, imported, &source.content, 2).await
 }
 
 fn queue_text_diff_fixture(app: &AppHandle, left: &str, right: &str) -> Result<(), String> {

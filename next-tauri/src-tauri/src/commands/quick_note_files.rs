@@ -16,13 +16,15 @@ use crate::{
     },
     repositories::{
         local_data::LocalDataRepository,
-        quick_note_vault::{QuickNoteFile, QuickNoteMetadata, QuickNoteVault},
+        quick_note_vault::{QuickNoteFile, QuickNoteMetadata, QuickNoteVault, is_note_file},
         vault::{VaultWatch, watch_directory},
     },
 };
 
 pub(super) const IMPORT_MARKER: &str = ".mootool-sqlite-imported";
 const NOTE_VAULT_CHANGED: &str = "mootool://quick-note-vault-changed";
+static LEGACY_NOTE_IMPORT: Mutex<()> = Mutex::new(());
+static NOTE_WORKSPACE_STARTER: Mutex<()> = Mutex::new(());
 
 #[derive(Default)]
 pub struct QuickNoteWatch(Mutex<Option<(PathBuf, VaultWatch)>>);
@@ -92,6 +94,27 @@ pub fn open_vault(app: &tauri::AppHandle) -> Result<QuickNoteVault, String> {
     QuickNoteVault::open(vault_root(app, &settings)?)
 }
 
+pub(super) fn open_vault_with_migration(
+    app: &tauri::AppHandle,
+    sqlite: &LocalDataRepository,
+) -> Result<QuickNoteVault, String> {
+    let settings = app
+        .try_state::<crate::repositories::settings::SettingsRepository>()
+        .map(|repository| repository.snapshot())
+        .unwrap_or_default();
+    open_vault_for_settings(app, sqlite, &settings)
+}
+
+fn open_vault_for_settings(
+    app: &tauri::AppHandle,
+    sqlite: &LocalDataRepository,
+    settings: &AppSettings,
+) -> Result<QuickNoteVault, String> {
+    let vault = QuickNoteVault::open(vault_root(app, settings)?)?;
+    import_sqlite_notes(&vault, sqlite, &default_vault_root(app, settings)?)?;
+    Ok(vault)
+}
+
 pub(super) fn vault_root(
     app: &tauri::AppHandle,
     settings: &AppSettings,
@@ -100,6 +123,10 @@ pub(super) fn vault_root(
     if !configured.is_empty() {
         return Ok(PathBuf::from(configured));
     }
+    default_vault_root(app, settings)
+}
+
+fn default_vault_root(app: &tauri::AppHandle, settings: &AppSettings) -> Result<PathBuf, String> {
     let data = commands_acceptance_root(app)
         .map_or_else(|| super::settings::data_directory(app, settings), Ok)?;
     Ok(data.join("quick-notes"))
@@ -115,8 +142,7 @@ pub fn list_notes(
     sqlite: &LocalDataRepository,
     hide_ignored: bool,
 ) -> Result<Vec<QuickNote>, String> {
-    let vault = open_vault(app)?;
-    import_sqlite_notes(&vault, sqlite)?;
+    let vault = open_vault_with_migration(app, sqlite)?;
     let patterns = if hide_ignored {
         gitignore_patterns(vault.root())
     } else {
@@ -142,8 +168,7 @@ pub fn save_note(
 ) -> Result<QuickNote, String> {
     note.validate()?;
     check_workspace(settings, expected_workspace)?;
-    let vault = QuickNoteVault::open(vault_root(app, settings)?)?;
-    import_sqlite_notes(&vault, sqlite)?;
+    let vault = open_vault_for_settings(app, sqlite, settings)?;
     let previous = if let Some(expected) = expected_note {
         Some(read_expected_note(&vault, expected)?)
     } else {
@@ -213,6 +238,52 @@ fn check_workspace(settings: &AppSettings, expected: Option<&str>) -> Result<(),
     Ok(())
 }
 
+pub(super) fn ensure_workspace_note(
+    app: &tauri::AppHandle,
+    sqlite: &LocalDataRepository,
+    settings: &AppSettings,
+    expected_workspace: &str,
+) -> Result<Option<QuickNote>, String> {
+    check_workspace(settings, Some(expected_workspace))?;
+    let vault = open_vault_for_settings(app, sqlite, settings)?;
+    ensure_starter_note(&vault, sqlite, settings)
+}
+
+fn ensure_starter_note(
+    vault: &QuickNoteVault,
+    sqlite: &LocalDataRepository,
+    settings: &AppSettings,
+) -> Result<Option<QuickNote>, String> {
+    let _guard = NOTE_WORKSPACE_STARTER
+        .lock()
+        .map_err(|_| "Quick Note workspace state poisoned")?;
+    let patterns = if settings.vault.hide_gitignored_files {
+        gitignore_patterns(vault.root())
+    } else {
+        Vec::new()
+    };
+    let files = vault.note_files()?;
+    if !files.is_empty() {
+        // A file may have appeared after the frontend obtained its empty listing.
+        return Ok(files
+            .into_iter()
+            .find(|file| !path_ignored(&file.relative_path, false, &patterns))
+            .map(note_from_file));
+    }
+    if path_ignored("Untitled.txt", false, &patterns) {
+        return Ok(None);
+    }
+    let editor = &settings.editor;
+    let note = vault.create(
+        "Untitled",
+        "",
+        &editor.quick_note_font_name,
+        editor.quick_note_font_size.into(),
+        editor.soft_wrap,
+    )?;
+    sqlite.save_note(note_from_file(note)).map(Some)
+}
+
 pub fn create_note(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
@@ -222,8 +293,7 @@ pub fn create_note(
     font_size: u16,
     line_wrap: bool,
 ) -> Result<QuickNote, String> {
-    let vault = open_vault(app)?;
-    import_sqlite_notes(&vault, sqlite)?;
+    let vault = open_vault_with_migration(app, sqlite)?;
     let saved = vault.create(title, parent, font_name, font_size, line_wrap)?;
     let mapped = note_from_file(saved);
     sqlite.save_note(mapped.clone())?;
@@ -235,8 +305,7 @@ pub fn duplicate_note(
     sqlite: &LocalDataRepository,
     relative_path: &str,
 ) -> Result<QuickNote, String> {
-    let vault = open_vault(app)?;
-    import_sqlite_notes(&vault, sqlite)?;
+    let vault = open_vault_with_migration(app, sqlite)?;
     let saved = vault.duplicate(relative_path)?;
     let mapped = note_from_file(saved);
     sqlite.save_note(mapped.clone())?;
@@ -249,8 +318,7 @@ pub fn rename_note_entry(
     relative_path: &str,
     name: &str,
 ) -> Result<QuickNote, String> {
-    let vault = open_vault(app)?;
-    import_sqlite_notes(&vault, sqlite)?;
+    let vault = open_vault_with_migration(app, sqlite)?;
     let next_path = vault.rename_entry(relative_path, name)?;
     let mapped = note_from_file(vault.read(&next_path)?);
     sqlite.save_note(mapped.clone())?;
@@ -263,8 +331,7 @@ pub fn move_note_entry(
     relative_path: &str,
     target_directory: &str,
 ) -> Result<QuickNote, String> {
-    let vault = open_vault(app)?;
-    import_sqlite_notes(&vault, sqlite)?;
+    let vault = open_vault_with_migration(app, sqlite)?;
     let next_path = vault.move_entry(relative_path, target_directory)?;
     let mapped = note_from_file(vault.read(&next_path)?);
     sqlite.save_note(mapped.clone())?;
@@ -276,8 +343,7 @@ pub fn delete_note(
     sqlite: &LocalDataRepository,
     id: &str,
 ) -> Result<bool, String> {
-    let vault = open_vault(app)?;
-    import_sqlite_notes(&vault, sqlite)?;
+    let vault = open_vault_with_migration(app, sqlite)?;
     let existing = vault
         .note_files()?
         .into_iter()
@@ -299,8 +365,7 @@ pub fn list_folders(
     sqlite: &LocalDataRepository,
     hide_ignored: bool,
 ) -> Result<Vec<QuickNoteFolder>, String> {
-    let vault = open_vault(app)?;
-    import_sqlite_notes(&vault, sqlite)?;
+    let vault = open_vault_with_migration(app, sqlite)?;
     let patterns = if hide_ignored {
         gitignore_patterns(vault.root())
     } else {
@@ -471,10 +536,24 @@ fn remove_unreferenced_attachments(
     Ok(())
 }
 
-pub(super) fn import_sqlite_notes(
+fn import_sqlite_notes(
     vault: &QuickNoteVault,
     sqlite: &LocalDataRepository,
+    default_root: &Path,
 ) -> Result<(), String> {
+    if vault.root() != default_root
+        && !default_root.canonicalize().is_ok_and(|root| {
+            vault
+                .root()
+                .canonicalize()
+                .is_ok_and(|current| current == root)
+        })
+    {
+        return Ok(());
+    }
+    let _guard = LEGACY_NOTE_IMPORT
+        .lock()
+        .map_err(|_| "Quick Note migration state poisoned")?;
     let marker = vault.root().join(IMPORT_MARKER);
     if marker.exists() {
         return Ok(());
@@ -482,7 +561,13 @@ pub(super) fn import_sqlite_notes(
     for folder in sqlite.list_note_folders()? {
         vault.create_folder(&folder.path)?;
     }
-    for note in sqlite.list_notes()? {
+    // File-backed mirrors use the relative filename as their ID. They already
+    // live in a vault and must never be imported as database-only notes.
+    for note in sqlite
+        .list_notes()?
+        .into_iter()
+        .filter(|note| !is_note_file(&note.id))
+    {
         vault.save(&QuickNoteFile {
             relative_path: note_path(&note),
             content: note.content.clone(),
@@ -825,14 +910,88 @@ fn sample_note(
 #[cfg(test)]
 mod tests {
     use super::{
-        attachment_references, check_workspace, extension_for_syntax, file_syntax, note_from_file,
-        path_ignored, read_expected_note, remove_unreferenced_attachments, sample_note,
-        saved_note_path,
+        attachment_references, check_workspace, ensure_starter_note, extension_for_syntax,
+        file_syntax, import_sqlite_notes, note_from_file, path_ignored, read_expected_note,
+        remove_unreferenced_attachments, sample_note, saved_note_path,
     };
     use crate::{
         contracts::settings::AppSettings,
-        repositories::quick_note_vault::{QuickNoteFile, QuickNoteVault},
+        repositories::{
+            local_data::LocalDataRepository,
+            quick_note_vault::{QuickNoteFile, QuickNoteVault},
+        },
     };
+
+    #[test]
+    fn migrates_database_only_notes_into_the_default_vault() {
+        let directory = tempfile::tempdir().unwrap();
+        let default = QuickNoteVault::open(directory.path().join("quick-notes")).unwrap();
+        let other = QuickNoteVault::open(directory.path().join("separate")).unwrap();
+        let sqlite = LocalDataRepository::open_in_memory().unwrap();
+        let mut cached = sample_note("缓存 笔记", "Work", "Work/缓存 笔记.txt", "text/plain");
+        cached.id = cached.relative_path.clone();
+        sqlite.save_note(cached).unwrap();
+        assert!(
+            sqlite
+                .list_note_attachments("Work/缓存 笔记.txt")
+                .unwrap()
+                .is_empty()
+        );
+        let mut legacy = sample_note("Old note", "", "", "text/markdown");
+        legacy.content = "Database-only note".into();
+        sqlite.save_note(legacy).unwrap();
+
+        import_sqlite_notes(&other, &sqlite, default.root()).unwrap();
+        assert!(other.note_files().unwrap().is_empty());
+        import_sqlite_notes(&default, &sqlite, default.root()).unwrap();
+        assert_eq!(default.note_files().unwrap().len(), 1);
+        assert_eq!(
+            default.read("Old note.md").unwrap().content,
+            "Database-only note"
+        );
+        assert_eq!(sqlite.list_notes().unwrap().len(), 2);
+        assert!(sqlite.delete_note("Work/缓存 笔记.txt").unwrap());
+    }
+
+    #[test]
+    fn empty_workspace_creates_one_starter_with_current_editor_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(directory.path().into()).unwrap();
+        let sqlite = LocalDataRepository::open_in_memory().unwrap();
+        let mut settings = AppSettings::default();
+        settings.editor.quick_note_font_size = 19;
+        settings.editor.soft_wrap = false;
+        let barrier = std::sync::Barrier::new(4);
+
+        std::thread::scope(|scope| {
+            let requests = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        ensure_starter_note(&vault, &sqlite, &settings)
+                            .unwrap()
+                            .unwrap()
+                    })
+                })
+                .collect::<Vec<_>>();
+            for request in requests {
+                let note = request.join().unwrap();
+                assert_eq!(note.relative_path, "Untitled.txt");
+                assert!(note.content.is_empty());
+                assert_eq!(note.font_size, 19);
+                assert!(!note.line_wrapping);
+            }
+        });
+        assert_eq!(vault.note_files().unwrap().len(), 1);
+        settings.vault.hide_gitignored_files = true;
+        std::fs::write(vault.root().join(".gitignore"), "*.txt\n").unwrap();
+        assert!(
+            ensure_starter_note(&vault, &sqlite, &settings)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(vault.note_files().unwrap().len(), 1);
+    }
 
     #[test]
     fn detects_replaced_and_deleted_notes_before_saving() {

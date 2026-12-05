@@ -35,6 +35,7 @@ describe('local data API', () => {
     const invoke = vi.fn()
       .mockResolvedValueOnce([note])
       .mockResolvedValueOnce(note)
+      .mockResolvedValueOnce(note)
       .mockResolvedValueOnce(true)
       .mockResolvedValueOnce([message])
       .mockResolvedValueOnce(message)
@@ -42,6 +43,7 @@ describe('local data API', () => {
     const api = createLocalDataApi(invoke)
 
     await expect(api.listNotes()).resolves.toEqual([note])
+    await expect(api.ensureNoteWorkspaceDocument('/notes')).resolves.toEqual(note)
     await api.saveNote(note)
     await api.deleteNote(note.id)
     await expect(api.listMessages()).resolves.toEqual([message])
@@ -50,6 +52,7 @@ describe('local data API', () => {
 
     expect(invoke.mock.calls).toEqual([
       ['list_quick_notes'],
+      ['ensure_quick_note_workspace_document', { workspace: '/notes' }],
       ['save_quick_note', { note }],
       ['delete_quick_note', { id: 'note-1' }],
       ['list_board_messages'],

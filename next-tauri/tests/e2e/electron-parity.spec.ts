@@ -844,6 +844,72 @@ test('Quick Note restores the last selected file by relative path', async ({ pag
   await expect(title).toHaveValue('Second')
 })
 
+test('Quick Note opens a starter in an empty Vault and restores the next file after deletion', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US' }, vault: { quickNotePath: '/fixture/main' }
+    }))
+    localStorage.setItem('mootool-next-tauri:vault-selection:' + JSON.stringify(['quickNote', '/fixture/main']), 'selected.md')
+  })
+  await page.route('**/src/platform/api/localDataApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const note = (path, title, content, folderPath = '', updatedAt = 1) => normalizeQuickNote({
+        id: path, relativePath: path, title, content, folderPath, syntax: 'text/markdown', createdAt: 1, updatedAt
+      });
+      const roots = {
+        '/fixture/main': [
+          note('selected.md', 'Remembered', 'Remembered note', '', 10),
+          note('root.md', 'Root file', 'Root note', '', 9),
+          note('folder/first.md', 'Nested file', 'Nested note', 'folder', 2)
+        ],
+        '/fixture/empty': []
+      };
+      const active = () => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')).vault.quickNotePath;
+      localDataApi.listNotes = async () => [...roots[active()]];
+      localDataApi.listNoteFolders = async () => active() === '/fixture/main'
+        ? [{ path: 'folder', createdAt: 1, updatedAt: 1 }] : [];
+      localDataApi.deleteNote = async id => {
+        roots[active()] = roots[active()].filter(note => note.id !== id);
+        return true;
+      };
+      localDataApi.ensureNoteWorkspaceDocument = async workspace => {
+        if (workspace !== '/fixture/empty' || workspace !== active() || roots[workspace].length) {
+          throw new Error('Unexpected Quick Note starter request');
+        }
+        const starter = { ...note('Untitled.txt', 'Untitled', ''), syntax: 'text/plain' };
+        roots[workspace].push(starter);
+        return starter;
+      };
+    ` })
+  })
+  await page.goto('/?surface=quick-note')
+  const title = page.getByRole('textbox', { name: 'Note title' })
+  const editor = page.locator('.cm-content')
+  await expect(title).toHaveValue('Remembered')
+  await page.locator('[data-path="selected.md"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Confirm action' }).getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(title).toHaveValue('Nested file')
+  await expect(editor).toHaveText('Nested note')
+
+  async function changeVault(path: string) {
+    await page.evaluate(async (path) => {
+      const { settingsApi } = await import('/src/platform/api/settingsApi.ts')
+      const settings = await settingsApi.get()
+      await settingsApi.update({ ...settings, vault: { ...settings.vault, quickNotePath: path } })
+    }, path)
+  }
+  await changeVault('/fixture/empty')
+  await expect(title).toHaveValue('Untitled')
+  await expect(editor).toHaveText('')
+  await expect(page.locator('[data-path="Untitled.txt"]')).toBeVisible()
+  await expect(page.locator('[data-path="root.md"]')).toHaveCount(0)
+  await changeVault('/fixture/main')
+  await expect(title).toHaveValue('Nested file')
+  await expect(editor).toHaveText('Nested note')
+})
+
 test('Quick Note preserves an unsaved draft when a restored folder becomes active', async ({ page }) => {
   const time = new Date('2025-06-15T08:30:00Z')
   await page.clock.install({ time })

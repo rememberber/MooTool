@@ -277,22 +277,20 @@ export function QuickNoteSurface() {
       setAttachments([])
     }
     let cancelled = false
-    void Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()]).then(([loaded, loadedFolders]) => {
-      if (cancelled) return
+    const current = () => !cancelled && editorSnapshot.current.workspace === workspace
+    void loadWorkspaceNotes(current).then(({ notes: loaded, folders: loadedFolders }) => {
+      if (!current()) return
       setNotes(loaded)
       setFolders(loadedFolders)
       if (loadedWorkspace.current === workspace) return
       loadedWorkspace.current = workspace
       if (!importedSelection.current) {
-        const previous = readVaultSelection('quickNote', workspace)
-        const next = loaded.find((note) => note.relativePath === previous) ?? loaded[0]
-        if (next) applyNote(next)
-        else applyEmptyDraft()
+        openWorkspaceNote(loaded, loadedFolders)
       }
       importedSelection.current = false
       setNotice({ key: loaded.length ? 'notice.loaded' : 'notice.first', values: loaded.length ? { count: loaded.length } : undefined })
       setFailed(false)
-    }).catch((cause: unknown) => { if (!cancelled) fail(cause) })
+    }).catch((cause: unknown) => { if (current()) fail(cause) })
     return () => { cancelled = true }
   }, [settingsReady, workspace])
 
@@ -420,14 +418,35 @@ export function QuickNoteSurface() {
 
   function applyEmptyDraft(): void {
     revisionRef.current += 1
-    const nextDraft = emptyDraft(folderFilter === '*' ? '' : folderFilter)
+    const nextDraft = emptyDraft()
     editorSnapshot.current = { ...editorSnapshot.current, activeNote: undefined, diskConflict: undefined, draft: nextDraft, dirty: false }
     setDiskConflict(undefined)
     setActiveId('')
+    setFolderFilter('')
     setDraft(nextDraft)
     setAttachments([])
     setDirty(false)
     setViewMode('editor')
+  }
+
+  async function loadWorkspaceNotes(current: () => boolean) {
+    const [notes, folders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
+    if (notes.length || !current() || importedSelection.current) return { notes, folders }
+    const starter = await localDataApi.ensureNoteWorkspaceDocument(workspace)
+    if (starter && current()) {
+      recordQuickNoteActivity('Open Quick Note workspace')
+      const [notes, folders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
+      return { notes, folders }
+    }
+    return { notes, folders }
+  }
+
+  function openWorkspaceNote(loaded: QuickNote[], loadedFolders: QuickNoteFolder[]): void {
+    const previous = readVaultSelection('quickNote', workspace)
+    const next = loaded.find((note) => note.relativePath === previous)
+      ?? firstNoteInTree(buildNoteTree(loaded, loadedFolders, '', ''))
+    if (next) applyNote(next)
+    else applyEmptyDraft()
   }
 
   async function selectNote(note: QuickNote): Promise<boolean> {
@@ -616,10 +635,8 @@ export function QuickNoteSurface() {
     }
     if (refreshed) {
       applyNote(refreshed)
-    } else if (loaded[0]) {
-      applyNote(loaded[0])
     } else {
-      applyEmptyDraft()
+      openWorkspaceNote(loaded, loadedFolders)
     }
   }
 
@@ -676,11 +693,20 @@ export function QuickNoteSurface() {
     try {
       await localDataApi.deleteNote(activeNote.id)
       recordQuickNoteActivity('Delete Quick Note entry')
-      const next = notes.filter((note) => note.id !== activeNote.id)
-      setNotes(next)
-      if (next[0]) applyNote(next[0]); else applyEmptyDraft()
-      succeed('notice.deleted')
+      await reloadWorkspaceAfterDelete()
     } catch (cause) { fail(cause) } finally { setBusy(false) }
+  }
+
+  async function reloadWorkspaceAfterDelete(message: Notice = { key: 'notice.deleted' }): Promise<void> {
+    const current = () => editorSnapshot.current.workspace === workspace && loadedWorkspace.current === workspace
+    const { notes, folders } = await loadWorkspaceNotes(current)
+    if (!current()) return
+    setNotes(notes)
+    setFolders(folders)
+    setQuery('')
+    openWorkspaceNote(notes, folders)
+    setNotice(message)
+    setFailed(false)
   }
 
   async function importNote(): Promise<void> {
@@ -878,10 +904,13 @@ export function QuickNoteSurface() {
     try {
       const moved = await localDataApi.deleteNoteFolder(node.path)
       recordQuickNoteActivity('Delete Quick Note entry')
+      if (folderFilter === node.path || folderFilter.startsWith(`${node.path}/`)) {
+        await reloadWorkspaceAfterDelete({ key: 'notice.folderDeleted', values: { count: moved } })
+        return
+      }
       const [loadedNotes, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
       setNotes(loadedNotes)
       setFolders(loadedFolders)
-      if (folderFilter === node.path || folderFilter.startsWith(`${node.path}/`)) setFolderFilter('')
       if (draft.folderPath === node.path || draft.folderPath.startsWith(`${node.path}/`)) setDraft((current) => ({ ...current, folderPath: '' }))
       succeed('notice.folderDeleted', { count: moved })
     } catch (cause) { fail(cause) }
@@ -929,14 +958,7 @@ export function QuickNoteSurface() {
     try {
       const moved = await localDataApi.deleteNoteFolder(folderFilter)
       recordQuickNoteActivity('Delete Quick Note entry')
-      const [loadedNotes, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
-      setNotes(loadedNotes)
-      setFolders(loadedFolders)
-      setFolderFilter('')
-      if (draft.folderPath && (draft.folderPath === folderFilter || draft.folderPath.startsWith(`${folderFilter}/`))) {
-        setDraft((current) => ({ ...current, folderPath: '' }))
-      }
-      succeed('notice.folderDeleted', { count: moved })
+      await reloadWorkspaceAfterDelete({ key: 'notice.folderDeleted', values: { count: moved } })
     } catch (cause) { fail(cause) }
   }
 
@@ -1541,6 +1563,13 @@ export function transformNoteText(value: string, operation: string): string {
   if (operation === 'uniqueLines') return [...new Set(value.split(/\r?\n/))].join('\n')
   if (operation === 'jsonPretty') return JSON.stringify(JSON.parse(value), null, 2)
   return value
+}
+
+function firstNoteInTree(nodes: NoteTreeNode[]): QuickNote | undefined {
+  for (const node of nodes) {
+    const note = node.note ?? firstNoteInTree(node.children)
+    if (note) return note
+  }
 }
 
 function sortNotes(notes: QuickNote[]): QuickNote[] { return notes.sort((left, right) => right.updatedAt - left.updatedAt) }

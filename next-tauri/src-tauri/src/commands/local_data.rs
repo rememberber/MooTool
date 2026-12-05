@@ -36,6 +36,21 @@ pub fn list_quick_notes(
 }
 
 #[tauri::command]
+pub fn ensure_quick_note_workspace_document(
+    app: tauri::AppHandle,
+    repository: tauri::State<'_, LocalDataRepository>,
+    settings: tauri::State<'_, SettingsRepository>,
+    workspace: String,
+) -> AppResult<Option<QuickNote>> {
+    Ok(super::quick_note_files::ensure_workspace_note(
+        &app,
+        &repository,
+        &settings.snapshot(),
+        &workspace,
+    )?)
+}
+
+#[tauri::command]
 pub fn save_quick_note(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,

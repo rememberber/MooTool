@@ -194,6 +194,7 @@ pub fn run() {
             commands::desktop::resolve_close_request,
             commands::desktop::sync_tray_quick_actions,
             commands::local_data::list_quick_notes,
+            commands::local_data::ensure_quick_note_workspace_document,
             commands::local_data::save_quick_note,
             commands::quick_note_files::watch_quick_note_vault,
             commands::local_data::create_quick_note,

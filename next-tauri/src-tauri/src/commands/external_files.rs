@@ -157,9 +157,8 @@ pub(crate) fn import_command_result_owned(
                 return Err("Invalid command result note format".into());
             }
             let editor = app.state::<SettingsRepository>().snapshot().editor;
-            let vault = super::quick_note_files::open_vault(app)?;
-            super::quick_note_files::import_sqlite_notes(
-                &vault,
+            let vault = super::quick_note_files::open_vault_with_migration(
+                app,
                 &app.state::<LocalDataRepository>(),
             )?;
             let note = vault.create_with_content(NewQuickNote {
@@ -274,9 +273,8 @@ fn process_file(app: &AppHandle, path: &Path) {
             (ManagedToolId::Json, relative)
         } else {
             let editor = &settings.editor;
-            let vault = super::quick_note_files::open_vault(app)?;
-            super::quick_note_files::import_sqlite_notes(
-                &vault,
+            let vault = super::quick_note_files::open_vault_with_migration(
+                app,
                 &app.state::<LocalDataRepository>(),
             )?;
             let note = vault.create_with_content(NewQuickNote {
