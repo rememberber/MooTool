@@ -20,6 +20,8 @@ impl ProductImportSource {
 #[serde(default, rename_all = "camelCase")]
 pub struct ProductImportCounts {
     pub quick_notes: usize,
+    pub quick_note_folders: usize,
+    pub quick_note_attachments: usize,
     pub host_profiles: usize,
     pub translation_words: usize,
     pub translation_history: usize,
@@ -35,6 +37,8 @@ pub struct ProductImportCounts {
 impl ProductImportCounts {
     pub fn total(&self) -> usize {
         self.quick_notes
+            + self.quick_note_folders
+            + self.quick_note_attachments
             + self.host_profiles
             + self.translation_words
             + self.translation_history
@@ -71,11 +75,11 @@ pub struct ProductImportResult {
     pub backup_path: String,
     pub report_path: String,
     pub imported_vault_path: Option<String>,
+    pub imported_quick_note_path: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProductImportStatus {
     New,
-    BeforeHttpSupport,
-    Complete,
+    Imported { http: bool, quick_note_files: bool },
 }

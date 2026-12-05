@@ -52,6 +52,11 @@ pub fn images_directory(app: &tauri::AppHandle, settings: &AppSettings) -> Resul
 pub fn data_directory(app: &tauri::AppHandle, settings: &AppSettings) -> Result<PathBuf, String> {
     let configured = settings.data.directory.trim();
     if configured.is_empty() {
+        if let Some(acceptance) =
+            app.try_state::<crate::commands::native_acceptance::NativeAcceptanceConfig>()
+        {
+            return Ok(acceptance.data_root.join("data"));
+        }
         app.path()
             .app_data_dir()
             .map_err(|error| format!("failed to resolve Tauri data directory: {error}"))

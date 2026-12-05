@@ -353,13 +353,16 @@ impl QuickNoteVault {
             .and_then(|value| value.to_str())
             .unwrap_or("note")
             .to_string();
-        let parsed = parse_note(&raw, &fallback);
+        let fallback = fallback_metadata(&fallback, &relative, Some(&metadata));
+        let (content, metadata) = if let Some((yaml, content)) = split_frontmatter(&raw) {
+            (content.to_string(), parse_note_fields(yaml, fallback))
+        } else {
+            (raw, fallback)
+        };
         Ok(QuickNoteFile {
             relative_path: relative,
-            content: parsed.0,
-            metadata: parsed
-                .1
-                .unwrap_or_else(|| fallback_metadata(&fallback, &metadata)),
+            content,
+            metadata,
         })
     }
 
@@ -512,16 +515,20 @@ pub fn serialize_note(metadata: &QuickNoteMetadata, content: &str) -> String {
     format!("---\n{yaml}\n---{separator}{content}")
 }
 
-pub fn parse_note(raw: &str, fallback_title: &str) -> (String, Option<QuickNoteMetadata>) {
-    let Some(rest) = raw
+#[cfg(test)]
+fn parse_note(raw: &str, fallback_title: &str) -> (String, Option<QuickNoteMetadata>) {
+    let Some((yaml, content)) = split_frontmatter(raw) else {
+        return (raw.to_string(), None);
+    };
+    let fallback = fallback_metadata(fallback_title, "", None);
+    (content.to_string(), Some(parse_note_fields(yaml, fallback)))
+}
+
+pub(crate) fn split_frontmatter(raw: &str) -> Option<(&str, &str)> {
+    let rest = raw
         .strip_prefix("---\n")
-        .or_else(|| raw.strip_prefix("---\r\n"))
-    else {
-        return (raw.to_string(), None);
-    };
-    let Some(end) = rest.find("\n---") else {
-        return (raw.to_string(), None);
-    };
+        .or_else(|| raw.strip_prefix("---\r\n"))?;
+    let end = rest.find("\n---")?;
     let yaml = &rest[..end];
     let mut content = &rest[end + 4..];
     if let Some(stripped) = content
@@ -530,6 +537,10 @@ pub fn parse_note(raw: &str, fallback_title: &str) -> (String, Option<QuickNoteM
     {
         content = stripped;
     }
+    Some((yaml, content))
+}
+
+fn parse_note_fields(yaml: &str, fallback: QuickNoteMetadata) -> QuickNoteMetadata {
     let mut values = std::collections::HashMap::new();
     for line in yaml.lines() {
         let Some((key, value)) = line.split_once(':') else {
@@ -570,18 +581,18 @@ pub fn parse_note(raw: &str, fallback_title: &str) -> (String, Option<QuickNoteM
             _ => 1.0,
         }
     };
-    let metadata = QuickNoteMetadata {
+    QuickNoteMetadata {
         title: values
             .get("title")
             .cloned()
             .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| fallback_title.into()),
+            .unwrap_or(fallback.title),
         style: values.get("style").cloned().unwrap_or_default(),
         syntax: values
             .get("syntax")
             .cloned()
             .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "text/plain".into()),
+            .unwrap_or(fallback.syntax),
         font_name,
         font_size: clamp_font_size(
             values
@@ -599,8 +610,14 @@ pub fn parse_note(raw: &str, fallback_title: &str) -> (String, Option<QuickNoteM
             .get("line_wrap")
             .map(|value| value == "1" || value == "true")
             .unwrap_or(true),
-        created_at: values.get("created_at").cloned().unwrap_or_else(iso_now),
-        modified_at: values.get("modified_at").cloned().unwrap_or_else(iso_now),
+        created_at: values
+            .get("created_at")
+            .cloned()
+            .unwrap_or(fallback.created_at),
+        modified_at: values
+            .get("modified_at")
+            .cloned()
+            .unwrap_or(fallback.modified_at),
         id: values.get("id").cloned().unwrap_or_default(),
         tags: values
             .get("tags")
@@ -617,8 +634,7 @@ pub fn parse_note(raw: &str, fallback_title: &str) -> (String, Option<QuickNoteM
             .is_some_and(|value| value == "1" || value == "true"),
         editor_font: legacy_font,
         line_height: legacy_height,
-    };
-    (content.to_string(), Some(metadata))
+    }
 }
 
 #[allow(dead_code)]
@@ -715,7 +731,7 @@ fn normalize_note_path(value: &str) -> Result<String, String> {
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or("");
-    if !NOTE_EXTENSIONS.contains(&extension) {
+    if !is_note_extension(extension) {
         return Err("Invalid Quick Note file".into());
     }
     Ok(normalized)
@@ -755,7 +771,13 @@ pub(crate) fn is_note_file(name: &str) -> bool {
     Path::new(name)
         .extension()
         .and_then(|value| value.to_str())
-        .is_some_and(|extension| NOTE_EXTENSIONS.contains(&extension))
+        .is_some_and(is_note_extension)
+}
+
+fn is_note_extension(extension: &str) -> bool {
+    NOTE_EXTENSIONS
+        .iter()
+        .any(|supported| extension.eq_ignore_ascii_case(supported))
 }
 
 fn normalize_title(value: &str) -> Result<String, String> {
@@ -898,10 +920,14 @@ fn clamp_line_spacing(value: f32) -> f32 {
 }
 
 fn iso_now() -> String {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0);
+    iso_time(SystemTime::now())
+}
+
+fn iso_time(time: SystemTime) -> String {
+    let millis = time.duration_since(UNIX_EPOCH).map_or_else(
+        |error| -(error.duration().as_millis() as i64),
+        |duration| duration.as_millis() as i64,
+    );
     format_millis(millis)
 }
 
@@ -922,20 +948,47 @@ fn format_millis(millis: i64) -> String {
     )
 }
 
-fn fallback_metadata(title: &str, metadata: &fs::Metadata) -> QuickNoteMetadata {
-    let _ = metadata;
-    let now = iso_now();
+fn fallback_metadata(
+    title: &str,
+    path: &str,
+    metadata: Option<&fs::Metadata>,
+) -> QuickNoteMetadata {
+    let modified = metadata
+        .and_then(|file| file.modified().ok())
+        .unwrap_or(UNIX_EPOCH);
+    let created = metadata
+        .and_then(|file| file.created().ok())
+        .unwrap_or(modified);
+    let syntax = match Path::new(path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "md" => "text/markdown",
+        "json" => "application/json",
+        "java" => "text/java",
+        "js" => "text/javascript",
+        "ts" => "text/typescript",
+        "py" => "text/python",
+        "html" => "text/html",
+        "xml" => "text/xml",
+        "yaml" | "yml" => "text/yaml",
+        "sql" => "text/sql",
+        _ => "text/plain",
+    };
     QuickNoteMetadata {
         title: title.into(),
         style: String::new(),
-        syntax: "text/plain".into(),
+        syntax: syntax.into(),
         font_name: String::new(),
         font_size: 14,
         line_spacing: 1.0,
         color: "default".into(),
         line_wrap: true,
-        created_at: now.clone(),
-        modified_at: now,
+        created_at: iso_time(created),
+        modified_at: iso_time(modified),
         id: String::new(),
         tags: Vec::new(),
         pinned: false,

@@ -381,6 +381,33 @@ pub fn delete_folder(
 
 fn attachment_references(content: &str) -> Vec<String> {
     let mut paths = Vec::new();
+    visit_attachment_references(content, |start, end| {
+        let path = &content[start..end];
+        if !paths.iter().any(|existing| existing == path) {
+            paths.push(path.to_string());
+        }
+    });
+    paths
+}
+
+pub(super) fn remap_attachment_references(
+    content: &str,
+    paths: &std::collections::HashMap<String, String>,
+) -> String {
+    let mut rewritten = String::new();
+    let mut copied = 0;
+    visit_attachment_references(content, |start, end| {
+        if let Some(next) = paths.get(&content[start..end]) {
+            rewritten.push_str(&content[copied..start]);
+            rewritten.push_str(next);
+            copied = end;
+        }
+    });
+    rewritten.push_str(&content[copied..]);
+    rewritten
+}
+
+fn visit_attachment_references(content: &str, mut visit: impl FnMut(usize, usize)) {
     let mut index = 0;
     while let Some(found) = content[index..].find("attachments/") {
         let start = index + found;
@@ -403,14 +430,10 @@ fn attachment_references(content: &str) -> Vec<String> {
             && matches!(closer, Some(b')' | b'"' | b'\''))
             && attachment_reference_name_valid(name)
         {
-            let path = format!("attachments/{name}");
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
+            visit(start, token_end);
         }
         index = token_end.max(start + 1);
     }
-    paths
 }
 
 fn attachment_reference_name_valid(name: &str) -> bool {
@@ -574,6 +597,12 @@ fn with_syntax_extension(path: &str, extension: &str) -> String {
         Some((directory, leaf)) => (Some(directory), leaf),
         None => (None, path),
     };
+    if leaf.rsplit_once('.').is_some_and(|(_, current)| {
+        current.eq_ignore_ascii_case(extension)
+            || (extension == "yaml" && current.eq_ignore_ascii_case("yml"))
+    }) {
+        return path.to_string();
+    }
     let stem = leaf
         .rsplit_once('.')
         .map(|(stem, _)| stem)

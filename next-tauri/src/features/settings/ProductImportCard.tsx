@@ -110,6 +110,7 @@ export function ProductImportCard({ disabled = false }: { disabled?: boolean }) 
           <span>{t('settings.importBackupPath')}<code>{result.backupPath}</code></span>
           <span>{t('settings.importReportPath')}<code>{result.reportPath}</code></span>
           {result.importedVaultPath && <span>{t('settings.importVaultPath')}<code>{result.importedVaultPath}</code></span>}
+          {result.importedQuickNotePath && <span>{t('settings.importQuickNotePath')}<code>{result.importedQuickNotePath}</code></span>}
           {result.preview.items.customGroups > 0 && <span>{t('settings.importGroupsResult', {
             imported: result.imported.customGroups, skipped: result.skipped.customGroups
           })}</span>}
@@ -140,6 +141,8 @@ function warningText(warning: string, t: ReturnType<typeof useI18n>['t']): strin
     secretsSkipped: 'settings.importWarningSecrets',
     httpContents: 'settings.importWarningHttpContents',
     httpOnly: 'settings.importWarningHttpOnly',
+    quickNotesOnly: 'settings.importWarningNotesOnly',
+    notesAndHttpOnly: 'settings.importWarningNotesAndHttpOnly',
     sourceRemainsReadOnly: 'settings.importWarningReadOnly',
     databaseNotFound: 'settings.importWarningDatabase',
     settingsNotFound: 'settings.importWarningSettings'

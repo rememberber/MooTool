@@ -13,6 +13,7 @@ use tauri::{Emitter, Manager};
 
 use crate::{
     contracts::{
+        backup::QuickNoteBackup,
         error::{AppError, AppResult},
         image::ImageAssetSummary,
         local_data::{
@@ -35,6 +36,8 @@ use crate::{
         vault::VaultRepository,
     },
 };
+
+mod quick_notes;
 
 const MAX_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_SETTINGS_BYTES: u64 = 2 * 1024 * 1024;
@@ -64,11 +67,13 @@ struct InstalledImportFiles {
     image_paths: Vec<PathBuf>,
     image_assets: Vec<ImageAssetSummary>,
     vault_path: Option<PathBuf>,
+    quick_notes: quick_notes::InstalledNotes,
 }
 
 impl InstalledImportFiles {
     fn cleanup(&self) {
         cleanup_import_files(&self.image_paths, self.vault_path.as_deref());
+        self.quick_notes.cleanup();
     }
 }
 
@@ -151,6 +156,7 @@ struct ScannedSource {
     settings_patch: SafeSettingsPatch,
     vault_files: Vec<SourceFile>,
     images: Vec<SourceImage>,
+    quick_notes: quick_notes::NotesSource,
 }
 
 #[tauri::command]
@@ -191,10 +197,7 @@ pub fn run_product_import(
         ));
     }
 
-    let app_data = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("failed to resolve Tauri data directory: {error}"))?;
+    let app_data = import_data_root(&app)?;
     fs::create_dir_all(&app_data)
         .map_err(|error| format!("failed to initialize Tauri data directory: {error}"))?;
     let timestamp = now_millis();
@@ -217,7 +220,34 @@ pub fn run_product_import(
         &source.images,
         &local_data,
     );
-    let installed = installed.map_err(AppError::from)?;
+    let mut installed = installed.map_err(AppError::from)?;
+    if !source.quick_notes.is_empty() || !source.records.quick_notes.is_empty() {
+        let result = (|| {
+            let root = super::quick_note_files::vault_root(&app, &settings.snapshot())?;
+            let root =
+                independent_note_destination(&root, Path::new(&source.preview.source_directory))?;
+            quick_notes::install(
+                &root,
+                &source.quick_notes,
+                &source.records.quick_notes,
+                source_product,
+            )
+        })();
+        match result {
+            Ok(notes) => installed.quick_notes = notes,
+            Err(error) => {
+                installed.cleanup();
+                return Err(error.into());
+            }
+        }
+        let note_count = source.records.quick_notes.len() + source.quick_notes.notes.len();
+        source.records.quick_note_files = QuickNoteBackup {
+            note_count,
+            directory_count: source.quick_notes.folders.len(),
+            file_count: note_count + source.quick_notes.attachments.len(),
+        };
+        source.records.quick_notes.clear();
+    }
     source.records.images.extend(installed.image_assets.clone());
 
     let previous_settings = settings.snapshot();
@@ -298,6 +328,7 @@ pub fn run_product_import(
         &skipped,
         &backup.backup_path,
         installed.vault_path.as_deref(),
+        installed.quick_notes.directory.as_deref(),
     ) {
         tracing::warn!(
             error = %crate::contracts::error::redact_for_log(&error),
@@ -317,6 +348,10 @@ pub fn run_product_import(
         backup_path: backup.backup_path,
         report_path: report_path.display().to_string(),
         imported_vault_path: installed.vault_path.map(|path| path.display().to_string()),
+        imported_quick_note_path: installed
+            .quick_notes
+            .directory
+            .map(|path| path.display().to_string()),
     })
 }
 
@@ -349,7 +384,7 @@ fn scan_product_source(
     let database_wal_found =
         database_found && validate_optional_file(&database_wal_path, MAX_DATABASE_BYTES)?;
     let settings_found = validate_optional_file(&settings_path, MAX_SETTINGS_BYTES)?;
-    let quick_note_files = collect_files(&quick_note_root, &["md", "txt", "text"], MAX_TEXT_BYTES)?;
+    let mut quick_notes = quick_notes::scan(&quick_note_root)?;
     let vault_files = collect_files(&vault_root, &["json"], MAX_TEXT_BYTES)?;
     let image_files = collect_files(
         &image_root,
@@ -358,7 +393,7 @@ fn scan_product_source(
     )?;
     if !database_found
         && !settings_found
-        && quick_note_files.is_empty()
+        && quick_notes.is_empty()
         && vault_files.is_empty()
         && image_files.is_empty()
     {
@@ -397,8 +432,10 @@ fn scan_product_source(
         });
     }
     fingerprint_files.extend(
-        quick_note_files
+        quick_notes
+            .notes
             .iter()
+            .filter(|file| quick_notes::was_legacy_note(file))
             .map(|file| categorized_source_file("quick-notes", file)),
     );
     fingerprint_files.extend(
@@ -411,14 +448,23 @@ fn scan_product_source(
             .iter()
             .map(|file| categorized_source_file("images", file)),
     );
-    let fingerprint = source_fingerprint(source_product, &fingerprint_files)?;
+    let legacy_fingerprint = source_fingerprint(source_product, &fingerprint_files)?;
+    fingerprint_files.extend(
+        quick_notes
+            .notes
+            .iter()
+            .filter(|file| !quick_notes::was_legacy_note(file))
+            .chain(&quick_notes.attachments)
+            .map(|file| categorized_source_file("quick-notes", file)),
+    );
+    let fingerprint =
+        fingerprint_with_note_folders(source_product, &fingerprint_files, &quick_notes.folders)?;
     let base_time = now_millis();
     let mut records = if database_found {
         scan_database(&database_path, source_product, &fingerprint, base_time)?
     } else {
         ProductImportRecords::default()
     };
-    append_quick_note_files(&mut records, &quick_note_files, &fingerprint, base_time)?;
     let mut images = scan_images(&image_files)?;
     let mut settings_patch = if settings_found {
         let bytes = read_limited_file(&settings_path, MAX_SETTINGS_BYTES)?;
@@ -429,30 +475,53 @@ fn scan_product_source(
     } else {
         SafeSettingsPatch::default()
     };
-    if source_fingerprint(source_product, &fingerprint_files)? != fingerprint {
+    if fingerprint_with_note_folders(source_product, &fingerprint_files, &quick_notes.folders)?
+        != fingerprint
+    {
         return Err(
             "source changed while it was being scanned; try again after closing the source product"
                 .into(),
         );
     }
-    let status = local_data.product_import_status(&fingerprint)?;
-    let has_http = records.http.request_count > 0 || records.http.history_count > 0;
-    let http_only = status == ProductImportStatus::BeforeHttpSupport
-        && source_product == ProductImportSource::NextElectron
-        && has_http;
+    let (previous, status) = prior_product_import(local_data, &fingerprint, &legacy_fingerprint)?;
+    let mut has_http = records.http.request_count > 0 || records.http.history_count > 0;
+    let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
+    let (repair_http, repair_notes) = match status {
+        ProductImportStatus::New => (false, false),
+        ProductImportStatus::Imported {
+            http,
+            quick_note_files,
+        } => (has_http && !http, has_notes && !quick_note_files),
+    };
     let mut vault_files = vault_files;
-    if http_only {
+    if repair_http || repair_notes {
         records = ProductImportRecords {
-            http: records.http,
-            http_only: true,
+            http: if repair_http {
+                records.http
+            } else {
+                Default::default()
+            },
+            quick_notes: if repair_notes {
+                records.quick_notes
+            } else {
+                Vec::new()
+            },
+            repair_from: Some(previous.to_string()),
             ..ProductImportRecords::default()
         };
+        has_http = repair_http;
+        if !repair_notes {
+            quick_notes = quick_notes::NotesSource::default();
+        }
         images.clear();
         vault_files.clear();
         settings_patch = SafeSettingsPatch::default();
     }
 
     let mut counts = records.counts();
+    counts.quick_notes += quick_notes.notes.len();
+    counts.quick_note_folders = quick_notes.folders.len();
+    counts.quick_note_attachments = quick_notes.attachments.len();
     counts.vault_files = vault_files.len();
     counts.images = images.len();
     counts.settings = usize::from(!settings_patch.preferences_are_empty());
@@ -470,10 +539,17 @@ fn scan_product_source(
     if has_http {
         warnings.push("httpContents".into());
     }
-    if http_only {
+    if repair_http && !repair_notes {
         warnings.push("httpOnly".into());
     }
-    let already_imported = status != ProductImportStatus::New && !http_only;
+    if repair_notes {
+        warnings.push(if repair_http {
+            "notesAndHttpOnly".into()
+        } else {
+            "quickNotesOnly".into()
+        });
+    }
+    let already_imported = status != ProductImportStatus::New && !repair_http && !repair_notes;
     let source_directory = root.display().to_string();
     let total_items = counts.total();
     Ok(ScannedSource {
@@ -492,7 +568,40 @@ fn scan_product_source(
         settings_patch,
         vault_files,
         images,
+        quick_notes,
     })
+}
+
+fn prior_product_import<'a>(
+    local_data: &LocalDataRepository,
+    current: &'a str,
+    legacy: &'a str,
+) -> Result<(&'a str, ProductImportStatus), String> {
+    let status = local_data.product_import_status(current)?;
+    if status != ProductImportStatus::New || current == legacy {
+        return Ok((current, status));
+    }
+    Ok((legacy, local_data.product_import_status(legacy)?))
+}
+
+fn independent_note_destination(target: &Path, source: &Path) -> Result<PathBuf, String> {
+    let destination = target
+        .ancestors()
+        .find_map(|ancestor| {
+            let canonical = ancestor.canonicalize().ok()?;
+            let remainder = target.strip_prefix(ancestor).ok()?;
+            remainder
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+                .then(|| canonical.join(remainder))
+        })
+        .ok_or("failed to resolve the Quick Note destination")?;
+    if destination.starts_with(source) || source.starts_with(&destination) {
+        return Err(
+            "Quick Note import source and destination must use separate directories".into(),
+        );
+    }
+    Ok(destination)
 }
 
 fn electron_source_file(root: &Path, backup_folder: &str, name: &str) -> Result<PathBuf, String> {
@@ -528,10 +637,7 @@ fn resolve_source_root(app: &tauri::AppHandle, value: &str) -> Result<PathBuf, S
     let root = requested
         .canonicalize()
         .map_err(|error| format!("failed to canonicalize product import source: {error}"))?;
-    let app_data = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("failed to resolve Tauri data directory: {error}"))?;
+    let app_data = import_data_root(app)?;
     fs::create_dir_all(&app_data)
         .map_err(|error| format!("failed to initialize Tauri data directory: {error}"))?;
     let app_data = app_data
@@ -541,6 +647,15 @@ fn resolve_source_root(app: &tauri::AppHandle, value: &str) -> Result<PathBuf, S
         return Err("another product source and Tauri data must use separate directories".into());
     }
     Ok(root)
+}
+
+fn import_data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    if let Some(acceptance) = app.try_state::<super::native_acceptance::NativeAcceptanceConfig>() {
+        return Ok(acceptance.data_root.clone());
+    }
+    app.path()
+        .app_data_dir()
+        .map_err(|error| format!("failed to resolve Tauri data directory: {error}"))
 }
 
 fn validate_optional_file(path: &Path, maximum: u64) -> Result<bool, String> {
@@ -689,6 +804,24 @@ fn source_fingerprint(
             }
             hash.update(&buffer[..read]);
         }
+    }
+    Ok(hex_digest(hash.finalize().as_slice()))
+}
+
+fn fingerprint_with_note_folders(
+    product: ProductImportSource,
+    files: &[SourceFile],
+    folders: &[PathBuf],
+) -> Result<String, String> {
+    let files_hash = source_fingerprint(product, files)?;
+    if folders.is_empty() {
+        return Ok(files_hash);
+    }
+    let mut hash = Sha256::new();
+    hash.update(files_hash.as_bytes());
+    for folder in folders {
+        hash.update(b"\0quick-note-folder\0");
+        hash.update(folder.to_string_lossy().as_bytes());
     }
     Ok(hex_digest(hash.finalize().as_slice()))
 }
@@ -1016,49 +1149,6 @@ fn read_database_operation_history(
     Ok(())
 }
 
-fn append_quick_note_files(
-    records: &mut ProductImportRecords,
-    files: &[SourceFile],
-    fingerprint: &str,
-    base_time: i64,
-) -> Result<(), String> {
-    for (index, file) in files.iter().enumerate() {
-        let bytes = read_limited_file(&file.source, MAX_TEXT_BYTES)?;
-        let content = String::from_utf8(bytes)
-            .map_err(|_| format!("quick note is not UTF-8: {}", file.relative.display()))?;
-        let title = file
-            .relative
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .unwrap_or("Imported note");
-        records.quick_notes.push(QuickNote {
-            id: imported_id(fingerprint, "note-file", &file.relative.to_string_lossy()),
-            title: truncate_chars(title, 256),
-            content: truncate_utf8_bytes(&content, 2 * 1024 * 1024),
-            tags: Vec::new(),
-            color: "default".into(),
-            folder_path: file
-                .relative
-                .parent()
-                .and_then(|path| path.to_str())
-                .unwrap_or_default()
-                .replace('\\', "/"),
-            relative_path: file.relative.to_string_lossy().replace('\\', "/"),
-            editor_font: "default".into(),
-            line_height: "normal".into(),
-            font_size: 14,
-            font_name: String::new(),
-            line_spacing: 1.0,
-            line_wrapping: true,
-            syntax: "markdown".into(),
-            pinned: false,
-            created_at: base_time.saturating_add(index as i64),
-            updated_at: base_time.saturating_add(index as i64),
-        });
-    }
-    Ok(())
-}
-
 fn scan_images(files: &[SourceFile]) -> Result<Vec<SourceImage>, String> {
     files
         .iter()
@@ -1246,6 +1336,7 @@ fn write_import_report(
     skipped: &ProductImportCounts,
     backup_path: &str,
     imported_vault_path: Option<&Path>,
+    imported_quick_note_path: Option<&Path>,
 ) -> Result<PathBuf, String> {
     let report = serde_json::json!({
         "schemaVersion": 1,
@@ -1258,6 +1349,7 @@ fn write_import_report(
         "skipped": skipped,
         "backupPath": backup_path,
         "importedVaultPath": imported_vault_path.map(|value| value.display().to_string()),
+        "importedQuickNotePath": imported_quick_note_path.map(|value| value.display().to_string()),
         "warnings": preview.warnings,
         "createdAt": now_millis()
     });
@@ -1737,6 +1829,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repairs_note_files_from_a_legacy_fingerprint_without_reimporting_http() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("import.sqlite");
+        let repository = LocalDataRepository::open(path.clone()).unwrap();
+        let legacy = "a".repeat(64);
+        let current = "b".repeat(64);
+        let conn = Connection::open(path).unwrap();
+        conn.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'next-electron', '/backup', 1000, '{"quickNotes":1,"httpRequests":2,"httpHistory":3}')"#,
+            [&legacy],
+        ).unwrap();
+        let (previous, status) = prior_product_import(&repository, &current, &legacy).unwrap();
+        assert_eq!(previous, legacy);
+        assert_eq!(
+            status,
+            ProductImportStatus::Imported {
+                http: true,
+                quick_note_files: false
+            }
+        );
+        let records = ProductImportRecords {
+            repair_from: Some(previous.into()),
+            quick_note_files: QuickNoteBackup {
+                note_count: 1,
+                directory_count: 2,
+                file_count: 4,
+            },
+            ..Default::default()
+        };
+        let (imported, skipped) = repository
+            .import_product_records("next-electron", "/backup", &current, records, 500, 1000)
+            .unwrap();
+        assert_eq!(
+            (
+                imported.quick_notes,
+                imported.quick_note_folders,
+                imported.quick_note_attachments
+            ),
+            (1, 2, 3)
+        );
+        assert_eq!(imported.http_requests, 0);
+        assert_eq!(skipped.total(), 0);
+        assert_eq!(
+            prior_product_import(&repository, &current, &legacy).unwrap(),
+            (
+                current.as_str(),
+                ProductImportStatus::Imported {
+                    http: true,
+                    quick_note_files: true
+                }
+            )
+        );
+        let previous_http: i64 = conn.query_row(
+            "SELECT json_extract(report_json, '$.httpRequests') FROM product_import_runs WHERE fingerprint = ?1",
+            [&current], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(previous_http, 2);
+    }
+
+    #[test]
     fn imports_electron_http_from_a_backup_and_relinks_history_without_replacing_local_requests() {
         let source = tempfile::tempdir().expect("source");
         let backup_database = source.path().join("database");
@@ -1787,7 +1940,10 @@ mod tests {
         ).unwrap();
         assert_eq!(
             repo.product_import_status(&fingerprint).unwrap(),
-            ProductImportStatus::BeforeHttpSupport
+            ProductImportStatus::Imported {
+                http: false,
+                quick_note_files: false
+            }
         );
 
         let mut records = scan_database(
@@ -1804,7 +1960,7 @@ mod tests {
             ),
             (1, 2)
         );
-        records.http_only = true;
+        records.repair_from = Some(fingerprint.clone());
         let (imported, skipped) = repo
             .import_product_records("next-electron", "/backup", &fingerprint, records, 500, 1000)
             .unwrap();
@@ -1834,7 +1990,10 @@ mod tests {
         assert_eq!(history[2].response_cookies, "test=value");
         assert_eq!(
             repo.product_import_status(&fingerprint).unwrap(),
-            ProductImportStatus::Complete
+            ProductImportStatus::Imported {
+                http: true,
+                quick_note_files: false
+            }
         );
         let quick_notes: i64 = conn.query_row(
             "SELECT json_extract(report_json, '$.quickNotes') FROM product_import_runs WHERE fingerprint = ?1",

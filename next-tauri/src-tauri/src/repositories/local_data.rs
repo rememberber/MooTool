@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backu
 pub(crate) mod http_import;
 
 use crate::contracts::{
-    backup::DATABASE_SCHEMA_VERSION,
+    backup::{DATABASE_SCHEMA_VERSION, QuickNoteBackup},
     image::ImageAssetSummary,
     local_data::{
         BoardMessage, HostProfile, OperationHistory, QuickNote, QuickNoteAttachment,
@@ -36,14 +36,20 @@ pub struct ProductImportRecords {
     pub translation_history: Vec<TranslationHistory>,
     pub operation_history: Vec<OperationHistory>,
     pub http: http_import::HttpImportSource,
-    pub http_only: bool,
+    pub repair_from: Option<String>,
+    pub quick_note_files: QuickNoteBackup,
     pub images: Vec<ImageAssetSummary>,
 }
 
 impl ProductImportRecords {
     pub fn counts(&self) -> ProductImportCounts {
         ProductImportCounts {
-            quick_notes: self.quick_notes.len(),
+            quick_notes: self.quick_notes.len() + self.quick_note_files.note_count,
+            quick_note_folders: self.quick_note_files.directory_count,
+            quick_note_attachments: self
+                .quick_note_files
+                .file_count
+                .saturating_sub(self.quick_note_files.note_count),
             host_profiles: self.host_profiles.len(),
             translation_words: self.translation_words.len(),
             translation_history: self.translation_history.len(),
@@ -1670,16 +1676,33 @@ impl LocalDataRepository {
         }
 
         let expected = records.counts();
-        let mut imported = ProductImportCounts::default();
+        let mut imported = ProductImportCounts {
+            quick_notes: records.quick_note_files.note_count,
+            quick_note_folders: records.quick_note_files.directory_count,
+            quick_note_attachments: records
+                .quick_note_files
+                .file_count
+                .saturating_sub(records.quick_note_files.note_count),
+            ..ProductImportCounts::default()
+        };
         let mut connection = self.lock()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database_error)?;
         let status = product_import_status(&transaction, fingerprint)?;
-        let updating_legacy = records.http_only
-            && status == ProductImportStatus::BeforeHttpSupport
-            && source_product == "next-electron";
-        if !updating_legacy && (status != ProductImportStatus::New || records.http_only) {
+        let prior = records.repair_from.as_deref();
+        let repairs_http = expected.http_requests > 0 || expected.http_history > 0;
+        let repairs_notes = imported.quick_notes > 0
+            || imported.quick_note_folders > 0
+            || imported.quick_note_attachments > 0;
+        if let Some(previous) = prior {
+            let previous_status = product_import_status(&transaction, previous)?;
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files }
+                if (!repairs_http || !http) && (!repairs_notes || !quick_note_files) && (repairs_http || repairs_notes));
+            if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
+                return Err("this product source snapshot was already imported".into());
+            }
+        } else if status != ProductImportStatus::New {
             return Err("this product source snapshot was already imported".into());
         }
 
@@ -1789,14 +1812,35 @@ impl LocalDataRepository {
                 [],
             )
             .map_err(database_error)?;
-        let report = serde_json::to_string(&imported)
-            .map_err(|error| format!("failed to serialize product import report: {error}"))?;
-        if updating_legacy {
-            transaction.execute(
-                "UPDATE product_import_runs SET report_json = json_set(report_json, '$.httpRequests', ?1, '$.httpHistory', ?2)
-                 WHERE fingerprint = ?3",
-                params![imported.http_requests as i64, imported.http_history as i64, fingerprint],
-            ).map_err(database_error)?;
+        let mut report = serde_json::json!(imported);
+        if let Some(previous) = prior {
+            let previous: String = transaction
+                .query_row(
+                    "SELECT report_json FROM product_import_runs WHERE fingerprint = ?1",
+                    [previous],
+                    |row| row.get(0),
+                )
+                .map_err(database_error)?;
+            let mut updated: serde_json::Value = serde_json::from_str(&previous)
+                .map_err(|error| format!("failed to read previous import report: {error}"))?;
+            if repairs_http {
+                updated["httpRequests"] = report["httpRequests"].take();
+                updated["httpHistory"] = report["httpHistory"].take();
+            }
+            if repairs_notes {
+                updated["quickNotes"] = report["quickNotes"].take();
+                updated["quickNoteFolders"] = report["quickNoteFolders"].take();
+                updated["quickNoteAttachments"] = report["quickNoteAttachments"].take();
+            }
+            report = updated;
+        }
+        if prior == Some(fingerprint) {
+            transaction
+                .execute(
+                    "UPDATE product_import_runs SET report_json = ?1 WHERE fingerprint = ?2",
+                    params![report.to_string(), fingerprint],
+                )
+                .map_err(database_error)?;
         } else {
             transaction
                 .execute(
@@ -1808,7 +1852,7 @@ impl LocalDataRepository {
                         source_product,
                         source_path,
                         imported_at,
-                        report
+                        report.to_string()
                     ],
                 )
                 .map_err(database_error)?;
@@ -1817,6 +1861,12 @@ impl LocalDataRepository {
 
         let skipped = ProductImportCounts {
             quick_notes: expected.quick_notes.saturating_sub(imported.quick_notes),
+            quick_note_folders: expected
+                .quick_note_folders
+                .saturating_sub(imported.quick_note_folders),
+            quick_note_attachments: expected
+                .quick_note_attachments
+                .saturating_sub(imported.quick_note_attachments),
             host_profiles: expected
                 .host_profiles
                 .saturating_sub(imported.host_profiles),
@@ -2357,15 +2407,22 @@ fn product_import_status(
     connection: &Connection,
     fingerprint: &str,
 ) -> Result<ProductImportStatus, String> {
-    let previous: Option<bool> = connection.query_row(
-        "SELECT json_type(report_json, '$.httpRequests') IS NOT NULL FROM product_import_runs WHERE fingerprint = ?1",
-        [fingerprint],
-        |row| row.get(0),
-    ).optional().map_err(database_error)?;
+    let previous: Option<(bool, bool)> = connection
+        .query_row(
+            "SELECT json_type(report_json, '$.httpRequests') IS NOT NULL,
+                json_type(report_json, '$.quickNoteAttachments') IS NOT NULL
+         FROM product_import_runs WHERE fingerprint = ?1",
+            [fingerprint],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(database_error)?;
     Ok(match previous {
         None => ProductImportStatus::New,
-        Some(false) => ProductImportStatus::BeforeHttpSupport,
-        Some(true) => ProductImportStatus::Complete,
+        Some((http, quick_note_files)) => ProductImportStatus::Imported {
+            http,
+            quick_note_files,
+        },
     })
 }
 
@@ -3653,7 +3710,10 @@ mod tests {
             repository
                 .product_import_status(&"a".repeat(64))
                 .expect("marker"),
-            ProductImportStatus::Complete
+            ProductImportStatus::Imported {
+                http: true,
+                quick_note_files: true
+            }
         );
         assert_eq!(repository.list_notes().expect("notes").len(), 1);
         assert_eq!(

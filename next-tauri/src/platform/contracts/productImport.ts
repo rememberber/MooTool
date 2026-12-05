@@ -2,6 +2,8 @@ export type ProductImportSource = 'java' | 'nextElectron'
 
 export interface ProductImportCounts {
   quickNotes: number
+  quickNoteFolders: number
+  quickNoteAttachments: number
   hostProfiles: number
   translationWords: number
   translationHistory: number
@@ -33,6 +35,7 @@ export interface ProductImportResult {
   backupPath: string
   reportPath: string
   importedVaultPath: string | null
+  importedQuickNotePath: string | null
 }
 
 export interface ProductImportApi {
