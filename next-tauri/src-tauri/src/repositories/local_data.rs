@@ -43,6 +43,8 @@ pub struct ProductImportRecords {
     pub electron: electron_import::ElectronImportSource,
     pub repair_from: Option<String>,
     pub quick_note_files: QuickNoteBackup,
+    pub vault_files: usize,
+    pub vault_folders: usize,
     pub images: Vec<ImageAssetSummary>,
 }
 
@@ -64,6 +66,8 @@ impl ProductImportRecords {
             tool_history: self.electron.tool_history_count(),
             tool_favorite_folders: self.electron.favorites.folder_count(),
             tool_favorites: self.electron.favorites.favorite_count(),
+            vault_files: self.vault_files,
+            vault_folders: self.vault_folders,
             images: self.images.len(),
             ..ProductImportCounts::default()
         }
@@ -1692,6 +1696,8 @@ impl LocalDataRepository {
                 .quick_note_files
                 .file_count
                 .saturating_sub(records.quick_note_files.note_count),
+            vault_files: records.vault_files,
+            vault_folders: records.vault_folders,
             ..ProductImportCounts::default()
         };
         let mut connection = self.lock()?;
@@ -1706,12 +1712,14 @@ impl LocalDataRepository {
             || imported.quick_note_attachments > 0;
         let repairs_history = expected.tool_history > 0;
         let repairs_favorites = expected.tool_favorite_folders > 0 || expected.tool_favorites > 0;
+        let repairs_vault = expected.vault_files > 0 || expected.vault_folders > 0;
         if let Some(previous) = prior {
             let previous_status = product_import_status(&transaction, previous)?;
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites }
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites, json_vault }
                 if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
                     && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
-                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites));
+                    && (!repairs_vault || !json_vault)
+                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites || repairs_vault));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1852,6 +1860,10 @@ impl LocalDataRepository {
                 updated["toolFavoriteFolders"] = report["toolFavoriteFolders"].take();
                 updated["toolFavorites"] = report["toolFavorites"].take();
             }
+            if repairs_vault {
+                updated["vaultFiles"] = report["vaultFiles"].take();
+                updated["vaultFolders"] = report["vaultFolders"].take();
+            }
             report = updated;
         }
         if prior == Some(fingerprint) {
@@ -1911,6 +1923,10 @@ impl LocalDataRepository {
                 .saturating_sub(imported.http_requests),
             http_history: expected.http_history.saturating_sub(imported.http_history),
             images: expected.images.saturating_sub(imported.images),
+            vault_files: expected.vault_files.saturating_sub(imported.vault_files),
+            vault_folders: expected
+                .vault_folders
+                .saturating_sub(imported.vault_folders),
             ..ProductImportCounts::default()
         };
         Ok((imported, skipped))
@@ -2434,29 +2450,28 @@ fn product_import_status(
     connection: &Connection,
     fingerprint: &str,
 ) -> Result<ProductImportStatus, String> {
-    let previous: Option<(bool, bool, bool, bool)> = connection
+    let previous = connection
         .query_row(
             "SELECT json_type(report_json, '$.httpRequests') IS NOT NULL,
                 json_type(report_json, '$.quickNoteAttachments') IS NOT NULL,
                 json_type(report_json, '$.toolHistory') IS NOT NULL,
-                json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL
+                json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL,
+                json_type(report_json, '$.vaultFolders') IS NOT NULL
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok(ProductImportStatus::Imported {
+                    http: row.get(0)?,
+                    quick_note_files: row.get(1)?,
+                    tool_history: row.get(2)?,
+                    tool_favorites: row.get(3)?,
+                    json_vault: row.get(4)?,
+                })
+            },
         )
         .optional()
         .map_err(database_error)?;
-    Ok(match previous {
-        None => ProductImportStatus::New,
-        Some((http, quick_note_files, tool_history, tool_favorites)) => {
-            ProductImportStatus::Imported {
-                http,
-                quick_note_files,
-                tool_history,
-                tool_favorites,
-            }
-        }
-    })
+    Ok(previous.unwrap_or(ProductImportStatus::New))
 }
 
 fn unique_host_name(connection: &Connection, name: &str) -> Result<String, String> {
@@ -3759,7 +3774,8 @@ mod tests {
                 http: true,
                 quick_note_files: true,
                 tool_history: true,
-                tool_favorites: true
+                tool_favorites: true,
+                json_vault: true,
             }
         );
         assert_eq!(repository.list_notes().expect("notes").len(), 1);

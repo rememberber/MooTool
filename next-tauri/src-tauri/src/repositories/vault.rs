@@ -17,9 +17,9 @@ use crate::contracts::vault::{
 };
 
 pub const VAULT_CHANGED_EVENT: &str = "mootool://vault-changed";
-const MAX_DOCUMENT_BYTES: u64 = 20 * 1024 * 1024;
+pub(crate) const MAX_DOCUMENT_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_VAULT_FILES: usize = 10_000;
-const MAX_SCAN_DEPTH: usize = 32;
+pub(crate) const MAX_SCAN_DEPTH: usize = 32;
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 
 enum WatchMessage {
@@ -578,7 +578,7 @@ fn normalize_relative_json_path(value: &str) -> Result<PathBuf, String> {
     Ok(normalized)
 }
 
-fn normalize_relative_entry_path(value: &str) -> Result<PathBuf, String> {
+pub(crate) fn normalize_relative_entry_path(value: &str) -> Result<PathBuf, String> {
     if value.is_empty() || value.len() > 1_024 {
         return Err("JSON Vault relative path is invalid".into());
     }

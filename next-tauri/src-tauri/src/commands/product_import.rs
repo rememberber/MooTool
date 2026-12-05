@@ -29,19 +29,20 @@ use crate::{
             valid_custom_group_id, valid_custom_group_name,
         },
         translation::TranslationProvider,
+        vault::VaultChangedEvent,
     },
     repositories::{
         local_data::{LocalDataRepository, ProductImportRecords, electron_import},
         settings::SettingsRepository,
-        vault::VaultRepository,
+        vault::{VAULT_CHANGED_EVENT, VaultRepository},
     },
 };
 
+mod json_vault;
 mod quick_notes;
 
 const MAX_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_SETTINGS_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_TEXT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_TOTAL_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_FILES: usize = 5_000;
@@ -154,7 +155,7 @@ struct ScannedSource {
     preview: ProductImportPreview,
     records: ProductImportRecords,
     settings_patch: SafeSettingsPatch,
-    vault_files: Vec<SourceFile>,
+    json_vault: json_vault::VaultSource,
     images: Vec<SourceImage>,
     quick_notes: quick_notes::NotesSource,
 }
@@ -211,21 +212,28 @@ pub fn run_product_import(
     )?;
 
     let image_library = super::settings::images_directory(&app, &settings.snapshot())?;
-    let installed = install_import_files(
-        &app_data,
-        &image_library,
-        source_product,
-        timestamp,
-        &source.vault_files,
-        &source.images,
-        &local_data,
-    );
-    let mut installed = installed.map_err(AppError::from)?;
+    let mut installed = install_images(&image_library, timestamp, &source.images, &local_data)?;
+    if !source.json_vault.is_empty() {
+        let result = (|| {
+            let root = independent_import_destination(
+                &vault.root()?,
+                Path::new(&source.preview.source_directory),
+            )?;
+            json_vault::install(&root, &source.json_vault, source_product)
+        })();
+        match result {
+            Ok(path) => installed.vault_path = Some(path),
+            Err(error) => {
+                installed.cleanup();
+                return Err(error.into());
+            }
+        }
+    }
     if !source.quick_notes.is_empty() || !source.records.quick_notes.is_empty() {
         let result = (|| {
             let root = super::quick_note_files::vault_root(&app, &settings.snapshot())?;
             let root =
-                independent_note_destination(&root, Path::new(&source.preview.source_directory))?;
+                independent_import_destination(&root, Path::new(&source.preview.source_directory))?;
             quick_notes::install(
                 &root,
                 &source.quick_notes,
@@ -289,14 +297,8 @@ pub fn run_product_import(
             return Err(error.into());
         }
     };
-    imported.vault_files = source.vault_files.len();
     imported.settings = usize::from(preferences_changed);
     imported.custom_groups = added_groups;
-    skipped.vault_files = source
-        .preview
-        .items
-        .vault_files
-        .saturating_sub(imported.vault_files);
     skipped.settings = source
         .preview
         .items
@@ -319,6 +321,16 @@ pub fn run_product_import(
         "product-import",
     ) {
         tracing::warn!(error = %error, "import completed but local-data event could not be emitted");
+    }
+    if installed.vault_path.is_some()
+        && let Err(error) = app.emit(
+            VAULT_CHANGED_EVENT,
+            VaultChangedEvent {
+                reason: "import".into(),
+            },
+        )
+    {
+        tracing::warn!(error = %error, "import completed but JSON Vault event could not be emitted");
     }
 
     if let Err(error) = write_import_report(
@@ -362,6 +374,14 @@ fn scan_product_source(
     requested_directory: &str,
 ) -> Result<ScannedSource, String> {
     let root = resolve_source_root(app, requested_directory)?;
+    scan_resolved_source(&root, local_data, source_product)
+}
+
+fn scan_resolved_source(
+    root: &Path,
+    local_data: &LocalDataRepository,
+    source_product: ProductImportSource,
+) -> Result<ScannedSource, String> {
     let (database_path, settings_path, quick_note_root, vault_root, image_root) =
         match source_product {
             ProductImportSource::Java => (
@@ -372,8 +392,8 @@ fn scan_product_source(
                 root.join("images"),
             ),
             ProductImportSource::NextElectron => (
-                electron_source_file(&root, "database", "MooToolNext.db")?,
-                electron_source_file(&root, "config", "mootool-next.json")?,
+                electron_source_file(root, "database", "MooToolNext.db")?,
+                electron_source_file(root, "config", "mootool-next.json")?,
                 root.join("quick-notes"),
                 root.join("json-vault"),
                 root.join("images"),
@@ -385,7 +405,7 @@ fn scan_product_source(
         database_found && validate_optional_file(&database_wal_path, MAX_DATABASE_BYTES)?;
     let settings_found = validate_optional_file(&settings_path, MAX_SETTINGS_BYTES)?;
     let mut quick_notes = quick_notes::scan(&quick_note_root)?;
-    let vault_files = collect_files(&vault_root, &["json"], MAX_TEXT_BYTES)?;
+    let mut json_vault = json_vault::scan(&vault_root, source_product)?;
     let image_files = collect_files(
         &image_root,
         &["png", "jpg", "jpeg", "webp", "gif"],
@@ -394,7 +414,7 @@ fn scan_product_source(
     if !database_found
         && !settings_found
         && quick_notes.is_empty()
-        && vault_files.is_empty()
+        && json_vault.is_empty()
         && image_files.is_empty()
     {
         return Err(format!(
@@ -403,15 +423,6 @@ fn scan_product_source(
         ));
     }
 
-    for file in &vault_files {
-        let bytes = read_limited_file(&file.source, MAX_TEXT_BYTES)?;
-        serde_json::from_slice::<Value>(&bytes).map_err(|error| {
-            format!(
-                "source Vault contains invalid JSON at {}: {error}",
-                file.relative.display()
-            )
-        })?;
-    }
     let mut fingerprint_files = Vec::new();
     if database_found {
         fingerprint_files.push(SourceFile {
@@ -439,7 +450,8 @@ fn scan_product_source(
             .map(|file| categorized_source_file("quick-notes", file)),
     );
     fingerprint_files.extend(
-        vault_files
+        json_vault
+            .files
             .iter()
             .map(|file| categorized_source_file("json-vault", file)),
     );
@@ -457,8 +469,17 @@ fn scan_product_source(
             .chain(&quick_notes.attachments)
             .map(|file| categorized_source_file("quick-notes", file)),
     );
-    let fingerprint =
-        fingerprint_with_note_folders(source_product, &fingerprint_files, &quick_notes.folders)?;
+    let files_fingerprint = source_fingerprint(source_product, &fingerprint_files)?;
+    let note_fingerprint = fingerprint_with_folders(
+        files_fingerprint.clone(),
+        &quick_notes.folders,
+        b"\0quick-note-folder\0",
+    );
+    let fingerprint = fingerprint_with_folders(
+        note_fingerprint.clone(),
+        &json_vault.folders,
+        b"\0json-vault-folder\0",
+    );
     let base_time = now_millis();
     let mut records = if database_found {
         scan_database(&database_path, source_product, &fingerprint, base_time)?
@@ -475,35 +496,37 @@ fn scan_product_source(
     } else {
         SafeSettingsPatch::default()
     };
-    if fingerprint_with_note_folders(source_product, &fingerprint_files, &quick_notes.folders)?
-        != fingerprint
-    {
+    if source_fingerprint(source_product, &fingerprint_files)? != files_fingerprint {
         return Err(
             "source changed while it was being scanned; try again after closing the source product"
                 .into(),
         );
     }
-    let (previous, status) = prior_product_import(local_data, &fingerprint, &legacy_fingerprint)?;
+    let (previous, status) = prior_product_import(
+        local_data,
+        &[&fingerprint, &note_fingerprint, &legacy_fingerprint],
+    )?;
     let has_http = records.electron.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
     let has_history = records.electron.tool_history_count() > 0;
     let has_favorites = records.electron.has_favorites();
-    let (repair_http, repair_notes, repair_history, repair_favorites) = match status {
-        ProductImportStatus::New => (false, false, false, false),
+    let (repair_http, repair_notes, repair_history, repair_favorites, repair_vault) = match status {
+        ProductImportStatus::New => (false, false, false, false, false),
         ProductImportStatus::Imported {
             http,
             quick_note_files,
             tool_history,
             tool_favorites,
+            json_vault: vault_imported,
         } => (
             has_http && !http,
             has_notes && !quick_note_files,
             has_history && !tool_history,
             has_favorites && !tool_favorites,
+            !json_vault.is_empty() && !vault_imported,
         ),
     };
-    let repair = repair_http || repair_notes || repair_history || repair_favorites;
-    let mut vault_files = vault_files;
+    let repair = repair_http || repair_notes || repair_history || repair_favorites || repair_vault;
     if repair {
         records
             .electron
@@ -522,15 +545,18 @@ fn scan_product_source(
             quick_notes = quick_notes::NotesSource::default();
         }
         images.clear();
-        vault_files.clear();
+        if !repair_vault {
+            json_vault = json_vault::VaultSource::default();
+        }
         settings_patch = SafeSettingsPatch::default();
     }
 
+    records.vault_files = json_vault.files.len();
+    records.vault_folders = json_vault.folders.len();
     let mut counts = records.counts();
     counts.quick_notes += quick_notes.notes.len();
     counts.quick_note_folders = quick_notes.folders.len();
     counts.quick_note_attachments = quick_notes.attachments.len();
-    counts.vault_files = vault_files.len();
     counts.images = images.len();
     counts.settings = usize::from(!settings_patch.preferences_are_empty());
     counts.custom_groups = settings_patch.custom_groups.len();
@@ -567,7 +593,7 @@ fn scan_product_source(
         },
         records,
         settings_patch,
-        vault_files,
+        json_vault,
         images,
         quick_notes,
     })
@@ -575,17 +601,21 @@ fn scan_product_source(
 
 fn prior_product_import<'a>(
     local_data: &LocalDataRepository,
-    current: &'a str,
-    legacy: &'a str,
+    fingerprints: &[&'a str; 3],
 ) -> Result<(&'a str, ProductImportStatus), String> {
-    let status = local_data.product_import_status(current)?;
-    if status != ProductImportStatus::New || current == legacy {
-        return Ok((current, status));
+    for (index, &fingerprint) in fingerprints.iter().enumerate() {
+        if fingerprints[..index].contains(&fingerprint) {
+            continue;
+        }
+        let status = local_data.product_import_status(fingerprint)?;
+        if status != ProductImportStatus::New {
+            return Ok((fingerprint, status));
+        }
     }
-    Ok((legacy, local_data.product_import_status(legacy)?))
+    Ok((fingerprints[0], ProductImportStatus::New))
 }
 
-fn independent_note_destination(target: &Path, source: &Path) -> Result<PathBuf, String> {
+fn independent_import_destination(target: &Path, source: &Path) -> Result<PathBuf, String> {
     let destination = target
         .ancestors()
         .find_map(|ancestor| {
@@ -596,11 +626,9 @@ fn independent_note_destination(target: &Path, source: &Path) -> Result<PathBuf,
                 .all(|part| matches!(part, std::path::Component::Normal(_)))
                 .then(|| canonical.join(remainder))
         })
-        .ok_or("failed to resolve the Quick Note destination")?;
+        .ok_or("failed to resolve the import destination")?;
     if destination.starts_with(source) || source.starts_with(&destination) {
-        return Err(
-            "Quick Note import source and destination must use separate directories".into(),
-        );
+        return Err("Import source and destination must use separate directories".into());
     }
     Ok(destination)
 }
@@ -809,22 +837,17 @@ fn source_fingerprint(
     Ok(hex_digest(hash.finalize().as_slice()))
 }
 
-fn fingerprint_with_note_folders(
-    product: ProductImportSource,
-    files: &[SourceFile],
-    folders: &[PathBuf],
-) -> Result<String, String> {
-    let files_hash = source_fingerprint(product, files)?;
+fn fingerprint_with_folders(files_hash: String, folders: &[PathBuf], category: &[u8]) -> String {
     if folders.is_empty() {
-        return Ok(files_hash);
+        return files_hash;
     }
     let mut hash = Sha256::new();
     hash.update(files_hash.as_bytes());
     for folder in folders {
-        hash.update(b"\0quick-note-folder\0");
+        hash.update(category);
         hash.update(folder.to_string_lossy().as_bytes());
     }
-    Ok(hex_digest(hash.finalize().as_slice()))
+    hex_digest(hash.finalize().as_slice())
 }
 
 fn scan_database(
@@ -1179,41 +1202,17 @@ fn scan_images(files: &[SourceFile]) -> Result<Vec<SourceImage>, String> {
         .collect()
 }
 
-fn install_import_files(
-    app_data: &Path,
-    image_library_root: &Path,
-    source_product: ProductImportSource,
+fn install_images(
+    image_root: &Path,
     timestamp: i64,
-    vault_files: &[SourceFile],
     images: &[SourceImage],
     local_data: &LocalDataRepository,
 ) -> Result<InstalledImportFiles, String> {
     let mut installed = InstalledImportFiles::default();
+    if images.is_empty() {
+        return Ok(installed);
+    }
     let result = (|| {
-        if !vault_files.is_empty() {
-            let vault_root = unique_directory(
-                &app_data.join("imported-vaults"),
-                &format!("{}-{timestamp}", source_product.id()),
-            )?;
-            fs::create_dir_all(&vault_root)
-                .map_err(|error| format!("failed to create imported Vault directory: {error}"))?;
-            for file in vault_files {
-                let target = vault_root.join(&file.relative);
-                if !target.starts_with(&vault_root) {
-                    return Err("imported Vault file escaped its destination".into());
-                }
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent).map_err(|error| {
-                        format!("failed to create imported Vault folder: {error}")
-                    })?;
-                }
-                fs::copy(&file.source, &target)
-                    .map_err(|error| format!("failed to copy imported Vault file: {error}"))?;
-            }
-            installed.vault_path = Some(vault_root);
-        }
-
-        let image_root = image_library_root;
         fs::create_dir_all(image_root)
             .map_err(|error| format!("failed to create Tauri image library: {error}"))?;
         let mut used_names = local_data
@@ -1254,19 +1253,43 @@ fn cleanup_import_files(images: &[PathBuf], vault: Option<&Path>) {
     }
 }
 
-fn unique_directory(parent: &Path, base: &str) -> Result<PathBuf, String> {
-    fs::create_dir_all(parent)
-        .map_err(|error| format!("failed to create import directory: {error}"))?;
+fn import_folder_name(product: ProductImportSource) -> &'static str {
+    match product {
+        ProductImportSource::NextElectron => "Imported Next Electron",
+        ProductImportSource::Java => "Imported MooTool Java",
+    }
+}
+
+fn publish_import_folder(
+    staging: &Path,
+    destination: &Path,
+    product: ProductImportSource,
+) -> Result<PathBuf, String> {
+    let base = import_folder_name(product);
     for suffix in 1..10_000 {
         let name = if suffix == 1 {
             base.to_string()
         } else {
             format!("{base}-{suffix}")
         };
-        let candidate = parent.join(name);
-        if !candidate.exists() {
-            return Ok(candidate);
+        let folder = destination.join(name);
+        match fs::create_dir(&folder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("failed to create import folder: {error}")),
         }
+        let result = (|| {
+            for entry in fs::read_dir(staging)? {
+                let entry = entry?;
+                fs::rename(entry.path(), folder.join(entry.file_name()))?;
+            }
+            Ok::<_, std::io::Error>(())
+        })();
+        if let Err(error) = result {
+            let _ = fs::remove_dir_all(&folder);
+            return Err(format!("failed to publish import folder: {error}"));
+        }
+        return Ok(folder);
     }
     Err("failed to allocate a unique import directory".into())
 }
@@ -1941,6 +1964,7 @@ mod tests {
                 quick_note_files: true,
                 tool_history: true,
                 tool_favorites: true,
+                json_vault: false,
             }
         );
         let replay = "b".repeat(64);
@@ -2098,7 +2122,8 @@ mod tests {
                 http: true,
                 quick_note_files: true,
                 tool_history: true,
-                tool_favorites: false
+                tool_favorites: false,
+                json_vault: false,
             }
         );
         assert_eq!(fs::read(source_path).unwrap(), before);
@@ -2117,7 +2142,8 @@ mod tests {
                VALUES (?1, 'next-electron', '/backup', 1000, '{"quickNotes":1,"httpRequests":2,"httpHistory":3}')"#,
             [&legacy],
         ).unwrap();
-        let (previous, status) = prior_product_import(&repository, &current, &legacy).unwrap();
+        let (previous, status) =
+            prior_product_import(&repository, &[&current, &legacy, &legacy]).unwrap();
         assert_eq!(previous, legacy);
         assert_eq!(
             status,
@@ -2125,7 +2151,8 @@ mod tests {
                 http: true,
                 quick_note_files: false,
                 tool_history: false,
-                tool_favorites: false
+                tool_favorites: false,
+                json_vault: false,
             }
         );
         let records = ProductImportRecords {
@@ -2151,14 +2178,15 @@ mod tests {
         assert_eq!(imported.http_requests, 0);
         assert_eq!(skipped.total(), 0);
         assert_eq!(
-            prior_product_import(&repository, &current, &legacy).unwrap(),
+            prior_product_import(&repository, &[&current, &legacy, &legacy]).unwrap(),
             (
                 current.as_str(),
                 ProductImportStatus::Imported {
                     http: true,
                     quick_note_files: true,
                     tool_history: false,
-                    tool_favorites: false
+                    tool_favorites: false,
+                    json_vault: false,
                 }
             )
         );
@@ -2167,6 +2195,89 @@ mod tests {
             [&current], |row| row.get(0),
         ).unwrap();
         assert_eq!(previous_http, 2);
+    }
+
+    #[test]
+    fn repairs_json_vault_files_from_an_older_snapshot_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("source");
+        let incoming = root.join("json-vault").join("Project");
+        fs::create_dir_all(incoming.join("Empty")).unwrap();
+        fs::create_dir_all(root.join("quick-notes").join("Folder")).unwrap();
+        let file = incoming.join("draft.JSON");
+        let content = "{\r\n  \"key\": 9007199254740993, \"key\": null\r\n}\r\n";
+        fs::write(&file, content).unwrap();
+        let sources = [SourceFile {
+            source: file.clone(),
+            relative: PathBuf::from("json-vault/Project/draft.JSON"),
+        }];
+        let product = ProductImportSource::NextElectron;
+        let previous = fingerprint_with_folders(
+            source_fingerprint(product, &sources).unwrap(),
+            &[PathBuf::from("Folder")],
+            b"\0quick-note-folder\0",
+        );
+        let database = directory.path().join("target.sqlite");
+        let repository = LocalDataRepository::open(database.clone()).unwrap();
+        let connection = Connection::open(database).unwrap();
+        connection.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'next-electron', '/backup', 1000, '{"quickNotes":2,"quickNoteAttachments":0,"httpRequests":3,"vaultFiles":0}')"#,
+            [&previous],
+        ).unwrap();
+
+        let scanned = scan_resolved_source(&root, &repository, product).unwrap();
+        assert_ne!(scanned.preview.fingerprint, previous);
+        assert_eq!(
+            scanned.records.repair_from.as_deref(),
+            Some(previous.as_str())
+        );
+        assert_eq!(scanned.preview.items.vault_files, 1);
+        assert_eq!(scanned.preview.items.vault_folders, 2);
+        assert_eq!(scanned.preview.total_items, 3);
+
+        let destination = directory.path().join("active");
+        let existing = destination.join("Imported Next Electron").join("Project");
+        fs::create_dir_all(&existing).unwrap();
+        fs::write(existing.join("draft.JSON"), "[]").unwrap();
+        let installed = json_vault::install(&destination, &scanned.json_vault, product).unwrap();
+        assert_eq!(installed, destination.join("Imported Next Electron-2"));
+        assert!(installed.join("Project/Empty").is_dir());
+        assert_eq!(
+            fs::read_to_string(existing.join("draft.JSON")).unwrap(),
+            "[]"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), content);
+        let active = VaultRepository::default();
+        active.configure_without_watcher(destination).unwrap();
+        let opened = active
+            .read_document("Imported Next Electron-2/Project/draft.JSON")
+            .unwrap();
+        assert_eq!(opened.content, content);
+
+        let (imported, skipped) = repository
+            .import_product_records(
+                product.id(),
+                &scanned.preview.source_directory,
+                &scanned.preview.fingerprint,
+                scanned.records,
+                500,
+                1001,
+            )
+            .unwrap();
+        assert_eq!(imported, scanned.preview.items);
+        assert_eq!(skipped.total(), 0);
+        let http_count: i64 = connection.query_row(
+            "SELECT json_extract(report_json, '$.httpRequests') FROM product_import_runs WHERE fingerprint = ?1",
+            [&scanned.preview.fingerprint], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(http_count, 3);
+        assert!(
+            scan_resolved_source(&root, &repository, product)
+                .unwrap()
+                .preview
+                .already_imported
+        );
     }
 
     #[test]
@@ -2224,7 +2335,8 @@ mod tests {
                 http: false,
                 quick_note_files: false,
                 tool_history: false,
-                tool_favorites: false
+                tool_favorites: false,
+                json_vault: false,
             }
         );
 
@@ -2276,7 +2388,8 @@ mod tests {
                 http: true,
                 quick_note_files: false,
                 tool_history: false,
-                tool_favorites: false
+                tool_favorites: false,
+                json_vault: false,
             }
         );
         let quick_notes: i64 = conn.query_row(

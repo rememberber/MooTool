@@ -657,17 +657,18 @@ test('Electron import previews and reports restored files, history and favorites
         sourceProduct: 'nextElectron', sourceDirectory: source, fingerprint,
         databaseFound: true, settingsFound: true, alreadyImported: false,
         items: { customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
-          quickNoteAttachments: 2, toolHistory: 3, toolFavoriteFolders: 2, toolFavorites: 3 },
-        totalItems: 19, warnings: ['httpContents']
+          quickNoteAttachments: 2, toolHistory: 3, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
+        totalItems: 22, warnings: ['httpContents']
       };
       productImportApi.chooseSourceDirectory = async () => source;
       productImportApi.preview = async () => preview;
       productImportApi.run = async (product, directory, expectedFingerprint) => {
         if (product !== 'nextElectron' || directory !== source || expectedFingerprint !== fingerprint) throw Error('Wrong import source');
         return { preview, imported: { customGroups: 1, httpRequests: 2, httpHistory: 1, quickNotes: 1, quickNoteFolders: 1,
-          quickNoteAttachments: 2, toolHistory: 2, toolFavoriteFolders: 1, toolFavorites: 2 },
-          skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2, toolHistory: 1, toolFavoriteFolders: 1, toolFavorites: 1 },
-          backupPath: '/fixtures/backup', reportPath: '/fixtures/report.json', importedVaultPath: null,
+          quickNoteAttachments: 2, toolHistory: 2, toolFavoriteFolders: 1, toolFavorites: 2, vaultFiles: 2, vaultFolders: 1 },
+          skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2, toolHistory: 1, toolFavoriteFolders: 1, toolFavorites: 1,
+            vaultFiles: 0, vaultFolders: 0 },
+          backupPath: '/fixtures/backup', reportPath: '/fixtures/report.json', importedVaultPath: '/fixtures/json-vault/Imported Next Electron',
           importedQuickNotePath: '/fixtures/quick-notes/Imported Next Electron' };
       };
     ` })
@@ -686,10 +687,12 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview.getByText('Tool history', { exact: false }).locator('strong')).toHaveText('3')
   await expect(preview.getByText('Tool favorite folders', { exact: false }).locator('strong')).toHaveText('2')
   await expect(preview.getByText('Tool favorites', { exact: false }).locator('strong')).toHaveText('3')
+  await expect(preview.getByText('JSON Vault files', { exact: false }).locator('strong')).toHaveText('2')
+  await expect(preview.getByText('JSON Vault folders', { exact: false }).locator('strong')).toHaveText('1')
   await expect(preview).toContainText('including headers, cookies, and bodies')
   await preview.getByRole('button', { name: 'Back up and import' }).click()
   const confirmation = page.getByRole('dialog')
-  await expect(confirmation).toContainText('Import 19 items from MooTool Next Electron?')
+  await expect(confirmation).toContainText('Import 22 items from MooTool Next Electron?')
   await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.locator('.settings-import-result')).toContainText('Groups imported 1 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('HTTP favorites imported 2 · skipped 0')
@@ -698,6 +701,10 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(page.locator('.settings-import-result')).toContainText('Tool history imported 2 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('Tool favorite folders imported 1 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('Tool favorites imported 2 · skipped 1')
+  await expect(page.locator('.settings-import-result')).toContainText('Imported JSON workspace folder:')
+  await expect(page.locator('.settings-import-result')).toContainText('/fixtures/json-vault/Imported Next Electron')
+  await expect(page.locator('.settings-import-result')).toContainText('JSON Vault files imported 2 · skipped 0')
+  await expect(page.locator('.settings-import-result')).toContainText('JSON Vault folders imported 1 · skipped 0')
 })
 
 test('command palette copies from the keyboard and ignores a superseded clipboard read', async ({ page }) => {

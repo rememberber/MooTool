@@ -14,7 +14,7 @@ use crate::{
     },
 };
 
-use super::{MAX_FILES, MAX_TOTAL_FILE_BYTES, SourceFile};
+use super::{MAX_FILES, MAX_TOTAL_FILE_BYTES, SourceFile, publish_import_folder};
 
 const MAX_NOTE_BYTES: u64 = 21 * 1024 * 1024;
 
@@ -208,16 +208,7 @@ pub(super) fn install(
                 line_wrap: note.line_wrapping,
             })?;
         }
-        let name = match product {
-            ProductImportSource::NextElectron => "Imported Next Electron",
-            ProductImportSource::Java => "Imported MooTool Java",
-        };
-        let directory = reserve_import_folder(destination, name)?;
-        installed.directory = Some(directory.clone());
-        for entry in fs::read_dir(staging.path()).map_err(io_error)? {
-            let entry = entry.map_err(io_error)?;
-            fs::rename(entry.path(), directory.join(entry.file_name())).map_err(io_error)?;
-        }
+        installed.directory = Some(publish_import_folder(staging.path(), destination, product)?);
         Ok::<_, String>(())
     })();
     if let Err(error) = prepared {
@@ -302,19 +293,6 @@ fn write_note(root: &Path, relative: &Path, bytes: &[u8]) -> Result<File, String
         }
     }
     Err("could not allocate a Quick Note file name".into())
-}
-
-fn reserve_import_folder(root: &Path, name: &str) -> Result<PathBuf, String> {
-    let preferred = root.join(name);
-    for suffix in 1..10_000 {
-        let path = numbered_path(&preferred, suffix);
-        match fs::create_dir(&path) {
-            Ok(()) => return Ok(path),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(io_error(error)),
-        }
-    }
-    Err("could not allocate a Quick Note import folder".into())
 }
 
 fn numbered_path(path: &Path, suffix: usize) -> PathBuf {

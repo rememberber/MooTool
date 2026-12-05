@@ -114,7 +114,7 @@ export function ProductImportCard({ disabled = false }: { disabled?: boolean }) 
           {result.preview.items.customGroups > 0 && <span>{t('settings.importGroupsResult', {
             imported: result.imported.customGroups, skipped: result.skipped.customGroups
           })}</span>}
-          {(['httpRequests', 'httpHistory', 'toolHistory', 'toolFavoriteFolders', 'toolFavorites'] as const).filter((key) => result.preview.items[key] > 0).map((key) => (
+          {(['vaultFiles', 'vaultFolders', 'httpRequests', 'httpHistory', 'toolHistory', 'toolFavoriteFolders', 'toolFavorites'] as const).filter((key) => result.preview.items[key] > 0).map((key) => (
             <span key={key}>{t('settings.importCategoryResult', {
               category: t(`settings.importCount.${key}`), imported: result.imported[key], skipped: result.skipped[key]
             })}</span>

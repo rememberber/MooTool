@@ -14,6 +14,7 @@ export interface ProductImportCounts {
   httpRequests: number
   httpHistory: number
   vaultFiles: number
+  vaultFolders: number
   images: number
   settings: number
   customGroups: number

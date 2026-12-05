@@ -418,6 +418,7 @@ async fn exercise_tool(
         )
         .await
         .map_err(|error| format!("Background formatting did not finish: {error}"))?;
+        verify_electron_json_vault_import(app).await?;
     }
     if tool_id == ManagedToolId::TextDiff {
         wait_for_text_diff_fixture(state.inner(), "cold restore", true).await?;
@@ -606,6 +607,60 @@ async fn wait_for_quick_note_fixture(
     Err(format!(
         "Quick Note did not load the expected fixture {path} with {count} notes"
     ))
+}
+
+async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String> {
+    let fixture = electron_fixture_directory(app)?;
+    let source = fixture.path().join("json-vault").join("Project");
+    fs::create_dir_all(source.join("Empty")).map_err(|error| error.to_string())?;
+    let content = "{\"fixture\": 9007199254740993,  \"fixture\": true}";
+    fs::write(source.join("imported.json"), content).map_err(|error| error.to_string())?;
+    let result = import_electron_fixture(app, fixture.path(), |items| {
+        items.vault_files == 1 && items.vault_folders == 2
+    })?;
+    let vault = app.state::<VaultRepository>();
+    require(
+        result.imported.vault_files == 1
+            && result.imported.vault_folders == 2
+            && result.imported_vault_path.as_deref()
+                == vault.root()?.join("Imported Next Electron").to_str(),
+        "JSON import did not report the active workspace folder",
+    )?;
+    require(
+        vault
+            .read_document("Imported Next Electron/Project/imported.json")?
+            .content
+            == content,
+        "JSON import changed the source bytes",
+    )?;
+    let webview = app
+        .get_webview(ManagedToolId::Json.webview_label())
+        .ok_or("JSON WebView is unavailable")?;
+    require(
+        wait_for_webview_predicate(&webview, r#"
+            Boolean(document.querySelector('[data-path="Imported Next Electron/Project/imported.json"]')
+              && document.querySelector('[data-path="Imported Next Electron/Project/Empty"]')
+              && document.querySelector('.json-vault__file--active .json-vault__dirty')
+              && document.querySelector('.json-editor .cm-content')?.textContent.includes('second command result with JSON already open'))
+        "#).await?,
+        "JSON workbench did not refresh the tree and preserve the dirty editor",
+    )?;
+    webview
+        .eval("document.querySelector('.json-toolbar .primary-button').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&webview, "Boolean(document.querySelector('.json-toolbar .primary-button:disabled') && !document.querySelector('.json-vault__dirty'))").await?,
+        "JSON workbench could not save the existing draft after migration",
+    )?;
+    webview.eval(r#"document.querySelector('[data-path="Imported Next Electron/Project/imported.json"]').click()"#)
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&webview, r#"
+            Boolean(document.querySelector('.json-statusbar [title="Imported Next Electron/Project/imported.json"]')
+              && document.querySelector('.json-editor .cm-content')?.textContent === '{"fixture": 9007199254740993,  "fixture": true}')
+        "#).await?,
+        "JSON workbench could not open the imported JSON",
+    )
 }
 
 async fn verify_quick_note_import(

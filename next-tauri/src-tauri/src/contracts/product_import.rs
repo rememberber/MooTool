@@ -32,6 +32,7 @@ pub struct ProductImportCounts {
     pub http_requests: usize,
     pub http_history: usize,
     pub vault_files: usize,
+    pub vault_folders: usize,
     pub images: usize,
     pub settings: usize,
     pub custom_groups: usize,
@@ -52,6 +53,7 @@ impl ProductImportCounts {
             + self.http_requests
             + self.http_history
             + self.vault_files
+            + self.vault_folders
             + self.images
             + self.settings
             + self.custom_groups
@@ -92,5 +94,6 @@ pub enum ProductImportStatus {
         quick_note_files: bool,
         tool_history: bool,
         tool_favorites: bool,
+        json_vault: bool,
     },
 }
