@@ -4,6 +4,8 @@ import { PanelTopClose, PanelTopOpen } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { useI18n } from '../../app/i18n'
+import { useWorkspaceShortcuts } from '../../app/workspaceShortcuts'
+import { openWorkspaceShortcut } from '../../platform/api/desktopApi'
 import { subscribeToolPlacement } from '../../platform/api/toolWindowApi'
 import type { ToolWebviewSnapshot } from '../../platform/contracts/toolWebview'
 import { toolWebviewMessages } from './toolWebviewMessages'
@@ -20,6 +22,10 @@ function WindowControls({ surface }: { surface: string }) {
   const [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState(false)
   const [error, setError] = useState('')
+
+  useWorkspaceShortcuts((shortcut) => {
+    void openWorkspaceShortcut(shortcut).catch((cause: unknown) => setError(String(cause)))
+  })
 
   useEffect(() => {
     let disposed = false

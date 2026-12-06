@@ -23,6 +23,7 @@ use crate::{
         desktop::CloseDecision,
         error::AppResult,
         settings::{AppLanguage, AppSettings, CloseBehavior},
+        tool_webview::ManagedToolId,
     },
     repositories::{
         settings::SettingsRepository,
@@ -31,6 +32,7 @@ use crate::{
 };
 
 pub const CLOSE_REQUESTED_EVENT: &str = "mootool://close-requested";
+const OPEN_COMMAND_PALETTE_EVENT: &str = "mootool://open-command-palette";
 const RUN_COMMAND_ACTION_EVENT: &str = "mootool://run-command-action";
 const OPEN_TOOL_EVENT: &str = "mootool://open-tool";
 const START_SCREEN_ACTION_EVENT: &str = "mootool://start-screen-action";
@@ -543,7 +545,7 @@ fn build_application_menu_for(
         MENU_SEARCH,
         labels.search,
         true,
-        Some(settings_value.shortcuts.global_search.as_str()),
+        Some(settings_value.shortcuts.search.as_str()),
     )?;
     let settings = MenuItem::with_id(
         app,
@@ -661,10 +663,7 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     } else {
         match id.as_str() {
             MENU_SHOW => show_main_window(app),
-            MENU_SEARCH => show_main_window(app).and_then(|_| {
-                app.emit_to("main", "mootool://open-command-palette", ())
-                    .map_err(|error| format!("failed to open command palette: {error}"))
-            }),
+            MENU_SEARCH => open_command_palette(app),
             MENU_SETTINGS => super::settings::open_settings_window(app.clone(), None)
                 .map_err(|error| error.to_string()),
             MENU_COLOR | MENU_SCREENSHOT => show_main_window(app).and_then(|_| {
@@ -850,6 +849,43 @@ pub fn sync_desktop_preferences(app: &AppHandle, settings: &AppSettings) -> Resu
         .map_err(|error| format!("failed to apply application menu: {error}"))?;
     apply_tray_menu(app, settings)?;
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkspaceShortcut {
+    Search,
+    Settings,
+}
+
+#[tauri::command]
+pub fn open_workspace_shortcut(
+    caller: Webview,
+    app: AppHandle,
+    shortcut: WorkspaceShortcut,
+) -> AppResult<()> {
+    let tool = ManagedToolId::from_webview_label(caller.label());
+    if !tool.is_some_and(|tool| PRODUCT_TOOLS.contains(&tool)) {
+        return Err("workspace shortcuts must come from an owned product tool".into());
+    }
+    match shortcut {
+        WorkspaceShortcut::Search => Ok(open_command_palette(&app)?),
+        WorkspaceShortcut::Settings => super::settings::open_settings_window(app, None),
+    }
+}
+
+pub fn open_command_palette(app: &AppHandle) -> Result<(), String> {
+    focus_main_shell(app)?;
+    app.emit_to("main", OPEN_COMMAND_PALETTE_EVENT, ())
+        .map_err(|error| format!("failed to open command palette: {error}"))
+}
+
+pub(super) fn focus_main_shell(app: &AppHandle) -> Result<(), String> {
+    show_main_window(app)?;
+    app.get_webview("main")
+        .ok_or("main WebView is unavailable")?
+        .set_focus()
+        .map_err(|error| format!("failed to focus the main WebView: {error}"))
 }
 
 pub fn show_main_window(app: &AppHandle) -> Result<(), String> {

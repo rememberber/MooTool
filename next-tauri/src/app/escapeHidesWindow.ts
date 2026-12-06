@@ -10,15 +10,18 @@ export function shouldDismissWindowOnEscape(
   return !event.defaultPrevented
 }
 
+export function hasTransientUi(): boolean {
+  return document.querySelector('[role="dialog"], [role="menu"], [aria-modal="true"], details[open], [data-escape-guard]') !== null
+}
+
 export function EscapeHidesWindow() {
   const { settings } = useSettings()
   useEffect(() => {
     if (!settings.general.escapeHidesWindow) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      const transientUiOpen = document.querySelector('[role="dialog"], [role="menu"], [aria-modal="true"], details[open]') !== null
-      if (!shouldDismissWindowOnEscape(event, transientUiOpen)) return
+      if (!shouldDismissWindowOnEscape(event, hasTransientUi())) return
       window.setTimeout(() => {
-        if (!shouldDismissWindowOnEscape(event, document.querySelector('[role="dialog"], [role="menu"], [aria-modal="true"], details[open]') !== null)) return
+        if (!shouldDismissWindowOnEscape(event, hasTransientUi())) return
         if (!window.__TAURI_INTERNALS__) return
         void import('@tauri-apps/api/core').then(({ invoke }) => invoke('dismiss_escape_window')).catch(() => undefined)
       }, 0)

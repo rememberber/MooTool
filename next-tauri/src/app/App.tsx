@@ -58,7 +58,7 @@ import { WebviewLab } from '../features/webviewLab/WebviewLab'
 import { runtimeApi } from '../platform/api/runtimeApi'
 import { historyApi } from '../platform/api/historyApi'
 import { shellToolWindows } from '../platform/api/toolWindowApi'
-import { desktopApi } from '../platform/api/desktopApi'
+import { desktopApi, OPEN_COMMAND_PALETTE_EVENT } from '../platform/api/desktopApi'
 import { checkProductUpdate, downloadProductUpdate, useProductUpdateReady } from '../features/settings/productUpdates'
 import { OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
 import type { DesktopCloseDecision, DesktopCloseRequest } from '../platform/contracts/desktop'
@@ -69,6 +69,7 @@ import type { AppLanguage } from '../platform/contracts/settings'
 import { errorMessage, reportProductError, toProductError } from '../shared/errors'
 import { useI18n } from './i18n'
 import { useLocalizedMessages } from './localizedMessages'
+import { useWorkspaceShortcuts } from './workspaceShortcuts'
 import {
   homeTool,
   navigationToolCatalog,
@@ -207,19 +208,10 @@ export function App() {
     }
   }, [settings.general.autoCheckUpdates, settings.general.autoDownloadUpdates, settingsReady, t])
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (matchesShortcut(event, settings.shortcuts.search)) {
-        event.preventDefault()
-        setCommandPaletteOpen(true)
-      } else if (matchesShortcut(event, settings.shortcuts.settings)) {
-        event.preventDefault()
-        openSettings()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [openSettings, settings.shortcuts.search, settings.shortcuts.settings])
+  useWorkspaceShortcuts((shortcut) => {
+    if (shortcut === 'search') setCommandPaletteOpen(true)
+    else openSettings()
+  })
 
   useEffect(() => {
     const handleOpenSettings = (event: Event) => openSettings((event as CustomEvent<string | undefined>).detail)
@@ -231,7 +223,7 @@ export function App() {
     if (!window.__TAURI_INTERNALS__) return
     let dispose: (() => void) | undefined
     let cancelled = false
-    void import('@tauri-apps/api/event').then(({ listen }) => listen('mootool://open-command-palette', () => {
+    void import('@tauri-apps/api/event').then(({ listen }) => listen(OPEN_COMMAND_PALETTE_EVENT, () => {
       setCommandPaletteOpen(true)
     })).then((unlisten) => {
       if (cancelled) unlisten()
@@ -654,7 +646,7 @@ export function App() {
         )}
         {settingsView && <div className={settingsOpen ? 'view-layer' : 'view-layer view-layer--hidden'}>
           <Suspense fallback={<div className="workspace-loading">{t('settings.loading')}</div>}>
-            <SettingsSurface categoryRequest={settingsView} onBack={() => setSettingsView(undefined)} />
+            <SettingsSurface active={settingsOpen} categoryRequest={settingsView} onBack={() => setSettingsView(undefined)} />
           </Suspense>
         </div>}
         {(notice || settingsError) && (
@@ -715,20 +707,6 @@ export function App() {
 function isToolId(value: string): value is ToolId {
   return value === 'home' || toolCatalog.some((tool) => tool.id === value)
 }
-
-function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
-  const parts = shortcut.toLowerCase().split('+').map((part) => part.trim())
-  const expectedKey = parts.at(-1)
-  if (!expectedKey || event.key.toLowerCase() !== expectedKey) return false
-  const commandOrControl = parts.includes('commandorcontrol')
-  const expectsMeta = parts.includes('command') || parts.includes('meta')
-  const expectsControl = parts.includes('control') || parts.includes('ctrl')
-  const expectsShift = parts.includes('shift')
-  const expectsAlt = parts.includes('alt') || parts.includes('option')
-  if (commandOrControl ? !(event.metaKey || event.ctrlKey) : event.metaKey !== expectsMeta || event.ctrlKey !== expectsControl) return false
-  return event.shiftKey === expectsShift && event.altKey === expectsAlt
-}
-
 
 interface NavWindowAction {
   toolId: ToolId

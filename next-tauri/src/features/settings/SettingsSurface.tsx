@@ -19,7 +19,8 @@ import {
   SquareTerminal,
   SunMedium
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { hasTransientUi, shouldDismissWindowOnEscape } from '../../app/escapeHidesWindow'
 import { FontSelect } from '../../shared/components/FontSelect'
 import { useI18n } from '../../app/i18n'
 import { productToolCatalog, toolGroups } from '../../app/toolCatalog'
@@ -97,7 +98,8 @@ function normalizeCategory(requested?: string | null): SettingsCategory {
   return settingsCategories.find((category) => category.id === requested)?.id ?? 'general'
 }
 
-export function SettingsSurface({ categoryRequest, onBack }: {
+export function SettingsSurface({ active = true, categoryRequest, onBack }: {
+  active?: boolean
   categoryRequest?: { category?: string }
   onBack?: () => void
 }) {
@@ -123,6 +125,20 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
   const [backupInfo, setBackupInfo] = useState<BackupInfo>()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const backButton = useRef<HTMLButtonElement>(null)
+  const isWorkspace = Boolean(onBack)
+  const closeSettings = useEffectEvent(() => { void handleClose() })
+  useEffect(() => {
+    if (!active || !isWorkspace) return
+    backButton.current?.focus({ preventScroll: true })
+    const handleEscape = (event: KeyboardEvent) => {
+      if (!shouldDismissWindowOnEscape(event, hasTransientUi())) return
+      event.preventDefault()
+      closeSettings()
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [active, isWorkspace])
   useEffect(() => {
     if (categoryRequest) setActiveCategory(normalizeCategory(categoryRequest.category))
   }, [categoryRequest])
@@ -326,7 +342,7 @@ export function SettingsSurface({ categoryRequest, onBack }: {
   return (
     <section className="settings-page" aria-labelledby="settings-title">
       <header className="settings-page__header">
-        <button className="icon-ghost" type="button" aria-label={t('settings.back')} disabled={credentialSaving !== null} onClick={() => void handleClose()}>
+        <button ref={backButton} className="icon-ghost" type="button" aria-label={t('settings.back')} disabled={credentialSaving !== null} onClick={() => void handleClose()}>
           <ArrowLeft size={17} />
         </button>
         <h1 id="settings-title">{t('settings.title')}</h1>

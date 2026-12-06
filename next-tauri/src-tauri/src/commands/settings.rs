@@ -156,7 +156,7 @@ fn sync_changed_vault_paths(
 
 #[tauri::command]
 pub fn open_settings_window(app: tauri::AppHandle, category: Option<String>) -> AppResult<()> {
-    super::desktop::show_main_window(&app)?;
+    super::desktop::focus_main_shell(&app)?;
     app.emit_to("main", OPEN_SETTINGS_EVENT, category)
         .map_err(|error| format!("failed to open settings: {error}"))?;
     Ok(())

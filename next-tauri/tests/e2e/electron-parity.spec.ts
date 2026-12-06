@@ -946,6 +946,46 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(page.locator('.settings-import-result')).toContainText('JSON Vault folders imported 1 · skipped 0')
 })
 
+test('workspace shortcuts use the saved combinations and Escape returns to the active tool', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US' },
+      shortcuts: {
+        search: 'CommandOrControl+Space', settings: 'CommandOrControl+Shift+L',
+        globalSearchEnabled: false, globalSearch: 'CommandOrControl+Shift+Space'
+      }
+    }))
+  })
+  await page.goto('/')
+  await page.locator('.sidebar').getByRole('button', { name: 'Encode', exact: true }).click()
+  const editor = page.getByRole('textbox', { name: 'Native text', exact: true })
+  await editor.fill('Keep the workspace')
+  const palette = page.getByRole('dialog', { name: 'Search tools' })
+  await editor.press('ControlOrMeta+K')
+  await expect(palette).toHaveCount(0)
+  await editor.press('ControlOrMeta+Shift+Space')
+  await expect(palette).toHaveCount(0)
+  await editor.press('ControlOrMeta+Space')
+  await expect(palette.getByRole('combobox')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(editor).toBeFocused()
+
+  await editor.press('ControlOrMeta+Shift+L')
+  const settings = page.locator('.settings-page')
+  await expect(settings.getByRole('button', { name: 'Back to workspace' })).toBeFocused()
+  await settings.getByRole('button', { name: 'Vault', exact: true }).click()
+  const token = settings.getByLabel('Git personal token', { exact: true })
+  await token.fill('test-token')
+  await token.press('Escape')
+  const confirmation = page.getByRole('dialog', { name: 'Confirm action' })
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(token).toHaveValue('test-token')
+  await token.press('Escape')
+  await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  await expect(editor).toHaveText('Keep the workspace')
+})
+
 test('command palette copies from the keyboard and ignores a superseded clipboard read', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {

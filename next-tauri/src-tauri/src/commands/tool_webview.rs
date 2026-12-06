@@ -318,7 +318,21 @@ pub async fn set_tool_webview_visible(
     visible: bool,
 ) -> AppResult<ToolWebviewSnapshot> {
     require_shell(&caller)?;
-    set_tool_webview_visible_owned(&app, state.inner(), tool_id, visible)
+    let snapshot = set_tool_webview_visible_owned(&app, state.inner(), tool_id, visible)?;
+    if snapshot.visible
+        && snapshot.placement == ToolWebviewPlacement::Docked
+        && app
+            .state::<WindowStateRepository>()
+            .active_tool_id()?
+            .as_deref()
+            == Some(tool_id.as_str())
+        && main_window(&app)?.is_focused().unwrap_or(false)
+    {
+        tool_webview(&app, tool_id)?
+            .set_focus()
+            .map_err(|error| format!("failed to focus docked tool WebView: {error}"))?;
+    }
+    Ok(snapshot)
 }
 
 pub(crate) fn set_tool_webview_visible_owned(
@@ -852,7 +866,7 @@ impl ManagedToolId {
         }
     }
 
-    fn from_webview_label(label: &str) -> Option<Self> {
+    pub(crate) fn from_webview_label(label: &str) -> Option<Self> {
         match label {
             "tool-calculator" => Some(Self::Calculator),
             "tool-color" => Some(Self::Color),

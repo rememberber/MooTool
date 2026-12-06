@@ -1718,9 +1718,9 @@ async fn exercise_isolation(app: &AppHandle) -> Result<String, String> {
         "window geometry restore",
     )?;
     close_and_wait(app, cold_tool).await;
-    verify_workspace_restore(&shell).await?;
+    verify_workspace_restore(app, &shell).await?;
     Ok(format!(
-        "isolated sessions {} and {}; cold open, window close, detached geometry and workspace restore passed",
+        "isolated sessions {} and {}; cold open, window close, detached geometry, workspace restore and tool shortcuts passed",
         calculator.session_id.unwrap_or_default(),
         json.session_id.unwrap_or_default()
     ))
@@ -1730,7 +1730,7 @@ fn matches_window_size(actual: PhysicalSize<u32>, expected: PhysicalSize<u32>) -
     actual.width.abs_diff(expected.width) <= 4 && actual.height.abs_diff(expected.height) <= 4
 }
 
-async fn verify_workspace_restore(shell: &tauri::Webview) -> Result<(), String> {
+async fn verify_workspace_restore(app: &AppHandle, shell: &tauri::Webview) -> Result<(), String> {
     shell
         .eval(r#"
           document.documentElement.dataset.beforeWorkspaceReload = 'true';
@@ -1755,8 +1755,78 @@ async fn verify_workspace_restore(shell: &tauri::Webview) -> Result<(), String> 
         .await?,
         "main workspace did not restore the calculator after reload",
     )?;
+    verify_workspace_shortcuts(app, shell).await?;
     shell
         .eval(r#"document.querySelector('.tool-nav button[aria-label="MooTool"]').click()"#)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> Result<(), String> {
+    let tool_id = ManagedToolId::Calculator;
+    let state = app.state::<ToolWebviewManager>();
+    let tool = app
+        .get_webview(tool_id.webview_label())
+        .ok_or("calculator WebView is unavailable")?;
+    let before = state.snapshot(tool_id);
+    let expression = "document.querySelector('#calculator-expression')";
+    let search = "document.querySelector('.command-palette input[role=combobox]')";
+    let back = "document.querySelector('.settings-page__header button')";
+    let escape = "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))";
+    require(
+        wait_for_webview_predicate(&tool, &format!("Boolean({expression})")).await?,
+        "calculator expression was unavailable for shortcut acceptance",
+    )?;
+    tool.set_focus().map_err(|error| error.to_string())?;
+    tool.eval(format!(r#"
+        {expression}.focus();
+        {expression}.dispatchEvent(new KeyboardEvent('keydown', {{
+          key: 'k', metaKey: navigator.platform.toLowerCase().includes('mac'),
+          ctrlKey: !navigator.platform.toLowerCase().includes('mac'), bubbles: true, cancelable: true
+        }}));
+    "#)).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(shell, &format!("document.activeElement === {search}")).await?,
+        "search from the docked editor did not focus the command palette",
+    )?;
+    shell.eval(escape).map_err(|error| error.to_string())?;
+    let tool_focus = if cfg!(target_os = "linux") {
+        "true"
+    } else {
+        "document.hasFocus()"
+    };
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            &format!("{tool_focus} && document.activeElement === {expression}"),
+        )
+        .await?,
+        "dismissing the command palette did not restore the docked editor focus",
+    )?;
+
+    detach_tool_webview_owned(app, state.inner(), tool_id).map_err(|error| error.to_string())?;
+    tool.eval(format!(r#"
+        {expression}.dispatchEvent(new KeyboardEvent('keydown', {{
+          key: ',', metaKey: navigator.platform.toLowerCase().includes('mac'),
+          ctrlKey: !navigator.platform.toLowerCase().includes('mac'), bubbles: true, cancelable: true
+        }}));
+    "#)).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(shell, &format!("document.activeElement === {back}")).await?,
+        "settings from the detached editor did not focus the workspace back button",
+    )?;
+    shell.eval(escape).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(shell, "!document.querySelector('.settings-page')").await?,
+        "Escape did not close settings",
+    )?;
+    let detached = state.snapshot(tool_id);
+    require(
+        detached.placement == ToolWebviewPlacement::Detached,
+        "settings shortcut changed the detached tool placement",
+    )?;
+    assert_session_preserved(&before, &detached, "workspace shortcuts")?;
+    dock_tool_webview_with_visibility(app, state.inner(), tool_id, acceptance_bounds(), false)
         .map_err(|error| error.to_string())?;
     Ok(())
 }

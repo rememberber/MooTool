@@ -36,15 +36,10 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
-                    use tauri::Emitter;
-
                     if event.state != tauri_plugin_global_shortcut::ShortcutState::Pressed {
                         return;
                     }
-                    if let Err(error) = commands::desktop::show_main_window(app).and_then(|_| {
-                        app.emit_to("main", "mootool://open-command-palette", ())
-                            .map_err(|error| format!("failed to open command palette: {error}"))
-                    }) {
+                    if let Err(error) = commands::desktop::open_command_palette(app) {
                         eprintln!("MooTool Next Tauri global shortcut failed: {error}");
                     }
                 })
@@ -185,6 +180,7 @@ pub fn run() {
             commands::global_shortcut::get_global_shortcut_status,
             commands::global_shortcut::retry_global_shortcut,
             commands::settings::open_settings_window,
+            commands::desktop::open_workspace_shortcut,
             commands::secure_credentials::get_proxy_credential_status,
             commands::secure_credentials::set_proxy_password,
             commands::secure_credentials::get_git_credential_status,

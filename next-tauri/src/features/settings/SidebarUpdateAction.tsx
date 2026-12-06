@@ -115,6 +115,7 @@ export default function SidebarUpdateAction({ onOverlayChange }: {
           className="sidebar-update-notes"
           id={notesId}
           role="tooltip"
+          data-escape-guard
           style={position}
           onMouseEnter={showNotes}
           onMouseLeave={hideNotes}

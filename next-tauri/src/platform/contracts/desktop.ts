@@ -1,4 +1,5 @@
 export type DesktopCloseDecision = 'cancel' | 'hide' | 'quit'
+export type WorkspaceShortcut = 'search' | 'settings'
 
 export interface DesktopCloseRequest {
   canMinimizeToTray: boolean
