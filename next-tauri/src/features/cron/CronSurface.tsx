@@ -24,7 +24,7 @@ import {
   type CronFields
 } from './cronTools'
 import { CronFieldEditor } from './CronFieldEditor'
-import { cronMessages } from './cronMessages'
+import { cronMessages, javaCronHistoryLanguages } from './cronMessages'
 import './cronWorkspace.css'
 
 type CronMessageKey = LocalizedMessageKey<typeof cronMessages>
@@ -112,7 +112,8 @@ export function CronSurface() {
   function restoreExpression(value: string, metadata: Record<string, unknown>): void {
     updateExpression(value)
     if (typeof metadata.timeZone === 'string' && metadata.timeZone) setTimeZone(metadata.timeZone)
-    const language = metadata.descriptionLanguage
+    if (typeof metadata.descriptionLanguage !== 'string') return
+    const language = javaCronHistoryLanguages.get(metadata.descriptionLanguage) ?? metadata.descriptionLanguage
     if (language === 'zh-CN' || language === 'en-US' || language === 'ja-JP') setDescriptionLanguage(language)
   }
 
@@ -258,7 +259,10 @@ export function CronSurface() {
 
       <ManagedFavoritesDialog open={favoritesOpen} kind="cron" currentValue={expression} onClose={() => setFavoritesOpen(false)} onApply={updateExpression} />
       {historyOpen && <FuncHistoryDialog funcType="cron" onClose={() => setHistoryOpen(false)} onApply={(record) => {
-        restoreExpression(record.inputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))
+        restoreExpression(record.inputText, {
+          descriptionLanguage: record.extraData,
+          ...parseOperationMetadata({ metadataJson: record.extraData ?? '{}' })
+        })
         setHistoryOpen(false)
       }} />}
       {examplesOpen && <ToolDialog title={t('action.examples')} closeLabel={t('action.close')} onClose={() => setExamplesOpen(false)}>

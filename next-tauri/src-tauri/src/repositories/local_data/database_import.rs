@@ -12,6 +12,7 @@ pub struct DatabaseImportSource {
     connection: Option<Connection>,
     pub(super) http: http_import::HttpImportCounts,
     pub(super) favorites: favorite_import::FavoriteImportSource,
+    history_table: Option<&'static str>,
     history_types: Vec<(String, usize)>,
 }
 
@@ -58,8 +59,10 @@ impl DatabaseImportSource {
         if self.has_favorites() {
             favorite_import::merge(target, source, &self.favorites, imported)?;
         }
-        for (kind, _) in &self.history_types {
-            imported.tool_history += import_tool_history(target, source, kind)?;
+        if let Some(table) = self.history_table {
+            for (kind, _) in &self.history_types {
+                imported.tool_history += import_tool_history(target, source, table, kind)?;
+            }
         }
         Ok(())
     }
@@ -74,14 +77,20 @@ pub(crate) fn scan(
         ProductImportSource::Java => favorite_import::scan_java(&source)?,
         ProductImportSource::NextElectron => favorite_import::scan(&source)?,
     };
-    let history_types = if product == ProductImportSource::NextElectron
-        && table_exists(&source, "t_func_history")?
-    {
+    let history_table = if table_exists(&source, "t_func_history")? {
+        match product {
+            ProductImportSource::NextElectron => Some("main.t_func_history"),
+            ProductImportSource::Java => java_tool_history_table(&source)?,
+        }
+    } else {
+        None
+    };
+    let history_types = if let Some(table) = history_table {
         let mut statement = source
-            .prepare(
-                "SELECT func_type, MIN(COUNT(*), ?1) FROM t_func_history
-             WHERE func_type IS NOT NULL GROUP BY func_type ORDER BY func_type",
-            )
+            .prepare(&format!(
+                "SELECT func_type, MIN(COUNT(*), ?1) FROM {table}
+                 WHERE func_type IS NOT NULL GROUP BY func_type ORDER BY func_type"
+            ))
             .map_err(database_error)?;
         let counts = statement
             .query_map([FUNC_HISTORY_LIMIT], |row| {
@@ -101,13 +110,41 @@ pub(crate) fn scan(
         connection: Some(source),
         http,
         favorites,
+        history_table,
         history_types,
     })
+}
+
+fn java_tool_history_table(source: &Connection) -> Result<Option<&'static str>, String> {
+    let statement = source
+        .prepare("SELECT * FROM main.t_func_history LIMIT 0")
+        .map_err(database_error)?;
+    let columns = statement.column_names();
+    if ["input_text", "output_text", "extra_data", "create_time"]
+        .iter()
+        .any(|column| !columns.contains(column))
+    {
+        return Ok(None);
+    }
+    source.execute_batch(
+        "CREATE TEMP VIEW java_import_tool_history AS
+         SELECT id,
+                CASE LOWER(TRIM(func_type))
+                    WHEN 'regex' THEN 'regex'
+                    WHEN 'cron' THEN 'cron'
+                    WHEN 'ymlproperties' THEN 'ymlProperties'
+                END AS func_type,
+                summary, input_text, output_text, extra_data, CAST(create_time AS TEXT) AS create_time
+         FROM main.t_func_history WHERE LOWER(TRIM(func_type)) IN ('regex', 'cron', 'ymlproperties')
+           AND (COALESCE(input_text, '') <> '' OR COALESCE(output_text, '') <> '');"
+    ).map_err(database_error)?;
+    Ok(Some("temp.java_import_tool_history"))
 }
 
 fn import_tool_history(
     target: &Connection,
     source: &Connection,
+    table: &str,
     source_kind: &str,
 ) -> Result<usize, String> {
     let kind = normalize_func_type(source_kind)?;
@@ -123,11 +160,10 @@ fn import_tool_history(
         return Ok(0);
     }
     let mut recent = source
-        .prepare(
+        .prepare(&format!(
             "SELECT id, func_type, summary, input_text, output_text, extra_data, create_time
-         FROM t_func_history WHERE func_type = ?1
-         ORDER BY create_time DESC, id DESC LIMIT ?2",
-        )
+             FROM {table} WHERE func_type = ?1 ORDER BY create_time DESC, id DESC LIMIT ?2"
+        ))
         .map_err(database_error)?;
     let mut existing = target
         .prepare(
@@ -165,10 +201,10 @@ fn import_tool_history(
     }
 
     let mut read = source
-        .prepare(
+        .prepare(&format!(
             "SELECT id, func_type, summary, input_text, output_text, extra_data, create_time
-         FROM t_func_history WHERE id = ?1",
-        )
+             FROM {table} WHERE id = ?1"
+        ))
         .map_err(database_error)?;
     let mut insert = target.prepare(
         "INSERT INTO t_func_history (func_type, summary, input_text, output_text, extra_data, create_time)

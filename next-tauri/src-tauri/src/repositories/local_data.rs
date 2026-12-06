@@ -1891,6 +1891,9 @@ impl LocalDataRepository {
         }
         if source_product == ProductImportSource::Java.id() {
             report["javaHttpAndFavorites"] = serde_json::Value::Bool(true);
+            if repairs_history {
+                report["javaToolHistory"] = serde_json::Value::Bool(true);
+            }
         }
         if prior == Some(fingerprint) {
             transaction
@@ -2482,7 +2485,9 @@ fn product_import_status(
                         THEN COALESCE(json_type(report_json, '$.javaHttpAndFavorites') = 'true', 0)
                         ELSE json_type(report_json, '$.httpRequests') IS NOT NULL END,
                 json_type(report_json, '$.quickNoteAttachments') IS NOT NULL,
-                json_type(report_json, '$.toolHistory') IS NOT NULL,
+                CASE WHEN source_product = 'java'
+                     THEN COALESCE(json_type(report_json, '$.javaToolHistory') = 'true', 0)
+                     ELSE json_type(report_json, '$.toolHistory') IS NOT NULL END,
                 CASE WHEN source_product = 'java'
                      THEN COALESCE(json_type(report_json, '$.javaHttpAndFavorites') = 'true', 0)
                      ELSE json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL END,
@@ -3805,7 +3810,7 @@ mod tests {
             ProductImportStatus::Imported {
                 http: true,
                 quick_note_files: true,
-                tool_history: true,
+                tool_history: false,
                 tool_favorites: true,
                 json_vault: true,
                 java_database_json: false,

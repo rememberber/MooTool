@@ -196,6 +196,55 @@ test('YAML validation clears stale diagnostics and both histories restore the fo
   await expect(result).toHaveText('YAML is valid')
 })
 
+test('imported Java history restores YAML actions, Cron language and the Java regex editor', async ({ page }) => {
+  await page.addInitScript(() => {
+    const records = [
+      { funcType: 'ymlProperties', summary: 'Legacy Properties to YAML', inputText: 'enabled=true', outputText: 'enabled: true', extraData: 'Prop2Yml' },
+      { funcType: 'ymlProperties', summary: 'Legacy YAML to Properties', inputText: 'name: MooTool', outputText: 'name=MooTool', extraData: 'Yml2Prop' },
+      { funcType: 'ymlProperties', summary: 'Legacy validation', inputText: 'bad: [', outputText: 'Invalid YAML', extraData: 'YamlValidate' },
+      { funcType: 'ymlProperties', summary: 'Legacy format', inputText: 'good: [one,two]', outputText: 'good: [one, two]', extraData: 'YamlFormat' },
+      { funcType: 'cron', summary: 'Legacy schedule', inputText: '0 15 12 ? * MON-FRI', outputText: '', extraData: '日文' },
+      { funcType: 'regex', summary: 'Legacy expression', inputText: '[A-Z]+', outputText: 'OLD text', extraData: 'Matched 1' }
+    ]
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify(
+      records.map((record, index) => ({ ...record, id: index + 1, createTime: '2025-01-02 11:12:13' }))
+    ))
+  })
+  const restore = async (name: RegExp) => {
+    await page.getByRole('button', { name: 'History', exact: true }).click()
+    await page.getByRole('dialog', { name: 'History', exact: true }).getByRole('button', { name }).click()
+  }
+
+  await page.goto('/?surface=config')
+  const yaml = page.getByRole('textbox', { name: 'YAML editor' })
+  const properties = page.getByRole('textbox', { name: 'Properties editor' })
+  await restore(/^Legacy Properties to YAML/)
+  await expect(yaml).toHaveText('enabled: true')
+  await expect(properties).toHaveText('enabled=true')
+  await restore(/^Legacy YAML to Properties/)
+  await expect(yaml).toHaveText('name: MooTool')
+  await expect(properties).toHaveText('name=MooTool')
+  await restore(/^Legacy validation/)
+  await expect(page.getByRole('tab', { name: 'YAML validation', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(yaml).toHaveText('bad: [')
+  await expect(page.locator('.config-validation-output')).toHaveAttribute('data-valid', 'false')
+  await restore(/^Legacy format/)
+  await expect(yaml).toHaveText('good: [one, two]')
+
+  await page.goto('/?surface=cron')
+  await restore(/^Legacy schedule/)
+  await expect(page.getByRole('textbox', { name: 'Cron expression' })).toHaveValue('0 15 12 ? * MON-FRI')
+  await expect(page.getByRole('combobox', { name: 'Description language' })).toHaveValue('ja-JP')
+
+  await page.goto('/?surface=regex')
+  const engine = page.getByRole('combobox', { name: 'Regex engine' })
+  await engine.selectOption('javascript')
+  await restore(/^Legacy expression/)
+  await expect(engine).toHaveValue('java')
+  await expect(page.getByRole('textbox', { name: 'Regular expression' })).toHaveValue('[A-Z]+')
+  await expect(page.getByRole('textbox', { name: 'Regex test text' })).toHaveText('OLD text')
+})
+
 test('Host keeps the profile editor open while viewing system hosts and highlights replacements in place', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=host')

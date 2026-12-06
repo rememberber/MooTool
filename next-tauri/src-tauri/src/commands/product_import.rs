@@ -2061,6 +2061,83 @@ mod tests {
     use super::*;
 
     #[test]
+    fn supplements_previously_imported_java_history_with_restorable_tool_records() {
+        let source = tempfile::tempdir().unwrap();
+        let database_path = source.path().join("MooTool.db");
+        let database = Connection::open(&database_path).unwrap();
+        database.execute_batch("
+            CREATE TABLE t_func_history (id INTEGER PRIMARY KEY, func_type TEXT, summary TEXT,
+                input_text TEXT, output_text TEXT, extra_data TEXT, create_time DATETIME);
+            INSERT INTO t_func_history VALUES
+                (1, 'Regex', 'Legacy expression', '[A-Z]+', 'Old test text', 'Matched 2', '2025-01-02 11:12:13'),
+                (2, 'CRON', 'Legacy schedule', '0 0 9 ? * MON-FRI', 'Previous result', '日文', '2025-01-03 11:12:13'),
+                (3, 'YmlProperties', 'Legacy YAML', 'name: MooTool', 'name=MooTool', 'Yml2Prop', '2025-01-04 11:12:13'),
+                (4, 'TextDiff', 'Unmapped history', 'before', 'after', NULL, '2025-01-05 11:12:13'),
+                (5, 'Regex', 'Summary only', '', NULL, NULL, '2025-01-06 11:12:13');
+        ").unwrap();
+        drop(database);
+        let original = fs::read(&database_path).unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let target_path = target.path().join("local.sqlite");
+        let repository = LocalDataRepository::open(target_path.clone()).unwrap();
+        let scan = || {
+            scan_resolved_source(
+                source.path(),
+                &repository,
+                ProductImportSource::Java,
+                None,
+                &[],
+            )
+            .unwrap()
+        };
+        let preview = scan().preview;
+        assert_eq!(preview.items.tool_history, 3);
+        assert_eq!(preview.items.operation_history, 5);
+        let target_db = Connection::open(target_path).unwrap();
+        target_db.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'java', 'legacy', 1000, '{"operationHistory":5,"javaHttpAndFavorites":true,"toolHistory":0}')"#,
+            [&preview.fingerprint],
+        ).unwrap();
+        let repair = scan();
+        assert_eq!(repair.preview.fingerprint, preview.fingerprint);
+        assert_eq!(repair.preview.total_items, 3);
+        assert!(!repair.preview.already_imported);
+        let (imported, skipped) = repository
+            .import_product_records(
+                "java",
+                "legacy",
+                &preview.fingerprint,
+                repair.records,
+                500,
+                2000,
+            )
+            .unwrap();
+        assert_eq!(imported.tool_history, 3);
+        assert_eq!(imported.operation_history, 0);
+        assert_eq!(skipped.total(), 0);
+        let regex = repository.list_func_history("regex", "").unwrap();
+        assert_eq!(regex.len(), 1);
+        assert_eq!(regex[0].input_text, "[A-Z]+");
+        assert_eq!(regex[0].output_text, "Old test text");
+        assert_eq!(regex[0].create_time, "2025-01-02 11:12:13");
+        let cron = repository.list_func_history("cron", "").unwrap();
+        assert_eq!(cron[0].extra_data.as_deref(), Some("日文"));
+        assert_eq!(cron[0].input_text, "0 0 9 ? * MON-FRI");
+        let yaml = repository.list_func_history("ymlProperties", "").unwrap();
+        assert_eq!(yaml[0].extra_data.as_deref(), Some("Yml2Prop"));
+        assert_eq!(yaml[0].output_text, "name=MooTool");
+        assert!(
+            repository
+                .list_func_history("textDiff", "")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(scan().preview.already_imported);
+        assert_eq!(fs::read(&database_path).unwrap(), original);
+    }
+
+    #[test]
     fn supplements_older_java_imports_with_database_json_without_copying_files_twice() {
         let source = tempfile::tempdir().unwrap();
         let source_path = source.path().join("MooTool.db");

@@ -31,7 +31,22 @@ const actionLabels = {
 } as const
 
 function readAction(value: unknown): ConfigAction | undefined {
-  return value === 'toYaml' || value === 'toProperties' || value === 'validate' || value === 'format' ? value : undefined
+  switch (value) {
+    case 'toYaml':
+    case 'Prop2Yml':
+      return 'toYaml'
+    case 'toProperties':
+    case 'Yml2Prop':
+      return 'toProperties'
+    case 'validate':
+    case 'YamlValidate':
+      return 'validate'
+    case 'format':
+    case 'YamlFormat':
+      return 'format'
+    default:
+      return undefined
+  }
 }
 
 function readLegacyPair(input: string): { yaml: string; properties: string } | undefined {

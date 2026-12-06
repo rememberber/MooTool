@@ -1165,7 +1165,11 @@ async fn verify_java_http_and_favorites_import(app: &AppHandle) -> Result<(), St
                  CREATE TABLE t_favorite_cron_item (id INTEGER PRIMARY KEY, list_id INTEGER, name TEXT,
                     value TEXT, sort_num INTEGER, remark TEXT, create_time DATETIME);
                  INSERT INTO t_favorite_cron_list VALUES (1, 'Java schedules', 'From Java', '2025-06-01');
-                 INSERT INTO t_favorite_cron_item VALUES (1, 1, 'Java weekday', '0 30 10 ? * MON-FRI', 1, '', '2025-06-01');",
+                 INSERT INTO t_favorite_cron_item VALUES (1, 1, 'Java weekday', '0 30 10 ? * MON-FRI', 1, '', '2025-06-01');
+                 CREATE TABLE t_func_history (id INTEGER PRIMARY KEY, func_type TEXT, summary TEXT,
+                    input_text TEXT, output_text TEXT, extra_data TEXT, create_time DATETIME);
+                 INSERT INTO t_func_history VALUES (1, 'Cron', 'Java history', '0 15 12 ? * MON-FRI',
+                    'Legacy description', '日文', '2025-06-01 10:00:01');",
             )
             .map_err(|error| error.to_string())?;
     }
@@ -1184,7 +1188,10 @@ async fn verify_java_http_and_favorites_import(app: &AppHandle) -> Result<(), St
         "Cron favorites did not finish loading before the Java import",
     )?;
     let result = import_fixture(app, ProductImportSource::Java, fixture.path(), |items| {
-        items.http_requests == 1 && items.tool_favorite_folders == 1 && items.tool_favorites == 1
+        items.http_requests == 1
+            && items.tool_favorite_folders == 1
+            && items.tool_favorites == 1
+            && items.tool_history == 1
     })?;
     require(
         result
@@ -1221,7 +1228,26 @@ async fn verify_java_http_and_favorites_import(app: &AppHandle) -> Result<(), St
         preset.click()
         return true
     })()"#).await?, "The open Cron tool did not show the Java favorite and folder note")?;
-    Ok(())
+    webview
+        .eval("document.querySelector('.cron-builder__header button:nth-of-type(2)').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            r#"(() => {
+        const record = document.querySelector('.func-history-item__main:not(:disabled)')
+        if (record?.querySelector('strong')?.textContent !== 'Java history') return false
+        record.click()
+        return true
+    })()"#,
+        )
+        .await?,
+        "Cron did not show the imported Java tool history",
+    )?;
+    require(wait_for_webview_predicate(&webview, r#"
+        document.querySelector('#cron-expression')?.value === '0 15 12 ? * MON-FRI'
+          && document.querySelector('.cron-expression-panel select:nth-of-type(2)')?.value === 'ja-JP'
+    "#).await?, "Cron did not restore the imported Java expression and description language")
 }
 
 fn import_fixture_directory(app: &AppHandle) -> Result<tempfile::TempDir, String> {
