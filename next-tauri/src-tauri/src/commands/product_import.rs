@@ -616,7 +616,8 @@ fn scan_resolved_source(
     )?;
     let has_http = records.database.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
-    let has_history = records.database.tool_history_count() > 0;
+    let java_conversions = records.database.java_conversion_history_count();
+    let has_history = records.database.tool_history_count() > java_conversions;
     let has_favorites = records.database.has_favorites();
     let (
         repair_http,
@@ -625,8 +626,9 @@ fn scan_resolved_source(
         repair_favorites,
         repair_vault,
         repair_java_json,
+        repair_conversions,
     ) = match status {
-        ProductImportStatus::New => (false, false, false, false, false, false),
+        ProductImportStatus::New => (false, false, false, false, false, false, false),
         ProductImportStatus::Imported {
             http,
             quick_note_files,
@@ -634,6 +636,7 @@ fn scan_resolved_source(
             tool_favorites,
             json_vault: vault_imported,
             java_database_json,
+            java_conversion_history,
         } => (
             has_http && !http,
             has_notes && !quick_note_files,
@@ -641,6 +644,7 @@ fn scan_resolved_source(
             has_favorites && !tool_favorites,
             json_vault.has_files() && !vault_imported,
             !json_vault.database_documents.is_empty() && !java_database_json,
+            java_conversions > 0 && !java_conversion_history,
         ),
     };
     let repair = repair_http
@@ -648,11 +652,15 @@ fn scan_resolved_source(
         || repair_history
         || repair_favorites
         || repair_vault
-        || repair_java_json;
+        || repair_java_json
+        || repair_conversions;
     if repair {
-        records
-            .database
-            .keep(repair_http, repair_history, repair_favorites);
+        records.database.keep(
+            repair_http,
+            repair_history,
+            repair_favorites,
+            repair_conversions,
+        );
         records = ProductImportRecords {
             database: records.database,
             quick_notes: if repair_notes {
@@ -2138,6 +2146,169 @@ mod tests {
     }
 
     #[test]
+    fn supplements_java_conversion_history_after_the_original_tool_history_import() {
+        let source = tempfile::tempdir().unwrap();
+        let database_path = source.path().join("MooTool.db");
+        let database = Connection::open(&database_path).unwrap();
+        database.execute_batch(r#"
+            CREATE TABLE t_func_history (id INTEGER PRIMARY KEY, func_type TEXT, summary TEXT,
+                input_text TEXT, output_text TEXT, extra_data TEXT, create_time DATETIME);
+            INSERT INTO t_func_history VALUES
+                (1, 'Regex', 'Legacy expression', '[A-Z]+', 'Old test text', 'Matched 2', '2025-01-02 11:12:13'),
+                (2, 'EnCode', 'URL解码(GB2312)', '%D6%D0', '中', 'URL|UrlDecode', '2025-01-03 11:12:13'),
+                (3, 'Crypto', 'Base32 解码', 'MZXW6===', 'foo', 'Base64|Base64Decode', '2025-01-04 11:12:13'),
+                (4, 'ProtoBuf', 'Protobuf转JSON - sample.Person (Base64)', 'CgNCb2I=', '{"name":"Bob"}', 'JSON/二进制|BinaryToJson', '2025-01-05 11:12:13');
+        "#).unwrap();
+        drop(database);
+        let original = fs::read(&database_path).unwrap();
+
+        for previously_imported in [false, true] {
+            let target = tempfile::tempdir().unwrap();
+            let target_path = target.path().join("local.sqlite");
+            let repository = LocalDataRepository::open(target_path.clone()).unwrap();
+            let target_db = Connection::open(target_path).unwrap();
+            let scan = || {
+                scan_resolved_source(
+                    source.path(),
+                    &repository,
+                    ProductImportSource::Java,
+                    None,
+                    &[],
+                )
+                .unwrap()
+            };
+            let fresh = scan().preview;
+            assert_eq!(fresh.items.tool_history, 4);
+            assert_eq!(fresh.items.operation_history, 4);
+            if previously_imported {
+                target_db.execute(
+                    r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+                       VALUES (?1, 'java', 'legacy', 1000, '{"operationHistory":4,"javaHttpAndFavorites":true,"javaToolHistory":true,"toolHistory":1}')"#,
+                    [&fresh.fingerprint],
+                ).unwrap();
+            }
+            let pending = scan();
+            assert_eq!(pending.preview.fingerprint, fresh.fingerprint);
+            assert!(!pending.preview.already_imported);
+            let expected_tool_history = if previously_imported { 3 } else { 4 };
+            let expected_operation_history = if previously_imported { 0 } else { 4 };
+            assert_eq!(pending.preview.items.tool_history, expected_tool_history);
+            assert_eq!(
+                pending.preview.items.operation_history,
+                expected_operation_history
+            );
+            let (imported, skipped) = repository
+                .import_product_records(
+                    "java",
+                    "legacy",
+                    &fresh.fingerprint,
+                    pending.records,
+                    500,
+                    2000,
+                )
+                .unwrap();
+            assert_eq!(imported.tool_history, expected_tool_history);
+            assert_eq!(imported.operation_history, expected_operation_history);
+            assert_eq!(skipped.total(), 0);
+            let regex = repository.list_func_history("regex", "").unwrap();
+            assert_eq!(regex.len(), usize::from(!previously_imported));
+            for (kind, input, output, operation) in [
+                ("encode", "%D6%D0", "中", "URL|UrlDecode"),
+                ("crypto", "MZXW6===", "foo", "Base64|Base64Decode"),
+                (
+                    "protobuf",
+                    "CgNCb2I=",
+                    r#"{"name":"Bob"}"#,
+                    "JSON/二进制|BinaryToJson",
+                ),
+            ] {
+                let records = repository.list_func_history(kind, "").unwrap();
+                assert_eq!(records.len(), 1);
+                assert_eq!(records[0].input_text, input);
+                assert_eq!(records[0].output_text, output);
+                assert_eq!(records[0].extra_data.as_deref(), Some(operation));
+            }
+            let report: String = target_db
+                .query_row(
+                    "SELECT report_json FROM product_import_runs WHERE fingerprint = ?1",
+                    [&fresh.fingerprint],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let report: serde_json::Value = serde_json::from_str(&report).unwrap();
+            assert_eq!(report["toolHistory"], 4);
+            assert_eq!(report["javaConversionHistory"], 3);
+            assert_eq!(report["operationHistory"], 4);
+            assert!(scan().preview.already_imported);
+        }
+        assert_eq!(fs::read(&database_path).unwrap(), original);
+    }
+
+    #[test]
+    fn restores_java_conversion_records_from_new_and_existing_electron_imports() {
+        let temp = tempfile::tempdir().unwrap();
+        let source_path = temp.path().join("MooToolNext.db");
+        let database = Connection::open(&source_path).unwrap();
+        database.execute_batch(r#"
+            CREATE TABLE t_func_history (id INTEGER PRIMARY KEY, func_type TEXT, summary TEXT,
+                input_text TEXT, output_text TEXT, extra_data TEXT, create_time TEXT);
+            INSERT INTO t_func_history VALUES
+                (1, 'EnCode', 'Old URL', 'A%20B', 'A B', 'URL|UrlDecode', '2025-01-02 11:12:13'),
+                (2, 'encode', 'New URL', 'x y', 'x%20y', '{"tab":"url"}', '2025-01-03 11:12:13'),
+                (3, 'Crypto', 'Old random', '4', '1024', '随机|RandomNum', '2025-01-04 11:12:13'),
+                (4, 'ProtoBuf', 'Old Wire', '0801', 'old result', 'Wire解码|WireDecode', '2025-01-05 11:12:13');
+        "#).unwrap();
+        drop(database);
+        let original = fs::read(&source_path).unwrap();
+        let target_path = temp.path().join("target.sqlite");
+        let target = LocalDataRepository::open(target_path.clone()).unwrap();
+        let fingerprint = "e".repeat(64);
+        let records = scan_database(
+            &source_path,
+            ProductImportSource::NextElectron,
+            &fingerprint,
+            1000,
+            false,
+        )
+        .unwrap();
+        assert_eq!(records.counts().tool_history, 4);
+        let (imported, skipped) = target
+            .import_product_records("next-electron", "/backup", &fingerprint, records, 500, 1000)
+            .unwrap();
+        assert_eq!((imported.tool_history, skipped.tool_history), (4, 0));
+        let verify = |repository: &LocalDataRepository| {
+            let encoding = repository.list_func_history("encode", "").unwrap();
+            assert_eq!(encoding.len(), 2);
+            assert_eq!(encoding[0].summary, "New URL");
+            assert_eq!(encoding[1].extra_data.as_deref(), Some("URL|UrlDecode"));
+            let crypto = repository.list_func_history("crypto", "").unwrap();
+            assert_eq!(crypto[0].extra_data.as_deref(), Some("随机|RandomNum"));
+            let protobuf = repository.list_func_history("protobuf", "").unwrap();
+            assert_eq!(
+                protobuf[0].extra_data.as_deref(),
+                Some("Wire解码|WireDecode")
+            );
+        };
+        verify(&target);
+        drop(target);
+
+        let database = Connection::open(&target_path).unwrap();
+        database
+            .execute_batch(
+                "
+            UPDATE t_func_history SET func_type = 'EnCode' WHERE summary = 'Old URL';
+            UPDATE t_func_history SET func_type = 'Crypto' WHERE summary = 'Old random';
+            UPDATE t_func_history SET func_type = 'ProtoBuf' WHERE summary = 'Old Wire';
+        ",
+            )
+            .unwrap();
+        drop(database);
+        let reopened = LocalDataRepository::open(target_path).unwrap();
+        verify(&reopened);
+        assert_eq!(fs::read(source_path).unwrap(), original);
+    }
+
+    #[test]
     fn supplements_older_java_imports_with_database_json_without_copying_files_twice() {
         let source = tempfile::tempdir().unwrap();
         let source_path = source.path().join("MooTool.db");
@@ -2712,6 +2883,7 @@ mod tests {
                 tool_favorites: true,
                 json_vault: false,
                 java_database_json: false,
+                java_conversion_history: false,
             }
         );
         let replay = "b".repeat(64);
@@ -2875,6 +3047,7 @@ mod tests {
                 tool_favorites: false,
                 json_vault: false,
                 java_database_json: false,
+                java_conversion_history: false,
             }
         );
         assert_eq!(fs::read(source_path).unwrap(), before);
@@ -2905,6 +3078,7 @@ mod tests {
                 tool_favorites: false,
                 json_vault: false,
                 java_database_json: false,
+                java_conversion_history: false,
             }
         );
         let records = ProductImportRecords {
@@ -2940,6 +3114,7 @@ mod tests {
                     tool_favorites: false,
                     json_vault: false,
                     java_database_json: false,
+                    java_conversion_history: false,
                 }
             )
         );
@@ -3092,6 +3267,7 @@ mod tests {
                 tool_favorites: false,
                 json_vault: false,
                 java_database_json: false,
+                java_conversion_history: false,
             }
         );
 
@@ -3147,6 +3323,7 @@ mod tests {
                 tool_favorites: false,
                 json_vault: false,
                 java_database_json: false,
+                java_conversion_history: false,
             }
         );
         let quick_notes: i64 = conn.query_row(

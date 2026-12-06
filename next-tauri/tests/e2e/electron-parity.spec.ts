@@ -441,6 +441,69 @@ test('crypto file digest history restores the filename and algorithm without ove
   await expect(input).toHaveText('keep my text')
 })
 
+test('Java conversion history restores the recorded tab, options and panes', async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = [
+      ['encode', 'URL解码(GB2312)', '%D6%D0', '中', 'URL|UrlDecode'],
+      ['encode', 'ASCII编码(十六进制)', 'A', '0x41', 'ASCII|NativeToAscii'],
+      ['crypto', 'Base32 解码', 'MZXW6===', 'foo', 'Base64|Base64Decode'],
+      ['crypto', '8位随机数', '8', '01234567', '随机|RandomNum'],
+      ['protobuf', 'Protobuf转JSON - sample.Person (Base64)', 'CgNCb2I=', '{"name":"Bob"}', 'JSON/二进制|BinaryToJson'],
+      ['protobuf', 'Wire解码 - Base64', 'CJYB', 'old Wire output', 'Wire解码|WireDecode'],
+      ['protobuf', 'Base64转Hex - Base64转Hex', 'CAE=', '0801', 'Hex/Base64|Base64ToHex']
+    ]
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify(rows.map(
+      ([funcType, summary, inputText, outputText, extraData], id) => ({
+        id: id + 1, funcType, summary, inputText, outputText, extraData, createTime: '2025-06-15 16:30:00'
+      })
+    )))
+  })
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  async function applyRecord(name: RegExp) {
+    await page.getByRole('button', { name: 'History', exact: true }).click()
+    await history.getByRole('button', { name }).click()
+  }
+
+  await page.goto('/?surface=encode')
+  await applyRecord(/^URL解码/)
+  await expect(page.getByRole('tab', { name: 'URL', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('combobox', { name: 'Charset' })).toHaveValue('gb2312')
+  await expect(page.getByRole('textbox', { name: 'URL source' })).toHaveText('中')
+  await expect(page.getByRole('textbox', { name: 'Encoded result' })).toHaveText('%D6%D0')
+  await applyRecord(/^ASCII编码/)
+  await expect(page.getByRole('tab', { name: 'Native / ASCII' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('combobox', { name: 'ASCII', exact: true })).toHaveValue('hex')
+  await expect(page.getByRole('textbox', { name: 'ASCII', exact: true })).toHaveText('0x41')
+
+  await page.goto('/?surface=crypto')
+  await applyRecord(/^Base32 解码/)
+  await expect(page.getByRole('tab', { name: 'Base64 / Base32' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('combobox', { name: 'Encoding' })).toHaveValue('Base32')
+  await expect(page.getByRole('textbox', { name: 'Plain text' })).toHaveText('foo')
+  await expect(page.getByRole('textbox', { name: 'Base32', exact: true })).toHaveText('MZXW6===')
+  await applyRecord(/^8位随机数/)
+  await expect(page.getByRole('tab', { name: 'Secure Random' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('spinbutton', { name: 'Length' })).toHaveValue('8')
+  await expect(page.getByText('01234567', { exact: true })).toBeVisible()
+
+  await page.goto('/?surface=protobuf')
+  await applyRecord(/^Wire解码/)
+  await expect(page.getByRole('tab', { name: 'Wire Decoder' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('combobox', { name: 'Binary format' })).toHaveValue('base64')
+  await expect(page.getByRole('textbox', { name: 'Wire data' })).toHaveText('CJYB')
+  await expect(page.getByRole('textbox', { name: 'Wire fields' })).toHaveText('old Wire output')
+  await applyRecord(/^Protobuf转JSON/)
+  await expect(page.getByRole('tab', { name: 'JSON / Binary' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByLabel('Message type')).toHaveValue('sample.Person')
+  await expect(page.getByRole('combobox', { name: 'Binary format' })).toHaveValue('base64')
+  await expect(page.getByRole('textbox', { name: 'Protobuf JSON input' })).toHaveText('{"name":"Bob"}')
+  await expect(page.getByRole('textbox', { name: 'Protobuf binary' })).toHaveText('CgNCb2I=')
+  await applyRecord(/^Base64转Hex/)
+  await expect(page.getByRole('tab', { name: 'Hex / Base64' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('textbox', { name: 'Hex', exact: true })).toHaveText('0801')
+  await expect(page.getByRole('textbox', { name: 'Base64', exact: true })).toHaveText('CAE=')
+})
+
 test('protobuf restores the schema, format and results of JSON and Binary conversions', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=protobuf')

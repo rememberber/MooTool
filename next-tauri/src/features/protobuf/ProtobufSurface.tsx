@@ -55,6 +55,11 @@ function readBinaryFormat(value: unknown): ProtobufBinaryFormat | undefined {
   return format === 'base64' || format === 'hex' ? format : undefined
 }
 
+const javaProtobufOperations = new Map([
+  ['JsonToBinary', 'jsonToBinary'], ['BinaryToJson', 'binaryToJson'], ['FormatProto', 'format'],
+  ['WireDecode', 'wire'], ['HexToBase64', 'hexToBase64'], ['Base64ToHex', 'base64ToHex']
+])
+
 function readOperationInput(value: string): { schema: string; jsonInput: string; binaryInput: string } | undefined {
   try {
     const input = JSON.parse(value) as Record<string, unknown> | null
@@ -215,13 +220,19 @@ export function ProtobufSurface() {
     void localDataApi.saveFuncHistory({ funcType: 'protobuf', summary, inputText, outputText, extraData }).catch(() => undefined)
   }
 
-  function applyProtobufHistory(record: { extraData: string | null; inputText: string; outputText: string }): void {
+  function applyProtobufHistory(record: { extraData: string | null; inputText: string; outputText: string; summary: string }): void {
     const [historyTab, operation, historyMessage, historyFormat] = (record.extraData ?? '').split('|')
     if (historyTab === 'wire' && operation === 'decode') {
       const restoredFormat = readBinaryFormat(historyFormat) ?? readBinaryFormat(historyMessage)
       applyHistoryResult('wire', record.inputText, record.outputText, restoredFormat)
     } else if (historyTab === 'json' || historyTab === 'convert') {
       applyHistoryResult(operation, record.inputText, record.outputText, readBinaryFormat(historyFormat), historyMessage)
+    } else {
+      const restoredOperation = javaProtobufOperations.get(operation)
+      if (!restoredOperation) return
+      const [, messageName, format] = record.summary.match(/ - (.*?)\s*\((Hex|Base64)\)\s*$/i) ?? []
+      const restoredFormat = readBinaryFormat(restoredOperation === 'wire' ? record.summary.split(' - ').at(-1) : format)
+      applyHistoryResult(restoredOperation, record.inputText, record.outputText, restoredFormat, messageName)
     }
   }
 

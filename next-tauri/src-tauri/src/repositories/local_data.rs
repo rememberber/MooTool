@@ -1708,18 +1708,21 @@ impl LocalDataRepository {
         let repairs_notes = imported.quick_notes > 0
             || imported.quick_note_folders > 0
             || imported.quick_note_attachments > 0;
-        let repairs_history = expected.tool_history > 0;
+        let java_conversions = records.database.java_conversion_history_count();
+        let repairs_history = expected.tool_history > java_conversions;
+        let repairs_conversions = java_conversions > 0;
         let repairs_favorites = expected.tool_favorite_folders > 0 || expected.tool_favorites > 0;
         let repairs_vault = records.vault_files > 0 || records.vault_folders > 0;
         let repairs_java_database_json = records.java_database_json_files > 0;
         if let Some(previous) = prior {
             let previous_status = product_import_status(&transaction, previous)?;
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites, json_vault, java_database_json }
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites, json_vault, java_database_json, java_conversion_history }
                 if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
                     && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
                     && (!repairs_vault || !json_vault)
                     && (!repairs_java_database_json || !java_database_json)
-                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites || repairs_vault || repairs_java_database_json));
+                    && (!repairs_conversions || !java_conversion_history)
+                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1727,7 +1730,7 @@ impl LocalDataRepository {
             return Err("this product source snapshot was already imported".into());
         }
 
-        records.database.merge(&transaction, &mut imported)?;
+        let imported_conversions = records.database.merge(&transaction, &mut imported)?;
         for note in records.quick_notes {
             imported.quick_notes += transaction
                 .execute(
@@ -1853,8 +1856,18 @@ impl LocalDataRepository {
                 updated["quickNoteFolders"] = report["quickNoteFolders"].take();
                 updated["quickNoteAttachments"] = report["quickNoteAttachments"].take();
             }
-            if repairs_history {
-                updated["toolHistory"] = report["toolHistory"].take();
+            if repairs_history || repairs_conversions {
+                let previous_conversions = updated["javaConversionHistory"]
+                    .as_u64()
+                    .unwrap_or_default();
+                let preserved_history = if repairs_history {
+                    previous_conversions
+                } else {
+                    updated["toolHistory"].as_u64().unwrap_or_default()
+                };
+                updated["toolHistory"] = serde_json::json!(
+                    preserved_history.saturating_add(imported.tool_history as u64)
+                );
             }
             if repairs_favorites {
                 updated["toolFavoriteFolders"] = report["toolFavoriteFolders"].take();
@@ -1893,6 +1906,9 @@ impl LocalDataRepository {
             report["javaHttpAndFavorites"] = serde_json::Value::Bool(true);
             if repairs_history {
                 report["javaToolHistory"] = serde_json::Value::Bool(true);
+            }
+            if repairs_conversions {
+                report["javaConversionHistory"] = serde_json::json!(imported_conversions);
             }
         }
         if prior == Some(fingerprint) {
@@ -2316,6 +2332,14 @@ fn initialize(connection: &Connection) -> Result<(), String> {
     migrate_host_profiles(connection)?;
     migrate_translation_records(connection)?;
     migrate_http_records(connection)?;
+    // Earlier Electron imports retained Java's original tool names.
+    connection
+        .execute(
+            "UPDATE t_func_history SET func_type = LOWER(func_type)
+             WHERE func_type IN ('EnCode', 'Crypto', 'ProtoBuf')",
+            [],
+        )
+        .map_err(database_error)?;
     connection
         .pragma_update(None, "user_version", DATABASE_SCHEMA_VERSION)
         .map_err(database_error)
@@ -2492,7 +2516,8 @@ fn product_import_status(
                      THEN COALESCE(json_type(report_json, '$.javaHttpAndFavorites') = 'true', 0)
                      ELSE json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL END,
                 json_type(report_json, '$.vaultFolders') IS NOT NULL,
-                COALESCE(json_extract(report_json, '$.javaDatabaseJsonFiles') > 0, 0)
+                COALESCE(json_extract(report_json, '$.javaDatabaseJsonFiles') > 0, 0),
+                json_type(report_json, '$.javaConversionHistory') IS NOT NULL
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
             |row| {
@@ -2503,6 +2528,7 @@ fn product_import_status(
                     tool_favorites: row.get(3)?,
                     json_vault: row.get(4)?,
                     java_database_json: row.get(5)?,
+                    java_conversion_history: row.get(6)?,
                 })
             },
         )
@@ -3814,6 +3840,7 @@ mod tests {
                 tool_favorites: true,
                 json_vault: true,
                 java_database_json: false,
+                java_conversion_history: false,
             }
         );
         assert_eq!(repository.list_notes().expect("notes").len(), 1);

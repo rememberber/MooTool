@@ -7,6 +7,12 @@ use super::{
     normalize_func_type, table_exists,
 };
 
+const JAVA_TOOL_HISTORY_TABLE: &str = "temp.java_import_tool_history";
+
+fn is_conversion_history(kind: &str) -> bool {
+    matches!(kind, "encode" | "crypto" | "protobuf")
+}
+
 #[derive(Debug, Default)]
 pub struct DatabaseImportSource {
     connection: Option<Connection>,
@@ -29,17 +35,39 @@ impl DatabaseImportSource {
         self.history_types.iter().map(|(_, count)| count).sum()
     }
 
+    pub fn java_conversion_history_count(&self) -> usize {
+        if self.history_table != Some(JAVA_TOOL_HISTORY_TABLE) {
+            return 0;
+        }
+        self.history_types
+            .iter()
+            .filter(|(kind, _)| is_conversion_history(kind))
+            .map(|(_, count)| count)
+            .sum()
+    }
+
     pub fn has_favorites(&self) -> bool {
         self.favorites.folder_count() > 0 || self.favorites.favorite_count() > 0
     }
 
-    pub fn keep(&mut self, http: bool, tool_history: bool, tool_favorites: bool) {
+    pub fn keep(
+        &mut self,
+        http: bool,
+        tool_history: bool,
+        tool_favorites: bool,
+        java_conversion_history: bool,
+    ) {
         if !http {
             self.http = Default::default();
         }
-        if !tool_history {
-            self.history_types.clear();
-        }
+        let is_java = self.history_table == Some(JAVA_TOOL_HISTORY_TABLE);
+        self.history_types.retain(|(kind, _)| {
+            if is_java && is_conversion_history(kind) {
+                java_conversion_history
+            } else {
+                tool_history
+            }
+        });
         if !tool_favorites {
             self.favorites = Default::default();
         }
@@ -49,9 +77,9 @@ impl DatabaseImportSource {
         &self,
         target: &Connection,
         imported: &mut ProductImportCounts,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let Some(source) = self.connection.as_ref() else {
-            return Ok(());
+            return Ok(0);
         };
         if self.has_http() {
             http_import::merge(target, source, &self.http, imported)?;
@@ -59,12 +87,17 @@ impl DatabaseImportSource {
         if self.has_favorites() {
             favorite_import::merge(target, source, &self.favorites, imported)?;
         }
+        let mut java_conversions = 0;
         if let Some(table) = self.history_table {
             for (kind, _) in &self.history_types {
-                imported.tool_history += import_tool_history(target, source, table, kind)?;
+                let count = import_tool_history(target, source, table, kind)?;
+                imported.tool_history += count;
+                if table == JAVA_TOOL_HISTORY_TABLE && is_conversion_history(kind) {
+                    java_conversions += count;
+                }
             }
         }
-        Ok(())
+        Ok(java_conversions)
     }
 }
 
@@ -79,7 +112,7 @@ pub(crate) fn scan(
     };
     let history_table = if table_exists(&source, "t_func_history")? {
         match product {
-            ProductImportSource::NextElectron => Some("main.t_func_history"),
+            ProductImportSource::NextElectron => Some(electron_tool_history_table(&source)?),
             ProductImportSource::Java => java_tool_history_table(&source)?,
         }
     } else {
@@ -115,6 +148,29 @@ pub(crate) fn scan(
     })
 }
 
+fn electron_tool_history_table(source: &Connection) -> Result<&'static str, String> {
+    let has_java_types = source
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.t_func_history WHERE func_type IN ('EnCode', 'Crypto', 'ProtoBuf'))",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(database_error)?;
+    if !has_java_types {
+        return Ok("main.t_func_history");
+    }
+    source
+        .execute_batch(
+            "CREATE TEMP VIEW electron_import_tool_history AS
+         SELECT id, CASE WHEN func_type IN ('EnCode', 'Crypto', 'ProtoBuf')
+                         THEN LOWER(func_type) ELSE func_type END AS func_type,
+                summary, input_text, output_text, extra_data, create_time
+         FROM main.t_func_history;",
+        )
+        .map_err(database_error)?;
+    Ok("temp.electron_import_tool_history")
+}
+
 fn java_tool_history_table(source: &Connection) -> Result<Option<&'static str>, String> {
     let statement = source
         .prepare("SELECT * FROM main.t_func_history LIMIT 0")
@@ -133,12 +189,16 @@ fn java_tool_history_table(source: &Connection) -> Result<Option<&'static str>, 
                     WHEN 'regex' THEN 'regex'
                     WHEN 'cron' THEN 'cron'
                     WHEN 'ymlproperties' THEN 'ymlProperties'
+                    WHEN 'encode' THEN 'encode'
+                    WHEN 'crypto' THEN 'crypto'
+                    WHEN 'protobuf' THEN 'protobuf'
                 END AS func_type,
                 summary, input_text, output_text, extra_data, CAST(create_time AS TEXT) AS create_time
-         FROM main.t_func_history WHERE LOWER(TRIM(func_type)) IN ('regex', 'cron', 'ymlproperties')
+         FROM main.t_func_history
+         WHERE LOWER(TRIM(func_type)) IN ('regex', 'cron', 'ymlproperties', 'encode', 'crypto', 'protobuf')
            AND (COALESCE(input_text, '') <> '' OR COALESCE(output_text, '') <> '');"
     ).map_err(database_error)?;
-    Ok(Some("temp.java_import_tool_history"))
+    Ok(Some(JAVA_TOOL_HISTORY_TABLE))
 }
 
 fn import_tool_history(

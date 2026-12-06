@@ -45,6 +45,25 @@ const initialPairs: Record<EncodeTab, Pair> = {
   ascii: { left: 'MooTool', right: '' }
 }
 
+const javaEncodingOperations = new Map<string, readonly [EncodeTab, ConversionDirection]>([
+  ['NativeToUnicode', ['unicode', 'forward']], ['UnicodeToNative', ['unicode', 'reverse']],
+  ['UrlEncode', ['url', 'forward']], ['UrlDecode', ['url', 'reverse']],
+  ['NativeToHex', ['hex', 'forward']], ['HexToNative', ['hex', 'reverse']],
+  ['NativeToAscii', ['ascii', 'forward']], ['AsciiToNative', ['ascii', 'reverse']]
+])
+const javaAsciiFormats = new Map<string, AsciiFormat>(Object.values(encodeMessages).flatMap((messages) => [
+  [messages['option.decimal'], 'decimal'],
+  [messages['option.hexadecimal'], 'hex']
+]))
+
+function readJavaEncodingHistory(extraData: string | null, summary: string) {
+  const operation = javaEncodingOperations.get(extraData?.split('|')[1] ?? '')
+  if (!operation) return undefined
+  const [tab, direction] = operation
+  const option = summary.match(/\(([^()]*)\)\s*$/)?.[1] ?? ''
+  return { tab, direction, charset: tab === 'url' ? option.toLowerCase() : undefined, asciiFormat: javaAsciiFormats.get(option) }
+}
+
 export function EncodeSurface() {
   const { t } = useLocalizedMessages(encodeMessages)
   const [tab, setTab] = useState<EncodeTab>('unicode')
@@ -75,7 +94,10 @@ export function EncodeSurface() {
   const recordOperation = useOperationHistory('encode')
 
   useOperationRestore('encode', (entry) => {
-    const metadata = parseOperationMetadata(entry)
+    restoreConversion(entry.inputText, entry.outputText, parseOperationMetadata(entry))
+  })
+
+  function restoreConversion(input: string, output: string, metadata: Record<string, unknown>): void {
     const nextTab = typeof metadata.tab === 'string' && encodeTabs.includes(metadata.tab as EncodeTab) ? metadata.tab as EncodeTab : 'unicode'
     const direction = metadata.direction === 'reverse' ? 'reverse' : 'forward'
     setTab(nextTab)
@@ -84,11 +106,11 @@ export function EncodeSurface() {
     setPairs((current) => ({
       ...current,
       [nextTab]: direction === 'forward'
-        ? { left: entry.inputText, right: entry.outputText }
-        : { left: entry.outputText, right: entry.inputText }
+        ? { left: input, right: output }
+        : { left: output, right: input }
     }))
     setFailed(false)
-  })
+  }
 
   function updatePair(patch: Partial<Pair>): void {
     setPairs((current) => ({ ...current, [tab]: { ...current[tab], ...patch } }))
@@ -240,21 +262,11 @@ export function EncodeSurface() {
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
       {historyOpen && <FuncHistoryDialog funcType="encode" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         try {
-          const meta = JSON.parse(record.extraData ?? '{}') as { tab?: EncodeTab; direction?: ConversionDirection; charset?: UrlCharset; asciiFormat?: AsciiFormat }
-          const nextTab = meta.tab && encodeTabs.includes(meta.tab) ? meta.tab : 'unicode'
-          const direction = meta.direction === 'reverse' ? 'reverse' : 'forward'
-          setTab(nextTab)
-          setPairs((current) => ({
-            ...current,
-            [nextTab]: direction === 'reverse'
-              ? { left: record.outputText, right: record.inputText }
-              : { left: record.inputText, right: record.outputText }
-          }))
-          if (meta.charset === 'utf-8' || meta.charset === 'gb2312') setCharset(meta.charset)
-          if (meta.asciiFormat === 'decimal' || meta.asciiFormat === 'hex') setAsciiFormat(meta.asciiFormat)
-          setFailed(false)
+          restoreConversion(record.inputText, record.outputText, JSON.parse(record.extraData ?? '{}'))
         } catch {
-          updatePair({ right: record.outputText })
+          const metadata = readJavaEncodingHistory(record.extraData, record.summary)
+          if (metadata) restoreConversion(record.inputText, record.outputText, metadata)
+          else updatePair({ right: record.outputText })
         }
         setHistoryOpen(false)
       }} />}

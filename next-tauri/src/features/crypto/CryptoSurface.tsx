@@ -53,6 +53,15 @@ const digestNames = {
   md5: 'MD5', sha1: 'SHA-1', sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512', sm3: 'SM3'
 } satisfies Record<HashAlgorithm, string>
 
+const javaCryptoOperations = new Map<string, readonly [CryptoTab, string]>([
+  ['SymEncrypt', ['symmetric', 'encrypt']], ['SymDecrypt', ['symmetric', 'decrypt']],
+  ['AsymEncryptPub', ['asymmetric', 'publicEncrypt']], ['AsymDecryptPri', ['asymmetric', 'privateDecrypt']],
+  ['DigestText', ['digest', 'text']],
+  ['Base64Encode', ['base', 'encode']], ['Base64Decode', ['base', 'decode']],
+  ['RandomUuid', ['random', 'uuid']], ['RandomNum', ['random', 'digits']],
+  ['RandomString', ['random', 'string']], ['RandomPassword', ['random', 'password']]
+])
+
 const reversedActions = ['decrypt', 'privateDecrypt', 'publicDecrypt', 'decode'] as const
 const legacyReversedLabels = new Set<string>(
   Object.values(cryptoMessages).flatMap((messages) =>
@@ -347,7 +356,8 @@ export function CryptoSurface() {
   }
 
   function applyCryptoHistory(record: { extraData: string | null; inputText: string; outputText: string; summary: string }): void {
-    const [historyTab, operation] = (record.extraData ?? '').split('|')
+    const [savedTab, savedOperation] = (record.extraData ?? '').split('|')
+    const [historyTab, operation] = javaCryptoOperations.get(savedOperation) ?? [savedTab, savedOperation]
     const algorithm = record.summary.trim().split(/\s+/)[0]
     if (isPairTab(historyTab)) {
       selectTab(historyTab)
