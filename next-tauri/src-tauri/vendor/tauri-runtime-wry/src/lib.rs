@@ -3697,11 +3697,11 @@ fn handle_user_message<T: UserEvent>(
         });
 
         if let Some(webview) = webview_handle {
-          if let Some((Some(new_parent_window), new_parent_window_webviews)) = windows
+          if let Some((Some(new_parent_window), new_parent)) = windows
             .0
             .borrow_mut()
             .get_mut(&new_parent_window_id)
-            .map(|w| (w.inner.clone(), &mut w.webviews))
+            .map(|w| (w.inner.clone(), w))
           {
             #[cfg(target_os = "macos")]
             let reparent_result = {
@@ -3728,7 +3728,10 @@ fn handle_user_message<T: UserEvent>(
 
             match reparent_result {
               Ok(_) => {
-                new_parent_window_webviews.push(webview);
+                new_parent.webviews.push(webview);
+                // A reparented child is sized by the host window on macOS.
+                #[cfg(target_os = "macos")]
+                new_parent.has_children.store(true, Ordering::Relaxed);
                 tx.send(Ok(())).unwrap();
               }
               Err(e) => {

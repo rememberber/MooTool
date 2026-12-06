@@ -600,8 +600,8 @@ pub fn setup(
             .join(WINDOW_STATE_FILE_NAME),
     };
     let window_state = WindowStateRepository::open(state_path)?;
-    if let Some(main) = app.get_webview_window("main") {
-        window_state.restore_window(&main)?;
+    if let Some(main) = app.get_window("main") {
+        window_state.restore_window(&main, None)?;
         if settings.general.start_maximized {
             main.maximize()
                 .map_err(|error| format!("failed to maximize main window: {error}"))?;
@@ -730,6 +730,9 @@ pub fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) 
         }
         return;
     }
+    if window.label() != "main" {
+        return;
+    }
     if matches!(
         event,
         WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
@@ -739,9 +742,6 @@ pub fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) 
         eprintln!("MooTool Next Tauri window state capture failed: {error}");
     }
 
-    if window.label() != "main" {
-        return;
-    }
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };

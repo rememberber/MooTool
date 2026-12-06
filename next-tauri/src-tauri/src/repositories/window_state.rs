@@ -7,7 +7,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tauri::{PhysicalPosition, PhysicalSize, Runtime, WebviewWindow, Window};
+use tauri::{LogicalSize, PhysicalPosition, PhysicalSize, Runtime, Window};
 use tempfile::NamedTempFile;
 
 use crate::contracts::desktop::{WindowPlacement, WindowStateFile};
@@ -91,23 +91,21 @@ impl WindowStateRepository {
         let maximized = window
             .is_maximized()
             .map_err(|error| format!("failed to inspect {label} maximized state: {error}"))?;
+        let position = window
+            .outer_position()
+            .map_err(|error| format!("failed to inspect {label} position: {error}"))?;
+        let size = window
+            .inner_size()
+            .map_err(|error| format!("failed to inspect {label} size: {error}"))?;
         let mut state = self
             .inner
             .current
             .lock()
             .map_err(|_| "window state repository poisoned".to_string())?;
 
-        if maximized && state.windows.contains_key(&label) {
-            if let Some(current) = state.windows.get_mut(&label) {
-                current.maximized = true;
-            }
+        if maximized && let Some(current) = state.windows.get_mut(&label) {
+            current.maximized = true;
         } else {
-            let position = window
-                .outer_position()
-                .map_err(|error| format!("failed to inspect {label} position: {error}"))?;
-            let size = window
-                .inner_size()
-                .map_err(|error| format!("failed to inspect {label} size: {error}"))?;
             let placement = WindowPlacement {
                 x: position.x,
                 y: position.y,
@@ -124,14 +122,27 @@ impl WindowStateRepository {
             .map_err(|_| "window state persistence worker stopped".to_string())
     }
 
-    pub fn restore_window<R: Runtime>(&self, window: &WebviewWindow<R>) -> Result<bool, String> {
+    pub fn restore_window<R: Runtime>(
+        &self,
+        window: &Window<R>,
+        minimum_size: Option<LogicalSize<f64>>,
+    ) -> Result<bool, String> {
         let Some(placement) = self.placement(window.label()) else {
             return Ok(false);
         };
         placement.validate()?;
 
+        let mut size = PhysicalSize::new(placement.width, placement.height);
+        if let Some(minimum_size) = minimum_size {
+            let scale = window.scale_factor().map_err(|error| {
+                format!("failed to read {} display scale: {error}", window.label())
+            })?;
+            let minimum = minimum_size.to_physical::<u32>(scale);
+            size.width = size.width.max(minimum.width);
+            size.height = size.height.max(minimum.height);
+        }
         window
-            .set_size(PhysicalSize::new(placement.width, placement.height))
+            .set_size(size)
             .map_err(|error| format!("failed to restore {} size: {error}", window.label()))?;
 
         let monitors = window.available_monitors().map_err(|error| {

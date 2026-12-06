@@ -7,7 +7,7 @@ use std::{
 
 use serde::Serialize;
 use sysinfo::{Pid, System};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize};
 use tokio::time::sleep;
 
 use crate::{
@@ -28,6 +28,7 @@ use crate::{
     repositories::{
         local_data::{LocalDataRepository, ProductImportRecords},
         vault::VaultRepository,
+        window_state::{WINDOW_STATE_FILE_NAME, WindowStateRepository},
     },
     state::ToolWebviewManager,
 };
@@ -486,6 +487,18 @@ async fn exercise_tool(
         detached.placement == ToolWebviewPlacement::Detached,
         "detach did not move the WebView to a native window",
     )?;
+    if tool_id == ManagedToolId::Regex {
+        let window = app
+            .get_window("tool-detached-regex")
+            .ok_or("detached window is unavailable")?;
+        let scale = window.scale_factor().map_err(|error| error.to_string())?;
+        let expected = LogicalSize::new(1100.0, 760.0).to_physical::<u32>(scale);
+        let actual = window.inner_size().map_err(|error| error.to_string())?;
+        require(
+            matches_window_size(actual, expected),
+            &format!("first detachment size {actual:?} differed from {expected:?}"),
+        )?;
+    }
     sleep(Duration::from_millis(250)).await;
     assert_session_preserved(&initial, &state.snapshot(tool_id), "detach")?;
 
@@ -1568,6 +1581,59 @@ async fn exercise_isolation(app: &AppHandle) -> Result<String, String> {
     let detached_window = app
         .get_window("tool-detached-regex")
         .ok_or("detached window is unavailable")?;
+    let scale = detached_window
+        .scale_factor()
+        .map_err(|error| error.to_string())?;
+    let normal_size = LogicalSize::new(940.0, 610.0).to_physical::<u32>(scale);
+    detached_window
+        .set_size(normal_size)
+        .map_err(|error| error.to_string())?;
+    let geometry_supports_position =
+        !cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none();
+    let moved_position = if geometry_supports_position {
+        let position = detached_window
+            .outer_position()
+            .map_err(|error| error.to_string())?;
+        let moved = PhysicalPosition::new(position.x + 32, position.y + 24);
+        detached_window
+            .set_position(moved)
+            .map_err(|error| error.to_string())?;
+        Some(moved)
+    } else {
+        None
+    };
+    let repository = app.state::<WindowStateRepository>();
+    let normal = tokio::time::timeout(CLOSE_TIMEOUT, async {
+        loop {
+            if let Some(placement) = repository.placement(detached_window.label())
+                && matches_window_size(PhysicalSize::new(placement.width, placement.height), normal_size)
+                && moved_position.is_none_or(|position| {
+                    position.x.abs_diff(placement.x) <= 4 && position.y.abs_diff(placement.y) <= 4
+                })
+            {
+                break placement;
+            }
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| format!(
+        "detached window did not save size {normal_size:?} and position {moved_position:?}. Actual size {:?}, position {:?}, saved geometry {:?}",
+        detached_window.inner_size(), detached_window.outer_position(), repository.placement(detached_window.label())
+    ))?;
+    let test_maximized = cfg!(any(target_os = "macos", target_os = "windows"));
+    if test_maximized {
+        detached_window
+            .maximize()
+            .map_err(|error| error.to_string())?;
+        tokio::time::timeout(CLOSE_TIMEOUT, async {
+            while !detached_window.is_maximized().unwrap_or(false) {
+                sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .map_err(|_| "detached window did not maximize")?;
+    }
     let main_window = app.get_window("main").ok_or("main window is unavailable")?;
     main_window.hide().map_err(|error| error.to_string())?;
     detached_window.close().map_err(|error| error.to_string())?;
@@ -1591,13 +1657,77 @@ async fn exercise_isolation(app: &AppHandle) -> Result<String, String> {
         &state.snapshot(ManagedToolId::Json),
         "background window close",
     )?;
+    repository.flush()?;
+    let state_path = app
+        .state::<NativeAcceptanceConfig>()
+        .data_root
+        .join("config")
+        .join(WINDOW_STATE_FILE_NAME);
+    let persisted = WindowStateRepository::open(state_path)?
+        .placement("tool-detached-regex")
+        .ok_or("detached window state was not persisted")?;
+    require(
+        persisted.width == normal.width
+            && persisted.height == normal.height
+            && persisted.x == normal.x
+            && persisted.y == normal.y
+            && persisted.maximized == test_maximized,
+        "recording the detached window did not preserve its normal geometry and maximized state",
+    )?;
+    detach_tool_webview_owned(app, state.inner(), cold_tool).map_err(|error| error.to_string())?;
+    let restored_window = app
+        .get_window("tool-detached-regex")
+        .ok_or("restored window is unavailable")?;
+    if test_maximized {
+        tokio::time::timeout(CLOSE_TIMEOUT, async {
+            while !restored_window.is_maximized().unwrap_or(false) {
+                sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .map_err(|_| "detached window did not restore its maximized state")?;
+        restored_window
+            .unmaximize()
+            .map_err(|error| error.to_string())?;
+    }
+    tokio::time::timeout(CLOSE_TIMEOUT, async {
+        loop {
+            if restored_window.inner_size().is_ok_and(|size| {
+                matches_window_size(size, PhysicalSize::new(normal.width, normal.height))
+            }) && (!geometry_supports_position
+                || restored_window.outer_position().is_ok_and(|position| {
+                    position.x.abs_diff(normal.x) <= 4 && position.y.abs_diff(normal.y) <= 4
+                }))
+            {
+                break;
+            }
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| {
+        format!(
+            "detached window did not restore {normal:?}. Actual size {:?}, position {:?}",
+            restored_window.inner_size(),
+            restored_window.outer_position()
+        )
+    })?;
+    assert_session_preserved(
+        &regex,
+        &state.snapshot(cold_tool),
+        "window geometry restore",
+    )?;
     close_and_wait(app, cold_tool).await;
     verify_workspace_restore(&shell).await?;
     Ok(format!(
-        "isolated sessions {} and {}; cold open, window close and workspace restore passed",
+        "isolated sessions {} and {}; cold open, window close, detached geometry and workspace restore passed",
         calculator.session_id.unwrap_or_default(),
         json.session_id.unwrap_or_default()
     ))
+}
+
+fn matches_window_size(actual: PhysicalSize<u32>, expected: PhysicalSize<u32>) -> bool {
+    actual.width.abs_diff(expected.width) <= 4 && actual.height.abs_diff(expected.height) <= 4
 }
 
 async fn verify_workspace_restore(shell: &tauri::Webview) -> Result<(), String> {

@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Mutex};
 
 use tauri::{
     AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, State, Webview,
-    WebviewUrl,
+    WebviewUrl, WindowEvent,
     webview::{PageLoadEvent, WebviewBuilder},
     window::WindowBuilder,
 };
@@ -16,6 +16,7 @@ use crate::{
             ToolWebviewSnapshot,
         },
     },
+    repositories::window_state::WindowStateRepository,
     state::ToolWebviewManager,
 };
 
@@ -23,6 +24,8 @@ const MAIN_WINDOW_LABEL: &str = "main";
 const SHELL_WEBVIEW_LABEL: &str = "main";
 const TOOL_OPERATION_RESTORE_EVENT: &str = "mootool://tool-operation-restore";
 const TOOL_WEBVIEW_PLACEMENT_EVENT: &str = "mootool://tool-webview-placement";
+const DETACHED_MIN_WIDTH: f64 = 760.0;
+const DETACHED_MIN_HEIGHT: f64 = 560.0;
 
 #[derive(Default)]
 pub struct ToolOperationRestores(Mutex<HashMap<ManagedToolId, OperationHistory>>);
@@ -371,13 +374,6 @@ pub(crate) fn detach_tool_webview_owned(
 
     let detached = ensure_detached_window(app, tool_id)?;
     let webview = tool_webview(app, tool_id)?;
-    detached
-        .set_size(
-            webview
-                .size()
-                .map_err(|error| format!("failed to read tool WebView size: {error}"))?,
-        )
-        .map_err(|error| format!("failed to match detached window size: {error}"))?;
     webview
         .reparent(&detached)
         .map_err(|error| format!("failed to detach tool WebView: {error}"))?;
@@ -390,6 +386,7 @@ pub(crate) fn detach_tool_webview_owned(
     state.mark_detached(tool_id);
     publish_placement(app, tool_id, ToolWebviewPlacement::Detached);
     focus_detached_tool_webview_owned(app, tool_id)?;
+    remember_detached_window(&detached);
     Ok(state.snapshot(tool_id))
 }
 
@@ -502,6 +499,10 @@ pub(crate) fn dock_tool_webview_with_visibility(
 
     let main = main_window(app)?;
     let webview = tool_webview(app, tool_id)?;
+    let detached = app.get_window(tool_id.detached_window_label());
+    if let Some(detached) = &detached {
+        remember_detached_window(detached);
+    }
     if !visible {
         webview.hide().map_err(|error| error.to_string())?;
     }
@@ -512,7 +513,7 @@ pub(crate) fn dock_tool_webview_with_visibility(
         .reparent(&main)
         .map_err(|error| format!("failed to dock tool WebView: {error}"))?;
     apply_docked_bounds(&webview, bounds)?;
-    if let Some(detached) = app.get_window(tool_id.detached_window_label()) {
+    if let Some(detached) = detached {
         detached
             .destroy()
             .map_err(|error| format!("failed to destroy detached tool window: {error}"))?;
@@ -622,6 +623,12 @@ pub(crate) fn close_tool_webview_owned(
     state: &ToolWebviewManager,
     tool_id: ManagedToolId,
 ) -> AppResult<ToolWebviewSnapshot> {
+    let detached = app.get_window(tool_id.detached_window_label());
+    if let Some(detached) = &detached
+        && state.snapshot(tool_id).placement == ToolWebviewPlacement::Detached
+    {
+        remember_detached_window(detached);
+    }
     if let Some(webview) = app.get_webview(tool_id.webview_label()) {
         webview
             .close()
@@ -631,7 +638,7 @@ pub(crate) fn close_tool_webview_owned(
         state.mark_visible(tool_id, false);
         super::native_desktop::end_message_board_presentation(app);
     }
-    if let Some(detached) = app.get_window(tool_id.detached_window_label()) {
+    if let Some(detached) = detached {
         detached
             .destroy()
             .map_err(|error| format!("failed to destroy detached tool window: {error}"))?;
@@ -909,15 +916,37 @@ fn ensure_detached_window(
 
     let window = WindowBuilder::new(app, tool_id.detached_window_label())
         .title(tool_id.detached_window_title())
-        .inner_size(900.0, 680.0)
-        .min_inner_size(520.0, 400.0)
+        .inner_size(1100.0, 760.0)
+        .min_inner_size(DETACHED_MIN_WIDTH, DETACHED_MIN_HEIGHT)
         .center()
         .visible(false)
         .build()
         .map_err(|error| format!("failed to create detached tool window: {error}"))?;
+    if let Some(repository) = app.try_state::<WindowStateRepository>()
+        && let Err(error) = repository.restore_window(
+            &window,
+            Some(LogicalSize::new(DETACHED_MIN_WIDTH, DETACHED_MIN_HEIGHT)),
+        )
+    {
+        eprintln!("MooTool Next Tauri could not restore detached window state: {error}");
+    }
     let app = app.clone();
     window.on_window_event(move |event| {
-        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        if matches!(
+            event,
+            WindowEvent::Moved(_)
+                | WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+        ) && app
+            .state::<ToolWebviewManager>()
+            .snapshot(tool_id)
+            .placement
+            == ToolWebviewPlacement::Detached
+            && let Some(window) = app.get_window(tool_id.detached_window_label())
+        {
+            remember_detached_window(&window);
+        }
+        if let WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -929,6 +958,17 @@ fn ensure_detached_window(
         }
     });
     Ok(window)
+}
+
+fn remember_detached_window(window: &tauri::Window) {
+    if window.is_minimized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) {
+        return;
+    }
+    if let Some(repository) = window.app_handle().try_state::<WindowStateRepository>()
+        && let Err(error) = repository.remember_window(window)
+    {
+        eprintln!("MooTool Next Tauri could not save detached window state: {error}");
+    }
 }
 
 fn return_detached_tool_to_main(

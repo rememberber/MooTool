@@ -2,9 +2,9 @@
 
 ## `tauri-runtime-wry` 2.11.4
 
-This is the crates.io source for `tauri-runtime-wry` 2.11.4 with one focused
-change in `WebviewDispatcher::reparent`: copy the current window ID and release
-its mutex before waiting for the event-loop reply.
+This is the crates.io source for `tauri-runtime-wry` 2.11.4 with two changes
+for WebView reparenting. `WebviewDispatcher::reparent` copies the current window
+ID and releases its mutex before waiting for the event-loop reply.
 
 Without the patch, a concurrent IPC reply can deadlock with WebView reparenting
 on Windows and macOS. The native acceptance suite reproduced it while detaching
@@ -12,8 +12,14 @@ the Config tool on Windows.
 
 Upstream tracking issue: <https://github.com/tauri-apps/tauri/issues/15489>
 
-Remove the `[patch.crates-io]` override and this directory once a released
-`tauri-runtime-wry` contains the upstream fix.
+On macOS, the runtime also marks the destination as a child WebView host after
+reparenting. This makes window size queries and resize events report the native
+content area so the moved WebView fills the window and window state can save
+its actual size. The native acceptance suite covers the first detached size
+and restoration of the resized window.
+
+Remove the override and directory once a released `tauri-runtime-wry` includes
+both fixes.
 
 ## `glib` 0.18.5
 
