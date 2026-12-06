@@ -4,7 +4,7 @@ import type { ProductUpdateCheck, ProductUpdateEvent } from '../../platform/cont
 import { errorMessage, toProductError } from '../../shared/errors'
 
 type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'cancelling' | 'ready' | 'installing' | 'installed'
-type UpdateMessage = 'settings.updateFailed' | 'settings.updateDownloadFailed' | 'settings.updateInstallFailed' | 'settings.updateCancelled' | 'settings.updateLinkFailed'
+type UpdateMessage = 'settings.updateFailed' | 'settings.updateDownloadFailed' | 'settings.updateInstallFailed' | 'settings.updateRestartFailed' | 'settings.updateCancelled' | 'settings.updateLinkFailed'
 
 interface ProductUpdateState {
   phase: UpdatePhase
@@ -35,6 +35,10 @@ export function useProductUpdate(): ProductUpdateState {
   return useSyncExternalStore(subscribe, getState)
 }
 
+export function useProductUpdateReady(): boolean {
+  return useSyncExternalStore(subscribe, () => state.result?.downloadReady === true)
+}
+
 export async function checkProductUpdate(): Promise<ProductUpdateCheck | undefined> {
   if (state.phase !== 'idle' && state.phase !== 'ready') return undefined
   const previousPhase = state.phase
@@ -51,10 +55,11 @@ export async function checkProductUpdate(): Promise<ProductUpdateCheck | undefin
 
 export async function downloadProductUpdate(): Promise<boolean> {
   if (state.phase !== 'idle' || state.result?.status !== 'available' || !state.result.downloadFileName) return false
+  const result = state.result
   publish({ phase: 'downloading', downloaded: 0, total: null, message: undefined })
   try {
     await productUpdateApi.download(handleProgress)
-    publish({ phase: 'ready' })
+    publish({ phase: 'ready', result: { ...result, downloadReady: true } })
     return true
   } catch (cause) {
     if (toProductError(cause).code === 'cancelled') {
@@ -84,23 +89,23 @@ export async function cancelProductUpdate(): Promise<void> {
   }
 }
 
-export async function installProductUpdate(): Promise<void> {
-  if (state.phase === 'ready') {
-    publish({ phase: 'installing', message: undefined })
+export async function installProductUpdate(expectedVersion: string | null | undefined): Promise<void> {
+  const needsInstall = state.phase === 'ready'
+  if ((!needsInstall && state.phase !== 'installed') || state.result?.latestVersion !== expectedVersion) return
+  publish({ phase: 'installing', message: undefined })
+  if (needsInstall) {
     try {
       await productUpdateApi.install()
-      publish({ phase: 'installed' })
     } catch (cause) {
       publish({ phase: 'ready', message: { key: 'settings.updateInstallFailed', detail: errorMessage(cause, 'settings.update.install') } })
       return
     }
-  } else if (state.phase !== 'installed') {
-    return
   }
   try {
     await productUpdateApi.relaunch()
+    publish({ phase: 'installed' })
   } catch (cause) {
-    publish({ message: { key: 'settings.updateInstallFailed', detail: errorMessage(cause, 'settings.update.relaunch') } })
+    publish({ phase: 'installed', message: { key: 'settings.updateRestartFailed', detail: errorMessage(cause, 'settings.update.relaunch') } })
   }
 }
 

@@ -1992,12 +1992,75 @@ test('About formats release notes and keeps download, cancellation and installat
   await expect(settings.getByText('Version 0.2.0 is available', { exact: true })).toBeVisible()
   await settings.getByRole('button', { name: 'Check for Updates', exact: true }).click()
   await expect(settings.getByRole('button', { name: 'Downloading 25%', exact: true })).toBeDisabled()
+  const sidebarInstall = page.locator('.sidebar').getByRole('button', { name: /^Install and Restart/ })
+  await expect(sidebarInstall).toHaveCount(0)
   await page.evaluate(() => window.dispatchEvent(new Event('finish-test-update')))
   await expect(settings.getByRole('button', { name: 'Install and Restart', exact: true })).toBeEnabled()
+  await expect(sidebarInstall).toBeEnabled()
   expect(await page.evaluate(() => localStorage.getItem('test-update-installed'))).toBeNull()
   await settings.getByRole('button', { name: 'Install and Restart', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: /confirm|continue|ok/i }).click()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('test-update-relaunched'))).toBe('true')
+})
+
+test('Sidebar keeps downloaded updates available and restores the tool after viewing release notes', async ({ page }) => {
+  await page.route('**/src/platform/api/updateApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      productUpdateApi.check = async () => ({
+        status: 'available', currentVersion: '0.1.0', latestVersion: '0.2.0',
+        releaseNotes: '## Bug fixes\\n\\nUpdated the editor.\\n\\n<img src="https://example.invalid/note">',
+        publishedAt: null, releaseUrl: null, downloadFileName: 'MooTool_0.2.0.app.tar.gz', downloadReady: true
+      });
+      productUpdateApi.install = async () => {
+        const count = Number(sessionStorage.getItem('test-update-installs') || 0);
+        sessionStorage.setItem('test-update-installs', String(count + 1));
+      };
+      productUpdateApi.relaunch = async () => {
+        const count = Number(sessionStorage.getItem('test-update-relaunches') || 0);
+        sessionStorage.setItem('test-update-relaunches', String(count + 1));
+        if (count === 0) throw Error('Test restart failure');
+      };
+    ` })
+  })
+  await page.goto('/')
+  const sidebar = page.locator('.sidebar')
+  await sidebar.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.settings-page').getByRole('button', { name: 'About & Updates', exact: true }).click()
+  await page.getByRole('button', { name: 'Check for Updates', exact: true }).click()
+  await sidebar.getByRole('button', { name: 'Encode', exact: true }).click()
+  const input = page.getByRole('textbox', { name: 'Native text', exact: true })
+  await input.fill('Keep this draft')
+  const install = sidebar.getByRole('button', { name: 'Install and Restart · Version 0.2.0 is ready' })
+  await install.hover()
+  const notes = page.locator('.sidebar-update-notes').and(page.getByRole('tooltip'))
+  await expect(notes.getByRole('heading', { name: 'Bug fixes' })).toBeVisible()
+  await expect(notes.locator('img')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Viewing what’s new' })).toBeVisible()
+  await expect(input).toBeHidden()
+  await notes.hover()
+  await expect(notes).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(notes).toHaveCount(0)
+  await expect(input).toHaveText('Keep this draft')
+
+  await install.focus()
+  await expect(notes).toBeVisible()
+  await page.keyboard.press('Enter')
+  const confirmation = page.getByRole('dialog', { name: 'Confirm action' })
+  await expect(confirmation).toContainText('0.2.0')
+  await confirmation.getByRole('button', { name: 'Cancel' }).click()
+  const installs = () => page.evaluate(() => sessionStorage.getItem('test-update-installs'))
+  expect(await installs()).toBeNull()
+  await expect(input).toHaveText('Keep this draft')
+
+  await install.click()
+  await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const restart = sidebar.getByRole('button', { name: 'Restart Now · Version 0.2.0 is ready' })
+  await expect(sidebar.getByRole('alert')).toHaveText('Unable to restart MooTool')
+  await restart.click()
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test-update-relaunches'))).toBe('2')
+  expect(await installs()).toBe('1')
 })
 
 test('PDF confirms splitting, explains both tabs, and exports pages in the chosen order', async ({ page, context }) => {

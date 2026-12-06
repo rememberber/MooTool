@@ -1,6 +1,4 @@
-import DOMPurify from 'dompurify'
 import { Download, ExternalLink, RefreshCw, X } from 'lucide-react'
-import { marked } from 'marked'
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../app/i18n'
 import brandLogo from '../../assets/brand/mootool-logo.png'
@@ -16,6 +14,7 @@ import {
   openProductUpdatePage,
   useProductUpdate
 } from './productUpdates'
+import { renderReleaseNotes } from './releaseNotes'
 import './aboutSettings.css'
 
 export function AboutSettings({ disabled }: { disabled: boolean }) {
@@ -28,12 +27,7 @@ export function AboutSettings({ disabled }: { disabled: boolean }) {
   const checking = phase === 'checking'
   const busy = disabled || checking || downloading || phase === 'installing'
   const percent = total && total > 0 ? Math.min(100, Math.round(downloaded * 100 / total)) : null
-  const notes = useMemo(() => result?.releaseNotes
-    ? DOMPurify.sanitize(marked.parse(result.releaseNotes, { async: false }), {
-      ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-      ALLOWED_ATTR: []
-    })
-    : '', [result?.releaseNotes])
+  const notes = useMemo(() => renderReleaseNotes(result?.releaseNotes), [result?.releaseNotes])
 
   useEffect(() => {
     let active = true
@@ -52,7 +46,7 @@ export function AboutSettings({ disabled }: { disabled: boolean }) {
 
   async function install(): Promise<void> {
     if (phase === 'installed' || await dialog.confirm(t('settings.updateConfirm', { version: result?.latestVersion ?? '' }))) {
-      await installProductUpdate()
+      await installProductUpdate(result?.latestVersion)
     }
   }
 

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   FolderCog,
   Languages,
+  Megaphone,
   PanelLeftClose,
   PanelLeftOpen,
   PanelTopClose,
@@ -58,7 +59,7 @@ import { runtimeApi } from '../platform/api/runtimeApi'
 import { historyApi } from '../platform/api/historyApi'
 import { shellToolWindows } from '../platform/api/toolWindowApi'
 import { desktopApi } from '../platform/api/desktopApi'
-import { checkProductUpdate, downloadProductUpdate } from '../features/settings/productUpdates'
+import { checkProductUpdate, downloadProductUpdate, useProductUpdateReady } from '../features/settings/productUpdates'
 import { OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
 import type { DesktopCloseDecision, DesktopCloseRequest } from '../platform/contracts/desktop'
 import { OPERATION_HISTORY_LIMIT, type OperationHistory } from '../platform/contracts/history'
@@ -110,6 +111,12 @@ const toolHosts: Array<{ id: Exclude<ToolId, 'home'>; Host: ComponentType<{ acti
 ]
 
 const SettingsSurface = lazy(() => import('../features/settings/SettingsSurface').then(({ SettingsSurface }) => ({ default: SettingsSurface })))
+const SidebarUpdateAction = lazy(() => import('../features/settings/SidebarUpdateAction'))
+
+function SidebarUpdateSlot({ onOverlayChange }: { onOverlayChange(overlay: { notes: boolean; confirming: boolean }): void }) {
+  const ready = useProductUpdateReady()
+  return ready ? <Suspense fallback={null}><SidebarUpdateAction onOverlayChange={onOverlayChange} /></Suspense> : null
+}
 
 export function App() {
   const { settings, ready: settingsReady, error: settingsError, save } = useSettings()
@@ -129,6 +136,7 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [commandActionRequest, setCommandActionRequest] = useState<{ actionId: CommandActionId; sequence: number } | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [updateOverlay, setUpdateOverlay] = useState({ notes: false, confirming: false })
   const [recentCollapsed, setRecentCollapsed] = useState(false)
   const [closeRequest, setCloseRequest] = useState<DesktopCloseRequest>()
   const [rememberCloseChoice, setRememberCloseChoice] = useState(false)
@@ -179,13 +187,10 @@ export function App() {
     const check = async () => {
       try {
         const result = await checkProductUpdate()
-        if (cancelled || result?.status !== 'available') return
+        if (cancelled || result?.status !== 'available' || result.downloadReady) return
         const version = result.latestVersion ?? ''
-        if (result.downloadReady) {
-          setNotice(t('settings.updateReadyRestart', { version }))
-        } else if (settings.general.autoDownloadUpdates && result.downloadFileName) {
-          setNotice(t('settings.updateDownloadingBackground', { version }))
-          if (await downloadProductUpdate() && !cancelled) setNotice(t('settings.updateReadyRestart', { version }))
+        if (settings.general.autoDownloadUpdates && result.downloadFileName) {
+          await downloadProductUpdate()
         } else {
           setNotice(t('settings.updateAvailable', { version }))
         }
@@ -449,7 +454,7 @@ export function App() {
       onClick: () => {
         const bounds = workspaceRef.current?.getBoundingClientRect()
         if (!bounds) return
-        const visible = activeTool === toolId && !settingsOpen && !commandPaletteOpen && !historyOpen && !customGroupsOpen && !closeRequest
+        const visible = activeTool === toolId && !workspaceOverlayOpen
         const { x, y, width, height } = bounds
         void toolWindows.toggle(toolId, { x, y, width, height }, visible)
           .catch((cause: unknown) => setNotice(errorMessage(cause)))
@@ -474,6 +479,9 @@ export function App() {
     settingsOpen ? 'app-shell--settings' : '',
     `app-shell--nav-${settings.layout.navigationStyle}`
   ].filter(Boolean).join(' ')
+  const workspaceOverlayOpen = settingsOpen || commandPaletteOpen || historyOpen || customGroupsOpen || closeRequest || updateOverlay.confirming || updateOverlay.notes
+  const showUpdateNotesPlaceholder = updateOverlay.notes && !settingsOpen && activeTool !== null && activeTool !== 'home'
+    && (activeTool === 'webview-lab' || !toolWindows.detached.has(activeTool))
 
   return (
     <main className={shellClassName}>
@@ -596,6 +604,7 @@ export function App() {
           )}
         </div>
 
+        <SidebarUpdateSlot onOverlayChange={setUpdateOverlay} />
         <footer className="sidebar-footer">
           <div className="brand-lockup brand-mark">
             <img className="brand-symbol" src={brandLogo} alt="" aria-hidden="true" draggable={false} />
@@ -632,10 +641,17 @@ export function App() {
           <HomePage runtimeInfo={runtimeInfo} />
         </div>
         {toolHosts.map(({ id, Host }) => visitedTools.has(id) && (
-          <div className={!settingsOpen && activeTool === id ? 'view-layer' : 'view-layer view-layer--hidden'} key={id}>
-            <Host active={!settingsOpen && activeTool === id && !commandPaletteOpen && !historyOpen && !customGroupsOpen && !closeRequest} />
+          <div className={!settingsOpen && activeTool === id && !showUpdateNotesPlaceholder ? 'view-layer' : 'view-layer view-layer--hidden'} key={id}>
+            <Host active={activeTool === id && !workspaceOverlayOpen} />
           </div>
         ))}
+        {showUpdateNotesPlaceholder && (
+          <section className="update-notes-workspace-placeholder" role="status">
+            <span><Megaphone size={30} aria-hidden="true" /></span>
+            <h1>{t('shell.updateNotesTitle')}</h1>
+            <p>{t('shell.updateNotesDetail', { tool: resolveToolName(activeTool) })}</p>
+          </section>
+        )}
         {settingsView && <div className={settingsOpen ? 'view-layer' : 'view-layer view-layer--hidden'}>
           <Suspense fallback={<div className="workspace-loading">{t('settings.loading')}</div>}>
             <SettingsSurface categoryRequest={settingsView} onBack={() => setSettingsView(undefined)} />
