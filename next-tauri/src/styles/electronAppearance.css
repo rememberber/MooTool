@@ -544,8 +544,7 @@ select {
 :root .text-diff-toolbar,
 :root .code-runtime-toolbar,
 :root .quick-note-main-toolbar,
-:root .host-toolbar,
-:root .image-toolbar {
+:root .host-toolbar {
   align-items: center;
   min-height: 48px;
   margin: 0;

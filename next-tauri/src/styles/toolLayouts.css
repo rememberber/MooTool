@@ -263,7 +263,6 @@
 }
 
 .http-workbench,
-.image-workbench,
 .quick-note-workbench {
   padding: 0;
   gap: 0;
@@ -277,8 +276,6 @@
 
 .http-workbench .http-workspace-layout,
 .http-workbench .http-editor-grid,
-.image-workbench .image-layout,
-.image-workbench .image-preview,
 .quick-note-workbench .quick-note-layout,
 .quick-note-workbench .quick-note-editor {
   height: 100%;
@@ -290,14 +287,9 @@
 }
 
 .http-workbench .http-collection-panel,
-.image-workbench .image-library,
 .quick-note-workbench .quick-note-sidebar {
   background: var(--surface-soft);
   border-right: 1px solid var(--border-soft);
-}
-
-.image-workbench .image-layout {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .quick-note-workbench .quick-note-editor {

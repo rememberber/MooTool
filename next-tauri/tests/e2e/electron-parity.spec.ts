@@ -1825,6 +1825,48 @@ async function openImageBatchFixture(page: Page, mode: 'fail' | 'pause' | 'svg')
   return library
 }
 
+test('image workspace fills the window and keeps the same canvas when hiding the library', async ({ page }) => {
+  await page.setViewportSize({ width: 1192, height: 920 })
+  await page.goto('/?surface=image')
+  const workspace = page.locator('.image-workbench')
+  const toolbar = workspace.locator('.image-toolbar')
+  const gallery = workspace.locator('.image-library')
+  const preview = workspace.locator('.image-preview')
+  const canvas = preview.locator('.image-preview-canvas')
+  const toggle = toolbar.getByRole('button', { name: 'Show or hide image list', exact: true })
+  const separator = workspace.getByRole('separator')
+
+  await expect(gallery).toBeVisible()
+  expect(Math.round((await gallery.boundingBox())!.width)).toBe(274)
+  for (const selector of ['.image-library > header', '.image-library > footer', '.image-preview > footer']) {
+    expect((await workspace.locator(selector).boundingBox())!.height).toBe(40)
+  }
+  expect(await preview.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBe(await workspace.evaluate((el) => el.getBoundingClientRect().bottom))
+
+  await separator.press('ArrowRight')
+  const width = () => gallery.evaluate((el) => el.getBoundingClientRect().width)
+  await expect.poll(width).toBeGreaterThan(274)
+  const resized = await width()
+  await canvas.evaluate((el) => { el.setAttribute('data-test-original-canvas', 'yes') })
+  await toggle.click()
+  await expect(gallery).toHaveCount(0)
+  await expect(separator).toHaveCount(0)
+  await expect(canvas).toHaveAttribute('data-test-original-canvas', 'yes')
+  await expect.poll(async () => (await preview.boundingBox())!.width).toBe(1192)
+  await toggle.click()
+  await expect.poll(width).toBe(resized)
+  await expect(canvas).toHaveAttribute('data-test-original-canvas', 'yes')
+
+  await page.setViewportSize({ width: 480, height: 650 })
+  await expect.poll(() => toolbar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
+  const lastCommand = toolbar.getByRole('button', { name: 'To Base64', exact: true })
+  await lastCommand.scrollIntoViewIfNeeded()
+  await expect.poll(() => toolbar.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+  const bounds = (await preview.boundingBox())!
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(480)
+})
+
 test('image gallery imports BMP copies and zooms around the preview pointer', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 750 })
   await page.goto('/?surface=image')
@@ -1846,6 +1888,8 @@ test('image gallery imports BMP copies and zooms around the preview pointer', as
   const preview = page.locator('.image-preview')
   const bitmap = preview.getByRole('img', { name: 'sample.bmp', exact: true })
   await expect(bitmap).toBeVisible()
+  await expect(page.locator('.image-notice').getByRole('status')).toBeVisible()
+  expect(await preview.evaluate(el => el.getBoundingClientRect().bottom)).toBe(750)
   await expect(preview.locator('footer')).toContainText(/Fit.*\d+%/i)
   const fit = await bitmap.boundingBox()
   expect(fit!.width).toBeLessThan(width)
@@ -1853,7 +1897,7 @@ test('image gallery imports BMP copies and zooms around the preview pointer', as
   await preview.getByRole('button', { name: 'Zoom in', exact: true }).click()
   const enlarged = await bitmap.boundingBox()
   expect(enlarged!.width / fit!.width).toBeCloseTo(1.1, 2)
-  await preview.getByRole('button', { name: 'Fit to window', exact: true }).click()
+  await preview.getByRole('button', { name: 'Fit window', exact: true }).click()
   await expect.poll(async () => Math.round((await bitmap.boundingBox())!.width)).toBe(Math.round(fit!.width))
 
   const sample = { x: Math.round(fit!.x + fit!.width * 0.42), y: Math.round(fit!.y + fit!.height * 0.4) }
@@ -1867,9 +1911,9 @@ test('image gallery imports BMP copies and zooms around the preview pointer', as
   const zoomed = (await bitmap.boundingBox())!
   expect(Math.abs(zoomed.x + zoomed.width * xRatio - sample.x)).toBeLessThan(2)
   expect(Math.abs(zoomed.y + zoomed.height * yRatio - sample.y)).toBeLessThan(2)
-  await preview.getByRole('button', { name: 'Actual size', exact: true }).click()
+  await preview.getByRole('button', { name: 'Original size', exact: true }).click()
   await expect.poll(async () => (await bitmap.boundingBox())!.width).toBe(width)
-  await preview.getByRole('button', { name: 'Fit to window', exact: true }).click()
+  await preview.getByRole('button', { name: 'Fit window', exact: true }).click()
 
   const download = page.waitForEvent('download')
   await bitmap.dblclick()

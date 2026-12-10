@@ -8,6 +8,7 @@ interface ResizableColumnsProps {
   legacyId?: string
   className?: string
   stacked?: boolean
+  primaryCollapsed?: boolean
   overlayDivider?: boolean
   initialPrimary: number
   defaultSizes?: [number, number]
@@ -19,7 +20,7 @@ interface ResizableColumnsProps {
 export function ResizableColumns({
   id,
   legacyId,
-  className = '', stacked = false, overlayDivider = false,
+  className = '', stacked = false, primaryCollapsed = false, overlayDivider = false,
   initialPrimary,
   defaultSizes,
   minPrimary = 180,
@@ -83,10 +84,11 @@ export function ResizableColumns({
     <section
       ref={containerRef}
       className={`resizable-columns ${dragging ? 'resizable-columns--dragging' : ''} ${className}`.trim()}
-      data-pane-layout={stacked ? 'stacked' : undefined} style={{ gridTemplateColumns: stacked ? undefined : columns }}
+      data-pane-layout={stacked && !primaryCollapsed ? 'stacked' : undefined}
+      style={{ gridTemplateColumns: primaryCollapsed ? 'minmax(0, 1fr)' : stacked ? undefined : columns }}
     >
-      {panels[0]}
-      {!stacked && <div
+      {!primaryCollapsed && panels[0]}
+      {!primaryCollapsed && !stacked && <div
         className={overlayDivider ? 'resize-separator resize-separator--overlay' : 'resize-separator'}
         role="separator"
         aria-label={t('layout.resizePanels')}

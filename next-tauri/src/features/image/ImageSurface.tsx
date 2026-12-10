@@ -8,9 +8,8 @@ import {
   List,
   ImageDown,
   ImagePlus,
-  ImageUp,
   Maximize2,
-  Scaling,
+  Minimize2,
   Minus,
   Pencil,
   Pin,
@@ -28,7 +27,7 @@ import {
 import { Image as TauriImage } from '@tauri-apps/api/image'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readImage as readClipboardImage, writeImage as writeClipboardImage } from '@tauri-apps/plugin-clipboard-manager'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   useLocalizedMessages,
   type LocalizedMessageKey,
@@ -66,6 +65,7 @@ import {
 import { imageMessages } from './imageMessages'
 import { runImageBatch, startImageBatch } from './imageBatch'
 import { useImagePreviewZoom } from './useImagePreviewZoom'
+import './imageWorkspace.css'
 
 type ImageMessageKey = LocalizedMessageKey<typeof imageMessages>
 type ImageNotice = { key: ImageMessageKey; values?: MessageValues } | { raw: string }
@@ -91,16 +91,6 @@ function batchCounts(progress: ImageBatchProgress) {
     completed: progress.completed, total: progress.total,
     succeeded: progress.succeeded, failed: progress.failures.length
   }
-}
-
-function ImageWorkspace({ listVisible, children }: { listVisible: boolean; children: [ReactElement, ReactElement] }) {
-  if (!listVisible) return <div className="image-split image-split--collapsed">{children[1]}</div>
-  return (
-    <ResizableColumns id="image-library" className="image-split" initialPrimary={230} defaultSizes={[230, 770]} minPrimary={180} minSecondary={360}>
-      {children[0]}
-      {children[1]}
-    </ResizableColumns>
-  )
 }
 
 export function ImageSurface() {
@@ -155,6 +145,7 @@ export function ImageSurface() {
   const [ocrSource, setOcrSource] = useState<OcrSource | null>(null)
   const ocrHint = !ocrStatus ? t('ocr.working') : ocrStatus.available ? t('ocr.local') : t(`ocr.unavailable.${ocrStatus.reason ?? 'component'}`)
   const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
+  const noticeVisible = 'raw' in notice || notice.key !== 'notice.ready'
   const base64ExportValue = current
     ? base64DataUrl ? current.dataUrl : current.dataUrl.slice(current.dataUrl.indexOf(',') + 1)
     : ''
@@ -182,6 +173,11 @@ export function ImageSurface() {
     batchController.current = undefined
   }, [])
   useEffect(() => { void ocrApi.status().then(setOcrStatus).catch(() => setOcrStatus({ available: false, engine: null, languages: [], reason: 'component' })) }, [])
+  useEffect(() => {
+    if (failed || !noticeVisible) return
+    const timer = window.setTimeout(() => setNotice({ key: 'notice.ready' }), 3000)
+    return () => window.clearTimeout(timer)
+  }, [failed, notice, noticeVisible])
 
   const processingNames = useMemo(() => selected.length ? selected : current ? [current.name] : [], [current, selected])
   const session = useMemo(() => ({
@@ -685,41 +681,42 @@ export function ImageSurface() {
         <button type="button" disabled={busy} onClick={() => openPanel('base64-import')}><ImageDown />{t('action.importBase64')}</button>
         {!desktop && <input ref={fileInput} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,.bmp"
           onChange={(event) => { void importFiles([...event.target.files ?? []]); event.target.value = '' }} />}
-        {desktop && <button type="button" disabled={!processingNames.length || busy || pinning} title={t('pin.hint')}
-          onClick={() => void pinSelectedImages()}><Pin />{t('action.pin')}</button>}
+        <button type="button" disabled={!desktop || !processingNames.length || busy || pinning} title={t('pin.hint')}
+          onClick={() => void pinSelectedImages()}><Pin />{t('action.pin')}</button>
         <span className="image-toolbar-spacer" data-tauri-drag-region aria-hidden="true" />
         <button type="button" disabled={!current || busy || !ocrStatus?.available} title={ocrHint} onClick={() => current && setOcrSource(current)}><ScanText />{t('ocr.title')}</button>
         <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('svg')}><Shapes />{t('action.vectorize')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('resize')}><Scaling />{t('action.resize')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('compress')}><Minus />{t('action.compress')}</button>
+        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('resize')}><Maximize2 />{t('action.resize')}</button>
+        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('compress')}><Minimize2 />{t('action.compress')}</button>
         <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('watermark')}><Type />{t('action.watermark')}</button>
         <button type="button" disabled={!current || busy} onClick={() => void saveCurrent()}><Save />{t('action.save')}</button>
         <button type="button" disabled={!current} onClick={() => void copyImage()}><ClipboardCopy />{t('action.copy')}</button>
-        <button type="button" disabled={!current || busy} onClick={() => openPanel('base64-export')}><ImageUp />{t('action.exportBase64')}</button>
+        <button type="button" disabled={!current || busy} onClick={() => openPanel('base64-export')}><Upload />{t('action.exportBase64')}</button>
       </div>
       <section className="image-layout">
         {nativeDragActive && <div className="image-drop-overlay"><Upload /><strong>{t('drop.title')}</strong><span>{t('drop.hint')}</span></div>}
-        <ImageWorkspace listVisible={listVisible}>
+        <ResizableColumns id="image-library" className={listVisible ? 'image-split' : 'image-split image-split--collapsed'}
+          initialPrimary={230} defaultSizes={[230, 770]} minPrimary={180} minSecondary={360} primaryCollapsed={!listVisible} overlayDivider>
         <aside className="image-library">
           <header>
             <strong>{t('library.title')}</strong>
             <button type="button" disabled={busy} aria-label={t('action.importImages')} title={t('action.importImages')} onClick={() => void selectImages()}><ImagePlus /></button>
           </header>
-          <div>
+          <div className="image-library-list">
             {assets.length ? assets.map((asset) => (
               <article className={current?.name === asset.name ? 'image-library-item image-library-item--active' : 'image-library-item'} key={asset.name}>
                 <input type="checkbox" aria-label={t('library.select', { name: asset.name })} checked={selected.includes(asset.name)} onChange={(event) => toggleSelection(asset.name, event.target.checked)} />
                 <button type="button" onClick={() => void selectAsset(asset.name)}>
                   <FileImage />
-                  <span><strong>{asset.name}</strong><small>{asset.width}×{asset.height} · {formatBytes(asset.sizeBytes)}</small></span>
+                  <span><strong>{asset.name}</strong><small>{asset.width} × {asset.height} · {formatBytes(asset.sizeBytes)}</small></span>
                 </button>
               </article>
-            )) : <div className="image-empty">{t('library.empty')}</div>}
+            )) : <div className="image-library-empty">{t('library.empty')}</div>}
           </div>
           <footer>
-            <button type="button" disabled={!current} title={t('action.rename')} onClick={() => void renameCurrent()}><Pencil /></button>
-            <button type="button" disabled={!processingNames.length} title={t('action.export')} onClick={() => void exportSelected()}><Download /></button>
-            <button type="button" disabled={!processingNames.length} title={t('action.delete')} onClick={() => void deleteSelected()}><Trash2 /></button>
+            <button type="button" disabled={!current} aria-label={t('action.rename')} title={t('action.rename')} onClick={() => void renameCurrent()}><Pencil /></button>
+            <button type="button" disabled={!processingNames.length} aria-label={t('action.export')} title={t('action.export')} onClick={() => void exportSelected()}><Download /></button>
+            <button className="image-delete-button" type="button" disabled={!processingNames.length} aria-label={t('action.delete')} title={t('action.delete')} onClick={() => void deleteSelected()}><Trash2 /></button>
           </footer>
         </aside>
         <section className="image-preview">
@@ -729,7 +726,7 @@ export function ImageSurface() {
             }}>
             {current
               ? <img src={current.dataUrl} alt={current.name} style={{ width: `${current.width * effectiveZoom}px`, height: `${current.height * effectiveZoom}px` }} />
-              : <div className="image-empty"><FileImage />{t('preview.empty')}</div>}
+              : <div className="image-preview-placeholder"><FileImage /><span>{t('preview.empty')}</span></div>}
           </div>
           <footer>
             <button type="button" aria-label={t('action.zoomIn')} title={t('action.zoomIn')} disabled={!current} onClick={zoomIn}><Plus /></button>
@@ -739,7 +736,7 @@ export function ImageSurface() {
             <span>{current ? `${current.width} × ${current.height} · ${formatBytes(current.sizeBytes)} · ${fit ? `${t('preview.fit')} · ` : ''}${Math.round(effectiveZoom * 100)}%` : ''}</span>
           </footer>
         </section>
-        </ImageWorkspace>
+        </ResizableColumns>
       </section>
       {panel && (
           <ProcessingDialog mode={panel} onClose={() => { if (!busy) setPanel(null) }} footer={panelFooter}>
@@ -800,9 +797,13 @@ export function ImageSurface() {
           })}
         </ul>}
       </ToolDialog>}
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'} role="status">
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-      </footer>
+      {noticeVisible && !batch && !ocrSource && (!failed || !panel) && (
+        <div className={failed ? 'image-notice image-notice--error' : 'image-notice'}>
+          {failed ? <TriangleAlert size={18} /> : <CheckCircle2 size={18} />}
+          <span role={failed ? 'alert' : 'status'}>{noticeText}</span>
+          <button type="button" aria-label={t('dialog.close')} onClick={() => succeed('notice.ready')}><X size={15} /></button>
+        </div>
+      )}
       {ocrSource && <ImageOcrDialog source={ocrSource} status={ocrStatus} onClose={() => setOcrSource(null)} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
