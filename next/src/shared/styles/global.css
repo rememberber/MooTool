@@ -3918,7 +3918,7 @@ select:not([multiple]) {
 .regex-controls > label,
 .regex-source > span,
 .cron-expression-panel > label,
-.diff-editor-grid > div > span,
+.diff-editor-pane__header > span,
 .calculator-expression > label {
   color: var(--text-muted);
   font-size: 11px;
@@ -4190,7 +4190,7 @@ select:not([multiple]) {
 .diff-workspace { overflow: hidden; }
 .diff-toolbar {
   display: grid;
-  grid-template-columns: max-content max-content max-content minmax(90px, 1fr);
+  grid-template-columns: max-content max-content minmax(0, max-content) minmax(90px, 1fr);
   align-items: center;
   gap: 8px;
   min-height: 50px;
@@ -4211,6 +4211,10 @@ select:not([multiple]) {
 
 .diff-toolbar__tail {
   justify-content: flex-end;
+}
+
+.diff-toolbar__options {
+  flex-wrap: wrap;
 }
 
 .diff-toolbar__drag-zone {
@@ -4244,6 +4248,9 @@ select:not([multiple]) {
 .diff-content { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
 .diff-content--unified { display: grid; grid-template-rows: minmax(190px, 1.15fr) minmax(150px, 0.85fr); }
 .diff-editor-grid > .diff-editor-pane { gap: 7px; padding: 10px; }
+.diff-editor-pane__header { display: flex; align-items: center; gap: 4px; }
+.diff-editor-pane__header > span { margin-right: auto; }
+.diff-editor-pane__header button:disabled { opacity: 0.45; cursor: default; }
 .diff-editor-pane > .diff-editor { flex: 1; }
 .diff-unified-pane { display: flex; min-width: 0; min-height: 0; flex-direction: column; gap: 7px; padding: 9px 10px 10px; border-top: 1px solid var(--border-soft); }
 .diff-unified-pane > span { color: var(--text-muted); font-size: 11px; font-weight: 600; }
@@ -4284,7 +4291,6 @@ select:not([multiple]) {
 
   .diff-toolbar__options {
     grid-area: options;
-    flex-wrap: wrap;
   }
 
   .diff-toolbar__tail {
@@ -9977,7 +9983,7 @@ select:not([multiple]) {
 .regex-controls > label,
 .regex-source > span,
 .cron-expression-panel > label,
-.diff-editor-grid > div > span {
+.diff-editor-pane__header > span {
   font-size: var(--tool-control-font-size);
 }
 

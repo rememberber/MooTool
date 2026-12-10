@@ -76,6 +76,7 @@ export type TextCodeEditorProps = {
   onDrop?: (event: DragEvent) => void
   onPasteText?: (value: string) => void
   onPaste?: (event: ClipboardEvent) => void
+  transformPastedDocument?: (value: string) => string
   onKeyDown?: (event: KeyboardEvent) => void
   onScroll?: (scroll: TextCodeEditorScroll) => void
   onViewStateChange?: (state: CodeEditorViewState) => void
@@ -169,6 +170,7 @@ export const TextCodeEditor = forwardRef<TextCodeEditorHandle, TextCodeEditorPro
     onDrop,
     onPasteText,
     onPaste,
+    transformPastedDocument,
     onKeyDown,
     onScroll,
     onViewStateChange
@@ -182,6 +184,7 @@ export const TextCodeEditor = forwardRef<TextCodeEditorHandle, TextCodeEditorPro
   const onDropRef = useRef(onDrop)
   const onPasteTextRef = useRef(onPasteText)
   const onPasteRef = useRef(onPaste)
+  const transformPastedDocumentRef = useRef(transformPastedDocument)
   const onKeyDownRef = useRef(onKeyDown)
   const onScrollRef = useRef(onScroll)
   const onViewStateChangeRef = useRef(onViewStateChange)
@@ -202,6 +205,7 @@ export const TextCodeEditor = forwardRef<TextCodeEditorHandle, TextCodeEditorPro
   onDropRef.current = onDrop
   onPasteTextRef.current = onPasteText
   onPasteRef.current = onPaste
+  transformPastedDocumentRef.current = transformPastedDocument
   onKeyDownRef.current = onKeyDown
   onScrollRef.current = onScroll
   onViewStateChangeRef.current = onViewStateChange
@@ -239,6 +243,18 @@ export const TextCodeEditor = forwardRef<TextCodeEditorHandle, TextCodeEditorPro
           metricsCompartment.of(editorMetrics(initial.fontFamily, initial.fontSize, initial.lineHeight)),
           externalDecorations,
           EditorState.tabSize.of(4),
+          EditorState.transactionFilter.of((transaction) => {
+            const transform = transformPastedDocumentRef.current
+            if (!transform || !transaction.docChanged || !transaction.isUserEvent('input.paste')) return transaction
+
+            const document = transaction.newDoc
+            const pastedValue = document.toString()
+            const insert = transform(pastedValue)
+            return insert === pastedValue ? transaction : [transaction, {
+              changes: { from: 0, to: document.length, insert },
+              sequential: true
+            }]
+          }),
           EditorView.domEventHandlers({
             dragover: (event) => {
               onDragOverRef.current?.(event)

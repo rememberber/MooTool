@@ -80,6 +80,47 @@ test('text diff runs in a cancellable worker and keeps the latest inputs', async
   await expect(page.getByRole('button', { name: '取消', exact: true })).toHaveCount(0)
 })
 
+test('text diff sorts each pane and applies paste preferences in a single undoable edit', async () => {
+  await page.locator('.tool-button').filter({ hasText: '文本对比' }).click()
+  const left = page.getByRole('textbox', { name: '原始文本', exact: true })
+  const right = page.getByRole('textbox', { name: '新文本', exact: true })
+  const formatOnPaste = page.getByRole('checkbox', { name: '粘贴时格式化 JSON' })
+  const sortOnPaste = page.getByRole('combobox', { name: '粘贴后自动排序' })
+  await left.fill('c\na\nb')
+  await right.fill('{"a":1,"z":2}')
+  await page.getByRole('group', { name: '原始文本', exact: true }).getByRole('button', { name: /^升序排序/ }).click()
+  await page.getByRole('group', { name: '新文本', exact: true }).getByRole('button', { name: /^降序排序/ }).click()
+  await expect(left.locator('.cm-line')).toHaveText(['a', 'b', 'c'])
+  await expect(right).toHaveText('{"z":2,"a":1}')
+
+  await expect(formatOnPaste).toBeChecked()
+  await expect(sortOnPaste).toHaveValue('off')
+  await sortOnPaste.selectOption('ascending')
+  for (const [editor, value] of [[left, '{"z":2,"a":1}'], [right, '{"a":1,"z":2}']] as const) {
+    await editor.press('ControlOrMeta+A')
+    await editor.evaluate((element, text) => {
+      const clipboard = new DataTransfer()
+      clipboard.setData('text/plain', text)
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }))
+    }, value)
+    await expect(editor.locator('.cm-line')).toHaveText(['{', '"a": 1,', '"z": 2', '}'])
+  }
+  await expect(page.locator('.diff-status')).toContainText('共发现 0 处差异')
+  await right.press('ControlOrMeta+z')
+  await expect(right).toHaveText('{"z":2,"a":1}')
+
+  await formatOnPaste.uncheck()
+  await sortOnPaste.selectOption('descending')
+  await right.press('ControlOrMeta+A')
+  await right.evaluate((element) => {
+    const clipboard = new DataTransfer()
+    clipboard.setData('text/plain', 'a\nc\nb')
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }))
+  })
+  await expect(right.locator('.cm-line')).toHaveText(['c', 'b', 'a'])
+  await expect(left.locator('.cm-line')).toHaveText(['{', '"a": 1,', '"z": 2', '}'])
+})
+
 test('PDF background jobs inspect, merge, split and cancel without changing destinations', async () => {
   const source = await PDFDocument.create()
   for (let i = 0; i < 40; i++) source.addPage([320 + i, 480])
