@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import type { MessageBoxOptions } from 'electron'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,6 +16,7 @@ test.beforeEach(async ({}, testInfo) => {
     env: { ...process.env, NODE_ENV: 'test', MOOTOOL_TOOL_VIEWS: testInfo.title.includes('detached') ? '1' : '0' }
   })
   main = await app.firstWindow()
+  await main.evaluate(() => window.mootool.updateSettings({ general: { language: 'zh-CN' } }))
   await main.evaluate(async () => {
     for (const [name, width, height, color] of [
       ['landscape.png', 320, 180, '#126ac6'],
@@ -118,6 +120,49 @@ test('saves and pins a confirmed screenshot and discards a cancelled selection',
   const name = await image.getAttribute('alt')
   await expect(main.locator('.image-canvas img')).toHaveAttribute('alt', name!)
   await expect(main.locator('.image-list-item').getByText(name!, { exact: true })).toBeVisible()
+})
+
+test('restores the workbench after capture source errors and offers macOS permission recovery', async () => {
+  const failures = await app.evaluate(async ({ BrowserWindow, desktopCapturer, dialog, shell, systemPreferences }) => {
+    const workbench = BrowserWindow.getAllWindows()[0]
+    let lastDialog: MessageBoxOptions | undefined
+    let wasVisibleAtDialog = false
+    const openedSettings: string[] = []
+    dialog.showMessageBox = async (windowOrOptions, options?: MessageBoxOptions) => {
+      lastDialog = options ?? windowOrOptions as MessageBoxOptions
+      wasVisibleAtDialog = workbench.isVisible()
+      return { response: 0, checkboxChecked: false }
+    }
+    shell.openExternal = async url => { openedSettings.push(url) }
+    desktopCapturer.getSources = async () => { throw new Error('Failed to get sources.') }
+
+    const results = []
+    const mac = process.platform === 'darwin'
+    for (const permission of mac ? ['granted', 'denied'] as const : ['granted'] as const) {
+      if (mac) systemPreferences.getMediaAccessStatus = () => permission
+      lastDialog = undefined
+      wasVisibleAtDialog = false
+      await workbench.webContents.executeJavaScript('window.mootool.captureAndPinScreen()')
+      results.push({ dialog: lastDialog, wasVisibleAtDialog, openedSettings: [...openedSettings] })
+    }
+    return results
+  })
+
+  expect(failures[0]).toMatchObject({
+    dialog: { message: '无法读取屏幕画面，请稍后重试。', buttons: ['关闭'] },
+    wasVisibleAtDialog: true,
+    openedSettings: []
+  })
+  if (process.platform === 'darwin') {
+    expect(failures[1]).toMatchObject({
+      dialog: { message: 'MooTool 需要录屏权限', buttons: ['打开系统设置', '关闭'] },
+      wasVisibleAtDialog: true,
+      openedSettings: [expect.stringMatching(/^x-apple\.systempreferences:.*\?Privacy_ScreenCapture$/)]
+    })
+  }
+  expect(app.windows()).toEqual([main])
+  await expect(main.locator('.image-list-item')).toHaveCount(2)
+  await expect(main.getByRole('button', { name: '截图', exact: true })).toBeEnabled()
 })
 
 test('pins each selected image from a detached tool and closes the pins independently', async () => {

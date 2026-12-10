@@ -36,6 +36,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray,
   utilityProcess,
   type WebContents,
@@ -1978,6 +1979,12 @@ async function checkForUpdatesAndBroadcast(automatic = false): Promise<void> {
   }
 }
 
+class ScreenCaptureSourceError extends Error {
+  constructor(readonly messageKey: 'image.captureFailed' | 'image.captureUnavailable', cause?: unknown) {
+    super(messageKey, { cause })
+  }
+}
+
 function startScreenCapture(owner: BaseWindow | null, mode: 'capture'): Promise<SelectedScreenCapture | null>
 function startScreenCapture(owner: BaseWindow | null, mode: 'color-picker'): Promise<string | null>
 async function startScreenCapture(owner: BaseWindow | null, mode: ScreenOverlayMode): Promise<ScreenOverlayResult> {
@@ -2004,19 +2011,58 @@ async function startScreenCapture(owner: BaseWindow | null, mode: ScreenOverlayM
       types: ['screen'],
       thumbnailSize: { width: maxWidth, height: maxHeight },
       fetchWindowIcons: false
+    }).catch((error: unknown) => {
+      throw new ScreenCaptureSourceError('image.captureFailed', error)
     })
     if (screenCaptureSession !== session) return promise
     const availableSources = sources.filter(source => !source.thumbnail.isEmpty())
     if (!displays.length || !availableSources.length) {
-      throw new Error(messages[store.get('settings').general.language]['image.captureUnavailable'])
+      throw new ScreenCaptureSourceError('image.captureUnavailable')
     }
     await showScreenCaptureOverlays(session, displays, availableSources)
   } catch (error) {
     if (screenCaptureSession !== session) return promise
+    if (error instanceof ScreenCaptureSourceError) {
+      try {
+        restoreScreenCaptureWindows(session.hiddenWindows, session.focusedWindow)
+        await showScreenCaptureSourceError(mode, session.focusedWindow, error)
+      } finally {
+        if (screenCaptureSession === session) finishScreenCapture(null, false)
+      }
+      return promise
+    }
     finishScreenCapture(null)
     throw error
   }
   return promise
+}
+
+async function showScreenCaptureSourceError(mode: ScreenOverlayMode, owner: BaseWindow | null, error: ScreenCaptureSourceError): Promise<void> {
+  const permission = process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : null
+  const needsPermission = permission === 'denied' || permission === 'restricted' || permission === 'not-determined'
+  if (error.cause) console.warn('Unable to get screen capture sources:', error.cause, { permission })
+
+  const text = messages[store.get('settings').general.language]
+  const options = {
+    type: 'warning' as const,
+    title: text[mode === 'capture' ? 'image.screenshot' : 'color.picker'],
+    message: text[needsPermission ? 'image.capturePermissionRequired' : error.messageKey],
+    detail: needsPermission ? text['image.capturePermissionHelp'] : undefined,
+    buttons: needsPermission ? [text['image.captureOpenSettings'], text['common.close']] : [text['common.close']],
+    cancelId: needsPermission ? 1 : 0,
+    noLink: true
+  }
+  const { response } = await (owner && !owner.isDestroyed() && owner.isVisible()
+    ? dialog.showMessageBox(owner, options)
+    : dialog.showMessageBox(options))
+  if (!needsPermission || response !== 0 || isQuitting) return
+
+  const pane = Number.parseInt(process.getSystemVersion(), 10) >= 13
+    ? 'com.apple.settings.PrivacySecurity.extension'
+    : 'com.apple.preference.security'
+  await shell.openExternal(`x-apple.systempreferences:${pane}?Privacy_ScreenCapture`).catch((error: unknown) => {
+    console.warn('Unable to open screen recording settings:', error)
+  })
 }
 
 async function showScreenCaptureOverlays(
