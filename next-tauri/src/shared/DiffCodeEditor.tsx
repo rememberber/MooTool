@@ -12,6 +12,7 @@ import {
 } from '@codemirror/view'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { electronCodeHighlighting } from './codeHighlight'
+import { transformPastedDocument } from './transformPastedDocument'
 
 export type DiffEditorDecoration = {
   from: number
@@ -67,6 +68,7 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
   readOnly?: boolean
   onChange?: (value: string) => void
   onScroll?: (scroll: DiffEditorScroll) => void
+  preparePaste?: (document: string) => string
 }>(function DiffCodeEditor({
   value,
   ariaLabel,
@@ -76,16 +78,19 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
   className = 'git-diff-editor',
   readOnly = true,
   onChange,
-  onScroll
+  onScroll,
+  preparePaste
 }, ref) {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onScrollRef = useRef(onScroll)
   const onChangeRef = useRef(onChange)
+  const preparePasteRef = useRef(preparePaste)
   const extensionsRef = useRef(extensions)
   const valueRef = useRef(value)
   onScrollRef.current = onScroll
   onChangeRef.current = onChange
+  preparePasteRef.current = preparePaste
   extensionsRef.current = extensions
   valueRef.current = value
 
@@ -120,7 +125,11 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
           highlightActiveLineGutter(),
           electronCodeHighlighting(),
           externalDecorations,
-          ...(readOnly ? [] : [history(), keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab])]),
+          ...(readOnly ? [] : [
+            history(),
+            keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+            transformPastedDocument(() => preparePasteRef.current)
+          ]),
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
           EditorView.updateListener.of((update) => {

@@ -70,6 +70,7 @@ import type {
 } from '../../platform/contracts/vault'
 import { electronCodeHighlighting } from '../../shared/codeHighlight'
 import { codeEditorSearchHighlight } from '../../shared/codeEditorSearchHighlight'
+import { transformPastedDocument } from '../../shared/transformPastedDocument'
 import { errorMessage } from '../../shared/errors'
 import {
   defaultFindReplaceOptions,
@@ -99,7 +100,7 @@ import { FontSelect } from '../../shared/components/FontSelect'
 import { recordJsonVaultActivity, setJsonVaultEditorDirty } from '../settings/vaultCheckpoints'
 import { describeJsonSession } from './jsonSession'
 import { jsonMessages } from './jsonMessages'
-import { validateJson, JsonToolError } from './jsonTools'
+import { formatJson, validateJson, JsonToolError } from './jsonTools'
 import { JsonTaskError, runJsonTask, type JsonInspection, type JsonPathPreview, type JsonTask, type JsonTaskResult } from './jsonTask'
 import './jsonDialogs.css'
 
@@ -227,6 +228,9 @@ export function JsonToolSurface() {
   const [sortKeys, setSortKeys] = useState(false)
   const [ignoreCase, setIgnoreCase] = useState(false)
   const [checkDuplicateKeys, setCheckDuplicateKeys] = useState(true)
+  const formatOptions = { indent, sortKeys, ignoreCase, checkDuplicateKeys }
+  const formatOptionsRef = useRef(formatOptions)
+  formatOptionsRef.current = formatOptions
   const [className, setClassName] = useState('Root')
   const [jsonPath, setJsonPath] = useState('$')
   const [pathResult, setPathResult] = useState('')
@@ -432,6 +436,14 @@ export function JsonToolSurface() {
             autocapitalize: 'off',
             autocomplete: 'off'
           })),
+          transformPastedDocument(() => (content) => {
+            try {
+              return formatJson(content, formatOptionsRef.current)
+            } catch {
+              // Paste invalid or duplicate-key input as typed so it remains editable.
+              return content
+            }
+          }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged && !update.selectionSet) return
             if (update.docChanged) {
@@ -1688,7 +1700,7 @@ export function JsonToolSurface() {
             <label className="json-toolbar__check"><input type="checkbox" checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{t('option.ignoreCase')}</label>
             <label className="json-toolbar__check"><input type="checkbox" checked={checkDuplicateKeys} onChange={(event) => setCheckDuplicateKeys(event.target.checked)} />{t('option.duplicateKeys')}</label>
             <button className="secondary-button" type="button" onClick={() => void runTransform(
-              { kind: 'format', input: metrics.content, options: { indent, sortKeys, ignoreCase, checkDuplicateKeys } },
+              { kind: 'format', input: metrics.content, options: formatOptions },
               'notice.formatted',
               'format.apply'
             )}><Sparkles size={14} />{t('format.apply')}</button>

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
 
@@ -3392,6 +3392,55 @@ test('Formatter keeps file source and result separate through export, clear, and
   await expect(result.locator('.cm-line').nth(2)).toHaveText('    <name>MooTool</name>')
 })
 
+async function pasteIntoEditor(editor: Locator, text: string) {
+  await editor.evaluate((element, value) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', value)
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  }, text)
+}
+
+test('Text Diff sorts each pane, applies paste preferences and remembers them', async ({ page }) => {
+  await page.goto('/?surface=text-diff')
+  const left = page.getByRole('textbox', { name: 'Original text', exact: true })
+  const right = page.getByRole('textbox', { name: 'New text', exact: true })
+  const format = page.getByRole('checkbox', { name: 'Format JSON on paste', exact: true })
+  const sort = page.getByRole('combobox', { name: 'Sort on paste', exact: true })
+  await expect(format).toBeChecked()
+  await expect(sort).toHaveValue('off')
+
+  await left.fill('c\na\nb')
+  await right.fill('{"a":1,"z":2}')
+  await page.getByRole('group', { name: 'Original text', exact: true }).getByRole('button', { name: /^Sort ascending/ }).click()
+  await page.getByRole('group', { name: 'New text', exact: true }).getByRole('button', { name: /^Sort descending/ }).click()
+  await expect(left.locator('.cm-line')).toHaveText(['a', 'b', 'c'])
+  await expect(right).toHaveText('{"z":2,"a":1}')
+
+  await sort.selectOption('ascending')
+  for (const [editor, value] of [[left, '{"z":2,"a":1}'], [right, '{"a":1,"z":2}']] as const) {
+    await editor.press('ControlOrMeta+A')
+    await pasteIntoEditor(editor, value)
+    await expect(editor.locator('.cm-line')).toHaveText(['{', '"a": 1,', '"z": 2', '}'])
+  }
+  await expect(page.locator('.diff-status')).toHaveText('Compare complete, 0 difference(s) found')
+  await right.press('ControlOrMeta+z')
+  await expect(right).toHaveText('{"z":2,"a":1}')
+
+  await format.uncheck()
+  await sort.selectOption('descending')
+  await right.press('ControlOrMeta+A')
+  await pasteIntoEditor(right, 'a\nc\nb')
+  await expect(right.locator('.cm-line')).toHaveText(['c', 'b', 'a'])
+  await expect(left.locator('.cm-line')).toHaveText(['{', '"a": 1,', '"z": 2', '}'])
+
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool:text-diff:draft') ?? '{}')))
+    .toMatchObject({ formatJsonOnPaste: false, pasteSort: 'descending', right: 'c\nb\na' })
+  await page.reload()
+  await expect(format).not.toBeChecked()
+  await expect(sort).toHaveValue('descending')
+  await expect(right.locator('.cm-line')).toHaveText(['c', 'b', 'a'])
+})
+
 test('Text Diff cancels an active comparison and ignores a superseded result', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool:text-diff:draft', JSON.stringify({ left: '', right: '' }))
@@ -3890,6 +3939,38 @@ test.describe('JSON background processing and dialogs', () => {
         });
       ` })
     })
+  })
+
+  test('JSON paste uses the current format options and undoes as one edit', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor).toHaveText('{"item":{"count":3}}')
+    await page.getByRole('button', { name: 'Structure and query', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Indent spaces', exact: true }).selectOption('4')
+    await page.getByLabel('Sort object keys', { exact: true }).check()
+    await page.getByLabel('Ignore case when sorting and checking duplicates', { exact: true }).check()
+
+    await editor.fill('{"z":9,"a":0}')
+    await editor.press('End')
+    await editor.press('ArrowLeft')
+    await editor.press('Shift+ArrowLeft')
+    await pasteIntoEditor(editor, '1')
+    await expect.poll(() => editor.innerText()).toBe('{\n    "a": 1,\n    "z": 9\n}')
+    await editor.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('{"z":9,"a":0}')
+
+    const duplicateKeys = '{"name":1,"Name":2}'
+    await editor.press('ControlOrMeta+A')
+    await pasteIntoEditor(editor, duplicateKeys)
+    await expect(editor).toHaveText(duplicateKeys)
+    await page.getByLabel('Check duplicate keys before formatting', { exact: true }).uncheck()
+    await editor.press('ControlOrMeta+A')
+    await pasteIntoEditor(editor, duplicateKeys)
+    await expect.poll(() => editor.innerText()).toBe('{\n    "name": 1,\n    "Name": 2\n}')
+    await editor.press('ControlOrMeta+A')
+    await pasteIntoEditor(editor, '{"unfinished":')
+    await expect(editor).toHaveText('{"unfinished":')
+    await expect(page.locator('.json-statusbar--error')).toBeVisible()
   })
 
   test('background validation uses a worker and formatting stops on cancellation or editing', async ({ page }) => {

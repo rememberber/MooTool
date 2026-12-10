@@ -1,5 +1,5 @@
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
-import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Play, Trash2 } from 'lucide-react'
+import { ArrowDownAZ, ArrowDownZA, ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Play, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
@@ -11,6 +11,7 @@ import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
+import { prepareDiffInput, type DiffSortDirection } from './diffInput'
 import {
   compareText,
   type DiffResult,
@@ -24,6 +25,7 @@ import { runTextDiff, type TextDiffInput } from './textDiffTask'
 
 type DiffMode = 'side' | 'unified'
 type HighlightMode = 'both' | 'characters' | 'lines'
+type PasteSort = DiffSortDirection | 'off'
 type StatusState =
   | { kind: 'ready' | 'enterText' | 'complete' | 'cleared' | 'swapped' | 'copied' | 'noCopy' | 'cancelled' }
   | { kind: 'navigation'; current: number; total: number }
@@ -34,12 +36,17 @@ const emptyResult = compareText('', '', false)
 export function TextDiffSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(textDiffMessages)
   const recordOperation = useOperationHistory('text-diff')
-  const [input, setInput] = useState<TextDiffInput>(() => ({ ...readTextDiffDraft(), ignoreWhitespace: false }))
+  const [initialDraft] = useState(readTextDiffDraft)
+  const [input, setInput] = useState<TextDiffInput>(() => ({
+    left: initialDraft.left, right: initialDraft.right, ignoreWhitespace: false
+  }))
   const latestInput = useRef(input)
   const { left, right, ignoreWhitespace } = input
   const [stacked, setStacked] = useState(false)
   const [mode, setMode] = useState<DiffMode>('side')
   const [highlightMode, setHighlightMode] = useState<HighlightMode>('both')
+  const [formatJsonOnPaste, setFormatJsonOnPaste] = useState(initialDraft.formatJsonOnPaste)
+  const [pasteSort, setPasteSort] = useState<PasteSort>(initialDraft.pasteSort)
   const [completed, setCompleted] = useState<{ input: TextDiffInput; result: DiffResult }>()
   const [status, setStatus] = useState<StatusState>({ kind: 'ready' })
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -135,13 +142,13 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        window.localStorage.setItem(textDiffDraftKey, JSON.stringify({ left, right }))
+        window.localStorage.setItem(textDiffDraftKey, JSON.stringify({ left, right, formatJsonOnPaste, pasteSort }))
       } catch {
         // Draft persistence is best effort when storage is unavailable.
       }
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [left, right])
+  }, [left, right, formatJsonOnPaste, pasteSort])
 
   function changeInput(changes: Partial<TextDiffInput>): void {
     const current = latestInput.current
@@ -219,34 +226,47 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
     setStatus({ kind: 'navigation', current: nextNavigation + 1, total: visibleSegments.length })
   }
 
+  function sortInput(side: 'left' | 'right', direction: DiffSortDirection): void {
+    changeInput({ [side]: prepareDiffInput(latestInput.current[side], direction, false) })
+  }
+
+  const preparePaste = formatJsonOnPaste || pasteSort !== 'off'
+    ? (value: string) => prepareDiffInput(value, pasteSort === 'off' ? null : pasteSort, formatJsonOnPaste)
+    : undefined
+  const sortAscending = t('action.sortAscending')
+  const sortDescending = t('action.sortDescending')
+  function editorPane(side: 'left' | 'right') {
+    const isLeft = side === 'left'
+    const label = t(isLeft ? 'pane.original' : 'pane.right')
+    const value = input[side]
+    return (
+      <div className="diff-editor-pane">
+        <div className="diff-editor-pane__header" role="group" aria-label={label}>
+          <span>{label}</span>
+          <button className="icon-ghost" type="button" disabled={!value} aria-label={sortAscending} title={sortAscending}
+            onClick={() => sortInput(side, 'ascending')}><ArrowDownAZ size={15} /></button>
+          <button className="icon-ghost" type="button" disabled={!value} aria-label={sortDescending} title={sortDescending}
+            onClick={() => sortInput(side, 'descending')}><ArrowDownZA size={15} /></button>
+        </div>
+        <DiffCodeEditor
+          ref={isLeft ? leftEditorRef : rightEditorRef}
+          ariaLabel={label}
+          className="diff-editor"
+          decorations={isLeft ? leftDecorations : rightDecorations}
+          readOnly={false}
+          value={value}
+          onChange={(value) => changeInput({ [side]: value })}
+          onScroll={(scroll) => syncEditorScroll(scroll, isLeft ? rightEditorRef.current : leftEditorRef.current)}
+          preparePaste={preparePaste}
+        />
+      </div>
+    )
+  }
+
   const editors = (
     <ResizableColumns id="text-diff" stacked={stacked} className="diff-editor-grid" initialPrimary={480} defaultSizes={[1, 1]} minPrimary={240} minSecondary={240} overlayDivider>
-      <div className="diff-editor-pane">
-        <span>{t('pane.original')}</span>
-        <DiffCodeEditor
-          ref={leftEditorRef}
-          ariaLabel={t('pane.original')}
-          className="diff-editor"
-          decorations={leftDecorations}
-          readOnly={false}
-          value={left}
-          onChange={(left) => changeInput({ left })}
-          onScroll={(scroll) => syncEditorScroll(scroll, rightEditorRef.current)}
-        />
-      </div>
-      <div className="diff-editor-pane">
-        <span>{t('pane.right')}</span>
-        <DiffCodeEditor
-          ref={rightEditorRef}
-          ariaLabel={t('pane.right')}
-          className="diff-editor"
-          decorations={rightDecorations}
-          readOnly={false}
-          value={right}
-          onChange={(right) => changeInput({ right })}
-          onScroll={(scroll) => syncEditorScroll(scroll, leftEditorRef.current)}
-        />
-      </div>
+      {editorPane('left')}
+      {editorPane('right')}
     </ResizableColumns>
   )
 
@@ -289,6 +309,15 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
               <option value="unified">{t('display.unified')}</option>
             </select>
             <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
+            <label>
+              <input type="checkbox" checked={formatJsonOnPaste} onChange={(event) => setFormatJsonOnPaste(event.target.checked)} />
+              {t('option.formatJsonOnPaste')}
+            </label>
+            <select aria-label={t('option.pasteSort')} value={pasteSort} onChange={(event) => setPasteSort(event.target.value as PasteSort)}>
+              <option value="off">{t('option.pasteSortOff')}</option>
+              <option value="ascending">{t('option.pasteSortAscending')}</option>
+              <option value="descending">{t('option.pasteSortDescending')}</option>
+            </select>
           </div>
           <div className="diff-toolbar__tail">
             <span className="diff-toolbar__drag-zone" data-tauri-drag-region aria-hidden="true" />
@@ -416,10 +445,12 @@ function statusText(
   return t(statusKeys[status.kind])
 }
 
-function readTextDiffDraft(): { left: string; right: string } {
+function readTextDiffDraft(): { left: string; right: string; formatJsonOnPaste: boolean; pasteSort: PasteSort } {
   const fallback = {
     left: 'MooTool\nquiet desktop tools\nold line\n',
-    right: 'MooTool\nquiet desktop toolkit\nnew line\n'
+    right: 'MooTool\nquiet desktop toolkit\nnew line\n',
+    formatJsonOnPaste: true,
+    pasteSort: 'off' as const
   }
   try {
     const value = JSON.parse(window.localStorage.getItem(textDiffDraftKey) ?? '') as unknown
@@ -427,7 +458,9 @@ function readTextDiffDraft(): { left: string; right: string } {
     const draft = value as Record<string, unknown>
     return {
       left: typeof draft.left === 'string' ? draft.left : fallback.left,
-      right: typeof draft.right === 'string' ? draft.right : fallback.right
+      right: typeof draft.right === 'string' ? draft.right : fallback.right,
+      formatJsonOnPaste: typeof draft.formatJsonOnPaste === 'boolean' ? draft.formatJsonOnPaste : fallback.formatJsonOnPaste,
+      pasteSort: draft.pasteSort === 'ascending' || draft.pasteSort === 'descending' ? draft.pasteSort : fallback.pasteSort
     }
   } catch {
     return fallback

@@ -728,7 +728,7 @@
 
 .diff-toolbar {
   display: grid;
-  grid-template-columns: max-content max-content max-content minmax(90px, 1fr);
+  grid-template-columns: max-content max-content minmax(0, max-content) minmax(90px, 1fr);
   align-items: center;
   gap: 8px;
   min-height: 50px;
@@ -747,6 +747,7 @@
   gap: 6px;
 }
 
+.diff-toolbar__options { flex-wrap: wrap; }
 .diff-toolbar__tail { justify-content: flex-end; }
 
 .diff-toolbar__drag-zone {
@@ -812,7 +813,11 @@
 .diff-editor-grid { min-height: 0; height: 100%; }
 .diff-editor-pane { display: flex; min-width: 0; min-height: 0; flex-direction: column; gap: 7px; padding: 10px; }
 .diff-editor-grid:not([data-pane-layout='stacked']) > .diff-editor-pane:first-child { border-right: 1px solid var(--border-soft); }
-.diff-editor-pane > span,
+.diff-editor-pane__header { display: flex; align-items: center; gap: 4px; }
+.diff-editor-pane__header > span { margin-right: auto; }
+.diff-editor-pane__header button { display: inline-grid; place-items: center; padding: 0; border: 0; cursor: pointer; }
+.diff-editor-pane__header button:disabled { opacity: 0.45; cursor: default; }
+.diff-editor-pane__header > span,
 .diff-unified-pane > span { color: var(--text-muted); font-size: 11px; font-weight: 600; }
 .diff-editor-pane > .diff-editor,
 .diff-unified-pane > .unified-diff { flex: 1; min-height: 0; }
@@ -831,7 +836,7 @@
 .diff-editor .cm-diff-character-changed,
 .unified-diff .cm-diff-character-changed { background: color-mix(in srgb, var(--warning-text, var(--warning)) 28%, transparent); }
 
-@media (max-width: 1320px) {
+@media (max-width: 1120px) {
   .diff-toolbar {
     grid-template-areas: "commands navigation" "options status";
     grid-template-columns: minmax(0, 1fr) max-content;
@@ -841,7 +846,7 @@
 
   .diff-toolbar__commands { grid-area: commands; }
   .diff-toolbar__navigation { grid-area: navigation; }
-  .diff-toolbar__options { grid-area: options; flex-wrap: wrap; }
+  .diff-toolbar__options { grid-area: options; }
   .diff-toolbar__tail { grid-area: status; }
 }
 
@@ -1672,7 +1677,7 @@
   border-color: var(--desktop-button-prominent-hover);
 }
 
-:root .diff-editor-pane > span {
+:root .diff-editor-pane__header > span {
   font-size: 12px;
 }
 
