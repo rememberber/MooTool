@@ -11,6 +11,8 @@ export interface ImageAsset extends ImageAssetSummary {
   dataUrl: string
 }
 
+export type PinnedImage = Pick<ImageAsset, 'name' | 'dataUrl'>
+
 export interface ImageAssetInput {
   name: string
   dataUrl: string
@@ -49,6 +51,12 @@ export interface ImageApi {
   save(input: ImageAssetInput): Promise<ImageAssetSummary>
   importPaths(paths: string[]): Promise<ImageAssetSummary[]>
   read(name: string): Promise<ImageAsset>
+  pin(names: string[]): Promise<void>
+  getPinnedImage(): Promise<PinnedImage>
+  pinnedImageReady(): Promise<void>
+  closePinnedImage(): Promise<void>
+  dragPinnedImage(): Promise<void>
+  zoomPinnedImage(direction: 1 | -1): Promise<void>
   export(names: string[]): Promise<string[] | null>
   vectorize(names: string[], options: ImageVectorizeOptions, signal: AbortSignal,
     onProgress: (progress: ImageBatchProgress) => void): Promise<ImageVectorizeResult | null>

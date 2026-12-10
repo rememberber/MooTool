@@ -35,13 +35,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state != tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        return;
-                    }
-                    if let Err(error) = commands::desktop::open_command_palette(app) {
-                        eprintln!("MooTool Next Tauri global shortcut failed: {error}");
-                    }
+                .with_handler(|app, shortcut, event| {
+                    commands::global_shortcut::handle_global_shortcut(app, shortcut, event.state);
                 })
                 .build(),
         )
@@ -60,6 +55,7 @@ pub fn run() {
         .manage(commands::network_tools::NetworkTaskManager::default())
         .manage(commands::pdf_files::PdfExportManager::default())
         .manage(commands::images::vectorization::ImageVectorizeJobs::default())
+        .manage(commands::images::pinned_windows::PinnedImages::default())
         .manage(repositories::vault::VaultRepository::default())
         .manage(commands::quick_note_files::QuickNoteWatch::default())
         .manage(commands::vault::VaultGitManager::default())
@@ -289,6 +285,12 @@ pub fn run() {
             commands::images::save_image_asset,
             commands::images::import_image_files,
             commands::images::read_image_asset,
+            commands::images::pinned_windows::pin_image_assets,
+            commands::images::pinned_windows::get_pinned_image,
+            commands::images::pinned_windows::pinned_image_ready,
+            commands::images::pinned_windows::close_pinned_image,
+            commands::images::pinned_windows::drag_pinned_image,
+            commands::images::pinned_windows::zoom_pinned_image,
             commands::images::export_image_assets,
             commands::images::vectorization::vectorize_image_assets,
             commands::images::vectorization::cancel_image_vectorization,
@@ -304,6 +306,10 @@ pub fn run() {
             commands::native_desktop::screen_picker::screen_picker_ready,
             commands::native_desktop::screen_picker::finish_screen_picker,
             commands::native_desktop::screen_picker::take_pending_screen_color,
+            commands::native_desktop::screen_picker::confirm_screen_region,
+            commands::native_desktop::screen_picker::capture_screen_region,
+            commands::native_desktop::screen_picker::capture_and_pin_screen,
+            commands::global_shortcut::get_screen_capture_shortcut,
             commands::native_desktop::get_display_sleep_status,
             commands::native_desktop::set_display_sleep_prevention,
             commands::history::record_operation_history,

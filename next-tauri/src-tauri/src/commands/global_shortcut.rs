@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Wry};
-use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt};
+use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::contracts::settings::AppSettings;
 
@@ -51,6 +51,51 @@ const MODIFIER_ORDER: [&str; 5] = ["Command", "Control", "Alt", "Shift", "Super"
 const RESERVED_KEYS: [&str; 12] = [
     "K", ",", "C", "V", "X", "A", "Z", "F", "S", "Return", "Shift+F", "Shift+Z",
 ];
+
+fn capture_accelerator(platform: &str) -> &'static str {
+    if platform == "darwin" {
+        "Command+Alt+4"
+    } else {
+        "Control+Alt+4"
+    }
+}
+
+pub fn register_screen_capture(app: &AppHandle) {
+    if app.try_state::<GlobalShortcut<Wry>>().is_some()
+        && let Err(error) = app
+            .global_shortcut()
+            .register(capture_accelerator(host_platform()))
+    {
+        tracing::warn!(%error, "failed to register the screen capture shortcut");
+    }
+}
+
+#[tauri::command]
+pub fn get_screen_capture_shortcut(app: AppHandle) -> Option<&'static str> {
+    let platform = host_platform();
+    let shortcut = app.try_state::<GlobalShortcut<Wry>>()?;
+    shortcut
+        .is_registered(capture_accelerator(platform))
+        .then_some(if platform == "darwin" {
+            "⌘⌥4"
+        } else {
+            "Ctrl+Alt+4"
+        })
+}
+
+pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutState) {
+    if state != ShortcutState::Pressed {
+        return;
+    }
+    if capture_accelerator(host_platform())
+        .parse::<Shortcut>()
+        .is_ok_and(|capture| capture == *shortcut)
+    {
+        super::native_desktop::screen_picker::capture_and_pin_from_desktop(app);
+    } else if let Err(error) = super::desktop::open_command_palette(app) {
+        tracing::warn!(%error, "failed to open the command palette from its global shortcut");
+    }
+}
 
 pub fn sync_global_shortcut(app: &AppHandle, settings: &AppSettings) {
     let status = apply_global_shortcut(app, settings);
@@ -151,7 +196,7 @@ pub fn validate_global_shortcut(value: &str, platform: &str) -> GlobalShortcutSt
             .split('+')
             .any(|part| matches!(part, "Control" | "Command" | "Super"));
     GlobalShortcutStatus {
-        state: if reserved || in_app_search {
+        state: if reserved || in_app_search || accelerator == capture_accelerator(platform) {
             GlobalShortcutState::Conflict
         } else {
             GlobalShortcutState::Registered
@@ -302,6 +347,10 @@ mod tests {
         );
         assert_eq!(
             validate_global_shortcut("CommandOrControl+,", "linux").state,
+            GlobalShortcutState::Conflict
+        );
+        assert_eq!(
+            validate_global_shortcut("CommandOrControl+Alt+4", "darwin").state,
             GlobalShortcutState::Conflict
         );
         assert_eq!(

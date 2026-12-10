@@ -52,7 +52,6 @@ import { CommandPalette } from '../features/search/CommandPalette'
 import { commandActions } from '../features/search/commandActions'
 import { commandPaletteMessages } from '../features/search/commandPaletteMessages'
 import { isCommandActionId, loadCommandPaletteState, syncTrayQuickActions, type CommandActionId } from '../features/search/commandPaletteState'
-import { publishScreenAction, screenTrayAction } from './screenTrayAction'
 import { HistoryPanel } from '../features/history/HistoryPanel'
 import { WebviewLab } from '../features/webviewLab/WebviewLab'
 import { runtimeApi } from '../platform/api/runtimeApi'
@@ -257,20 +256,13 @@ export function App() {
       const stopNotice = await listen<string>('mootool://tray-notice', (event) => {
         if (event.payload) setNotice(event.payload)
       })
-      const stopScreen = await listen<string>('mootool://start-screen-action', (event) => {
-        const action = screenTrayAction(event.payload)
-        if (!action) return
-        openToolRef.current(action === 'color' ? 'color' : 'image')
-        publishScreenAction(action)
-      })
       if (disposed) {
         stopAction()
         stopTool()
         stopSettings()
         stopNotice()
-        stopScreen()
       } else {
-        stops.push(stopAction, stopTool, stopSettings, stopNotice, stopScreen)
+        stops.push(stopAction, stopTool, stopSettings, stopNotice)
         await externalFilesReady()
       }
     }).catch((cause: unknown) => setNotice(errorMessage(cause)))

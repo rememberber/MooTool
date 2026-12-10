@@ -8,22 +8,27 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, PhysicalPosition,
-    PhysicalSize, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, Monitor,
+    PhysicalPosition, PhysicalSize, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent,
     webview::NewWindowResponse,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::oneshot;
 
 use crate::{
+    commands::images::{
+        self,
+        pinned_windows::{self, PinBounds},
+    },
     contracts::{
         error::AppResult,
+        image::{ImageAsset, ImageAssetInput},
         settings::AppLanguage,
         tool_webview::{ManagedToolId, ToolWebviewPlacement},
     },
-    repositories::settings::SettingsRepository,
+    repositories::{local_data::LocalDataRepository, settings::SettingsRepository},
     state::ToolWebviewManager,
 };
 
@@ -34,19 +39,57 @@ use super::{
 use crate::commands::native_acceptance::NativeAcceptanceConfig;
 
 const PICKED_EVENT: &str = "mootool://screen-color-picked";
+const CAPTURE_SAVED_EVENT: &str = "mootool://screen-capture-saved";
+
+#[derive(Clone, Copy, PartialEq)]
+enum PickerMode {
+    Color,
+    Region,
+}
+
+impl PickerMode {
+    fn surface(self) -> &'static str {
+        match self {
+            Self::Color => "color-picker",
+            Self::Region => "screen-capture",
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct ScreenPicker {
     session: Mutex<Option<PickerSession>>,
     pending: Mutex<Option<String>>,
+    capture_pin: tokio::sync::Mutex<()>,
     next_id: AtomicU64,
 }
 
 struct PickerSession {
+    mode: PickerMode,
     frames: HashMap<String, PickerFrame>,
     unready: HashSet<String>,
     ready: Option<oneshot::Sender<()>>,
-    decision: Option<oneshot::Sender<Option<String>>>,
+    decision: Option<oneshot::Sender<Option<PickerDecision>>>,
+}
+
+enum PickerDecision {
+    Color(String),
+    Region(Box<SelectedRegion>),
+}
+
+struct SelectedRegion {
+    frame: PickerFrame,
+    rect: CaptureRect,
+    monitor: Option<Monitor>,
+    bounds: PinBounds,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+pub(crate) struct CaptureRect {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
 }
 
 #[derive(Clone, Serialize)]
@@ -92,7 +135,7 @@ pub(crate) async fn pick_screen_color(
     app: AppHandle,
 ) -> AppResult<Option<String>> {
     require_color_tool(&caller)?;
-    Ok(pick(&app).await?)
+    Ok(pick_color(&app).await?)
 }
 
 #[tauri::command]
@@ -110,7 +153,7 @@ pub(crate) fn take_pending_screen_color(
 }
 
 pub(crate) async fn pick_screen_color_from_tray(app: &AppHandle) -> Result<(), String> {
-    let Some(color) = pick(app).await? else {
+    let Some(color) = pick_color(app).await? else {
         return Ok(());
     };
     let manager = app.state::<NativeDesktopManager>();
@@ -132,7 +175,135 @@ pub(crate) async fn pick_screen_color_from_tray(app: &AppHandle) -> Result<(), S
         .map_err(|error| format!("failed to publish screen color: {error}"))
 }
 
-async fn pick(app: &AppHandle) -> Result<Option<String>, String> {
+async fn pick_color(app: &AppHandle) -> Result<Option<String>, String> {
+    Ok(match pick(app, PickerMode::Color).await? {
+        Some(PickerDecision::Color(color)) => Some(color),
+        _ => None,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn capture_screen_region(
+    caller: Webview,
+    app: AppHandle,
+) -> AppResult<Option<PickerFrame>> {
+    images::require_image_tool(&caller)?;
+    let Some(region) = pick_region(&app).await? else {
+        return Ok(None);
+    };
+    Ok(Some(crop_frame(region.frame, region.rect).await?))
+}
+
+#[tauri::command]
+pub(crate) async fn capture_and_pin_screen(caller: Webview, app: AppHandle) -> AppResult<()> {
+    images::require_image_tool(&caller)?;
+    capture_pin(&app).await
+}
+
+pub(crate) fn capture_and_pin_from_desktop(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = capture_pin(&app).await {
+            let title = capture_title(
+                app.state::<SettingsRepository>()
+                    .snapshot()
+                    .general
+                    .language,
+            );
+            app.dialog()
+                .message(error.to_string())
+                .title(title)
+                .kind(MessageDialogKind::Error)
+                .show(|_| {});
+        }
+    });
+}
+
+async fn capture_pin(app: &AppHandle) -> AppResult<()> {
+    let desktop = app.state::<NativeDesktopManager>();
+    let Ok(_exclusive) = desktop.picker.capture_pin.try_lock() else {
+        return Ok(());
+    };
+    let Some(region) = pick_region(app).await? else {
+        return Ok(());
+    };
+    let monitor = region
+        .monitor
+        .or(app.primary_monitor().map_err(|error| error.to_string())?)
+        .ok_or("no display is available for pinned images")?;
+    let frame = crop_frame(region.frame, region.rect).await?;
+    let timestamp = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .map_err(|error| error.to_string())?;
+    let summary = images::save_image_asset(
+        app.clone(),
+        app.state::<LocalDataRepository>(),
+        ImageAssetInput {
+            name: format!("Screenshot-{}.png", timestamp[..19].replace(':', "-")),
+            data_url: frame.data_url.clone(),
+            width: frame.width,
+            height: frame.height,
+            create_only: true,
+        },
+    )?;
+    let _ = app.emit_to(
+        EventTarget::webview(ManagedToolId::Image.webview_label()),
+        CAPTURE_SAVED_EVENT,
+        &summary,
+    );
+    pinned_windows::open(
+        app,
+        vec![ImageAsset {
+            summary,
+            data_url: frame.data_url,
+        }],
+        &monitor,
+        Some(region.bounds),
+    )
+    .await
+}
+
+async fn pick_region(app: &AppHandle) -> AppResult<Option<SelectedRegion>> {
+    Ok(match pick(app, PickerMode::Region).await? {
+        Some(PickerDecision::Region(region)) => Some(*region),
+        _ => None,
+    })
+}
+
+async fn crop_frame(frame: PickerFrame, rect: CaptureRect) -> AppResult<PickerFrame> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+
+        let png = frame
+            .data_url
+            .strip_prefix("data:image/png;base64,")
+            .ok_or("invalid screen capture")?;
+        let bytes = STANDARD.decode(png).map_err(|error| error.to_string())?;
+        let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+            .map_err(|error| error.to_string())?;
+        let selection = image
+            .crop_imm(rect.x, rect.y, rect.width, rect.height)
+            .into_rgba8();
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(
+                selection.as_raw(),
+                rect.width,
+                rect.height,
+                ExtendedColorType::Rgba8,
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(PickerFrame {
+            width: rect.width,
+            height: rect.height,
+            data_url: format!("data:image/png;base64,{}", STANDARD.encode(png)),
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+async fn pick(app: &AppHandle, mode: PickerMode) -> Result<Option<PickerDecision>, String> {
     let manager = app.state::<NativeDesktopManager>();
     let Ok(_exclusive) = manager.capture.try_lock() else {
         return Ok(None);
@@ -145,7 +316,7 @@ async fn pick(app: &AppHandle) -> Result<Option<String>, String> {
     };
     tokio::time::sleep(Duration::from_millis(180)).await;
     let captures = if app.try_state::<NativeAcceptanceConfig>().is_some() {
-        vec![acceptance_capture()?]
+        vec![acceptance_capture(mode)?]
     } else {
         let captured = tauri::async_runtime::spawn_blocking(capture_all_monitors)
             .await
@@ -170,12 +341,12 @@ async fn pick(app: &AppHandle) -> Result<Option<String>, String> {
                 if let Some(error) = &failure {
                     tracing::warn!(%error, "unable to read displays for screen color picking");
                 }
-                show_capture_warning(app, owner, needs_permission, failure.as_ref()).await;
+                show_capture_warning(app, owner, mode, needs_permission, failure.as_ref()).await;
                 return Ok(None);
             }
         }
     };
-    open_picker_windows(&mut windows, captures).await
+    open_picker_windows(&mut windows, captures, mode).await
 }
 
 struct CaptureWarningText {
@@ -190,15 +361,16 @@ struct CaptureWarningText {
 async fn show_capture_warning(
     app: &AppHandle,
     owner: Option<tauri::Window>,
+    mode: PickerMode,
     needs_permission: bool,
     failure: Option<&ScreenCaptureFailure>,
 ) {
-    let text = match app
+    let language = app
         .state::<SettingsRepository>()
         .snapshot()
         .general
-        .language
-    {
+        .language;
+    let text = match language {
         AppLanguage::SimplifiedChinese => CaptureWarningText {
             title: "屏幕取色",
             failed: "无法读取屏幕画面，请稍后重试。",
@@ -239,7 +411,11 @@ async fn show_capture_warning(
     let mut dialog = app
         .dialog()
         .message(message)
-        .title(text.title)
+        .title(if mode == PickerMode::Color {
+            text.title
+        } else {
+            capture_title(language)
+        })
         .kind(MessageDialogKind::Warning)
         .buttons(buttons);
     if let Some(owner) = owner
@@ -277,22 +453,33 @@ async fn show_capture_warning(
     let _ = open_settings;
 }
 
-fn acceptance_capture() -> Result<CapturedMonitor, String> {
+fn capture_title(language: AppLanguage) -> &'static str {
+    match language {
+        AppLanguage::SimplifiedChinese => "截图",
+        AppLanguage::English => "Screenshot",
+        AppLanguage::Japanese => "スクリーンショット",
+    }
+}
+
+fn acceptance_capture(mode: PickerMode) -> Result<CapturedMonitor, String> {
     use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 
     let mut png = Vec::new();
+    let width = 2;
+    let height = if mode == PickerMode::Color { 1 } else { 2 };
+    let row = [0x11, 0x22, 0x33, 255, 0x44, 0x55, 0x66, 255];
     PngEncoder::new(&mut png)
         .write_image(
-            &[0x11, 0x22, 0x33, 255, 0x44, 0x55, 0x66, 255],
-            2,
-            1,
+            &row.repeat(height as usize),
+            width,
+            height,
             ExtendedColorType::Rgba8,
         )
         .map_err(|error| error.to_string())?;
     Ok(CapturedMonitor {
         display_id: 0,
-        width: 2,
-        height: 1,
+        width,
+        height,
         png,
         bounds: Some((40, 60, 640, 400)),
     })
@@ -301,9 +488,11 @@ fn acceptance_capture() -> Result<CapturedMonitor, String> {
 async fn open_picker_windows(
     windows: &mut PickerWindows<'_>,
     captures: Vec<CapturedMonitor>,
-) -> Result<Option<String>, String> {
+    mode: PickerMode,
+) -> Result<Option<PickerDecision>, String> {
     let id = windows.picker.next_id.fetch_add(1, Ordering::Relaxed);
-    let prefix = format!("color-picker-{id}");
+    let surface = mode.surface();
+    let prefix = format!("{surface}-{id}");
     let mut frames = HashMap::new();
     let mut placements = Vec::with_capacity(captures.len());
     for (index, capture) in captures.into_iter().enumerate() {
@@ -332,6 +521,7 @@ async fn open_picker_windows(
         .session
         .lock()
         .map_err(|_| "screen picker is unavailable")? = Some(PickerSession {
+        mode,
         unready: frames.keys().cloned().collect(),
         frames,
         ready: Some(ready),
@@ -342,7 +532,7 @@ async fn open_picker_windows(
         let builder = WebviewWindowBuilder::new(
             windows.app,
             label,
-            WebviewUrl::App("index.html?surface=color-picker".into()),
+            WebviewUrl::App(format!("index.html?surface={surface}").into()),
         )
         .title("MooTool")
         .decorations(false)
@@ -391,18 +581,30 @@ async fn open_picker_windows(
                 .map_err(|_| "screen picker closed unexpectedly")?;
         }
     }
+    let cursor = windows.app.cursor_position().ok();
+    let mut focused_overlay = None;
     for label in &windows.labels {
         let overlay = windows
             .app
             .get_webview_window(label)
             .ok_or("screen picker window was closed")?;
         overlay.show().map_err(|error| error.to_string())?;
+        if let Some(cursor) = cursor
+            && let (Ok(position), Ok(size)) = (overlay.outer_position(), overlay.inner_size())
+            && (f64::from(position.x)..f64::from(position.x) + f64::from(size.width))
+                .contains(&cursor.x)
+            && (f64::from(position.y)..f64::from(position.y) + f64::from(size.height))
+                .contains(&cursor.y)
+        {
+            focused_overlay = Some(overlay);
+        }
     }
-    if let Some(overlay) = windows
-        .labels
-        .first()
-        .and_then(|label| windows.app.get_webview_window(label))
-    {
+    if let Some(overlay) = focused_overlay.or_else(|| {
+        windows
+            .labels
+            .first()
+            .and_then(|label| windows.app.get_webview_window(label))
+    }) {
         overlay.set_focus().map_err(|error| error.to_string())?;
     }
     selection
@@ -465,21 +667,80 @@ pub(crate) fn finish_screen_picker(
     Ok(finish(
         &manager.picker,
         caller.label(),
-        color.map(|hex| hex.to_ascii_uppercase()),
+        color.map(|hex| PickerDecision::Color(hex.to_ascii_uppercase())),
     )?)
 }
 
-fn finish(picker: &ScreenPicker, label: &str, color: Option<String>) -> Result<(), String> {
+#[tauri::command]
+pub(crate) async fn confirm_screen_region(
+    caller: Webview,
+    manager: tauri::State<'_, NativeDesktopManager>,
+    rect: CaptureRect,
+) -> AppResult<()> {
+    let window = caller.window();
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let size = window.inner_size().map_err(|error| error.to_string())?;
+    let monitor = window
+        .current_monitor()
+        .map_err(|error| error.to_string())?;
+    let mut state = manager
+        .picker
+        .session
+        .lock()
+        .map_err(|_| "screen picker is unavailable")?;
+    let session = state
+        .as_mut()
+        .filter(|session| session.mode == PickerMode::Region)
+        .ok_or("screen capture is unavailable")?;
+    let frame = session
+        .frames
+        .get(caller.label())
+        .ok_or("screen capture frame is unavailable")?;
+    if rect.width == 0
+        || rect.height == 0
+        || rect.x.saturating_add(rect.width) > frame.width
+        || rect.y.saturating_add(rect.height) > frame.height
+    {
+        return Err("screen capture selection is outside the captured display".into());
+    }
+    let x_scale = f64::from(size.width) / f64::from(frame.width);
+    let y_scale = f64::from(size.height) / f64::from(frame.height);
+    let bounds = PinBounds {
+        position: PhysicalPosition::new(
+            position.x + (f64::from(rect.x) * x_scale).round() as i32,
+            position.y + (f64::from(rect.y) * y_scale).round() as i32,
+        ),
+        size: PhysicalSize::new(
+            (f64::from(rect.width) * x_scale).round() as u32,
+            (f64::from(rect.height) * y_scale).round() as u32,
+        ),
+    };
+    if let Some(decision) = session.decision.take() {
+        let _ = decision.send(Some(PickerDecision::Region(Box::new(SelectedRegion {
+            frame: frame.clone(),
+            rect,
+            monitor,
+            bounds,
+        }))));
+    }
+    Ok(())
+}
+
+fn finish(
+    picker: &ScreenPicker,
+    label: &str,
+    result: Option<PickerDecision>,
+) -> Result<(), String> {
     let mut state = picker
         .session
         .lock()
         .map_err(|_| "screen picker is unavailable")?;
-    if let Some(session) = state
-        .as_mut()
-        .filter(|session| session.frames.contains_key(label))
-        && let Some(decision) = session.decision.take()
+    if let Some(session) = state.as_mut().filter(|session| {
+        session.frames.contains_key(label)
+            && (result.is_none() || session.mode == PickerMode::Color)
+    }) && let Some(decision) = session.decision.take()
     {
-        let _ = decision.send(color);
+        let _ = decision.send(result);
     }
     Ok(())
 }

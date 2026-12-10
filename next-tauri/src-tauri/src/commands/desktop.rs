@@ -35,7 +35,6 @@ pub const CLOSE_REQUESTED_EVENT: &str = "mootool://close-requested";
 const OPEN_COMMAND_PALETTE_EVENT: &str = "mootool://open-command-palette";
 const RUN_COMMAND_ACTION_EVENT: &str = "mootool://run-command-action";
 const OPEN_TOOL_EVENT: &str = "mootool://open-tool";
-const START_SCREEN_ACTION_EVENT: &str = "mootool://start-screen-action";
 const MENU_SHOW: &str = "mootool-show";
 const MENU_SEARCH: &str = "mootool-search";
 const MENU_SETTINGS: &str = "mootool-settings";
@@ -625,6 +624,7 @@ pub fn setup(
         .map_err(|error| format!("failed to apply system tray visibility: {error}"))?;
 
     sync_desktop_preferences(app.handle(), &settings)?;
+    super::global_shortcut::register_screen_capture(app.handle());
     super::global_shortcut::sync_global_shortcut(app.handle(), &settings);
     if synchronize_autostart {
         sync_autostart(app.handle(), &settings)?;
@@ -633,14 +633,6 @@ pub fn setup(
         hide_product_windows(app.handle())?;
     }
     Ok(())
-}
-
-pub fn tray_screen_action(menu_id: &str) -> Option<&'static str> {
-    match menu_id {
-        MENU_COLOR => Some("color"),
-        MENU_SCREENSHOT => Some("capture"),
-        _ => None,
-    }
 }
 
 pub(super) fn emit_open_tool(app: &AppHandle, tool_id: &str) -> Result<(), String> {
@@ -679,13 +671,10 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
                 });
                 Ok(())
             }
-            MENU_SCREENSHOT => show_main_window(app).and_then(|_| {
-                let Some(action) = tray_screen_action(&id) else {
-                    return Ok(());
-                };
-                app.emit_to("main", START_SCREEN_ACTION_EVENT, action)
-                    .map_err(|error| format!("failed to start screen action: {error}"))
-            }),
+            MENU_SCREENSHOT => {
+                super::native_desktop::screen_picker::capture_and_pin_from_desktop(app);
+                Ok(())
+            }
             MENU_TRANSLATION => {
                 show_main_window(app).and_then(|_| emit_open_tool(app, "translation"))
             }
@@ -1034,9 +1023,6 @@ mod tests {
             ["base64-decode", "timestamp"]
         );
         assert_eq!(pinned[1].label, "时间戳");
-        assert_eq!(tray_screen_action(MENU_COLOR), Some("color"));
-        assert_eq!(tray_screen_action(MENU_SCREENSHOT), Some("capture"));
-        assert_eq!(tray_screen_action(MENU_TRANSLATION), None);
         assert_eq!(matching_host_id(Some(4), &[9, 4, 2]), Some(4));
         assert_eq!(matching_host_id(Some(7), &[9, 4]), None);
         assert_eq!(matching_host_id(Some(0), &[0]), None);

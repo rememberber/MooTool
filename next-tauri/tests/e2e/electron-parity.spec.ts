@@ -2727,6 +2727,46 @@ test('Screen picker copies the pixel under the pointer and supports right-click 
   await expect.poll(result).toBe('null')
 })
 
+test('Screen capture moves and resizes the selected area in source pixels', async ({ page }) => {
+  await page.route('**/src/platform/api/nativeDesktopApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      nativeDesktopApi.getScreenPickerFrame = async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1600;
+        canvas.height = 1000;
+        return { width: canvas.width, height: canvas.height, dataUrl: canvas.toDataURL() };
+      };
+      nativeDesktopApi.screenPickerReady = async () => {};
+      nativeDesktopApi.confirmScreenRegion = async rect => sessionStorage.setItem('screen-capture-fixture', JSON.stringify(rect));
+      nativeDesktopApi.finishScreenPicker = async () => sessionStorage.setItem('screen-capture-fixture', 'cancelled');
+    ` })
+  })
+  await page.setViewportSize({ width: 800, height: 500 })
+  const drag = async (x: number, y: number, nextX: number, nextY: number) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(nextX, nextY)
+    await page.mouse.up()
+  }
+  const outcome = () => page.evaluate(() => sessionStorage.getItem('screen-capture-fixture'))
+  await page.goto('/?surface=screen-capture')
+  await expect(page.locator('.screen-capture-overlay__image')).toBeVisible()
+  await drag(100, 110, 290, 230)
+  await expect(page.locator('.screen-capture-overlay__size')).toHaveText('380 × 240')
+  await drag(160, 155, 190, 175)
+  const corner = await page.locator('.screen-capture-overlay__handle--se').boundingBox()
+  expect(corner).toBeTruthy()
+  await drag(corner!.x + corner!.width / 2, corner!.y + corner!.height / 2,
+    corner!.x + corner!.width / 2 + 20, corner!.y + corner!.height / 2 + 10)
+  await page.keyboard.press('Enter')
+  await expect.poll(outcome).toBe('{"x":260,"y":260,"width":420,"height":260}')
+  await page.reload()
+  await expect(page.locator('.screen-capture-overlay__image')).toBeVisible()
+  await page.mouse.click(50, 50, { button: 'right' })
+  await expect.poll(outcome).toBe('cancelled')
+})
+
 test('Color favorites keep card order, edit colors and remember the selected folder', async ({ page }) => {
   await page.addInitScript(() => {
     const createTime = '2025-06-15 16:30:00'

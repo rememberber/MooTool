@@ -464,6 +464,10 @@ async fn exercise_tool(
         wait_for_session(state.inner(), tool_id).await?;
         verify_color_picker(app).await?;
     }
+    if tool_id == ManagedToolId::Image {
+        wait_for_session(state.inner(), tool_id).await?;
+        verify_image_pins(app).await?;
+    }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
@@ -650,6 +654,144 @@ async fn verify_color_picker(app: &AppHandle) -> Result<(), String> {
         )?;
     }
     Ok(())
+}
+
+async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    async fn visible_window(app: &AppHandle, prefix: &str) -> Result<tauri::WebviewWindow, String> {
+        tokio::time::timeout(SESSION_TIMEOUT, async {
+            loop {
+                if let Some((_, window)) =
+                    app.webview_windows().into_iter().find(|(label, window)| {
+                        label.starts_with(prefix) && window.is_visible().unwrap_or(false)
+                    })
+                {
+                    break window;
+                }
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .map_err(|_| format!("{prefix} window did not open"))
+    }
+
+    async fn wait_until_closed(app: &AppHandle, label: &str) -> Result<(), String> {
+        tokio::time::timeout(CLOSE_TIMEOUT, async {
+            while app.get_window(label).is_some() {
+                sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .map_err(|_| format!("{label} window did not close"))
+    }
+
+    let tool = app
+        .get_webview(ManagedToolId::Image.webview_label())
+        .ok_or("Image WebView is unavailable")?;
+    let repository = app.state::<LocalDataRepository>();
+    let before = repository.list_image_assets()?;
+    let capture_button =
+        "document.querySelector('.image-toolbar .lucide-scan-line').closest('button').click()";
+    tool.eval(capture_button)
+        .map_err(|error| error.to_string())?;
+    let overlay = visible_window(app, "screen-capture-").await?;
+    require(
+        app.get_window("main")
+            .is_some_and(|window| !window.is_visible().unwrap_or(true)),
+        "screenshot overlay did not hide the workspace",
+    )?;
+    overlay.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))")
+        .map_err(|error| error.to_string())?;
+    wait_until_closed(app, overlay.label()).await?;
+    require(wait_for_webview_predicate(&tool, "!document.querySelector('.image-toolbar .lucide-scan-line').closest('button').disabled").await?,
+        "cancelling a screenshot did not re-enable the image toolbar")?;
+    require(
+        repository.list_image_assets()? == before,
+        "cancelling a screenshot wrote to the gallery",
+    )?;
+
+    tool.eval(capture_button)
+        .map_err(|error| error.to_string())?;
+    let overlay = visible_window(app, "screen-capture-").await?;
+    overlay.eval("void window.__TAURI_INTERNALS__.invoke('confirm_screen_region', { rect: { x: 1, y: 0, width: 1, height: 2 } })")
+        .map_err(|error| error.to_string())?;
+    let pin = visible_window(app, "pinned-image-").await?;
+    let after = repository.list_image_assets()?;
+    let screenshot = after
+        .iter()
+        .find(|asset| asset.name.starts_with("Screenshot-") && !before.contains(asset))
+        .ok_or("selected screenshot was not stored in the gallery")?;
+    require(
+        after.len() == before.len() + 1 && screenshot.width == 1 && screenshot.height == 2,
+        "screenshot did not store exactly the selected dimensions",
+    )?;
+    let saved = super::images::read_image_asset(
+        app.clone(),
+        app.state::<LocalDataRepository>(),
+        screenshot.name.clone(),
+    )
+    .map_err(|error| error.to_string())?;
+    let png = STANDARD
+        .decode(
+            saved
+                .data_url
+                .split_once(',')
+                .ok_or("invalid saved PNG data URL")?
+                .1,
+        )
+        .map_err(|error| error.to_string())?;
+    let pixels = image::load_from_memory(&png)
+        .map_err(|error| error.to_string())?
+        .into_rgba8();
+    require(
+        pixels.get_pixel(0, 0).0 == [0x44, 0x55, 0x66, 255],
+        "screenshot saved pixels from outside the chosen selection",
+    )?;
+    require(
+        pin.is_always_on_top().map_err(|error| error.to_string())?,
+        "selected screenshot was not pinned on top",
+    )?;
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            &format!(
+                "document.querySelector('.image-library-item--active')?.textContent.includes('{}')",
+                screenshot.name
+            ),
+        )
+        .await?,
+        "the open image gallery did not select the saved screenshot",
+    )?;
+    pin.eval("document.querySelector('.pinned-image-window__close').click()")
+        .map_err(|error| error.to_string())?;
+    wait_until_closed(app, pin.label()).await?;
+
+    tool.eval("document.querySelector('.image-toolbar .lucide-pin').closest('button').click()")
+        .map_err(|error| error.to_string())?;
+    let pin = visible_window(app, "pinned-image-").await?;
+    let first_height = pin.inner_size().map_err(|error| error.to_string())?.height;
+    pin.eval("document.querySelector('.pinned-image-window__toolbar .lucide-plus').closest('button').click()")
+        .map_err(|error| error.to_string())?;
+    tokio::time::timeout(CLOSE_TIMEOUT, async {
+        while pin
+            .inner_size()
+            .is_ok_and(|size| size.height <= first_height)
+        {
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| "gallery pin did not zoom in")?;
+    pin.eval(
+        "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))",
+    )
+    .map_err(|error| error.to_string())?;
+    wait_until_closed(app, pin.label()).await?;
+    require(
+        repository.list_image_assets()? == after,
+        "pinning an existing image created or removed a gallery entry",
+    )
 }
 
 async fn verify_http_response_windows(app: &AppHandle) -> Result<(), String> {

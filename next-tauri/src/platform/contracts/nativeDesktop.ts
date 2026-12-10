@@ -20,6 +20,15 @@ export interface ScreenPickerFrame {
   dataUrl: string
 }
 
+export interface ScreenCaptureRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type CapturedScreenRegion = ScreenPickerFrame
+
 export interface DisplaySleepStatus {
   active: boolean
   owned: boolean
@@ -32,6 +41,10 @@ export interface NativeDesktopApi {
   getScreenPickerFrame(): Promise<ScreenPickerFrame>
   screenPickerReady(): Promise<void>
   finishScreenPicker(color: string | null): Promise<void>
+  confirmScreenRegion(rect: ScreenCaptureRect): Promise<void>
+  captureScreenRegion(): Promise<CapturedScreenRegion | null>
+  captureAndPinScreen(): Promise<void>
+  getScreenCaptureShortcut(): Promise<string | null>
   takePendingColor(): Promise<string | null>
   getDisplaySleepStatus(owner: string): Promise<DisplaySleepStatus>
   setDisplaySleepPrevention(owner: string, enabled: boolean): Promise<DisplaySleepStatus>

@@ -73,6 +73,8 @@ const ColorSurface = lazy(async () => {
   return { default: module.ColorSurface }
 })
 const ScreenColorPicker = lazy(async () => ({ default: (await import('./features/color/ScreenColorPicker')).ScreenColorPicker }))
+const ScreenCaptureOverlay = lazy(async () => ({ default: (await import('./features/image/ScreenCaptureOverlay')).ScreenCaptureOverlay }))
+const PinnedImageWindow = lazy(async () => ({ default: (await import('./features/image/PinnedImageWindow')).PinnedImageWindow }))
 const QuickNoteSurface = lazy(async () => {
   const module = await import('./features/quickNote/QuickNoteSurface')
   return { default: module.QuickNoteSurface }
@@ -116,6 +118,10 @@ createRoot(document.getElementById('root')!).render(
       {surface && Boolean(window.__TAURI_INTERNALS__) && <ManagedToolWindowControls surface={surface} />}
       {surface === 'color-picker'
         ? <Suspense fallback={null}><ScreenColorPicker /></Suspense>
+        : surface === 'screen-capture'
+        ? <Suspense fallback={null}><ScreenCaptureOverlay /></Suspense>
+        : surface === 'pinned-image'
+        ? <Suspense fallback={null}><PinnedImageWindow /></Suspense>
         : surface === 'calculator'
         ? <CalculatorToolSurface />
         : surface === 'editor-lab'

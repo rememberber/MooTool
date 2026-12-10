@@ -13,13 +13,23 @@ use crate::{
     contracts::{
         error::AppResult,
         image::{ImageAsset, ImageAssetInput, ImageAssetSummary},
+        tool_webview::ManagedToolId,
     },
     repositories::{local_data::LocalDataRepository, settings::SettingsRepository},
 };
 
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 
+pub(crate) mod pinned_windows;
 pub(crate) mod vectorization;
+
+pub(super) fn require_image_tool(caller: &tauri::Webview) -> AppResult<()> {
+    if caller.label() == ManagedToolId::Image.webview_label() {
+        Ok(())
+    } else {
+        Err("this command is restricted to the image tool".into())
+    }
+}
 
 #[tauri::command]
 pub fn list_image_assets(

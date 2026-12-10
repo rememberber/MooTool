@@ -17,6 +17,10 @@ export function createNativeDesktopApi(invokeCommand: Invoke = invoke): NativeDe
     getScreenPickerFrame: () => invokeCommand<ScreenPickerFrame>('get_screen_picker_frame'),
     screenPickerReady: () => invokeCommand<void>('screen_picker_ready'),
     finishScreenPicker: (color) => invokeCommand<void>('finish_screen_picker', { color }),
+    confirmScreenRegion: (rect) => invokeCommand('confirm_screen_region', { rect }),
+    captureScreenRegion: () => invokeCommand('capture_screen_region'),
+    captureAndPinScreen: () => invokeCommand('capture_and_pin_screen'),
+    getScreenCaptureShortcut: () => invokeCommand('get_screen_capture_shortcut'),
     takePendingColor: () => invokeCommand<string | null>('take_pending_screen_color'),
     getDisplaySleepStatus: (owner) => invokeCommand<DisplaySleepStatus>('get_display_sleep_status', { owner }),
     setDisplaySleepPrevention: (owner, enabled) => invokeCommand<DisplaySleepStatus>(
@@ -39,6 +43,10 @@ export const nativeDesktopApi: NativeDesktopApi = typeof window !== 'undefined' 
       getScreenPickerFrame: unavailable,
       screenPickerReady: unavailable,
       finishScreenPicker: unavailable,
+      confirmScreenRegion: unavailable,
+      captureScreenRegion: unavailable,
+      captureAndPinScreen: unavailable,
+      getScreenCaptureShortcut: async () => null,
       takePendingColor: unavailable,
       getDisplaySleepStatus: async () => ({ active: false, owned: false }),
       setDisplaySleepPrevention: unavailable

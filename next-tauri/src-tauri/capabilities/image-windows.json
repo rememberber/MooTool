@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "image-windows",
+  "description": "Settings synchronization in screenshot overlays and pinned image windows.",
+  "webviews": ["screen-capture-*", "pinned-image-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

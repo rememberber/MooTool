@@ -2,7 +2,6 @@ import {
   CheckCircle2,
   ClipboardCopy,
   ClipboardPaste,
-  Crop,
   Download,
   FileImage,
   FolderOpen,
@@ -13,8 +12,8 @@ import {
   Maximize2,
   Scaling,
   Minus,
-  Monitor,
   Pencil,
+  Pin,
   Plus,
   Save,
   ScanLine,
@@ -29,7 +28,7 @@ import {
 import { Image as TauriImage } from '@tauri-apps/api/image'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readImage as readClipboardImage, writeImage as writeClipboardImage } from '@tauri-apps/plugin-clipboard-manager'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import {
   useLocalizedMessages,
   type LocalizedMessageKey,
@@ -64,7 +63,6 @@ import {
   type ImageFormat,
   type WatermarkPosition
 } from './imageTools'
-import { claimScreenAction, subscribeScreenAction } from '../../app/screenTrayAction'
 import { imageMessages } from './imageMessages'
 import { runImageBatch, startImageBatch } from './imageBatch'
 
@@ -149,8 +147,9 @@ export function ImageSurface() {
     filterSpeckle: 8
   })
   const [nativeDragActive, setNativeDragActive] = useState(false)
-  const [captureAssets, setCaptureAssets] = useState<ImageAsset[]>([])
-  const [captureIntent, setCaptureIntent] = useState<'save' | 'ocr'>('save')
+  const [pinning, setPinning] = useState(false)
+  const [captureShortcut, setCaptureShortcut] = useState<string | null>(null)
+  const desktop = Boolean(window.__TAURI_INTERNALS__)
   const [ocrStatus, setOcrStatus] = useState<OcrStatus | null>(null)
   const [ocrSource, setOcrSource] = useState<OcrSource | null>(null)
   const ocrHint = !ocrStatus ? t('ocr.working') : ocrStatus.available ? t('ocr.local') : t(`ocr.unavailable.${ocrStatus.reason ?? 'component'}`)
@@ -299,25 +298,19 @@ export function ImageSurface() {
 
   async function beginCapture(intent: 'save' | 'ocr') {
     if (busy || batchController.current || (intent === 'ocr' && !ocrStatus?.available)) return
-    setCaptureIntent(intent)
     setBusy(true)
-    if (window.__TAURI_INTERNALS__) {
+    if (desktop) {
       try {
-        succeed('notice.capturing')
-        const result = await nativeDesktopApi.captureDisplays()
-        const captured = await Promise.all(result.assets.map((asset) => imageApi.read(asset.name)))
-        setCaptureAssets(captured)
-        succeed('notice.displaysCaptured', { count: result.monitorCount })
-      } catch (cause) {
-        setCaptureIntent('save')
-        fail(cause)
-      } finally {
-        setBusy(false)
-      }
+        if (intent === 'ocr') {
+          const region = await nativeDesktopApi.captureScreenRegion()
+          if (region) setOcrSource({ name: t('ocr.captureSource'), ...region })
+        } else {
+          await nativeDesktopApi.captureAndPinScreen()
+        }
+      } catch (cause) { fail(cause) } finally { setBusy(false) }
       return
     }
     if (intent === 'ocr') {
-      setCaptureIntent('save')
       setBusy(false)
       return
     }
@@ -344,12 +337,36 @@ export function ImageSurface() {
     }
   }
 
-  const beginCaptureRef = useRef(beginCapture)
-  beginCaptureRef.current = beginCapture
-  useEffect(() => subscribeScreenAction((request) => {
-    if (request.kind !== 'capture' || !claimScreenAction(request)) return
-    void beginCaptureRef.current('save')
-  }), [])
+  const captureSaved = useEffectEvent((asset: ImageAssetSummary) => {
+    void load(asset.name)
+    succeed('notice.screenshotSaved')
+    recordOperation(t('operation.screenshot'), `${asset.width} × ${asset.height}`, 'success')
+  })
+  useEffect(() => {
+    if (!desktop) return
+    let disposed = false
+    let stop: (() => void) | undefined
+    void nativeDesktopApi.getScreenCaptureShortcut().then((shortcut) => {
+      if (!disposed) setCaptureShortcut(shortcut)
+    }).catch(() => undefined)
+    void import('@tauri-apps/api/event').then(({ listen }) =>
+      listen<ImageAssetSummary>('mootool://screen-capture-saved', ({ payload }) => {
+        if (!disposed) captureSaved(payload)
+      })
+    ).then((unsubscribe) => {
+      if (disposed) unsubscribe()
+      else stop = unsubscribe
+    }).catch(() => undefined)
+    return () => { disposed = true; stop?.() }
+  }, [desktop])
+
+  async function pinSelectedImages() {
+    if (!processingNames.length || pinning) return
+    setPinning(true)
+    try { await imageApi.pin(processingNames) }
+    catch (cause) { fail(cause) }
+    finally { setPinning(false) }
+  }
 
   async function importBase64() {
     setBusy(true)
@@ -588,67 +605,6 @@ export function ImageSurface() {
     } catch (cause) { fail(cause) }
   }
 
-  async function cancelCapture() {
-    const names = captureAssets.map((asset) => asset.name)
-    setCaptureAssets([])
-    setCaptureIntent('save')
-    try {
-      if (names.length) await imageApi.delete(names)
-      succeed('notice.captureCancelled')
-    } catch (cause) { fail(cause) }
-  }
-
-  async function openCapturedText(dataUrl: string, width: number, height: number) {
-    const discard = captureAssets.map((item) => item.name)
-    if (discard.length) await imageApi.delete(discard)
-    setCaptureAssets([])
-    setCaptureIntent('save')
-    setOcrSource({ name: t('ocr.captureSource'), dataUrl, width, height })
-  }
-
-  async function keepFullCapture(asset: ImageAsset) {
-    setBusy(true)
-    try {
-      if (captureIntent === 'ocr') {
-        await openCapturedText(asset.dataUrl, asset.width, asset.height)
-        return
-      }
-      const discard = captureAssets.filter((item) => item.name !== asset.name).map((item) => item.name)
-      if (discard.length) await imageApi.delete(discard)
-      setCaptureAssets([])
-      await load(asset.name)
-      succeed('notice.fullSaved', { width: asset.width, height: asset.height })
-      recordOperation(
-        t('operation.screenshot'),
-        t('operation.fullSize', { width: asset.width, height: asset.height }),
-        'success'
-      )
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
-  }
-
-  async function saveCaptureRegion(asset: ImageAsset, selection: CropRegion) {
-    setBusy(true)
-    try {
-      const dataUrl = await cropDataUrl(asset.dataUrl, selection)
-      if (captureIntent === 'ocr') {
-        await openCapturedText(dataUrl, selection.width, selection.height)
-        return
-      }
-      const saved = await imageApi.save({
-        name: `Screenshot-${timestamp()}.png`,
-        dataUrl,
-        width: selection.width,
-        height: selection.height
-      })
-      const discard = captureAssets.map((item) => item.name)
-      if (discard.length) await imageApi.delete(discard)
-      setCaptureAssets([])
-      await load(saved.name)
-      succeed('notice.regionSaved', { width: selection.width, height: selection.height })
-      recordOperation(t('operation.regionScreenshot'), `${selection.width}×${selection.height}`, 'success')
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
-  }
-
   function toggleSelection(name: string, checked: boolean) {
     setSelected((values) => checked ? [...new Set([...values, name])] : values.filter((value) => value !== name))
   }
@@ -703,12 +659,15 @@ export function ImageSurface() {
       <h1 className="visually-hidden">{t('title')}</h1>
       <div className="image-toolbar">
         <button type="button" aria-pressed={listVisible} aria-label={t('action.toggleList')} title={t('action.toggleList')} onClick={() => setListVisible((value) => !value)}><List /></button>
-        <button type="button" disabled={busy} onClick={() => void beginCapture('save')}><ScanLine />{t('action.screenshot')}</button>
+        <button type="button" disabled={busy} title={captureShortcut ? `${t('capture.pinHint')} (${captureShortcut})` : desktop ? t('capture.pinHint') : undefined}
+          onClick={() => void beginCapture('save')}><ScanLine />{t('action.screenshot')}</button>
         <button type="button" disabled={busy || !ocrStatus?.available} title={ocrHint} onClick={() => void beginCapture('ocr')}><ScanText />{t('ocr.capture')}</button>
         <button type="button" disabled={busy} onClick={() => void importClipboard()}><ClipboardPaste />{t('action.clipboard')}</button>
         <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}><FolderOpen />{t('action.importImages')}</button>
         <button type="button" disabled={busy} onClick={() => openPanel('base64-import')}><ImageDown />{t('action.importBase64')}</button>
         <input ref={fileInput} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(event) => { void importFiles([...event.target.files ?? []]); event.target.value = '' }} />
+        {desktop && <button type="button" disabled={!processingNames.length || busy || pinning} title={t('pin.hint')}
+          onClick={() => void pinSelectedImages()}><Pin />{t('action.pin')}</button>}
         <span className="image-toolbar-spacer" data-tauri-drag-region aria-hidden="true" />
         <button type="button" disabled={!current || busy || !ocrStatus?.available} title={ocrHint} onClick={() => current && setOcrSource(current)}><ScanText />{t('ocr.title')}</button>
         <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('svg')}><Shapes />{t('action.vectorize')}</button>
@@ -822,100 +781,9 @@ export function ImageSurface() {
       <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'} role="status">
         <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
       </footer>
-      {captureAssets.length > 0 && (
-        <CaptureEditor
-          assets={captureAssets}
-          busy={busy}
-          intent={captureIntent}
-          onCancel={() => void cancelCapture()}
-          onKeepFull={(asset) => void keepFullCapture(asset)}
-          onSave={(asset, selection) => void saveCaptureRegion(asset, selection)}
-        />
-      )}
       {ocrSource && <ImageOcrDialog source={ocrSource} status={ocrStatus} onClose={() => setOcrSource(null)} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
-  )
-}
-
-interface CropRegion { x: number; y: number; width: number; height: number }
-
-function CaptureEditor({ assets, busy, intent, onCancel, onKeepFull, onSave }: {
-  assets: ImageAsset[]
-  busy: boolean
-  intent: 'save' | 'ocr'
-  onCancel: () => void
-  onKeepFull: (asset: ImageAsset) => void
-  onSave: (asset: ImageAsset, selection: CropRegion) => void
-}) {
-  const { t } = useLocalizedMessages(imageMessages)
-  const imageRef = useRef<HTMLImageElement>(null)
-  const drag = useRef<{ pointerId: number; x: number; y: number } | undefined>(undefined)
-  const [index, setIndex] = useState(0)
-  const [selection, setSelection] = useState<CropRegion>()
-  const asset = assets[Math.min(index, assets.length - 1)]
-
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onCancel()
-    }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
-  }, [busy, onCancel])
-
-  function point(event: React.PointerEvent<HTMLImageElement>) {
-    const rect = event.currentTarget.getBoundingClientRect()
-    return {
-      x: Math.max(0, Math.min(asset.width, Math.round((event.clientX - rect.left) * asset.width / rect.width))),
-      y: Math.max(0, Math.min(asset.height, Math.round((event.clientY - rect.top) * asset.height / rect.height)))
-    }
-  }
-
-  function updateSelection(event: React.PointerEvent<HTMLImageElement>) {
-    const start = drag.current
-    if (!start || start.pointerId !== event.pointerId) return
-    const current = point(event)
-    setSelection({
-      x: Math.min(start.x, current.x),
-      y: Math.min(start.y, current.y),
-      width: Math.abs(current.x - start.x),
-      height: Math.abs(current.y - start.y)
-    })
-  }
-
-  return (
-    <section className="capture-editor" role="dialog" aria-modal="true" aria-label={t('capture.dialog')}>
-      <header>
-        <div><Crop /><strong>{t('capture.dialog')}</strong><span>{t('capture.instructions')}</span></div>
-        <button type="button" disabled={busy} aria-label={t('capture.cancel')} onClick={onCancel}><X /></button>
-      </header>
-      {assets.length > 1 && <nav>{assets.map((item, itemIndex) => <button className={itemIndex === index ? 'capture-monitor capture-monitor--active' : 'capture-monitor'} type="button" key={item.name} onClick={() => { setIndex(itemIndex); setSelection(undefined) }}><Monitor />{t('capture.monitor', { number: itemIndex + 1 })}<span>{item.width}×{item.height}</span></button>)}</nav>}
-      <div className="capture-stage">
-        <div className="capture-image-wrap">
-          <img
-            ref={imageRef}
-            src={asset.dataUrl}
-            alt={t('capture.alt', { number: index + 1 })}
-            draggable={false}
-            onPointerDown={(event) => {
-              const start = point(event)
-              drag.current = { pointerId: event.pointerId, ...start }
-              event.currentTarget.setPointerCapture(event.pointerId)
-              setSelection({ ...start, width: 0, height: 0 })
-            }}
-            onPointerMove={updateSelection}
-            onPointerUp={(event) => { updateSelection(event); drag.current = undefined }}
-            onPointerCancel={() => { drag.current = undefined }}
-          />
-          {selection && <span className="capture-selection" style={{ left: `${selection.x / asset.width * 100}%`, top: `${selection.y / asset.height * 100}%`, width: `${selection.width / asset.width * 100}%`, height: `${selection.height / asset.height * 100}%` }}><em>{selection.width} × {selection.height}</em></span>}
-        </div>
-      </div>
-      <footer>
-        <span>{selection && selection.width >= 2 && selection.height >= 2 ? t('capture.selection', { width: selection.width, height: selection.height }) : t('capture.drag')}</span>
-        <button type="button" disabled={busy} onClick={() => onKeepFull(asset)}>{t(intent === 'ocr' ? 'capture.recognizeDisplay' : 'capture.keepFull')}</button>
-        <button className="primary-button" type="button" disabled={busy || !selection || selection.width < 2 || selection.height < 2} onClick={() => selection && onSave(asset, selection)}><Crop />{t(intent === 'ocr' ? 'capture.recognizeRegion' : 'capture.saveRegion')}</button>
-      </footer>
-    </section>
   )
 }
 
@@ -964,17 +832,6 @@ async function dataUrlToRgba(dataUrl: string): Promise<{ rgba: Uint8Array; width
   context.drawImage(image, 0, 0)
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
   return { rgba: new Uint8Array(pixels.data), width: canvas.width, height: canvas.height }
-}
-
-async function cropDataUrl(dataUrl: string, region: CropRegion): Promise<string> {
-  const image = await loadImage(dataUrl)
-  const canvas = document.createElement('canvas')
-  canvas.width = region.width
-  canvas.height = region.height
-  const context = canvas.getContext('2d')
-  if (!context) throw new ImageLocalizedError('error.captureCanvas')
-  context.drawImage(image, region.x, region.y, region.width, region.height, 0, 0, region.width, region.height)
-  return canvas.toDataURL('image/png')
 }
 
 function loadImage(dataUrl: string): Promise<HTMLImageElement> {
