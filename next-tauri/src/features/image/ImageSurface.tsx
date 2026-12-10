@@ -142,7 +142,7 @@ export function ImageSurface() {
   const [captureShortcut, setCaptureShortcut] = useState<string | null>(null)
   const desktop = Boolean(window.__TAURI_INTERNALS__)
   const [ocrStatus, setOcrStatus] = useState<OcrStatus | null>(null)
-  const [ocrSource, setOcrSource] = useState<OcrSource | null>(null)
+  const [ocrSession, setOcrSession] = useState<{ source: OcrSource; opener: HTMLButtonElement } | null>(null)
   const ocrHint = !ocrStatus ? t('ocr.working') : ocrStatus.available ? t('ocr.local') : t(`ocr.unavailable.${ocrStatus.reason ?? 'component'}`)
   const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
   const noticeVisible = 'raw' in notice || notice.key !== 'notice.ready'
@@ -310,21 +310,21 @@ export function ImageSurface() {
     } catch (cause) { fail(cause) }
   }
 
-  async function beginCapture(intent: 'save' | 'ocr') {
-    if (busy || batchController.current || (intent === 'ocr' && !ocrStatus?.available)) return
+  async function beginCapture(ocrOpener?: HTMLButtonElement) {
+    if (busy || batchController.current || (ocrOpener && !ocrStatus?.available)) return
     setBusy(true)
     if (desktop) {
       try {
-        if (intent === 'ocr') {
+        if (ocrOpener) {
           const region = await nativeDesktopApi.captureScreenRegion()
-          if (region) setOcrSource({ name: t('ocr.captureSource'), ...region })
+          if (region) setOcrSession({ source: { name: t('ocr.captureSource'), ...region }, opener: ocrOpener })
         } else {
           await nativeDesktopApi.captureAndPinScreen()
         }
       } catch (cause) { fail(cause) } finally { setBusy(false) }
       return
     }
-    if (intent === 'ocr') {
+    if (ocrOpener) {
       setBusy(false)
       return
     }
@@ -674,8 +674,8 @@ export function ImageSurface() {
       <div className="image-toolbar">
         <button type="button" aria-pressed={listVisible} aria-label={t('action.toggleList')} title={t('action.toggleList')} onClick={() => setListVisible((value) => !value)}><List /></button>
         <button type="button" disabled={busy} title={captureShortcut ? `${t('capture.pinHint')} (${captureShortcut})` : desktop ? t('capture.pinHint') : undefined}
-          onClick={() => void beginCapture('save')}><ScanLine />{t('action.screenshot')}</button>
-        <button type="button" disabled={busy || !ocrStatus?.available} title={ocrHint} onClick={() => void beginCapture('ocr')}><ScanText />{t('ocr.capture')}</button>
+          onClick={() => void beginCapture()}><ScanLine />{t('action.screenshot')}</button>
+        <button type="button" disabled={busy || !ocrStatus?.available} title={ocrHint} onClick={(event) => void beginCapture(event.currentTarget)}><ScanText />{t('ocr.capture')}</button>
         <button type="button" disabled={busy} onClick={() => void importClipboard()}><ClipboardPaste />{t('action.clipboard')}</button>
         <button type="button" disabled={busy} onClick={() => void selectImages()}><FolderOpen />{t('action.importImages')}</button>
         <button type="button" disabled={busy} onClick={() => openPanel('base64-import')}><ImageDown />{t('action.importBase64')}</button>
@@ -684,7 +684,7 @@ export function ImageSurface() {
         <button type="button" disabled={!desktop || !processingNames.length || busy || pinning} title={t('pin.hint')}
           onClick={() => void pinSelectedImages()}><Pin />{t('action.pin')}</button>
         <span className="image-toolbar-spacer" data-tauri-drag-region aria-hidden="true" />
-        <button type="button" disabled={!current || busy || !ocrStatus?.available} title={ocrHint} onClick={() => current && setOcrSource(current)}><ScanText />{t('ocr.title')}</button>
+        <button type="button" disabled={!current || busy || !ocrStatus?.available} title={ocrHint} onClick={(event) => current && setOcrSession({ source: current, opener: event.currentTarget })}><ScanText />{t('ocr.title')}</button>
         <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('svg')}><Shapes />{t('action.vectorize')}</button>
         <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('resize')}><Maximize2 />{t('action.resize')}</button>
         <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('compress')}><Minimize2 />{t('action.compress')}</button>
@@ -797,14 +797,14 @@ export function ImageSurface() {
           })}
         </ul>}
       </ToolDialog>}
-      {noticeVisible && !batch && !ocrSource && (!failed || !panel) && (
+      {noticeVisible && !batch && !ocrSession && (!failed || !panel) && (
         <div className={failed ? 'image-notice image-notice--error' : 'image-notice'}>
           {failed ? <TriangleAlert size={18} /> : <CheckCircle2 size={18} />}
           <span role={failed ? 'alert' : 'status'}>{noticeText}</span>
           <button type="button" aria-label={t('dialog.close')} onClick={() => succeed('notice.ready')}><X size={15} /></button>
         </div>
       )}
-      {ocrSource && <ImageOcrDialog source={ocrSource} status={ocrStatus} onClose={() => setOcrSource(null)} />}
+      {ocrSession && <ImageOcrDialog {...ocrSession} status={ocrStatus} onClose={() => setOcrSession(null)} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )

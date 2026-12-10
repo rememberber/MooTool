@@ -16,6 +16,12 @@ export interface OcrSource {
   height: number
 }
 
+export interface OcrRequest {
+  requestId: string
+  language: OcrLanguage
+  source: Pick<OcrSource, 'name' | 'dataUrl'>
+}
+
 export interface OcrLine {
   text: string
   confidence: number

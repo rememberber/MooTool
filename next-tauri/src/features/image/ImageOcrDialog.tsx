@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { ClipboardCopy, Download, ScanText, X } from 'lucide-react'
+import { ClipboardCopy, Download, ScanText } from 'lucide-react'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { ocrApi } from '../../platform/api/ocrApi'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { ocrErrorCodes, type OcrLanguage, type OcrResult, type OcrSource, type OcrStatus } from '../../platform/contracts/ocr'
+import { toProductError } from '../../shared/errors'
+import { ToolDialog } from '../../shared/ToolDialog'
 import { imageMessages } from './imageMessages'
 
 type ImageMessageKey = LocalizedMessageKey<typeof imageMessages>
 
-export function ImageOcrDialog({ source, status, onClose }: { source: OcrSource; status: OcrStatus | null; onClose: () => void }) {
+export function ImageOcrDialog({ source, status, opener, onClose }: { source: OcrSource; status: OcrStatus | null; opener: HTMLButtonElement; onClose: () => void }) {
   const { t } = useLocalizedMessages(imageMessages)
   const [language, setLanguage] = useState<OcrLanguage>('auto')
   const [result, setResult] = useState<OcrResult | null>(null)
@@ -34,7 +36,7 @@ export function ImageOcrDialog({ source, status, onClose }: { source: OcrSource;
   }, [])
 
   function failure(cause: unknown): string {
-    const message = cause instanceof Error ? cause.message : String(cause)
+    const { message } = toProductError(cause)
     const code = ocrErrorCodes.find((item) => message.includes(`image.ocr.error.${item}`)) ?? 'failed'
     return t(`ocr.error.${code}` as ImageMessageKey)
   }
@@ -71,9 +73,14 @@ export function ImageOcrDialog({ source, status, onClose }: { source: OcrSource;
     if (!id || cancelling) return
     requestId.current = null
     setCancelling(true)
-    try { await ocrApi.cancel(id) }
-    catch (cause) { if (active.current) setError(failure(cause)) }
-    finally { if (active.current) { setWorking(false); setCancelling(false); setNotice(t('ocr.cancelled')) } }
+    try {
+      await ocrApi.cancel(id)
+      if (active.current) setNotice(t('ocr.cancelled'))
+    } catch (cause) {
+      if (active.current) setError(failure(cause))
+    } finally {
+      if (active.current) { setWorking(false); setCancelling(false) }
+    }
   }
 
   async function copy(): Promise<void> {
@@ -105,47 +112,40 @@ export function ImageOcrDialog({ source, status, onClose }: { source: OcrSource;
   const unavailable = status && !status.available ? t(`ocr.unavailable.${status.reason ?? 'component'}` as ImageMessageKey) : ''
 
   return (
-    <div className="image-ocr-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !working) onClose() }}>
-      <section className="image-ocr-dialog" role="dialog" aria-modal="true" aria-label={t('ocr.title')}>
-        <header>
-          <strong>{t('ocr.title')}</strong>
-          <button type="button" aria-label={t('ocr.close')} disabled={working} onClick={onClose}><X /></button>
-        </header>
-        <div className="image-ocr-options">
-          <div className="image-ocr-controls">
-            <label>
-              <span>{t('ocr.language')}</span>
-              <select aria-label={t('ocr.language')} value={language} disabled={working || actionBusy || !status?.available} onChange={(event) => setLanguage(event.target.value as OcrLanguage)}>
-                {languages.map((item) => <option key={item} value={item}>{languageLabel(item)}</option>)}
-              </select>
-            </label>
-            <span>{t('ocr.local')}</span>
-          </div>
-          <div className="image-ocr-workspace">
-            <figure>
-              <div><img src={source.dataUrl} alt={source.name} /></div>
-              <figcaption title={source.name}>{source.name} · {source.width} × {source.height}</figcaption>
-            </figure>
-            <label className="image-ocr-editor">
-              <span>{t('ocr.result')}</span>
-              <textarea ref={editor} aria-label={t('ocr.result')} maxLength={100000} value={text} disabled={working || actionBusy} spellCheck={false} onChange={(event) => { setText(event.target.value); setNotice('') }} />
-            </label>
-          </div>
-          {result && <p className="image-ocr-metadata">{t('ocr.engine.vision')} · {languageLabel(result.language)} · {t('ocr.metadata', { count: result.lines.length, time: result.durationMs })}</p>}
-          <p className="image-ocr-help">{t(text ? 'ocr.review' : 'ocr.intro')}</p>
-          {unavailable && <p className="image-ocr-error" role="alert">{unavailable}</p>}
-          {error && <p className="image-ocr-error" role="alert">{error}</p>}
-          <p className="image-ocr-notice" role="status">{working ? t('ocr.working') : notice}</p>
+    <ToolDialog title={t('ocr.title')} closeLabel={t('ocr.close')} onClose={onClose} returnFocusTo={opener} width={840} footer={<>
+      <button className="tool-dialog-command" type="button" onClick={onClose}>{t('ocr.close')}</button>
+      <button className="tool-dialog-command" type="button" disabled={working || actionBusy || !text.trim()} onClick={() => void save()}><Download />{t('ocr.save')}</button>
+      <button className="tool-dialog-command" type="button" disabled={working || actionBusy || !text.trim()} onClick={() => void copy()}><ClipboardCopy />{t('ocr.copy')}</button>
+      <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={actionBusy || cancelling || !status?.available} onClick={() => { if (working) void cancel(); else void recognize() }}>
+        <ScanText />{t(cancelling ? 'ocr.cancelling' : working ? 'ocr.cancel' : result ? 'ocr.again' : 'ocr.start')}
+      </button>
+    </>}>
+      <div className="image-ocr-options">
+        <div className="image-ocr-controls">
+          <label>
+            <span>{t('ocr.language')}</span>
+            <select data-dialog-initial-focus aria-label={t('ocr.language')} value={language} disabled={working || actionBusy || !status?.available} onChange={(event) => setLanguage(event.target.value as OcrLanguage)}>
+              {languages.map((item) => <option key={item} value={item}>{languageLabel(item)}</option>)}
+            </select>
+          </label>
+          <span>{t('ocr.local')}</span>
         </div>
-        <footer>
-          <button type="button" onClick={onClose}>{t('ocr.close')}</button>
-          <button type="button" disabled={working || actionBusy || !text.trim()} onClick={() => void save()}><Download />{t('ocr.save')}</button>
-          <button type="button" disabled={working || actionBusy || !text.trim()} onClick={() => void copy()}><ClipboardCopy />{t('ocr.copy')}</button>
-          <button className="primary-button" type="button" disabled={actionBusy || cancelling || !status?.available} onClick={() => { if (working) void cancel(); else void recognize() }}>
-            <ScanText />{t(cancelling ? 'ocr.cancelling' : working ? 'ocr.cancel' : result ? 'ocr.again' : 'ocr.start')}
-          </button>
-        </footer>
-      </section>
-    </div>
+        <div className="image-ocr-workspace">
+          <figure>
+            <div><img src={source.dataUrl} alt={source.name} /></div>
+            <figcaption title={source.name}>{source.name} · {source.width} × {source.height}</figcaption>
+          </figure>
+          <label className="image-ocr-editor">
+            <span>{t('ocr.result')}</span>
+            <textarea ref={editor} aria-label={t('ocr.result')} maxLength={100000} value={text} disabled={working || actionBusy} spellCheck={false} onChange={(event) => { setText(event.target.value); setNotice('') }} />
+          </label>
+        </div>
+        {result && <p className="image-ocr-metadata">{t('ocr.engine.vision')} · {languageLabel(result.language)} · {t('ocr.metadata', { count: result.lines.length, time: result.durationMs })}</p>}
+        <p className="image-ocr-help">{t(text ? 'ocr.review' : 'ocr.intro')}</p>
+        {unavailable && <p className="image-ocr-error" role="alert">{unavailable}</p>}
+        {error && <p className="image-ocr-error" role="alert">{error}</p>}
+        <p className="image-ocr-notice" role="status">{working ? t('ocr.working') : notice}</p>
+      </div>
+    </ToolDialog>
   )
 }

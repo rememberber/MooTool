@@ -2,13 +2,14 @@ import { X } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import './toolDialog.css'
 
-export function ToolDialog({ title, closeLabel, onClose, footer, overlay, children, width = 760 }: {
+export function ToolDialog({ title, closeLabel, onClose, footer, overlay, children, returnFocusTo, width = 760 }: {
   title: string
   closeLabel: string
   onClose: () => void
   footer?: ReactNode
   overlay?: ReactNode
   children: ReactNode
+  returnFocusTo?: HTMLElement
   width?: number
 }) {
   const titleId = useId()
@@ -17,14 +18,14 @@ export function ToolDialog({ title, closeLabel, onClose, footer, overlay, childr
   useLayoutEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const opener = returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     dialog.showModal()
     dialog.querySelector<HTMLElement>('[data-dialog-initial-focus]')?.focus({ preventScroll: true })
     return () => {
       dialog.close()
       if (opener?.isConnected) opener.focus({ preventScroll: true })
     }
-  }, [])
+  }, [returnFocusTo])
 
   return (
     <dialog ref={dialogRef} className="tool-dialog"

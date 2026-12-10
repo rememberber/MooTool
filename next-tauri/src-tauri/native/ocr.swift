@@ -2,7 +2,6 @@ import Foundation
 import Vision
 import ImageIO
 
-struct Input: Decodable { let path: String; let language: String }
 struct Box: Encodable { let x: Double; let y: Double; let width: Double; let height: Double }
 struct Line: Encodable { let text: String; let confidence: Float; let box: Box }
 struct Output: Encodable { let width: Int; let height: Int; let lines: [Line] }
@@ -21,19 +20,19 @@ do {
     let supported = try request.supportedRecognitionLanguages()
     if CommandLine.arguments.dropFirst().first == "--status" {
         try write(Status(languages: supported, revision: request.revision))
-    } else if CommandLine.arguments.dropFirst().first == "--recognize" {
+    } else if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--recognize" {
+        let language = CommandLine.arguments[2]
         let data = FileHandle.standardInput.readDataToEndOfFile()
-        guard data.count <= 16384 else { throw Failure.input }
-        let input = try JSONDecoder().decode(Input.self, from: data)
-        let requested = input.language == "auto" ? ["zh-Hans", "zh-Hant", "en-US"] : [input.language]
+        guard data.count <= 32 * 1024 * 1024 else { throw Failure.tooLarge }
+        let requested = language == "auto" ? ["zh-Hans", "zh-Hant", "en-US"] : [language]
         let languages = requested.filter { supported.contains($0) }
-        guard !languages.isEmpty, input.language == "auto" || languages.count == requested.count else { throw Failure.language }
+        guard !languages.isEmpty, language == "auto" || languages.count == requested.count else { throw Failure.language }
         request.recognitionLanguages = languages
-        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: input.path) as CFURL, nil),
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure.input }
         let width = image.width, height = image.height
         guard width > 0, height > 0, width <= 16384, height <= 16384, width * height <= 32000000 else { throw Failure.tooLarge }
-        try VNImageRequestHandler(url: URL(fileURLWithPath: input.path), orientation: .up).perform([request])
+        try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
         let lines = (request.results ?? []).compactMap { observation -> Line? in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             let bounds = observation.boundingBox

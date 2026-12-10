@@ -1959,6 +1959,118 @@ test('image processing shows batch results and continues after a file fails', as
   await expect(recognition.getByRole('button', { name: 'Start recognition' })).toBeEnabled()
 })
 
+test('image OCR edits, copies and saves text, and cancels without applying late results', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.route('**/src/platform/api/ocrApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const fixture = document.documentElement.dataset;
+      ocrApi.status = async () => ({ available: true, engine: 'apple-vision', languages: ['auto', 'en-US'], reason: null });
+      ocrApi.recognize = async ({ requestId, language, source }) => {
+        fixture.ocrRequestId = requestId;
+        if (fixture.ocrMode === 'timeout') throw { code: 'timeout', message: 'image.ocr.error.timeout', retryable: true };
+        if (fixture.ocrMode === 'hold') {
+          await new Promise(resolve => window.addEventListener('finish-ocr', resolve, { once: true }));
+          fixture.ocrLateResult = requestId;
+        }
+        return { requestId, language, sourceName: source.name, engine: 'apple-vision', width: 20, height: 20, text: 'MooTool OCR',
+          lines: [{ text: 'MooTool OCR', confidence: 0.99, box: { x: 0, y: 0, width: 18, height: 10 } }], durationMs: 12 };
+      };
+      ocrApi.cancel = async (requestId) => {
+        fixture.ocrCancelledId = requestId;
+        return true;
+      };
+    ` })
+  })
+  await openImageBatchFixture(page, 'fail')
+  const trigger = page.getByRole('button', { name: 'Recognize text', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Recognize text' })
+  const language = dialog.getByRole('combobox', { name: 'Recognition language' })
+  const start = dialog.getByRole('button', { name: 'Start recognition' })
+  const again = dialog.getByRole('button', { name: 'Recognize again' })
+  const result = dialog.getByRole('textbox', { name: 'Recognized text' })
+  const root = page.locator('html')
+
+  await trigger.click()
+  await expect(language).toBeFocused()
+  await language.selectOption('en-US')
+  await start.click()
+  await expect(result).toHaveValue('MooTool OCR')
+  await expect(result).toBeFocused()
+  await expect(dialog.getByText('macOS Vision · English · 1 lines · 12 ms')).toBeVisible()
+  await result.fill('Reviewed MooTool text')
+  await dialog.getByRole('button', { name: 'Copy text' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Reviewed MooTool text')
+  const download = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Save text' }).click()
+  const saved = await download
+  expect(saved.suggestedFilename()).toBe('recognized-text.txt')
+  expect(await readFile((await saved.path())!, 'utf8')).toBe('Reviewed MooTool text')
+
+  await root.evaluate(el => el.setAttribute('data-ocr-mode', 'timeout'))
+  await again.click()
+  await expect(dialog.getByRole('alert')).toHaveText('Recognition timed out. Select a smaller image region and try again.')
+
+  await root.evaluate(el => el.setAttribute('data-ocr-mode', 'hold'))
+  await start.click()
+  const requestId = (await root.getAttribute('data-ocr-request-id'))!
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(root).toHaveAttribute('data-ocr-cancelled-id', requestId)
+  await expect(dialog.getByRole('status')).toHaveText('Recognition cancelled')
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-ocr')))
+  await expect(root).toHaveAttribute('data-ocr-late-result', requestId)
+  await expect(result).toHaveValue('')
+
+  await start.click()
+  const nextRequest = (await root.getAttribute('data-ocr-request-id'))!
+  expect(nextRequest).not.toBe(requestId)
+  await expect(dialog.getByRole('button', { name: 'Close Recognize text' })).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await expect(root).toHaveAttribute('data-ocr-cancelled-id', nextRequest)
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-ocr')))
+  await expect(root).toHaveAttribute('data-ocr-late-result', nextRequest)
+})
+
+test('screenshot OCR opens the captured region without adding a gallery image', async ({ page }) => {
+  await page.route('**/src/features/image/ImageSurface.tsx', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace(/const desktop = Boolean\(window\.__TAURI_INTERNALS__\)/, 'const desktop = true') })
+  })
+  await page.route('**/src/platform/api/ocrApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      ocrApi.status = async () => ({ available: true, engine: 'apple-vision', languages: ['auto'], reason: null });
+    ` })
+  })
+  await page.route('**/src/platform/api/nativeDesktopApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      nativeDesktopApi.captureScreenRegion = async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 36;
+        canvas.height = 24;
+        return { dataUrl: canvas.toDataURL('image/png'), width: 36, height: 24 };
+      };
+    ` })
+  })
+  await page.goto('/?surface=image')
+  const library = page.locator('.image-library')
+  const emptyGallery = library.locator('.image-library-empty')
+  await expect(emptyGallery).toBeVisible()
+  const trigger = page.getByRole('button', { name: 'Capture text', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Recognize text' })
+  await trigger.click()
+  await expect(dialog.getByRole('img', { name: 'Captured region' })).toBeVisible()
+  await expect(dialog.getByText('Captured region · 36 × 24')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close Recognize text' }).click()
+  await expect(trigger).toBeFocused()
+  await expect(emptyGallery).toBeVisible()
+  await page.reload()
+  await expect(emptyGallery).toBeVisible()
+})
+
 test('image batch cancellation keeps finished files and stops before writing the next input', async ({ page }) => {
   const library = await openImageBatchFixture(page, 'pause')
   await page.getByRole('button', { name: 'Resize', exact: true }).click()

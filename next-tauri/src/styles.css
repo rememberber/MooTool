@@ -7829,11 +7829,8 @@ main.http-workbench {
   }
 }
 
-.image-ocr-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--backdrop, black) 46%, transparent); }
-.image-ocr-dialog { display: flex; flex-direction: column; gap: 12px; width: min(840px, 100%); max-height: min(760px, 100%); padding: 16px; overflow: auto; background: var(--panel, var(--surface)); border: 1px solid var(--border); border-radius: 10px; }
-.image-ocr-dialog > header, .image-ocr-dialog > footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.image-ocr-dialog > footer { justify-content: flex-end; flex-wrap: wrap; }
 .image-ocr-options { display: flex; flex-direction: column; gap: 12px; }
+.tool-dialog:has(.image-ocr-options) .tool-dialog__footer { flex-wrap: wrap; }
 .image-ocr-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-muted); font-size: 12px; }
 .image-ocr-controls label { display: flex; align-items: center; gap: 8px; }
 .image-ocr-controls select { padding: 6px 10px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
@@ -7852,4 +7849,5 @@ main.http-workbench {
   .image-ocr-workspace { grid-template-columns: minmax(0, 1fr); }
   .image-ocr-workspace figure > div { height: 130px; }
   .image-ocr-editor textarea { min-height: 150px; }
+  .image-ocr-controls { flex-wrap: wrap; }
 }

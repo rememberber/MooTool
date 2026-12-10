@@ -1,15 +1,15 @@
 use std::{
-    io::{Cursor, Write},
+    io::Cursor,
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::Mutex,
-    thread,
     time::{Duration, Instant},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use image::ImageFormat;
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use serde::{Deserialize, Serialize};
+use tokio::{io::AsyncWriteExt, process::Command, sync::watch, time::timeout};
 
 use crate::contracts::error::AppResult;
 
@@ -18,15 +18,34 @@ const MAX_DATA_URL_CHARS: usize = 48 * 1024 * 1024;
 const MAX_PNG_BYTES: usize = 32 * 1024 * 1024;
 const MAX_SIDE: u32 = 16_384;
 const MAX_PIXELS: u64 = 32_000_000;
+const RECOGNITION_TIMEOUT: Duration = Duration::from_secs(120);
 
 struct ActiveTask {
     request_id: String,
-    pid: u32,
-    timed_out: bool,
-    cancelled: bool,
+    cancel: watch::Sender<bool>,
 }
 
 static ACTIVE: Mutex<Option<ActiveTask>> = Mutex::new(None);
+
+struct RecognitionTask(watch::Receiver<bool>);
+
+impl RecognitionTask {
+    fn begin(request_id: String) -> Result<Self, &'static str> {
+        let mut active = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
+        if active.is_some() {
+            return Err("image.ocr.error.busy");
+        }
+        let (cancel, receiver) = watch::channel(false);
+        *active = Some(ActiveTask { request_id, cancel });
+        Ok(Self(receiver))
+    }
+}
+
+impl Drop for RecognitionTask {
+    fn drop(&mut self) {
+        *ACTIVE.lock().unwrap_or_else(|error| error.into_inner()) = None;
+    }
+}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,57 +122,105 @@ struct HelperLine {
     bounds: OcrBox,
 }
 
+impl HelperLine {
+    fn normalize(self, width: u32, height: u32) -> AppResult<OcrLine> {
+        let OcrBox {
+            x,
+            y,
+            width: w,
+            height: h,
+        } = self.bounds;
+        let tolerance = 0.01;
+        if !(0.0..=1.0).contains(&self.confidence)
+            || [x, y, w, h]
+                .into_iter()
+                .any(|value| !value.is_finite() || value < -tolerance)
+            || x + w > f64::from(width) + tolerance
+            || y + h > f64::from(height) + tolerance
+        {
+            return Err("image.ocr.error.failed".into());
+        }
+        Ok(OcrLine {
+            text: self.text,
+            confidence: self.confidence,
+            bounds: OcrBox {
+                x: x.max(0.0),
+                y: y.max(0.0),
+                width: w.max(0.0),
+                height: h.max(0.0),
+            },
+        })
+    }
+}
+
 #[derive(Deserialize)]
 struct HelperError {
     error: String,
 }
 
 #[tauri::command]
-pub fn image_text_recognition_status() -> OcrStatus {
-    recognition_status()
+pub async fn image_text_recognition_status() -> OcrStatus {
+    recognition_status().await
 }
 
 #[tauri::command]
 pub async fn recognize_image_text(request: OcrRequest) -> AppResult<OcrResult> {
-    tauri::async_runtime::spawn_blocking(move || recognize(request))
+    validate_request(&request)?;
+    let helper = helper_path()
+        .filter(|path| cfg!(target_os = "macos") && path.is_file())
+        .ok_or("image.ocr.error.unavailable")?;
+    let mut task = RecognitionTask::begin(request.request_id.clone())?;
+    let started = Instant::now();
+    let OcrRequest {
+        request_id,
+        language,
+        source,
+    } = request;
+    let OcrSource { name, data_url } = source;
+    let decoded = tauri::async_runtime::spawn_blocking(move || decode_png(&data_url))
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|_| "image.ocr.error.failed")?;
+    if *task.0.borrow() {
+        return Err("image.ocr.error.cancelled".into());
+    }
+    let (width, height, png) = decoded?;
+    let remaining = RECOGNITION_TIMEOUT.saturating_sub(started.elapsed());
+    let output = tokio::select! {
+        biased;
+        _ = task.0.wait_for(|cancelled| *cancelled) => return Err("image.ocr.error.cancelled".into()),
+        output = timeout(remaining, run_helper(helper, &language, png)) => {
+            output.map_err(|_| "image.ocr.error.timeout")??
+        }
+    };
+    parse_result(output, request_id, name, language, width, height, started)
 }
 
 #[tauri::command]
-pub fn cancel_image_text_recognition(request_id: String) -> bool {
-    let Some(pid) = ({
-        let mut active = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
-        let matches = active
+pub async fn cancel_image_text_recognition(request_id: String) -> bool {
+    let Some(cancel) = ({
+        let active = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
+        active
             .as_ref()
-            .is_some_and(|task| task.request_id == request_id);
-        if matches {
-            if let Some(task) = active.as_mut() {
-                task.cancelled = true;
-            }
-            active.as_ref().map(|task| task.pid)
-        } else {
-            None
-        }
+            .filter(|task| task.request_id == request_id)
+            .map(|task| task.cancel.clone())
     }) else {
         return false;
     };
-    let _ = Command::new("kill")
-        .args(["-KILL", &pid.to_string()])
-        .status();
+    let _ = cancel.send(true);
+    cancel.closed().await;
     true
 }
 
-fn recognition_status() -> OcrStatus {
+async fn recognition_status() -> OcrStatus {
     if !cfg!(target_os = "macos") {
         return unavailable("platform");
     }
-    let helper = helper_path();
-    if !helper.is_file() {
+    let Some(helper) = helper_path().filter(|path| path.is_file()) else {
         return unavailable("component");
-    }
-    let output = Command::new(&helper).arg("--status").output();
-    let Ok(output) = output else {
+    };
+    let mut command = Command::new(helper);
+    command.arg("--status").kill_on_drop(true);
+    let Ok(Ok(output)) = timeout(Duration::from_secs(5), command.output()).await else {
         return unavailable("component");
     };
     if !output.status.success() {
@@ -189,144 +256,73 @@ fn unavailable(reason: &str) -> OcrStatus {
     }
 }
 
-fn recognize(request: OcrRequest) -> AppResult<OcrResult> {
-    validate_request(&request)?;
-    let status = recognition_status();
-    if !status.available {
-        return Err("image.ocr.error.unavailable".into());
-    }
-    if !status
-        .languages
-        .iter()
-        .any(|language| language == &request.language)
-    {
-        return Err("image.ocr.error.language".into());
-    }
-    {
-        let active = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
-        if active.is_some() {
-            return Err("image.ocr.error.busy".into());
-        }
-    }
-    let started = Instant::now();
-    let (width, height, png) = decode_png(&request.source.data_url)?;
-    let directory = std::env::temp_dir().join(format!("mootool-ocr-{}", request.request_id));
-    let path = directory.join("snapshot.png");
-    let result = (|| {
-        std::fs::create_dir_all(&directory).map_err(|_| "image.ocr.error.failed".to_string())?;
-        std::fs::write(&path, &png).map_err(|_| "image.ocr.error.failed".to_string())?;
-        run_helper(&request, &path, width, height, started)
-    })();
-    let _ = std::fs::remove_dir_all(&directory);
-    result.map_err(Into::into)
-}
-
-fn run_helper(
-    request: &OcrRequest,
-    path: &std::path::Path,
-    width: u32,
-    height: u32,
-    started: Instant,
-) -> Result<OcrResult, String> {
-    let helper = helper_path();
-    let mut child = Command::new(&helper)
+async fn run_helper(
+    helper: PathBuf,
+    language: &str,
+    png: Vec<u8>,
+) -> Result<std::process::Output, &'static str> {
+    let mut child = Command::new(helper)
         .arg("--recognize")
+        .arg(language)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "image.ocr.error.unavailable".to_string())?;
-    let pid = child.id();
-    {
-        let mut active = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
-        if active.is_some() {
-            let _ = child.kill();
-            return Err("image.ocr.error.busy".into());
-        }
-        *active = Some(ActiveTask {
-            request_id: request.request_id.clone(),
-            pid,
-            timed_out: false,
-            cancelled: false,
-        });
-    }
-    let request_id = request.request_id.clone();
-    thread::spawn(move || {
-        thread::sleep(Duration::from_secs(120));
-        let mut active = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
-        if active
-            .as_ref()
-            .is_some_and(|task| task.request_id == request_id && task.pid == pid)
-        {
-            if let Some(task) = active.as_mut() {
-                task.timed_out = true;
-            }
-            let _ = Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status();
-        }
-    });
-    let payload = serde_json::json!({ "path": path, "language": request.language });
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(payload.to_string().as_bytes());
-    }
-    let output = child
+        .map_err(|_| "image.ocr.error.unavailable")?;
+    let mut stdin = child.stdin.take().ok_or("image.ocr.error.failed")?;
+    // Vision reads the entire image before it writes any output.
+    stdin
+        .write_all(&png)
+        .await
+        .map_err(|_| "image.ocr.error.failed")?;
+    drop(stdin);
+    child
         .wait_with_output()
-        .map_err(|_| "image.ocr.error.failed".to_string());
-    let flags = {
-        let mut active = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
-        let flags = active
-            .as_ref()
-            .filter(|task| task.request_id == request.request_id)
-            .map(|task| (task.cancelled, task.timed_out));
-        if active
-            .as_ref()
-            .is_some_and(|task| task.request_id == request.request_id)
-        {
-            *active = None;
-        }
-        flags.unwrap_or((false, false))
-    };
-    let output = output?;
-    if flags.0 {
-        return Err("image.ocr.error.cancelled".into());
-    }
-    if flags.1 {
-        return Err("image.ocr.error.timeout".into());
-    }
+        .await
+        .map_err(|_| "image.ocr.error.failed")
+}
+
+fn parse_result(
+    output: std::process::Output,
+    request_id: String,
+    source_name: String,
+    language: String,
+    width: u32,
+    height: u32,
+    started: Instant,
+) -> AppResult<OcrResult> {
     if !output.status.success() {
         let code = serde_json::from_slice::<HelperError>(&output.stdout)
             .map(|error| error.error)
             .unwrap_or_else(|_| "failed".into());
-        return Err(format!("image.ocr.error.{code}"));
+        return Err(format!("image.ocr.error.{code}").into());
     }
     let parsed = serde_json::from_slice::<HelperOutput>(&output.stdout)
         .map_err(|_| "image.ocr.error.failed".to_string())?;
-    if parsed.width != width || parsed.height != height || parsed.lines.len() > 2_000 {
+    if parsed.width != width || parsed.height != height {
         return Err("image.ocr.error.failed".into());
+    }
+    if parsed.lines.len() > 2_000
+        || parsed
+            .lines
+            .iter()
+            .map(|line| line.text.encode_utf16().count() + 1)
+            .sum::<usize>()
+            > 100_000
+    {
+        return Err("image.ocr.error.tooLarge".into());
     }
     let lines = parsed
         .lines
         .into_iter()
-        .map(|line| OcrLine {
-            text: line.text,
-            confidence: line.confidence,
-            bounds: line.bounds,
-        })
-        .collect::<Vec<_>>();
-    if lines
-        .iter()
-        .map(|line| line.text.chars().count() + 1)
-        .sum::<usize>()
-        > 100_000
-    {
-        return Err("image.ocr.error.tooLarge".into());
-    }
+        .map(|line| line.normalize(width, height))
+        .collect::<AppResult<Vec<_>>>()?;
     Ok(OcrResult {
-        request_id: request.request_id.clone(),
-        source_name: request.source.name.clone(),
+        request_id,
+        source_name,
         engine: "apple-vision".into(),
-        language: request.language.clone(),
+        language,
         width,
         height,
         text: lines
@@ -352,9 +348,9 @@ fn validate_request(request: &OcrRequest) -> Result<(), String> {
     if request.language != "auto" && !LANGUAGES.contains(&request.language.as_str()) {
         return Err("image.ocr.error.language".into());
     }
-    let name = request.source.name.trim();
-    if name.is_empty()
-        || name.len() > 160
+    let name = &request.source.name;
+    if name.trim().is_empty()
+        || name.encode_utf16().count() > 160
         || name
             .chars()
             .any(|char| char == '/' || char == '\\' || char.is_control())
@@ -377,9 +373,12 @@ fn decode_png(data_url: &str) -> Result<(u32, u32, Vec<u8>), String> {
     let bytes = STANDARD
         .decode(encoded.trim())
         .map_err(|_| "image.ocr.error.input".to_string())?;
-    let image = image::load_from_memory(&bytes).map_err(|_| "image.ocr.error.input".to_string())?;
-    let width = image.width();
-    let height = image.height();
+    let mut decoder = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| "image.ocr.error.input")?
+        .into_decoder()
+        .map_err(|_| "image.ocr.error.input")?;
+    let (width, height) = decoder.dimensions();
     if width == 0
         || height == 0
         || width > MAX_SIDE
@@ -388,6 +387,14 @@ fn decode_png(data_url: &str) -> Result<(u32, u32, Vec<u8>), String> {
     {
         return Err("image.ocr.error.tooLarge".into());
     }
+    let mut limits = Limits::default();
+    limits
+        .reserve(decoder.total_bytes())
+        .map_err(|_| "image.ocr.error.tooLarge")?;
+    decoder
+        .set_limits(limits)
+        .map_err(|_| "image.ocr.error.input")?;
+    let image = DynamicImage::from_decoder(decoder).map_err(|_| "image.ocr.error.input")?;
     let mut png = Cursor::new(Vec::new());
     image
         .write_to(&mut png, ImageFormat::Png)
@@ -399,8 +406,16 @@ fn decode_png(data_url: &str) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((width, height, bytes))
 }
 
-fn helper_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("native/mootool-ocr")
+fn helper_path() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let directory = executable.parent()?;
+    #[cfg(test)]
+    let directory = if directory.ends_with("deps") {
+        directory.parent()?
+    } else {
+        directory
+    };
+    Some(directory.join("mootool-ocr"))
 }
 
 #[cfg(test)]
@@ -424,12 +439,44 @@ mod tests {
     }
 
     #[test]
-    fn vision_helper_reads_a_blank_png_when_present() {
-        let helper = helper_path();
-        if !helper.is_file() {
-            return;
-        }
-        let status = recognition_status();
+    fn validates_multibyte_filenames_using_the_text_field_limit() {
+        let mut request = OcrRequest {
+            request_id: "sample-id".into(),
+            language: "auto".into(),
+            source: OcrSource {
+                name: format!("{}.png", "图".repeat(156)),
+                data_url: "data:image/png;base64,YQ==".into(),
+            },
+        };
+        assert!(validate_request(&request).is_ok());
+        request.source.name.push('图');
+        assert_eq!(
+            validate_request(&request).unwrap_err(),
+            "image.ocr.error.input"
+        );
+    }
+
+    #[test]
+    fn normalizes_small_vision_rounding_errors_at_the_image_edge() {
+        let result = |x| HelperLine {
+            text: "Sample".into(),
+            confidence: 0.9,
+            bounds: OcrBox {
+                x,
+                y: 0.0,
+                width: 30.0,
+                height: 12.0,
+            },
+        };
+        assert_eq!(result(-0.005).normalize(30, 12).unwrap().bounds.x, 0.0);
+        assert!(result(-0.02).normalize(30, 12).is_err());
+        assert!(result(1.0).normalize(30, 12).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn bundled_vision_helper_reads_a_blank_png() {
+        let status = recognition_status().await;
         assert!(status.available, "{:?}", status.reason);
         assert_eq!(status.engine.as_deref(), Some("apple-vision"));
         assert!(status.languages.iter().any(|language| language == "en-US"));
@@ -439,7 +486,7 @@ mod tests {
             .write_to(&mut png, ImageFormat::Png)
             .expect("png");
         let data_url = format!("data:image/png;base64,{}", STANDARD.encode(png.get_ref()));
-        let result = recognize(OcrRequest {
+        let result = recognize_image_text(OcrRequest {
             request_id: "blank-image".into(),
             language: "auto".into(),
             source: OcrSource {
@@ -447,6 +494,7 @@ mod tests {
                 data_url,
             },
         })
+        .await
         .expect("recognize");
         assert_eq!(result.width, 80);
         assert_eq!(result.height, 40);

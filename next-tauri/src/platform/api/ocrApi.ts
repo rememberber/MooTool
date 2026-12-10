@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { OcrLanguage, OcrResult, OcrStatus } from '../contracts/ocr'
+import type { OcrRequest, OcrResult, OcrStatus } from '../contracts/ocr'
 
 export interface OcrApi {
   status(): Promise<OcrStatus>
-  recognize(request: { requestId: string; language: OcrLanguage; source: { name: string; dataUrl: string } }): Promise<OcrResult>
+  recognize(request: OcrRequest): Promise<OcrResult>
   cancel(requestId: string): Promise<boolean>
 }
 
