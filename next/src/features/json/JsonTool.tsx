@@ -23,7 +23,7 @@ import { JsonInspector } from './JsonInspector'
 import { JsonToolbar } from './JsonToolbar'
 import { JsonToolDialogs, type InputConversion, type OutputDialogState } from './JsonToolDialogs'
 import { JsonVaultPanel, type JsonVaultPanelHandle } from './JsonVaultPanel'
-import type { JsonFormatOptions } from './jsonTools'
+import { formatJsonAdvanced, type JsonFormatOptions } from './jsonTools'
 import { useJsonValidation } from './useJsonValidation'
 import { runTextTask, isTaskCancelled } from '@/shared/workers/runTextTask'
 import type { JsonOperation } from '@/shared/workers/textTask'
@@ -194,6 +194,14 @@ export function JsonTool() {
       toast.success(success)
       await persistHistory(summary, state.content, output)
     } catch (error) { showError(error) }
+  }
+
+  function formatPastedDocument(content: string): string {
+    try {
+      return formatJsonAdvanced(content, t, state.formatOptions)
+    } catch {
+      return content
+    }
   }
 
   async function showOutput(title: string, operation: JsonOperation): Promise<void> {
@@ -385,6 +393,7 @@ export function JsonTool() {
             ariaLabel={t('json.editor.label')}
             initialViewState={jsonEditorViewState}
             onChange={(content) => update({ content, notice: '', copyState: 'idle' })}
+            transformPastedDocument={formatPastedDocument}
             onKeyDown={(event) => {
               if (isFormatShortcut(event)) {
                 event.preventDefault()

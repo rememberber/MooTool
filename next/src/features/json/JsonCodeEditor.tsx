@@ -19,12 +19,13 @@ type JsonCodeEditorProps = {
   ariaLabel: string
   initialViewState?: CodeEditorViewState
   onChange: (value: string) => void
+  transformPastedDocument?: (value: string) => string
   onKeyDown?: (event: KeyboardEvent) => void
   onViewStateChange?: (state: CodeEditorViewState) => void
 }
 
 export const JsonCodeEditor = forwardRef<JsonCodeEditorHandle, JsonCodeEditorProps>(function JsonCodeEditor(
-  { value, readOnly, wrap, fontSize, fontFamily, searchQuery, searchOptions = defaultFindReplaceOptions, ariaLabel, initialViewState, onChange, onKeyDown, onViewStateChange },
+  { value, readOnly, wrap, fontSize, fontFamily, searchQuery, searchOptions = defaultFindReplaceOptions, ariaLabel, initialViewState, onChange, transformPastedDocument, onKeyDown, onViewStateChange },
   ref
 ) {
   return (
@@ -42,6 +43,7 @@ export const JsonCodeEditor = forwardRef<JsonCodeEditorHandle, JsonCodeEditorPro
       ariaLabel={ariaLabel}
       initialViewState={initialViewState}
       onChange={onChange}
+      transformPastedDocument={transformPastedDocument}
       onKeyDown={onKeyDown}
       onViewStateChange={onViewStateChange}
     />

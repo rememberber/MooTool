@@ -56,6 +56,44 @@ test('JSON background validation and formatting discard superseded input', async
   await expect(editor).toHaveText('{"new":2}')
 })
 
+test('JSON paste applies the current custom format in a single undoable edit', async () => {
+  const original = '{"before":true}'
+  await page.evaluate(async (content) => {
+    await window.mootool.saveJsonVaultFile({ relativePath: 'paste.json', content })
+  }, original)
+  await page.locator('.tool-button').filter({ hasText: 'JSON' }).click()
+  await page.locator('.vault-panel [data-path="paste.json"]').dblclick()
+  const editor = page.getByRole('textbox', { name: 'JSON 编辑器' })
+  await expect(editor).toHaveText(original)
+
+  const indent = page.getByLabel('缩进空格')
+  if (!await indent.isVisible()) await page.getByRole('button', { name: '更多工具', exact: true }).click()
+  await indent.selectOption('4')
+  await page.getByLabel('对 Object Key 排序').check()
+  await page.getByLabel('排序和重复检查忽略大小写').check()
+
+  async function paste(value: string) {
+    await editor.press('ControlOrMeta+A')
+    await editor.evaluate((element, text) => {
+      const clipboard = new DataTransfer()
+      clipboard.setData('text/plain', text)
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }))
+    }, value)
+  }
+
+  await paste('{"z":2,"a":1}')
+  await expect.poll(() => editor.innerText()).toBe('{\n    "a": 1,\n    "z": 2\n}')
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).toHaveText(original)
+
+  const duplicateKeys = '{"name":1,"Name":2}'
+  await paste(duplicateKeys)
+  await expect(editor).toHaveText(duplicateKeys)
+  await paste('{"unfinished":')
+  await expect(editor).toHaveText('{"unfinished":')
+  await expect(page.locator('.json-statusbar--error')).toBeVisible()
+})
+
 test('text diff runs in a cancellable worker and keeps the latest inputs', async () => {
   await page.locator('.tool-button').filter({ hasText: '文本对比' }).click()
   const editors = page.locator('.diff-editor .cm-content')
