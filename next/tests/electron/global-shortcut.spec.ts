@@ -10,7 +10,7 @@ let directory: string
 async function launch(): Promise<void> {
   app = await electron.launch({ args: ['.', `--user-data-dir=${directory}`], cwd: process.cwd(), env: { ...process.env, NODE_ENV: 'test', MOOTOOL_TOOL_VIEWS: '1' } })
   page = await app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
+  await expect(page.getByRole('button', { name: '图片助手', exact: true })).toBeVisible()
   await page.evaluate(() => window.mootool.openSettings('shortcuts'))
   await expect(page.locator('.global-shortcut-settings')).toBeVisible()
 }

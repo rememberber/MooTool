@@ -1099,6 +1099,7 @@ export const messages = {
     ,'image.ocr.error.timeout': "识别超时，请缩小图片范围后重试。"
     ,'image.ocr.error.failed': "识别失败，请重试或选择其他图片。"
     ,'image.screenshot': '截图'
+    ,'image.screenshotHint': '框选区域并置顶贴图'
     ,'image.fromClipboard': '剪贴板'
     ,'image.import': '导入图片'
     ,'image.fromBase64': '从 Base64 导入'
@@ -2702,6 +2703,7 @@ export const messages = {
     ,'image.ocr.error.timeout': "Recognition timed out. Select a smaller image region and try again."
     ,'image.ocr.error.failed': "Recognition failed. Try again or choose another image."
     ,'image.screenshot': 'Capture'
+    ,'image.screenshotHint': 'Select a screen region and pin it on top'
     ,'image.fromClipboard': 'Clipboard'
     ,'image.import': 'Import images'
     ,'image.fromBase64': 'Import Base64'
@@ -4305,6 +4307,7 @@ export const messages = {
     ,'image.ocr.error.timeout': "認識がタイムアウトしました。画像範囲を小さくして再試行してください。"
     ,'image.ocr.error.failed': "認識に失敗しました。再試行するか別の画像を選んでください。"
     ,'image.screenshot': 'スクリーンショット'
+    ,'image.screenshotHint': '範囲を選択して最前面に表示'
     ,'image.fromClipboard': 'クリップボード'
     ,'image.import': '画像をインポート'
     ,'image.fromBase64': 'Base64 からインポート'

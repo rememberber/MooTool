@@ -143,6 +143,8 @@ declare global {
       writeClipboardImage: (dataUrl: string) => Promise<void>
       captureScreens: () => Promise<ScreenCapture[]>
       captureScreenRegion: () => Promise<ScreenCaptureResult | null>
+      captureAndPinScreen: () => Promise<void>
+      getScreenCaptureShortcut: () => Promise<string | null>
       getScreenCaptureOverlay: () => Promise<ScreenCaptureOverlayData | null>
       confirmScreenCapture: (rect: ScreenCaptureRect) => Promise<void>
       cancelScreenCapture: () => Promise<void>
@@ -152,6 +154,7 @@ declare global {
       cancelScreenColor: () => Promise<void>
       consumePendingScreenColor: () => Promise<string | null>
       listImageAssets: () => Promise<ImageAssetSummary[]>
+      onScreenCaptureSaved: (callback: (name: string) => void) => () => void
       readImageAsset: (name: string) => Promise<ImageAsset>
       pinImageAssets: (names: string[]) => Promise<void>
       getPinnedImage: () => Promise<PinnedImage | null>

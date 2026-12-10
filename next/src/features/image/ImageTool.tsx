@@ -2,7 +2,7 @@ import { OcrComponentDialog } from './OcrComponentDialog'
 import { runImageBatch, type ImageBatchProgress } from '@/shared/imageBatch'
 import { Dialog } from '@/shared/components/Dialog'
 import { ClipboardCopy, ClipboardPaste, Download, FileImage, FolderOpen, ImageDown, ImagePlus, List, Maximize2, Minimize2, Minus, Pencil, Pin, Plus, Save, ScanLine, ScanText, Shapes, Trash2, Type, Upload } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ToolPageHeader, WorkspaceDragZone } from '@/shared/components/ToolPage'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
 import { useToolActivity } from '@/shared/components/ToolActivity'
@@ -28,6 +28,7 @@ export function ImageTool() {
   const [zoom, setZoom] = useState(1)
   const [fit, setFit] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [captureShortcut, setCaptureShortcut] = useState<string | null>(null)
   const [pinning, setPinning] = useState(false)
   const [batch, setBatch] = useState<ImageBatchProgress | null>(null)
   const [batchOutputPath, setBatchOutputPath] = useState('')
@@ -91,6 +92,19 @@ export function ImageTool() {
   }, [])
 
   useEffect(() => { void loadAssets() }, [loadAssets])
+  const loadCapture = useEffectEvent((name: string) => {
+    void loadAssets(name).catch(actions.reportError)
+  })
+  useEffect(() => window.mootool.onScreenCaptureSaved(name => loadCapture(name)), [])
+  useEffect(() => {
+    let active = true
+    void window.mootool.getScreenCaptureShortcut().then(shortcut => {
+      if (active && shortcut) {
+        setCaptureShortcut(shortcut.replace('CommandOrControl+Alt', window.mootool.platform === 'darwin' ? 'Cmd+Option' : 'Ctrl+Alt'))
+      }
+    }).catch(() => undefined)
+    return () => { active = false }
+  }, [])
   const processingNames = useMemo(() => selectedNames.length > 0 ? selectedNames : current ? [current.name] : [], [current, selectedNames])
   const fitZoom = useMemo(() => current ? calculateFitZoom(current.width, current.height, canvasSize.width, canvasSize.height) : 1, [canvasSize, current])
   const effectiveZoom = fit ? fitZoom : zoom
@@ -219,8 +233,7 @@ export function ImageTool() {
     if (busy) return
     setBusy(true)
     try {
-      const result = await window.mootool.captureScreenRegion()
-      if (result) await saveCapture(result.dataUrl)
+      await window.mootool.captureAndPinScreen()
     } catch (error) { actions.reportError(error) } finally { setBusy(false) }
   }
 
@@ -232,13 +245,6 @@ export function ImageTool() {
       if (result) setOcrSource({ name: t('image.ocr.captureSource'), dataUrl: result.dataUrl, width: result.width, height: result.height })
     } catch (error) { actions.reportError(error) }
     finally { setBusy(false) }
-  }
-
-  async function saveCapture(dataUrl: string): Promise<void> {
-    try {
-      const saved = await window.mootool.saveImageAsset({ name: `Screenshot-${timestamp()}.png`, dataUrl })
-      await loadAssets(saved.name)
-    } catch (error) { actions.reportError(error) }
   }
 
   async function importBase64(value: string): Promise<void> {
@@ -346,7 +352,11 @@ export function ImageTool() {
     <section className="tool-page p4-tool image-tool-page">
       <ToolPageHeader title={t('image.title')} />
       <div className="local-tool-shell image-workspace">
-        <div className="image-main-toolbar"><button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('image.toggleList')} onClick={() => setListVisible((value) => !value)}><List size={14} /></button><button className="toolbar-button" type="button" disabled={busy} onClick={() => { void capture() }}><ScanLine size={14} />{t('image.screenshot')}</button><button className="toolbar-button" type="button" disabled={busy || !ocrCanOpen} title={ocrHint} onClick={() => { void captureForOcr() }}><ScanText size={14} />{t('image.ocr.capture')}</button><button className="toolbar-button" type="button" onClick={() => { void importClipboard() }}><ClipboardPaste size={14} />{t('image.fromClipboard')}</button><button className="toolbar-button" type="button" onClick={() => { void importImages() }}><FolderOpen size={14} />{t('image.import')}</button><button className="toolbar-button" type="button" onClick={() => setBase64Mode('import')}><ImageDown size={14} />{t('image.fromBase64')}</button>
+        <div className="image-main-toolbar"><button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('image.toggleList')} onClick={() => setListVisible((value) => !value)}><List size={14} /></button>
+          <button className="toolbar-button" type="button" disabled={busy}
+            title={captureShortcut ? `${t('image.screenshotHint')} (${captureShortcut})` : t('image.screenshotHint')}
+            onClick={() => { void capture() }}><ScanLine size={14} />{t('image.screenshot')}</button>
+          <button className="toolbar-button" type="button" disabled={busy || !ocrCanOpen} title={ocrHint} onClick={() => { void captureForOcr() }}><ScanText size={14} />{t('image.ocr.capture')}</button><button className="toolbar-button" type="button" onClick={() => { void importClipboard() }}><ClipboardPaste size={14} />{t('image.fromClipboard')}</button><button className="toolbar-button" type="button" onClick={() => { void importImages() }}><FolderOpen size={14} />{t('image.import')}</button><button className="toolbar-button" type="button" onClick={() => setBase64Mode('import')}><ImageDown size={14} />{t('image.fromBase64')}</button>
           <button className="toolbar-button" type="button" disabled={!processingNames.length || busy || pinning} title={t('image.pinHint')} onClick={() => { void pinSelectedImages() }}><Pin size={14} />{t('image.pin')}</button>
           <WorkspaceDragZone className="p4-toolbar__spacer" /><button className="toolbar-button" type="button" disabled={!current || busy || !ocrCanOpen} title={ocrHint} onClick={() => { if (current && ensureOcr()) setOcrSource({ name: current.name, dataUrl: current.dataUrl, width: current.width, height: current.height }) }}><ScanText size={14} />{t('image.ocr.title')}</button><button className="toolbar-button" type="button" disabled={!processingNames.length || busy} onClick={() => setSvgOpen(true)}><Shapes size={14} />{t('image.toSvg')}</button><button className="toolbar-button" type="button" disabled={!processingNames.length || busy} onClick={() => setResizeOpen(true)}><Maximize2 size={14} />{t('image.resize')}</button><button className="toolbar-button" type="button" disabled={!processingNames.length || busy} onClick={() => setCompressOpen(true)}><Minimize2 size={14} />{t('image.compress')}</button><button className="toolbar-button" type="button" disabled={!processingNames.length || busy} onClick={() => setWatermarkOpen(true)}><Type size={14} />{t('image.watermark')}</button><button className="toolbar-button" type="button" disabled={!current} onClick={() => { void saveCurrent() }}><Save size={14} />{t('common.save')}</button><button className="toolbar-button" type="button" disabled={!current} onClick={() => { void copyImage() }}><ClipboardCopy size={14} />{t('image.copy')}</button><button className="toolbar-button" type="button" disabled={!current} onClick={() => setBase64Mode('export')}><Upload size={14} />{t('image.toBase64')}</button></div>
         <ResizableColumns className={listVisible ? 'image-layout' : 'image-layout image-layout--collapsed'} columns={listVisible ? 2 : 1} defaultSizes={listVisible ? [230, 770] : [1]} minPaneWidths={listVisible ? [180, 360] : [360]} storageKey="image-library">

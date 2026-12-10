@@ -167,20 +167,20 @@ type ScreenCaptureOverlayRecord = {
 }
 
 type ScreenOverlayMode = 'capture' | 'color-picker'
-type ScreenOverlayResult = ScreenCaptureResult | string | null
+type SelectedScreenCapture = ScreenCaptureResult & { display: Display; selection: ScreenCaptureRect }
+type ScreenOverlayResult = SelectedScreenCapture | string | null
 
 type ScreenCaptureSession = {
   mode: ScreenOverlayMode
   overlays: Map<number, ScreenCaptureOverlayRecord>
   hiddenWindows: BaseWindow[]
   focusedWindow: BaseWindow | null
-  promise: Promise<ScreenOverlayResult>
   resolve: (result: ScreenOverlayResult) => void
-  completing: boolean
 }
 
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL)
 const MAX_VECTOR_PIXELS = 16_000_000
+const screenCaptureShortcut = 'CommandOrControl+Alt+4'
 const defaultWindowState: WindowState = {
   bounds: { width: 1440, height: 920 },
   maximized: false
@@ -217,11 +217,13 @@ let batchRenameService: BatchRenameService
 let ocrService: OcrService
 let optionalOcrComponent: OptionalOcrComponent | undefined
 const commandShortcut = new GlobalCommandShortcut(globalShortcut, () => navigateMainWindow('focus-search'), process.platform)
+let screenCaptureShortcutRegistered = false
 let toolWindowManager: ToolWindowManager
 let tray: Tray | null = null
 let isQuitting = false
 let closePromptOpen = false
 let screenCaptureSession: ScreenCaptureSession | null = null
+let captureAndPinInProgress = false
 let pendingScreenColor: string | null = null
 let historyRepository: HistoryRepository
 let favoriteRepository: FavoriteRepository
@@ -1001,7 +1003,15 @@ function registerIpc(): void {
     }
   })
   ipcMain.handle('screen:capture-region', (event): Promise<ScreenCaptureResult | null> => {
-    return startScreenCapture(resolveOwnerWindow(event.sender) ?? mainWindow)
+    return startScreenCapture(resolveOwnerWindow(event.sender) ?? mainWindow, 'capture')
+      .then(result => result && { width: result.width, height: result.height, dataUrl: result.dataUrl })
+  })
+  ipcMain.handle('screen:capture-and-pin', (event) => {
+    assertToolWindowAccess(event.sender, 'image')
+    return captureAndPinScreen(resolveOwnerWindow(event.sender))
+  })
+  ipcMain.handle('screen:capture-shortcut', () => {
+    return screenCaptureShortcutRegistered ? screenCaptureShortcut : null
   })
   ipcMain.handle('screen-capture:get-overlay', (event): ScreenCaptureOverlayData | null => {
     const session = screenCaptureSession
@@ -1023,11 +1033,20 @@ function registerIpc(): void {
     const imageSize = record.image.getSize()
     const rect = normalizeScreenCaptureRect(value, imageSize.width, imageSize.height)
     const image = record.image.crop(rect)
-    const result = { width: rect.width, height: rect.height, dataUrl: image.toDataURL() }
-    setImmediate(() => finishScreenCapture(result))
+    const { display } = record
+    const scaleX = display.bounds.width / imageSize.width
+    const scaleY = display.bounds.height / imageSize.height
+    const selection = {
+      x: display.bounds.x + rect.x * scaleX,
+      y: display.bounds.y + rect.y * scaleY,
+      width: rect.width * scaleX,
+      height: rect.height * scaleY
+    }
+    scheduleScreenCaptureFinish(session, { width: rect.width, height: rect.height, dataUrl: image.toDataURL(), display, selection })
   })
   ipcMain.handle('screen-capture:cancel', (event) => {
-    if (screenCaptureSession?.mode === 'capture' && screenCaptureSession.overlays.has(event.sender.id)) setImmediate(() => finishScreenCapture(null))
+    const session = screenCaptureSession
+    if (session?.mode === 'capture' && session.overlays.has(event.sender.id)) scheduleScreenCaptureFinish(session, null)
   })
   ipcMain.handle('screen-color:pick', (event): Promise<string | null> => {
     return startScreenCapture(resolveOwnerWindow(event.sender) ?? mainWindow, 'color-picker')
@@ -1049,10 +1068,11 @@ function registerIpc(): void {
     const session = screenCaptureSession
     if (!session || session.mode !== 'color-picker' || !session.overlays.has(event.sender.id)) return
     const color = normalizeScreenColor(value)
-    setImmediate(() => finishScreenCapture(color))
+    scheduleScreenCaptureFinish(session, color)
   })
   ipcMain.handle('screen-color:cancel', (event) => {
-    if (screenCaptureSession?.mode === 'color-picker' && screenCaptureSession.overlays.has(event.sender.id)) setImmediate(() => finishScreenCapture(null))
+    const session = screenCaptureSession
+    if (session?.mode === 'color-picker' && session.overlays.has(event.sender.id)) scheduleScreenCaptureFinish(session, null)
   })
   ipcMain.handle('screen-color:consume-pending', (event): string | null => {
     assertToolWindowAccess(event.sender, 'colorBoard')
@@ -1958,52 +1978,53 @@ async function checkForUpdatesAndBroadcast(automatic = false): Promise<void> {
   }
 }
 
-function startScreenCapture(owner: BaseWindow | null): Promise<ScreenCaptureResult | null>
-function startScreenCapture(owner: BaseWindow | null, mode: 'capture'): Promise<ScreenCaptureResult | null>
+function startScreenCapture(owner: BaseWindow | null, mode: 'capture'): Promise<SelectedScreenCapture | null>
 function startScreenCapture(owner: BaseWindow | null, mode: 'color-picker'): Promise<string | null>
-async function startScreenCapture(owner: BaseWindow | null, mode: ScreenOverlayMode = 'capture'): Promise<ScreenOverlayResult> {
-  if (screenCaptureSession) return null
-
-  const focusedWindow = BaseWindow.getFocusedWindow() ?? owner
-  const hiddenWindows = BaseWindow.getAllWindows().filter((window) => window.isVisible() && !window.isDestroyed())
-  for (const window of hiddenWindows) window.hide()
-
-  let displays: Display[]
-  let sources: Awaited<ReturnType<typeof desktopCapturer.getSources>>
-  try {
-    await delay(180)
-    displays = screen.getAllDisplays()
-    const maxWidth = Math.max(...displays.map((display) => Math.round(display.size.width * display.scaleFactor)), 1920)
-    const maxHeight = Math.max(...displays.map((display) => Math.round(display.size.height * display.scaleFactor)), 1080)
-    sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: maxWidth, height: maxHeight },
-      fetchWindowIcons: false
-    })
-  } catch (error) {
-    restoreScreenCaptureWindows(hiddenWindows, focusedWindow)
-    throw error
-  }
-
-  const availableSources = sources.filter((source) => !source.thumbnail.isEmpty())
-  if (displays.length === 0 || availableSources.length === 0) {
-    restoreScreenCaptureWindows(hiddenWindows, focusedWindow)
-    throw new Error('No display is available for capture')
-  }
+async function startScreenCapture(owner: BaseWindow | null, mode: ScreenOverlayMode): Promise<ScreenOverlayResult> {
+  if (screenCaptureSession || isQuitting) return null
 
   let resolveSession!: (result: ScreenOverlayResult) => void
   const promise = new Promise<ScreenOverlayResult>((resolve) => { resolveSession = resolve })
   const session: ScreenCaptureSession = {
     mode,
     overlays: new Map(),
-    hiddenWindows,
-    focusedWindow,
-    promise,
-    resolve: resolveSession,
-    completing: false
+    hiddenWindows: BaseWindow.getAllWindows().filter(window => !window.isDestroyed() && window.isVisible()),
+    focusedWindow: BaseWindow.getFocusedWindow() ?? owner,
+    resolve: resolveSession
   }
   screenCaptureSession = session
+  try {
+    for (const window of session.hiddenWindows) window.hide()
+    await delay(180)
+    if (screenCaptureSession !== session) return promise
+    const displays = screen.getAllDisplays()
+    const maxWidth = Math.max(...displays.map((display) => Math.round(display.size.width * display.scaleFactor)), 1920)
+    const maxHeight = Math.max(...displays.map((display) => Math.round(display.size.height * display.scaleFactor)), 1080)
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: maxWidth, height: maxHeight },
+      fetchWindowIcons: false
+    })
+    if (screenCaptureSession !== session) return promise
+    const availableSources = sources.filter(source => !source.thumbnail.isEmpty())
+    if (!displays.length || !availableSources.length) {
+      throw new Error(messages[store.get('settings').general.language]['image.captureUnavailable'])
+    }
+    await showScreenCaptureOverlays(session, displays, availableSources)
+  } catch (error) {
+    if (screenCaptureSession !== session) return promise
+    finishScreenCapture(null)
+    throw error
+  }
+  return promise
+}
 
+async function showScreenCaptureOverlays(
+  session: ScreenCaptureSession,
+  displays: Display[],
+  availableSources: Awaited<ReturnType<typeof desktopCapturer.getSources>>
+): Promise<void> {
+  const { mode } = session
   const usedSources = new Set<number>()
   const loads: Promise<void>[] = []
   for (const [displayIndex, display] of displays.entries()) {
@@ -2049,23 +2070,13 @@ async function startScreenCapture(owner: BaseWindow | null, mode: ScreenOverlayM
     }
     session.overlays.set(overlay.webContents.id, record)
     overlay.on('closed', () => {
-      if (screenCaptureSession === session && !session.completing) finishScreenCapture(null)
+      if (screenCaptureSession === session) finishScreenCapture(null)
     })
     loads.push(loadScreenCaptureRenderer(overlay, mode))
   }
 
-  if (session.overlays.size === 0) {
-    finishScreenCapture(null)
-    return promise
-  }
-
-  try {
-    await Promise.all(loads)
-  } catch {
-    if (screenCaptureSession === session) finishScreenCapture(null)
-    return promise
-  }
-  if (screenCaptureSession !== session) return promise
+  await Promise.all(loads)
+  if (screenCaptureSession !== session) return
 
   const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   let focusedOverlay: BrowserWindow | null = null
@@ -2076,13 +2087,17 @@ async function startScreenCapture(owner: BaseWindow | null, mode: ScreenOverlayM
   const target = focusedOverlay ?? session.overlays.values().next().value?.window
   target?.show()
   target?.focus()
-  return promise
+}
+
+function scheduleScreenCaptureFinish(session: ScreenCaptureSession, result: ScreenOverlayResult): void {
+  setImmediate(() => {
+    if (screenCaptureSession === session) finishScreenCapture(result)
+  })
 }
 
 function finishScreenCapture(result: ScreenOverlayResult, restoreWindows = true): void {
   const session = screenCaptureSession
-  if (!session || session.completing) return
-  session.completing = true
+  if (!session) return
   screenCaptureSession = null
   for (const record of session.overlays.values()) {
     if (!record.window.isDestroyed()) record.window.destroy()
@@ -2091,17 +2106,29 @@ function finishScreenCapture(result: ScreenOverlayResult, restoreWindows = true)
   session.resolve(result)
 }
 
-async function captureScreenFromTray(): Promise<void> {
-  const labels = menuLabels[store.get('settings').general.language]
+async function captureAndPinScreen(owner: BaseWindow | null): Promise<void> {
+  if (captureAndPinInProgress) return
+  captureAndPinInProgress = true
   try {
-    const result = await startScreenCapture(null)
-    if (!result) return
+    const result = await startScreenCapture(owner, 'capture')
+    if (!result || isQuitting) return
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const saved = await createImageRepository().save({ name: `Screenshot-${timestamp}.png`, dataUrl: result.dataUrl })
-    if (Notification.isSupported()) {
-      new Notification({ title: 'MooTool', body: `${labels.screenshot}: ${saved.name}` }).show()
-    }
+    const repository = createImageRepository()
+    const saved = await repository.save({ name: `Screenshot-${timestamp}.png`, dataUrl: result.dataUrl, createOnly: true })
+    if (isQuitting) return
+    broadcast('images:capture-saved', saved.name)
+    await openPinnedImages(repository, [saved.name], result.display.workArea, result.selection)
+  } finally {
+    captureAndPinInProgress = false
+  }
+}
+
+async function captureScreenFromDesktop(): Promise<void> {
+  try {
+    await captureAndPinScreen(null)
   } catch (error) {
+    if (isQuitting) return
+    const labels = menuLabels[store.get('settings').general.language]
     dialog.showErrorBox(labels.screenshot, error instanceof Error ? error.message : String(error))
   }
 }
@@ -2121,9 +2148,11 @@ async function pickScreenColorFromTray(): Promise<void> {
 
 function restoreScreenCaptureWindows(windows: BaseWindow[], focusedWindow: BaseWindow | null): void {
   for (const window of windows) {
-    if (!window.isDestroyed()) window.show()
+    if (window.isDestroyed()) continue
+    window.showInactive()
+    if (!window.isVisible()) window.show()
   }
-  if (focusedWindow && !focusedWindow.isDestroyed()) focusedWindow.focus()
+  if (focusedWindow && !focusedWindow.isDestroyed() && focusedWindow.isVisible()) focusedWindow.focus()
 }
 
 function normalizeScreenCaptureRect(value: unknown, imageWidth: number, imageHeight: number): ScreenCaptureRect {
@@ -2177,7 +2206,7 @@ function updateTray(settings: AppSettings): void {
     runCommandAction: (actionId) => navigateMainWindow({ type: 'run-command-action', actionId }),
     openSettings: () => openSettingsPage(),
     openColorPicker: () => { void pickScreenColorFromTray() },
-    captureScreen: () => { void captureScreenFromTray() },
+    captureScreen: () => { void captureScreenFromDesktop() },
     openTranslation: () => openToolFromTray('translation'),
     switchHost: (profile) => { void switchHostFromTray(profile.id) },
     quit: () => { isQuitting = true; app.quit() }
@@ -2732,6 +2761,11 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   registerIpc()
   applySettings(store.get('settings'))
+  try {
+    screenCaptureShortcutRegistered = globalShortcut.register(screenCaptureShortcut, () => { void captureScreenFromDesktop() })
+  } catch (error) {
+    console.warn('Unable to register the screen capture shortcut:', error)
+  }
 
   nativeTheme.on('updated', () => {
     const systemTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
@@ -2757,6 +2791,7 @@ app.on('before-quit', () => {
   ocrService?.stop()
   isQuitting = true
   commandShortcut.dispose()
+  if (screenCaptureShortcutRegistered) globalShortcut.unregister(screenCaptureShortcut)
   javaRegexService.dispose()
   displaySleepService.dispose()
   displaySleepCleanupSenders.clear()

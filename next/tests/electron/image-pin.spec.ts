@@ -69,6 +69,57 @@ test('pins one image, keeps it above the workbench, and zooms and closes it', as
   await expect(main.locator('.image-canvas img')).toHaveAttribute('alt', 'landscape.png')
 })
 
+test('saves and pins a confirmed screenshot and discards a cancelled selection', async () => {
+  const fixture = await main.evaluate(async () => (await window.mootool.readImageAsset('landscape.png')).dataUrl)
+  await app.evaluate(({ desktopCapturer, nativeImage, screen }, dataUrl) => {
+    desktopCapturer.getSources = async () => [{
+      id: 'screen:test:0',
+      name: 'Capture fixture',
+      display_id: String(screen.getPrimaryDisplay().id),
+      thumbnail: nativeImage.createFromDataURL(dataUrl),
+      appIcon: null
+    }]
+  }, fixture)
+  const captureButton = main.getByRole('button', { name: '截图', exact: true })
+  async function selectRegion(): Promise<Page> {
+    const [overlay] = await Promise.all([app.waitForEvent('window'), captureButton.click()])
+    await expect(overlay.locator('.screen-capture-overlay__image')).toBeVisible()
+    const { width, height } = await overlay.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+    await overlay.mouse.move(width * 0.25, height * 0.25)
+    await overlay.mouse.down()
+    await overlay.mouse.move(width * 0.75, height * 0.75, { steps: 3 })
+    await overlay.mouse.up()
+    await expect(overlay.locator('.screen-capture-overlay__selection')).toBeVisible()
+    return overlay
+  }
+
+  const cancelled = await selectRegion()
+  const cancelledWindow = await app.browserWindow(cancelled)
+  await cancelledWindow.evaluate(window => window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }))
+  await expect.poll(() => cancelled.isClosed()).toBe(true)
+  await expect(captureButton).toBeEnabled()
+  expect(app.windows()).toEqual([main])
+  expect(await main.evaluate(async () => (await window.mootool.listImageAssets()).some(asset => asset.name.startsWith('Screenshot-')))).toBe(false)
+
+  const overlay = await selectRegion()
+  const [width, height] = (await overlay.locator('.screen-capture-overlay__size').innerText()).split(' × ').map(Number)
+  expect(Math.abs(width - 160)).toBeLessThanOrEqual(1)
+  expect(Math.abs(height - 90)).toBeLessThanOrEqual(1)
+  const overlayWindow = await app.browserWindow(overlay)
+  const [pin] = await Promise.all([
+    app.waitForEvent('window'),
+    overlayWindow.evaluate(window => window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }))
+  ])
+  const image = pin.getByRole('img', { name: /^Screenshot-.*\.png$/ })
+  await expect(image).toHaveJSProperty('naturalWidth', width)
+  await expect(image).toHaveJSProperty('naturalHeight', height)
+  const pinnedWindow = await app.browserWindow(pin)
+  expect(await pinnedWindow.evaluate(window => window.isVisible() && window.isAlwaysOnTop() && window.getParentWindow() === null)).toBe(true)
+  const name = await image.getAttribute('alt')
+  await expect(main.locator('.image-canvas img')).toHaveAttribute('alt', name!)
+  await expect(main.locator('.image-list-item').getByText(name!, { exact: true })).toBeVisible()
+})
+
 test('pins each selected image from a detached tool and closes the pins independently', async () => {
   await expect.poll(() => main.evaluate(() => window.mootool.getToolWindowState('image'))).toMatchObject({ ready: true })
   await main.evaluate(() => window.mootool.detachToolWindow('image'))

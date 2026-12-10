@@ -22,7 +22,7 @@ export function registerPinnedImageWindows(): void {
   })
 }
 
-export async function openPinnedImages(repository: ImageRepository, names: string[], workArea: Rectangle): Promise<void> {
+export async function openPinnedImages(repository: ImageRepository, names: string[], workArea: Rectangle, captureBounds?: Rectangle): Promise<void> {
   const windows: BrowserWindow[] = []
   const selection = [...new Set(names)]
   const cascadeSpace = Math.min(workArea.width, workArea.height) * 0.2
@@ -30,12 +30,21 @@ export async function openPinnedImages(repository: ImageRepository, names: strin
   try {
     for (const [index, name] of selection.entries()) {
       const image = await repository.read(name)
-      const scale = Math.min(1, maxScale(image, workArea, 0.65))
+      const scale = captureBounds
+        ? Math.min(captureBounds.width / image.width, captureBounds.height / image.height, maxScale(image, workArea))
+        : Math.min(1, maxScale(image, workArea, 0.65))
       const size = windowSize(image, scale)
       const offset = index * cascadeStep
-      const bounds = selection.length === 1
-        ? centeredBounds(size, workArea, workArea.x + workArea.width / 2, workArea.y + workArea.height / 2)
-        : { ...size, x: workArea.x + Math.round(workArea.width * 0.15) + offset, y: workArea.y + Math.round(workArea.height * 0.15) + offset }
+      let bounds: Rectangle
+      if (captureBounds) {
+        const centerX = captureBounds.x + captureBounds.width / 2
+        const centerY = captureBounds.y + (captureBounds.height - pinnedImageToolbarHeight) / 2
+        bounds = centeredBounds(size, workArea, centerX, centerY)
+      } else if (selection.length === 1) {
+        bounds = centeredBounds(size, workArea, workArea.x + workArea.width / 2, workArea.y + workArea.height / 2)
+      } else {
+        bounds = { ...size, x: workArea.x + Math.round(workArea.width * 0.15) + offset, y: workArea.y + Math.round(workArea.height * 0.15) + offset }
+      }
       const window = new BrowserWindow({
         ...bounds,
         title: image.name,
