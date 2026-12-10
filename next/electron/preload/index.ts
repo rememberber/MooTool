@@ -20,7 +20,7 @@ import type {
 import type { AppSettings, SecretKey, SecretStatus, SettingsPatch } from '../../src/shared/contracts/settings'
 import type { FuncHistoryRecord, HistoryQuery, SaveFuncHistoryInput } from '../../src/shared/contracts/history'
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from '../../src/shared/contracts/files'
-import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions, ImageVectorizeResult, RenameImageAssetInput, SaveImageAssetInput, ScreenCapture, ScreenCaptureOverlayData, ScreenCaptureRect, ScreenCaptureResult } from '../../src/shared/contracts/images'
+import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions, ImageVectorizeResult, PinnedImage, RenameImageAssetInput, SaveImageAssetInput, ScreenCapture, ScreenCaptureOverlayData, ScreenCaptureRect, ScreenCaptureResult } from '../../src/shared/contracts/images'
 import type { DigestAlgorithmId, DigestFileResult, ImageFilePayload, SaveBinaryFileInput } from '../../src/shared/contracts/nativeFiles'
 import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress } from '../../src/shared/contracts/pdf'
 import type { JsonVaultFile, JsonVaultListInput, JsonVaultNode, MoveJsonVaultEntryInput, RenameJsonVaultEntryInput, SaveJsonVaultFileInput } from '../../src/shared/contracts/jsonVault'
@@ -160,6 +160,10 @@ contextBridge.exposeInMainWorld('mootool', {
   consumePendingScreenColor: (): Promise<string | null> => ipcRenderer.invoke('screen-color:consume-pending'),
   listImageAssets: (): Promise<ImageAssetSummary[]> => ipcRenderer.invoke('images:list'),
   readImageAsset: (name: string): Promise<ImageAsset> => ipcRenderer.invoke('images:read', name),
+  pinImageAssets: (names: string[]): Promise<void> => ipcRenderer.invoke('images:pin', names),
+  getPinnedImage: (): Promise<PinnedImage | null> => ipcRenderer.invoke('pinned-image:get'),
+  closePinnedImage: (): Promise<void> => ipcRenderer.invoke('pinned-image:close'),
+  zoomPinnedImage: (direction: 1 | -1): Promise<void> => ipcRenderer.invoke('pinned-image:zoom', direction),
   importImageAssets: (): Promise<ImageAssetSummary[]> => ipcRenderer.invoke('images:import'),
   saveImageAsset: (input: SaveImageAssetInput): Promise<ImageAssetSummary> => ipcRenderer.invoke('images:save', input),
   renameImageAsset: (input: RenameImageAssetInput): Promise<ImageAssetSummary> => ipcRenderer.invoke('images:rename', input),

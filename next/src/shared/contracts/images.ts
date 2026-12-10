@@ -10,6 +10,10 @@ export type ImageAsset = ImageAssetSummary & {
   dataUrl: string
 }
 
+export type PinnedImage = Pick<ImageAsset, 'name' | 'dataUrl'>
+
+export const pinnedImageToolbarHeight = 32
+
 export type SaveImageAssetInput = {
   name: string
   dataUrl: string

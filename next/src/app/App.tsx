@@ -9,6 +9,7 @@ const Workbench = lazy(() => import('@/features/workbench/Workbench').then(modul
 const ToolWindow = lazy(() => import('@/features/workbench/ToolWindow').then(module => ({ default: module.ToolWindow })))
 const ScreenColorPickerOverlay = lazy(() => import('@/features/color/ScreenColorPickerOverlay').then(module => ({ default: module.ScreenColorPickerOverlay })))
 const ScreenCaptureOverlay = lazy(() => import('@/features/image/ScreenCaptureOverlay').then(module => ({ default: module.ScreenCaptureOverlay })))
+const PinnedImageWindow = lazy(() => import('@/features/image/PinnedImageWindow').then(module => ({ default: module.PinnedImageWindow })))
 const HttpResponseWindow = lazy(() => import('@/features/http/HttpResponseWindow').then(module => ({ default: module.HttpResponseWindow })))
 
 export function App() {
@@ -27,7 +28,11 @@ function ThemedApp() {
   const windowType = params.get('window')
   const isScreenOverlay = windowType === 'capture' || windowType === 'color-picker'
   const { settings, ready } = useSettings()
-  useEscapeToDismissWindow(ready && !isScreenOverlay && settings.general.escapeHidesWindow)
+  useEscapeToDismissWindow(ready && !isScreenOverlay && windowType !== 'pinned-image' && settings.general.escapeHidesWindow)
+
+  if (windowType === 'pinned-image') {
+    return <Suspense fallback={null}><PinnedImageWindow /></Suspense>
+  }
 
   return (
     <ToastProvider>

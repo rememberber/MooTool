@@ -13,6 +13,7 @@ import { WindowMaterialController, loadNativeGlass } from './windowMaterial'
 import { runImageBatch } from '../../src/shared/imageBatch'
 import { vectorizeInWorker } from './imageVectorizationTask'
 import { registerHttpResponseWindows, closeHttpResponseWindow } from './httpResponseWindows'
+import { openPinnedImages, registerPinnedImageWindows } from './pinnedImageWindows'
 import { exportVaultFiles } from './vaultExport'
 import { JavaRegexService } from './javaRegexService'
 import { deepLApiOrigin } from './translation/deepl'
@@ -1090,6 +1091,13 @@ function registerIpc(): void {
     return ocrService.cancel(event.sender.id, requestId)
   })
   ipcMain.handle('images:read', (_event, name: string) => createImageRepository().read(normalizeImageName(name)))
+  registerPinnedImageWindows()
+  ipcMain.handle('images:pin', (event, names: unknown) => {
+    assertToolWindowAccess(event.sender, 'image')
+    const owner = resolveOwnerWindow(event.sender)
+    const display = owner ? screen.getDisplayMatching(owner.getBounds()) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    return openPinnedImages(createImageRepository(), normalizeImageNames(names), display.workArea)
+  })
   ipcMain.handle('images:import', async (event) => {
     const owner = resolveOwnerWindow(event.sender) ?? mainWindow
     const options: OpenDialogOptions = { properties: ['openFile', 'multiSelections'], filters: [imageFileFilter] }

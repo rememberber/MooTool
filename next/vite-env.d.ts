@@ -11,7 +11,7 @@ import type { AppNavigationEvent, AppPaths, ExternalPageId, RuntimeStatus, ToolI
 import type { AppSettings, SecretKey, SecretStatus, SettingsPatch } from './src/shared/contracts/settings'
 import type { FuncHistoryRecord, HistoryQuery, SaveFuncHistoryInput } from './src/shared/contracts/history'
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from './src/shared/contracts/files'
-import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions, ImageVectorizeResult, RenameImageAssetInput, SaveImageAssetInput, ScreenCapture, ScreenCaptureOverlayData, ScreenCaptureRect, ScreenCaptureResult } from './src/shared/contracts/images'
+import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions, ImageVectorizeResult, PinnedImage, RenameImageAssetInput, SaveImageAssetInput, ScreenCapture, ScreenCaptureOverlayData, ScreenCaptureRect, ScreenCaptureResult } from './src/shared/contracts/images'
 import type { DigestAlgorithmId, DigestFileResult, ImageFilePayload, SaveBinaryFileInput } from './src/shared/contracts/nativeFiles'
 import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress } from './src/shared/contracts/pdf'
 import type { JsonVaultFile, JsonVaultListInput, JsonVaultNode, MoveJsonVaultEntryInput, RenameJsonVaultEntryInput, SaveJsonVaultFileInput } from './src/shared/contracts/jsonVault'
@@ -153,6 +153,10 @@ declare global {
       consumePendingScreenColor: () => Promise<string | null>
       listImageAssets: () => Promise<ImageAssetSummary[]>
       readImageAsset: (name: string) => Promise<ImageAsset>
+      pinImageAssets: (names: string[]) => Promise<void>
+      getPinnedImage: () => Promise<PinnedImage | null>
+      closePinnedImage: () => Promise<void>
+      zoomPinnedImage: (direction: 1 | -1) => Promise<void>
       importImageAssets: () => Promise<ImageAssetSummary[]>
       saveImageAsset: (input: SaveImageAssetInput) => Promise<ImageAssetSummary>
       renameImageAsset: (input: RenameImageAssetInput) => Promise<ImageAssetSummary>
