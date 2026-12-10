@@ -2286,6 +2286,75 @@
               "size": 109754028
             }
           ]
+        },
+        {
+          "version": "1.3.8",
+          "title": "MooTool Next Electron 1.3.8",
+          "notes": "## English\n\n> Product: MooTool Next Electron<br>\n> Version: 1.3.8<br>\n> This release is installed and updated independently from MooTool Java and does not overwrite the Java edition.\n\n### Fixes and improvements\n\n- Paired text areas can switch between side-by-side and stacked layouts. The button is available in Encode, Config Conversion, Crypto, Protobuf, file formatting, Text Diff, Translation, Code Runner, HTTP, and the JSON Git text comparison. HTTP starts stacked; the others start side by side. Stacked layout hides the drag dividers, and switching does not change the text.\n\n### Notes\n\n- Installers remain unsigned. On macOS, the app downloads and verifies the new DMG, then asks the user to open it and drag the app into Applications.\n- The Java product line continues to use `v*` tags and its existing update manifest.\n\n## 中文\n\n> 产品线：MooTool Next Electron<br>\n> 版本：1.3.8<br>\n> 本版本与 MooTool Java 独立安装、独立更新，不会覆盖 Java 版本。\n\n### 修复与改进\n\n- 成对的文本区域可以在左右布局和上下布局之间切换。编码转换、配置文件转换、加解密、Protobuf、文件格式化、文本对比、翻译、代码运行、HTTP，以及 JSON 的 Git 文本对比都提供这个按钮。HTTP 默认上下排列，其余默认左右排列。上下布局不再显示拖动分隔条，切换布局不会改动已有文本。\n\n### 说明\n\n- 安装包仍未签名。macOS 会下载并校验新版 DMG，随后提示用户打开 DMG 并将应用拖入“应用程序”。\n- Java 产品线继续使用 `v*` tag 和原有更新清单，不受本次发布影响。\n\n## 日本語\n\n> 製品ライン：MooTool Next Electron<br>\n> バージョン：1.3.8<br>\n> このリリースは MooTool Java とは独立してインストール・更新され、Java 版を上書きしません。\n\n### 修正と改善\n\n- 対になるテキスト領域を、左右配置と上下配置で切り替えられます。エンコード変換、設定ファイル変換、暗号化、Protobuf、ファイル整形、テキスト比較、翻訳、コード実行、HTTP、および JSON の Git テキスト比較にこのボタンがあります。HTTP は初期状態で上下、その他は左右です。上下配置では区切りのドラッグ操作は表示されず、配置を切り替えても既存のテキストは変わりません。\n\n### 補足\n\n- インストーラーは引き続き未署名です。macOS では新しい DMG をダウンロードして検証し、その後 DMG を開いてアプリを「アプリケーション」へドラッグするよう案内します。\n- Java 製品ラインは引き続き `v*` タグと従来の更新マニフェストを使用し、このリリースの影響を受けません。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.3.8",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.3.8-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.3.8/MooTool-Next-Electron-1.3.8-mac-arm64.dmg",
+              "sha512": "KGgJjznxy28fZ6358wjTbWi6+45yY1uhAn/fxEVx5y1FQ2pglzMr4GtyJ8d9/qZE+D2xyxbYflkJ/z9te5BFHg==",
+              "size": 136173515
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.3.8-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.3.8/MooTool-Next-Electron-1.3.8-mac-x64.dmg",
+              "sha512": "kjSfvDBgf49N5LYJTiXHC1Z/gMMIduDNEFgyuCF7dOVNQCMWdA2ODLe7ebRB0FHWk0OrchuhwPnboH5nANuVvw==",
+              "size": 137972462
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.3.8-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.3.8/MooTool-Next-Electron-1.3.8-win-x64-setup.exe",
+              "sha512": "2Mp9bfRr/JeDPGOsvoIzBERNMjIR1MhpNTTodf9Yqp1k0CqxOUkuem/crQJDy+huYBAKcOPc0wU5DKXwRkRRjg==",
+              "size": 109785496
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "portable",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.3.8-win-x64-portable.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.3.8/MooTool-Next-Electron-1.3.8-win-x64-portable.exe",
+              "sha512": "eqJAdEndiKGNUJc52Nn9dgaLMuVk7ljwK8ZCgFNW1u/KybTm106S+8HtGtzsUUh/ztgOjg3XwBJGM7xR78FlAg==",
+              "size": 109596548
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.3.8-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.3.8/MooTool-Next-Electron-1.3.8-linux-x64.AppImage",
+              "sha512": "oUR0RoRKJiigtZB0f6rRw3l3pQmJzsoJK7DQQH3UBs3nN085THgYEVvx74jlFgPuFrvhX7+4ERoOlh8d3voU8g==",
+              "size": 143158332
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.3.8-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.3.8/MooTool-Next-Electron-1.3.8-linux-x64.deb",
+              "sha512": "9npi+d+pdug7X6rlD4b/KBpey8Q9EusWcPJKp+SgPmyGdtEtSxZ5Ze+H+85hWlCj+c6e7bn4Wq01/rFlGfUDNA==",
+              "size": 109553512
+            }
+          ]
         }
       ]
     },
