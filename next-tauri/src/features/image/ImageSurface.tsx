@@ -65,6 +65,7 @@ import {
 } from './imageTools'
 import { imageMessages } from './imageMessages'
 import { runImageBatch, startImageBatch } from './imageBatch'
+import { useImagePreviewZoom } from './useImagePreviewZoom'
 
 type ImageMessageKey = LocalizedMessageKey<typeof imageMessages>
 type ImageNotice = { key: ImageMessageKey; values?: MessageValues } | { raw: string }
@@ -112,8 +113,8 @@ export function ImageSurface() {
   const currentName = useRef<string | undefined>(undefined)
   currentName.current = current?.name
   const [selected, setSelected] = useState<string[]>([])
-  const [zoom, setZoom] = useState(1)
-  const [fit, setFit] = useState(true)
+  const { canvasRef, fit, fitImage, effectiveZoom, manualZoom, zoomIn, zoomOut, actualSize } =
+    useImagePreviewZoom(current?.width ?? 0, current?.height ?? 0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<ImageNotice>({ key: 'notice.ready' })
   const [failed, setFailed] = useState(false)
@@ -171,9 +172,9 @@ export function ImageSurface() {
       }
       setCurrent(await imageApi.read(available.name))
       setSelected((values) => values.length ? values.filter((value) => next.some((item) => item.name === value)) : [available.name])
-      if (available.name !== currentName.current) setFit(true)
+      if (available.name !== currentName.current) fitImage()
     } catch (cause) { fail(cause) }
-  }, [])
+  }, [fitImage])
 
   useEffect(() => { void load() }, [])
   useEffect(() => () => {
@@ -184,11 +185,11 @@ export function ImageSurface() {
 
   const processingNames = useMemo(() => selected.length ? selected : current ? [current.name] : [], [current, selected])
   const session = useMemo(() => ({
-    digest: JSON.stringify({ names: assets.map((item) => item.name), current: current?.name, zoom, fit, panel }),
+    digest: JSON.stringify({ names: assets.map((item) => item.name), current: current?.name, zoom: manualZoom, fit, panel }),
     summary: current
       ? `${current.name} · ${current.width}×${current.height} · ${formatBytes(current.sizeBytes)}`
       : t('session.library', { count: assets.length })
-  }), [assets, current, fit, panel, t, zoom])
+  }), [assets, current, fit, manualZoom, panel, t])
   const { reportError } = useToolSessionReport('image', session.digest, session.summary)
   const recordOperation = useOperationHistory('image')
 
@@ -234,10 +235,25 @@ export function ImageSurface() {
   async function selectAsset(name: string) {
     try {
       setCurrent(await imageApi.read(name))
-      setZoom(1)
-      setFit(true)
+      fitImage()
       if (!selected.includes(name)) setSelected([name])
     } catch (cause) { fail(cause) }
+  }
+
+  async function selectImages(): Promise<void> {
+    if (!desktop) {
+      fileInput.current?.click()
+      return
+    }
+    if (busy || batchController.current) return
+    setBusy(true)
+    try {
+      const imported = await imageApi.selectAndImport()
+      if (!imported.length) return
+      await load(imported[0].name)
+      succeed('notice.imported', { count: imported.length })
+      recordOperation(t('operation.import'), t('operation.imageCount', { count: imported.length }), 'success')
+    } catch (cause) { fail(cause) } finally { setBusy(false) }
   }
 
   async function importFiles(files: File[]) {
@@ -246,15 +262,17 @@ export function ImageSurface() {
     let first = ''
     try {
       for (const file of files.slice(0, 50)) {
-        if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
+        const bmp = /^(?:image\/(?:bmp|x-ms-bmp))$/i.test(file.type) || (!file.type && /\.bmp$/i.test(file.name))
+        if (!bmp && !/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
           throw new ImageLocalizedError('error.unsupportedFormat', { file: file.name })
         }
         if (file.size > 20 * 1024 * 1024) {
           throw new ImageLocalizedError('error.fileLimit', { file: file.name })
         }
-        const dataUrl = await fileToDataUrl(file)
+        const encoded = await fileToDataUrl(file)
+        const dataUrl = bmp ? encoded.replace(/^data:[^;]*;/i, 'data:image/bmp;') : encoded
         const dimensions = await imageDimensions(dataUrl)
-        const saved = await imageApi.save({ name: file.name, dataUrl, ...dimensions })
+        const saved = await imageApi.save({ name: file.name, dataUrl, ...dimensions, createOnly: true })
         first ||= saved.name
       }
       await load(first)
@@ -663,9 +681,10 @@ export function ImageSurface() {
           onClick={() => void beginCapture('save')}><ScanLine />{t('action.screenshot')}</button>
         <button type="button" disabled={busy || !ocrStatus?.available} title={ocrHint} onClick={() => void beginCapture('ocr')}><ScanText />{t('ocr.capture')}</button>
         <button type="button" disabled={busy} onClick={() => void importClipboard()}><ClipboardPaste />{t('action.clipboard')}</button>
-        <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}><FolderOpen />{t('action.importImages')}</button>
+        <button type="button" disabled={busy} onClick={() => void selectImages()}><FolderOpen />{t('action.importImages')}</button>
         <button type="button" disabled={busy} onClick={() => openPanel('base64-import')}><ImageDown />{t('action.importBase64')}</button>
-        <input ref={fileInput} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(event) => { void importFiles([...event.target.files ?? []]); event.target.value = '' }} />
+        {!desktop && <input ref={fileInput} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,.bmp"
+          onChange={(event) => { void importFiles([...event.target.files ?? []]); event.target.value = '' }} />}
         {desktop && <button type="button" disabled={!processingNames.length || busy || pinning} title={t('pin.hint')}
           onClick={() => void pinSelectedImages()}><Pin />{t('action.pin')}</button>}
         <span className="image-toolbar-spacer" data-tauri-drag-region aria-hidden="true" />
@@ -684,7 +703,7 @@ export function ImageSurface() {
         <aside className="image-library">
           <header>
             <strong>{t('library.title')}</strong>
-            <button type="button" disabled={busy} aria-label={t('action.importImages')} title={t('action.importImages')} onClick={() => fileInput.current?.click()}><ImagePlus /></button>
+            <button type="button" disabled={busy} aria-label={t('action.importImages')} title={t('action.importImages')} onClick={() => void selectImages()}><ImagePlus /></button>
           </header>
           <div>
             {assets.length ? assets.map((asset) => (
@@ -704,17 +723,20 @@ export function ImageSurface() {
           </footer>
         </aside>
         <section className="image-preview">
-          <div className={fit ? 'image-preview-canvas image-preview-canvas--fit' : 'image-preview-canvas'}>
+          <div ref={canvasRef} className={fit ? 'image-preview-canvas image-preview-canvas--fit' : 'image-preview-canvas'}
+            onDoubleClick={() => {
+              if (current) void imageApi.open(current.name).catch(fail)
+            }}>
             {current
-              ? <img src={current.dataUrl} alt={current.name} style={fit ? undefined : { width: `${current.width * zoom}px`, height: `${current.height * zoom}px` }} />
+              ? <img src={current.dataUrl} alt={current.name} style={{ width: `${current.width * effectiveZoom}px`, height: `${current.height * effectiveZoom}px` }} />
               : <div className="image-empty"><FileImage />{t('preview.empty')}</div>}
           </div>
           <footer>
-            <button type="button" title={t('action.zoomOut')} disabled={!current} onClick={() => { setFit(false); setZoom((value) => Math.max(0.1, value * 0.9)) }}><Minus /></button>
-            <button type="button" title={t('action.zoomIn')} disabled={!current} onClick={() => { setFit(false); setZoom((value) => Math.min(5, value * 1.1)) }}><Plus /></button>
-            <button type="button" aria-label={t('action.actualSize')} aria-pressed={!fit && zoom === 1} title={t('action.actualSize')} disabled={!current} onClick={() => { setFit(false); setZoom(1) }}>1:1</button>
-            <button type="button" title={t('action.fit')} aria-pressed={fit} disabled={!current} onClick={() => setFit(true)}><Maximize2 /></button>
-            <span>{current ? `${current.width} × ${current.height} · ${formatBytes(current.sizeBytes)} · ${fit ? t('preview.fit') : `${Math.round(zoom * 100)}%`}` : ''}</span>
+            <button type="button" aria-label={t('action.zoomIn')} title={t('action.zoomIn')} disabled={!current} onClick={zoomIn}><Plus /></button>
+            <button type="button" aria-label={t('action.zoomOut')} title={t('action.zoomOut')} disabled={!current} onClick={zoomOut}><Minus /></button>
+            <button className="image-actual-size-button" type="button" aria-label={t('action.actualSize')} aria-pressed={!fit && effectiveZoom === 1} title={t('action.actualSize')} disabled={!current} onClick={actualSize}>1:1</button>
+            <button type="button" aria-label={t('action.fit')} title={t('action.fit')} aria-pressed={fit} disabled={!current} onClick={fitImage}><Maximize2 /></button>
+            <span>{current ? `${current.width} × ${current.height} · ${formatBytes(current.sizeBytes)} · ${fit ? `${t('preview.fit')} · ` : ''}${Math.round(effectiveZoom * 100)}%` : ''}</span>
           </footer>
         </section>
         </ImageWorkspace>
@@ -847,6 +869,7 @@ function mimeExtension(mimeType: string): string {
   if (mimeType === 'image/jpeg') return 'jpg'
   if (mimeType === 'image/webp') return 'webp'
   if (mimeType === 'image/gif') return 'gif'
+  if (mimeType === 'image/bmp') return 'bmp'
   return 'png'
 }
 

@@ -5630,20 +5630,23 @@ input:focus {
 
 .image-preview {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) 40px;
   min-width: 0;
   min-height: 0;
-  background:
-    linear-gradient(45deg, color-mix(in srgb, var(--border) 32%, transparent) 25%, transparent 25%) 0 0 / 20px 20px,
-    linear-gradient(-45deg, color-mix(in srgb, var(--border) 32%, transparent) 25%, transparent 25%) 0 10px / 20px 20px,
-    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--border) 32%, transparent) 75%) 10px -10px / 20px 20px,
-    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--border) 32%, transparent) 75%) -10px 0 / 20px 20px;
+  background-color: var(--workspace, var(--surface));
+  background-image:
+    linear-gradient(45deg, var(--border-soft) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--border-soft) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--border-soft) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--border-soft) 75%);
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  background-size: 12px 12px;
 }
 
 .image-preview-canvas {
   overflow: auto;
   min-height: 0;
-  padding: 24px;
+  padding: 22px;
 }
 
 .image-preview-canvas img {
@@ -5652,35 +5655,56 @@ input:focus {
   max-height: none;
   margin: auto;
   object-fit: contain;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 22%);
+  box-shadow: 0 4px 18px var(--shadow);
 }
 
 .image-preview-canvas--fit {
   display: grid;
   place-items: center;
-}
-
-.image-preview-canvas--fit img {
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 100%;
+  overflow: hidden;
 }
 
 .image-preview > footer {
   display: flex;
   align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 7px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
+  justify-content: center;
+  gap: 3px;
+  padding: 0 8px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--surface);
+}
+
+.image-preview > footer button {
+  flex: 0 0 auto;
+  width: 30px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.image-preview > footer .image-actual-size-button {
+  width: 38px;
+}
+
+.image-preview > footer svg {
+  width: 14px;
+  height: 14px;
+}
+
+.image-preview > footer button:hover:not(:disabled),
+.image-preview > footer button[aria-pressed='true'] {
+  background: var(--control-hover);
 }
 
 .image-preview > footer span {
-  margin-left: 8px;
-  color: var(--subtle);
-  font-size: 11px;
+  min-width: 0;
+  margin-left: 6px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .image-empty {

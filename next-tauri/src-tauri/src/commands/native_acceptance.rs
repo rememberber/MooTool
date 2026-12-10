@@ -791,7 +791,45 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
     require(
         repository.list_image_assets()? == after,
         "pinning an existing image created or removed a gallery entry",
+    )?;
+
+    let bitmap_path = app
+        .state::<NativeAcceptanceConfig>()
+        .data_root
+        .join("gallery-sample.bmp");
+    image::RgbImage::from_pixel(18, 12, image::Rgb([0x44, 0x55, 0x66]))
+        .save(&bitmap_path)
+        .map_err(|error| error.to_string())?;
+    let imported = super::images::import_image_files(
+        app.clone(),
+        app.state::<LocalDataRepository>(),
+        vec![bitmap_path.display().to_string()],
     )
+    .map_err(|error| error.to_string())?;
+    require(
+        imported.len() == 1
+            && imported[0].mime_type == "image/bmp"
+            && imported[0].width == 18
+            && imported[0].height == 12,
+        "native image import did not preserve BMP metadata",
+    )?;
+    tool.eval("void window.__TAURI_INTERNALS__.invoke('pin_image_assets', { names: ['gallery-sample.bmp'] })")
+        .map_err(|error| error.to_string())?;
+    let pin = visible_window(app, "pinned-image-").await?;
+    let pinned_view = app
+        .get_webview(pin.label())
+        .ok_or("BMP pin WebView is unavailable")?;
+    require(
+        wait_for_webview_predicate(
+            &pinned_view,
+            r#"document.querySelector('img[alt="gallery-sample.bmp"]')?.naturalWidth === 18"#,
+        )
+        .await?,
+        "the native WebView failed to decode the pinned bitmap",
+    )?;
+    pin.eval("document.querySelector('.pinned-image-window__close').click()")
+        .map_err(|error| error.to_string())?;
+    wait_until_closed(app, pin.label()).await
 }
 
 async fn verify_http_response_windows(app: &AppHandle) -> Result<(), String> {

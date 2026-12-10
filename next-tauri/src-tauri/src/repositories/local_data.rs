@@ -1674,7 +1674,7 @@ impl LocalDataRepository {
             validate_image_asset_name(&image.name)?;
             if !matches!(
                 image.mime_type.as_str(),
-                "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+                "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/bmp"
             ) || image.width == 0
                 || image.height == 0
                 || image.width > 50_000
@@ -1716,13 +1716,19 @@ impl LocalDataRepository {
         let repairs_java_database_json = records.java_database_json_files > 0;
         if let Some(previous) = prior {
             let previous_status = product_import_status(&transaction, previous)?;
+            let repairs_bmp = previous != fingerprint
+                && !records.images.is_empty()
+                && records
+                    .images
+                    .iter()
+                    .all(|image| image.mime_type == "image/bmp");
             let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites, json_vault, java_database_json, java_conversion_history }
                 if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
                     && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
                     && (!repairs_vault || !json_vault)
                     && (!repairs_java_database_json || !java_database_json)
                     && (!repairs_conversions || !java_conversion_history)
-                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions));
+                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions || repairs_bmp));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1847,6 +1853,11 @@ impl LocalDataRepository {
                 .map_err(database_error)?;
             let mut updated: serde_json::Value = serde_json::from_str(&previous)
                 .map_err(|error| format!("failed to read previous import report: {error}"))?;
+            if imported.images > 0 {
+                let previous_images = updated["images"].as_u64().unwrap_or_default();
+                updated["images"] =
+                    serde_json::json!(previous_images.saturating_add(imported.images as u64));
+            }
             if repairs_http {
                 updated["httpRequests"] = report["httpRequests"].take();
                 updated["httpHistory"] = report["httpHistory"].take();

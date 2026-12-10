@@ -1825,6 +1825,61 @@ async function openImageBatchFixture(page: Page, mode: 'fail' | 'pause' | 'svg')
   return library
 }
 
+test('image gallery imports BMP copies and zooms around the preview pointer', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 750 })
+  await page.goto('/?surface=image')
+  const width = 1200
+  const height = 800
+  const bmp = Buffer.alloc(54 + width * height * 3, 0x97)
+  bmp.fill(0, 0, 54)
+  bmp.write('BM')
+  bmp.writeUInt32LE(bmp.length, 2)
+  bmp.writeUInt32LE(54, 10)
+  bmp.writeUInt32LE(40, 14)
+  bmp.writeInt32LE(width, 18)
+  bmp.writeInt32LE(height, 22)
+  bmp.writeUInt16LE(1, 26)
+  bmp.writeUInt16LE(24, 28)
+  const picker = page.locator('input[type=file]')
+  const file = { name: 'sample.bmp', mimeType: 'image/x-ms-bmp', buffer: bmp }
+  await picker.setInputFiles(file)
+  const preview = page.locator('.image-preview')
+  const bitmap = preview.getByRole('img', { name: 'sample.bmp', exact: true })
+  await expect(bitmap).toBeVisible()
+  await expect(preview.locator('footer')).toContainText(/Fit.*\d+%/i)
+  const fit = await bitmap.boundingBox()
+  expect(fit!.width).toBeLessThan(width)
+
+  await preview.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  const enlarged = await bitmap.boundingBox()
+  expect(enlarged!.width / fit!.width).toBeCloseTo(1.1, 2)
+  await preview.getByRole('button', { name: 'Fit to window', exact: true }).click()
+  await expect.poll(async () => Math.round((await bitmap.boundingBox())!.width)).toBe(Math.round(fit!.width))
+
+  const sample = { x: Math.round(fit!.x + fit!.width * 0.42), y: Math.round(fit!.y + fit!.height * 0.4) }
+  const xRatio = (sample.x - fit!.x) / fit!.width
+  const yRatio = (sample.y - fit!.y) / fit!.height
+  await page.keyboard.down('Control')
+  await page.mouse.move(sample.x, sample.y)
+  await page.mouse.wheel(0, -100)
+  await page.keyboard.up('Control')
+  await expect.poll(async () => (await bitmap.boundingBox())!.width).toBeGreaterThan(width)
+  const zoomed = (await bitmap.boundingBox())!
+  expect(Math.abs(zoomed.x + zoomed.width * xRatio - sample.x)).toBeLessThan(2)
+  expect(Math.abs(zoomed.y + zoomed.height * yRatio - sample.y)).toBeLessThan(2)
+  await preview.getByRole('button', { name: 'Actual size', exact: true }).click()
+  await expect.poll(async () => (await bitmap.boundingBox())!.width).toBe(width)
+  await preview.getByRole('button', { name: 'Fit to window', exact: true }).click()
+
+  const download = page.waitForEvent('download')
+  await bitmap.dblclick()
+  expect((await download).suggestedFilename()).toBe('sample.bmp')
+  await picker.setInputFiles(file)
+  const library = page.locator('.image-library')
+  await expect(library.getByRole('checkbox', { name: 'Select sample.bmp', exact: true })).toBeVisible()
+  await expect(library.getByRole('checkbox', { name: 'Select sample-2.bmp', exact: true })).toBeVisible()
+})
+
 test('image processing shows batch results and continues after a file fails', async ({ page }) => {
   await page.route('**/src/platform/api/ocrApi.ts', async (route) => {
     const response = await route.fetch()

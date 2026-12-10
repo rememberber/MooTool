@@ -474,7 +474,7 @@ fn scan_resolved_source(
     let mut json_vault = json_vault::scan(vault_root, source_product)?;
     let image_files = collect_files(
         &root.join("images"),
-        &["png", "jpg", "jpeg", "webp", "gif"],
+        &["png", "jpg", "jpeg", "webp", "gif", "bmp"],
         MAX_IMAGE_BYTES,
     )?;
     if !database_found
@@ -521,11 +521,16 @@ fn scan_resolved_source(
             .iter()
             .map(|file| categorized_source_file("json-vault", file)),
     );
-    fingerprint_files.extend(
-        image_files
-            .iter()
-            .map(|file| categorized_source_file("images", file)),
-    );
+    // Keep the original fingerprints as fallbacks for snapshots imported before BMP support.
+    let (bmp_files, other_images): (Vec<_>, Vec<_>) = image_files
+        .iter()
+        .map(|file| categorized_source_file("images", file))
+        .partition(|file| {
+            file.relative
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("bmp"))
+        });
+    fingerprint_files.extend(other_images);
     let legacy_fingerprint = source_fingerprint(source_product, &fingerprint_files)?;
     fingerprint_files.extend(
         quick_notes
@@ -555,7 +560,7 @@ fn scan_resolved_source(
     } else {
         folder_fingerprint.clone()
     };
-    let fingerprint = if exclude_database_json {
+    let pre_bmp_fingerprint = if exclude_database_json {
         fingerprint_with_folders(
             quick_note_migration_fingerprint.clone(),
             &[PathBuf::from(".migrated-from-db")],
@@ -563,6 +568,14 @@ fn scan_resolved_source(
         )
     } else {
         quick_note_migration_fingerprint.clone()
+    };
+    let bmp_fingerprint = source_fingerprint(source_product, &bmp_files)?;
+    let fingerprint = if bmp_files.is_empty() {
+        pre_bmp_fingerprint.clone()
+    } else {
+        hex_digest(&Sha256::digest(format!(
+            "{pre_bmp_fingerprint}:bmp:{bmp_fingerprint}"
+        )))
     };
     let base_time = now_millis();
     let mut records = if database_found {
@@ -592,6 +605,8 @@ fn scan_resolved_source(
         SafeSettingsPatch::default()
     };
     if source_fingerprint(source_product, &fingerprint_files)? != files_fingerprint
+        || (!bmp_files.is_empty()
+            && source_fingerprint(source_product, &bmp_files)? != bmp_fingerprint)
         || read_import_settings(&settings_path)? != settings_bytes
         || validate_optional_file(database_path, MAX_DATABASE_BYTES)? != database_found
         || (database_found && validate_optional_file(&database_wal_path, MAX_DATABASE_BYTES)?)
@@ -608,12 +623,14 @@ fn scan_resolved_source(
         local_data,
         &[
             &fingerprint,
+            &pre_bmp_fingerprint,
             &quick_note_migration_fingerprint,
             &folder_fingerprint,
             &note_fingerprint,
             &legacy_fingerprint,
         ],
     )?;
+    let repair_bmp = !bmp_files.is_empty() && previous != fingerprint;
     let has_http = records.database.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
     let java_conversions = records.database.java_conversion_history_count();
@@ -653,7 +670,8 @@ fn scan_resolved_source(
         || repair_favorites
         || repair_vault
         || repair_java_json
-        || repair_conversions;
+        || repair_conversions
+        || repair_bmp;
     if repair {
         records.database.keep(
             repair_http,
@@ -674,7 +692,7 @@ fn scan_resolved_source(
         if !repair_notes {
             quick_notes = quick_notes::NotesSource::default();
         }
-        images.clear();
+        images.retain(|image| repair_bmp && image.mime_type == "image/bmp");
         if !repair_vault {
             json_vault.files.clear();
             json_vault.folders.clear();
@@ -1435,12 +1453,26 @@ fn install_images(
             .into_iter()
             .map(|image| image.name)
             .collect::<HashSet<_>>();
+        for entry in fs::read_dir(image_root)
+            .map_err(|error| format!("failed to inspect image library: {error}"))?
+        {
+            let entry = entry
+                .map_err(|error| format!("failed to inspect an image library entry: {error}"))?;
+            used_names.insert(entry.file_name().to_string_lossy().into_owned());
+        }
         for image in images {
             let name = unique_image_name(&image.preferred_name, &image.mime_type, &mut used_names);
             let target = image_root.join(&name);
-            fs::copy(&image.source, &target)
-                .map_err(|error| format!("failed to copy imported image: {error}"))?;
+            let mut input = File::open(&image.source)
+                .map_err(|error| format!("failed to read imported image: {error}"))?;
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
+                .map_err(|error| format!("failed to create imported image: {error}"))?;
             installed.image_paths.push(target);
+            std::io::copy(&mut input, &mut output)
+                .map_err(|error| format!("failed to copy imported image: {error}"))?;
             installed.image_assets.push(ImageAssetSummary {
                 name,
                 mime_type: image.mime_type.clone(),
@@ -1514,6 +1546,7 @@ fn unique_image_name(preferred: &str, mime_type: &str, used: &mut HashSet<String
         "image/jpeg" => "jpg",
         "image/webp" => "webp",
         "image/gif" => "gif",
+        "image/bmp" => "bmp",
         _ => "png",
     };
     let raw_stem = Path::new(preferred)
@@ -1984,6 +2017,9 @@ fn truncate_utf8_bytes(value: &str, maximum: usize) -> String {
 }
 
 fn image_info(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
+    if bytes.starts_with(b"BM") {
+        return super::images::inspect_image_bytes(bytes).ok();
+    }
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.len() >= 24 {
         return Some((
             "image/png",
@@ -3051,6 +3087,67 @@ mod tests {
             }
         );
         assert_eq!(fs::read(source_path).unwrap(), before);
+    }
+
+    #[test]
+    fn supplements_bmp_images_without_duplicating_the_previously_migrated_gallery() {
+        let source = tempfile::tempdir().unwrap();
+        let images = source.path().join("images");
+        fs::create_dir(&images).unwrap();
+        let fixture = image::RgbImage::from_pixel(2, 3, image::Rgb([91, 152, 17]));
+        fixture.save(images.join("first.png")).unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let library = target.path().join("images");
+        let repository = LocalDataRepository::open(target.path().join("local.sqlite")).unwrap();
+        let scan = || {
+            scan_resolved_source(
+                source.path(),
+                &repository,
+                ProductImportSource::NextElectron,
+                None,
+                &[],
+            )
+            .unwrap()
+        };
+        let install = |mut scanned: ScannedSource| {
+            let copied = install_images(&library, 10, &scanned.images, &repository).unwrap();
+            scanned.records.images = copied.image_assets;
+            repository
+                .import_product_records(
+                    "next-electron",
+                    "/backup",
+                    &scanned.preview.fingerprint,
+                    scanned.records,
+                    10,
+                    1000,
+                )
+                .unwrap()
+                .0
+        };
+        assert_eq!(install(scan()).images, 1);
+        fixture.save(images.join("bitmap.bmp")).unwrap();
+
+        let supplement = scan();
+        assert_eq!(supplement.preview.items.images, 1);
+        assert!(
+            supplement
+                .preview
+                .warnings
+                .iter()
+                .any(|warning| warning == "missingDataOnly")
+        );
+        assert_eq!(install(supplement).images, 1);
+        assert_eq!(repository.list_image_assets().unwrap().len(), 2);
+        let bmp = repository.get_image_asset("bitmap.bmp").unwrap().unwrap();
+        assert_eq!(
+            (bmp.mime_type.as_str(), bmp.width, bmp.height),
+            ("image/bmp", 2, 3)
+        );
+        assert_eq!(
+            fs::read(library.join("bitmap.bmp")).unwrap(),
+            fs::read(images.join("bitmap.bmp")).unwrap()
+        );
+        assert!(scan().preview.already_imported);
     }
 
     #[test]

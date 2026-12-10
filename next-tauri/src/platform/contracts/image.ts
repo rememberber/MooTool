@@ -50,7 +50,9 @@ export interface ImageApi {
   list(): Promise<ImageAssetSummary[]>
   save(input: ImageAssetInput): Promise<ImageAssetSummary>
   importPaths(paths: string[]): Promise<ImageAssetSummary[]>
+  selectAndImport(): Promise<ImageAssetSummary[]>
   read(name: string): Promise<ImageAsset>
+  open(name: string): Promise<void>
   pin(names: string[]): Promise<void>
   getPinnedImage(): Promise<PinnedImage>
   pinnedImageReady(): Promise<void>

@@ -19,7 +19,7 @@ tauri-build = { version = "2", features = [] }
 base64 = "0.23.0"
 encoding_rs = "0.8"
 futures-util = "0.3.33"
-image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 keyring = { version = "=3.6.3", features = ["apple-native", "crypto-rust", "sync-secret-service", "windows-native"] }
 keepawake = "0.6.0"
 mouse_position = "0.1.4"

@@ -9,7 +9,9 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
       list: () => invoke<ImageAssetSummary[]>('list_image_assets'),
       save: (input) => invoke<ImageAssetSummary>('save_image_asset', { input }),
       importPaths: (paths) => invoke<ImageAssetSummary[]>('import_image_files', { paths }),
+      selectAndImport: () => invoke('select_and_import_images'),
       read: (name) => invoke<ImageAsset>('read_image_asset', { name }),
+      open: (name) => invoke('open_image_asset', { name }),
       pin: (names) => invoke('pin_image_assets', { names }),
       getPinnedImage: () => invoke('get_pinned_image'),
       pinnedImageReady: () => invoke('pinned_image_ready'),
@@ -48,12 +50,21 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
       closePinnedImage: pinUnavailable,
       dragPinnedImage: pinUnavailable,
       zoomPinnedImage: pinUnavailable,
+      selectAndImport: async () => [],
+      open: async (name) => {
+        const asset = previewAssets.get(name)
+        if (!asset) throw new Error('Image asset not found')
+        const link = document.createElement('a')
+        link.href = asset.dataUrl
+        link.download = name
+        link.click()
+      },
       list: async () => [...previewAssets.values()]
         .map(({ dataUrl: _dataUrl, ...summary }) => summary)
         .sort((left, right) => right.updatedAt - left.updatedAt),
       save: async (input) => {
         const mimeType = input.dataUrl.match(/^data:([^;]+);base64,/)?.[1] ?? 'image/png'
-        const extension = mimeType === 'image/jpeg' ? 'jpg' : mimeType === 'image/webp' ? 'webp' : mimeType === 'image/gif' ? 'gif' : 'png'
+        const extension = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1] || 'png'
         const dot = input.name.lastIndexOf('.')
         const stem = dot > 0 ? input.name.slice(0, dot) : input.name
         const currentExtension = dot > 0 ? input.name.slice(dot + 1).toLowerCase() : ''

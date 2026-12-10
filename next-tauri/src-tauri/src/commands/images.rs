@@ -19,6 +19,8 @@ use crate::{
 };
 
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
+static IMAGE_MUTATIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) mod pinned_windows;
 pub(crate) mod vectorization;
@@ -44,9 +46,12 @@ pub fn save_image_asset(
     repository: tauri::State<'_, LocalDataRepository>,
     input: ImageAssetInput,
 ) -> AppResult<ImageAssetSummary> {
+    let _guard = IMAGE_MUTATIONS
+        .lock()
+        .map_err(|_| "image library is unavailable")?;
     let (mime_type, bytes) = decode_data_url(&input.data_url)?;
     let name = if input.create_only {
-        unique_image_name(&repository, &input.name, mime_type)?
+        unique_image_name(&repository, &image_directory(&app)?, &input.name, mime_type)?
     } else {
         input.name.clone()
     };
@@ -67,9 +72,13 @@ pub fn import_image_files(
     repository: tauri::State<'_, LocalDataRepository>,
     paths: Vec<String>,
 ) -> AppResult<Vec<ImageAssetSummary>> {
+    let _guard = IMAGE_MUTATIONS
+        .lock()
+        .map_err(|_| "image library is unavailable")?;
     if paths.is_empty() || paths.len() > 50 {
         return Err("select between 1 and 50 image files to import".into());
     }
+    let directory = image_directory(&app)?;
     let mut imported = Vec::with_capacity(paths.len());
     for value in paths {
         let path = PathBuf::from(value);
@@ -113,7 +122,7 @@ pub fn import_image_files(
                 return Err("dropped image name is not valid UTF-8".into());
             }
         };
-        let name = match unique_image_name(&repository, requested_name, mime_type) {
+        let name = match unique_image_name(&repository, &directory, requested_name, mime_type) {
             Ok(name) => name,
             Err(error) => {
                 rollback_imported_images(&app, &repository, &imported);
@@ -129,6 +138,37 @@ pub fn import_image_files(
         }
     }
     Ok(imported)
+}
+
+#[tauri::command]
+pub(crate) async fn select_and_import_images(
+    app: tauri::AppHandle,
+    caller: tauri::Webview,
+) -> AppResult<Vec<ImageAssetSummary>> {
+    require_image_tool(&caller)?;
+    let Some(selection) = app
+        .dialog()
+        .file()
+        .set_parent(&caller.window())
+        .add_filter("Images", IMAGE_FILE_EXTENSIONS)
+        .blocking_pick_files()
+    else {
+        return Ok(Vec::new());
+    };
+    let paths = selection
+        .into_iter()
+        .map(|file| {
+            file.into_path()
+                .ok()
+                .and_then(|path| path.into_os_string().into_string().ok())
+                .ok_or("selected image must have a local UTF-8 path")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        import_image_files(app.clone(), app.state(), paths)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 pub(crate) fn persist_image_bytes(
@@ -227,6 +267,34 @@ pub fn read_image_asset(
 }
 
 #[tauri::command]
+pub(crate) async fn open_image_asset(
+    app: tauri::AppHandle,
+    caller: tauri::Webview,
+    name: String,
+) -> AppResult<()> {
+    require_image_tool(&caller)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_file_name(&name)?;
+        let asset = app
+            .state::<LocalDataRepository>()
+            .get_image_asset(&name)?
+            .ok_or("image asset not found")?;
+        if normalize_image_name(&name, &asset.mime_type)? != name {
+            return Err("image name does not match its recorded format".into());
+        }
+        let path = image_directory(&app)?.join(name);
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|error| format!("failed to inspect stored image: {error}"))?;
+        if !metadata.is_file() {
+            return Err("stored image is not a regular file".into());
+        }
+        super::vault::open_path(&path)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn export_image_assets(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
@@ -317,6 +385,9 @@ pub fn rename_image_asset(
     name: String,
     next_name: String,
 ) -> AppResult<ImageAssetSummary> {
+    let _guard = IMAGE_MUTATIONS
+        .lock()
+        .map_err(|_| "image library is unavailable")?;
     validate_file_name(&name)?;
     let current = repository
         .get_image_asset(&name)?
@@ -346,6 +417,9 @@ pub fn delete_image_assets(
     repository: tauri::State<'_, LocalDataRepository>,
     names: Vec<String>,
 ) -> AppResult<usize> {
+    let _guard = IMAGE_MUTATIONS
+        .lock()
+        .map_err(|_| "image library is unavailable")?;
     if names.is_empty() || names.len() > 50 {
         return Err("select between 1 and 50 images to delete".into());
     }
@@ -398,12 +472,7 @@ fn decode_data_url(value: &str) -> Result<(&str, Vec<u8>), String> {
         .strip_prefix("data:")
         .and_then(|value| value.strip_suffix(";base64"))
         .ok_or_else(|| "image must use a Base64 data URL".to_string())?;
-    if !matches!(
-        mime_type,
-        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
-    ) {
-        return Err("supported image formats are PNG, JPEG, WebP, and GIF".into());
-    }
+    image_extension(mime_type)?;
     let estimated_size = payload.len().saturating_mul(3) / 4;
     if estimated_size > MAX_IMAGE_BYTES {
         return Err("image cannot exceed 20 MiB".into());
@@ -423,6 +492,7 @@ fn validate_image_signature(mime_type: &str, bytes: &[u8]) -> Result<(), String>
         "image/jpeg" => bytes.starts_with(&[0xff, 0xd8, 0xff]),
         "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
         "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        "image/bmp" => bytes.starts_with(b"BM"),
         _ => false,
     };
     if valid {
@@ -432,7 +502,7 @@ fn validate_image_signature(mime_type: &str, bytes: &[u8]) -> Result<(), String>
     }
 }
 
-fn inspect_image_bytes(bytes: &[u8]) -> Result<(&'static str, u32, u32), String> {
+pub(super) fn inspect_image_bytes(bytes: &[u8]) -> Result<(&'static str, u32, u32), String> {
     let reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|error| format!("failed to inspect image format: {error}"))?;
@@ -444,7 +514,8 @@ fn inspect_image_bytes(bytes: &[u8]) -> Result<(&'static str, u32, u32), String>
         image::ImageFormat::Jpeg => "image/jpeg",
         image::ImageFormat::WebP => "image/webp",
         image::ImageFormat::Gif => "image/gif",
-        _ => return Err("supported image formats are PNG, JPEG, WebP, and GIF".into()),
+        image::ImageFormat::Bmp => "image/bmp",
+        _ => return Err("supported image formats are PNG, JPEG, WebP, GIF, and BMP".into()),
     };
     let (width, height) = reader
         .into_dimensions()
@@ -455,11 +526,22 @@ fn inspect_image_bytes(bytes: &[u8]) -> Result<(&'static str, u32, u32), String>
 
 fn unique_image_name(
     repository: &LocalDataRepository,
+    directory: &Path,
     requested_name: &str,
     mime_type: &str,
 ) -> Result<String, String> {
     let normalized = normalize_image_name(requested_name, mime_type)?;
-    if repository.get_image_asset(&normalized)?.is_none() {
+    let is_available = |name: &str| -> Result<bool, String> {
+        if repository.get_image_asset(name)?.is_some() {
+            return Ok(false);
+        }
+        match fs::symlink_metadata(directory.join(name)) {
+            Ok(_) => Ok(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            Err(error) => Err(format!("failed to check image name: {error}")),
+        }
+    };
+    if is_available(&normalized)? {
         return Ok(normalized);
     }
     let path = Path::new(&normalized);
@@ -473,7 +555,7 @@ fn unique_image_name(
         .unwrap_or("png");
     for suffix in 2..10_000 {
         let candidate = format!("{stem}-{suffix}.{extension}");
-        if repository.get_image_asset(&candidate)?.is_none() {
+        if is_available(&candidate)? {
             return Ok(candidate);
         }
     }
@@ -482,13 +564,7 @@ fn unique_image_name(
 
 fn normalize_image_name(value: &str, mime_type: &str) -> Result<String, String> {
     validate_file_name(value.trim())?;
-    let expected_extension = match mime_type {
-        "image/png" => "png",
-        "image/jpeg" => "jpg",
-        "image/webp" => "webp",
-        "image/gif" => "gif",
-        _ => return Err("unsupported image format".into()),
-    };
+    let expected_extension = image_extension(mime_type)?;
     let path = Path::new(value.trim());
     let stem = path
         .file_stem()
@@ -538,6 +614,7 @@ fn image_extension(mime_type: &str) -> Result<&'static str, String> {
         "image/jpeg" => Ok("jpg"),
         "image/webp" => Ok("webp"),
         "image/gif" => Ok("gif"),
+        "image/bmp" => Ok("bmp"),
         _ => Err("unsupported image format".into()),
     }
 }

@@ -109,7 +109,9 @@ export function scaledDimensions(width: number, height: number, scale: number): 
 
 export function ensureImageDataUrl(value: string): string {
   const trimmed = value.trim()
-  if (/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) return trimmed.replace(/\s/g, '')
+  if (/^data:image\/(?:png|jpeg|webp|gif|bmp|x-ms-bmp);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+    return trimmed.replace(/\s/g, '').replace(/^data:image\/x-ms-bmp/i, 'data:image/bmp')
+  }
   if (/^[A-Za-z0-9+/=\s]+$/.test(trimmed)) return `data:image/png;base64,${trimmed.replace(/\s/g, '')}`
   throw new ImageToolError('invalidBase64')
 }
