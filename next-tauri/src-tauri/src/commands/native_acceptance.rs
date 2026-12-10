@@ -460,6 +460,10 @@ async fn exercise_tool(
         wait_for_session(state.inner(), tool_id).await?;
         verify_http_response_windows(app).await?;
     }
+    if tool_id == ManagedToolId::Color {
+        wait_for_session(state.inner(), tool_id).await?;
+        verify_color_picker(app).await?;
+    }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
@@ -547,6 +551,105 @@ async fn exercise_tool(
         detach_dock_duration_ms: detach_dock_started_at.elapsed().as_millis(),
         failure: None,
     })
+}
+
+async fn verify_color_picker(app: &AppHandle) -> Result<(), String> {
+    let tool = app
+        .get_webview(ManagedToolId::Color.webview_label())
+        .ok_or("Color WebView is unavailable")?;
+    let repository = app.state::<LocalDataRepository>();
+    let mut expected_count = repository.list_func_history("colorBoard", "")?.len();
+    for (via_tray, selection, expected_color, script) in [
+        (
+            false,
+            true,
+            "#445566",
+            "document.querySelector('.screen-color-picker').dispatchEvent(new MouseEvent('click', { clientX: innerWidth * .75, clientY: innerHeight / 2, bubbles: true }))",
+        ),
+        (
+            false,
+            false,
+            "#445566",
+            "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))",
+        ),
+        (
+            true,
+            true,
+            "#112233",
+            "document.querySelector('.screen-color-picker').dispatchEvent(new MouseEvent('click', { clientX: innerWidth * .25, clientY: innerHeight / 2, bubbles: true }))",
+        ),
+    ] {
+        let tray_action = if via_tray {
+            let app = app.clone();
+            Some(tauri::async_runtime::spawn(async move {
+                super::native_desktop::screen_picker::pick_screen_color_from_tray(&app).await
+            }))
+        } else {
+            tool.eval("document.querySelector('.color-toolbar > button').click()")
+                .map_err(|error| error.to_string())?;
+            None
+        };
+        let label = tokio::time::timeout(SESSION_TIMEOUT, async {
+            loop {
+                if let Some((label, _)) =
+                    app.webview_windows().into_iter().find(|(label, window)| {
+                        label.starts_with("color-picker-") && window.is_visible().unwrap_or(false)
+                    })
+                {
+                    break label;
+                }
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .map_err(|_| "screen picker did not open its overlay")?;
+        require(
+            app.get_window("main")
+                .is_some_and(|window| !window.is_visible().unwrap_or(true)),
+            "screen picker left the main window visible",
+        )?;
+        app.get_webview(&label)
+            .ok_or("screen picker WebView is unavailable")?
+            .eval(script)
+            .map_err(|error| error.to_string())?;
+        if let Some(action) = tray_action {
+            action.await.map_err(|error| error.to_string())??;
+        }
+        require(
+            wait_for_webview_predicate(
+                &tool,
+                &format!(
+                    r#"
+            document.querySelector('.color-preview strong')?.textContent === '{expected_color}' &&
+            document.querySelector('.color-toolbar > button')?.disabled === false
+        "#
+                ),
+            )
+            .await?,
+            "screen picker did not return the selected color to the tool",
+        )?;
+        if selection {
+            expected_count += 1;
+            let records = repository.list_func_history("colorBoard", "")?;
+            require(
+                records.len() == expected_count && records[0].output_text == expected_color,
+                "screen picker did not record one successful selection",
+            )?;
+        } else {
+            require(
+                repository.list_func_history("colorBoard", "")?.len() == expected_count,
+                "cancelling the picker added a history record",
+            )?;
+        }
+        require(
+            app.get_window(&label).is_none()
+                && app
+                    .get_window("main")
+                    .is_some_and(|window| window.is_visible().unwrap_or(false)),
+            "screen picker did not close its overlay and restore the main window",
+        )?;
+    }
+    Ok(())
 }
 
 async fn verify_http_response_windows(app: &AppHandle) -> Result<(), String> {

@@ -2997,6 +2997,7 @@ dependencies = [
  "keyring",
  "mouse_position",
  "notify",
+ "objc2-core-graphics",
  "reqwest",
  "rusqlite",
  "rustls",

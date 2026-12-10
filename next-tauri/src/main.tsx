@@ -72,6 +72,7 @@ const ColorSurface = lazy(async () => {
   const module = await import('./features/color/ColorSurface')
   return { default: module.ColorSurface }
 })
+const ScreenColorPicker = lazy(async () => ({ default: (await import('./features/color/ScreenColorPicker')).ScreenColorPicker }))
 const QuickNoteSurface = lazy(async () => {
   const module = await import('./features/quickNote/QuickNoteSurface')
   return { default: module.QuickNoteSurface }
@@ -113,7 +114,9 @@ createRoot(document.getElementById('root')!).render(
       <EscapeHidesWindow />
       <DesktopDialogProvider>
       {surface && Boolean(window.__TAURI_INTERNALS__) && <ManagedToolWindowControls surface={surface} />}
-      {surface === 'calculator'
+      {surface === 'color-picker'
+        ? <Suspense fallback={null}><ScreenColorPicker /></Suspense>
+        : surface === 'calculator'
         ? <CalculatorToolSurface />
         : surface === 'editor-lab'
           ? (

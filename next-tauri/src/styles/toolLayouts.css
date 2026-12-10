@@ -866,7 +866,6 @@
 
 .utility-workbench > .encode-layout,
 .utility-workbench > .translation-main,
-.utility-workbench > .color-grid,
 .utility-workbench > .pdf-table-wrap,
 .utility-workbench > .network-tab-content,
 .text-diff-workbench > .text-diff-editors {
@@ -904,66 +903,6 @@
 .text-diff-editors,
 .translation-editor-grid {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-
-.color-workbench .color-grid {
-  grid-template-columns: minmax(280px, 0.36fr) minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  background: var(--workspace);
-}
-
-.color-workbench .color-hero-card { grid-column: 1; grid-row: 1; }
-.color-workbench .color-format-card { grid-column: 1; grid-row: 2; overflow: auto; }
-.color-workbench .color-contrast-card { grid-column: 1; grid-row: 3; overflow: auto; border-right: 1px solid var(--border-soft); }
-.color-workbench .color-library-card { grid-column: 2; grid-row: 1 / span 2; overflow: auto; }
-.color-workbench .color-scale-card { grid-column: 2; grid-row: 3; overflow: auto; border-top: 1px solid var(--border-soft); }
-
-.color-grid.resizable-columns {
-  grid-template-rows: minmax(0, 1fr);
-}
-
-.color-current-panel,
-.color-palette-panel {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-}
-
-.color-current-panel {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-.color-palette-panel {
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-
-.color-current-panel > .color-hero-card,
-.color-current-panel > .color-format-card,
-.color-current-panel > .color-contrast-card,
-.color-palette-panel > .color-library-card,
-.color-palette-panel > .color-scale-card {
-  grid-column: 1;
-  grid-row: auto;
-}
-
-.color-palette-panel > .color-library-card {
-  grid-row: 1;
-}
-
-.color-palette-panel > .color-scale-card {
-  grid-row: 2;
-}
-
-.color-workbench .color-hero-card,
-.color-workbench .color-format-card,
-.color-workbench .color-contrast-card {
-  border-right: 1px solid var(--border-soft);
-  border-bottom: 1px solid var(--border-soft);
-  background: var(--surface);
 }
 
 .network-workbench > .network-tab-content,
@@ -1088,11 +1027,6 @@
 
 .text-diff-editor-pane,
 .utility-editor-card,
-.color-hero-card,
-.color-format-card,
-.color-scale-card,
-.color-library-card,
-.color-contrast-card,
 .encode-pane {
   border-radius: 0;
   box-shadow: none;

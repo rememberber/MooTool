@@ -14,6 +14,12 @@ export interface ScreenColorSample {
   y: number
 }
 
+export interface ScreenPickerFrame {
+  width: number
+  height: number
+  dataUrl: string
+}
+
 export interface DisplaySleepStatus {
   active: boolean
   owned: boolean
@@ -22,6 +28,11 @@ export interface DisplaySleepStatus {
 export interface NativeDesktopApi {
   captureDisplays(delayMs?: number): Promise<ScreenCaptureResult>
   sampleScreenColor(delayMs?: number): Promise<ScreenColorSample>
+  pickScreenColor(): Promise<string | null>
+  getScreenPickerFrame(): Promise<ScreenPickerFrame>
+  screenPickerReady(): Promise<void>
+  finishScreenPicker(color: string | null): Promise<void>
+  takePendingColor(): Promise<string | null>
   getDisplaySleepStatus(owner: string): Promise<DisplaySleepStatus>
   setDisplaySleepPrevention(owner: string, enabled: boolean): Promise<DisplaySleepStatus>
 }

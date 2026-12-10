@@ -175,7 +175,10 @@ pub async fn focus_detached_tool_webview(
     focus_detached_tool_webview_owned(&app, tool_id)
 }
 
-fn focus_detached_tool_webview_owned(app: &AppHandle, tool_id: ManagedToolId) -> AppResult<()> {
+pub(super) fn focus_detached_tool_webview_owned(
+    app: &AppHandle,
+    tool_id: ManagedToolId,
+) -> AppResult<()> {
     let window = app
         .get_window(tool_id.detached_window_label())
         .ok_or("Detached tool window is unavailable")?;

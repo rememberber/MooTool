@@ -2642,6 +2642,91 @@ test('Expression favorites preserve batch order and scope edits to the current f
   await expect(page.locator('#cron-expression')).toHaveValue('0 0 9 * * ?')
 })
 
+test('Color board uses Electron formats, palette selection and direct operations', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/?surface=color')
+  const current = page.locator('.color-preview strong')
+  const comparison = page.locator('.color-compare-row code')
+  const code = page.getByRole('textbox', { name: 'Color code' })
+  const format = page.getByRole('combobox', { name: 'Format' })
+  await expect(current).toHaveText('#DE8F7D')
+  await expect(comparison).toHaveText('#4F83CC')
+  await expect(format.locator('option')).toHaveText(['HTML', 'html', 'RGB'])
+  await format.selectOption('HEX_LOWER')
+  await expect(code).toHaveValue('#de8f7d')
+  await format.selectOption('RGB')
+  await expect(code).toHaveValue('222, 143, 125')
+  await code.fill('rgb(51, 102, 153)')
+  await expect(current).toHaveText('#DE8F7D')
+  await code.press('Enter')
+  await expect(current).toHaveText('#336699')
+  await expect(code).toHaveValue('51, 102, 153')
+  await page.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('51, 102, 153')
+
+  const theme = page.getByRole('combobox', { name: 'Theme', exact: true })
+  await theme.selectOption('theme1')
+  await expect(page.locator('.theme-shade-grid > div')).toHaveCount(10)
+  await expect(page.locator('.theme-shade-grid button')).toHaveCount(50)
+  await page.locator('.standard-colors').getByRole('button', { name: '#FF0000', exact: true }).click({ modifiers: ['Shift'] })
+  await expect(current).toHaveText('#336699')
+  await expect(comparison).toHaveText('#FF0000')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(current).toHaveText('#FF6699')
+  await page.getByRole('button', { name: 'Swap', exact: true }).click()
+  await expect(current).toHaveText('#FF0000')
+  await expect(comparison).toHaveText('#FF6699')
+  await code.fill('invalid')
+  await code.press('Enter')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(current).toHaveText('#FF0000')
+
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1') ?? '[]'))
+  await expect.poll(stored).toMatchObject([
+    { funcType: 'colorBoard', outputText: '#FF0000 / #FF6699', extraData: 'swap' },
+    { funcType: 'colorBoard', outputText: '#FF6699', extraData: 'add' },
+    { funcType: 'colorBoard', inputText: '#DE8F7D', outputText: '#336699' }
+  ])
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await page.getByRole('dialog', { name: 'History', exact: true }).getByRole('button', { name: /^Enter color/ }).click()
+  await expect(current).toHaveText('#336699')
+  await expect(code).toHaveValue('51, 102, 153')
+})
+
+test('Screen picker copies the pixel under the pointer and supports right-click cancellation', async ({ page }) => {
+  await page.route('**/src/platform/api/nativeDesktopApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      nativeDesktopApi.getScreenPickerFrame = async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 2;
+        canvas.height = 1;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#123456';
+        context.fillRect(0, 0, 1, 1);
+        context.fillStyle = '#ABCDEF';
+        context.fillRect(1, 0, 1, 1);
+        return { width: 2, height: 1, dataUrl: canvas.toDataURL() };
+      };
+      nativeDesktopApi.screenPickerReady = async () => {};
+      nativeDesktopApi.finishScreenPicker = async color => sessionStorage.setItem('screen-pick-fixture', JSON.stringify(color));
+    ` })
+  })
+  await page.setViewportSize({ width: 800, height: 500 })
+  const result = () => page.evaluate(() => sessionStorage.getItem('screen-pick-fixture'))
+  await page.goto('/?surface=color-picker')
+  await expect(page.locator('.screen-color-picker > img')).toBeVisible()
+  await page.mouse.move(600, 250)
+  await expect(page.locator('.screen-color-picker__preview')).toContainText('#ABCDEF')
+  await expect(page.locator('.screen-color-picker__preview')).toContainText('RGB 171, 205, 239')
+  await page.mouse.click(600, 250)
+  await expect.poll(result).toBe('"#ABCDEF"')
+  await page.reload()
+  await expect(page.locator('.screen-color-picker > img')).toBeVisible()
+  await page.mouse.click(200, 250, { button: 'right' })
+  await expect.poll(result).toBe('null')
+})
+
 test('Color favorites keep card order, edit colors and remember the selected folder', async ({ page }) => {
   await page.addInitScript(() => {
     const createTime = '2025-06-15 16:30:00'
@@ -2727,7 +2812,7 @@ test('Color favorites keep card order, edit colors and remember the selected fol
   await card('Beta').click()
   await expect(manager).toHaveCount(0)
   await expect(opener).toBeFocused()
-  await expect(page.getByRole('textbox', { name: 'HEX', exact: true })).toHaveValue('#010203')
+  await expect(page.getByRole('textbox', { name: 'Color code', exact: true })).toHaveValue('#010203')
 
   await page.getByRole('button', { name: 'Favorite', exact: true }).click()
   const save = page.getByRole('dialog', { name: 'Save Color', exact: true })
@@ -2770,8 +2855,11 @@ test('Color favorites keep card order, edit colors and remember the selected fol
   expect(stored.favorites.some((record: { name: string }) => record.name === 'Ink')).toBe(false)
 
   await page.keyboard.press('Escape')
-  const hex = page.getByRole('textbox', { name: 'HEX', exact: true })
+  const hex = page.getByRole('textbox', { name: 'Color code', exact: true })
   await hex.fill('#11223380')
+  await hex.press('Enter')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await hex.fill('#123')
   await hex.press('Enter')
   await page.getByRole('button', { name: 'Favorite', exact: true }).click()
   await expect(name).toHaveValue('Color-#112233')

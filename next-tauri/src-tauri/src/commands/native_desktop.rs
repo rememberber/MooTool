@@ -17,6 +17,8 @@ use crate::{
     state::ToolWebviewManager,
 };
 
+pub(crate) mod screen_picker;
+
 const MAX_CAPTURED_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 const MAX_MONITORS: usize = 16;
 pub(super) const MESSAGE_BOARD_SLEEP_OWNER: &str = "message-board-presentation";
@@ -25,6 +27,7 @@ pub(super) const MESSAGE_BOARD_SLEEP_OWNER: &str = "message-board-presentation";
 pub struct NativeDesktopManager {
     display_sleep: Mutex<DisplaySleepState>,
     capture: AsyncMutex<()>,
+    picker: screen_picker::ScreenPicker,
 }
 
 #[derive(Default)]
@@ -44,6 +47,28 @@ struct CapturedMonitor {
     width: u32,
     height: u32,
     png: Vec<u8>,
+    bounds: Option<(i32, i32, u32, u32)>,
+}
+
+#[derive(Debug)]
+enum ScreenCaptureFailure {
+    NoDisplay,
+    Read(String),
+}
+
+impl From<String> for ScreenCaptureFailure {
+    fn from(message: String) -> Self {
+        Self::Read(message)
+    }
+}
+
+impl std::fmt::Display for ScreenCaptureFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoDisplay => formatter.write_str("no display is available for screen capture"),
+            Self::Read(message) => formatter.write_str(message),
+        }
+    }
 }
 
 #[tauri::command]
@@ -146,7 +171,7 @@ pub async fn capture_display_images(
         .await
         .map_err(|error| format!("screen capture worker failed: {error}"));
     restore_windows(&app, &hidden);
-    let captured = captured??;
+    let captured = captured?.map_err(|error| error.to_string())?;
     if captured
         .iter()
         .any(|capture| capture.png.len() > MAX_CAPTURED_IMAGE_BYTES)
@@ -205,12 +230,13 @@ pub async fn sample_screen_color(
     Ok(sampled??)
 }
 
-fn capture_all_monitors() -> Result<Vec<CapturedMonitor>, String> {
+fn capture_all_monitors() -> Result<Vec<CapturedMonitor>, ScreenCaptureFailure> {
     let mut monitors = Monitor::all().map_err(screen_capture_error)?;
-    if monitors.is_empty() || monitors.len() > MAX_MONITORS {
-        return Err(format!(
-            "screen capture requires between 1 and {MAX_MONITORS} displays"
-        ));
+    if monitors.is_empty() {
+        return Err(ScreenCaptureFailure::NoDisplay);
+    }
+    if monitors.len() > MAX_MONITORS {
+        return Err(format!("screen capture supports at most {MAX_MONITORS} displays").into());
     }
     monitors.sort_by_key(|monitor| {
         (
@@ -222,6 +248,14 @@ fn capture_all_monitors() -> Result<Vec<CapturedMonitor>, String> {
         .into_iter()
         .map(|monitor| {
             let display_id = monitor.id().map_err(screen_capture_error)?;
+            let bounds = (|| {
+                Some((
+                    monitor.x().ok()?,
+                    monitor.y().ok()?,
+                    monitor.width().ok()?,
+                    monitor.height().ok()?,
+                ))
+            })();
             let frame = monitor.capture_image().map_err(screen_capture_error)?;
             let width = frame.width();
             let height = frame.height();
@@ -234,6 +268,7 @@ fn capture_all_monitors() -> Result<Vec<CapturedMonitor>, String> {
                 width,
                 height,
                 png,
+                bounds,
             })
         })
         .collect()
@@ -283,11 +318,15 @@ fn color_sample(x: i32, y: i32, pixel: [u8; 4]) -> ScreenColorSample {
 
 fn hide_visible_windows(app: &tauri::AppHandle) -> Result<Vec<HiddenWindow>, String> {
     let mut hidden = Vec::new();
-    for (label, window) in app.webview_windows() {
-        if window
-            .is_visible()
-            .map_err(|error| format!("failed to inspect window visibility: {error}"))?
-        {
+    for (label, window) in app.windows() {
+        let visible = match window.is_visible() {
+            Ok(visible) => visible,
+            Err(error) => {
+                restore_windows(app, &hidden);
+                return Err(format!("failed to inspect window visibility: {error}"));
+            }
+        };
+        if visible {
             let focused = window.is_focused().unwrap_or(false);
             if let Err(error) = window.hide() {
                 restore_windows(app, &hidden);
@@ -303,14 +342,14 @@ fn hide_visible_windows(app: &tauri::AppHandle) -> Result<Vec<HiddenWindow>, Str
 
 fn restore_windows(app: &tauri::AppHandle, hidden: &[HiddenWindow]) {
     for item in hidden {
-        if let Some(window) = app.get_webview_window(&item.label)
+        if let Some(window) = app.get_window(&item.label)
             && let Err(error) = window.show()
         {
             tracing::warn!(error = %error, window = %item.label, "failed to restore window after screen capture");
         }
     }
     if let Some(item) = hidden.iter().find(|item| item.focused)
-        && let Some(window) = app.get_webview_window(&item.label)
+        && let Some(window) = app.get_window(&item.label)
     {
         let _ = window.set_focus();
     }

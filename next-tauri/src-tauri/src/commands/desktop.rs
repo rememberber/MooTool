@@ -666,7 +666,20 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
             MENU_SEARCH => open_command_palette(app),
             MENU_SETTINGS => super::settings::open_settings_window(app.clone(), None)
                 .map_err(|error| error.to_string()),
-            MENU_COLOR | MENU_SCREENSHOT => show_main_window(app).and_then(|_| {
+            MENU_COLOR => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) =
+                        super::native_desktop::screen_picker::pick_screen_color_from_tray(&app)
+                            .await
+                    {
+                        let _ = show_main_window(&app);
+                        let _ = app.emit_to("main", TRAY_NOTICE_EVENT, error);
+                    }
+                });
+                Ok(())
+            }
+            MENU_SCREENSHOT => show_main_window(app).and_then(|_| {
                 let Some(action) = tray_screen_action(&id) else {
                     return Ok(());
                 };

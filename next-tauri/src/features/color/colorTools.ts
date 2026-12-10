@@ -33,6 +33,7 @@ export interface ColorFormats {
 }
 
 export type ColorOperation = 'invert' | 'intersect' | 'add' | 'difference' | 'average'
+export type ColorFormat = 'HEX_UPPER' | 'HEX_LOWER' | 'RGB'
 export type ColorThemeId = 'default' | 'theme1' | 'theme2' | 'theme3' | 'theme4' | 'theme5' | 'china'
 
 export const standardColors = ['#C00000', '#FF0000', '#FFC000', '#FFFF00', '#92D050', '#00B050', '#00B0F0', '#0070C0', '#002060', '#7030A0']
@@ -196,6 +197,16 @@ export function parseHexColor(value: string): RgbaColor {
 export function rgbToHex({ r, g, b, a }: RgbaColor, includeAlpha = a < 1): string {
   const components = [r, g, b, ...(includeAlpha ? [a * 255] : [])]
   return `#${components.map((value) => clampByte(value).toString(16).padStart(2, '0')).join('')}`.toUpperCase()
+}
+
+export function formatColor(color: RgbaColor, format: ColorFormat): string {
+  if (format === 'RGB') return `${color.r}, ${color.g}, ${color.b}`
+  const hex = rgbToHex(color, false)
+  return format === 'HEX_UPPER' ? hex : hex.toLowerCase()
+}
+
+export function colorPreviewText({ r, g, b }: RgbaColor): '#000000' | '#FFFFFF' {
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.55 ? '#000000' : '#FFFFFF'
 }
 
 export function rgbToHsl({ r, g, b }: RgbaColor): HslColor {

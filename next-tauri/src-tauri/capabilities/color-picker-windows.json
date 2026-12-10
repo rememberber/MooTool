@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "color-picker-windows",
+  "description": "Settings synchronization in temporary screen color picker windows.",
+  "webviews": ["color-picker-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
