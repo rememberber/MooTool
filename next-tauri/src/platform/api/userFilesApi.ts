@@ -6,16 +6,20 @@ const browserApi: UserFilesApi = {
     const input = document.createElement('input')
     input.type = 'file'
     const source = kind === 'source'
-    input.accept = source
+    const json = kind === 'json'
+    input.accept = json ? '.json' : source
       ? '.java,.xml,.html,.htm,.conf,.nginx,.txt,.text,.log'
       : 'text/*,.txt,.hosts,.conf,.md,.json,.yaml,.yml,.svg'
     input.oncancel = () => resolve(null)
     input.onchange = () => {
       const file = input.files?.[0]
       if (!file) { resolve(null); return }
-      if (source && file.size > 20 * 1024 * 1024) { reject(new Error('File exceeds 20 MB limit')); return }
-      if (!source && file.size > 5 * 1024 * 1024) { reject(new Error('文本文件不能超过 5 MiB')); return }
-      const read = source ? file.arrayBuffer().then((buffer) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(buffer)) : file.text()
+      if (source || json) {
+        if (file.size > 20 * 1024 * 1024) { reject(new Error('File exceeds 20 MB limit')); return }
+      } else if (file.size > 5 * 1024 * 1024) { reject(new Error('文本文件不能超过 5 MiB')); return }
+      const read = source || json
+        ? file.arrayBuffer().then((buffer) => new TextDecoder('utf-8', { ignoreBOM: true, fatal: json }).decode(buffer))
+        : file.text()
       void read
         .then((content) => resolve({ name: file.name, path: file.name, content }))
         .catch(reject)

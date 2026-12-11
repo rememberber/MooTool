@@ -139,7 +139,22 @@ impl VaultRepository {
     }
 
     pub fn save_document(&self, request: VaultSaveRequest) -> Result<VaultDocument, String> {
-        save_document_at(&self.root()?, request)
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| "vault repository state poisoned")?;
+        let root = state
+            .root
+            .as_deref()
+            .ok_or("JSON Vault is not configured")?;
+        if request
+            .root_directory
+            .as_deref()
+            .is_some_and(|expected| root != Path::new(expected))
+        {
+            return Err("JSON Vault changed before the document could be saved".into());
+        }
+        save_document_at(root, request)
     }
 
     pub fn import_document(&self, name: &str, content: &str) -> Result<String, String> {
@@ -379,8 +394,6 @@ fn save_document_at(root: &Path, request: VaultSaveRequest) -> Result<VaultDocum
     if request.content.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err("JSON Vault document exceeds 20 MiB".into());
     }
-    serde_json::from_str::<serde_json::Value>(&request.content)
-        .map_err(|error| format!("JSON Vault document is not valid JSON: {error}"))?;
     let relative = normalize_relative_json_path(&request.relative_path)?;
     let parent_relative = relative.parent().unwrap_or_else(|| Path::new(""));
     let parent = resolve_existing(root, parent_relative, true)?;
@@ -554,6 +567,7 @@ fn duplicate_document_at(
     save_document_at(
         root,
         VaultSaveRequest {
+            root_directory: None,
             relative_path: destination_path.into(),
             content: source.content,
             expected_fingerprint: None,
@@ -834,6 +848,7 @@ mod tests {
             .expect("configure vault");
         let created = repository
             .save_document(VaultSaveRequest {
+                root_directory: None,
                 relative_path: "example.json".into(),
                 content: "{\"value\":1}".into(),
                 expected_fingerprint: None,
@@ -845,14 +860,20 @@ mod tests {
             created
         );
 
+        let unfinished = "{\r\n  \"large\": 9007199254740993,\r\n  \"large\":\r\n";
         let updated = repository
             .save_document(VaultSaveRequest {
+                root_directory: None,
                 relative_path: "example.json".into(),
-                content: "{\"value\":2}".into(),
+                content: unfinished.into(),
                 expected_fingerprint: Some(created.fingerprint),
             })
-            .expect("update document");
-        assert!(updated.content.contains('2'));
+            .expect("save unfinished text");
+        assert_eq!(updated.content, unfinished);
+        assert_eq!(
+            fs::read(vault.path().join("example.json")).unwrap(),
+            unfinished.as_bytes()
+        );
         let trashed = repository
             .trash_document("example.json")
             .expect("delete document");
@@ -862,7 +883,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_traversal_symlinks_invalid_json_and_stale_writes() {
+    fn rejects_traversal_symlinks_and_stale_writes() {
         let vault = tempfile::TempDir::new().expect("vault directory");
         let repository = VaultRepository::default();
         repository
@@ -870,19 +891,30 @@ mod tests {
             .expect("configure vault");
         assert!(repository.read_document("../outside.json").is_err());
         assert!(repository.resolve_entry("../outside.json").is_err());
+        let previous_vault = tempfile::tempdir().expect("previous Vault");
         assert!(
             repository
                 .save_document(VaultSaveRequest {
-                    relative_path: "invalid.json".into(),
-                    content: "not-json".into(),
+                    root_directory: Some(
+                        previous_vault
+                            .path()
+                            .canonicalize()
+                            .unwrap()
+                            .to_string_lossy()
+                            .into_owned()
+                    ),
+                    relative_path: "stale-root.json".into(),
+                    content: "{}".into(),
                     expected_fingerprint: None,
                 })
                 .is_err()
         );
+        assert!(!vault.path().join("stale-root.json").exists());
         fs::write(vault.path().join("conflict.json"), "{}\n").expect("seed file");
         assert!(
             repository
                 .save_document(VaultSaveRequest {
+                    root_directory: None,
                     relative_path: "conflict.json".into(),
                     content: "{\"changed\":true}".into(),
                     expected_fingerprint: Some("stale".into()),
@@ -927,6 +959,7 @@ mod tests {
         );
         let original = repository
             .save_document(VaultSaveRequest {
+                root_directory: None,
                 relative_path: "examples/original.json".into(),
                 content: "{\"value\":1}".into(),
                 expected_fingerprint: None,

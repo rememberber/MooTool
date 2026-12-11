@@ -1283,6 +1283,31 @@ async fn verify_json_workspace_bootstrap(app: &AppHandle) -> Result<(), String> 
         require(
             repository.list_files()?.len() == 1,
             "The empty JSON Vault created more than one starter",
+        )?;
+        let saved = repository.read_document("snippet.json")?;
+        let unfinished = r#"{"number": 9007199254740993, "number":"#;
+        super::vault::save_vault_document(
+            app.state(),
+            crate::contracts::vault::VaultSaveRequest {
+                root_directory: Some(repository.root()?.display().to_string()),
+                relative_path: saved.relative_path,
+                content: unfinished.into(),
+                expected_fingerprint: Some(saved.fingerprint),
+            },
+        )
+        .map_err(|error| error.to_string())?;
+        require(
+            repository.read_document("snippet.json")?.content == unfinished,
+            "JSON Vault changed unfinished text at the save command",
+        )?;
+        require(
+            wait_for_webview_predicate(
+                &webview,
+                r#"Boolean(document.querySelector('.json-statusbar--error')
+                  && document.querySelector('.json-editor .cm-content')?.textContent === '{"number": 9007199254740993, "number":')"#,
+            )
+            .await?,
+            "The JSON tool did not reload unfinished text with validation feedback",
         )
     }
     .await;

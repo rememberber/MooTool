@@ -1009,7 +1009,7 @@ test('JSON filename prompts keep their draft and keyboard focus inside the dialo
   const name = prompt.getByRole('textbox', { name: 'New JSON filename (existing subdirectories allowed)' })
   const confirm = prompt.getByRole('button', { name: 'Confirm', exact: true })
   await expect(name).toBeFocused()
-  await expect(name).toHaveValue('untitled.json')
+  await expect(name).toHaveValue('snippet.json')
   await name.fill('keep-this-draft.json')
   await page.keyboard.press('Tab')
   await expect(prompt.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
@@ -1039,7 +1039,7 @@ test('JSON filename prompts keep their draft and keyboard focus inside the dialo
   await name.fill('first-of-two.json')
   await name.press('Enter')
   await expect(name).toBeFocused()
-  await expect(name).toHaveValue('untitled.json')
+  await expect(name).toHaveValue('snippet.json')
   await page.keyboard.press('Escape')
   await expect(prompt).toHaveCount(0)
   await expect(page.locator('.json-vault__file--active')).toHaveAttribute('data-path', 'first-of-two.json')
@@ -4501,6 +4501,70 @@ test.describe('JSON background processing and dialogs', () => {
     await expect(editor).toHaveText('0')
   })
 })
+
+for (const fixture of [
+  { action: 'New snippet', name: 'snippet.json', content: '{\n\n}' },
+  { action: 'Create from example', name: 'example.json', content: JSON.stringify({ name: 'MooTool', tools: ['JSON', 'PDF'], local: true }, null, 2) },
+  { action: 'Import file', name: 'from-disk.json', content: '\uFEFF{\r\n  "large": 9007199254740993,\r\n  "large":\r\n' }
+]) {
+  test(`JSON empty workspace supports ${fixture.action}`, async ({ page }) => {
+    if (fixture.action === 'New snippet') await page.setViewportSize({ width: 760, height: 560 })
+    await page.route(/\/src\/platform\/api\/vaultApi\.ts(?:\?|$)/, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        const files = new Map();
+        vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath: '/fixtures/json-empty',
+          files: [...files.entries()].map(([relativePath, content]) => ({ relativePath, sizeBytes: content.length, modifiedAt: 1 })) });
+        vaultApi.read = async relativePath => ({ relativePath, content: files.get(relativePath), fingerprint: relativePath, modifiedAt: 1 });
+        vaultApi.save = async request => {
+          const expectedFingerprint = files.has(request.relativePath) ? request.relativePath : null;
+          if (request.rootDirectory !== '/fixtures/json-empty' || request.expectedFingerprint !== expectedFingerprint) {
+            throw new Error('Unexpected Vault write');
+          }
+          files.set(request.relativePath, request.content);
+          sessionStorage.setItem('test-json-vault-write', JSON.stringify(request));
+          return vaultApi.read(request.relativePath);
+        };
+      ` })
+    })
+    await page.goto('/?surface=json')
+    const empty = page.locator('.json-empty-state')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(empty.getByRole('heading')).toHaveText('Start with a JSON snippet')
+    await expect(editor).toHaveCount(0)
+    await expect(empty.getByRole('button', { name: 'Create from example', exact: true })).toBeInViewport({ ratio: 1 })
+    const open = empty.getByRole('button', { name: fixture.action, exact: true })
+    if (fixture.action === 'Import file') {
+      const chooser = page.waitForEvent('filechooser')
+      await open.click()
+      await (await chooser).setFiles({ name: fixture.name, mimeType: 'application/json', buffer: Buffer.from(fixture.content) })
+    } else {
+      await open.click()
+    }
+    const prompt = page.getByRole('dialog', { name: 'Enter a value' })
+    const filename = prompt.getByRole('textbox')
+    await expect(filename).toHaveValue(fixture.name)
+    expect(await page.evaluate(() => sessionStorage.getItem('test-json-vault-write'))).toBeNull()
+    await filename.press('Enter')
+    await expect(empty).toHaveCount(0)
+    await expect(page.locator('.json-vault__file--active')).toHaveAttribute('data-path', fixture.name)
+    await expect(editor).toBeFocused()
+    const save = page.locator('.json-toolbar').getByRole('button', { name: 'Save', exact: true })
+    await expect(save).toBeDisabled()
+    const write = await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-json-vault-write')!))
+    expect(write.content).toBe(fixture.content)
+
+    if (fixture.action === 'Import file') {
+      await editor.fill('{\n  "unfinished":')
+      await expect(page.locator('.json-statusbar--error')).toBeVisible()
+      await save.click()
+      await expect(save).toBeDisabled()
+      const updated = await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-json-vault-write')!))
+      expect(updated.content).toBe('{\r\n  "unfinished":')
+      await expect(page.locator('.json-statusbar--error')).toBeVisible()
+    }
+  })
+}
 
 test('JSON workspace initializes an empty Vault and restores the current document across switches and deletion', async ({ page }) => {
   await page.addInitScript(() => {

@@ -87,6 +87,7 @@ import { selectVaultRows, type VaultListSort } from './jsonVaultList'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
+import { useToast } from '../../shared/ToastProvider'
 import { canMoveVaultEntry, readDraggedVaultEntry, renamedVaultPath, uniqueDuplicatePath, vaultDragDestination, vaultDragKindType, vaultDragPathType } from './jsonVaultActions'
 import { GitDiffView } from '../quickNote/QuickNoteGitPanel'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -109,6 +110,8 @@ type JsonNotice = { key: JsonMessageKey; values?: MessageValues } | { raw: strin
 type JsonAction = Exclude<JsonTask, { kind: 'inspect' }>
 type JsonTransform = Exclude<JsonAction, { kind: 'paths' }>
 const backgroundValidationThreshold = 50_000
+const emptySnippet = '{\n\n}'
+const exampleSnippet = JSON.stringify({ name: 'MooTool', tools: ['JSON', 'PDF'], local: true }, null, 2)
 
 const jsonHistorySummary: Partial<Record<JsonMessageKey, JsonMessageKey>> = {
   'notice.formatted': 'action.format',
@@ -189,6 +192,7 @@ type VaultSelection = { path: string; kind: 'file' | 'folder' }
 
 export function JsonToolSurface() {
   const dialog = useDesktopDialog()
+  const showToast = useToast()
   const { settings, save, ready: settingsReady } = useSettings()
   const { t, locale } = useLocalizedMessages(jsonMessages)
   const { t: settingsText } = useI18n()
@@ -244,6 +248,7 @@ export function JsonToolSurface() {
   const [compositionEnds, setCompositionEnds] = useState(0)
   const [reportError, setReportError] = useState('')
   const [vault, setVault] = useState<VaultSnapshot>()
+  const [readyVaultRoot, setReadyVaultRoot] = useState<string | null>(null)
   const [vaultDocument, setVaultDocument] = useState<VaultDocument>()
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [vaultSelection, setVaultSelection] = useState<VaultSelection>()
@@ -284,7 +289,10 @@ export function JsonToolSurface() {
   const detachedVaultDraft = useRef(false)
   metricsRef.current = metrics
   vaultDocumentRef.current = vaultDocument
-  const vaultDirty = Boolean(vaultDocument && metrics.content !== vaultDocument.content)
+  const savedEditorText = useMemo(() => vaultDocument && editorText(vaultDocument.content), [vaultDocument])
+  const vaultDirty = savedEditorText !== undefined && metrics.content !== savedEditorText
+  const emptyWorkspace = Boolean(vault?.rootPath && vault.rootPath === readyVaultRoot
+    && !vaultDocument && !metrics.content && !detachedVaultDraft.current)
   const noticeText = localizeNotice(notice, t)
   const vaultFileKey = vault?.files.map((file) => `${file.relativePath}\0${file.modifiedAt}\0${file.sizeBytes}`).join('\n') ?? ''
   const vaultRows = vault ? selectVaultRows(vault.files, vault.directories, vaultQuery, vaultIncludeContent, contentMatches, vaultSort) : []
@@ -388,6 +396,10 @@ export function JsonToolSurface() {
 
   const inspectorVisible = inspectorOpen && Boolean(vaultDocument)
   const filePath = vaultDocument?.relativePath
+
+  useEffect(() => {
+    if (!emptyWorkspace && filePath) editorRef.current?.focus()
+  }, [emptyWorkspace, filePath])
 
   useEffect(() => () => { taskController.current?.abort() }, [
     filePath, vault?.rootPath, conversionInput, inputConversion, jsonPath, className,
@@ -549,7 +561,7 @@ export function JsonToolSurface() {
 
   useEffect(() => {
     const handleFindShortcut = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+      if (emptyWorkspace || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
       const key = event.key.toLowerCase()
       if (key !== 'f' && key !== 'r') return
       event.preventDefault()
@@ -819,14 +831,18 @@ export function JsonToolSurface() {
     }
   }
 
-  async function importContent(): Promise<void> {
+  async function importContent(asSnippet = emptyWorkspace): Promise<void> {
+    const root = vaultSnapshotRef.current?.rootPath
     try {
-      const file = await userFilesApi.pickText()
+      const file = await userFilesApi.pickText(asSnippet ? 'json' : undefined)
       if (!file) return
-      const content = file.name.toLocaleLowerCase().endsWith('.xml')
-        ? await calculate({ kind: 'fromXml', input: file.content })
-        : file.content
-      replaceDocument(content, { key: 'notice.imported', values: { name: file.name } })
+      let content = file.content
+      if (asSnippet && root) {
+        if (!await createVaultDocument({ name: file.name, content }, root)) return
+      } else {
+        if (file.name.toLocaleLowerCase().endsWith('.xml')) content = await calculate({ kind: 'fromXml', input: content })
+        replaceDocument(content, { key: 'notice.imported', values: { name: file.name } })
+      }
       recordOperation(t('operation.import'), `${file.name} · ${content.length}`, 'success', {
         outputText: content, metadata: { fileName: file.name, indent, sortKeys, wrap, jsonPath }
       })
@@ -834,6 +850,7 @@ export function JsonToolSurface() {
       if (isJsonAbort(cause)) return
       const message = jsonErrorText(cause, t)
       setNotice({ raw: message })
+      showToast({ tone: 'error', message })
       recordOperation(t('operation.import'), message, 'error')
     }
   }
@@ -905,10 +922,11 @@ export function JsonToolSurface() {
     setVault(snapshot)
     const opened = vaultDocumentRef.current
     if (previousRoot !== snapshot.rootPath) {
+      setReadyVaultRoot(null)
       openWorkspaceRequested.current = true
       if (previousRoot) {
         vaultOpenRequest.current += 1
-        detachedVaultDraft.current ||= Boolean(opened && metricsRef.current.content !== opened.content)
+        detachedVaultDraft.current ||= Boolean(opened && metricsRef.current.content !== editorText(opened.content))
         clearVaultDocument()
         setVaultQuery('')
         if (detachedVaultDraft.current) setNotice({ key: 'notice.vaultChangedDraft' })
@@ -921,6 +939,7 @@ export function JsonToolSurface() {
         await openVaultWorkspace(snapshot, snapshot.rootPath)
         return vaultSnapshotRef.current ?? snapshot
       }
+      setReadyVaultRoot(snapshot.rootPath)
     }
     setVaultSelection((selected) => {
       if (!selected) return selected
@@ -934,13 +953,14 @@ export function JsonToolSurface() {
       if (external) setNotice({ key: 'notice.externalRemoved', values: { path: opened.relativePath } })
       return snapshot
     }
-    if (metricsRef.current.content !== opened.content) {
+    const previousText = editorText(opened.content)
+    if (metricsRef.current.content !== previousText) {
       if (external) setNotice({ key: 'notice.externalDirty' })
       return snapshot
     }
     const latest = await vaultApi.read(opened.relativePath, snapshot.rootPath)
     if (request !== vaultRefreshRequest.current || opened !== vaultDocumentRef.current
-      || metricsRef.current.content !== opened.content) return snapshot
+      || metricsRef.current.content !== previousText) return snapshot
     if (latest.fingerprint !== opened.fingerprint) {
       setVaultDocument(latest)
       replaceDocument(latest.content, { key: 'notice.externalLoaded', values: { path: latest.relativePath } })
@@ -966,6 +986,8 @@ export function JsonToolSurface() {
       }
     } catch (cause) {
       if (current()) throw cause
+    } finally {
+      if (request === vaultOpenRequest.current && root === vaultSnapshotRef.current?.rootPath) setReadyVaultRoot(root)
     }
   }
 
@@ -1017,28 +1039,46 @@ export function JsonToolSurface() {
     }
   }
 
-  async function createVaultDocument(): Promise<void> {
-    if (!vault?.rootPath) {
+  async function createVaultDocument(
+    seed = { name: 'snippet.json', content: metricsRef.current.content || emptySnippet },
+    root = vaultSnapshotRef.current?.rootPath
+  ): Promise<boolean> {
+    const snapshot = vaultSnapshotRef.current
+    if (!root) {
       await chooseVault()
-      return
+      return false
     }
-    const relativePath = (await dialog.prompt(t('prompt.newFile'), 'untitled.json'))?.trim()
-    if (!relativePath) return
+    if (!snapshot || snapshot.rootPath !== root) return false
+    const suggestion = unusedSnippetPath(seed.name, vaultSelection, snapshot)
+    const name = (await dialog.prompt(t('prompt.newFile'), suggestion))?.trim()
+    if (!name) return false
+    if (vaultSnapshotRef.current?.rootPath !== root) {
+      showToast({ tone: 'error', message: t('notice.vaultChangedBeforeSave') })
+      return false
+    }
+    const relativePath = /\.json$/i.test(name) ? name : `${name}.json`
+    const request = ++vaultOpenRequest.current
     setVaultBusy(true)
     try {
       const document = await vaultApi.save({
+        rootDirectory: root,
         relativePath,
-        content: metrics.content,
+        content: seed.content,
         expectedFingerprint: null
       })
-      detachedVaultDraft.current = false
-      setVaultDocument(document)
-      setVaultSelection({ path: document.relativePath, kind: 'file' })
+      if (request === vaultOpenRequest.current && vaultSnapshotRef.current?.rootPath === root) {
+        activateVaultDocument(document)
+        setVaultQuery('')
+        setNotice({ key: 'notice.created', values: { path: document.relativePath } })
+        recordJsonVaultActivity('Create JSON snippet')
+      }
       await refreshVault(false)
-      setNotice({ key: 'notice.created', values: { path: document.relativePath } })
-      recordJsonVaultActivity('Create JSON snippet')
+      return true
     } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.create') })
+      const message = errorMessage(cause, 'json.vault.create')
+      setNotice({ raw: message })
+      showToast({ tone: 'error', message })
+      return false
     } finally {
       setVaultBusy(false)
     }
@@ -1049,20 +1089,31 @@ export function JsonToolSurface() {
       await createVaultDocument()
       return false
     }
+    const root = vaultSnapshotRef.current?.rootPath ?? undefined
+    const original = vaultDocument.content
+    const usesCrlf = original.includes('\r\n') && !/[\r\n]/.test(original.replaceAll('\r\n', ''))
+    const content = metrics.content === savedEditorText ? original
+      : usesCrlf ? metrics.content.replace(/\n/g, '\r\n') : metrics.content
     setVaultBusy(true)
     try {
       const saved = await vaultApi.save({
+        rootDirectory: root,
         relativePath: vaultDocument.relativePath,
-        content: metrics.content,
+        content,
         expectedFingerprint: vaultDocument.fingerprint
       })
-      setVaultDocument(saved)
+      if (vaultSnapshotRef.current?.rootPath === root && vaultDocumentRef.current === vaultDocument) {
+        vaultDocumentRef.current = saved
+        setVaultDocument(saved)
+        setNotice({ key: 'notice.saved', values: { path: saved.relativePath } })
+        recordJsonVaultActivity('Update JSON snippet')
+      }
       await refreshVault(false)
-      setNotice({ key: 'notice.saved', values: { path: saved.relativePath } })
-      recordJsonVaultActivity('Update JSON snippet')
       return true
     } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.save') })
+      const message = errorMessage(cause, 'json.vault.save')
+      setNotice({ raw: message })
+      showToast({ tone: 'error', message })
       return false
     } finally {
       setVaultBusy(false)
@@ -1429,7 +1480,7 @@ export function JsonToolSurface() {
   const gitBusy = Boolean(gitRequestId) || gitDetailsBusy
 
   return (
-    <main className="json-workbench">
+    <main className={emptyWorkspace ? 'json-workbench json-workbench--empty' : 'json-workbench'}>
       <header className="json-workbench__header">
         <h1 className="visually-hidden">JSON</h1>
         <span className="json-workbench__session">
@@ -1437,7 +1488,7 @@ export function JsonToolSurface() {
         </span>
       </header>
 
-      <section className="json-toolbar" aria-label={t('aria.operations')}>
+      <section className="json-toolbar" aria-label={t('aria.operations')} hidden={emptyWorkspace}>
         <button className="secondary-button" type="button" disabled={vaultBusy} onClick={() => void chooseVault()}>
           <FolderOpen />{vault?.rootPath ? t('action.switchVault') : t('action.chooseVault')}
         </button>
@@ -1525,7 +1576,10 @@ export function JsonToolSurface() {
         <aside className="json-vault">
           <div className="json-vault__heading">
             <div><span className="eyebrow">JSON VAULT</span><h2>{t('vault.workspace')}</h2></div>
-            <FolderGit2 />
+            {emptyWorkspace
+              ? <button className="icon-button" type="button" title={t('action.switchVault')} aria-label={t('action.switchVault')}
+                  disabled={vaultBusy} onClick={() => void chooseVault()}><FolderOpen size={17} /></button>
+              : <FolderGit2 />}
           </div>
           {vault?.rootPath ? (
             <>
@@ -1633,7 +1687,19 @@ export function JsonToolSurface() {
           )}
         </aside>
         <div className="json-editor-card">
-          {findOpen && (
+          {emptyWorkspace && (
+            <div className="json-empty-state">
+              <FileJson size={36} aria-hidden="true" />
+              <h2>{t('empty.title')}</h2>
+              <p>{t('empty.description')}</p>
+              <div className="json-empty-state__actions">
+                <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={vaultBusy} onClick={() => void createVaultDocument()}><FilePlus2 size={15} />{t('empty.new')}</button>
+                <button className="tool-dialog-command" type="button" disabled={vaultBusy} onClick={() => void importContent(true)}><FolderOpen size={15} />{t('empty.import')}</button>
+                <button className="tool-dialog-command" type="button" disabled={vaultBusy} onClick={() => void createVaultDocument({ name: 'example.json', content: exampleSnippet })}><Sparkles size={15} />{t('empty.example')}</button>
+              </div>
+            </div>
+          )}
+          {findOpen && !emptyWorkspace && (
             <div className="json-find" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setFindOpen(false); setReplacedCount(0) } }}>
               <input aria-label={t('find.placeholder')} autoFocus value={findQuery} placeholder={t('find.placeholder')} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindQuery(event.target.value) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); findJsonAround(!event.shiftKey) } }} />
               <button type="button" disabled={!findQuery} onClick={() => findJsonAround(false)}>{t('find.previous')}</button>
@@ -1649,8 +1715,8 @@ export function JsonToolSurface() {
               <button type="button" aria-label={t('find.close')} onClick={() => { setFindOpen(false); setReplacedCount(0) }}><X /></button>
             </div>
           )}
-          <div ref={hostRef} className="json-editor" />
-          <footer className="json-statusbar">
+          <div ref={hostRef} className="json-editor" hidden={emptyWorkspace} />
+          {!emptyWorkspace && <footer className="json-statusbar">
             {detachedVaultDraft.current ? (
               <span role="status" title={t('notice.vaultChangedDraft')}>{t('notice.vaultChangedDraft')}</span>
             ) : (
@@ -1665,7 +1731,7 @@ export function JsonToolSurface() {
               <button className="toolbar-button" type="button" onClick={cancelCalculation}>{t('task.cancel')}</button>
             </span>}
             {taskError && <span className="json-task-status" role="alert">{taskError}</span>}
-          </footer>
+          </footer>}
         </div>
         <aside className="json-inspector">
           <div className="json-inspector__heading">
@@ -1885,6 +1951,20 @@ export function JsonToolSurface() {
 type VaultRow =
   | { kind: 'folder'; path: string; name: string; depth: number }
   | { kind: 'file'; file: VaultSnapshot['files'][number]; name: string; depth: number }
+
+function editorText(content: string): string {
+  return content.replace(/\r\n?/g, '\n')
+}
+
+function unusedSnippetPath(name: string, selection: VaultSelection | undefined, vault: VaultSnapshot): string {
+  const parent = selection?.kind === 'folder' ? selection.path : selection?.path.split('/').slice(0, -1).join('/')
+  const stem = name.trim().replace(/\.json$/i, '').replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '').slice(0, 160) || 'snippet'
+  const taken = new Set([...vault.files.map((file) => file.relativePath), ...vault.directories].map((path) => path.toLowerCase()))
+  const prefix = parent ? `${parent}/${stem}` : stem
+  let path = `${prefix}.json`
+  for (let suffix = 2; taken.has(path.toLowerCase()); suffix += 1) path = `${prefix}_${suffix}.json`
+  return path
+}
 
 function vaultFolderPaths(snapshot: VaultSnapshot): string[] {
   return buildVaultRows(snapshot.files, snapshot.directories)

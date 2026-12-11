@@ -2,6 +2,10 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const jsonMessages = defineMessages({
   'zh-CN': {
+    'empty.title': '从一个 JSON 片段开始',
+    'empty.description': '选择文件列表中的片段，或新建、导入一个片段开始编辑。导入不会修改原文件。',
+    'empty.new': '新建片段', 'empty.import': '导入文件', 'empty.example': '用示例新建',
+    'notice.vaultChangedBeforeSave': 'Vault 目录已切换，请在当前目录重新新建片段。',
     'session.label': '会话', 'session.summary': '{length} 字符 · 第 {line} 行 · 选区 {from}:{to}', 'aria.editor': 'JSON 编辑器',
     'sample.json': '{\n  "product": "MooTool Next Tauri",\n  "independent": true,\n  "stack": ["Tauri", "Rust", "React", "CodeMirror"],\n  "message": "你好，世界",\n  "release": {\n    "channel": "next-tauri",\n    "version": "0.1.0"\n  }\n}',
     'notice.ready': '工作区已就绪', 'notice.pathDone': 'JSONPath 已执行', 'notice.copied': '已复制到剪贴板',
@@ -48,6 +52,10 @@ export const jsonMessages = defineMessages({
     'host.loading': '正在加载 JSON 工作台…', 'host.title': 'JSON 工作台'
   },
   'en-US': {
+    'empty.title': 'Start with a JSON snippet',
+    'empty.description': 'Select a snippet from the file list, or create or import one to start editing. Importing keeps the source file unchanged.',
+    'empty.new': 'New snippet', 'empty.import': 'Import file', 'empty.example': 'Create from example',
+    'notice.vaultChangedBeforeSave': 'The Vault directory changed. Start creating the snippet again in the current directory.',
     'session.label': 'Session', 'session.summary': '{length} chars · line {line} · selection {from}:{to}', 'aria.editor': 'JSON editor',
     'sample.json': '{\n  "product": "MooTool Next Tauri",\n  "independent": true,\n  "stack": ["Tauri", "Rust", "React", "CodeMirror"],\n  "message": "Hello, world",\n  "release": {\n    "channel": "next-tauri",\n    "version": "0.1.0"\n  }\n}',
     'notice.ready': 'Workspace is ready', 'notice.pathDone': 'JSONPath executed', 'notice.copied': 'Copied to clipboard',
@@ -94,6 +102,10 @@ export const jsonMessages = defineMessages({
     'host.loading': 'Loading JSON workbench…', 'host.title': 'JSON Workbench'
   },
   'ja-JP': {
+    'empty.title': 'JSON スニペットから始めましょう',
+    'empty.description': 'ファイル一覧からスニペットを選択するか、新規作成・インポートして編集を始めます。元のファイルは変更しません。',
+    'empty.new': '新規スニペット', 'empty.import': 'ファイルをインポート', 'empty.example': 'サンプルから作成',
+    'notice.vaultChangedBeforeSave': 'Vault ディレクトリが変更されました。現在のディレクトリでスニペットを作成し直してください。',
     'session.label': 'セッション', 'session.summary': '{length} 文字 · {line} 行目 · 選択 {from}:{to}', 'aria.editor': 'JSON エディター',
     'sample.json': '{\n  "product": "MooTool Next Tauri",\n  "independent": true,\n  "stack": ["Tauri", "Rust", "React", "CodeMirror"],\n  "message": "こんにちは、世界",\n  "release": {\n    "channel": "next-tauri",\n    "version": "0.1.0"\n  }\n}',
     'notice.ready': 'ワークスペースの準備ができました', 'notice.pathDone': 'JSONPath を実行しました', 'notice.copied': 'クリップボードへコピーしました',

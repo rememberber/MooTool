@@ -1766,6 +1766,14 @@ input:focus {
   gap: 10px;
 }
 
+.json-workbench--empty {
+  grid-template-rows: auto minmax(260px, 1fr);
+}
+
+.json-toolbar[hidden] {
+  display: none;
+}
+
 .json-workbench__header {
   display: flex;
   min-width: 0;
@@ -2107,6 +2115,43 @@ input:focus {
   flex: 1 1 auto;
   min-height: 0;
   height: auto;
+}
+
+.json-editor-card > .json-editor[hidden] {
+  display: none;
+}
+
+.json-empty-state {
+  display: flex;
+  flex: 1;
+  min-height: 220px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 32px;
+  overflow: auto;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.json-empty-state h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 18px;
+}
+
+.json-empty-state p {
+  max-width: 460px;
+  margin: 0;
+  line-height: 1.7;
+}
+
+.json-empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 
 .json-statusbar {
@@ -5544,6 +5589,14 @@ main.http-workbench {
   .json-workbench__content .json-editor-card {
     min-height: 380px;
     order: -1;
+  }
+
+  .json-workbench--empty .json-workbench__content {
+    grid-template-rows: minmax(250px, 1fr) auto;
+  }
+
+  .json-workbench--empty .json-workbench__content .json-editor-card {
+    min-height: 0;
   }
 }
 

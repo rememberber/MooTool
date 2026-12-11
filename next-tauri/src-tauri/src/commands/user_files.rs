@@ -116,6 +116,14 @@ fn text_pick(kind: Option<&str>) -> TextPick {
             limit_message: "File exceeds 20 MB limit",
             follow_symlinks: true,
         }
+    } else if kind == Some("json") {
+        TextPick {
+            name: "JSON files",
+            extensions: &["json"],
+            limit: MAX_SOURCE_BYTES,
+            limit_message: "File exceeds 20 MB limit",
+            follow_symlinks: false,
+        }
     } else {
         TextPick {
             name: "Text files",

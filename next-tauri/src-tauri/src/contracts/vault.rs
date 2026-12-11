@@ -20,6 +20,7 @@ pub struct VaultDocument {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultSaveRequest {
+    pub root_directory: Option<String>,
     pub relative_path: String,
     pub content: String,
     pub expected_fingerprint: Option<String>,

@@ -12,6 +12,7 @@ export interface VaultDocument {
 }
 
 export interface VaultSaveRequest {
+  rootDirectory?: string
   relativePath: string
   content: string
   expectedFingerprint: string | null
