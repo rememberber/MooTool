@@ -162,6 +162,15 @@ struct ScannedSource {
 }
 
 #[tauri::command]
+pub fn get_default_java_import_directory(app: tauri::AppHandle) -> AppResult<String> {
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|error| format!("failed to locate the Java data directory: {error}"))?;
+    Ok(home.join(".MooTool").to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 pub fn preview_product_import(
     app: tauri::AppHandle,
     local_data: tauri::State<'_, LocalDataRepository>,

@@ -51,6 +51,7 @@ export interface AppSettings {
     startMaximized: boolean
     trayEnabled: boolean
     escapeHidesWindow: boolean
+    legacyMigrationHintDismissed: boolean
   }
   appearance: {
     theme: ThemePreference
@@ -160,7 +161,8 @@ export function defaultAppSettings(): AppSettings {
       autoDownloadUpdates: true,
       startMaximized: false,
       trayEnabled: true,
-      escapeHidesWindow: true
+      escapeHidesWindow: true,
+      legacyMigrationHintDismissed: true
     },
     appearance: {
       theme: 'system',

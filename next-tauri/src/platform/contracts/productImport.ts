@@ -44,7 +44,8 @@ export interface ProductImportResult {
 }
 
 export interface ProductImportApi {
-  chooseSourceDirectory(): Promise<string | null>
+  getDefaultJavaSourceDirectory(): Promise<string | null>
+  chooseSourceDirectory(defaultPath?: string): Promise<string | null>
   preview(sourceProduct: ProductImportSource, sourceDirectory: string): Promise<ProductImportPreview>
   run(
     sourceProduct: ProductImportSource,

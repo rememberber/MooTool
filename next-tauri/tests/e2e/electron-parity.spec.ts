@@ -850,13 +850,25 @@ test('tool groups save membership and order, and deleting a group requires confi
   await expect(page.locator('.tool-nav .tool-group:not(.tool-group--custom)').getByRole('button', { name: 'Calculator', exact: true })).toBeVisible()
 })
 
-test('Java import preview shows configured source locations before confirmation', async ({ page }) => {
+test('first launch opens Java migration at the source and scans only on request', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'mootool-next-tauri:settings'
+    const settings = JSON.parse(localStorage.getItem(key) ?? '{}')
+    if (settings.general?.legacyMigrationHintDismissed === undefined) {
+      localStorage.setItem(key, JSON.stringify({ ...settings, general: { language: 'en-US', legacyMigrationHintDismissed: false } }))
+    }
+  })
   await page.route(/\/src\/platform\/api\/productImportApi\.ts(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
-      productImportApi.chooseSourceDirectory = async () => '/fixtures/java-settings';
+      const defaultDirectory = '/fixtures/home/.MooTool';
+      productImportApi.getDefaultJavaSourceDirectory = async () => defaultDirectory;
+      productImportApi.chooseSourceDirectory = async (directory) => {
+        if (directory !== defaultDirectory) throw Error('Picker should start in the current Java directory');
+        return '/fixtures/java-settings';
+      };
       productImportApi.preview = async (product, directory) => {
-        if (product !== 'java' || directory !== '/fixtures/java-settings') throw Error('Wrong import source');
+        if (product !== 'java' || ![defaultDirectory, '/fixtures/manual Java directory'].includes(directory)) throw Error('Wrong import source');
         return {
           sourceProduct: 'java', sourceDirectory: directory, fingerprint: 'f'.repeat(64),
           sourceLocations: {
@@ -872,10 +884,26 @@ test('Java import preview shows configured source locations before confirmation'
     ` })
   })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.settings-page').getByRole('button', { name: 'Data & Backup', exact: true }).click()
-  await page.getByRole('button', { name: 'Choose Java data directory' }).click()
+  const onboarding = page.getByRole('dialog', { name: 'Migrate Java Data' })
+  await expect(onboarding).toContainText('Migration does not modify or delete the original Java data.')
+  await expect(onboarding.getByRole('button', { name: 'Got it' })).toBeFocused()
+  await onboarding.getByRole('button', { name: 'Open Settings', exact: true }).click()
+  const settings = page.locator('.settings-page')
+  await expect(settings.getByRole('button', { name: 'Data & Backup', exact: true })).toHaveAttribute('aria-current', 'page')
+  const source = settings.getByRole('textbox', { name: 'Java data directory', exact: true })
+  await expect(source).toBeFocused()
+  await expect(source).toHaveValue('/fixtures/home/.MooTool')
   const preview = page.locator('.settings-import-preview')
+  await expect(preview).toHaveCount(0)
+  await settings.getByRole('button', { name: 'Scan Java data', exact: true }).click()
+  await expect(preview).toContainText('/fixtures/home/.MooTool')
+
+  await settings.getByRole('button', { name: 'Choose Java data directory', exact: true }).click()
+  await expect(source).toHaveValue('/fixtures/java-settings')
+  await expect(preview).toHaveCount(0)
+  await source.fill('  /fixtures/manual Java directory  ')
+  await source.press('Enter')
+  await expect(preview).toContainText('/fixtures/manual Java directory')
   await expect(preview.locator('.settings-import-locations dt')).toHaveText([
     'Source database', 'Quick Note source folder', 'JSON Vault source folder'
   ])
@@ -884,6 +912,13 @@ test('Java import preview shows configured source locations before confirmation'
   ])
   await preview.getByRole('button', { name: 'Back up and import' }).click()
   await expect(page.getByRole('dialog')).toContainText('Import 3 items from MooTool Java?')
+  await page.keyboard.press('Escape')
+  await settings.getByRole('button', { name: 'Back to workspace', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
+  await expect(onboarding).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).general.legacyMigrationHintDismissed)).toBe(true)
 })
 
 test('Electron import previews and reports restored files, history and favorites', async ({ page }) => {

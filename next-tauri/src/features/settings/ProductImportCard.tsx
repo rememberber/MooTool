@@ -1,5 +1,5 @@
-import { DatabaseBackup, FolderInput, RotateCw, ShieldCheck } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { DatabaseBackup, FolderInput, FolderOpen, RotateCw, ShieldCheck } from 'lucide-react'
+import { useEffect, useId, useMemo, useState, type Ref } from 'react'
 import { useI18n } from '../../app/i18n'
 import { productImportApi } from '../../platform/api/productImportApi'
 import type {
@@ -11,26 +11,64 @@ import type {
 import { errorMessage } from '../../shared/errors'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 
-type ImportPhase = 'idle' | 'scanning' | 'importing'
+type ImportPhase = 'idle' | 'choosing' | 'scanning' | 'importing'
 
-export function ProductImportCard({ disabled = false }: { disabled?: boolean }) {
+export function ProductImportCard({ active, disabled = false, javaDirectoryRef }: {
+  active: boolean
+  disabled?: boolean
+  javaDirectoryRef: Ref<HTMLInputElement>
+}) {
   const { t } = useI18n()
   const dialog = useDesktopDialog()
   const [phase, setPhase] = useState<ImportPhase>('idle')
   const [preview, setPreview] = useState<ProductImportPreview>()
   const [result, setResult] = useState<ProductImportResult>()
   const [status, setStatus] = useState('')
+  const [javaDirectory, setJavaDirectory] = useState<string>()
+  const javaDirectoryId = useId()
   const busy = disabled || phase !== 'idle'
   const entries = useMemo(() => preview ? countEntries(preview.items) : [], [preview])
 
-  async function chooseAndPreview(sourceProduct: ProductImportSource): Promise<void> {
-    const directory = await productImportApi.chooseSourceDirectory()
-    if (!directory) return
-    setPhase('scanning')
+  useEffect(() => {
+    if (!active || javaDirectory !== undefined) return
+    let cancelled = false
+    void productImportApi.getDefaultJavaSourceDirectory().catch(() => null).then((directory) => {
+      if (!cancelled) setJavaDirectory((current) => current ?? directory ?? '')
+    })
+    return () => { cancelled = true }
+  }, [active, javaDirectory])
+
+  function clearPreview(): void {
     setStatus('')
     setPreview(undefined)
     setResult(undefined)
+  }
+
+  function changeJavaDirectory(directory: string): void {
+    setJavaDirectory(directory)
+    clearPreview()
+  }
+
+  async function chooseJavaDirectory(): Promise<void> {
+    setPhase('choosing')
     try {
+      const directory = await productImportApi.chooseSourceDirectory(javaDirectory?.trim() || undefined)
+      if (directory) changeJavaDirectory(directory)
+    } catch (cause) {
+      setStatus(`${t('settings.importScanFailed')}: ${errorMessage(cause, 'settings.product-import.choose')}`)
+    } finally {
+      setPhase('idle')
+    }
+  }
+
+  async function scanSource(sourceProduct: ProductImportSource, sourceDirectory?: string): Promise<void> {
+    if (busy) return
+    setPhase(sourceDirectory === undefined ? 'choosing' : 'scanning')
+    try {
+      const directory = sourceDirectory ?? await productImportApi.chooseSourceDirectory()
+      if (!directory) return
+      setPhase('scanning')
+      clearPreview()
       setPreview(await productImportApi.preview(sourceProduct, directory))
     } catch (cause) {
       setStatus(`${t('settings.importScanFailed')}: ${errorMessage(cause, 'settings.product-import.preview')}`)
@@ -69,14 +107,30 @@ export function ProductImportCard({ disabled = false }: { disabled?: boolean }) 
         <div><strong>{t('settings.importTitle')}</strong><span>{t('settings.importBody')}</span></div>
         <ShieldCheck />
       </div>
+      <div className="settings-row settings-import-java-directory">
+        <label htmlFor={javaDirectoryId}>{t('settings.importJavaDirectory')}</label>
+        <div className="settings-directory-control">
+          <input id={javaDirectoryId} ref={javaDirectoryRef} className="settings-text-input" type="text" spellCheck={false}
+            value={javaDirectory ?? ''} disabled={busy} maxLength={4096} onChange={(event) => changeJavaDirectory(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && javaDirectory?.trim()) {
+                event.preventDefault()
+                void scanSource('java', javaDirectory.trim())
+              }
+            }} />
+          <button className="secondary-button" type="button" disabled={busy} aria-label={t('settings.importJava')} title={t('settings.importJava')} onClick={() => void chooseJavaDirectory()}>
+            <FolderOpen size={14} />
+          </button>
+        </div>
+      </div>
       <div className="settings-import-actions">
-        <button className="secondary-button" type="button" disabled={busy} onClick={() => void chooseAndPreview('java')}>
-          <FolderInput />{t('settings.importJava')}
+        <button className="secondary-button" type="button" disabled={busy || !javaDirectory?.trim()} onClick={() => void scanSource('java', javaDirectory?.trim())}>
+          <RotateCw />{t('settings.importScanJava')}
         </button>
-        <button className="secondary-button" type="button" disabled={busy} onClick={() => void chooseAndPreview('nextElectron')}>
+        <button className="secondary-button" type="button" disabled={busy} onClick={() => void scanSource('nextElectron')}>
           <FolderInput />{t('settings.importElectron')}
         </button>
-        {phase !== 'idle' && <span><RotateCw className="spin" />{phase === 'scanning' ? t('settings.importScanning') : t('settings.importRunning')}</span>}
+        {(phase === 'scanning' || phase === 'importing') && <span><RotateCw className="spin" />{phase === 'scanning' ? t('settings.importScanning') : t('settings.importRunning')}</span>}
       </div>
 
       {preview && (

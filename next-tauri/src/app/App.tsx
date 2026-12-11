@@ -69,6 +69,7 @@ import type { AppLanguage } from '../platform/contracts/settings'
 import type { ManagedToolId } from '../platform/contracts/toolWebview'
 import { errorMessage, reportProductError, toProductError } from '../shared/errors'
 import { TOOL_TOAST_EVENT, useToast, type ToastNotice } from '../shared/ToastProvider'
+import { ToolDialog } from '../shared/ToolDialog'
 import { useI18n } from './i18n'
 import { useLocalizedMessages } from './localizedMessages'
 import { useWorkspaceShortcuts } from './workspaceShortcuts'
@@ -129,9 +130,11 @@ export function App() {
   const toolWindows = useDetachedToolWindows()
   const workspaceRef = useRef<HTMLElement>(null)
   const [activeTool, setActiveTool] = useState<ToolId | null>(null)
-  const [settingsView, setSettingsView] = useState<{ category?: string; visible: boolean }>()
+  const [settingsView, setSettingsView] = useState<{ category?: string; focusImport?: boolean; visible: boolean }>()
   const settingsOpen = settingsView?.visible === true
-  const openSettings = useCallback((category?: string) => setSettingsView({ category, visible: true }), [])
+  const openSettings = useCallback((category?: string, focusImport = false) => setSettingsView({ category, focusImport, visible: true }), [])
+  const [migrationHintHandled, setMigrationHintHandled] = useState(false)
+  const migrationHintOpen = settingsReady && !migrationHintHandled && settings.general.legacyMigrationHintDismissed === false
   const [visitedTools, setVisitedTools] = useState<ReadonlySet<ToolId>>(() => new Set(['home']))
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo>()
   const [customGroupsOpen, setCustomGroupsOpen] = useState(false)
@@ -146,7 +149,7 @@ export function App() {
   const hasNavigated = useRef(false)
   const showToast = useToast()
   const toastTarget = useRef<ManagedToolId | null>(null)
-  const workspaceOverlayOpen = settingsOpen || commandPaletteOpen || historyOpen || customGroupsOpen || closeRequest || updateOverlay.confirming || updateOverlay.notes
+  const workspaceOverlayOpen = settingsOpen || migrationHintOpen || commandPaletteOpen || historyOpen || customGroupsOpen || closeRequest || updateOverlay.confirming || updateOverlay.notes
 
   useLayoutEffect(() => {
     toastTarget.current = workspaceOverlayOpen || activeTool === 'home' || activeTool === 'webview-lab' ? null : activeTool
@@ -339,6 +342,12 @@ export function App() {
       unlisten?.()
     }
   }, [reportShellError])
+
+  function dismissMigrationHint(goToImport = false): void {
+    setMigrationHintHandled(true)
+    void save((current) => ({ ...current, general: { ...current.general, legacyMigrationHintDismissed: true } })).catch(reportShellError)
+    if (goToImport) openSettings('data', true)
+  }
 
   async function resolveClose(decision: DesktopCloseDecision): Promise<void> {
     try {
@@ -668,6 +677,15 @@ export function App() {
             <SettingsSurface active={settingsOpen} categoryRequest={settingsView} onBack={() => setSettingsView(undefined)} />
           </Suspense>
         </div>}
+        {migrationHintOpen && <ToolDialog title={t('migrationHint.title')} closeLabel={t('settings.close')}
+          width={480} onClose={dismissMigrationHint} footer={<>
+            <button className="tool-dialog-command" type="button" onClick={() => dismissMigrationHint()}>{t('migrationHint.dismiss')}</button>
+            <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={() => dismissMigrationHint(true)}>
+              <Settings size={14} />{t('migrationHint.openSettings')}
+            </button>
+          </>}>
+          <p className="tool-dialog-message migration-hint-message">{t('migrationHint.body')}</p>
+        </ToolDialog>}
         {customGroupsOpen && <CustomGroupDialog onClose={() => setCustomGroupsOpen(false)} />}
         <CommandPalette
           open={commandPaletteOpen}

@@ -100,7 +100,7 @@ function normalizeCategory(requested?: string | null): SettingsCategory {
 
 export function SettingsSurface({ active = true, categoryRequest, onBack }: {
   active?: boolean
-  categoryRequest?: { category?: string }
+  categoryRequest?: { category?: string; focusImport?: boolean }
   onBack?: () => void
 }) {
   const { settings, ready, save, reset, error: providerError } = useSettings()
@@ -125,12 +125,15 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
   const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
   const [backupInfo, setBackupInfo] = useState<BackupInfo>()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const javaImportDirectory = useRef<HTMLInputElement>(null)
+  const handledImportFocus = useRef<typeof categoryRequest>(undefined)
   const backButton = useRef<HTMLButtonElement>(null)
   const isWorkspace = Boolean(onBack)
+  const focusImport = categoryRequest?.focusImport === true
   const closeSettings = useEffectEvent(() => { void handleClose() })
   useEffect(() => {
     if (!active || !isWorkspace) return
-    backButton.current?.focus({ preventScroll: true })
+    if (!focusImport) backButton.current?.focus({ preventScroll: true })
     const handleEscape = (event: KeyboardEvent) => {
       if (!shouldDismissWindowOnEscape(event, hasTransientUi())) return
       event.preventDefault()
@@ -138,11 +141,17 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [active, isWorkspace])
+  }, [active, focusImport, isWorkspace])
   useEffect(() => {
     if (categoryRequest) setActiveCategory(normalizeCategory(categoryRequest.category))
   }, [categoryRequest])
   useEffect(() => { scrollRef.current?.scrollTo(0, 0) }, [activeCategory])
+  useEffect(() => {
+    if (!active || !ready || activeCategory !== 'data' || !focusImport
+      || handledImportFocus.current === categoryRequest || !javaImportDirectory.current) return
+    handledImportFocus.current = categoryRequest
+    javaImportDirectory.current.focus()
+  }, [active, activeCategory, categoryRequest, focusImport, ready])
   useEffect(() => {
     const credentials = {
       network: { status: proxyCredential, load: credentialApi.getProxyStatus, set: setProxyCredential, error: 'settings.proxyCredentialError' },
@@ -906,7 +915,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
               </SettingsSection>
 
               <SettingsSection active={activeCategory === 'data'}>
-                <ProductImportCard disabled={busy} />
+                <ProductImportCard disabled={busy} active={active && ready && activeCategory === 'data'} javaDirectoryRef={javaImportDirectory} />
                 <div className="settings-backup-card">
                   <div><strong>{t('settings.backupTitle')}</strong><span>{t('settings.backupBody')}</span></div>
                   <div>

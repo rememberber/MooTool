@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { access, mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -27,6 +27,9 @@ await access(executable)
 const temporaryRoot = await mkdtemp(join(tmpdir(), 'mootool-next-tauri-ocr-'))
 const dataRoot = join(temporaryRoot, 'app-data')
 try {
+  const config = join(dataRoot, 'config')
+  await mkdir(config, { recursive: true })
+  await writeFile(join(config, 'mootool-tauri.json'), JSON.stringify({ general: { legacyMigrationHintDismissed: true } }))
   if (usesPpOcr) await runPhase('install', 430_000)
   // Use the same isolated data in a new process, just as after an application restart.
   await runPhase('recognize', 210_000)

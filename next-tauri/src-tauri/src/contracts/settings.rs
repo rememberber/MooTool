@@ -125,6 +125,7 @@ pub struct GeneralSettings {
     pub tray_enabled: bool,
     #[serde(default = "default_true")]
     pub escape_hides_window: bool,
+    pub legacy_migration_hint_dismissed: bool,
 }
 
 impl Default for GeneralSettings {
@@ -138,6 +139,7 @@ impl Default for GeneralSettings {
             start_maximized: false,
             tray_enabled: true,
             escape_hides_window: true,
+            legacy_migration_hint_dismissed: true,
         }
     }
 }

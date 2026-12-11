@@ -214,6 +214,10 @@ async fn run_acceptance(
 
     let mut tools = Vec::with_capacity(PRODUCT_TOOLS.len());
     let mut failures = Vec::new();
+    match verify_java_migration_onboarding(app).await {
+        Ok(()) => eprintln!("[native-acceptance] Java migration onboarding: passed"),
+        Err(error) => failures.push(format!("Java migration onboarding: {error}")),
+    }
     let mut start_to_first_tool_ready_ms = 0;
     for (index, tool_id) in PRODUCT_TOOLS.into_iter().enumerate() {
         eprintln!(
@@ -1792,6 +1796,48 @@ fn import_fixture(
         preview.fingerprint,
     )
     .map_err(|error| error.to_string())
+}
+
+async fn verify_java_migration_onboarding(app: &AppHandle) -> Result<(), String> {
+    let shell = app.get_webview("main").ok_or("main shell is unavailable")?;
+    let hint = "document.querySelector('dialog[open] .migration-hint-message')";
+    require(
+        wait_for_webview_predicate(&shell, &format!("Boolean({hint})")).await?,
+        "the first-run hint did not open",
+    )?;
+    shell
+        .eval(format!(
+            "{hint}.closest('dialog').querySelector('.tool-dialog-command--primary').click()"
+        ))
+        .map_err(|error| error.to_string())?;
+    let path = super::product_import::get_default_java_import_directory(app.clone())
+        .map_err(|error| error.to_string())?;
+    let path_json = serde_json::to_string(&path).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&shell, &format!(r#"(() => {{
+            const input = document.querySelector('.settings-import-java-directory input');
+            return Boolean(input && input.value === {path_json} && document.activeElement === input);
+        }})()"#)).await?,
+        "opening migration settings did not focus the default Java directory",
+    )?;
+    shell
+        .eval("document.querySelector('.settings-page button.icon-ghost').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &shell,
+            "!document.querySelector('.settings-page, dialog[open] .migration-hint-message')",
+        )
+        .await?,
+        "the collapsed hint or settings remained open after returning to the workbench",
+    )?;
+    require(
+        app.state::<crate::repositories::settings::SettingsRepository>()
+            .snapshot()
+            .general
+            .legacy_migration_hint_dismissed,
+        "the migration hint dismissal was not persisted",
+    )
 }
 
 async fn wait_for_webview_predicate(

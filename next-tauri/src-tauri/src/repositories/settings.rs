@@ -68,6 +68,7 @@ fn load_or_recover(file_path: &Path) -> Result<AppSettings, String> {
     if !file_path.exists() {
         let mut settings = AppSettings::default();
         settings.general.language = preferred_language(sys_locale::get_locales());
+        settings.general.legacy_migration_hint_dismissed = false;
         write_atomically(file_path, &settings)?;
         return Ok(settings);
     }
@@ -203,10 +204,33 @@ mod tests {
         let repository = SettingsRepository::open(path.clone()).expect("open repository");
         let mut expected = AppSettings::default();
         expected.general.language = preferred_language(sys_locale::get_locales());
+        expected.general.legacy_migration_hint_dismissed = false;
         assert_eq!(repository.snapshot(), expected);
         let saved: AppSettings = serde_json::from_slice(&fs::read(path).expect("read settings"))
             .expect("decode settings");
         assert_eq!(saved, expected);
+    }
+
+    #[test]
+    fn keeps_the_java_migration_hint_dismissed_after_acknowledgement_or_upgrade() {
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join(SETTINGS_FILE_NAME);
+        let fresh = SettingsRepository::open(path.clone()).unwrap();
+        assert!(!fresh.snapshot().general.legacy_migration_hint_dismissed);
+        let mut settings = fresh.snapshot();
+        settings.general.legacy_migration_hint_dismissed = true;
+        fresh.replace(settings).unwrap();
+        let reopened = SettingsRepository::open(path.clone()).unwrap();
+        assert!(reopened.snapshot().general.legacy_migration_hint_dismissed);
+
+        let mut existing = serde_json::to_value(reopened.snapshot()).unwrap();
+        existing["general"]
+            .as_object_mut()
+            .unwrap()
+            .remove("legacyMigrationHintDismissed");
+        fs::write(&path, serde_json::to_vec(&existing).unwrap()).unwrap();
+        let upgraded = SettingsRepository::open(path).unwrap();
+        assert!(upgraded.snapshot().general.legacy_migration_hint_dismissed);
     }
 
     #[test]

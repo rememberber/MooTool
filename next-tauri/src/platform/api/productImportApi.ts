@@ -8,15 +8,16 @@ import type {
 } from '../contracts/productImport'
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
-type ChooseDirectory = () => Promise<string | string[] | null>
+type ChooseDirectory = (defaultPath?: string) => Promise<string | string[] | null>
 
 export function createProductImportApi(
   invokeCommand: Invoke = invoke,
-  chooseDirectory: ChooseDirectory = () => open({ directory: true, multiple: false })
+  chooseDirectory: ChooseDirectory = (defaultPath) => open({ directory: true, multiple: false, defaultPath })
 ): ProductImportApi {
   return {
-    chooseSourceDirectory: async () => {
-      const selected = await chooseDirectory()
+    getDefaultJavaSourceDirectory: () => invokeCommand<string>('get_default_java_import_directory'),
+    chooseSourceDirectory: async (defaultPath) => {
+      const selected = await chooseDirectory(defaultPath)
       return typeof selected === 'string' ? selected : null
     },
     preview: (sourceProduct: ProductImportSource, sourceDirectory: string) => (
@@ -33,6 +34,7 @@ export function createProductImportApi(
 }
 
 const browserProductImportApi: ProductImportApi = {
+  getDefaultJavaSourceDirectory: async () => null,
   chooseSourceDirectory: async () => null,
   preview: async () => { throw new Error('浏览器预览不能扫描其他桌面产品的数据目录') },
   run: async () => { throw new Error('浏览器预览不能执行桌面产品数据导入') }

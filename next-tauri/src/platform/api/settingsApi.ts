@@ -61,7 +61,8 @@ function loadBrowserSettings(): AppSettings {
         ...defaults.general,
         ...parsed.general,
         closeBehavior: normalizeCloseBehavior(parsed.general?.closeBehavior),
-        escapeHidesWindow: parsed.general?.escapeHidesWindow !== false
+        escapeHidesWindow: parsed.general?.escapeHidesWindow !== false,
+        legacyMigrationHintDismissed: parsed.general?.legacyMigrationHintDismissed !== false
       },
       appearance: {
         ...defaults.appearance,
