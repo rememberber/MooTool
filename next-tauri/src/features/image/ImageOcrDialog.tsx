@@ -51,7 +51,7 @@ export function ImageOcrDialog({ source, status, opener, onClose }: { source: Oc
     setResult(null)
     setText('')
     try {
-      const value = await ocrApi.recognize({ requestId: id, language, source: { name: source.name, dataUrl: source.dataUrl } })
+      const value = await ocrApi.recognize({ requestId: id, language, source: { name: source.name, dataUrl: source.dataUrl } }, status.engine)
       if (active.current && requestId.current === id) {
         setResult(value)
         setText(value.text)
@@ -108,7 +108,7 @@ export function ImageOcrDialog({ source, status, opener, onClose }: { source: Oc
   }
 
   const languages = status?.languages.length ? status.languages : ['auto' as const]
-  const languageLabel = (value: OcrLanguage) => t(`ocr.language.${value}` as ImageMessageKey)
+  const languageLabel = (value: OcrLanguage) => t(status?.engine === 'pp-ocrv6-small' && value === 'auto' ? 'ocr.language.multilingual' : `ocr.language.${value}` as ImageMessageKey)
   const unavailable = status && !status.available ? t(`ocr.unavailable.${status.reason ?? 'component'}` as ImageMessageKey) : ''
 
   return (
@@ -140,7 +140,7 @@ export function ImageOcrDialog({ source, status, opener, onClose }: { source: Oc
             <textarea ref={editor} aria-label={t('ocr.result')} maxLength={100000} value={text} disabled={working || actionBusy} spellCheck={false} onChange={(event) => { setText(event.target.value); setNotice('') }} />
           </label>
         </div>
-        {result && <p className="image-ocr-metadata">{t('ocr.engine.vision')} · {languageLabel(result.language)} · {t('ocr.metadata', { count: result.lines.length, time: result.durationMs })}</p>}
+        {result && <p className="image-ocr-metadata">{t(result.engine === 'pp-ocrv6-small' ? 'ocr.engine.ppocr' : 'ocr.engine.vision')} · {languageLabel(result.language)} · {t('ocr.metadata', { count: result.lines.length, time: result.durationMs })}</p>}
         <p className="image-ocr-help">{t(text ? 'ocr.review' : 'ocr.intro')}</p>
         {unavailable && <p className="image-ocr-error" role="alert">{unavailable}</p>}
         {error && <p className="image-ocr-error" role="alert">{error}</p>}

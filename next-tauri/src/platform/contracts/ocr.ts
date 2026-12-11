@@ -1,12 +1,19 @@
 export const ocrLanguages = ['auto', 'zh-Hans', 'zh-Hant', 'en-US', 'ja-JP'] as const
 export type OcrLanguage = (typeof ocrLanguages)[number]
-export type OcrEngine = 'apple-vision'
+export type OcrEngine = 'apple-vision' | 'pp-ocrv6-small'
+
+export interface OcrComponentState {
+  status: 'missing' | 'downloading' | 'restart' | 'installed' | 'error'
+  percent: number
+  total: number
+}
 
 export interface OcrStatus {
   available: boolean
   engine: OcrEngine | null
   languages: OcrLanguage[]
   reason: 'platform' | 'component' | 'system' | null
+  component?: OcrComponentState
 }
 
 export interface OcrSource {

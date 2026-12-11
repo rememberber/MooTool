@@ -13,6 +13,8 @@ use tokio::{io::AsyncWriteExt, process::Command, sync::watch, time::timeout};
 
 use crate::contracts::error::AppResult;
 
+pub mod component;
+
 const LANGUAGES: &[&str] = &["zh-Hans", "zh-Hant", "en-US", "ja-JP"];
 const MAX_DATA_URL_CHARS: usize = 48 * 1024 * 1024;
 const MAX_PNG_BYTES: usize = 32 * 1024 * 1024;
@@ -54,6 +56,8 @@ pub struct OcrStatus {
     pub engine: Option<String>,
     pub languages: Vec<String>,
     pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<component::ComponentState>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -159,8 +163,14 @@ struct HelperError {
 }
 
 #[tauri::command]
-pub async fn image_text_recognition_status() -> OcrStatus {
-    recognition_status().await
+pub async fn image_text_recognition_status(
+    app: tauri::AppHandle,
+    manager: tauri::State<'_, component::OcrComponent>,
+) -> AppResult<OcrStatus> {
+    if component::supported() {
+        return component::component_status(&app, &manager).await;
+    }
+    Ok(recognition_status().await)
 }
 
 #[tauri::command]
@@ -244,6 +254,7 @@ async fn recognition_status() -> OcrStatus {
         engine: Some("apple-vision".into()),
         languages: offered,
         reason: None,
+        component: None,
     }
 }
 
@@ -253,6 +264,7 @@ fn unavailable(reason: &str) -> OcrStatus {
         engine: None,
         languages: Vec::new(),
         reason: Some(reason.into()),
+        component: None,
     }
 }
 

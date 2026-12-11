@@ -54,6 +54,7 @@ pub fn run() {
         .manage(commands::native_desktop::NativeDesktopManager::default())
         .manage(commands::network_tools::NetworkTaskManager::default())
         .manage(commands::pdf_files::PdfExportManager::default())
+        .manage(commands::ocr::component::OcrComponent::default())
         .manage(commands::images::vectorization::ImageVectorizeJobs::default())
         .manage(commands::images::pinned_windows::PinnedImages::default())
         .manage(repositories::vault::VaultRepository::default())
@@ -299,6 +300,9 @@ pub fn run() {
             commands::images::rename_image_asset,
             commands::images::delete_image_assets,
             commands::ocr::image_text_recognition_status,
+            commands::ocr::component::download_image_ocr_component,
+            commands::ocr::component::read_image_ocr_model,
+            commands::ocr::component::restart_for_image_ocr_component,
             commands::ocr::recognize_image_text,
             commands::ocr::cancel_image_text_recognition,
             commands::native_desktop::capture_display_images,

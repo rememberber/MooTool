@@ -1,8 +1,13 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { ocrOpenCv } from './scripts/ocr-opencv'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ocrOpenCv()],
+  define: {
+    __MOOTOOL_PP_OCR__: !process.env.TAURI_ENV_TARGET_TRIPLE?.endsWith('-apple-darwin')
+  },
+  worker: { plugins: () => [ocrOpenCv()] },
   assetsInclude: ['**/*.wasm'],
   optimizeDeps: {
     exclude: ['prettier-plugin-java', 'web-tree-sitter']

@@ -2071,6 +2071,78 @@ test('screenshot OCR opens the captured region without adding a gallery image', 
   await expect(emptyGallery).toBeVisible()
 })
 
+test('image OCR offers an explicit component download, continues when closed and offers restart', async ({ page }) => {
+  await page.route('**/src/platform/api/ocrApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const fixture = document.documentElement.dataset;
+      let component = { status: 'missing', percent: 0, total: 31163977 };
+      ocrApi.status = async () => ({ available: false, engine: null, languages: [], reason: 'component', component });
+      ocrApi.downloadComponent = async () => {
+        if (!fixture.ocrDownloads) {
+          fixture.ocrDownloads = '1';
+          return component = { ...component, status: 'error' };
+        }
+        fixture.ocrDownloads = '2';
+        component = { ...component, status: 'downloading', percent: 39 };
+        await new Promise(resolve => window.addEventListener('finish-ocr-component', resolve, { once: true }));
+        return component = { ...component, status: 'restart', percent: 100 };
+      };
+      ocrApi.restartForComponent = async () => { fixture.ocrRestarted = 'yes'; };
+    ` })
+  })
+  await openImageBatchFixture(page, 'fail')
+  const capture = page.getByRole('button', { name: 'Capture text', exact: true })
+  const recognize = page.getByRole('button', { name: 'Recognize text', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Download text recognition' })
+  const download = dialog.getByRole('button', { name: 'Download component' })
+  const html = page.locator('html')
+
+  await capture.click()
+  await expect(dialog.getByText(/about 29.7 MiB/)).toBeVisible()
+  await expect(html).not.toHaveAttribute('data-ocr-downloads')
+  await download.click()
+  await expect(dialog.getByRole('alert')).toContainText('Download or verification failed')
+  await download.click()
+  await expect(dialog.getByRole('progressbar')).toHaveAttribute('value', '39')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(capture).toBeFocused()
+  await recognize.click()
+  await expect(dialog.getByRole('progressbar')).toHaveAttribute('value', '39')
+  await expect(html).toHaveAttribute('data-ocr-downloads', '2')
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-ocr-component')))
+  await expect(dialog.getByRole('status')).toContainText('downloaded and verified')
+  await dialog.getByRole('button', { name: 'Restart later' }).click()
+  await expect(recognize).toBeFocused()
+  await expect(html).not.toHaveAttribute('data-ocr-restarted')
+  await capture.click()
+  await dialog.getByRole('button', { name: 'Restart now' }).click()
+  await expect(html).toHaveAttribute('data-ocr-restarted', 'yes')
+})
+
+test('image OCR OpenCV bindings run under the desktop worker content policy', async ({ page }) => {
+  await page.route('**/ocr-csp-worker.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    headers: { 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'" },
+    body: `import cv from '/@id/__x00__mootool-ocr-opencv';
+      function checkBindings() {
+        const pixels = cv.Mat.ones(1, 2, cv.CV_8UC1);
+        postMessage(Array.from(pixels.data));
+        pixels.delete();
+      }
+      if (cv.Mat) checkBindings();
+      else cv.onRuntimeInitialized = checkBindings;
+    `
+  }))
+  await page.goto('/?surface=image')
+  const pixels = await page.evaluate(() => new Promise((resolve, reject) => {
+    const worker = new Worker('/ocr-csp-worker.js', { type: 'module' })
+    worker.onmessage = ({ data }) => { worker.terminate(); resolve(data) }
+    worker.onerror = ({ message }) => { worker.terminate(); reject(new Error(message)) }
+  }))
+  expect(pixels).toEqual([1, 1])
+})
+
 test('image batch cancellation keeps finished files and stops before writing the next input', async ({ page }) => {
   const library = await openImageBatchFixture(page, 'pause')
   await page.getByRole('button', { name: 'Resize', exact: true }).click()

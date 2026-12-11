@@ -1,0 +1,20 @@
+MooTool Next Tauri offline OCR
+
+The PP-OCRv6 small weights originate from PaddleOCR and are converted and
+distributed by RapidAI in RapidOCR v3.10.0 under the Apache License 2.0.
+The character dictionary is read directly from the verified recognition model.
+
+The DB detection, image crop, and CTC recognition pipeline is adapted from
+RapidOCR and PaddleOCR. Copyright (c) 2021 RapidOCR Authors.
+Copyright (c) 2020 PaddlePaddle Authors. MooTool modifications include
+JavaScript/OpenCV.js CPU inference, bounded input and output, original-pixel
+crops, worker isolation, and the MooTool OCR contract. Apache License 2.0.
+
+https://github.com/RapidAI/RapidOCR/tree/v3.10.0
+https://github.com/PaddlePaddle/PaddleOCR
+
+ONNX Runtime Web 1.30.0: Microsoft, MIT. The license and third-party notices
+are included here. OpenCV.js 4.12.0, distributed by @techstark/opencv-js
+4.12.0-release.1: Apache License 2.0. clipper-lib 6.4.2: Boost Software
+License 1.0. Copyright (c) 2010-2014 Angus Johnson, JavaScript port by
+Timo Kähkönen. The embedded JSBN code is copyright (c) 2003-2005 Tom Wu.
