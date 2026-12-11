@@ -146,6 +146,10 @@ fn ensure_image_workspace(webview: &Webview) -> AppResult<()> {
 }
 
 fn component_root(app: &AppHandle) -> AppResult<PathBuf> {
+    if let Some(config) = app.try_state::<super::super::native_acceptance::NativeAcceptanceConfig>()
+    {
+        return Ok(config.data_root.join("components").join("ocr"));
+    }
     app.path()
         .app_local_data_dir()
         .map(|directory| directory.join("components").join("ocr"))
@@ -277,6 +281,7 @@ async fn install(root: &Path, manager: &OcrComponent) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let client = reqwest::Client::builder()
         .https_only(true)
+        .user_agent(concat!("MooTool-Next-Tauri/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::limited(5))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(180))
@@ -286,10 +291,11 @@ async fn install(root: &Path, manager: &OcrComponent) -> Result<(), String> {
     for model in [&DETECTOR, &RECOGNIZER] {
         let response = client
             .get(format!("{MODEL_SOURCE}/{}", model.source_path))
+            .header(reqwest::header::ACCEPT, "application/octet-stream")
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| error.without_url().to_string())?;
+            .map_err(|error| format!("{}: {}", model.file_name, error.without_url()))?;
         let mut stream = response.bytes_stream();
         let mut file = fs::File::create_new(files.join(model.file_name))
             .await

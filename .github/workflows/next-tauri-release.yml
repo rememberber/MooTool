@@ -201,21 +201,18 @@ jobs:
           $installDirectory = Join-Path $env:RUNNER_TEMP 'MooToolNextTauriSmoke'
           $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$installDirectory" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "NSIS install failed with exit code $($install.ExitCode)" }
-          $executable = Get-ChildItem -Path $installDirectory -Filter '*.exe' -File -Recurse |
-            Where-Object { $_.Name -notmatch '^(unins|uninstall)' } | Select-Object -First 1
+          $executable = Get-ChildItem -Path $installDirectory -Filter 'mootool-next-tauri.exe' -File -Recurse | Select-Object -First 1
           if ($null -eq $executable) { throw 'Installed application executable is missing' }
-          $application = Start-Process -FilePath $executable.FullName -PassThru
-          try {
-            Start-Sleep -Seconds 8
-            if ($application.HasExited) { throw "Application exited during first launch with code $($application.ExitCode)" }
-          } finally {
-            if (-not $application.HasExited) { Stop-Process -Id $application.Id -Force }
-          }
           $uninstaller = Get-ChildItem -Path $installDirectory -Filter '*.exe' -File -Recurse |
             Where-Object { $_.Name -match '^(unins|uninstall)' } | Select-Object -First 1
           if ($null -eq $uninstaller) { throw 'NSIS uninstaller is missing' }
-          $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
-          if ($uninstall.ExitCode -ne 0) { throw "NSIS uninstall failed with exit code $($uninstall.ExitCode)" }
+          try {
+            node scripts/native-ocr-acceptance.mjs "--executable=$($executable.FullName)"
+            if ($LASTEXITCODE -ne 0) { throw "Installed Windows OCR acceptance failed with exit code $LASTEXITCODE" }
+          } finally {
+            $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0) { throw "NSIS uninstall failed with exit code $($uninstall.ExitCode)" }
+          }
       - name: Verify Linux updater, AppImage, deb install, first launch, and uninstall
         if: runner.os == 'Linux'
         shell: bash
@@ -247,13 +244,7 @@ jobs:
           sudo apt-get install -y "$(realpath "${deb}")"
           installed_executable="$(dpkg-query -L "${package_name}" | awk '/^\/usr\/bin\/[^/]+$/ { print; exit }')"
           test -n "${installed_executable}" && test -x "${installed_executable}"
-          xvfb-run -a "${installed_executable}" >"${RUNNER_TEMP}/mootool-next-tauri-deb-launch.log" 2>&1 &
-          app_pid=$!
-          sleep 8
-          kill -0 "${app_pid}"
-          kill "${app_pid}"
-          wait "${app_pid}" || true
-          app_pid=''
+          xvfb-run -a node scripts/native-ocr-acceptance.mjs --executable="${installed_executable}"
 
           sudo apt-get remove -y "${package_name}"
           package_status="$(dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null || true)"

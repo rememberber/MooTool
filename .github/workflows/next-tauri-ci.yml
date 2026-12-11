@@ -85,6 +85,15 @@ jobs:
       - name: Run native lifecycle acceptance under Xvfb (100 reparent cycles)
         if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:native-acceptance -- --cycles=100 --report=reports/performance/${{ matrix.key }}.json
+      - name: Run native OCR installation and recognition acceptance
+        if: runner.os == 'Windows' || runner.os == 'Linux'
+        shell: bash
+        run: |
+          if [[ "${RUNNER_OS}" == 'Linux' ]]; then
+            xvfb-run -a npm run test:native-ocr -- --skip-build
+          else
+            npm run test:native-ocr -- --skip-build
+          fi
       - name: Upload native acceptance and performance baseline
         if: always()
         uses: actions/upload-artifact@v4

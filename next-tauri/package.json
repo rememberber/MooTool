@@ -28,6 +28,7 @@
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots=all",
     "test:native-acceptance": "node scripts/native-acceptance.mjs",
+    "test:native-ocr": "node scripts/native-ocr-acceptance.mjs",
     "performance:baseline": "node scripts/native-acceptance.mjs --cycles=10 --report=reports/performance/local.json",
     "test:native-smoke": "node scripts/native-smoke.mjs",
     "release:rehearse": "node scripts/rehearse-release.mjs --report=reports/release-rehearsal/local.json",

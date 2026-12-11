@@ -44,7 +44,9 @@ npx tauri build --bundles app,dmg
 
 - `next-tauri-ci.yml` 在 macOS、Windows、Linux 对 `next-tauri/**` 变更执行完整门禁。
 - `next-tauri-release.yml` 对现有 `next-tauri-v*` 标签构建 macOS x64/arm64、Windows x64、Linux x64。
-- 每个平台在上传前执行包完整性与首次启动冒烟；Windows 还执行静默安装和卸载。
+- 每个平台在上传前检查包完整性和首次启动。Windows 的 NSIS 和 Linux 的 Debian 安装包还要通过原生 OCR 验收，从首次确认下载、校验和重启，到识别样图、接收截图选区和卸载。
+
+在带图形会话的开发机上运行 `npm run test:native-ocr` 可单独验收 OCR。传入 `-- --executable=/absolute/path/to/app` 可直接验收已安装的应用。Windows/Linux 验收的安装阶段需要访问模型下载源，测试数据和模型存放在独立临时目录。
 - 四个平台完成后统一命名安装包，生成 `latest.json` 和 `next-tauri-release.json`，再创建或更新独立 Draft Pre-release。
 - `next-tauri-promote-update.yml` 只在该 Draft 被人工发布后运行，验证公开 URL、更新稳定 `latest.json`，最后提交根清单的 Tauri 节点。
 

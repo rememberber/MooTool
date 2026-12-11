@@ -10,6 +10,8 @@ use sysinfo::{Pid, System};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize};
 use tokio::time::sleep;
 
+mod ocr;
+
 use crate::{
     commands::external_files::{CommandResultImport, import_command_result_owned},
     commands::tool_webview::{
@@ -36,6 +38,7 @@ use crate::{
 const RESULT_ENV: &str = "MOOTOOL_NATIVE_ACCEPTANCE_RESULT";
 const DATA_ENV: &str = "MOOTOOL_NATIVE_ACCEPTANCE_DATA";
 const CYCLES_ENV: &str = "MOOTOOL_NATIVE_ACCEPTANCE_CYCLES";
+const OCR_PHASE_ENV: &str = "MOOTOOL_NATIVE_ACCEPTANCE_OCR_PHASE";
 const SPAWN_EPOCH_ENV: &str = "MOOTOOL_NATIVE_ACCEPTANCE_SPAWN_EPOCH_MS";
 const SESSION_TIMEOUT: Duration = Duration::from_secs(15);
 const SESSION_STABILITY: Duration = Duration::from_millis(750);
@@ -49,6 +52,7 @@ pub struct NativeAcceptanceConfig {
     pub data_root: PathBuf,
     stress_cycles: u32,
     spawn_epoch_ms: Option<u128>,
+    ocr_phase: Option<ocr::Phase>,
 }
 
 #[derive(Serialize)]
@@ -145,11 +149,18 @@ pub fn configuration_from_environment() -> Result<Option<NativeAcceptanceConfig>
                     })
                 })
                 .transpose()?;
+            let ocr_phase = match std::env::var(OCR_PHASE_ENV).as_deref() {
+                Err(std::env::VarError::NotPresent) => None,
+                Ok("install") => Some(ocr::Phase::Install),
+                Ok("recognize") => Some(ocr::Phase::Recognize),
+                _ => return Err(format!("{OCR_PHASE_ENV} must be install or recognize")),
+            };
             Ok(Some(NativeAcceptanceConfig {
                 result_path,
                 data_root,
                 stress_cycles,
                 spawn_epoch_ms,
+                ocr_phase,
             }))
         }
         _ => Err(format!(
@@ -160,16 +171,29 @@ pub fn configuration_from_environment() -> Result<Option<NativeAcceptanceConfig>
 
 pub fn start(app: AppHandle, config: NativeAcceptanceConfig) {
     tauri::async_runtime::spawn(async move {
-        let started_at = Instant::now();
-        let report = run_acceptance(&app, &config, started_at).await;
-        let exit_code = if report.passed { 0 } else { 1 };
-        if let Err(error) = write_report(&config.result_path, &report) {
-            eprintln!("native acceptance could not write its report: {error}");
-            app.exit(2);
+        if let Some(phase) = config.ocr_phase {
+            let report = ocr::run(&app, phase).await;
+            report_and_exit(&app, &config, &report, report.passed);
             return;
         }
-        app.exit(exit_code);
+        let started_at = Instant::now();
+        let report = run_acceptance(&app, &config, started_at).await;
+        report_and_exit(&app, &config, &report, report.passed);
     });
+}
+
+fn report_and_exit(
+    app: &AppHandle,
+    config: &NativeAcceptanceConfig,
+    report: &impl Serialize,
+    passed: bool,
+) {
+    if let Err(error) = write_report(&config.result_path, report) {
+        eprintln!("native acceptance could not write its report: {error}");
+        app.exit(2);
+    } else {
+        app.exit(if passed { 0 } else { 1 });
+    }
 }
 
 async fn run_acceptance(
@@ -1599,26 +1623,38 @@ async fn wait_for_webview_predicate(
     webview: &tauri::Webview,
     script: &str,
 ) -> Result<bool, String> {
+    wait_for_webview_predicate_until(webview, script, SESSION_TIMEOUT).await
+}
+
+async fn wait_for_webview_predicate_until(
+    webview: &tauri::Webview,
+    script: &str,
+    timeout: Duration,
+) -> Result<bool, String> {
     let started_at = Instant::now();
-    while started_at.elapsed() < SESSION_TIMEOUT {
-        let (send, mut receive) = tokio::sync::mpsc::channel(1);
-        webview
-            .eval_with_callback(script, move |value| {
-                let _ = send.try_send(value);
-            })
-            .map_err(|error| error.to_string())?;
-        if tokio::time::timeout(Duration::from_secs(1), receive.recv())
-            .await
-            .ok()
-            .flatten()
-            .as_deref()
-            == Some("true")
-        {
+    while started_at.elapsed() < timeout {
+        if evaluate_webview(webview, script).await?.as_deref() == Some("true") {
             return Ok(true);
         }
         sleep(Duration::from_millis(100)).await;
     }
     Ok(false)
+}
+
+async fn evaluate_webview(
+    webview: &tauri::Webview,
+    script: &str,
+) -> Result<Option<String>, String> {
+    let (send, mut receive) = tokio::sync::mpsc::channel(1);
+    webview
+        .eval_with_callback(script, move |value| {
+            let _ = send.try_send(value);
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(tokio::time::timeout(Duration::from_secs(1), receive.recv())
+        .await
+        .ok()
+        .flatten())
 }
 
 async fn wait_for_calculator_fixture(state: &ToolWebviewManager) -> Result<(), String> {
@@ -2300,7 +2336,7 @@ fn validate_absolute_path(name: &str, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn write_report(path: &Path, report: &NativeAcceptanceReport) -> Result<(), String> {
+fn write_report(path: &Path, report: &impl Serialize) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "native acceptance result path has no parent directory".to_string())?;
