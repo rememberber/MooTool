@@ -1,4 +1,5 @@
 import { textToBase64, base64ToText, urlDecode, urlEncode } from '../encode/encodeTools'
+import type { CommandClipboard, CommandClipboardKind } from '../../platform/api/clipboardApi'
 import { formatJson } from '../json/jsonTools'
 import { runQuickReplace } from '../quickNote/quickReplace'
 import { randomUuid } from '../crypto/electronCrypto'
@@ -7,7 +8,7 @@ import { clipboardHtmlToMarkdown, clipboardTableToJson } from './clipboardTransf
 import { commandActionSearch } from './commandPaletteMessages'
 import { commandActionIds, type CommandActionId } from './commandPaletteState'
 
-export type CommandActionInput = 'none' | 'text' | 'rich-text' | 'html'
+export type CommandActionInput = 'none' | CommandClipboardKind
 
 export interface CommandAction {
   id: CommandActionId
@@ -55,12 +56,11 @@ export function searchCommandActions(query: string, title: (action: CommandActio
     .some((keyword) => keyword.toLocaleLowerCase().includes(normalized))).map((action) => ({ action }))
 }
 
-export async function runCommandAction(match: CommandActionMatch, readText: () => Promise<string>, readHtml: () => Promise<string>, zone: string): Promise<string> {
+export async function runCommandAction(match: CommandActionMatch, readClipboard: (kind: CommandClipboardKind) => Promise<CommandClipboard>, zone: string): Promise<string> {
   const action = match.action
-  const html = match.argument === undefined && (action.input === 'html' || action.input === 'rich-text') ? await readHtml() : ''
-  const input = action.input === 'none'
-    ? ''
-    : match.argument ?? (action.input === 'html' ? html : await readText())
+  const snapshot = match.argument === undefined && action.input !== 'none' ? await readClipboard(action.input) : undefined
+  const html = snapshot?.html ?? ''
+  const input = match.argument ?? (action.input === 'html' ? html : snapshot?.text ?? '')
   if (input.length > 100_000 || html.length > 100_000) throw new Error('tooLarge')
   if (action.input === 'html' && !input.trim()) throw new Error('noHtml')
   if (action.input !== 'none' && !input.trim() && !html.trim()) throw new Error('emptyInput')

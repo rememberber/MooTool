@@ -1107,6 +1107,94 @@ test('command palette copies from the keyboard and ignores a superseded clipboar
   await expect(opener).toBeFocused()
 })
 
+test('command palette reads rich clipboard formats together and treats HTML as source text', async ({ page }) => {
+  const html = '<table><tr><th>Code</th></tr><tr><td>001</td></tr></table>'
+  await page.addInitScript((source) => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      read: async () => {
+        const root = document.documentElement
+        root.dataset.richReads = String(Number(root.dataset.richReads ?? '0') + 1)
+        const values: Record<string, string> = { 'text/plain': 'plain fallback' }
+        if (!root.dataset.plainClipboard) values['text/html'] = source
+        return [{ types: Object.keys(values), getType: async (type: string) => new Blob([values[type]], { type }) }]
+      },
+      readText: async () => { document.documentElement.dataset.secondClipboardRead = 'true'; return 'stale text' },
+      writeText: async () => { document.documentElement.dataset.wroteClipboard = 'true' }
+    } })
+  }, html)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  const palette = page.getByRole('dialog', { name: 'Search tools' })
+  const input = palette.getByRole('combobox')
+  const preview = palette.getByRole('textbox', { name: 'Result preview' })
+  const root = page.locator('html')
+
+  await input.fill('table json')
+  await expect(root).not.toHaveAttribute('data-rich-reads')
+  await input.press('Enter')
+  await expect(preview).toContainText('"Code": "001"')
+  await expect(root).toHaveAttribute('data-rich-reads', '1')
+
+  await page.keyboard.press('Escape')
+  await input.fill('clipboard html')
+  await input.press('Enter')
+  await expect(preview).toHaveText(html)
+  await expect(palette.locator('table')).toHaveCount(0)
+  await expect(root).toHaveAttribute('data-rich-reads', '2')
+
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => { document.documentElement.dataset.plainClipboard = 'true' })
+  await input.fill('markdown')
+  await palette.getByRole('option', { name: /Rich text to Markdown/ }).click()
+  await expect(preview).toHaveText('plain fallback')
+  await expect(root).toHaveAttribute('data-rich-reads', '3')
+
+  await page.keyboard.press('Escape')
+  await input.fill('markdown inline example')
+  await input.press('Enter')
+  await expect(preview).toHaveText('inline example')
+  await expect(root).toHaveAttribute('data-rich-reads', '3')
+  await expect(root).not.toHaveAttribute('data-second-clipboard-read')
+  await expect(root).not.toHaveAttribute('data-wrote-clipboard')
+})
+
+test('desktop command palette uses the native clipboard bridge for text and rich content', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  const palette = page.getByRole('dialog', { name: 'Search tools' })
+  const input = palette.getByRole('combobox')
+  const preview = palette.getByRole('textbox', { name: 'Result preview' })
+
+  await page.evaluate(() => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {
+      invoke: async (command: string, args: { kind: string }) => {
+        if (command !== 'read_command_clipboard') return
+        const root = document.documentElement
+        root.dataset.nativeClipboardReads = [root.dataset.nativeClipboardReads, args.kind].filter(Boolean).join(',')
+        if (root.dataset.clipboardTooLarge) throw 'tooLarge'
+        return args.kind === 'text' ? { text: 'native text', html: '' } : { text: '', html: '<p><strong>Native HTML</strong></p>' }
+      }
+    } })
+  })
+  const root = page.locator('html')
+  await input.fill('clipboard text')
+  await expect(root).not.toHaveAttribute('data-native-clipboard-reads')
+  await input.press('Enter')
+  await expect(preview).toHaveText('native text')
+  await page.keyboard.press('Escape')
+  await input.fill('markdown')
+  await palette.getByRole('option', { name: /Rich text to Markdown/ }).click()
+  await expect(preview).toHaveText('**Native HTML**')
+  await page.keyboard.press('Escape')
+  await expect(root).toHaveAttribute('data-native-clipboard-reads', 'text,rich-text')
+
+  await page.evaluate(() => { document.documentElement.dataset.clipboardTooLarge = 'true' })
+  await input.fill('clipboard html')
+  await input.press('Enter')
+  await expect(palette.getByRole('alert')).toHaveText('Content exceeds 100000 characters')
+  await expect(root).toHaveAttribute('data-native-clipboard-reads', 'text,rich-text,html')
+})
+
 test('command imports select the exact new JSON or note even when another document is open', async ({ page }) => {
   await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
     const response = await route.fetch()

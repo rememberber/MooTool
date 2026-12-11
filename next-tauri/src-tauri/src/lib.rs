@@ -136,6 +136,7 @@ pub fn run() {
             commands::external_files::external_files_ready,
             commands::external_files::take_external_file_import,
             commands::external_files::import_command_result,
+            commands::clipboard::read_command_clipboard,
             commands::batch_rename::select_rename_files,
             commands::batch_rename::preview_batch_rename,
             commands::batch_rename::execute_batch_rename,

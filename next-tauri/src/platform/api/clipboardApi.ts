@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
   readImage as readNativeImage,
@@ -11,6 +12,13 @@ export interface ClipboardApi {
   writeText(value: string): Promise<void>
   readImageFile(): Promise<File | null>
   writeImageDataUrl(value: string): Promise<void>
+}
+
+export type CommandClipboardKind = 'text' | 'html' | 'rich-text'
+
+export interface CommandClipboard {
+  text: string
+  html: string
 }
 
 const browserApi: ClipboardApi = {
@@ -67,6 +75,26 @@ export const clipboardApi: ClipboardApi = typeof window !== 'undefined' && windo
       }
     }
   : browserApi
+
+export async function readCommandClipboard(kind: CommandClipboardKind): Promise<CommandClipboard> {
+  try {
+    if (window.__TAURI_INTERNALS__) return await invoke<CommandClipboard>('read_command_clipboard', { kind })
+    if (kind === 'text') return { text: await browserApi.readText(), html: '' }
+    if (!navigator.clipboard?.read) {
+      return { text: kind === 'rich-text' ? await browserApi.readText() : '', html: '' }
+    }
+    const items = await navigator.clipboard.read()
+    const item = items.find((candidate) => candidate.types.includes('text/html'))
+      ?? (kind === 'rich-text' ? items.find((candidate) => candidate.types.includes('text/plain')) : undefined)
+    if (!item) return { text: '', html: '' }
+    const read = async (type: string) => item.types.includes(type) ? (await item.getType(type)).text() : ''
+    const html = await read('text/html')
+    const text = kind === 'rich-text' ? await read('text/plain') : ''
+    return { text, html }
+  } catch (cause) {
+    throw new Error(cause === 'tooLarge' ? cause : 'clipboardFailed')
+  }
+}
 
 function loadHtmlImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

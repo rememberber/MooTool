@@ -2988,7 +2988,9 @@ dependencies = [
 name = "mootool-next-tauri"
 version = "0.1.0-rc.3"
 dependencies = [
+ "arboard",
  "base64 0.23.0",
+ "clipboard-win",
  "encoding_rs",
  "futures-util",
  "glib",

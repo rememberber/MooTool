@@ -16,6 +16,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"] }
 base64 = "0.23.0"
 encoding_rs = "0.8"
 futures-util = "0.3.33"
@@ -52,6 +53,7 @@ xcap = "0.9.8"
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGWindow"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+clipboard-win = "5.4.1"
 webview2-com = "=0.38.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]

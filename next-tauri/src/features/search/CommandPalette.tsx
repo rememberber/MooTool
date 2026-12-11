@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 import { homeTool, navigationToolCatalog, type ToolId } from '../../app/toolCatalog'
 import { useI18n } from '../../app/i18n'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
-import { clipboardApi } from '../../platform/api/clipboardApi'
+import { clipboardApi, readCommandClipboard } from '../../platform/api/clipboardApi'
 import { importCommandResult, queuePreviewFileImport, type ImportedFileTool } from '../../platform/api/externalFilesApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
@@ -213,7 +213,7 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
       setPreview(null)
     }
     try {
-      const text = await runCommandAction(match, readClipboardText, readClipboardHtml, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
+      const text = await runCommandAction(match, readCommandClipboard, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
       if (revision.current !== request) return
       setFileFormat(commandOutputFormat(match.action.id))
       setPreview({ actionId: match.action.id, title: t(match.action.titleKey), text })
@@ -459,26 +459,6 @@ function resultId(result: Result): string {
 
 function toolIcon(id: ToolId) {
   return id === homeTool.id ? homeTool.icon : navigationToolCatalog.find((tool) => tool.id === id)?.icon ?? WandSparkles
-}
-
-async function readClipboardText(): Promise<string> {
-  try {
-    return await navigator.clipboard.readText()
-  } catch {
-    throw new Error('clipboardFailed')
-  }
-}
-
-async function readClipboardHtml(): Promise<string> {
-  try {
-    if (!navigator.clipboard.read) return ''
-    for (const item of await navigator.clipboard.read()) {
-      if (item.types.includes('text/html')) return await (await item.getType('text/html')).text()
-    }
-    return ''
-  } catch {
-    throw new Error('clipboardFailed')
-  }
 }
 
 function actionError(cause: unknown, t: (key: PaletteMessageKey) => string): string {

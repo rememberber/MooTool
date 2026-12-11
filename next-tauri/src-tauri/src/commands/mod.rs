@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod batch_rename;
+pub mod clipboard;
 pub mod code_runtime;
 pub mod desktop;
 pub mod diagnostics;
