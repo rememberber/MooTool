@@ -169,6 +169,7 @@ export interface LocalDataApi {
   revealNoteEntry(relativePath: string): Promise<void>
   exportNotes(directory: string, relativePaths: string[]): Promise<number>
   openNoteVault(): Promise<void>
+  openNoteLink(href: string): Promise<void>
   listNoteFolders(): Promise<QuickNoteFolder[]>
   saveNoteFolder(folder: QuickNoteFolder): Promise<QuickNoteFolder>
   renameNoteFolder(path: string, nextPath: string, updatedAt: number): Promise<QuickNoteFolder[]>

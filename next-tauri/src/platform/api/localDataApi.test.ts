@@ -83,6 +83,12 @@ describe('local data API', () => {
     ])
   })
 
+  it('passes preview links to the native Quick Note command', async () => {
+    const invoke = vi.fn().mockResolvedValue(undefined)
+    await createLocalDataApi(invoke).openNoteLink('//example.test/guide#intro')
+    expect(invoke).toHaveBeenCalledWith('open_quick_note_link', { href: '//example.test/guide#intro' })
+  })
+
   it('maps tool preset favorites to owned Rust commands', async () => {
     const favorite: ToolFavorite = {
       id: 'favorite-1',

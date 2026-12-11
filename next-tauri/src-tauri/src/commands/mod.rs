@@ -30,3 +30,4 @@ pub mod translation;
 pub mod update;
 pub mod user_files;
 pub mod vault;
+pub mod web_links;

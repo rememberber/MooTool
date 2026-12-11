@@ -40,7 +40,7 @@ import {
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { crosshairCursor, rectangularSelection, EditorView } from '@codemirror/view'
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactElement } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent, type ReactElement } from 'react'
 import {
   defaultFindReplaceOptions,
   findAllMatches,
@@ -68,6 +68,7 @@ import { ResizableColumns } from '../../shared/ResizableColumns'
 import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
+import { useToast } from '../../shared/ToastProvider'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { toProductError } from '../../shared/errors'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
@@ -141,6 +142,7 @@ function QuickNoteWorkspace({ treeOpen, replaceOpen, replace, children }: { tree
 
 export function QuickNoteSurface() {
   const dialog = useDesktopDialog()
+  const showToast = useToast()
   const { settings, save, ready: settingsReady } = useSettings()
   const { t, locale } = useLocalizedMessages(quickNoteMessages)
   const [notes, setNotes] = useState<QuickNote[]>([])
@@ -210,6 +212,10 @@ export function QuickNoteSurface() {
     () => markdown && previewVisible ? sanitizeQuickNotePreview(markdown.html, attachmentUrls) : undefined,
     [attachmentUrls, markdown, previewVisible]
   )
+
+  function openPreviewLink(href: string): void {
+    void localDataApi.openNoteLink(href).catch(() => showToast({ tone: 'error', message: t('preview.linkFailed') }))
+  }
 
   function jumpToHeading(offset: number): void {
     const editor = editorViewRef.current
@@ -1344,12 +1350,12 @@ export function QuickNoteSurface() {
                 {viewMode === 'split' ? (
                   <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
                     <CodeEditor ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS} />
-                    <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} />
+                    <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} onOpenLink={openPreviewLink} />
                   </ResizableColumns>
                 ) : (
                   <>
                     {viewMode !== 'preview' && <CodeEditor ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS} />}
-                    {viewMode !== 'editor' && <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} />}
+                    {viewMode !== 'editor' && <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} onOpenLink={openPreviewLink} />}
                   </>
                 )}
                 {outlineVisible && markdown && (
@@ -1425,14 +1431,28 @@ export function QuickNoteSurface() {
   )
 }
 
-function NotePreview({ previewRef, value, html }: {
+function NotePreview({ previewRef, value, html, onOpenLink }: {
   previewRef: React.Ref<HTMLElement>
   value: string
   html?: string
+  onOpenLink: (href: string) => void
 }) {
+  function handleLink(event: MouseEvent<HTMLElement>): void {
+    if (event.button !== (event.type === 'auxclick' ? 1 : 0) || !(event.target instanceof Element)) return
+    const href = event.target.closest('a[href]')?.getAttribute('href')?.trim()
+    if (href === undefined) return
+    if (href.startsWith('#')) {
+      if (event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) event.preventDefault()
+      return
+    }
+    event.preventDefault()
+    onOpenLink(href)
+  }
+
   return html === undefined
     ? <article ref={previewRef} className="quick-note-preview"><pre>{value}</pre></article>
-    : <article ref={previewRef} className="quick-note-preview" dangerouslySetInnerHTML={{ __html: html }} />
+    : <article ref={previewRef} className="quick-note-preview" onClick={handleLink} onAuxClick={handleLink}
+        dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 function transferredImages(data: DataTransfer): File[] {

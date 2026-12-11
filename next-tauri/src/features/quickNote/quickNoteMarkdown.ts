@@ -47,7 +47,11 @@ export function renderQuickNoteMarkdown(content: string, showOutline: boolean) {
 }
 
 export function sanitizeQuickNotePreview(html: string, attachments: Record<string, string>): string {
-  const preview = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true, USE_PROFILES: { html: true } })
+  const preview = DOMPurify.sanitize(html, {
+    RETURN_DOM_FRAGMENT: true,
+    USE_PROFILES: { html: true },
+    FORBID_ATTR: ['target', 'download', 'ping']
+  })
   for (const image of preview.querySelectorAll('img')) {
     const source = image.getAttribute('src') ?? ''
     if (Object.hasOwn(attachments, source)) {

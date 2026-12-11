@@ -6853,6 +6853,7 @@ main.http-workbench {
 
 .quick-note-content--split {
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .quick-note-content--split > .quick-note-editor-preview {
@@ -6869,10 +6870,6 @@ main.http-workbench {
 .quick-note-content .cm-editor {
   font-family: var(--quick-note-editor-font-family, inherit);
   font-size: var(--quick-note-editor-font-size, var(--editor-font-size, 13px));
-}
-
-.quick-note-content--split .quick-note-preview {
-  border-left: 1px solid var(--border);
 }
 
 .quick-note-editor > footer,
@@ -6898,48 +6895,66 @@ main.http-workbench {
 }
 
 .quick-note-preview {
+  min-width: 0;
   min-height: 0;
   margin: 0;
-  padding: 22px 30px 80px;
+  padding: 18px 24px 32px;
+  color: var(--text-body);
+  background: var(--surface);
   overflow: auto;
-  color: var(--text);
-  font-size: 12px;
-  line-height: 1.75;
+  font-family: var(--quick-note-note-font-family);
+  font-size: 13px;
+  line-height: 1.65;
 }
 
-.quick-note-preview h1,
-.quick-note-preview h2,
-.quick-note-preview h3 {
-  margin: 0.9em 0 0.35em;
+.quick-note-content--split .quick-note-preview {
+  border-left: 1px solid var(--border-soft);
 }
 
-.quick-note-preview p {
-  margin: 0.4em 0;
-  white-space: pre-wrap;
+.quick-note-preview > :first-child {
+  margin-top: 0;
 }
 
-.quick-note-preview li {
-  margin-left: 18px;
-}
+.quick-note-preview h1 { font-size: 24px; }
+.quick-note-preview h2 { font-size: 19px; }
+.quick-note-preview h3 { font-size: 16px; }
 
-.quick-note-preview blockquote {
-  margin: 8px 0;
-  padding: 5px 10px;
-  border-left: 3px solid var(--accent);
-  background: var(--accent-soft);
-  color: var(--muted);
+.quick-note-preview pre,
+.quick-note-preview code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .quick-note-preview pre {
-  margin: 9px 0;
-  padding: 10px 12px;
+  padding: 13px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: #171c24;
-  color: #dbe6f3;
-  font: 10px/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace;
-  white-space: pre;
+}
+
+.quick-note-preview img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 12px 0;
+  border-radius: 6px;
+}
+
+.quick-note-preview blockquote {
+  margin-left: 0;
+  padding-left: 14px;
+  color: var(--text-muted);
+  border-left: 3px solid var(--accent);
+}
+
+.quick-note-preview table {
+  border-collapse: collapse;
+}
+
+.quick-note-preview th,
+.quick-note-preview td {
+  padding: 6px 9px;
+  border: 1px solid var(--border-control);
 }
 
 @media (max-width: 760px) {
@@ -6965,15 +6980,10 @@ main.http-workbench {
     display: none;
   }
 
-  .quick-note-content--split {
-    grid-template-columns: 1fr;
-    grid-template-rows: repeat(2, minmax(260px, 1fr));
-    overflow: auto;
-  }
-
-  .quick-note-content--split .quick-note-preview {
-    border-top: 1px solid var(--border);
-    border-left: 0;
+  .quick-note-editor-preview.resizable-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden !important;
   }
 }
 

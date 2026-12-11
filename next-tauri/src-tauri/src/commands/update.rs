@@ -1,6 +1,5 @@
 use std::{
     collections::HashMap,
-    process::Command,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
@@ -315,16 +314,9 @@ pub fn open_product_update_page(
             .as_ref()
             .map_or_else(|| RELEASES_URL.to_owned(), update_release_url),
     };
-    let mut command = if cfg!(target_os = "macos") {
-        Command::new("open")
-    } else if cfg!(target_os = "windows") {
-        let mut command = Command::new("rundll32.exe");
-        command.arg("url.dll,FileProtocolHandler");
-        command
-    } else {
-        Command::new("xdg-open")
-    };
-    command.arg(url).spawn().map_err(update_error)?;
+    super::web_links::system_browser_command(&url)
+        .spawn()
+        .map_err(update_error)?;
     Ok(())
 }
 

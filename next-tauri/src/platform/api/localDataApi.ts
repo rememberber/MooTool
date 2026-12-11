@@ -59,6 +59,7 @@ export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi
     revealNoteEntry: (relativePath) => invokeCommand<void>('reveal_quick_note_entry', { relativePath }),
     exportNotes: (directory, relativePaths) => invokeCommand<number>('export_quick_note_files', { directory, relativePaths }),
     openNoteVault: () => invokeCommand<void>('open_quick_note_vault'),
+    openNoteLink: (href) => invokeCommand<void>('open_quick_note_link', { href }),
     listNoteFolders: () => invokeCommand<QuickNoteFolder[]>('list_quick_note_folders'),
     saveNoteFolder: (folder) => invokeCommand<QuickNoteFolder>('save_quick_note_folder', { folder }),
     renameNoteFolder: (path, nextPath, updatedAt) => invokeCommand<QuickNoteFolder[]>('rename_quick_note_folder', { path, nextPath, updatedAt }),
@@ -187,6 +188,12 @@ function createBrowserLocalDataApi(): LocalDataApi {
     revealNoteEntry: async () => { throw new Error('Reveal in the file manager requires the Tauri desktop app') },
     exportNotes: async () => { throw new Error('Exporting quick notes requires the Tauri desktop app') },
     openNoteVault: async () => { throw new Error('Opening the quick note vault requires the Tauri desktop app') },
+    openNoteLink: async (href) => {
+      const input = href.trim()
+      let url: URL
+      try { url = new URL(input.startsWith('//') ? `https:${input}` : input) } catch { return }
+      if (url.protocol === 'http:' || url.protocol === 'https:') window.open(url.href, '_blank', 'noopener,noreferrer')
+    },
     listNoteFolders: async () => readFolderList(),
     saveNoteFolder: async (folder) => {
       const values = readFolderList()

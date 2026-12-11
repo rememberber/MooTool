@@ -1251,6 +1251,10 @@ test('Markdown outline jumps to headings in the editor and the rendered note', a
       'Second section',
       '--------------',
       '',
+      '| Item | Status |',
+      '| --- | --- |',
+      '| Preview | Ready |',
+      '',
       '<img src="unknown.png" alt="Missing attachment" onerror="window.badPreview = true">'
     ].join('\n')
     window.localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
@@ -1271,6 +1275,82 @@ test('Markdown outline jumps to headings in the editor and the rendered note', a
   await expect.poll(() => preview.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   await expect(preview.locator('[onerror]')).toHaveCount(0)
   await expect(preview).toContainText('Missing attachment')
+  await expect(preview.getByRole('heading', { name: 'Second section' })).toHaveCSS('font-size', '19px')
+  await expect(preview.getByRole('table')).toHaveCSS('border-collapse', 'collapse')
+  await expect(preview.getByRole('cell', { name: 'Ready', exact: true })).toHaveCSS('border-top-width', '1px')
+
+  await page.getByRole('button', { name: 'Outline', exact: true }).click()
+  await page.setViewportSize({ width: 760, height: 560 })
+  const split = page.locator('.quick-note-editor-preview')
+  await expect.poll(() => split.evaluate((pane) => {
+    const workspace = pane.closest('.quick-note-content')!.getBoundingClientRect()
+    const editor = pane.querySelector('.utility-code-editor')!.getBoundingClientRect()
+    const preview = pane.querySelector('.quick-note-preview')!.getBoundingClientRect()
+    return Math.abs(editor.top - preview.top) < 1 && Math.abs(preview.height - workspace.height) < 1 && preview.left >= editor.right - 1
+  })).toBe(true)
+})
+
+test('Quick Note opens web links outside the workbench and keeps note anchors in the preview', async ({ page }) => {
+  await page.addInitScript(() => {
+    const content = [
+      '<a href="http://example.test/guide" target="_blank"><strong>HTML link</strong></a>',
+      '[Markdown link](https://example.test/guide?q=note#intro)',
+      '[Protocol-relative link](//example.test/docs)',
+      '[Other note](Other.md)',
+      '[Local file](file:///tmp/notes.md)',
+      '[Email](mailto:notes@example.test)',
+      '<a href="javascript:alert(1)">Script link</a>',
+      '<a href="#section" download target="_blank">Jump to section</a>',
+      ...Array.from({ length: 60 }, (_, index) => `Paragraph ${index + 1}.`),
+      '<h2 id="section">Section</h2>',
+      '[Browser error](https://example.test/fail)'
+    ].join('\n\n')
+    localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+      id: 'Links.md', relativePath: 'Links.md', title: 'Links', content,
+      syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+    }]))
+    window.open = (url, target, features) => {
+      if (String(url).endsWith('/fail')) throw new Error('Browser launch failed')
+      const opens = JSON.parse(sessionStorage.getItem('quick-note-opened-links') ?? '[]')
+      sessionStorage.setItem('quick-note-opened-links', JSON.stringify([...opens, { url, target, features }]))
+      return null
+    }
+  })
+  await page.goto('/?surface=quick-note')
+  const initialUrl = page.url()
+  const preview = page.locator('.quick-note-preview')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await preview.getByText('HTML link', { exact: true }).click()
+  await expect(page).toHaveURL(initialUrl)
+
+  await page.getByRole('button', { name: 'Split', exact: true }).click()
+  const markdownLink = preview.getByRole('link', { name: 'Markdown link' })
+  await markdownLink.press('Enter')
+  await markdownLink.click({ button: 'middle' })
+  await preview.getByRole('link', { name: 'Protocol-relative link' }).click({ modifiers: ['ControlOrMeta'] })
+  for (const label of ['Other note', 'Local file', 'Email', 'Script link']) {
+    await preview.getByText(label, { exact: true }).click()
+    await expect(page).toHaveURL(initialUrl)
+  }
+
+  const jump = preview.getByRole('link', { name: 'Jump to section' })
+  await jump.click({ button: 'middle' })
+  await expect(page).toHaveURL(initialUrl)
+  await jump.click()
+  await expect(page).toHaveURL(`${initialUrl}#section`)
+  await expect.poll(() => preview.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  await expect(page.getByRole('textbox', { name: 'Quick Note Markdown content' })).toContainText('Protocol-relative link')
+
+  await preview.getByRole('link', { name: 'Browser error' }).click()
+  await expect(page.getByRole('alert')).toContainText('Could not open the link in the system browser.')
+  await expect(page).toHaveURL(`${initialUrl}#section`)
+  const opened = await page.evaluate(() => JSON.parse(sessionStorage.getItem('quick-note-opened-links') ?? '[]'))
+  expect(opened).toEqual([
+    'http://example.test/guide',
+    'https://example.test/guide?q=note#intro',
+    'https://example.test/guide?q=note#intro',
+    'https://example.test/docs'
+  ].map((url) => ({ url, target: '_blank', features: 'noopener,noreferrer' })))
 })
 
 test('Quick Note queues image pastes at the selection, switches to Markdown and previews both images', async ({ page }) => {

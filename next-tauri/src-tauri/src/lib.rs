@@ -205,6 +205,7 @@ pub fn run() {
             commands::local_data::export_quick_note_files,
             commands::local_data::reveal_quick_note_entry,
             commands::local_data::open_quick_note_vault,
+            commands::web_links::open_quick_note_link,
             commands::quick_note_git::quick_note_git_status,
             commands::quick_note_git::quick_note_git_history,
             commands::quick_note_git::quick_note_git_diff,

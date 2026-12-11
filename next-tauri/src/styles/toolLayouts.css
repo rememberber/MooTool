@@ -691,13 +691,6 @@
   color: var(--text-muted);
 }
 
-.quick-note-preview img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 8px 0;
-}
-
 /* Remaining tools share Electron's full-height columns instead of floating cards. */
 .utility-workbench,
 .text-diff-workbench {
