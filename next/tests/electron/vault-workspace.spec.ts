@@ -71,6 +71,54 @@ test('navigates a Markdown note by heading in the editor, preview and split view
   } finally { await app?.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('opens Quick Note web links in the system browser without leaving the preview', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mootool-quick-note-links-'))
+  let app: ElectronApplication | undefined
+  try {
+    await mkdir(join(root, 'notes'))
+    await writeFile(join(root, 'notes', 'Links.md'), [
+      '[Markdown link](https://example.test/guide?q=note#intro)',
+      '<a href="http://example.test/page" target="_blank"><strong>HTML link</strong></a>',
+      '[Local link](other.md)',
+      '[Jump to section](#section)',
+      '<h2 id="section">Section</h2>'
+    ].join('\n\n'))
+    const electronApp = app = await launch(root)
+    await electronApp.evaluate(({ shell }) => {
+      const openedLinks: string[] = []
+      Reflect.set(globalThis, 'openedQuickNoteLinks', openedLinks)
+      shell.openExternal = async (url) => { openedLinks.push(url) }
+    })
+    const openedLinks = () => electronApp.evaluate(() => Reflect.get(globalThis, 'openedQuickNoteLinks'))
+    const page = await electronApp.firstWindow()
+    await page.evaluate((root) => window.mootool.updateSettings({ vault: { quickNotePath: `${root}/notes` } }), root)
+    await show(page, '随手记')
+    await page.getByRole('tab', { name: '预览' }).click()
+
+    const initialUrl = page.url()
+    const preview = page.locator('.quick-note-preview')
+    await preview.getByText('HTML link', { exact: true }).click()
+    await expect.poll(openedLinks).toEqual(['http://example.test/page'])
+    await expect(page).toHaveURL(initialUrl)
+
+    await page.getByRole('tab', { name: '分栏' }).click()
+    const markdownLink = preview.getByRole('link', { name: 'Markdown link' })
+    await markdownLink.press('Enter')
+    await markdownLink.click({ button: 'middle' })
+    const expected = ['http://example.test/page', ...Array<string>(2).fill('https://example.test/guide?q=note#intro')]
+    await expect.poll(openedLinks).toEqual(expected)
+    await expect(page).toHaveURL(initialUrl)
+    expect(electronApp.windows()).toHaveLength(1)
+
+    await preview.getByRole('link', { name: 'Local link' }).click()
+    await expect(page).toHaveURL(initialUrl)
+    await preview.getByRole('link', { name: 'Jump to section' }).click()
+    await expect(page).toHaveURL(`${initialUrl}#section`)
+    await expect(selectedNote(page)).toHaveAttribute('data-path', 'Links.md')
+    expect(await openedLinks()).toEqual(expected)
+  } finally { await app?.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('empty vaults create bound files before editing, without duplicate files on reload or empty searches', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mootool-workspace-empty-'))
   const app = await launch(root)

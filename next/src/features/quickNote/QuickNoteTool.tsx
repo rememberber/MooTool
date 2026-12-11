@@ -27,7 +27,7 @@ import {
   WrapText,
   X
 } from 'lucide-react'
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { VaultGitDialog } from '@/features/json/VaultGitDialog'
@@ -995,6 +995,21 @@ export function QuickNoteTool() {
     }
   }
 
+  function openPreviewLink(event: MouseEvent<HTMLElement>): void {
+    if (event.type === 'auxclick' && event.button !== 1) return
+    if (!(event.target instanceof Element)) return
+    const link = event.target.closest('a')
+    const href = (link?.getAttribute('href') ?? link?.getAttribute('xlink:href'))?.trim()
+    if (href === undefined) return
+    if (href.startsWith('#')) {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) event.preventDefault()
+      return
+    }
+
+    event.preventDefault()
+    void window.mootool.openQuickNoteLink(href).catch((error) => toast.error(errorMessage(error)))
+  }
+
   function jumpToHeading(offset: number): void {
     editorRef.current?.selectRange(offset, offset)
     const preview = previewRef.current
@@ -1211,7 +1226,14 @@ export function QuickNoteTool() {
                     </div>
                   )}
                   {previewVisible && (
-                    <article ref={previewRef} className="quick-note-preview" style={{ fontFamily: cssFontFamily(state.note.metadata.fontName) }} dangerouslySetInnerHTML={previewMarkup} />
+                    <article
+                      ref={previewRef}
+                      className="quick-note-preview"
+                      style={{ fontFamily: cssFontFamily(state.note.metadata.fontName) }}
+                      onClick={openPreviewLink}
+                      onAuxClick={openPreviewLink}
+                      dangerouslySetInnerHTML={previewMarkup}
+                    />
                   )}
                 </ResizableColumns>
                 {outlineVisible && markdown && (

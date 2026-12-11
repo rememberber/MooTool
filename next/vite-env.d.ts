@@ -195,6 +195,7 @@ declare global {
       runVaultGitAction: (input: VaultGitActionInput) => Promise<VaultGitActionResult>
       listQuickNotes: (input?: QuickNoteListInput) => Promise<QuickNoteNode[]>
       readQuickNote: (relativePath: string) => Promise<QuickNoteFile>
+      openQuickNoteLink: (href: string) => Promise<void>
       openQuickNoteWorkspace: () => Promise<VaultWorkspace<QuickNoteFile>>
       createQuickNote: (input: CreateQuickNoteInput) => Promise<QuickNoteFile>
       saveQuickNote: (input: SaveQuickNoteInput) => Promise<QuickNoteFile>

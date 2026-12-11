@@ -203,6 +203,7 @@ contextBridge.exposeInMainWorld('mootool', {
   listQuickNotes: (input?: QuickNoteListInput): Promise<QuickNoteNode[]> => ipcRenderer.invoke('quick-note:list', input),
   openQuickNoteWorkspace: (): Promise<VaultWorkspace<QuickNoteFile>> => ipcRenderer.invoke('quick-note:workspace'),
   readQuickNote: (relativePath: string): Promise<QuickNoteFile> => ipcRenderer.invoke('quick-note:read', relativePath),
+  openQuickNoteLink: (href: string): Promise<void> => ipcRenderer.invoke('quick-note:open-link', href),
   createQuickNote: (input: CreateQuickNoteInput): Promise<QuickNoteFile> => ipcRenderer.invoke('quick-note:create', input),
   saveQuickNote: (input: SaveQuickNoteInput): Promise<QuickNoteFile> => ipcRenderer.invoke('quick-note:save', input),
   createQuickNoteFolder: (relativePath: string): Promise<string> => ipcRenderer.invoke('quick-note:create-folder', relativePath),

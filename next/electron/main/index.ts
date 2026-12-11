@@ -1366,6 +1366,12 @@ function registerIpc(): void {
     })
   })
   ipcMain.handle('quick-note:read', (_event, relativePath: string) => createQuickNoteRepository().read(relativePath))
+  ipcMain.handle('quick-note:open-link', async (event, href: unknown) => {
+    assertToolWindowAccess(event.sender, 'quickNote')
+    if (typeof href !== 'string') return
+    const url = URL.parse(href.startsWith('//') ? `https:${href}` : href)
+    if (url?.protocol === 'http:' || url?.protocol === 'https:') await shell.openExternal(url.href)
+  })
   ipcMain.handle('quick-note:create', async (_event, input: CreateQuickNoteInput) => {
     if (!isRecord(input)) throw new Error('Invalid Quick Note input')
     const note = await createQuickNoteRepository().create({
