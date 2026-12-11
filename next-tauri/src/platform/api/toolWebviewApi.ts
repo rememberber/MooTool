@@ -36,6 +36,7 @@ export function createToolWebviewApi(
       { ...toolArg, bounds, cycles }
     ),
     close: () => invokeCommand<ToolWebviewSnapshot>('close_tool_webview', toolArg),
+    retryRenderer: () => invokeCommand<ToolWebviewSnapshot>('retry_tool_renderer', toolArg),
     report: (report) => invokeCommand<ToolWebviewSnapshot>(
       'report_tool_webview_session',
       { report }
@@ -90,6 +91,7 @@ function createBrowserPreviewApi(toolId: ManagedToolId): ToolWebviewApi {
       snapshot = closedToolWebviewSnapshot(toolId)
       return snapshot
     },
+    retryRenderer: async () => snapshot,
     report: async (report: ToolSessionReport) => {
       snapshot = { ...snapshot, ...report }
       return snapshot

@@ -3022,6 +3022,8 @@ dependencies = [
  "tracing-subscriber",
  "unicode-normalization",
  "vtracer",
+ "webkit2gtk",
+ "webview2-com",
  "xcap",
 ]
 

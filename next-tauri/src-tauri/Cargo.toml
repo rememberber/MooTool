@@ -51,6 +51,12 @@ xcap = "0.9.8"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGWindow"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "=0.38.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "=2.0.2"
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 glib = "=0.18.5"
 

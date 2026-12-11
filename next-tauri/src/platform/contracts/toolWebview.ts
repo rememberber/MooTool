@@ -37,6 +37,7 @@ export interface ToolWebviewBounds {
 }
 
 export type ToolWebviewPlacement = 'closed' | 'docked' | 'detached'
+export type ToolRendererStatus = 'ready' | 'recovering' | 'failed'
 
 export interface ToolSessionReport {
   sessionId: string
@@ -50,6 +51,7 @@ export interface ToolWebviewSnapshot {
   exists: boolean
   visible: boolean
   placement: ToolWebviewPlacement
+  rendererStatus: ToolRendererStatus
   reparentOperations: number
   pageLoads: number
   sessionId: string | null
@@ -69,6 +71,7 @@ export interface ToolWebviewApi {
   dock(bounds: ToolWebviewBounds): Promise<ToolWebviewSnapshot>
   stress(bounds: ToolWebviewBounds, cycles: number): Promise<ToolWebviewSnapshot>
   close(): Promise<ToolWebviewSnapshot>
+  retryRenderer(): Promise<ToolWebviewSnapshot>
   report(report: ToolSessionReport): Promise<ToolWebviewSnapshot>
 }
 
@@ -78,6 +81,7 @@ export function closedToolWebviewSnapshot(toolId: ManagedToolId): ToolWebviewSna
     exists: false,
     visible: false,
     placement: 'closed',
+    rendererStatus: 'ready',
     reparentOperations: 0,
     pageLoads: 0,
     sessionId: null,

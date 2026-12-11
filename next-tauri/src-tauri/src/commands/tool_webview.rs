@@ -12,13 +12,15 @@ use crate::{
         error::AppResult,
         local_data::OperationHistory,
         tool_webview::{
-            ManagedToolId, ToolSessionReport, ToolWebviewBounds, ToolWebviewPlacement,
-            ToolWebviewSnapshot,
+            ManagedToolId, ToolRendererStatus, ToolSessionReport, ToolWebviewBounds,
+            ToolWebviewPlacement, ToolWebviewSnapshot,
         },
     },
     repositories::window_state::WindowStateRepository,
     state::ToolWebviewManager,
 };
+
+pub(crate) mod renderer_recovery;
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const SHELL_WEBVIEW_LABEL: &str = "main";
@@ -185,9 +187,11 @@ pub(super) fn focus_detached_tool_webview_owned(
     window.unminimize().map_err(|error| error.to_string())?;
     window.show().map_err(|error| error.to_string())?;
     window.set_focus().map_err(|error| error.to_string())?;
-    tool_webview(app, tool_id)?
-        .set_focus()
-        .map_err(|error| error.to_string())?;
+    if app.state::<ToolWebviewManager>().snapshot(tool_id).visible {
+        tool_webview(app, tool_id)?
+            .set_focus()
+            .map_err(|error| error.to_string())?;
+    }
     Ok(())
 }
 
@@ -226,7 +230,11 @@ pub(crate) fn open_tool_webview_owned(
     }
 
     let main = main_window(app)?;
-    state.begin_open(tool_id, bounds);
+    #[cfg_attr(
+        not(any(target_os = "windows", target_os = "linux")),
+        allow(unused_variables)
+    )]
+    let instance = state.begin_open(tool_id, bounds);
     let builder = WebviewBuilder::new(
         tool_id.webview_label(),
         WebviewUrl::App(PathBuf::from(tool_id.app_path())),
@@ -281,6 +289,10 @@ pub(crate) fn open_tool_webview_owned(
     webview
         .set_auto_resize(false)
         .map_err(|error| format!("failed to configure tool WebView resize: {error}"))?;
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    if PRODUCT_TOOLS.contains(&tool_id) {
+        renderer_recovery::attach_process_listener(&webview, tool_id, instance);
+    }
     Ok(state.snapshot(tool_id))
 }
 
@@ -347,7 +359,7 @@ pub(crate) fn set_tool_webview_visible_owned(
     let snapshot = state.snapshot(tool_id);
     if snapshot.exists && snapshot.placement == ToolWebviewPlacement::Docked {
         let webview = tool_webview(app, tool_id)?;
-        if visible {
+        if visible && snapshot.renderer_status == ToolRendererStatus::Ready {
             webview
                 .show()
                 .map_err(|error| format!("failed to show tool WebView: {error}"))?;
@@ -395,9 +407,11 @@ pub(crate) fn detach_tool_webview_owned(
         .reparent(&detached)
         .map_err(|error| format!("failed to detach tool WebView: {error}"))?;
     fill_window(&webview, &detached)?;
-    webview
-        .show()
-        .map_err(|error| format!("failed to show detached tool WebView: {error}"))?;
+    if snapshot.renderer_status == ToolRendererStatus::Ready {
+        webview
+            .show()
+            .map_err(|error| format!("failed to show detached tool WebView: {error}"))?;
+    }
 
     state.record_reparent_operations(tool_id, 1);
     state.mark_detached(tool_id);
@@ -653,28 +667,32 @@ pub(crate) fn close_tool_webview_owned(
     }
     if tool_id == ManagedToolId::MessageBoard {
         state.mark_visible(tool_id, false);
-        super::native_desktop::end_message_board_presentation(app);
     }
+    release_tool_session_resources(app, tool_id);
     if let Some(detached) = detached {
         detached
             .destroy()
             .map_err(|error| format!("failed to destroy detached tool window: {error}"))?;
     }
-    if tool_id == ManagedToolId::QuickNote {
-        app.state::<super::quick_note_files::QuickNoteWatch>()
-            .stop();
-    }
-    if tool_id == ManagedToolId::Pdf {
-        app.state::<super::pdf_files::PdfExportManager>()
-            .close_workspace(tool_id.webview_label());
-    }
-    if tool_id == ManagedToolId::Image {
-        app.state::<super::images::vectorization::ImageVectorizeJobs>()
-            .close_workspace(tool_id.webview_label());
-    }
     state.mark_closed(tool_id);
     publish_placement(app, tool_id, ToolWebviewPlacement::Closed);
     Ok(state.snapshot(tool_id))
+}
+
+fn release_tool_session_resources(app: &AppHandle, tool_id: ManagedToolId) {
+    match tool_id {
+        ManagedToolId::MessageBoard => super::native_desktop::end_message_board_presentation(app),
+        ManagedToolId::QuickNote => app
+            .state::<super::quick_note_files::QuickNoteWatch>()
+            .stop(),
+        ManagedToolId::Pdf => app
+            .state::<super::pdf_files::PdfExportManager>()
+            .close_workspace(tool_id.webview_label()),
+        ManagedToolId::Image => app
+            .state::<super::images::vectorization::ImageVectorizeJobs>()
+            .close_workspace(tool_id.webview_label()),
+        _ => (),
+    }
 }
 
 #[tauri::command]
@@ -694,8 +712,12 @@ pub async fn report_tool_webview_session(
     if report.state_summary.len() > 512 {
         return Err("tool WebView state summary is too large".into());
     }
-    state.report_session(tool_id, report);
-    Ok(state.snapshot(tool_id))
+    let restored = state.report_session(tool_id, report);
+    let snapshot = state.snapshot(tool_id);
+    if restored && snapshot.visible {
+        caller.show().map_err(|error| error.to_string())?;
+    }
+    Ok(snapshot)
 }
 
 impl ManagedToolId {

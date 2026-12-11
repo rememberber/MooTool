@@ -1,16 +1,34 @@
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use crate::contracts::tool_webview::{
-    ManagedToolId, ToolSessionReport, ToolWebviewBounds, ToolWebviewPlacement, ToolWebviewSnapshot,
+    ManagedToolId, ToolRendererStatus, ToolSessionReport, ToolWebviewBounds, ToolWebviewPlacement,
+    ToolWebviewSnapshot,
 };
+
+const RENDERER_RETRY_WINDOW: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct ToolWebviewManager {
     inner: Mutex<HashMap<ManagedToolId, ToolWebviewRuntime>>,
+    next_id: AtomicU64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RendererExitAction {
+    Reload(u64),
+    AwaitRetry,
 }
 
 #[derive(Debug, Default)]
 struct ToolWebviewRuntime {
+    instance: u64,
     exists: bool,
     visible: bool,
     placement: ToolWebviewPlacement,
@@ -21,6 +39,9 @@ struct ToolWebviewRuntime {
     state_revision: u64,
     state_digest: String,
     state_summary: String,
+    renderer_status: ToolRendererStatus,
+    last_renderer_exit: Option<Instant>,
+    recovery_attempt: Option<u64>,
     last_stress_cycles: u32,
     last_stress_passed: Option<bool>,
     stress_expected_page_loads: u32,
@@ -29,13 +50,15 @@ struct ToolWebviewRuntime {
 }
 
 impl ToolWebviewManager {
-    pub fn begin_open(&self, tool_id: ManagedToolId, bounds: ToolWebviewBounds) {
+    pub fn begin_open(&self, tool_id: ManagedToolId, bounds: ToolWebviewBounds) -> u64 {
+        let instance = self.next_id.fetch_add(1, Ordering::Relaxed);
         self.inner
             .lock()
             .expect("tool WebView state poisoned")
             .insert(
                 tool_id,
                 ToolWebviewRuntime {
+                    instance,
                     exists: true,
                     visible: true,
                     placement: ToolWebviewPlacement::Docked,
@@ -43,6 +66,7 @@ impl ToolWebviewManager {
                     ..Default::default()
                 },
             );
+        instance
     }
 
     pub fn mark_open_failed(&self, tool_id: ManagedToolId) {
@@ -117,14 +141,17 @@ impl ToolWebviewManager {
         }
     }
 
-    pub fn report_session(&self, tool_id: ManagedToolId, report: ToolSessionReport) {
+    pub fn report_session(&self, tool_id: ManagedToolId, report: ToolSessionReport) -> bool {
         let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
         let state = sessions.entry(tool_id).or_default();
 
-        if state.session_id.as_deref() == Some(report.session_id.as_str())
-            && report.state_revision < state.state_revision
+        let same_session = state.session_id.as_deref() == Some(report.session_id.as_str());
+        if state.renderer_status == ToolRendererStatus::Failed
+            || (same_session
+                && (state.renderer_status == ToolRendererStatus::Recovering
+                    || report.state_revision < state.state_revision))
         {
-            return;
+            return false;
         }
         if let Some(expected) = &state.stress_expected_session_id
             && (expected != &report.session_id
@@ -137,6 +164,76 @@ impl ToolWebviewManager {
         state.state_revision = report.state_revision;
         state.state_digest = report.state_digest;
         state.state_summary = report.state_summary;
+        let recovered = state.renderer_status == ToolRendererStatus::Recovering;
+        state.renderer_status = ToolRendererStatus::Ready;
+        state.recovery_attempt = None;
+        recovered
+    }
+
+    pub(crate) fn instance(&self, tool_id: ManagedToolId) -> Option<u64> {
+        self.inner
+            .lock()
+            .expect("tool WebView state poisoned")
+            .get(&tool_id)
+            .filter(|state| state.exists)
+            .map(|state| state.instance)
+    }
+
+    pub(crate) fn renderer_exited(
+        &self,
+        tool_id: ManagedToolId,
+        instance: u64,
+        now: Instant,
+    ) -> Option<RendererExitAction> {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let state = sessions.get_mut(&tool_id)?;
+        if state.instance != instance
+            || !state.exists
+            || state.renderer_status == ToolRendererStatus::Failed
+        {
+            return None;
+        }
+        let repeated = state.last_renderer_exit.is_some_and(|previous| {
+            now.saturating_duration_since(previous) < RENDERER_RETRY_WINDOW
+        });
+        state.last_renderer_exit = Some(now);
+        if repeated {
+            state.renderer_status = ToolRendererStatus::Failed;
+            state.recovery_attempt = None;
+            return Some(RendererExitAction::AwaitRetry);
+        }
+        Some(RendererExitAction::Reload(
+            self.start_renderer_recovery(state),
+        ))
+    }
+
+    pub(crate) fn retry_renderer(&self, tool_id: ManagedToolId) -> Option<u64> {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let state = sessions
+            .get_mut(&tool_id)
+            .filter(|state| state.renderer_status == ToolRendererStatus::Failed)?;
+        state.last_renderer_exit = Some(Instant::now());
+        Some(self.start_renderer_recovery(state))
+    }
+
+    fn start_renderer_recovery(&self, state: &mut ToolWebviewRuntime) -> u64 {
+        let attempt = self.next_id.fetch_add(1, Ordering::Relaxed);
+        state.renderer_status = ToolRendererStatus::Recovering;
+        state.recovery_attempt = Some(attempt);
+        attempt
+    }
+
+    pub(crate) fn fail_renderer_recovery(&self, tool_id: ManagedToolId, attempt: u64) -> bool {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let Some(state) = sessions
+            .get_mut(&tool_id)
+            .filter(|state| state.recovery_attempt == Some(attempt))
+        else {
+            return false;
+        };
+        state.renderer_status = ToolRendererStatus::Failed;
+        state.recovery_attempt = None;
+        true
     }
 
     pub fn finish_stress(
@@ -166,8 +263,11 @@ impl ToolWebviewManager {
         ToolWebviewSnapshot {
             tool_id,
             exists: state.is_some_and(|state| state.exists),
-            visible: state.is_some_and(|state| state.visible),
+            visible: state.is_some_and(|state| {
+                state.visible && state.renderer_status == ToolRendererStatus::Ready
+            }),
             placement: state.map_or(ToolWebviewPlacement::Closed, |state| state.placement),
+            renderer_status: state.map_or(ToolRendererStatus::Ready, |state| state.renderer_status),
             reparent_operations: state.map_or(0, |state| state.reparent_operations),
             page_loads: state.map_or(0, |state| state.page_loads),
             session_id: state.and_then(|state| state.session_id.clone()),
@@ -200,6 +300,53 @@ mod tests {
             state_digest: digest.into(),
             state_summary: format!("revision {revision}"),
         }
+    }
+
+    #[test]
+    fn limits_renderer_reloads_and_preserves_window_visibility() {
+        let manager = ToolWebviewManager::default();
+        let tool = ManagedToolId::Calculator;
+        let instance = manager.begin_open(tool, bounds());
+        manager.mark_detached(tool);
+        manager.report_session(tool, report("original", 1, "saved draft"));
+        let now = Instant::now();
+        let Some(RendererExitAction::Reload(first_attempt)) =
+            manager.renderer_exited(tool, instance, now)
+        else {
+            panic!("first renderer exit should reload automatically");
+        };
+        assert!(!manager.snapshot(tool).visible);
+        assert!(!manager.report_session(tool, report("original", 2, "stale report")));
+        assert!(manager.report_session(tool, report("reloaded", 1, "saved draft")));
+        assert!(!manager.fail_renderer_recovery(tool, first_attempt));
+        assert!(manager.snapshot(tool).visible);
+        assert_eq!(
+            manager.snapshot(tool).placement,
+            ToolWebviewPlacement::Detached
+        );
+
+        assert_eq!(
+            manager.renderer_exited(tool, instance, now + Duration::from_secs(1)),
+            Some(RendererExitAction::AwaitRetry)
+        );
+        assert_eq!(
+            manager.snapshot(tool).renderer_status,
+            ToolRendererStatus::Failed
+        );
+        let manual_attempt = manager.retry_renderer(tool).expect("explicit retry");
+        manager.mark_docked(tool, bounds());
+        manager.mark_visible(tool, false);
+        assert!(manager.report_session(tool, report("retried", 1, "saved draft")));
+        assert!(!manager.fail_renderer_recovery(tool, manual_attempt));
+        assert!(!manager.snapshot(tool).visible);
+
+        manager.mark_closed(tool);
+        manager.begin_open(tool, bounds());
+        assert!(manager.renderer_exited(tool, instance, now).is_none());
+        assert_eq!(
+            manager.snapshot(tool).renderer_status,
+            ToolRendererStatus::Ready
+        );
     }
 
     #[test]

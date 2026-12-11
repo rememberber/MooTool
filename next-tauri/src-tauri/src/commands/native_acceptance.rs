@@ -17,11 +17,13 @@ use crate::{
     commands::tool_webview::{
         PRODUCT_TOOLS, close_tool_webview_owned, detach_tool_webview_owned,
         dock_tool_webview_owned, dock_tool_webview_with_visibility, open_tool_webview_owned,
-        queue_tool_operation_restore_owned, set_tool_webview_visible_owned,
-        stress_tool_webview_reparent_owned, update_tool_webview_bounds_owned,
+        queue_tool_operation_restore_owned, renderer_recovery::queue_renderer_exit,
+        set_tool_webview_visible_owned, stress_tool_webview_reparent_owned,
+        update_tool_webview_bounds_owned,
     },
     contracts::tool_webview::{
-        ManagedToolId, ToolWebviewBounds, ToolWebviewPlacement, ToolWebviewSnapshot,
+        ManagedToolId, ToolRendererStatus, ToolWebviewBounds, ToolWebviewPlacement,
+        ToolWebviewSnapshot,
     },
     contracts::{
         local_data::{OperationHistory, QuickNote},
@@ -66,6 +68,7 @@ struct NativeAcceptanceReport {
     stress_cycles: u32,
     tools: Vec<ToolAcceptanceResult>,
     isolation: CheckResult,
+    renderer_recovery: CheckResult,
     stress: CheckResult,
     performance: PerformanceReport,
     failures: Vec<String>,
@@ -280,6 +283,27 @@ async fn run_acceptance(
     };
     cleanup_all_tool_webviews(app).await;
 
+    eprintln!("[native-acceptance] renderer recovery: start");
+    let renderer_recovery = match exercise_renderer_recovery(app).await {
+        Ok(()) => CheckResult {
+            passed: true,
+            detail: "Automatic reload, detached window preservation and explicit retry passed"
+                .into(),
+        },
+        Err(error) => {
+            failures.push(format!("renderer recovery: {error}"));
+            CheckResult {
+                passed: false,
+                detail: error,
+            }
+        }
+    };
+    eprintln!(
+        "[native-acceptance] renderer recovery: {}",
+        renderer_recovery.detail
+    );
+    close_and_wait(app, ManagedToolId::Calculator).await;
+
     eprintln!("[native-acceptance] stress: start");
     let stress_started_at = Instant::now();
     let stress = match exercise_stress(app, config.stress_cycles).await {
@@ -361,10 +385,114 @@ async fn run_acceptance(
         stress_cycles: config.stress_cycles,
         tools,
         isolation,
+        renderer_recovery,
         stress,
         performance,
         failures,
     }
+}
+
+async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<ToolWebviewManager>();
+    let tool = ManagedToolId::Calculator;
+    app.state::<LocalDataRepository>()
+        .save_tool_draft("calculator", r#"{"expression":"74 + 19"}"#)?;
+    open_tool_webview_owned(app, state.inner(), tool, acceptance_bounds())
+        .map_err(|error| error.to_string())?;
+    let original = wait_for_session(state.inner(), tool).await?;
+    require(
+        original.state_digest.contains("74 + 19"),
+        "calculator did not open the saved draft",
+    )?;
+    detach_tool_webview_owned(app, state.inner(), tool).map_err(|error| error.to_string())?;
+    let window = app
+        .get_webview(tool.webview_label())
+        .map(|webview| webview.window())
+        .ok_or("Detached calculator window is missing")?;
+    let original_size = window.inner_size().map_err(|error| error.to_string())?;
+    let instance = state
+        .instance(tool)
+        .ok_or("Calculator WebView is missing")?;
+
+    queue_renderer_exit(app.clone(), tool, instance);
+    let recovered = wait_for_renderer_reload(state.inner(), &original).await?;
+    require(
+        recovered.placement == ToolWebviewPlacement::Detached && recovered.visible,
+        "automatic recovery did not preserve the visible detached window",
+    )?;
+    require(
+        window.inner_size().map_err(|error| error.to_string())? == original_size,
+        "automatic recovery changed the detached window size",
+    )?;
+
+    dock_tool_webview_owned(app, state.inner(), tool, acceptance_bounds())
+        .map_err(|error| error.to_string())?;
+    queue_renderer_exit(app.clone(), tool, instance);
+    let failed = tokio::time::timeout(SESSION_TIMEOUT, async {
+        loop {
+            let snapshot = state.snapshot(tool);
+            if snapshot.renderer_status == ToolRendererStatus::Failed {
+                break snapshot;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| "a repeated renderer exit did not stop automatically reloading")?;
+    require(
+        !failed.visible && failed.page_loads == recovered.page_loads,
+        "the failed renderer remained visible or reloaded without a retry",
+    )?;
+    let activated = set_tool_webview_visible_owned(app, state.inner(), tool, true)
+        .map_err(|error| error.to_string())?;
+    require(
+        !activated.visible,
+        "selecting the failed tool obscured the retry area",
+    )?;
+    super::desktop::emit_open_tool(app, tool.as_str()).map_err(|error| error.to_string())?;
+    let shell = app
+        .get_webview("main")
+        .ok_or("Main workspace WebView is missing")?;
+    let retry_button =
+        ".managed-tool-host .tool-webview-placeholder button:has(.lucide-rotate-ccw)";
+    require(
+        wait_for_webview_predicate(
+            &shell,
+            &format!("document.querySelector('{retry_button}')?.disabled === false"),
+        )
+        .await?,
+        "the workspace did not present an enabled reload button",
+    )?;
+    shell
+        .eval(format!("document.querySelector('{retry_button}').click()"))
+        .map_err(|error| error.to_string())?;
+    let retried = wait_for_renderer_reload(state.inner(), &recovered).await?;
+    require(
+        retried.placement == ToolWebviewPlacement::Docked && retried.visible,
+        "explicit retry did not restore the tool in the workspace",
+    )
+}
+
+async fn wait_for_renderer_reload(
+    state: &ToolWebviewManager,
+    previous: &ToolWebviewSnapshot,
+) -> Result<ToolWebviewSnapshot, String> {
+    tokio::time::timeout(SESSION_TIMEOUT, async {
+        loop {
+            let snapshot = state.snapshot(previous.tool_id);
+            if snapshot.renderer_status == ToolRendererStatus::Ready
+                && snapshot.page_loads > previous.page_loads
+                && snapshot.session_id.is_some()
+                && snapshot.session_id != previous.session_id
+                && snapshot.state_digest.contains("74 + 19")
+            {
+                break snapshot;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| "the reloaded renderer did not restore the calculator draft".into())
 }
 
 async fn exercise_tool(

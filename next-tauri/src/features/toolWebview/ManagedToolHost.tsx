@@ -1,4 +1,4 @@
-import { LocateFixed, MoreHorizontal, PanelTopClose, Power, X } from 'lucide-react'
+import { LocateFixed, MoreHorizontal, PanelTopClose, Power, RotateCcw, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import type { ManagedToolId } from '../../platform/contracts/toolWebview'
@@ -75,7 +75,25 @@ export function ManagedToolHost({ active, toolId, title, children }: ManagedTool
       </header>}
 
       <div ref={slotRef} className="calculator-webview-slot" aria-label={t('area', { title })}>
-        {snapshot.placement === 'detached' && (
+        {snapshot.rendererStatus === 'recovering' && (
+          <section className="tool-webview-placeholder" role="status">
+            <RotateCcw aria-hidden="true" />
+            <strong>{t('recovery.loading', { title })}</strong>
+          </section>
+        )}
+        {snapshot.rendererStatus === 'failed' && (
+          <section className="tool-webview-placeholder">
+            <RotateCcw aria-hidden="true" />
+            <strong>{t('recovery.failed', { title })}</strong>
+            <span>{t('recovery.detail')}</span>
+            {error && <span className="managed-tool-host__notice--error" role="alert">{error}</span>}
+            <button className="primary-button" type="button" disabled={busy !== ''}
+              onClick={() => void run(t('busy.reload'), () => api.retryRenderer())}>
+              <RotateCcw />{t('action.reload')}
+            </button>
+          </section>
+        )}
+        {snapshot.placement === 'detached' && snapshot.rendererStatus === 'ready' && (
           <section className="tool-webview-placeholder managed-tool-host__detached">
             <PanelTopClose aria-hidden="true" />
             <h1>{t('detached.title', { title })}</h1>

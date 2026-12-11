@@ -68,6 +68,15 @@ pub enum ToolWebviewPlacement {
     Detached,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolRendererStatus {
+    #[default]
+    Ready,
+    Recovering,
+    Failed,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolSessionReport {
@@ -84,6 +93,7 @@ pub struct ToolWebviewSnapshot {
     pub exists: bool,
     pub visible: bool,
     pub placement: ToolWebviewPlacement,
+    pub renderer_status: ToolRendererStatus,
     pub reparent_operations: u32,
     pub page_loads: u32,
     pub session_id: Option<String>,

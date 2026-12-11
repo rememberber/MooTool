@@ -10,6 +10,8 @@ export const toolWebviewMessages = defineMessages({
     'busy.dock': '正在收回', 'busy.close': '正在关闭', 'area': '{title}原生 WebView 区域',
     'detached.title': '{title}已分离', 'detached.detail': '同一个工具会话正在独立原生窗口中运行。',
     'closed.title': '{title}已关闭', 'closed.detail': '点击“启动”创建新的工具会话。',
+    'action.reload': '重新加载', 'busy.reload': '正在重新加载', 'recovery.loading': '正在恢复{title}',
+    'recovery.failed': '{title}已中断', 'recovery.detail': '重新加载后可继续使用已保存的内容。',
     'session.label': '会话：', 'session.waiting': '等待{title}上报', 'state.label': '状态：',
     'action.manage': '管理{title}窗口', 'debug.placement': '位置', 'debug.loads': '加载次数', 'debug.session': '会话',
     'error.containerNotReady': '工具 WebView 容器尚未就绪'
@@ -23,6 +25,8 @@ export const toolWebviewMessages = defineMessages({
     'busy.dock': 'Docking', 'busy.close': 'Closing', 'area': '{title} native WebView area',
     'detached.title': '{title} detached', 'detached.detail': 'The same tool session is running in a separate native window.',
     'closed.title': '{title} closed', 'closed.detail': 'Click “Start” to create a new tool session.',
+    'action.reload': 'Reload', 'busy.reload': 'Reloading', 'recovery.loading': 'Restoring {title}',
+    'recovery.failed': '{title} was interrupted', 'recovery.detail': 'Reload to continue with your saved work.',
     'session.label': 'Session:', 'session.waiting': 'Waiting for {title} report', 'state.label': 'State:',
     'action.manage': 'Manage {title} window', 'debug.placement': 'Placement', 'debug.loads': 'Loads', 'debug.session': 'Session',
     'error.containerNotReady': 'The tool WebView container is not ready'
@@ -36,6 +40,8 @@ export const toolWebviewMessages = defineMessages({
     'busy.dock': '戻しています', 'busy.close': '終了中', 'area': '{title} ネイティブ WebView 領域',
     'detached.title': '{title} を切り離しました', 'detached.detail': '同じツールセッションが別のネイティブウィンドウで実行中です。',
     'closed.title': '{title} は閉じています', 'closed.detail': '「起動」をクリックして新しいツールセッションを作成します。',
+    'action.reload': '再読み込み', 'busy.reload': '再読み込み中', 'recovery.loading': '{title} を復旧中',
+    'recovery.failed': '{title} が中断しました', 'recovery.detail': '再読み込みすると保存済みの内容から続けられます。',
     'session.label': 'セッション：', 'session.waiting': '{title} の報告を待機中', 'state.label': '状態：',
     'action.manage': '{title} ウィンドウを管理', 'debug.placement': '位置', 'debug.loads': '読み込み回数', 'debug.session': 'セッション',
     'error.containerNotReady': 'ツール WebView コンテナーの準備ができていません'

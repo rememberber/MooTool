@@ -7,6 +7,10 @@ mod state;
 pub fn run() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(
+        commands::tool_webview::renderer_recovery::web_content_terminated,
+    );
     #[cfg(desktop)]
     let builder = if !cfg!(target_os = "linux")
         || std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
@@ -343,6 +347,7 @@ pub fn run() {
             commands::tool_webview::stress_tool_webview_reparent,
             commands::tool_webview::close_tool_webview,
             commands::tool_webview::report_tool_webview_session,
+            commands::tool_webview::renderer_recovery::retry_tool_renderer,
             commands::tool_webview::queue_tool_operation_restore,
             commands::tool_webview::take_tool_operation_restore
         ])

@@ -128,6 +128,7 @@ try {
     `Native ${report.platform} ${report.architecture} acceptance passed in ${report.durationMs}ms.`,
     `${passedTools.length}/${report.tools.length} product tools: ${passedTools.join(', ')}`,
     `Isolation: ${report.isolation.detail}`,
+    ...(report.rendererRecovery ? [`Renderer recovery: ${report.rendererRecovery.detail}`] : []),
     `Stress: ${report.stress.detail}`,
     `Performance: first tool ${performance.acceptanceStartToFirstToolReadyMs}ms; median open ${performance.medianToolOpenMs}ms; median detach/dock ${performance.medianDetachDockMs}ms.`,
     `JSON: 10 MiB validate ${performance.json10Mib.validationMs}ms; format ${performance.json10Mib.formatMs}ms.`,
