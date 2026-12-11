@@ -86,3 +86,24 @@
   color: var(--error-text);
   overflow-wrap: anywhere;
 }
+.json-vault-git-panel .quick-note-git__notice {
+  max-height: 96px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-height: 700px) {
+  .json-vault-git-panel .quick-note-git__workspace {
+    min-height: 0;
+  }
+
+  .json-vault-git-panel .quick-note-git__list {
+    min-height: 72px;
+    max-height: clamp(72px, 16vh, 120px);
+  }
+
+  .json-vault-git-panel .quick-note-git-diff__columns {
+    height: clamp(116px, 24vh, 168px);
+  }
+}

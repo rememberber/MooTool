@@ -35,7 +35,7 @@ export function ToolDialog({ title, closeLabel, onClose, onSubmit, footer, overl
       ?? controls[0]
     preferred?.focus({ preventScroll: true })
     return () => {
-      const hadFocus = dialog.contains(document.activeElement)
+      const hadFocus = dialog.contains(document.activeElement) || document.activeElement === document.body
       dialog.close()
       if (hadFocus && opener?.isConnected && opener.getClientRects().length > 0) opener.focus({ preventScroll: true })
     }

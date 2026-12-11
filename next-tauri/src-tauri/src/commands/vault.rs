@@ -546,8 +546,9 @@ pub async fn get_vault_git_diff(
 pub async fn configure_vault_git_remote(
     repository: tauri::State<'_, VaultRepository>,
     remote: String,
+    root_directory: Option<String>,
 ) -> AppResult<VaultGitStatus> {
-    let root = repository.root()?;
+    let root = git_workspace_root(&repository, root_directory.as_deref())?;
     let remote = validate_git_remote(&remote)?;
     let current = run_git_unmanaged(&root, &["remote", "get-url", "origin"]).await?;
     let exists = current.status.success();
@@ -576,7 +577,7 @@ pub async fn run_vault_git(
     request: VaultGitRequest,
 ) -> AppResult<VaultGitResult> {
     validate_git_request(&request)?;
-    let root = repository.root()?;
+    let root = git_workspace_root(&repository, request.root_directory.as_deref())?;
     if request.editor_dirty && request.operation == VaultGitOperation::Commit {
         return Err(
             "save or discard editor changes before running this Vault Git operation".into(),
@@ -594,6 +595,17 @@ pub async fn run_vault_git(
         "Vault Git operation finished"
     );
     Ok(result)
+}
+
+fn git_workspace_root(
+    repository: &VaultRepository,
+    expected: Option<&str>,
+) -> Result<PathBuf, String> {
+    let root = repository.root()?;
+    if expected.is_some_and(|directory| root != Path::new(directory)) {
+        return Err("JSON Vault changed before the Git operation could start".into());
+    }
+    Ok(root)
 }
 
 #[tauri::command]
@@ -1533,6 +1545,23 @@ mod tests {
     }
 
     #[test]
+    fn pins_git_operations_to_the_requested_vault() {
+        let previous = tempfile::tempdir().unwrap();
+        let active = tempfile::tempdir().unwrap();
+        let repository = VaultRepository::default();
+        repository
+            .configure_without_watcher(active.path().to_path_buf())
+            .unwrap();
+        let root = repository.root().unwrap();
+        assert_eq!(
+            git_workspace_root(&repository, Some(root.to_str().unwrap())).unwrap(),
+            root
+        );
+        let previous_root = previous.path().canonicalize().unwrap();
+        assert!(git_workspace_root(&repository, previous_root.to_str()).is_err());
+    }
+
+    #[test]
     fn parses_git_status_headers_and_restricts_requests() {
         let header = "## main...origin/main [ahead 2, behind 3]";
         assert_eq!(parse_branch(header), "main");
@@ -1551,6 +1580,7 @@ mod tests {
         assert!(
             validate_git_request(&VaultGitRequest {
                 request_id: "request-1".into(),
+                root_directory: None,
                 operation: VaultGitOperation::Pull,
                 message: Some("not allowed".into()),
                 editor_dirty: false,

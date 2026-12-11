@@ -12,6 +12,7 @@ describe('Vault API', () => {
     }
     const git = {
       requestId: 'request-1',
+      rootDirectory: '/tmp/vault',
       operation: 'pull' as const,
       editorDirty: false
     }
@@ -31,6 +32,7 @@ describe('Vault API', () => {
     await api.gitStatus()
     await api.gitDetails('examples/example.json')
     await api.configureGitRemote('https://example.com/mootool.git')
+    await api.configureGitRemote('https://example.com/mootool.git', '/tmp/vault')
     await api.runGit(git)
     await api.cancelGit('request-1')
 
@@ -50,6 +52,7 @@ describe('Vault API', () => {
       ['get_vault_git_status'],
       ['get_vault_git_details', { relativePath: 'examples/example.json' }],
       ['configure_vault_git_remote', { remote: 'https://example.com/mootool.git' }],
+      ['configure_vault_git_remote', { remote: 'https://example.com/mootool.git', rootDirectory: '/tmp/vault' }],
       ['run_vault_git', { request: git }],
       ['cancel_vault_git', { requestId: 'request-1' }]
     ])

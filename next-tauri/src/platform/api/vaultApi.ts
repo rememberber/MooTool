@@ -51,7 +51,9 @@ export function createVaultApi(invokeCommand: Invoke = invoke): Omit<VaultApi, '
     exportFiles: (directory, relativePaths) => invokeCommand<number>('export_vault_files', { directory, relativePaths }),
     revealRoot: () => invokeCommand<void>('reveal_vault_root'),
     revealEntry: (relativePath) => invokeCommand<void>('reveal_vault_entry', { relativePath }),
-    configureGitRemote: (remote) => invokeCommand<VaultGitStatus>('configure_vault_git_remote', { remote }),
+    configureGitRemote: (remote, rootDirectory) => invokeCommand<VaultGitStatus>('configure_vault_git_remote', {
+      remote, ...(rootDirectory ? { rootDirectory } : {})
+    }),
     runGit: (request: VaultGitRequest) => invokeCommand<VaultGitResult>('run_vault_git', { request }),
     cancelGit: (requestId) => invokeCommand<boolean>('cancel_vault_git', { requestId })
   }

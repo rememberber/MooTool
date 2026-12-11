@@ -2,6 +2,8 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const jsonMessages = defineMessages({
   'zh-CN': {
+    'git.saveBlocked': '未能保存当前片段，Git 操作未开始。',
+    'git.confirmDiscardDraft': '确定丢弃“{path}”的本地变更及编辑器中的未保存内容吗？此操作无法撤销。',
     'empty.title': '从一个 JSON 片段开始',
     'empty.description': '选择文件列表中的片段，或新建、导入一个片段开始编辑。导入不会修改原文件。',
     'empty.new': '新建片段', 'empty.import': '导入文件', 'empty.example': '用示例新建',
@@ -52,6 +54,8 @@ export const jsonMessages = defineMessages({
     'host.loading': '正在加载 JSON 工作台…', 'host.title': 'JSON 工作台'
   },
   'en-US': {
+    'git.saveBlocked': 'The current snippet could not be saved. The Git operation did not start.',
+    'git.confirmDiscardDraft': 'Discard local changes to "{path}" and the unsaved text in the editor? This cannot be undone.',
     'empty.title': 'Start with a JSON snippet',
     'empty.description': 'Select a snippet from the file list, or create or import one to start editing. Importing keeps the source file unchanged.',
     'empty.new': 'New snippet', 'empty.import': 'Import file', 'empty.example': 'Create from example',
@@ -102,6 +106,8 @@ export const jsonMessages = defineMessages({
     'host.loading': 'Loading JSON workbench…', 'host.title': 'JSON Workbench'
   },
   'ja-JP': {
+    'git.saveBlocked': '現在のスニペットを保存できなかったため、Git 操作を開始できませんでした。',
+    'git.confirmDiscardDraft': '「{path}」のローカル変更とエディターの未保存の内容を破棄しますか？この操作は元に戻せません。',
     'empty.title': 'JSON スニペットから始めましょう',
     'empty.description': 'ファイル一覧からスニペットを選択するか、新規作成・インポートして編集を始めます。元のファイルは変更しません。',
     'empty.new': '新規スニペット', 'empty.import': 'ファイルをインポート', 'empty.example': 'サンプルから作成',

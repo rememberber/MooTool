@@ -145,6 +145,7 @@ pub enum VaultGitOperation {
 #[serde(rename_all = "camelCase")]
 pub struct VaultGitRequest {
     pub request_id: String,
+    pub root_directory: Option<String>,
     pub operation: VaultGitOperation,
     pub message: Option<String>,
     pub editor_dirty: bool,

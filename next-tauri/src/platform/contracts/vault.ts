@@ -86,6 +86,7 @@ export type VaultGitOperation = 'init' | 'fetch' | 'pull' | 'commit' | 'push' | 
 
 export interface VaultGitRequest {
   requestId: string
+  rootDirectory?: string
   operation: VaultGitOperation
   message?: string
   editorDirty: boolean
@@ -124,7 +125,7 @@ export interface VaultApi {
   exportFiles(directory: string, relativePaths: string[]): Promise<number>
   revealRoot(): Promise<void>
   revealEntry(relativePath: string): Promise<void>
-  configureGitRemote(remote: string): Promise<VaultGitStatus>
+  configureGitRemote(remote: string, rootDirectory?: string): Promise<VaultGitStatus>
   runGit(request: VaultGitRequest): Promise<VaultGitResult>
   cancelGit(requestId: string): Promise<boolean>
   subscribe(listener: (event: VaultChangedEvent) => void): Promise<() => void>

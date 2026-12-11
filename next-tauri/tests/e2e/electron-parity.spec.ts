@@ -4719,6 +4719,121 @@ test('JSON workspace initializes an empty Vault and restores the current documen
   await expect(page.locator('html')).toHaveAttribute('data-starter-runs', '1')
 })
 
+test.describe('JSON Vault Git modal', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route(/\/src\/platform\/api\/vaultApi\.ts(?:\?|$)/, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        const root = '/fixtures/json-git';
+        const path = 'snippet.json';
+        let content = '{"version":"working tree"}';
+        let changed = true;
+        let conflict = false;
+        let pendingFetch;
+        const operations = [];
+        const remember = (operation) => {
+          operations.push(operation);
+          sessionStorage.setItem('json-git-fixture-operations', JSON.stringify(operations));
+        };
+        vaultApi.snapshot = async () => ({
+          ...browserSnapshot, rootPath: root, files: [{ relativePath: path, sizeBytes: content.length, modifiedAt: 1 }],
+          git: { ...browserSnapshot.git, available: true, repository: true, branch: 'main', remote: 'https://example.invalid/vault',
+            dirty: changed, changedFiles: Number(changed), merging: conflict, conflicts: Number(conflict),
+            changes: changed ? [{ path, status: conflict ? 'UU' : ' M', conflict }] : [] }
+        });
+        vaultApi.read = async relativePath => ({ relativePath, content, fingerprint: content, modifiedAt: 1 });
+        vaultApi.save = async request => {
+          if (sessionStorage.getItem('test-json-git-save-fails')) throw new Error('fixture save failed');
+          if (request.rootDirectory !== root || request.expectedFingerprint !== content) throw new Error('Unexpected save target');
+          content = request.content;
+          remember('save');
+          return vaultApi.read(request.relativePath);
+        };
+        vaultApi.gitDetails = async () => ({ diff: '', commits: [] });
+        vaultApi.gitDiff = async () => ({ files: [{ path, originalPath: null, status: ' M', before: '{"version":"committed"}', after: content, preview: 'text' }] });
+        vaultApi.runGit = async ({ operation, rootDirectory, path: selected, requestId }) => {
+          if (rootDirectory !== root) throw new Error('Unexpected Git workspace');
+          remember(operation);
+          if (operation === 'fetch') return new Promise(resolve => { pendingFetch = { requestId, resolve }; });
+          if (operation === 'discard' && selected === path) {
+            changed = false;
+            content = '{"version":"committed"}';
+            return { operation, success: true, exitCode: 0, stdout: 'Working copy restored', stderr: '' };
+          }
+          conflict = true;
+          content = '<<<<<<< HEAD\\n{"version":"local"}\\n=======\\n{"version":"remote"}\\n>>>>>>> origin/main';
+          return { operation, success: false, exitCode: 1, stdout: '', stderr: 'Merge conflict in snippet.json' };
+        };
+        vaultApi.cancelGit = async (requestId) => {
+          if (pendingFetch?.requestId !== requestId) throw new Error('Unexpected Git cancellation');
+          pendingFetch.resolve({ operation: 'fetch', success: false, exitCode: null, stdout: '', stderr: 'Git operation cancelled' });
+          return true;
+        };
+      ` })
+    })
+  })
+
+  test('protects the editor until discard is confirmed and shows the restored file', async ({ page }) => {
+    await page.setViewportSize({ width: 760, height: 560 })
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor).toHaveText('{"version":"working tree"}')
+    await editor.fill('{"version":"unsaved draft"}')
+    const opener = page.getByRole('button', { name: 'Open Git panel' })
+    await opener.click()
+    const git = page.getByRole('dialog', { name: 'JSON Vault Git' })
+    await git.getByRole('button', { name: /snippet\.json/ }).click()
+    await expect(git.getByRole('button', { name: 'Commit all changes', exact: true })).toBeInViewport({ ratio: 1 })
+    const discard = git.getByRole('button', { name: 'Discard change', exact: true })
+    await discard.click()
+    const confirmation = page.getByRole('dialog', { name: 'Confirm action', exact: true })
+    await expect(confirmation).toContainText('unsaved text in the editor')
+    await expect(confirmation.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(discard).toBeFocused()
+    expect(await page.evaluate(() => sessionStorage.getItem('json-git-fixture-operations'))).toBeNull()
+
+    await discard.click()
+    await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(git.getByRole('status')).toHaveText('Working copy restored')
+    await expect(git.getByText('Working tree is clean')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(git).toHaveCount(0)
+    await expect(opener).toBeFocused()
+    await expect(editor).toHaveText('{"version":"committed"}')
+    await expect(page.locator('.json-toolbar').getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  })
+
+  test('shows failed saves and pull conflicts inside the modal', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor).toHaveText('{"version":"working tree"}')
+    await editor.fill('{"version":"save before pull"}')
+    await page.evaluate(() => sessionStorage.setItem('test-json-git-save-fails', 'true'))
+    await page.getByRole('button', { name: 'Open Git panel' }).click()
+    const git = page.getByRole('dialog', { name: 'JSON Vault Git' })
+    const pull = git.getByRole('button', { name: 'Pull', exact: true })
+    await pull.click()
+    await expect(git.getByRole('alert')).toContainText('The current snippet could not be saved')
+    expect(await page.evaluate(() => sessionStorage.getItem('json-git-fixture-operations'))).toBeNull()
+
+    await page.evaluate(() => sessionStorage.removeItem('test-json-git-save-fails'))
+    await pull.click()
+    await expect(git.getByRole('alert')).toHaveText('Merge conflict in snippet.json')
+    await expect(git.getByRole('button', { name: /snippet\.json.*Conflict/ })).toBeVisible()
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('json-git-fixture-operations')!))).toEqual(['save', 'pull'])
+    await git.getByRole('button', { name: 'Fetch', exact: true }).click()
+    const cancel = git.getByRole('button', { name: 'Cancel', exact: true })
+    await expect(cancel).toBeEnabled()
+    await page.keyboard.press('Escape')
+    await expect(cancel).toBeVisible()
+    await cancel.click()
+    await expect(git.getByRole('alert')).toHaveText('Git operation cancelled')
+    await page.keyboard.press('Escape')
+    await expect(editor).toContainText('<<<<<<< HEAD')
+  })
+})
+
 test('JSON workspace refreshes a changed Vault path without overwriting unsaved text', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'en-US' }, vault: { jsonPath: '/old-vault' } }))
