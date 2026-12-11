@@ -626,60 +626,6 @@ svg {
   text-align: center;
 }
 
-.shared-dialog-backdrop {
-  position: fixed;
-  z-index: 1100;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgb(20 27 39 / 42%);
-  backdrop-filter: blur(3px);
-}
-
-.shared-dialog {
-  display: grid;
-  width: min(440px, 100%);
-  gap: 14px;
-  padding: 22px;
-  border: 1px solid var(--border-strong);
-  border-radius: 13px;
-  background: var(--surface);
-  box-shadow: 0 24px 70px rgb(20 27 39 / 28%);
-}
-
-.shared-dialog h2,
-.shared-dialog p {
-  margin: 0;
-}
-
-.shared-dialog h2 {
-  font-size: 18px;
-}
-
-.shared-dialog p {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
-
-.shared-dialog > input {
-  width: 100%;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface-muted);
-  color: var(--text);
-}
-
-.shared-dialog footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
 .danger-button {
   min-height: 34px;
   padding: 0 13px;

@@ -289,17 +289,7 @@
   font-size: 12px;
 }
 
-.pdf-help:not([open]) {
-  display: none;
-}
-
 .pdf-help {
-  width: min(620px, calc(100vw - 48px));
-  margin: auto;
-  color: var(--text-body);
-}
-
-.pdf-help::backdrop {
-  background: rgb(20 27 39 / 42%);
-  backdrop-filter: blur(3px);
+  display: grid;
+  gap: 14px;
 }

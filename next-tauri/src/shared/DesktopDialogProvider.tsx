@@ -4,14 +4,18 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren
 } from 'react'
 import { useI18n } from '../app/i18n'
+import { ToolDialog } from './ToolDialog'
 
-type DialogRequest =
+type DialogRequest = { id: number } & (
   | { kind: 'confirm'; message: string; dangerous: boolean; resolve(value: boolean): void }
   | { kind: 'prompt'; message: string; defaultValue: string; resolve(value: string | null): void }
+)
+type DialogResult = string | boolean | null
 
 interface DesktopDialogContextValue {
   confirm(message: string, options?: { dangerous?: boolean }): Promise<boolean>
@@ -21,65 +25,65 @@ interface DesktopDialogContextValue {
 const DesktopDialogContext = createContext<DesktopDialogContextValue | undefined>(undefined)
 
 export function DesktopDialogProvider({ children }: PropsWithChildren) {
-  const { t } = useI18n()
   const [request, setRequest] = useState<DialogRequest>()
-  const [input, setInput] = useState('')
+  const queue = useRef<DialogRequest[]>([])
+  const nextId = useRef(0)
 
-  const close = useCallback((value?: string | boolean | null) => {
-    if (!request) return
-    if (request.kind === 'confirm') request.resolve(value === true)
-    else request.resolve(typeof value === 'string' ? value : null)
-    setRequest(undefined)
-  }, [request])
+  const enqueue = useCallback((item: DialogRequest) => {
+    queue.current.push(item)
+    if (queue.current.length === 1) setRequest(item)
+  }, [])
 
-  useEffect(() => {
-    if (!request) return
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        close(null)
-      }
-    }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
-  }, [close, request])
+  function settle(item: DialogRequest, value: DialogResult) {
+    if (item !== queue.current[0]) return
+    queue.current.shift()
+    setRequest(queue.current[0])
+    resolveDialog(item, value)
+  }
+
+  useEffect(() => () => {
+    for (const item of queue.current.splice(0)) resolveDialog(item, null)
+  }, [])
 
   const value = useMemo<DesktopDialogContextValue>(() => ({
     confirm: (message, options) => new Promise((resolve) => {
-      setRequest({ kind: 'confirm', message, dangerous: options?.dangerous ?? false, resolve })
+      enqueue({ id: nextId.current++, kind: 'confirm', message, dangerous: options?.dangerous ?? false, resolve })
     }),
     prompt: (message, defaultValue = '') => new Promise((resolve) => {
-      setInput(defaultValue)
-      setRequest({ kind: 'prompt', message, defaultValue, resolve })
+      enqueue({ id: nextId.current++, kind: 'prompt', message, defaultValue, resolve })
     })
-  }), [])
+  }), [enqueue])
 
   return (
     <DesktopDialogContext.Provider value={value}>
       {children}
-      {request && (
-        <div className="shared-dialog-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) close(null)
-        }}>
-          <form className="shared-dialog" role="dialog" aria-modal="true" aria-labelledby="shared-dialog-title" onSubmit={(event) => {
-            event.preventDefault()
-            close(request.kind === 'prompt' ? input : true)
-          }}>
-            <h2 id="shared-dialog-title">{request.kind === 'prompt' ? t('dialog.inputTitle') : t('dialog.confirmTitle')}</h2>
-            <p>{request.message}</p>
-            {request.kind === 'prompt' && (
-              <input autoFocus value={input} onChange={(event) => setInput(event.target.value)} />
-            )}
-            <footer>
-              <button className="secondary-button" type="button" onClick={() => close(null)}>{t('dialog.cancel')}</button>
-              <button className={request.kind === 'confirm' && request.dangerous ? 'danger-button' : 'primary-button'} type="submit">
-                {t('dialog.confirm')}
-              </button>
-            </footer>
-          </form>
-        </div>
-      )}
+      {request && <DesktopDialog key={request.id} request={request} onResolve={(result) => settle(request, result)} />}
     </DesktopDialogContext.Provider>
+  )
+}
+
+function resolveDialog(request: DialogRequest, value: DialogResult) {
+  if (request.kind === 'confirm') request.resolve(value === true)
+  else request.resolve(typeof value === 'string' ? value : null)
+}
+
+function DesktopDialog({ request, onResolve }: { request: DialogRequest; onResolve: (value: DialogResult) => void }) {
+  const { t } = useI18n()
+  const [input, setInput] = useState(request.kind === 'prompt' ? request.defaultValue : '')
+  const dangerous = request.kind === 'confirm' && request.dangerous
+  const close = () => onResolve(null)
+  return (
+    <ToolDialog width={420} title={t(request.kind === 'prompt' ? 'dialog.inputTitle' : 'dialog.confirmTitle')}
+      closeLabel={t('settings.close')} onClose={close} onSubmit={() => onResolve(request.kind === 'prompt' ? input : true)}
+      footer={<>
+        <button className="tool-dialog-command" type="button" data-dialog-initial-focus={dangerous || undefined} onClick={close}>{t('dialog.cancel')}</button>
+        <button className={`tool-dialog-command tool-dialog-command--${dangerous ? 'danger' : 'primary'}`} type="submit"
+          data-dialog-initial-focus={request.kind === 'confirm' && !dangerous || undefined}>{t('dialog.confirm')}</button>
+      </>}>
+      <p className="tool-dialog-message">{request.message}</p>
+      {request.kind === 'prompt' && <input className="tool-dialog-field" aria-label={request.message} data-dialog-initial-focus
+        value={input} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setInput(event.target.value)} />}
+    </ToolDialog>
   )
 }
 

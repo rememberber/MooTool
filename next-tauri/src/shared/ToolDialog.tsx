@@ -2,10 +2,18 @@ import { X } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import './toolDialog.css'
 
-export function ToolDialog({ title, closeLabel, onClose, footer, overlay, children, returnFocusTo, width = 760 }: {
+function focusableControls(dialog: HTMLDialogElement): HTMLElement[] {
+  return Array.from(dialog.querySelectorAll<HTMLElement>('button, input, select, textarea, summary, a[href], [tabindex], [contenteditable="true"]'))
+    .filter((element) => element.closest('dialog') === dialog && element.tabIndex >= 0
+      && !element.matches(':disabled') && !element.closest('[inert]') && element.getClientRects().length > 0
+      && getComputedStyle(element).visibility === 'visible')
+}
+
+export function ToolDialog({ title, closeLabel, onClose, onSubmit, footer, overlay, children, returnFocusTo, width = 760 }: {
   title: string
   closeLabel: string
   onClose: () => void
+  onSubmit?: () => void
   footer?: ReactNode
   overlay?: ReactNode
   children: ReactNode
@@ -20,12 +28,23 @@ export function ToolDialog({ title, closeLabel, onClose, footer, overlay, childr
     if (!dialog) return
     const opener = returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     dialog.showModal()
-    dialog.querySelector<HTMLElement>('[data-dialog-initial-focus]')?.focus({ preventScroll: true })
+    const controls = focusableControls(dialog)
+    const preferred = controls.find((element) => element.hasAttribute('data-dialog-initial-focus'))
+      ?? controls.find((element) => element.closest('.tool-dialog__body') && element.matches('input, textarea, select, [contenteditable="true"]'))
+      ?? controls.find((element) => element.closest('.tool-dialog__footer'))
+      ?? controls[0]
+    preferred?.focus({ preventScroll: true })
     return () => {
+      const hadFocus = dialog.contains(document.activeElement)
       dialog.close()
-      if (opener?.isConnected) opener.focus({ preventScroll: true })
+      if (hadFocus && opener?.isConnected && opener.getClientRects().length > 0) opener.focus({ preventScroll: true })
     }
   }, [returnFocusTo])
+
+  const content = <>
+    <div className="tool-dialog__body">{children}</div>
+    {footer && <footer className="tool-dialog__footer">{footer}</footer>}
+  </>
 
   return (
     <dialog ref={dialogRef} className="tool-dialog"
@@ -33,18 +52,12 @@ export function ToolDialog({ title, closeLabel, onClose, footer, overlay, childr
       role="dialog" aria-modal="true" aria-labelledby={titleId}
       onKeyDown={(event) => {
         event.stopPropagation()
-        if (event.key !== 'Tab' || event.defaultPrevented) return
-        const dialog = event.currentTarget
-        const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button, input, select, textarea, summary, a[href], [tabindex]'))
-          .filter((element) => element.closest('dialog') === dialog && element.tabIndex >= 0
-            && !element.matches(':disabled') && element.getClientRects().length > 0)
-        const first = controls[0]
-        const last = controls.at(-1)
-        if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
-          event.preventDefault()
-          const next = event.shiftKey ? last : first
-          next?.focus()
-        }
+        if (event.key !== 'Tab' || event.defaultPrevented || event.nativeEvent.isComposing) return
+        const controls = focusableControls(event.currentTarget)
+        const index = controls.findIndex((element) => element === document.activeElement)
+        event.preventDefault()
+        const next = event.shiftKey ? (index <= 0 ? controls.at(-1) : controls[index - 1]) : controls[index + 1] ?? controls[0]
+        next?.focus()
       }}
       onCancel={(event) => {
         event.preventDefault()
@@ -55,8 +68,7 @@ export function ToolDialog({ title, closeLabel, onClose, footer, overlay, childr
         <h2 id={titleId}>{title}</h2>
         <button className="tool-dialog-icon tool-dialog__close" type="button" aria-label={`${closeLabel} ${title}`} onClick={onClose}><X size={16} /></button>
       </header>
-      <div className="tool-dialog__body">{children}</div>
-      {footer && <footer className="tool-dialog__footer">{footer}</footer>}
+      {onSubmit ? <form className="tool-dialog__form" onSubmit={(event) => { event.preventDefault(); onSubmit() }}>{content}</form> : content}
       {overlay}
     </dialog>
   )

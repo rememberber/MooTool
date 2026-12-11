@@ -46,6 +46,27 @@
   overflow: auto;
 }
 
+.tool-dialog__form {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.tool-dialog-field {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font: inherit;
+}
+
+.tool-dialog-message + .tool-dialog-field {
+  margin-top: 12px;
+}
+
 .tool-dialog__footer {
   display: flex;
   flex: 0 0 auto;
@@ -149,6 +170,7 @@
   color: var(--text-body);
   font-size: 13px;
   line-height: 1.6;
+  white-space: pre-wrap;
 }
 
 @media (max-width: 640px) {

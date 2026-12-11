@@ -5,6 +5,7 @@ import { clipboardApi } from '../../platform/api/clipboardApi'
 import { pdfFilesApi } from '../../platform/api/pdfFilesApi'
 import type { NativePdfSource, PdfExportSession } from '../../platform/contracts/pdfFiles'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
 import { useToast } from '../../shared/ToastProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
@@ -55,6 +56,7 @@ export function PdfSurface() {
   const [outputs, setOutputs] = useState<string[]>([])
   const hasOutputs = outputs.length > 0
   const busy = progress !== undefined
+  const exportButtonBusy = busy && progress.phase !== 'confirming'
   const currentTasks = tab === 'split' ? splitTasks : mergeTasks
   const { reportError } = useToolSessionReport('pdf',
     JSON.stringify({ tab, split: splitTasks.map(taskDigest), merge: mergeTasks.map(taskDigest), busy }),
@@ -277,9 +279,9 @@ export function PdfSurface() {
         }}>
           <FilePlus2 size={14} />{t(tab === 'split' ? 'action.addSplit' : 'action.addMerge')}
         </button>
-        <button className="primary-command" type="button" disabled={busy} onClick={() => void exportSelected()}>
+        <button className="primary-command" type="button" disabled={exportButtonBusy} onClick={() => void exportSelected()}>
           {tab === 'split' ? <Split size={14} /> : <Merge size={14} />}
-          {t(busy ? 'action.processing' : tab === 'split' ? 'action.startSplit' : 'action.startMerge')}
+          {t(exportButtonBusy ? 'action.processing' : tab === 'split' ? 'action.startSplit' : 'action.startMerge')}
         </button>
       </div>
       {progress && 'completed' in progress && (
@@ -322,20 +324,17 @@ export function PdfSurface() {
 }
 
 function PdfHelp({ tab, t, onClose }: { tab: Tab; t: Translate; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => { dialog.current?.showModal() }, [])
   const title = t(`help.${tab}.title`)
   const lines = tab === 'split'
     ? (['split.1', 'split.2', 'split.3', pdfFilesApi.chooseSources ? 'split.nativeOutput' : 'split.4'] as const)
     : (['merge.1', 'merge.2', 'merge.3'] as const)
   return (
-    <dialog className="shared-dialog pdf-help" ref={dialog} role="dialog" aria-label={title} onClose={onClose}>
-      <h2>{title}</h2>
-      {lines.map((line) => <p key={line}>{t(`help.${line}`)}</p>)}
-      <footer>
-        <button className="secondary-button" type="button" onClick={() => dialog.current?.close()}>{t('action.close')}</button>
-      </footer>
-    </dialog>
+    <ToolDialog title={title} closeLabel={t('action.close')} width={620} onClose={onClose}
+      footer={<button className="tool-dialog-command" type="button" onClick={onClose}>{t('action.close')}</button>}>
+      <div className="pdf-help">
+        {lines.map((line) => <p className="tool-dialog-message" key={line}>{t(`help.${line}`)}</p>)}
+      </div>
+    </ToolDialog>
   )
 }
 

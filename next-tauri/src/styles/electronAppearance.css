@@ -710,13 +710,11 @@ select {
   color: var(--text-strong);
 }
 
-:root .shared-dialog,
 :root .desktop-dialog,
 :root .command-palette {
   backdrop-filter: blur(18px);
 }
 
-:root .shared-dialog,
 :root .desktop-dialog {
   border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
   border-radius: 13px;
@@ -724,7 +722,6 @@ select {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
-:root .shared-dialog-backdrop,
 :root .desktop-dialog-backdrop,
 :root .command-palette-backdrop {
   background: rgba(18, 18, 20, 0.24);

@@ -67,6 +67,7 @@ import { cssFontFamily } from '../../shared/fonts/systemFonts'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import { ToolDialog } from '../../shared/ToolDialog'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { toProductError } from '../../shared/errors'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
@@ -1321,22 +1322,17 @@ export function QuickNoteSurface() {
             </div>
           )}
           {infoVisible && (
-            <div className="shared-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setInfoVisible(false) }}>
-              <div className="shared-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-note-info-title">
-                <h2 id="quick-note-info-title">{t('tree.info')}</h2>
-                <dl className="quick-note-info">
-                  <div><dt>{t('info.row.path')}</dt><dd>{activeNote?.relativePath || '—'}</dd></div>
-                  <div><dt>{t('info.created')}</dt><dd>{formatNoteDate(activeNote?.createdAt, locale)}</dd></div>
-                  <div><dt>{t('info.row.modified')}</dt><dd>{formatNoteDate(activeNote?.updatedAt, locale)}</dd></div>
-                  <div><dt>{t('info.row.lines')}</dt><dd>{String(stats.lines)}</dd></div>
-                  <div><dt>{t('info.row.words')}</dt><dd>{String(stats.words)}</dd></div>
-                  <div><dt>{t('info.row.characters')}</dt><dd>{String(stats.characters)}</dd></div>
-                </dl>
-                <footer>
-                  <button className="secondary-button" type="button" onClick={() => setInfoVisible(false)}>{t('info.close')}</button>
-                </footer>
-              </div>
-            </div>
+            <ToolDialog title={t('tree.info')} closeLabel={t('info.close')} width={440} onClose={() => setInfoVisible(false)}
+              footer={<button className="tool-dialog-command" type="button" onClick={() => setInfoVisible(false)}>{t('info.close')}</button>}>
+              <dl className="quick-note-info">
+                <div><dt>{t('info.row.path')}</dt><dd>{activeNote?.relativePath || '—'}</dd></div>
+                <div><dt>{t('info.created')}</dt><dd>{formatNoteDate(activeNote?.createdAt, locale)}</dd></div>
+                <div><dt>{t('info.row.modified')}</dt><dd>{formatNoteDate(activeNote?.updatedAt, locale)}</dd></div>
+                <div><dt>{t('info.row.lines')}</dt><dd>{String(stats.lines)}</dd></div>
+                <div><dt>{t('info.row.words')}</dt><dd>{String(stats.words)}</dd></div>
+                <div><dt>{t('info.row.characters')}</dt><dd>{String(stats.characters)}</dd></div>
+              </dl>
+            </ToolDialog>
           )}
           <div
             className={`quick-note-content quick-note-content--${viewMode}${outlineVisible ? ' quick-note-content--outline' : ''}`}
@@ -1396,37 +1392,34 @@ export function QuickNoteSurface() {
         onWorkingTreeChange={reloadAfterGitChange}
       />}
       {entryAction && (
-        <div className="shared-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEntryAction(null) }}>
-          <form className="shared-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-note-entry-title" onSubmit={(event) => { event.preventDefault(); void submitEntryAction() }}>
-            <h2 id="quick-note-entry-title">{t(entryAction.mode === 'move' ? 'tree.moveTitle' : 'tree.renameTitle')}</h2>
-            <p>{t(entryAction.mode === 'move' ? 'tree.moveTarget' : 'note.createName')}</p>
-            {entryAction.mode === 'move' ? (
-              <select aria-label={t('tree.moveTarget')} value={entryAction.value} onChange={(event) => setEntryAction({ ...entryAction, value: event.target.value })}>
-                <option value="">{t('tree.moveRoot')}</option>
-                {moveDestinations(entryAction.node, notes, folders).map((path) => <option key={path} value={path}>{path}</option>)}
-              </select>
-            ) : (
-              <input autoFocus aria-label={t('note.createName')} value={entryAction.value} onChange={(event) => setEntryAction({ ...entryAction, value: event.target.value })} />
-            )}
-            <footer>
-              <button className="secondary-button" type="button" onClick={() => setEntryAction(null)}>{t('note.createCancel')}</button>
-              <button className="primary-button" type="submit" disabled={busy || (entryAction.mode === 'rename' && !entryAction.value.trim())}>{t('tree.moveApply')}</button>
-            </footer>
-          </form>
-        </div>
+        <ToolDialog title={t(entryAction.mode === 'move' ? 'tree.moveTitle' : 'tree.renameTitle')} closeLabel={t('info.close')}
+          width={440} onClose={() => setEntryAction(null)} onSubmit={() => void submitEntryAction()} footer={<>
+            <button className="tool-dialog-command" type="button" onClick={() => setEntryAction(null)}>{t('note.createCancel')}</button>
+            <button className="tool-dialog-command tool-dialog-command--primary" type="submit"
+              disabled={busy || (entryAction.mode === 'rename' && !entryAction.value.trim())}>{t('tree.moveApply')}</button>
+          </>}>
+          <p className="tool-dialog-message">{t(entryAction.mode === 'move' ? 'tree.moveTarget' : 'note.createName')}</p>
+          {entryAction.mode === 'move' ? (
+            <select className="tool-dialog-field" aria-label={t('tree.moveTarget')} value={entryAction.value}
+              onChange={(event) => setEntryAction({ ...entryAction, value: event.target.value })}>
+              <option value="">{t('tree.moveRoot')}</option>
+              {moveDestinations(entryAction.node, notes, folders).map((path) => <option key={path} value={path}>{path}</option>)}
+            </select>
+          ) : (
+            <input className="tool-dialog-field" aria-label={t('note.createName')} value={entryAction.value}
+              onChange={(event) => setEntryAction({ ...entryAction, value: event.target.value })} />
+          )}
+        </ToolDialog>
       )}
       {createMode && (
-        <div className="shared-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreateMode(null) }}>
-          <form className="shared-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-note-create-title" onSubmit={(event) => { event.preventDefault(); void (createMode === 'folder' ? submitCreateFolder() : submitCreateNote()) }}>
-            <h2 id="quick-note-create-title">{t(createMode === 'folder' ? 'folder.createTitle' : 'note.createTitle')}</h2>
-            <p>{t('note.createName')}</p>
-            <input autoFocus aria-label={t('note.createName')} value={createName} onChange={(event) => setCreateName(event.target.value)} />
-            <footer>
-              <button className="secondary-button" type="button" onClick={() => setCreateMode(null)}>{t('note.createCancel')}</button>
-              <button className="primary-button" type="submit" disabled={busy || !createName.trim()}>{t('note.createAction')}</button>
-            </footer>
-          </form>
-        </div>
+        <ToolDialog title={t(createMode === 'folder' ? 'folder.createTitle' : 'note.createTitle')} closeLabel={t('info.close')}
+          width={440} onClose={() => setCreateMode(null)} onSubmit={() => void (createMode === 'folder' ? submitCreateFolder() : submitCreateNote())} footer={<>
+            <button className="tool-dialog-command" type="button" onClick={() => setCreateMode(null)}>{t('note.createCancel')}</button>
+            <button className="tool-dialog-command tool-dialog-command--primary" type="submit" disabled={busy || !createName.trim()}>{t('note.createAction')}</button>
+          </>}>
+          <p className="tool-dialog-message">{t('note.createName')}</p>
+          <input className="tool-dialog-field" aria-label={t('note.createName')} value={createName} onChange={(event) => setCreateName(event.target.value)} />
+        </ToolDialog>
       )}
     </main>
   )

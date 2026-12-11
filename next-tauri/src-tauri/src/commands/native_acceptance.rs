@@ -1065,17 +1065,39 @@ async fn verify_pdf_split(app: &AppHandle, state: &ToolWebviewManager) -> Result
         .eval("document.querySelector('.pdf-toolbar button').click()")
         .map_err(|error| error.to_string())?;
     wait_for_pdf_rows(state, "ready").await?;
+    let split = "document.querySelector('.pdf-toolbar button.primary-command')";
+    let confirm = "document.querySelector('dialog[open] button[type=submit]')";
     webview
-        .eval(
-            r#"(() => {
-        const observer = new MutationObserver(() => {
-            const confirm = document.querySelector('.shared-dialog button[type="submit"]')
-            if (confirm) { observer.disconnect(); confirm.click() }
-        })
-        observer.observe(document.body, { childList: true, subtree: true })
-        document.querySelector('.pdf-toolbar button.primary-command').click()
-    })()"#,
+        .eval(format!("{split}.focus(); {split}.click()"))
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            &format!("{confirm} && {confirm} === document.activeElement"),
         )
+        .await?,
+        "the split confirmation did not focus its primary action",
+    )?;
+    webview
+        .eval("document.querySelector('dialog[open]').dispatchEvent(new Event('cancel', { cancelable: true }))")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            &format!("!{confirm} && {split} === document.activeElement"),
+        )
+        .await?,
+        "cancelling the split confirmation did not restore the PDF toolbar focus",
+    )?;
+    webview
+        .eval(format!("{split}.click()"))
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&webview, &format!("Boolean({confirm})")).await?,
+        "the split confirmation did not reopen",
+    )?;
+    webview
+        .eval(format!("{confirm}.click()"))
         .map_err(|error| error.to_string())?;
     wait_for_pdf_rows(state, "done").await?;
     let fixture = app

@@ -25,7 +25,7 @@ export function useWorkspaceShortcuts(activate: (shortcut: WorkspaceShortcut) =>
       if (event.defaultPrevented || event.isComposing || event.repeat) return
       const shortcut = matchesShortcut(event, shortcuts.search) ? 'search'
         : matchesShortcut(event, shortcuts.settings) ? 'settings' : undefined
-      if (!shortcut) return
+      if (!shortcut || document.querySelector('dialog[open]')) return
       event.preventDefault()
       event.stopPropagation()
       activateShortcut(shortcut)
