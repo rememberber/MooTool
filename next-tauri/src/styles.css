@@ -3919,23 +3919,6 @@ input:focus {
   font-family: inherit;
 }
 
-.notice-toast {
-  position: absolute;
-  right: 24px;
-  bottom: 24px;
-  max-width: min(440px, calc(100% - 48px));
-  padding: 12px 15px;
-  border: 1px solid #cad9f7;
-  border-radius: 9px;
-  background: #f3f7ff;
-  box-shadow: var(--shadow);
-  color: #365a9b;
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1.5;
-  text-align: left;
-}
-
 .webview-lab {
   display: flex;
   width: min(1180px, calc(100% - 56px));
@@ -6302,8 +6285,7 @@ main.http-workbench {
   background: #181b20;
 }
 
-:root[data-theme="dark"] .home-card--accent,
-:root[data-theme="dark"] .notice-toast {
+:root[data-theme="dark"] .home-card--accent {
   border-color: #324a71;
   background: #202c40;
 }

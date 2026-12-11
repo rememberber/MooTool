@@ -2439,6 +2439,74 @@ test('PDF confirms splitting, explains both tabs, and exports pages in the chose
   await expect(page.getByText('Merge complete, 4 pages')).toBeVisible()
 })
 
+test('PDF export errors stay available for copying and dismissal', async ({ page, context }) => {
+  const pdf = await PDFDocument.create()
+  pdf.addPage()
+  const openMessage = 'Processing failed: Unable to open the exported PDF\nThe file was moved.'
+  const revealMessage = 'Processing failed: The output folder is unavailable'
+  await page.route(/\/src\/platform\/api\/pdfFilesApi\.ts(?:\?|$)/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      pdfFilesApi.actOnOutput = async (_, action) => {
+        const message = action === 'open'
+          ? 'Unable to open the exported PDF\\nThe file was moved.'
+          : 'The output folder is unavailable';
+        throw { code: 'pdf_output_unavailable', message, retryable: true };
+      };
+    ` })
+  })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.clock.install()
+  await page.goto('/?surface=pdf')
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save())
+  })
+  await expect(page.getByRole('checkbox', { name: 'Select report.pdf' })).toBeChecked()
+  await page.getByRole('button', { name: 'Start split' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
+  const output = page.locator('.pdf-output-item')
+  const open = output.getByRole('button', { name: 'Open file report_split.pdf' })
+  await open.click()
+  await open.click()
+  await output.getByRole('button', { name: 'Show in folder report_split.pdf' }).click()
+  const errors = page.locator('.toast-viewport').getByRole('alert')
+  await expect(errors.locator('.toast__message')).toHaveText([openMessage, revealMessage])
+
+  await output.getByRole('button', { name: 'Copy path report_split.pdf' }).click()
+  const success = page.locator('.toast-viewport').getByRole('status')
+  await expect(success).toContainText('Output path copied')
+  await page.clock.fastForward(6_000)
+  await expect(success).toHaveCount(0)
+  await expect(errors).toHaveCount(2)
+
+  const openError = errors.filter({ hasText: 'Unable to open the exported PDF' })
+  await openError.getByRole('button', { name: 'Copy error details' }).click()
+  await expect(openError.getByRole('button', { name: 'Copied' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(openMessage)
+  await openError.getByRole('button', { name: 'Dismiss notification' }).click()
+  await expect(errors.locator('.toast__message')).toHaveText([revealMessage])
+})
+
+test('workspace errors survive tool navigation', async ({ page }) => {
+  await page.route(/\/src\/platform\/api\/historyApi\.ts(?:\?|$)/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      historyApi.record = async () => { throw new Error('Unable to record tool history'); };
+    ` })
+  })
+  await page.goto('/')
+  const navigation = page.locator('.tool-nav')
+  await navigation.getByRole('button', { name: 'Calculator', exact: true }).click()
+  const error = page.locator('.toast-viewport').getByRole('alert')
+  await expect(error).toContainText('Unable to record tool history')
+  const home = navigation.getByRole('button', { name: 'MooTool', exact: true })
+  await home.click()
+  await expect(home).toHaveAttribute('aria-current', 'page')
+  await expect(error).toBeVisible()
+  await error.getByRole('button', { name: 'Dismiss notification' }).click()
+  await expect(error).toHaveCount(0)
+})
+
 test('PDF cancellation discards staged split outputs and makes the queue editable', async ({ page }) => {
   const document = await PDFDocument.create()
   document.addPage()

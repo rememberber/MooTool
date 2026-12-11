@@ -13,7 +13,7 @@ import {
   Star,
   Settings
 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import brandLogo from '../assets/brand/mootool-logo.png'
 import { CalculatorHost } from '../features/calculator/CalculatorHost'
 import { ColorHost } from '../features/color/ColorHost'
@@ -57,6 +57,7 @@ import { WebviewLab } from '../features/webviewLab/WebviewLab'
 import { runtimeApi } from '../platform/api/runtimeApi'
 import { historyApi } from '../platform/api/historyApi'
 import { shellToolWindows } from '../platform/api/toolWindowApi'
+import { toolWebviewApis } from '../platform/api/toolWebviewApi'
 import { desktopApi, OPEN_COMMAND_PALETTE_EVENT } from '../platform/api/desktopApi'
 import { checkProductUpdate, downloadProductUpdate, useProductUpdateReady } from '../features/settings/productUpdates'
 import { OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
@@ -65,7 +66,9 @@ import { OPERATION_HISTORY_LIMIT, type OperationHistory } from '../platform/cont
 import { queueOperationRestore } from '../features/history/operationRestore'
 import type { RuntimeInfo } from '../platform/contracts/runtime'
 import type { AppLanguage } from '../platform/contracts/settings'
+import type { ManagedToolId } from '../platform/contracts/toolWebview'
 import { errorMessage, reportProductError, toProductError } from '../shared/errors'
+import { TOOL_TOAST_EVENT, useToast, type ToastNotice } from '../shared/ToastProvider'
 import { useI18n } from './i18n'
 import { useLocalizedMessages } from './localizedMessages'
 import { useWorkspaceShortcuts } from './workspaceShortcuts'
@@ -131,7 +134,6 @@ export function App() {
   const openSettings = useCallback((category?: string) => setSettingsView({ category, visible: true }), [])
   const [visitedTools, setVisitedTools] = useState<ReadonlySet<ToolId>>(() => new Set(['home']))
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo>()
-  const [notice, setNotice] = useState('')
   const [customGroupsOpen, setCustomGroupsOpen] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [commandActionRequest, setCommandActionRequest] = useState<{ actionId: CommandActionId; sequence: number } | null>(null)
@@ -142,6 +144,35 @@ export function App() {
   const [rememberCloseChoice, setRememberCloseChoice] = useState(false)
   const openToolRef = useRef<(toolId: ToolId) => void>(() => undefined)
   const hasNavigated = useRef(false)
+  const showToast = useToast()
+  const toastTarget = useRef<ManagedToolId | null>(null)
+  const workspaceOverlayOpen = settingsOpen || commandPaletteOpen || historyOpen || customGroupsOpen || closeRequest || updateOverlay.confirming || updateOverlay.notes
+
+  useLayoutEffect(() => {
+    toastTarget.current = workspaceOverlayOpen || activeTool === 'home' || activeTool === 'webview-lab' ? null : activeTool
+  }, [activeTool, workspaceOverlayOpen])
+
+  const notify = useCallback((notice: ToastNotice) => {
+    const target = toastTarget.current
+    if (!target || !window.__TAURI_INTERNALS__) {
+      showToast(notice)
+      return
+    }
+    // A docked tool is a native child WebView layered above the workbench DOM.
+    void Promise.all([toolWebviewApis[target].getSnapshot(), import('@tauri-apps/api/event')])
+      .then(async ([snapshot, { emitTo }]) => {
+        if (toastTarget.current !== target || !snapshot.visible || snapshot.placement !== 'docked'
+          || snapshot.rendererStatus !== 'ready' || !snapshot.sessionId) {
+          showToast(notice)
+          return
+        }
+        await emitTo({ kind: 'Webview', label: `tool-${target}` }, TOOL_TOAST_EVENT, notice)
+      }).catch(() => showToast(notice))
+  }, [showToast])
+
+  const reportShellError = useCallback((cause: unknown, context?: string) => {
+    notify({ tone: 'error', message: errorMessage(cause, context) })
+  }, [notify])
 
   const activateTool = useCallback((toolId: ToolId) => {
     setActiveTool(toolId)
@@ -157,16 +188,14 @@ export function App() {
     }).catch((cause: unknown) => {
       if (cancelled || hasNavigated.current) return
       activateTool('home')
-      setNotice(errorMessage(cause))
+      reportShellError(cause)
     })
     return () => { cancelled = true }
-  }, [activateTool])
+  }, [activateTool, reportShellError])
 
   useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 5_000)
-    return () => window.clearTimeout(timer)
-  }, [notice])
+    if (settingsError) notify({ tone: 'error', message: settingsError })
+  }, [notify, settingsError])
   const hideNavigationTitles = settings.layout.hideNavigationTitles
   const hiddenNavigationToolIds = new Set(settings.layout.hiddenNavigationToolIds)
   const recent = settings.tools.recent.filter(isToolId)
@@ -177,9 +206,9 @@ export function App() {
 
   useEffect(() => {
     void runtimeApi.getInfo().then(setRuntimeInfo).catch((error: unknown) => {
-      setNotice(error instanceof Error ? error.message : t('shell.readRuntimeError'))
+      notify({ tone: 'error', message: error instanceof Error ? error.message : t('shell.readRuntimeError') })
     })
-  }, [t])
+  }, [notify, t])
 
   useEffect(() => {
     if (!settingsReady || !settings.general.autoCheckUpdates || !window.__TAURI_INTERNALS__) return
@@ -192,7 +221,7 @@ export function App() {
         if (settings.general.autoDownloadUpdates && result.downloadFileName) {
           await downloadProductUpdate()
         } else {
-          setNotice(t('settings.updateAvailable', { version }))
+          notify({ tone: 'info', message: t('settings.updateAvailable', { version }) })
         }
       } catch (cause) {
         await reportProductError(toProductError(cause), 'application.update.scheduled-check')
@@ -205,7 +234,7 @@ export function App() {
       window.clearTimeout(startupTimer)
       window.clearInterval(interval)
     }
-  }, [settings.general.autoCheckUpdates, settings.general.autoDownloadUpdates, settingsReady, t])
+  }, [notify, settings.general.autoCheckUpdates, settings.general.autoDownloadUpdates, settingsReady, t])
 
   useWorkspaceShortcuts((shortcut) => {
     if (shortcut === 'search') setCommandPaletteOpen(true)
@@ -227,16 +256,16 @@ export function App() {
     })).then((unlisten) => {
       if (cancelled) unlisten()
       else dispose = unlisten
-    }).catch((cause: unknown) => setNotice(errorMessage(cause)))
+    }).catch(reportShellError)
     return () => { cancelled = true; dispose?.() }
-  }, [])
+  }, [reportShellError])
 
   useEffect(() => {
     void syncTrayQuickActions(loadCommandPaletteState(), (id) => {
       const action = commandActions.find((item) => item.id === id)
       return action ? commandLabel(action.titleKey) : id
-    }).catch((cause: unknown) => setNotice(errorMessage(cause)))
-  }, [commandLabel, settings.general.language])
+    }).catch(reportShellError)
+  }, [commandLabel, reportShellError, settings.general.language])
 
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return
@@ -253,8 +282,8 @@ export function App() {
         if (isToolId(event.payload)) openToolRef.current(event.payload)
       })
       const stopSettings = await listen<string | null>(OPEN_SETTINGS_EVENT, (event) => openSettings(event.payload ?? undefined))
-      const stopNotice = await listen<string>('mootool://tray-notice', (event) => {
-        if (event.payload) setNotice(event.payload)
+      const stopNotice = await listen<ToastNotice>('mootool://tray-notice', ({ payload }) => {
+        if (!disposed) notify(payload)
       })
       if (disposed) {
         stopAction()
@@ -265,12 +294,12 @@ export function App() {
         stops.push(stopAction, stopTool, stopSettings, stopNotice)
         await externalFilesReady()
       }
-    }).catch((cause: unknown) => setNotice(errorMessage(cause)))
+    }).catch(reportShellError)
     return () => {
       disposed = true
       stops.forEach((stop) => stop())
     }
-  }, [openSettings])
+  }, [notify, openSettings, reportShellError])
 
   useEffect(() => {
     let unlisten: (() => void) | undefined
@@ -283,12 +312,12 @@ export function App() {
     }).then((dispose) => {
       if (cancelled) dispose()
       else unlisten = dispose
-    }).catch((cause: unknown) => setNotice(errorMessage(cause)))
+    }).catch(reportShellError)
     return () => {
       cancelled = true
       unlisten?.()
     }
-  }, [])
+  }, [reportShellError])
 
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return
@@ -304,12 +333,12 @@ export function App() {
         if (cancelled) dispose()
         else unlisten = dispose
       })
-      .catch((cause: unknown) => setNotice(errorMessage(cause)))
+      .catch(reportShellError)
     return () => {
       cancelled = true
       unlisten?.()
     }
-  }, [])
+  }, [reportShellError])
 
   async function resolveClose(decision: DesktopCloseDecision): Promise<void> {
     try {
@@ -325,7 +354,7 @@ export function App() {
       await desktopApi.resolveCloseRequest(decision)
       setCloseRequest(undefined)
     } catch (cause) {
-      setNotice(errorMessage(cause))
+      reportShellError(cause)
     }
   }
 
@@ -345,18 +374,17 @@ export function App() {
     hideSettings()
     activateTool(toolId)
     if (toolId === 'home' || productToolCatalog.some((tool) => tool.id === toolId)) {
-      void desktopApi.setActiveWorkspaceTool(toolId).catch((cause: unknown) => setNotice(errorMessage(cause)))
+      void desktopApi.setActiveWorkspaceTool(toolId).catch(reportShellError)
     }
   }
 
   function openTool(toolId: ToolId): void {
     const tool = toolCatalog.find((item) => item.id === toolId)
     if (tool && !tool.ready) {
-      setNotice(t('shell.queued', { tool: toolTitle(tool) }))
+      notify({ tone: 'info', message: t('shell.queued', { tool: toolTitle(tool) }) })
       return
     }
     navigateToTool(toolId)
-    setNotice('')
     if (toolId !== 'home' && settingsReady) {
       void historyApi.record({
         id: crypto.randomUUID(),
@@ -368,14 +396,14 @@ export function App() {
         outputText: '',
         metadataJson: '{}',
         createdAt: Date.now()
-      }, OPERATION_HISTORY_LIMIT).catch((cause: unknown) => setNotice(errorMessage(cause)))
+      }, OPERATION_HISTORY_LIMIT).catch(reportShellError)
       void save((current) => ({
         ...current,
         tools: {
           ...current.tools,
           recent: [toolId, ...current.tools.recent.filter((item) => item !== toolId)].slice(0, 5)
         }
-      })).catch((cause: unknown) => setNotice(errorMessage(cause)))
+      })).catch(reportShellError)
     }
   }
   openToolRef.current = openTool
@@ -390,12 +418,12 @@ export function App() {
     try {
       await queueOperationRestore(entry)
     } catch (error) {
-      setNotice(errorMessage(error, 'history.restore.queue'))
+      reportShellError(error, 'history.restore.queue')
       return
     }
     navigateToTool(toolId)
     setHistoryOpen(false)
-    setNotice(t('history.summary.restored', { tool: resolveToolName(toolId) }))
+    notify({ tone: 'success', message: t('history.summary.restored', { tool: resolveToolName(toolId) }) })
   }
 
   function resolveToolName(toolId: ToolId): string {
@@ -408,7 +436,7 @@ export function App() {
     void save((current) => ({
       ...current,
       layout: { ...current.layout, hideNavigationTitles: !current.layout.hideNavigationTitles }
-    })).catch((cause: unknown) => setNotice(errorMessage(cause)))
+    })).catch(reportShellError)
   }
 
   function toggleFavorite(toolId: ToolId): void {
@@ -424,7 +452,7 @@ export function App() {
             : [toolId, ...current.tools.favorites].slice(0, 50)
         }
       }
-    }).catch((cause: unknown) => setNotice(errorMessage(cause)))
+    }).catch(reportShellError)
   }
 
   function windowAction(toolId: ToolId, title: string): NavWindowAction | undefined {
@@ -441,7 +469,7 @@ export function App() {
         const visible = activeTool === toolId && !workspaceOverlayOpen
         const { x, y, width, height } = bounds
         void toolWindows.toggle(toolId, { x, y, width, height }, visible)
-          .catch((cause: unknown) => setNotice(errorMessage(cause)))
+          .catch(reportShellError)
       }
     }
   }
@@ -450,7 +478,7 @@ export function App() {
     void save((current) => ({
       ...current,
       general: { ...current.general, language }
-    })).catch((cause: unknown) => setNotice(errorMessage(cause)))
+    })).catch(reportShellError)
   }
 
   const shellClassName = [
@@ -463,7 +491,6 @@ export function App() {
     settingsOpen ? 'app-shell--settings' : '',
     `app-shell--nav-${settings.layout.navigationStyle}`
   ].filter(Boolean).join(' ')
-  const workspaceOverlayOpen = settingsOpen || commandPaletteOpen || historyOpen || customGroupsOpen || closeRequest || updateOverlay.confirming || updateOverlay.notes
   const showUpdateNotesPlaceholder = updateOverlay.notes && !settingsOpen && activeTool !== null && activeTool !== 'home'
     && (activeTool === 'webview-lab' || !toolWindows.detached.has(activeTool))
 
@@ -641,11 +668,6 @@ export function App() {
             <SettingsSurface active={settingsOpen} categoryRequest={settingsView} onBack={() => setSettingsView(undefined)} />
           </Suspense>
         </div>}
-        {(notice || settingsError) && (
-          <button className="notice-toast" type="button" role={settingsError ? 'alert' : 'status'} aria-live={settingsError ? 'assertive' : 'polite'} onClick={() => setNotice('')}>
-            {notice || settingsError}
-          </button>
-        )}
         {customGroupsOpen && <CustomGroupDialog onClose={() => setCustomGroupsOpen(false)} />}
         <CommandPalette
           open={commandPaletteOpen}
@@ -655,7 +677,7 @@ export function App() {
           onOpenImportedTool={(toolId) => {
             openTool(toolId)
             if (toolWindows.detached.has(toolId)) {
-              void shellToolWindows.focus(toolId).catch((cause: unknown) => setNotice(errorMessage(cause)))
+              void shellToolWindows.focus(toolId).catch(reportShellError)
             }
           }}
           onOpenHistory={() => { setCommandPaletteOpen(false); setHistoryOpen(true) }}

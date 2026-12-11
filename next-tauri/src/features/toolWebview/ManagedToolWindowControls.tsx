@@ -8,6 +8,8 @@ import { useWorkspaceShortcuts } from '../../app/workspaceShortcuts'
 import { openWorkspaceShortcut } from '../../platform/api/desktopApi'
 import { subscribeToolPlacement } from '../../platform/api/toolWindowApi'
 import type { ToolWebviewSnapshot } from '../../platform/contracts/toolWebview'
+import { errorMessage } from '../../shared/errors'
+import { useToast } from '../../shared/ToastProvider'
 import { toolWebviewMessages } from './toolWebviewMessages'
 
 export function ManagedToolWindowControls({ surface }: { surface: string }) {
@@ -18,13 +20,17 @@ export function ManagedToolWindowControls({ surface }: { surface: string }) {
 function WindowControls({ surface }: { surface: string }) {
   const { t } = useLocalizedMessages(toolWebviewMessages)
   const { t: common } = useI18n()
+  const showToast = useToast()
   const [detached, setDetached] = useState(false)
   const [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState(false)
-  const [error, setError] = useState('')
+
+  function reportWindowError(cause: unknown) {
+    showToast({ tone: 'error', message: errorMessage(cause, 'tool.window.action') })
+  }
 
   useWorkspaceShortcuts((shortcut) => {
-    void openWorkspaceShortcut(shortcut).catch((cause: unknown) => setError(String(cause)))
+    void openWorkspaceShortcut(shortcut).catch(reportWindowError)
   })
 
   useEffect(() => {
@@ -52,12 +58,11 @@ function WindowControls({ surface }: { surface: string }) {
 
   async function toggle(): Promise<void> {
     setBusy(true)
-    setError('')
     try {
       const snapshot = await invoke<ToolWebviewSnapshot>('toggle_own_tool_webview')
       setDetached(snapshot.placement === 'detached')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      reportWindowError(cause)
     } finally {
       setBusy(false)
     }
@@ -78,10 +83,9 @@ function WindowControls({ surface }: { surface: string }) {
       }}>
         <button autoFocus type="button" className="toolbar-button" role="menuitem" onClick={() => {
           setMenu(false)
-          void invoke('close_own_tool_webview').catch((cause: unknown) => setError(String(cause)))
+          void invoke('close_own_tool_webview').catch(reportWindowError)
         }}>{common('settings.close')}</button>
       </div>}
-      {error && <button type="button" className="tool-window-toggle-menu toolbar-button" role="alert" onClick={() => setError('')}>{error}</button>}
     </div>
   )
 }

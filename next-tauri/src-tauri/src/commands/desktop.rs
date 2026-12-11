@@ -46,7 +46,7 @@ const MENU_TRANSLATION: &str = "mootool-tray-translation";
 const TRAY_COMMAND_PREFIX: &str = "mootool-command:";
 const TRAY_HOST_PREFIX: &str = "mootool-host:";
 const ACTIVE_HOST_FILE_NAME: &str = "active-host-id";
-const TRAY_NOTICE_EVENT: &str = "mootool://tray-notice";
+pub(super) const TRAY_NOTICE_EVENT: &str = "mootool://tray-notice";
 const TRAY_ACTION_IDS: &[&str] = &[
     "uuid",
     "timestamp",
@@ -393,8 +393,12 @@ fn switch_host_from_tray(app: &AppHandle, host_id: i64) -> Result<(), String> {
     let body = menu_labels(language)
         .tray_host_switched
         .replace("{name}", &name);
-    app.emit_to("main", TRAY_NOTICE_EVENT, body)
-        .map_err(|error| format!("failed to report host switch: {error}"))?;
+    app.emit_to(
+        "main",
+        TRAY_NOTICE_EVENT,
+        serde_json::json!({ "message": body, "tone": "success" }),
+    )
+    .map_err(|error| format!("failed to report host switch: {error}"))?;
     Ok(())
 }
 
@@ -666,7 +670,11 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
                             .await
                     {
                         let _ = show_main_window(&app);
-                        let _ = app.emit_to("main", TRAY_NOTICE_EVENT, error);
+                        let _ = app.emit_to(
+                            "main",
+                            TRAY_NOTICE_EVENT,
+                            serde_json::json!({ "message": error, "tone": "error" }),
+                        );
                     }
                 });
                 Ok(())

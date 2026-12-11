@@ -4,6 +4,7 @@
   "description": "IPC boundary for owned child tool WebViews.",
   "webviews": [
     "tool-calculator",
+    "tool-batch-rename",
     "tool-color",
     "tool-config",
     "tool-cron",
@@ -13,6 +14,7 @@
     "tool-image",
     "tool-encode",
     "tool-editor-lab",
+    "tool-file-preview",
     "tool-json",
     "tool-message-board",
     "tool-network",

@@ -9,6 +9,7 @@ import { SettingsProvider } from './features/settings/SettingsProvider'
 import { ToolProbePage } from './features/webviewLab/ToolProbePage'
 import { ManagedToolWindowControls } from './features/toolWebview/ManagedToolWindowControls'
 import { DesktopDialogProvider } from './shared/DesktopDialogProvider'
+import { ToastProvider } from './shared/ToastProvider'
 import './styles.css'
 import './styles/electronAppearance.css'
 import './styles/interfaceStyles.css'
@@ -114,6 +115,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <SettingsProvider>
       <EscapeHidesWindow />
+      <ToastProvider>
       <DesktopDialogProvider>
       {surface && Boolean(window.__TAURI_INTERNALS__) && <ManagedToolWindowControls surface={surface} />}
       {surface === 'color-picker'
@@ -258,6 +260,7 @@ createRoot(document.getElementById('root')!).render(
           ? <ToolProbePage />
           : <App />}
       </DesktopDialogProvider>
+      </ToastProvider>
     </SettingsProvider>
   </StrictMode>
 )

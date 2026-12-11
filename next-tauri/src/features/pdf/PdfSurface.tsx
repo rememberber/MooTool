@@ -1,11 +1,12 @@
 import { CircleHelp, FilePlus2, GripVertical, Merge, Play, Split, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { pdfFilesApi } from '../../platform/api/pdfFilesApi'
 import type { NativePdfSource, PdfExportSession } from '../../platform/contracts/pdfFiles'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { toProductError } from '../../shared/errors'
+import { useToast } from '../../shared/ToastProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { PdfPageRangeError, splitOutputName, type PdfSplitRule } from './pageRanges'
@@ -32,16 +33,18 @@ type Progress = { phase: 'confirming' | 'choosing' } | {
   completed: number
   total: number
 }
-type Summary = { kind: 'done' | 'cancelled' | 'error'; text: string }
+type Summary = { kind: 'done' | 'cancelled'; text: string }
 type Translate = ReturnType<typeof useLocalizedMessages<typeof pdfMessages>>['t']
 
 export function PdfSurface() {
   const { t } = useLocalizedMessages(pdfMessages)
   const dialog = useDesktopDialog()
+  const showToast = useToast()
   const input = useRef<HTMLInputElement>(null)
   const activeJob = useRef<AbortController | null>(null)
   const splitTab = useRef<HTMLButtonElement>(null)
   const mergeTab = useRef<HTMLButtonElement>(null)
+  const outputStrip = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState<Tab>('split')
   const [splitTasks, setSplitTasks] = useState<SplitTask[]>([])
   const [mergeTasks, setMergeTasks] = useState<PdfTask[]>([])
@@ -50,6 +53,7 @@ export function PdfSurface() {
   const [cancelling, setCancelling] = useState(false)
   const [summary, setSummary] = useState<Summary>()
   const [outputs, setOutputs] = useState<string[]>([])
+  const hasOutputs = outputs.length > 0
   const busy = progress !== undefined
   const currentTasks = tab === 'split' ? splitTasks : mergeTasks
   const { reportError } = useToolSessionReport('pdf',
@@ -59,6 +63,26 @@ export function PdfSurface() {
   const recordOperation = useOperationHistory('pdf')
 
   useEffect(() => () => activeJob.current?.abort(), [])
+
+  useLayoutEffect(() => {
+    const strip = outputStrip.current
+    if (!hasOutputs || !strip) return
+    const style = document.documentElement.style
+    const updateInset = () => {
+      const { height, top } = strip.getBoundingClientRect()
+      const inset = height > 0 ? Math.max(0, window.innerHeight - top) : 0
+      style.setProperty('--toast-bottom-inset', `${inset}px`)
+    }
+    const observer = new ResizeObserver(updateInset)
+    updateInset()
+    observer.observe(strip)
+    window.addEventListener('resize', updateInset)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', updateInset)
+      style.removeProperty('--toast-bottom-inset')
+    }
+  }, [hasOutputs])
 
   function startJob(initial: Progress): AbortSignal {
     const job = new AbortController()
@@ -78,7 +102,7 @@ export function PdfSurface() {
     const text = cause instanceof PdfPageRangeError
       ? t(`error.${cause.code}`, cause.values)
       : toProductError(cause).message
-    setSummary({ kind: 'error', text })
+    showToast({ tone: 'error', message: t('notice.processingFailed', { message: text }) })
     return text
   }
 
@@ -134,7 +158,7 @@ export function PdfSurface() {
     if (activeJob.current) return
     const selected = currentTasks.filter((task) => task.selected)
     if (selected.length < (tab === 'split' ? 1 : 2)) {
-      setSummary({ kind: 'error', text: t(tab === 'split' ? 'error.selectSplit' : 'error.selectMerge') })
+      showToast({ tone: 'error', message: t(tab === 'split' ? 'error.selectSplit' : 'error.selectMerge') })
       return
     }
     const signal = startJob({ phase: tab === 'split' ? 'confirming' : 'choosing' })
@@ -271,10 +295,10 @@ export function PdfSurface() {
       <div className="pdf-table-wrap" id="pdf-task-panel" role="tabpanel" aria-labelledby={`pdf-tab-${tab}`} inert={busy}>
         {tab === 'split' ? <SplitTable tasks={splitTasks} setTasks={setSplitTasks} t={t} /> : <MergeTable tasks={mergeTasks} setTasks={setMergeTasks} t={t} />}
       </div>
-      {summary && <p className={`pdf-operation-summary pdf-status--${summary.kind}`} role={summary.kind === 'error' ? 'alert' : 'status'}>{summary.text}</p>}
-      <div className="pdf-output-strip pdf-output-strip--results">
+      {summary && <p className={`pdf-operation-summary pdf-status--${summary.kind}`} role="status">{summary.text}</p>}
+      <div className="pdf-output-strip pdf-output-strip--results" ref={outputStrip}>
         <span>{t('output.title')}</span>
-        {!outputs.length && <em>—</em>}
+        {!hasOutputs && <em>—</em>}
         {outputs.map((path, index) => (
           <div className="pdf-output-item" key={`${index}:${path}`}>
             <code title={path}>{path}</code>
@@ -285,7 +309,7 @@ export function PdfSurface() {
                 }}>{t(`output.${action}`)}</button>
               ))}
               <button className="secondary-button" type="button" disabled={busy} aria-label={`${t('output.copy')} ${path}`} onClick={() => {
-                void clipboardApi.writeText(path).then(() => setSummary({ kind: 'done', text: t('output.copied') })).catch(fail)
+                void clipboardApi.writeText(path).then(() => showToast({ tone: 'success', message: t('output.copied') })).catch(fail)
               }}>{t('output.copy')}</button>
             </div>
           </div>

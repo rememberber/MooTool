@@ -2167,7 +2167,7 @@ async fn exercise_isolation(app: &AppHandle) -> Result<String, String> {
     close_and_wait(app, cold_tool).await;
     verify_workspace_restore(app, &shell).await?;
     Ok(format!(
-        "isolated sessions {} and {}; cold open, window close, detached geometry, workspace restore and tool shortcuts passed",
+        "isolated sessions {} and {}; cold open, window close, detached geometry, workspace restore, tool shortcuts and notifications passed",
         calculator.session_id.unwrap_or_default(),
         json.session_id.unwrap_or_default()
     ))
@@ -2250,6 +2250,24 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
         .await?,
         "dismissing the command palette did not restore the docked editor focus",
     )?;
+    tokio::time::timeout(SESSION_TIMEOUT, async {
+        while !state.snapshot(tool_id).visible {
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| "calculator did not become visible after the command palette closed")?;
+    app.emit_to(
+        shell.label(),
+        super::desktop::TRAY_NOTICE_EVENT,
+        serde_json::json!({ "message": "Native acceptance notification", "tone": "error" }),
+    )
+    .map_err(|error| error.to_string())?;
+    let notification = r#"Array.from(document.querySelectorAll('.toast--error')).find(toast => toast.querySelector('.toast__message').textContent === 'Native acceptance notification')"#;
+    require(
+        wait_for_webview_predicate(&tool, &format!("Boolean({notification})")).await?,
+        "main workspace notification did not reach the visible docked WebView",
+    )?;
 
     detach_tool_webview_owned(app, state.inner(), tool_id).map_err(|error| error.to_string())?;
     tool.eval(format!(r#"
@@ -2273,6 +2291,21 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
         "settings shortcut changed the detached tool placement",
     )?;
     assert_session_preserved(&before, &detached, "workspace shortcuts")?;
+    let background_tool = app
+        .get_webview(ManagedToolId::Json.webview_label())
+        .ok_or("background JSON WebView is unavailable")?;
+    require(
+        wait_for_webview_predicate(&background_tool, &format!("!({notification})")).await?,
+        "the workspace notification reached the background JSON WebView",
+    )?;
+    tool.eval(format!(
+        "({notification})?.querySelector('.toast__dismiss').click()"
+    ))
+    .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&tool, &format!("!({notification})")).await?,
+        "detached WebView notification could not be dismissed",
+    )?;
     dock_tool_webview_with_visibility(app, state.inner(), tool_id, acceptance_bounds(), false)
         .map_err(|error| error.to_string())?;
     Ok(())

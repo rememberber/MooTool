@@ -844,14 +844,6 @@ select {
 :root .accent-swatch--red { background: #c96761; }
 :root .accent-swatch--purple { background: #8a72b5; }
 
-:root .notice-toast {
-  color: var(--text-strong);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-control);
-  border-radius: 10px;
-  box-shadow: 0 12px 30px var(--shadow-color);
-}
-
 button:disabled,
 select:disabled {
   opacity: 0.42;

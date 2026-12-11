@@ -3,6 +3,7 @@ import { defineMessages } from '../../app/localizedMessages'
 export const pdfMessages = defineMessages({
   'zh-CN': {
     'notice.splitDone': '拆分完成，共输出 {pages} 页',
+    'notice.processingFailed': '处理失败：{message}',
     'notice.mergeDone': '合并完成，共 {pages} 页',
     'table.empty': '尚未添加 PDF 任务',
     'table.pageRange': '处理页码',
@@ -77,6 +78,7 @@ export const pdfMessages = defineMessages({
   },
   'en-US': {
     'notice.splitDone': 'Split complete, {pages} pages written',
+    'notice.processingFailed': 'Processing failed: {message}',
     'notice.mergeDone': 'Merge complete, {pages} pages',
     'table.empty': 'No PDF tasks added',
     'table.pageRange': 'Input pages',
@@ -151,6 +153,7 @@ export const pdfMessages = defineMessages({
   },
   'ja-JP': {
     'notice.splitDone': '分割完了、{pages} ページを出力しました',
+    'notice.processingFailed': '処理に失敗しました: {message}',
     'notice.mergeDone': '結合完了、全 {pages} ページ',
     'table.empty': 'PDF タスクがありません',
     'table.pageRange': '対象ページ',
