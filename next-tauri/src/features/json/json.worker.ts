@@ -45,26 +45,8 @@ function execute(task: JsonTask): JsonTaskResult<JsonTask> {
     case 'unescape': return unescapeJsonString(input)
     case 'escapeText': return escapeJavaString(input)
     case 'unescapeText': return unescapeJsonText(input)
-    case 'query': return queryJsonPath(input, task.path) ?? 'undefined'
-    case 'paths': return listJsonPaths(input).map(({ value, ...entry }) => ({ ...entry, preview: valuePreview(value) }))
-  }
-}
-
-function valuePreview(value: unknown): string {
-  const limit = 2_000
-  function clip(text: string): string {
-    return text.length > limit ? `${text.slice(0, limit)}…` : text
-  }
-  if (typeof value === 'string') return clip(value)
-  let visited = 0
-  try {
-    const output = JSON.stringify(value, (_key, child) => {
-      if (++visited > 64) throw new RangeError()
-      return typeof child === 'string' ? clip(child) : child
-    }, 2)
-    return typeof output === 'string' ? clip(output) : ''
-  } catch {
-    return Array.isArray(value) ? '[…]' : '{…}'
+    case 'query': return queryJsonPath(input, task.path)
+    case 'paths': return listJsonPaths(input)
   }
 }
 

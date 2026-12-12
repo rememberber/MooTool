@@ -110,6 +110,23 @@ describe('Tauri JSON tools', () => {
     expect(() => unescapeJsonText('trailing\\')).toThrow()
   })
 
+  it('resolves literal picker paths with punctuation and operator-like property names', () => {
+    for (const key of ['user.id', 'tags[0]', 'a"b', "O'Neil", '', '*', 'a\\b', '@test', 'x;y', '__proto__']) {
+      const input = JSON.stringify({ items: [{ [key]: 'chosen', other: false }] })
+      const entry = listJsonPaths(input).find((item) => item.value === 'chosen')!
+      expect(queryJsonPath(input, entry.path)).toBe('"chosen"')
+    }
+    expect(queryJsonPath('null', '$')).toBe('null')
+    expect(queryJsonPath('{}', '$.constructor')).toBe('undefined')
+  })
+
+  it('keeps JSONPath expressions working alongside picker paths', () => {
+    const input = '{"items":[{"n":2},{"n":3},{"n":4}]}'
+    expect(JSON.parse(queryJsonPath(input, '$.items[*].n'))).toEqual([2, 3, 4])
+    expect(JSON.parse(queryJsonPath(input, '$.items[?(@.n > 2)].n'))).toEqual([3, 4])
+    expect(JSON.parse(queryJsonPath(input, '$..n'))).toEqual([2, 3, 4])
+  })
+
   it('lists selectable JSONPath entries for nested values', () => {
     expect(listJsonPaths('{"users":[{"name":"Moo"}]}').map((entry) => entry.path)).toEqual(['$', '$.users', '$.users[0]', '$.users[0].name'])
   })

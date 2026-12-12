@@ -93,8 +93,9 @@ import { FontSelect } from '../../shared/components/FontSelect'
 import { recordJsonVaultActivity, setJsonVaultEditorDirty } from '../settings/vaultCheckpoints'
 import { describeJsonSession } from './jsonSession'
 import { jsonMessages } from './jsonMessages'
-import { formatJson, validateJson, JsonToolError } from './jsonTools'
-import { JsonTaskError, runJsonTask, type JsonInspection, type JsonPathPreview, type JsonTask, type JsonTaskResult } from './jsonTask'
+import { JsonPathPicker } from './JsonPathPicker'
+import { formatJson, validateJson, JsonToolError, type JsonPathEntry } from './jsonTools'
+import { JsonTaskError, runJsonTask, type JsonInspection, type JsonTask, type JsonTaskResult } from './jsonTask'
 import './jsonDialogs.css'
 
 type JsonMessageKey = LocalizedMessageKey<typeof jsonMessages>
@@ -117,41 +118,6 @@ const jsonHistorySummary: Partial<Record<JsonMessageKey, JsonMessageKey>> = {
   'notice.toJson': 'history.toJson',
   'notice.toBean': 'history.toBean',
   'notice.beanToJson': 'history.beanToJson'
-}
-
-function JsonPathPicker({ entries, selectedPath, onClose, onChoose }: {
-  entries: JsonPathPreview[]
-  selectedPath: string
-  onClose: () => void
-  onChoose: (path: string) => void
-}) {
-  const { t } = useLocalizedMessages(jsonMessages)
-  const [selected, setSelected] = useState(entries.some((entry) => entry.path === selectedPath) ? selectedPath : '$')
-  const current = entries.find((entry) => entry.path === selected)
-  return (
-    <ToolDialog title={t('pathPicker.title')} closeLabel={t('find.close')} onClose={onClose} footer={
-      <>
-        <button className="tool-dialog-command" type="button" onClick={onClose}>{t('dialog.cancel')}</button>
-        <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={!current}
-          onClick={() => { if (current) onChoose(current.path) }}>{t('pathPicker.use')}</button>
-      </>
-    }>
-      <div className="json-path-picker-list">
-        {entries.map((entry) => (
-          <button type="button" key={entry.path} aria-pressed={entry.path === selected}
-            data-dialog-initial-focus={entry.path === selected ? true : undefined}
-            onClick={() => setSelected(entry.path)} onDoubleClick={() => onChoose(entry.path)}>
-            <span style={{ paddingInlineStart: Math.min(entry.depth, 14) * 14 }}>{entry.label}</span>
-            <code>{entry.path}</code>
-          </button>
-        ))}
-      </div>
-      <dl className="json-path-picker-preview">
-        <dt>{t('pathPicker.path')}</dt><dd><code>{current?.path ?? ''}</code></dd>
-        <dt>{t('pathPicker.preview')}</dt><dd><pre>{current?.preview ?? ''}</pre></dd>
-      </dl>
-    </ToolDialog>
-  )
 }
 
 const jsonEditorLayout = { id: 'json-two-pane', sizes: [190, 800], minimums: [150, 360] }
@@ -227,7 +193,7 @@ export function JsonToolSurface() {
   formatOptionsRef.current = formatOptions
   const [className, setClassName] = useState('Root')
   const [jsonPath, setJsonPath] = useState('$')
-  const [pathEntries, setPathEntries] = useState<JsonPathPreview[]>()
+  const [pathEntries, setPathEntries] = useState<JsonPathEntry[]>()
   const [inspection, setInspection] = useState<{ input: string; details: boolean; ignoreCase: boolean } & (
     { result: JsonInspection } | { error: unknown }
   )>()
@@ -1951,7 +1917,7 @@ export function JsonToolSurface() {
         setPathEntries(undefined)
       }} />}
       {outputDialog && (
-        <ToolDialog title={outputDialog.title} closeLabel={t('find.close')} onClose={() => setOutputDialog(null)} footer={
+        <ToolDialog width={640} title={outputDialog.title} closeLabel={t('find.close')} onClose={() => setOutputDialog(null)} footer={
           <>
             <button className="tool-dialog-command" type="button" data-dialog-initial-focus onClick={() => {
               void copyContent(outputDialog.value)
@@ -1962,11 +1928,14 @@ export function JsonToolSurface() {
             </button>
           </>
         }>
-          <label className="json-dialog-editor">{t('dialog.output')}<textarea readOnly spellCheck={false} value={outputDialog.value} /></label>
+          <label className="json-dialog-editor">
+            <span>{t('dialog.output')}</span>
+            <textarea readOnly spellCheck={false} value={outputDialog.value} />
+          </label>
         </ToolDialog>
       )}
       {inputConversion && (
-        <ToolDialog title={t(inputConversion === 'xmlToJson' ? 'history.toJson' : 'history.beanToJson')}
+        <ToolDialog width={640} title={t(inputConversion === 'xmlToJson' ? 'history.toJson' : 'history.beanToJson')}
           closeLabel={t('find.close')} onClose={closeInputConversion} footer={
             <>
               <button className="tool-dialog-command" type="button" onClick={closeInputConversion}>{t('dialog.cancel')}</button>
@@ -1976,7 +1945,8 @@ export function JsonToolSurface() {
               </button>
             </>
           }>
-          <label className="json-dialog-editor">{t('dialog.input')}
+          <label className="json-dialog-editor">
+            <span>{t('dialog.input')}</span>
             <textarea data-dialog-initial-focus spellCheck={false} value={conversionInput} onChange={(event) => {
               setConversionError('')
               setConversionInput(event.currentTarget.value)

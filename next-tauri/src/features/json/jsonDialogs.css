@@ -1,71 +1,120 @@
 .json-dialog-editor {
-  display: grid;
-  gap: 8px;
-}
-
-.json-dialog-editor textarea,
-.json-path-picker-preview pre {
-  min-width: 0;
-  padding: 10px;
-  color: var(--editor-text);
-  background: var(--editor-surface, var(--surface));
-  border: 1px solid var(--border-control);
-  border-radius: 6px;
-  font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  display: flex;
+  min-height: min(360px, max(140px, calc(82vh - 164px)));
+  flex-direction: column;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .json-dialog-editor textarea {
-  min-height: min(40vh, 240px);
+  width: 100%;
+  min-height: min(330px, max(110px, calc(82vh - 194px)));
+  padding: 12px;
   resize: vertical;
+  color: var(--editor-text);
+  background: var(--workspace);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  font: 12px/1.55 "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+}
+
+.json-path-picker {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(300px, 1.1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: max(190px, calc(82vh - 154px));
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  overflow: hidden;
 }
 
 .json-path-picker-list {
-  display: grid;
-  max-height: min(36vh, 280px);
+  min-width: 0;
+  padding: 6px;
   overflow: auto;
-  border: 1px solid var(--border-control);
-  border-radius: 6px;
+  border-inline-end: 1px solid var(--border-soft);
+}
+
+.json-path-picker-list > div {
+  position: relative;
 }
 
 .json-path-picker-list button {
   display: grid;
-  grid-template-columns: minmax(100px, 0.7fr) minmax(0, 1fr);
-  gap: 10px;
-  padding: 7px 10px;
+  position: absolute;
+  grid-template-columns: minmax(70px, auto) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 4px 8px;
   color: var(--text-body);
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--border-soft);
+  border-radius: 5px;
   text-align: left;
+  cursor: pointer;
+  font-size: 12px;
 }
 
 .json-path-picker-list button:hover,
 .json-path-picker-list button[aria-pressed='true'] {
-  background: var(--control-active);
+  background: var(--control);
 }
 
 .json-path-picker-list button > * {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.json-path-picker-list small,
+.json-path-picker-preview span {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
 .json-path-picker-preview {
   display: grid;
-  gap: 6px;
-  margin-bottom: 0;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  gap: 7px;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px;
 }
 
-.json-path-picker-preview dd,
+.json-path-picker-preview code,
 .json-path-picker-preview pre {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.json-path-picker-preview pre {
-  max-height: 15vh;
+  margin: 0 0 8px;
+  color: var(--editor-text);
+  font: 11px ui-monospace, Menlo, Consolas, monospace;
   overflow: auto;
-  white-space: pre-wrap;
+  white-space: pre;
+}
+
+.json-path-picker-preview pre {
+  padding: 10px;
+  background: var(--workspace);
+  border-radius: 6px;
+}
+
+@media (max-width: 664px) {
+  .json-path-picker {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(72px, 1fr) minmax(144px, 1fr);
+    height: clamp(220px, calc(100vh - 196px), 480px);
+  }
+
+  .json-path-picker-list {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .json-path-picker-preview {
+    padding: 8px;
+    gap: 4px;
+  }
 }
 
 .json-dialog-error {

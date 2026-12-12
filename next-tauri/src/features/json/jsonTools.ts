@@ -58,7 +58,7 @@ export function findDuplicateJsonKeys(input: string, ignoreCase = false): string
 export function listJsonPaths(input: string): JsonPathEntry[] {
   const entries: JsonPathEntry[] = []
   collectJsonPaths(parseJson(input), '$', '$', 0, entries)
-  return entries.slice(0, 5000)
+  return entries
 }
 
 export function javaBeanToJson(input: string): string {
@@ -100,19 +100,29 @@ export function validateJson(input: string): JsonValidation {
   }
 }
 
-export function queryJsonPath(input: string, path: string): string | undefined {
-  if (!path.trim()) {
-    throw new JsonToolError('pathEmpty')
+// The picker emits JSON-quoted keys. Treat those names literally, even when a
+// key contains JSONPath operators such as "*" or a closing bracket.
+function resolveJsonPath(root: unknown, path: string): unknown {
+  const token = /\.([a-zA-Z_$][\w$]*)|\[(\d+|"(?:[^"\\]|\\.)*")\]/y
+  let value = root
+  let offset = path.startsWith('$') ? 1 : 0
+  while (offset > 0 && offset < path.length) {
+    token.lastIndex = offset
+    const part = token.exec(path)
+    if (!part) break
+    const key = part[1] ?? (part[2].startsWith('"') ? JSON.parse(part[2]) as string : part[2])
+    value = value !== null && typeof value === 'object' && Object.hasOwn(value, key)
+      ? (value as Record<string, unknown>)[key] : undefined
+    offset = token.lastIndex
   }
-  const result = JSONPath({
-    path: path.trim(),
-    json: parseJson(input) as object,
-    wrap: false
-  })
-  if (result === undefined) return 'undefined'
-  return typeof result === 'string'
-    ? JSON.stringify(result)
-    : JSON.stringify(result, null, 2)
+  if (offset === path.length) return value
+  return JSONPath({ path, json: root as object, wrap: false })
+}
+
+export function queryJsonPath(input: string, path: string): string {
+  if (!path.trim()) throw new JsonToolError('pathEmpty')
+  const result = resolveJsonPath(parseJson(input), path.trim())
+  return result === undefined ? 'undefined' : JSON.stringify(result, null, 2)
 }
 
 export function escapeJsonString(input: string): string {
@@ -229,7 +239,6 @@ function sortJsonValue(value: unknown, ignoreCase = false): unknown {
 }
 
 function collectJsonPaths(value: unknown, path: string, label: string, depth: number, entries: JsonPathEntry[]): void {
-  if (entries.length >= 5000) return
   entries.push({ path, label, value, depth })
   if (Array.isArray(value)) {
     value.forEach((item, index) => collectJsonPaths(item, `${path}[${index}]`, `[${index}]`, depth + 1, entries))

@@ -15,9 +15,8 @@ export type JsonInspection = ({ status: 'idle' } | { status: 'valid'; rootType: 
   duplicates: string[]
 }
 
-export type JsonPathPreview = Omit<JsonPathEntry, 'value'> & { preview: string }
 export type JsonTaskResult<T extends JsonTask> = T extends { kind: 'inspect' } ? JsonInspection
-  : T extends { kind: 'paths' } ? JsonPathPreview[]
+  : T extends { kind: 'paths' } ? JsonPathEntry[]
   : string
 
 type TaskErrorKey = 'workerTimeout' | 'workerFailed'

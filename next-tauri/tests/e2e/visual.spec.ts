@@ -356,6 +356,30 @@ test('JSON resizers and conversion panel are keyboard reachable', async ({ page 
   await expect(more).toBeFocused()
 })
 
+test('JSON visual path picker shows the selected subtree alongside its path', async ({ page }) => {
+  await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath: '/fixtures/json',
+        files: [{ relativePath: 'sample.json', sizeBytes: 84, modifiedAt: 1 }] });
+      vaultApi.read = async relativePath => ({ relativePath, fingerprint: relativePath, modifiedAt: 1,
+        content: JSON.stringify({ name: 'MooTool', tools: [{ name: 'JSON', local: true }, { name: 'PDF', local: true }] }) });
+    ` })
+  })
+  await open(page, '/?surface=json')
+  await page.getByRole('button', { name: '更多工具', exact: true }).click()
+  await page.getByRole('button', { name: '可视化选择' }).click()
+  const picker = page.getByRole('dialog', { name: '选择 JSON Path' })
+  const tools = picker.getByRole('button', { name: /^tools.*\$\.tools$/ })
+  await tools.click()
+  await expect(picker.locator('pre')).toContainText('PDF')
+  await page.mouse.move(0, 0)
+  await expect(picker).toHaveScreenshot('json-path-picker-zh-light.png', visualScreenshotOptions)
+  await tools.dblclick()
+  await expect(picker).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'JSONPath' })).toHaveValue('$.tools')
+})
+
 test('tool surfaces load on first visit instead of at shell startup', async ({ page }) => {
   const requested = new Set<string>()
   page.on('request', (request) => requested.add(request.url()))
