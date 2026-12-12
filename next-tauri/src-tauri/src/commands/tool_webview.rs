@@ -1054,3 +1054,27 @@ fn apply_docked_bounds(webview: &Webview, bounds: ToolWebviewBounds) -> Result<(
         .set_size(LogicalSize::new(bounds.width, bounds.height))
         .map_err(|error| format!("failed to size docked tool WebView: {error}"))
 }
+
+#[test]
+fn drag_regions_work_in_the_shell_and_docked_and_detached_tools() {
+    let mut context = crate::app_context();
+    let authority = context.runtime_authority_mut();
+    let check = |window: &str, webview: &str| {
+        for command in [
+            "plugin:window|start_dragging",
+            "plugin:window|internal_toggle_maximize",
+        ] {
+            assert!(
+                authority
+                    .resolve_access(command, window, webview, &tauri::ipc::Origin::Local)
+                    .is_some(),
+                "{command} denied for {webview} in {window}"
+            );
+        }
+    };
+    check(MAIN_WINDOW_LABEL, SHELL_WEBVIEW_LABEL);
+    for tool in PRODUCT_TOOLS {
+        check(MAIN_WINDOW_LABEL, tool.webview_label());
+        check(tool.detached_window_label(), tool.webview_label());
+    }
+}

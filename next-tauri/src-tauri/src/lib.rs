@@ -3,6 +3,10 @@ mod contracts;
 mod repositories;
 mod state;
 
+fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -354,7 +358,7 @@ pub fn run() {
             commands::tool_webview::queue_tool_operation_restore,
             commands::tool_webview::take_tool_operation_restore
         ])
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("failed to build MooTool Next Tauri");
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]

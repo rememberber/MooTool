@@ -3,5 +3,10 @@
   "identifier": "default",
   "description": "Least-privilege capability for the main MooTool Tauri workbench.",
   "webviews": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "clipboard-manager:allow-write-text"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "dialog:allow-open",
+    "clipboard-manager:allow-write-text"
+  ]
 }
