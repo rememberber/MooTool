@@ -324,6 +324,8 @@ async fn execute(
         truncated: false,
         duration_ms: started.elapsed().as_millis(),
         status_text,
+        response_headers: None,
+        response_cookies: None,
     })
 }
 
@@ -378,6 +380,8 @@ fn http_failure(url: &str, message: &str, duration_ms: u128) -> HttpResponseData
         truncated: false,
         duration_ms,
         status_text: classify_http_failure(message).to_string(),
+        response_headers: None,
+        response_cookies: None,
     }
 }
 

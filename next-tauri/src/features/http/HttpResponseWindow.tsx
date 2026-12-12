@@ -62,7 +62,7 @@ export function HttpResponseWindow() {
     <section className="http-response-window">
       <header>
         <strong>{snapshot?.finalUrl || t(snapshot === undefined ? 'response.windowLoading' : 'response.empty')}</strong>
-        {snapshot && <span>{[snapshot.status || undefined, snapshot.statusText].filter(Boolean).join(' ')} · {snapshot.durationMs} ms</span>}
+        {snapshot && (snapshot.status || snapshot.statusText) ? <span>{[snapshot.status || undefined, snapshot.statusText].filter(Boolean).join(' ')} · {snapshot.durationMs} ms</span> : null}
         {error && <span role="alert">{error}</span>}
       </header>
       <div className="http-response-window__tabs" role="tablist">

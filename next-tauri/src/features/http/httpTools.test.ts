@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCurl, emptyHttpRequest, entry, formatHttpBody, httpFailureCode, HttpToolError, parseCurl, prepareHttpExchange } from './httpTools'
+import { buildCurl, emptyHttpRequest, entry, formatHttpBody, httpFailureCode, httpResponsePaneText, HttpToolError, parseCurl, prepareHttpExchange, recordToResponse } from './httpTools'
 
 describe('HTTP curl tools', () => {
   it('parses method, headers and body', () => {
@@ -66,5 +66,29 @@ describe('HTTP curl tools', () => {
   it('rejects malformed commands', () => {
     expect(() => parseCurl('wget https://example.com')).toThrow(HttpToolError)
     expect(() => parseCurl("curl 'https://example.com")).toThrow('HTTP_TOOL_curlUnclosed')
+  })
+})
+
+describe('HTTP response snapshots', () => {
+  it('preserves independently saved panes and splits the HTTP status only once', () => {
+    const item = {
+      url: 'https://example.test',
+      responseHeaders: 'Content-Type: text/plain\r\nX-Sample:  one\r\nX-Sample: two',
+      responseCookies: 'pref=dark\nlocale=en',
+      responseBody: 'café'
+    }
+    const response = recordToResponse(item, '201 Created', 42)
+    expect(response).toMatchObject({ status: 201, statusText: 'Created', sizeBytes: 5, durationMs: 42, contentType: 'text/plain' })
+    expect(httpResponsePaneText(response, 'headers', '')).toBe(item.responseHeaders)
+    expect(httpResponsePaneText(response, 'cookies', '')).toBe(item.responseCookies)
+    expect(recordToResponse(item)).toMatchObject({ status: 0, statusText: '' })
+    expect(recordToResponse(item, 'TIMEOUT').statusText).toBe('TIMEOUT')
+  })
+
+  it('keeps an empty saved cookie pane distinct from cookies parsed from a live response', () => {
+    const response = recordToResponse({ url: '', responseHeaders: '', responseCookies: '', responseBody: '' })
+    response.headers = [['Set-Cookie', 'pref=dark']]
+    expect(httpResponsePaneText(response, 'cookies', '')).toBe('')
+    expect(httpResponsePaneText({ ...response, responseCookies: undefined }, 'cookies', '')).toBe('pref=dark')
   })
 })

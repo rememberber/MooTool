@@ -3499,6 +3499,111 @@ test('PDF cancellation discards staged split outputs and makes the queue editabl
   expect(downloads).toEqual([])
 })
 
+test('HTTP keeps the collection, request fields and response controls usable side by side', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US' }, appearance: { fontSize: 18 }
+    }))
+  })
+  await page.setViewportSize({ width: 560, height: 650 })
+  await page.route('**/layout-fixture', (route) => route.fulfill({ status: 201, body: 'sample' }))
+  await page.goto('/?surface=http')
+  await page.getByPlaceholder('https://api.example.com').fill(new URL('/layout-fixture', page.url()).href)
+  const timeout = page.getByRole('spinbutton', { name: 'Request timeout' })
+  await timeout.fill('500')
+  await timeout.press('Enter')
+  await expect(timeout).toHaveValue('1000')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).network?.requestTimeoutMs)).toBe(1000)
+  await expect(page.locator('.http-status')).toHaveText('201')
+  await page.getByRole('button', { name: 'Send', exact: true }).click({ trial: true })
+  await page.setViewportSize({ width: 970, height: 650 })
+  expect(await page.locator('.http-response-card .utility-segment').evaluateAll((buttons) =>
+    buttons.every((button) => button.scrollHeight <= button.clientHeight + 1))).toBe(true)
+  await page.locator('.http-response-card > header > button').click()
+  const request = page.locator('.http-request-card')
+  const response = page.locator('.http-response-card')
+  await request.locator('.http-add-first').click()
+  await request.getByRole('textbox', { name: 'Name' }).fill('q')
+  await request.getByRole('textbox', { name: 'Value' }).fill('demo')
+  await expect(request.getByRole('button', { name: 'Remove entry' })).toBeInViewport({ ratio: 1 })
+  await request.getByRole('button', { name: 'Cookies', exact: true }).click()
+  await request.locator('.http-add-first').click()
+  await request.getByRole('textbox', { name: 'Domain' }).fill('example.test')
+  for (const width of [800, 1150, 1440, 600]) {
+    await page.setViewportSize({ width, height: 680 })
+    const controls = page.locator('.http-collection-panel footer button, .http-collection-panel header button, .http-response-card > header button, .http-cookie-editor button')
+    await expect.poll(() => controls.evaluateAll((buttons) => buttons.filter((button) => {
+      const bounds = button.getBoundingClientRect()
+      const center = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+      return !button.contains(center)
+    }).map((button) => button.title || button.textContent))).toEqual([])
+    expect(await request.locator('.http-cookie-editor').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  }
+  await response.getByRole('button', { name: 'Find', exact: true }).click()
+  await expect(response.getByRole('textbox', { name: 'Find' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await response.locator('header > button').click()
+  await expect(request.getByRole('textbox', { name: 'Domain' })).toHaveValue('example.test')
+  await request.getByRole('button', { name: 'Params', exact: true }).click()
+  await expect(request.getByRole('textbox', { name: 'Value' })).toHaveValue('demo')
+})
+
+test('HTTP preserves saved response panes in the naming dialog, collection and detached window', async ({ page }) => {
+  const stored = {
+    id: 7, method: 'GET', url: 'https://example.test/snapshot', name: 'Snapshot', body: '', bodyType: 'application/json',
+    params: [], headers: [], cookies: [], createTime: '', modifiedTime: '',
+    responseBody: 'saved body', responseHeaders: 'X-Label:  original\nX-Label: second', responseCookies: 'pref=dark'
+  }
+  await page.addInitScript((item) => {
+    localStorage.setItem('mootool-next-tauri:http-saved:v2', JSON.stringify([item]))
+  }, stored)
+  await page.goto('/?surface=http')
+  await page.getByRole('button', { name: /Snapshot GET/ }).click()
+  await expect(page.locator('.http-status')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Response Headers' }).click()
+  const lines = page.locator('.http-response-card .cm-content .cm-line')
+  await expect(lines).toHaveText(stored.responseHeaders.split('\n'))
+  const opened = page.waitForEvent('popup')
+  await page.getByRole('button', { name: 'Open response window' }).click()
+  const detached = await opened
+  await detached.getByRole('tab', { name: 'Response Cookies' }).click()
+  await expect(detached.getByLabel('Response Cookies', { exact: true })).toHaveText(stored.responseCookies)
+  await detached.getByRole('tab', { name: 'Response Headers' }).click()
+  await expect(detached.locator('.cm-content .cm-line')).toHaveText(stored.responseHeaders.split('\n'))
+  await detached.close()
+  const save = page.getByRole('button', { name: 'Save request' })
+  await save.click()
+  const dialog = page.getByRole('dialog', { name: 'Request name' })
+  const field = dialog.getByRole('textbox')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue(stored.name)
+  await field.fill('   ')
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await field.press('Escape')
+  await expect(save).toBeFocused()
+  await save.click()
+  await field.fill('  Renamed  ')
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'mootool-next-tauri:http-saved:v2') {
+        Storage.prototype.setItem = write
+        throw new Error('Save failed once')
+      }
+      write.call(this, key, value)
+    }
+  })
+  await field.press('Enter')
+  await expect(dialog.getByRole('alert')).toHaveText('Save failed once')
+  await expect(field).toHaveValue('  Renamed  ')
+  await expect(page.locator('.http-saved-request strong')).toHaveText('Snapshot')
+  await field.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.http-saved-request strong')).toHaveText('Renamed')
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:http-saved:v2')!))
+  expect(saved).toEqual([expect.objectContaining({ ...stored, name: 'Renamed', modifiedTime: expect.any(String) })])
+})
+
 test('HTTP imports multiline cURL with editable validation and keeps a late response out of the imported draft', async ({ page }) => {
   let releaseResponse!: () => void
   const responsePending = new Promise<void>((resolve) => { releaseResponse = resolve })
@@ -3633,7 +3738,7 @@ test('HTTP history search follows the latest query and restoring a record uses i
       }
     ]))
   })
-  await page.route('**/src/platform/api/httpApi.ts', async (route) => {
+  await page.route((url) => url.pathname === '/src/platform/api/httpApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       const listHistory = httpApi.listHistory;
@@ -3677,8 +3782,8 @@ test('HTTP history search follows the latest query and restoring a record uses i
   await expect(page.locator('.http-status')).toHaveText('201')
   await expect(page.getByRole('button', { name: 'Delete request' })).toBeEnabled()
   await page.getByRole('button', { name: 'Save request' }).click()
-  await page.getByRole('dialog', { name: 'Enter a value' }).getByRole('button', { name: 'Confirm' }).click()
-  await expect(page.getByRole('status')).toContainText('Request saved: Linked record')
+  await page.getByRole('dialog', { name: 'Request name' }).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.locator('.toast--success')).toContainText('Request saved: Linked record')
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:http-saved:v2')!))
   expect(saved).toHaveLength(2)
   expect(saved).toContainEqual(expect.objectContaining({ id: 12, name: 'Unrelated saved request', url: 'https://example.test/unrelated' }))

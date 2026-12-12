@@ -59,6 +59,11 @@ pub struct HttpResponseData {
     pub duration_ms: u128,
     #[serde(default)]
     pub status_text: String,
+    // Imported and saved responses can have independently formatted header and cookie panes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response_headers: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response_cookies: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

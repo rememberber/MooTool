@@ -1,4 +1,4 @@
-import { Import, Search, Trash2 } from 'lucide-react'
+import { Import, Save, Search, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../app/i18n'
 import { useLocalizedMessages } from '../../app/localizedMessages'
@@ -8,6 +8,49 @@ import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
 import { httpMessages } from './httpMessages'
 import { HttpToolError } from './httpTools'
+
+export function SaveRequestDialog({ initialName, onClose, onSave }: {
+  initialName: string
+  onClose(): void
+  onSave(name: string): Promise<void>
+}) {
+  const { t } = useLocalizedMessages(httpMessages)
+  const { t: appText } = useI18n()
+  const [name, setName] = useState(initialName)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit() {
+    if (saving || !name.trim()) return
+    setSaving(true)
+    setError('')
+    try {
+      await onSave(name.trim())
+      onClose()
+    } catch (cause) {
+      setError(toProductError(cause).message)
+      setSaving(false)
+    }
+  }
+
+  return <ToolDialog width={420} title={t('prompt.requestName')} closeLabel={t('action.close')}
+    onClose={() => { if (!saving) onClose() }} onSubmit={() => void submit()} footer={
+      <>
+        <button type="button" className="tool-dialog-command" disabled={saving} onClick={onClose}>{appText('dialog.cancel')}</button>
+        <button type="submit" className="tool-dialog-command tool-dialog-command--primary" disabled={saving || !name.trim()}>
+          <Save size={14} />{t('action.confirmSave')}
+        </button>
+      </>
+    }>
+    <label className="http-save-name">
+      <span>{t('prompt.requestName')}</span>
+      <input data-dialog-initial-focus value={name} disabled={saving}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => { setName(event.target.value); setError('') }} />
+    </label>
+    {error && <p role="alert" className="http-dialog-error">{error}</p>}
+  </ToolDialog>
+}
 
 export function CurlImportDialog({ onClose, onImport }: {
   onClose(): void

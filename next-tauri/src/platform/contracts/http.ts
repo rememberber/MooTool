@@ -37,6 +37,9 @@ export interface HttpResponseData {
   truncated: boolean
   durationMs: number
   statusText?: string
+  // Saved responses keep the two panes as independent text, including imported formatting.
+  responseHeaders?: string
+  responseCookies?: string
 }
 
 export interface SaveHttpRequestInput {

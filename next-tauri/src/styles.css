@@ -4841,6 +4841,7 @@ input:focus {
 
 .http-collection-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -4896,6 +4897,8 @@ input:focus {
 .http-collection-panel > header > button,
 .http-collection-panel > footer button {
   display: grid;
+  min-width: 0;
+  padding: 0;
   width: 28px;
   height: 28px;
   place-items: center;
@@ -5072,45 +5075,59 @@ input:focus {
 .http-entry-editor,
 .http-cookie-editor {
   min-height: 0;
-  padding: 7px;
+  min-width: 0;
   overflow: auto;
 }
 
-.http-entry-editor > header,
-.http-entry-editor > div {
+:is(.http-entry-editor, .http-cookie-editor) > :is(header, div) {
   display: grid;
-  min-width: 560px;
   align-items: center;
-  grid-template-columns: 20px minmax(130px, 0.65fr) minmax(220px, 1fr) 27px;
-  gap: 5px;
-  margin-bottom: 5px;
+  min-height: 35px;
+  padding: 3px 8px;
+  gap: 6px;
+  border-bottom: 1px solid var(--border-soft);
+  grid-template-columns: 22px minmax(0, 0.8fr) minmax(0, 1.2fr) 30px;
 }
 
-.http-cookie-editor > header,
-.http-cookie-editor > div {
-  display: grid;
-  min-width: 840px;
-  align-items: center;
-  grid-template-columns: 20px 130px minmax(180px, 1fr) 130px 95px 150px 27px;
-  gap: 5px;
-  margin-bottom: 5px;
+.http-cookie-editor > :is(header, div) {
+  grid-template-columns: 22px minmax(0, .8fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, .6fr) minmax(0, .8fr) 30px;
 }
 
-.http-entry-editor > header,
-.http-cookie-editor > header {
-  color: var(--subtle);
-  font-size: 9px;
+:is(.http-entry-editor, .http-cookie-editor) > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 10px;
 }
 
-.http-entry-editor input:not([type='checkbox']),
-.http-cookie-editor input:not([type='checkbox']) {
+.http-cookie-editor label {
   min-width: 0;
-  height: 28px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.http-cookie-editor label span {
+  display: none;
+}
+
+:is(.http-entry-editor, .http-cookie-editor) input:not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+  height: 27px;
   padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: var(--surface-muted);
   color: var(--text);
+  font-size: var(--desktop-font-size-control);
+}
+
+:is(.http-entry-editor, .http-cookie-editor) input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent-strong);
 }
 
 .http-entry-editor button,
@@ -5145,7 +5162,33 @@ input:focus {
 }
 
 .http-add-first {
-  margin: 12px auto;
+  margin: 12px;
+}
+
+:is(.http-entry-editor, .http-cookie-editor) button.http-add-first {
+  padding: 7px 10px;
+  gap: 6px;
+  color: var(--text-muted);
+  background: var(--control);
+  border: 0;
+  font-size: 11px;
+}
+
+.http-save-name {
+  display: grid;
+  gap: 7px;
+  font-size: var(--app-font-size);
+}
+
+.http-save-name input {
+  min-width: 0;
+  height: var(--desktop-control-height);
+  padding: 0 10px;
+  background: var(--desktop-control-bg);
+  border: 1px solid var(--desktop-control-border);
+  border-radius: var(--desktop-control-radius);
+  color: var(--text-body);
+  font: inherit;
 }
 
 .http-body-pane {
@@ -5157,6 +5200,7 @@ input:focus {
 
 .http-body-pane > header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 5px;
   padding: 6px 8px;
@@ -5187,7 +5231,8 @@ input:focus {
 
 .http-response-meta {
   display: flex;
-  min-width: 0;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: 7px;
   color: var(--subtle);

@@ -1,14 +1,37 @@
-import type { HttpCookieEntry, HttpEntry, HttpRequestSpec, HttpResponseData } from '../../platform/contracts/http'
+import type { HttpCookieEntry, HttpEntry, HttpRequestSpec, HttpResponseData, SavedHttpRequest } from '../../platform/contracts/http'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS'
 export type HttpResponsePane = 'body' | 'headers' | 'cookies'
 
 export function httpResponsePaneText(response: HttpResponseData | undefined, pane: HttpResponsePane, binaryLabel: string): string {
   if (!response) return ''
-  if (pane === 'headers') return response.headers.map(([name, value]) => `${name}: ${value}`).join('\n')
-  if (pane === 'cookies') return response.headers.filter(([name]) => name.toLowerCase() === 'set-cookie').map(([, value]) => value).join('\n')
+  if (pane === 'headers') return response.responseHeaders ?? response.headers.map(([name, value]) => `${name}: ${value}`).join('\n')
+  if (pane === 'cookies') return response.responseCookies ?? response.headers.filter(([name]) => name.toLowerCase() === 'set-cookie').map(([, value]) => value).join('\n')
   return response.bodyText || (response.bodyBase64 ? `${binaryLabel}\n${response.bodyBase64}` : '')
 }
+
+export function recordToResponse(
+  item: Pick<SavedHttpRequest, 'url' | 'responseBody' | 'responseHeaders' | 'responseCookies'>,
+  status = '',
+  durationMs = 0
+): HttpResponseData {
+  const code = status.match(/^(\d{3})(?:\s+|$)/)
+  return {
+    status: Number(code?.[1]) || 0,
+    statusText: status.slice(code?.[0].length ?? 0),
+    finalUrl: item.url,
+    headers: [],
+    responseHeaders: item.responseHeaders,
+    responseCookies: item.responseCookies,
+    bodyText: item.responseBody,
+    bodyBase64: '',
+    contentType: /^content-type:[ \t]*(.*)$/im.exec(item.responseHeaders)?.[1].trim() ?? '',
+    sizeBytes: new TextEncoder().encode(item.responseBody).byteLength,
+    truncated: false,
+    durationMs
+  }
+}
+
 export type HttpToolErrorCode = 'curlStart' | 'curlHeader' | 'curlUrl' | 'httpMethod' | 'curlUnclosed'
 
 export class HttpToolError extends Error {

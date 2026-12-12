@@ -3650,6 +3650,8 @@ mod tests {
             truncated: false,
             duration_ms: 12,
             status_text: String::new(),
+            response_headers: None,
+            response_cookies: None,
         };
         for index in 0..501 {
             let mut spec = request(&format!("item {index}"));

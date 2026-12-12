@@ -81,3 +81,33 @@ pub(crate) fn get_http_response_snapshot(
 ) -> AppResult<Option<HttpResponseData>> {
     Ok(windows.snapshot(caller.label())?)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn response_windows_keep_saved_panes_separate_from_live_headers() {
+        let mut payload = serde_json::json!({
+            "status": 200, "statusText": "OK", "finalUrl": "https://example.test",
+            "headers": [["Set-Cookie", "item=one"]], "bodyText": "sample", "bodyBase64": "",
+            "contentType": "text/plain", "sizeBytes": 6, "truncated": false, "durationMs": 10
+        });
+        let windows = HttpResponseWindows::default();
+        let live = windows
+            .insert(serde_json::from_value(payload.clone()).unwrap())
+            .unwrap();
+        payload["responseHeaders"] = "X-Example:  first".into();
+        payload["responseCookies"] = "item=two".into();
+        let saved = windows
+            .insert(serde_json::from_value(payload.clone()).unwrap())
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(windows.snapshot(&saved).unwrap()).unwrap(),
+            payload
+        );
+        let original = serde_json::to_value(windows.snapshot(&live).unwrap()).unwrap();
+        assert!(original.get("responseCookies").is_none());
+        assert_eq!(original["headers"][0][1], "item=one");
+    }
+}
