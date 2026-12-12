@@ -2,7 +2,7 @@ import { readVaultSelection, rememberVaultSelection } from '../../shared/vaultWo
 import { useExternalFileImport } from '../../platform/api/externalFilesApi'
 import {
   Bold,
-  CheckCircle2,
+  FilePenLine,
   Code2,
   Columns2,
   CopyPlus,
@@ -14,24 +14,21 @@ import {
   ListOrdered,
   ListTree,
   FileInput,
-  Folder,
   FolderOpen,
   ImagePlus,
   NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
-  Palette,
+  WrapText,
   Replace,
   Search,
-  Sparkles,
-  TriangleAlert,
   WandSparkles,
   X
 } from 'lucide-react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { crosshairCursor, rectangularSelection, EditorView } from '@codemirror/view'
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent, type ReactElement } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent, type ReactElement } from 'react'
 import {
   defaultFindReplaceOptions,
   findAllMatches,
@@ -72,6 +69,7 @@ import { quickNoteLanguage } from './quickNoteLanguage'
 import { renderQuickNoteMarkdown, sanitizeQuickNotePreview } from './quickNoteMarkdown'
 import { quickReplaceActionIds, runQuickReplace, type QuickReplaceActionId } from './quickReplace'
 import { quickNoteMessages } from './quickNoteMessages'
+import { NoteColorPicker, NoteToolbarButton, NoteToolbarPopup } from './QuickNoteToolbar'
 import { QuickNoteGitPanel } from './QuickNoteGitPanel'
 import { VaultTreeActions } from '../../shared/VaultTreeActions'
 import { useNoteTree, buildNoteTree, canMoveToDirectory, QuickNoteTree, type NoteSort, type NoteTreeAction, type NoteTreeNode } from './QuickNoteTree'
@@ -101,7 +99,7 @@ type AttachmentInsertion = {
   caret: number
 }
 type QuickNoteMessageKey = LocalizedMessageKey<typeof quickNoteMessages>
-type Notice = { key: QuickNoteMessageKey; values?: MessageValues } | { raw: string }
+type Notice = { key: QuickNoteMessageKey; values?: MessageValues }
 
 const noteOnlyLayout = { sizes: [1], minimums: [320] }
 const noteTreeLayout = { id: 'quick-note-tree-no-replace', legacyId: 'quick-note-list', sizes: [220, 780], minimums: [170, 320] }
@@ -138,8 +136,6 @@ export function QuickNoteSurface() {
   const [viewMode, setViewMode] = useState<ViewMode>('editor')
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const [notice, setNotice] = useState<Notice>({ key: 'notice.loading' })
-  const [failed, setFailed] = useState(false)
   const [mutating, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const busy = mutating || saving
@@ -153,6 +149,8 @@ export function QuickNoteSurface() {
   const [gitOpen, setGitOpen] = useState(false)
   const [treeOpen, setTreeOpen] = useState(true)
   const [quickReplaceOpen, setQuickReplaceOpen] = useState(false)
+  const toolbar = useRef<HTMLDivElement>(null)
+  const [toolbarSize, setToolbarSize] = useState<'full' | 'compact' | 'small'>('full')
   const quickReplaceButton = useRef<HTMLButtonElement>(null)
   const [createMode, setCreateMode] = useState<'note' | 'folder' | null>(null)
   const [createName, setCreateName] = useState('')
@@ -221,12 +219,11 @@ export function QuickNoteSurface() {
   const selectedNode = tree.paths.length === 1 ? tree.rows.find((node) => node.path === tree.paths[0]) : undefined
   const matchCount = useMemo(() => findAllMatches(draft.content, find, findOptions).length, [draft.content, find, findOptions])
   const stats = useMemo(() => documentStats(draft.content), [draft.content])
-  const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
   const session = useMemo(() => ({
     digest: JSON.stringify({ count: notes.length, activeId, titleHash: contentFingerprint(draft.title), contentHash: contentFingerprint(draft.content), dirty }),
     summary: t('session.summary', { count: notes.length, state: t(dirty ? 'session.unsaved' : 'session.saved') })
   }), [activeId, dirty, draft.content, draft.title, notes.length, t])
-  const { sessionId, reportError } = useToolSessionReport('quick-note', session.digest, session.summary)
+  const { reportError } = useToolSessionReport('quick-note', session.digest, session.summary)
   const recordOperation = useOperationHistory('quick-note')
 
   useExternalFileImport('quick-note', async (path) => {
@@ -266,6 +263,19 @@ export function QuickNoteSurface() {
     } catch { /* Ignore legacy records without a note snapshot. */ }
   })
 
+  useLayoutEffect(() => {
+    const element = toolbar.current
+    if (!element) return
+    const measure = () => {
+      const width = element.clientWidth
+      if (width) setToolbarSize(width < 610 ? 'small' : width < 830 ? 'compact' : 'full')
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
   useEffect(() => { setQuickNoteEditorDirty(dirty) }, [dirty])
 
   const preserveWorkspaceDraft = useEffectEvent(() => {
@@ -291,8 +301,6 @@ export function QuickNoteSurface() {
         openWorkspaceNote(loaded, loadedFolders)
       }
       importedSelection.current = false
-      setNotice({ key: loaded.length ? 'notice.loaded' : 'notice.first', values: loaded.length ? { count: loaded.length } : undefined })
-      setFailed(false)
     }).catch((cause: unknown) => { if (current()) fail(cause) })
     return () => { cancelled = true }
   }, [settingsReady, workspace])
@@ -700,8 +708,7 @@ export function QuickNoteSurface() {
     setFolders(folders)
     setQuery('')
     openWorkspaceNote(notes, folders)
-    setNotice(message)
-    setFailed(false)
+    succeed(message.key, message.values)
   }
 
   async function importNote(): Promise<void> {
@@ -1183,9 +1190,34 @@ export function QuickNoteSurface() {
     enqueueAttachments(sources, offset === null ? undefined : { from: offset, to: offset })
   }
 
-  function succeed(key: QuickNoteMessageKey, values?: MessageValues): void { setNotice({ key, values }); setFailed(false) }
-  function failMessage(key: QuickNoteMessageKey, values?: MessageValues): void { setNotice({ key, values }); setFailed(true) }
-  function fail(cause: unknown): void { setNotice({ raw: toProductError(cause).message }); setFailed(true) }
+  function succeed(key: QuickNoteMessageKey, values?: MessageValues): void { showToast({ tone: 'success', message: t(key, values) }) }
+  function failMessage(key: QuickNoteMessageKey, values?: MessageValues): void { showToast({ tone: 'error', message: t(key, values) }) }
+  function fail(cause: unknown): void { showToast({ tone: 'error', message: toProductError(cause).message }) }
+
+  const typography = <>
+    <FontSelect className="quick-note-font-select" ariaLabel={t('editor.font')} disabled={!activeNote}
+      value={draft.fontName} emptyLabel={t('editor.fontDefault')} labels={{ 'ui-monospace': t('editor.fontMono') }}
+      onChange={(fontName) => {
+        patchDraft({ fontName })
+        if (fontName) void save((current) => ({ ...current, editor: { ...current.editor, quickNoteFontName: fontName } }))
+      }} />
+    <input className="quick-note-font-size" aria-label={t('editor.fontSize')} type="number" min={8} max={48}
+      disabled={!activeNote} value={activeNote ? draft.fontSize : settings.editor.quickNoteFontSize}
+      onChange={(event) => { const next = event.target.valueAsNumber; if (Number.isFinite(next)) patchDraft({ fontSize: Math.min(48, Math.max(8, Math.round(next))) }) }} />
+    <select className="quick-note-line-spacing" aria-label={t('editor.lineHeight')} title={t('editor.lineHeight')}
+      value={draft.lineSpacing} disabled={!activeNote} onChange={(event) => {
+        const lineSpacing = Number(event.target.value)
+        patchDraft({ lineSpacing, lineHeight: lineSpacing <= 1.05 ? 'compact' : lineSpacing <= 1.45 ? 'normal' : 'relaxed' })
+      }}>
+      {[1, 1.2, 1.4, 1.6, 1.8, 2].map((value) => <option key={value} value={value}>{value.toFixed(1)}×</option>)}
+    </select>
+  </>
+
+  const formatting = <>
+    <NoteToolbarButton icon={WandSparkles} label={t('format.document')} disabled={!activeNote || !draft.content.trim() || busy} onClick={() => void formatCurrent()} />
+    <NoteToolbarButton icon={List} label={t('format.list')} disabled={!activeNote} onClick={() => prefixLines('bullet')} />
+    <NoteToolbarButton icon={ListOrdered} label={t('format.numbered')} disabled={!activeNote} onClick={() => prefixLines('numbered')} />
+  </>
 
   return (
     <main
@@ -1197,24 +1229,16 @@ export function QuickNoteSurface() {
       }}
       onDropCapture={handleImageDrop}
     >
-      <header className="utility-header">
-        <h1 className="visually-hidden">{t('title')}</h1>
-        <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-      </header>
-      <section className="quick-note-main-toolbar">
+      <h1 className="visually-hidden">{t('title')}</h1>
+      {(diskConflict || previousDrafts.length > 0) && <section className="quick-note-recovery">
         {diskConflict && (
           <div className="quick-note-disk-conflict">
             <span role="alert">{t('notice.diskConflict')}</span>
             <button type="button" disabled={busy} onClick={() => void loadDiskVersion()}>{t('action.loadDiskVersion')}</button>
           </div>
         )}
-        <button type="button" onClick={() => void importNote()}><FileInput />{t('toolbar.import')}</button>
-        <button type="button" disabled={!activeNote} onClick={() => { if (activeNote) void exportTreeNotes([activeNote]) }}><Download />{t('toolbar.export')}</button>
-        <button type="button" disabled={!activeNote} onClick={() => void duplicate()}><CopyPlus />{t('toolbar.duplicate')}</button>
-        <span />
         {previousDrafts.length > 0 && <button type="button" onClick={() => void copyPreviousDraft()}><CopyPlus />{t('toolbar.copyPreviousDraft')}</button>}
-        <button type="button" disabled={!activeNote} onClick={() => { if (findVisible) { setFindVisible(false); setReplacedCount(0) } else openFind() }}><Search />{t('toolbar.findReplace')}</button>
-      </section>
+      </section>}
       <QuickNoteWorkspace treeOpen={treeOpen} replaceOpen={quickReplaceOpen} replace={(
         <aside className="quick-replace-panel" onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.defaultPrevented) return
@@ -1283,43 +1307,72 @@ export function QuickNoteSurface() {
             {!noteTree.length && <div className="quick-note-empty"><NotebookPen /><span>{t(query ? 'note.noMatches' : 'note.none')}</span></div>}
           </div>
         </aside>
-        <section className="quick-note-editor">
-          <header>
-            <input aria-label={t('editor.title')} disabled={!activeNote} value={activeNote ? draft.title : ''} placeholder={t('note.untitled')} onChange={(event) => patchDraft({ title: event.target.value })} />
-            <button className="icon-button" type="button" aria-pressed={treeOpen} aria-label={t(treeOpen ? 'sidebar.hide' : 'sidebar.show')} title={t(treeOpen ? 'sidebar.hide' : 'sidebar.show')} onClick={() => setTreeOpen((value) => !value)}>{treeOpen ? <PanelLeftClose /> : <PanelLeftOpen />}</button>
-            <div className="utility-segments">
-              <button className={viewMode === 'editor' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => setViewMode('editor')}>{t('view.editor')}</button>
-              <button className={viewMode === 'split' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => setViewMode('split')}><Columns2 />{t('view.split')}</button>
-              <button className={viewMode === 'preview' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => setViewMode('preview')}><Eye />{t('view.preview')}</button>
+        <section className="quick-note-editor quick-note-editor-shell">
+          <div ref={toolbar} className="quick-note-toolbar" onWheel={(event) => {
+            if (!event.deltaX && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY
+          }}>
+            <NoteToolbarButton icon={treeOpen ? PanelLeftClose : PanelLeftOpen} label={t(treeOpen ? 'sidebar.hide' : 'sidebar.show')}
+              onClick={() => setTreeOpen((value) => !value)} />
+            <div className="quick-note-view-switch segmented glass-control" role="tablist" aria-label={t('title')}>
+              {([['editor', FilePenLine], ['split', Columns2], ['preview', Eye]] as const).map(([mode, Icon]) => (
+                <button key={mode} className={viewMode === mode ? 'segmented__item segmented__item--active' : 'segmented__item'}
+                  type="button" role="tab" aria-selected={viewMode === mode} aria-label={t(`view.${mode}`)} title={t(`view.${mode}`)}
+                  onClick={() => setViewMode(mode)}><Icon size={15} /></button>
+              ))}
             </div>
-            {isMarkdown && (
-              <button className="icon-button" type="button" aria-label={t('outline.title')} title={t('outline.title')}
-                aria-pressed={outlineVisible} aria-controls={outlineVisible ? outlineId : undefined}
-                onClick={() => setOutlineOpen((open) => !open)}><ListTree /></button>
-            )}
-          </header>
-          <div className="quick-note-editor-tools">
-            <button type="button" title={t('format.bold')} disabled={!activeNote} onClick={() => insertMarkdown('**', '**', t('format.text'))}><Bold /></button>
-            <button type="button" title={t('format.italic')} disabled={!activeNote} onClick={() => insertMarkdown('_', '_', t('format.text'))}><Italic /></button>
-            <button type="button" title={t('format.code')} disabled={!activeNote} onClick={() => insertMarkdown('`', '`', t('format.codeText'))}><Code2 /></button>
-            <button type="button" title={t('format.list')} disabled={!activeNote} onClick={() => prefixLines('bullet')}><List /></button>
-            <button type="button" title={t('format.numbered')} disabled={!activeNote} onClick={() => prefixLines('numbered')}><ListOrdered /></button>
-            <button type="button" title={t('format.document')} disabled={!activeNote || !draft.content.trim() || busy} onClick={() => void formatCurrent()}><WandSparkles /></button>
-            <button ref={quickReplaceButton} type="button" title={t('replace.title')} aria-pressed={quickReplaceOpen} onClick={() => setQuickReplaceOpen((value) => !value)}><Replace /></button>
-            <button type="button" title={t('replace.openVault')} onClick={() => void openVault()}><FolderOpen /></button>
-            <button type="button" title={t('attachment.add')} disabled={!activeNote || busy} onClick={() => enqueueAttachments([quickNoteAttachmentApi.chooseAndImport])}><ImagePlus /></button>
-            <label className="quick-note-transform"><Sparkles /><select aria-label={t('transform.label')} disabled={!activeNote} value={transform} onChange={(event) => setTransform(event.target.value)}><option value="uppercase">{t('transform.uppercase')}</option><option value="lowercase">{t('transform.lowercase')}</option><option value="trimLines">{t('transform.trimLines')}</option><option value="sortLines">{t('transform.sortLines')}</option><option value="uniqueLines">{t('transform.uniqueLines')}</option><option value="jsonPretty">{t('transform.jsonPretty')}</option></select><button type="button" disabled={!activeNote} onClick={applyQuickTransform}>{t('transform.apply')}</button></label>
-            <label><Palette /><select value={draft.color} disabled={!activeNote} aria-label={t('color.label')} onChange={(event) => patchDraft({ color: event.target.value as QuickNote['color'] })}>{NOTE_COLORS.map((color) => <option key={color} value={color}>{t(`color.${color}` as QuickNoteMessageKey)}</option>)}</select></label>
-            <label><Folder /><select value={draft.folderPath} disabled={!activeNote} aria-label={t('folder.move')} onChange={(event) => patchDraft({ folderPath: event.target.value })}><option value="">{t('folder.root')}</option>{folders.map((folder) => <option key={folder.path} value={folder.path}>{folder.path}</option>)}</select></label>
-            <label>{t('editor.syntax')}<select value={draft.syntax} disabled={!activeNote} onChange={(event) => patchDraft({ syntax: event.target.value as QuickNote['syntax'] })}>{NOTE_SYNTAX.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-            <FontSelect ariaLabel={t('editor.font')} disabled={!activeNote} value={draft.fontName} emptyLabel={t('editor.fontDefault')} labels={{ 'ui-monospace': t('editor.fontMono') }} onChange={(fontName) => {
-              patchDraft({ fontName })
-              if (fontName) void save({ ...settings, editor: { ...settings.editor, quickNoteFontName: fontName } })
-            }} />
-            <label>{t('editor.fontSize')}<input aria-label={t('editor.fontSize')} type="number" min={8} max={48} disabled={!activeNote} value={draft.fontSize} onChange={(event) => { const next = event.target.valueAsNumber; if (Number.isFinite(next)) patchDraft({ fontSize: Math.min(48, Math.max(8, Math.round(next))) }) }} /></label>
-            <label>{t('editor.lineHeight')}<select value={draft.lineSpacing} disabled={!activeNote} onChange={(event) => { const lineSpacing = Number(event.target.value); patchDraft({ lineSpacing, lineHeight: lineSpacing <= 1.05 ? 'compact' : lineSpacing <= 1.45 ? 'normal' : 'relaxed' }) }}>{[1, 1.2, 1.4, 1.6, 1.8, 2].map((value) => <option key={value} value={value}>{value.toFixed(1)}×</option>)}</select></label>
-            <label className="quick-note-wrap"><input type="checkbox" disabled={!activeNote} checked={draft.lineWrapping} onChange={(event) => patchDraft({ lineWrapping: event.target.checked })} />{t('editor.wrap')}</label>
-            <button type="button" title={t('tree.info')} aria-label={t('tree.info')} disabled={!activeNote} onClick={() => setInfoVisible(true)}><Info /></button>
+            {isMarkdown && <NoteToolbarButton icon={ListTree} label={t('outline.title')} pressed={outlineVisible}
+              controls={outlineVisible ? outlineId : undefined} onClick={() => setOutlineOpen((open) => !open)} />}
+            <span className="quick-note-toolbar__divider" aria-hidden="true" />
+            <NoteColorPicker key={activeId} value={draft.color} disabled={!activeNote} onChange={(color) => patchDraft({ color })} />
+            <select className="quick-note-syntax" aria-label={t('editor.syntax')} disabled={!activeNote} value={draft.syntax}
+              onChange={(event) => patchDraft({ syntax: event.target.value as QuickNote['syntax'] })}>
+              {NOTE_SYNTAX.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            {toolbarSize === 'full' && typography}
+            <NoteToolbarButton icon={WrapText} label={t(activeNote && draft.lineWrapping ? 'editor.nowrap' : 'editor.wrap')}
+              pressed={Boolean(activeNote && draft.lineWrapping)} disabled={!activeNote} onClick={() => patchDraft({ lineWrapping: !draft.lineWrapping })} />
+            {toolbarSize !== 'small' && formatting}
+            <span className="quick-note-toolbar__drag-zone" data-tauri-drag-region aria-hidden="true" />
+            <NoteToolbarButton icon={Search} label={t('toolbar.findReplace')} disabled={!activeNote} pressed={findVisible}
+              onClick={() => { if (findVisible) { setFindVisible(false); setReplacedCount(0) } else openFind() }} />
+            <NoteToolbarButton icon={ImagePlus} label={t('attachment.add')} disabled={!activeNote || busy}
+              onClick={() => enqueueAttachments([quickNoteAttachmentApi.chooseAndImport])} />
+            <NoteToolbarButton icon={Replace} ref={quickReplaceButton} label={t('replace.title')} pressed={quickReplaceOpen}
+              onClick={() => setQuickReplaceOpen((value) => !value)} />
+            <NoteToolbarButton icon={FolderOpen} label={t('replace.openVault')} onClick={() => void openVault()} />
+            <NoteToolbarPopup label={t('toolbar.more')} key={workspace}>
+              {(close) => <>
+                <label>{t('editor.title')}<input disabled={!activeNote} value={activeNote ? draft.title : ''} placeholder={t('note.untitled')}
+                  onChange={(event) => patchDraft({ title: event.target.value })} onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); close() }
+                  }} /></label>
+                <label>{t('folder.move')}<select value={draft.folderPath} disabled={!activeNote}
+                  onChange={(event) => patchDraft({ folderPath: event.target.value })}>
+                  <option value="">{t('folder.root')}</option>
+                  {draft.folderPath && !folders.some((folder) => folder.path === draft.folderPath) && <option value={draft.folderPath}>{draft.folderPath}</option>}
+                  {folders.map((folder) => <option key={folder.path} value={folder.path}>{folder.path}</option>)}
+                </select></label>
+                {toolbarSize !== 'full' && <div className="quick-note-more__typography">{typography}</div>}
+                {toolbarSize === 'small' && <div className="quick-note-more__format">{formatting}</div>}
+                <div className="quick-note-more__commands">
+                  <button type="button" onClick={() => { close(); void importNote() }}><FileInput />{t('toolbar.import')}</button>
+                  <button type="button" disabled={!activeNote} onClick={() => { close(); if (activeNote) void exportTreeNotes([activeNote]) }}><Download />{t('toolbar.export')}</button>
+                  <button type="button" disabled={!activeNote} onClick={() => { close(); void duplicate() }}><CopyPlus />{t('toolbar.duplicate')}</button>
+                  <button type="button" disabled={!activeNote} onClick={() => { close(); setInfoVisible(true) }}><Info />{t('tree.info')}</button>
+                </div>
+                <div className="quick-note-more__format">
+                  <NoteToolbarButton icon={Bold} label={t('format.bold')} disabled={!activeNote} onClick={() => { close(); insertMarkdown('**', '**', t('format.text')) }} />
+                  <NoteToolbarButton icon={Italic} label={t('format.italic')} disabled={!activeNote} onClick={() => { close(); insertMarkdown('_', '_', t('format.text')) }} />
+                  <NoteToolbarButton icon={Code2} label={t('format.code')} disabled={!activeNote} onClick={() => { close(); insertMarkdown('`', '`', t('format.codeText')) }} />
+                  <select aria-label={t('transform.label')} disabled={!activeNote} value={transform} onChange={(event) => setTransform(event.target.value)}>
+                    {(['uppercase', 'lowercase', 'trimLines', 'sortLines', 'uniqueLines', 'jsonPretty'] as const).map((id) => (
+                      <option key={id} value={id}>{t(`transform.${id}`)}</option>
+                    ))}
+                  </select>
+                  <button type="button" disabled={!activeNote} onClick={() => { close(); applyQuickTransform() }}>{t('transform.apply')}</button>
+                </div>
+              </>}
+            </NoteToolbarPopup>
           </div>
           {findVisible && activeNote && (
             <div className="quick-note-find" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setFindVisible(false); setReplacedCount(0) } }}>
@@ -1357,17 +1410,15 @@ export function QuickNoteSurface() {
           >
             {activeNote ? (
               <>
-                {viewMode === 'split' ? (
-                  <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
-                    <CodeEditor ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS} />
-                    <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} onOpenLink={openPreviewLink} />
-                  </ResizableColumns>
-                ) : (
-                  <>
-                    {viewMode !== 'preview' && <CodeEditor ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent} onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor" lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS} />}
-                    {viewMode !== 'editor' && <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} onOpenLink={openPreviewLink} />}
-                  </>
-                )}
+                <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview" initialPrimary={1}
+                  defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}
+                  primaryCollapsed={viewMode === 'preview'} secondaryCollapsed={viewMode === 'editor'}>
+                  <CodeEditor ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent}
+                    onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor"
+                    lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS}
+                    searchQuery={findVisible ? find : ''} searchOptions={findOptions} />
+                  <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} onOpenLink={openPreviewLink} />
+                </ResizableColumns>
                 {outlineVisible && markdown && (
                   <nav id={outlineId} className="quick-note-outline" aria-label={t('outline.title')}>
                     <h2>{t('outline.title')}</h2>
@@ -1389,17 +1440,12 @@ export function QuickNoteSurface() {
             ) : <div className="quick-note-select-empty">{t('status.empty')}</div>}
           </div>
           <footer className="quick-note-statusbar">
-            <span>{activeNote ? activeNote.relativePath || activeTreePath : t('status.empty')}</span>
+            <span>{activeTreePath || t('status.empty')}</span>
             <span>{activeNote ? t(dirty ? 'status.unsaved' : 'status.saved') : ''}</span>
             <span>{t('status.summary', { lines: stats.lines, characters: stats.characters })}</span>
           </footer>
         </section>
       </QuickNoteWorkspace>
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-        <span>{t('footer.capabilities')}</span>
-        <code>{session.summary}</code>
-      </footer>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
       {gitOpen && <QuickNoteGitPanel
         key={workspace}
@@ -1594,4 +1640,3 @@ function formatNoteDate(value: number | undefined, locale: string): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString(locale)
 }
-const NOTE_COLORS: QuickNote['color'][] = ['default', 'coral', 'yellow', 'green', 'blue', 'purple', 'red']

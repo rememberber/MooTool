@@ -543,7 +543,6 @@ select {
 :root .json-toolbar,
 :root .text-diff-toolbar,
 :root .code-runtime-toolbar,
-:root .quick-note-main-toolbar,
 :root .host-toolbar {
   align-items: center;
   min-height: 48px;

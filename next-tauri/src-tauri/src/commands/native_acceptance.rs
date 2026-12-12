@@ -1560,7 +1560,39 @@ async fn verify_quick_note_workspace_bootstrap(
             .await?,
             "Quick Note did not discover the destination folder",
         )?;
+        let vault = super::quick_note_files::open_vault(app)?;
+        webview
+            .eval("document.querySelector('.quick-note-color-trigger').click()")
+            .map_err(|error| error.to_string())?;
+        require(
+            wait_for_webview_predicate(
+                &webview,
+                "document.querySelectorAll('.quick-note-color-option').length === 7",
+            )
+            .await?,
+            "Quick Note did not offer the seven note colors",
+        )?;
+        webview
+            .eval("document.querySelectorAll('.quick-note-color-option')[4].click()")
+            .map_err(|error| error.to_string())?;
+        tokio::time::timeout(SESSION_TIMEOUT, async {
+            loop {
+                if vault
+                    .read("Untitled.txt")
+                    .is_ok_and(|note| note.metadata.color == "blue")
+                {
+                    break;
+                }
+                sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .map_err(|_| "Quick Note did not save the selected color to the file")?;
         verify_quick_note_relocation(&webview, state).await?;
+        require(
+            vault.read("Inbox/Report.txt")?.metadata.color == "blue",
+            "Quick Note lost its color after rename or move",
+        )?;
         require(
             empty.path().join("Inbox/Report.txt").is_file()
                 && !empty.path().join("Untitled.txt").exists()

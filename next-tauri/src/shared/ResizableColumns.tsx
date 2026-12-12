@@ -9,6 +9,7 @@ interface ResizableColumnsProps {
   className?: string
   stacked?: boolean
   primaryCollapsed?: boolean
+  secondaryCollapsed?: boolean
   overlayDivider?: boolean
   initialPrimary: number
   defaultSizes?: [number, number]
@@ -20,7 +21,7 @@ interface ResizableColumnsProps {
 export function ResizableColumns({
   id,
   legacyId,
-  className = '', stacked = false, primaryCollapsed = false, overlayDivider = false,
+  className = '', stacked = false, primaryCollapsed = false, secondaryCollapsed = false, overlayDivider = false,
   initialPrimary,
   defaultSizes,
   minPrimary = 180,
@@ -34,6 +35,7 @@ export function ResizableColumns({
   const stored = storedPaneSizes(settings.layout.paneSizes, id, legacyId, 2)
   const [ratios, setRatios] = useState<number[] | null>(stored)
   const panels = Children.toArray(children)
+  const single = primaryCollapsed || secondaryCollapsed
   const dividerWidth = overlayDivider ? 0 : 6
 
   useEffect(() => {
@@ -84,11 +86,11 @@ export function ResizableColumns({
     <section
       ref={containerRef}
       className={`resizable-columns ${dragging ? 'resizable-columns--dragging' : ''} ${className}`.trim()}
-      data-pane-layout={stacked && !primaryCollapsed ? 'stacked' : undefined}
-      style={{ gridTemplateColumns: primaryCollapsed ? 'minmax(0, 1fr)' : stacked ? undefined : columns }}
+      data-pane-layout={stacked && !single ? 'stacked' : undefined}
+      style={{ gridTemplateColumns: single ? 'minmax(0, 1fr)' : stacked ? undefined : columns }}
     >
       {!primaryCollapsed && panels[0]}
-      {!primaryCollapsed && !stacked && <div
+      {!single && !stacked && <div
         className={overlayDivider ? 'resize-separator resize-separator--overlay' : 'resize-separator'}
         role="separator"
         aria-label={t('layout.resizePanels')}
@@ -131,7 +133,7 @@ export function ResizableColumns({
           persist(widthRatios(current + (event.key === 'ArrowLeft' ? -16 : 16)))
         }}
       />}
-      {panels[1]}
+      {!secondaryCollapsed && panels[1]}
     </section>
   )
 }

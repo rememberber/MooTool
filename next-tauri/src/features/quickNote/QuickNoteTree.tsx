@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import type { QuickNote, QuickNoteFolder } from '../../platform/contracts/localData'
 import type { VaultTreeExpandMode } from '../../platform/contracts/settings'
 import { ancestorDirectoryPaths } from '../../shared/vaultTreeExpand'
+import { noteColors } from './QuickNoteToolbar'
 import { useVaultTree } from '../../shared/useVaultTree'
 import type { SelectionGesture } from '../../shared/vaultSelection'
 
@@ -275,7 +276,7 @@ function TreeNode({ node, depth, expanded, selectedPaths, dropTarget, onToggle, 
         aria-selected={selected}
         data-path={node.path}
         className={`quick-note-tree__row${selected ? ' quick-note-tree__row--selected' : ''}${dropping ? ' quick-note-tree__row--drop' : ''}`}
-        style={{ paddingInlineStart: `${7 + depth * 15}px`, color: node.kind === 'file' ? noteColor(node.note?.color) : undefined }}
+        style={{ paddingInlineStart: `${7 + depth * 15}px` }}
         type="button"
         draggable={selectedPaths.length <= 1}
         onDragStart={(event) => {
@@ -319,7 +320,7 @@ function TreeNode({ node, depth, expanded, selectedPaths, dropTarget, onToggle, 
           ? open ? <ChevronDown size={14} /> : <ChevronRight size={14} />
           : <span className="quick-note-tree__spacer" />}
         {node.kind === 'directory' && (open ? <FolderOpen size={16} /> : <Folder size={16} />)}
-        <span>{node.name}</span>
+        <span style={{ color: node.note && node.note.color !== 'default' ? noteColors[node.note.color] : undefined }}>{node.name}</span>
       </button>
       {open && node.children.map((child) => (
         <TreeNode
@@ -343,16 +344,4 @@ function TreeNode({ node, depth, expanded, selectedPaths, dropTarget, onToggle, 
       ))}
     </div>
   )
-}
-
-function noteColor(color: QuickNote['color'] | undefined): string {
-  const colors: Record<string, string> = {
-    coral: '#d97868',
-    yellow: '#c99535',
-    green: '#4e9275',
-    blue: '#4f83cc',
-    purple: '#8a72b5',
-    red: '#c96761'
-  }
-  return colors[color ?? ''] ?? 'currentColor'
 }

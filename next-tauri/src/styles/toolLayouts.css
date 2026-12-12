@@ -270,8 +270,8 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
-.http-workbench {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+.quick-note-workbench .quick-note-layout {
+  grid-row: 2;
 }
 
 .http-workbench .http-workspace-layout,

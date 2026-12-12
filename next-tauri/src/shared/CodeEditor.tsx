@@ -51,6 +51,7 @@ export function CodeEditor({
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | undefined>(undefined)
+  const wrappingCompartment = useRef(new Compartment())
   const searchCompartment = useRef(new Compartment())
   const placeholderCompartment = useRef(new Compartment())
   const languageCompartment = useRef(new Compartment())
@@ -85,7 +86,7 @@ export function CodeEditor({
             ...historyKeymap,
             indentWithTab
           ]),
-          ...(lineWrapping ? [EditorView.lineWrapping] : []),
+          wrappingCompartment.current.of(lineWrapping ? EditorView.lineWrapping : []),
           searchCompartment.current.of([]),
           placeholderCompartment.current.of([]),
           languageCompartment.current.of([]),
@@ -121,20 +122,25 @@ export function CodeEditor({
       viewRef.current = undefined
       view.destroy()
     }
-    // Extensions configure the editor for its lifetime. Callers remount by key when
-    // changing language instead of creating a new array on every render.
+    // Callers configure extra extensions for the lifetime of the editor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ariaLabel, lineWrapping, readOnly])
+  }, [ariaLabel, readOnly])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: wrappingCompartment.current.reconfigure(lineWrapping ? EditorView.lineWrapping : [])
+    })
+  }, [lineWrapping])
 
   useEffect(() => {
     viewRef.current?.dispatch({
       effects: placeholderCompartment.current.reconfigure(placeholder ? editorPlaceholder(placeholder) : [])
     })
-  }, [ariaLabel, placeholder, readOnly, lineWrapping])
+  }, [ariaLabel, placeholder, readOnly])
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: languageCompartment.current.reconfigure(language ?? []) })
-  }, [ariaLabel, language, lineWrapping, readOnly])
+  }, [ariaLabel, language, readOnly])
 
   useEffect(() => {
     const view = viewRef.current
@@ -155,7 +161,7 @@ export function CodeEditor({
         searchQuery ? codeEditorSearchHighlight(searchQuery, { ...defaultFindReplaceOptions, ...searchOptions }) : []
       )
     })
-  }, [searchOptions, searchQuery])
+  }, [ariaLabel, readOnly, searchOptions, searchQuery])
 
   return <div className={`shared-code-editor ${className}`.trim()} ref={hostRef} />
 }
