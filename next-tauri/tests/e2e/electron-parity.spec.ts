@@ -1052,10 +1052,39 @@ test.describe('Vault tree actions', () => {
       await route.fulfill({ response, body: `${await response.text()}
         const notes = JSON.parse(localStorage.getItem('mootool-next-tauri:quick-notes:v1'));
         const files = new Map(notes.map(note => [note.relativePath.replace(/txt$/, 'json'), JSON.stringify({ title: note.title })]));
-        vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath: '/fixtures/json', directories: ['folder', 'folder/deep'],
+        const rootPath = '/fixtures/json';
+        let directories = ['folder', 'folder/deep'];
+        vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath, directories: [...directories],
           files: [...files.keys()].map(relativePath => ({ relativePath, sizeBytes: 24, modifiedAt: 1 })) });
-        vaultApi.read = async relativePath => ({ relativePath, content: files.get(relativePath), fingerprint: relativePath, modifiedAt: 1 });
-        vaultApi.save = async ({ relativePath, content }) => { files.set(relativePath, content); return vaultApi.read(relativePath); };
+        vaultApi.read = async relativePath => ({ relativePath, content: files.get(relativePath), fingerprint: files.get(relativePath), modifiedAt: 1 });
+        vaultApi.save = async ({ relativePath, content, expectedFingerprint, rootDirectory }) => {
+          if (rootDirectory !== rootPath || (files.get(relativePath) ?? null) !== expectedFingerprint) throw new Error('File conflict');
+          files.set(relativePath, content);
+          return vaultApi.read(relativePath);
+        };
+        vaultApi.createDirectory = async (path, root) => {
+          if (root !== rootPath || directories.includes(path)) throw new Error('Folder conflict');
+          directories.push(path);
+          return path;
+        };
+        vaultApi.move = async (before, after, fingerprint, root) => {
+          if (root !== rootPath || (files.get(before) ?? null) !== fingerprint) throw new Error('Wrong file');
+          if (files.has(after) || directories.includes(after)) throw new Error('Name conflict');
+          const remap = path => path === before || path.startsWith(before + '/') ? after + path.slice(before.length) : path;
+          directories = directories.map(remap);
+          for (const [path, content] of [...files]) {
+            if (path === remap(path)) continue;
+            files.delete(path);
+            files.set(remap(path), content);
+          }
+          return after;
+        };
+        vaultApi.duplicate = async (path, destination, fingerprint, root) => {
+          if (path.endsWith('entry-01.json')) throw new Error('Copy failed');
+          if (files.get(path) !== fingerprint || root !== rootPath) throw new Error('Stale copy');
+          files.set(destination, files.get(path));
+          return vaultApi.read(destination);
+        };
       ` })
     })
   })
@@ -1131,6 +1160,95 @@ test.describe('Vault tree actions', () => {
     })
   }
 
+  test('JSON creates nested entries, retries a conflict and moves the open draft without changing its name', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const sidebar = page.locator('.json-vault')
+    const dialog = page.getByRole('dialog')
+    const field = dialog.getByRole('textbox')
+    const editor = page.locator('.json-editor .cm-content')
+    const row = (path: string) => sidebar.locator(`[data-path="${path}"]`)
+    const save = dialog.getByRole('button', { name: 'Save', exact: true })
+    const create = dialog.getByRole('button', { name: 'Create', exact: true })
+    const folder = dialog.getByRole('combobox', { name: 'Destination folder' })
+    async function more(label: string) {
+      await sidebar.locator('summary').click()
+      await sidebar.locator('.json-vault-more').getByRole('button', { name: label, exact: true }).click()
+    }
+    await expect(editor).toContainText('entry-00')
+    await sidebar.getByRole('button', { name: 'New folder', exact: true }).click()
+    await expect(field).toHaveValue('folder/deep/New folder')
+    await field.fill('   ')
+    await expect(create).toBeDisabled()
+    await field.fill('folder/deep')
+    await create.click()
+    await expect(dialog.getByRole('alert')).toHaveText('Folder conflict')
+    await expect(field).toHaveValue('folder/deep')
+    await field.fill('folder/deep/Archive')
+    await field.press('Enter')
+    await expect(row('folder/deep/Archive')).toHaveAttribute('aria-selected', 'true')
+    await sidebar.getByRole('button', { name: 'New snippet', exact: true }).click()
+    await expect(field).toHaveValue('folder/deep/Archive/snippet.json')
+    await field.fill('../outside')
+    await create.click()
+    await expect(dialog.getByRole('alert')).toContainText('valid relative path')
+    await field.fill('folder/deep/Archive/sample')
+    await create.click()
+    await expect(row('folder/deep/Archive/sample.json')).toHaveAttribute('aria-selected', 'true')
+    await editor.fill('{"unfinished":')
+    await more('Rename')
+    await expect(field).toHaveValue('sample')
+    await field.fill('draft.json')
+    await save.click()
+    await expect(row('folder/deep/Archive/draft.json')).toHaveAttribute('aria-selected', 'true')
+    await expect(editor).toHaveText('{"unfinished":')
+
+    await row('folder/deep/Archive').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Move', exact: true }).click()
+    await expect(folder).toHaveValue('folder/deep')
+    await expect(folder.locator('option')).toHaveText(['Vault root', 'folder', 'folder/deep'])
+    await folder.selectOption('')
+    await save.click()
+    await expect(row('Archive/draft.json')).toBeVisible()
+    await expect(page.locator('.json-statusbar [title="Archive/draft.json"]')).toBeVisible()
+    await expect(editor).toHaveText('{"unfinished":')
+    await sidebar.getByRole('button', { name: 'Locate current file' }).click()
+    await more('Move')
+    await expect(folder).toHaveValue('Archive')
+    await folder.selectOption('folder/deep')
+    await save.click()
+    await expect(row('folder/deep/draft.json')).toHaveAttribute('aria-selected', 'true')
+    await more('Rename')
+    await field.fill('entry-00')
+    await save.click()
+    await expect(dialog.getByRole('alert')).toHaveText('Name conflict')
+    await expect(field).toHaveValue('entry-00')
+    await page.keyboard.press('Escape')
+    await expect(editor).toHaveText('{"unfinished":')
+    await sidebar.getByRole('button', { name: 'Save snippet' }).click()
+    await expect(sidebar.locator('.json-vault__dirty')).toHaveCount(0)
+    await row('folder/deep/entry-00.json').click()
+    await expect(editor).toContainText('entry-00')
+    await row('folder/deep/draft.json').click()
+    await expect(editor).toHaveText('{"unfinished":')
+  })
+
+  test('JSON batch copy saves the latest draft and continues after a failed file', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const editor = page.locator('.json-editor .cm-content')
+    await expect(editor).toContainText('entry-00')
+    await editor.fill('{"saved":true}')
+    for (const index of [1, 2]) {
+      await page.locator(`[data-path="folder/deep/entry-0${index}.json"]`).click({ modifiers: ['ControlOrMeta'] })
+    }
+    await page.locator('.json-vault-more summary').click()
+    await page.getByRole('button', { name: 'Duplicate snippet', exact: true }).click()
+    await expect(page.locator('[data-path="folder/deep/entry-02 Copy.json"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByText(/entry-01.json: Copy failed/)).toBeVisible()
+    await expect(page.locator('[data-path="folder/deep/entry-01 Copy.json"]')).toHaveCount(0)
+    await page.locator('[data-path="folder/deep/entry-00 Copy.json"]').click()
+    await expect(editor).toHaveText('{"saved":true}')
+  })
+
   test('JSON Vault more actions close on outside pointer, focus change, Escape and action', async ({ page }) => {
     await page.goto('/?surface=json')
     const more = page.locator('.json-vault-more')
@@ -1176,9 +1294,9 @@ test('JSON filename prompts keep their draft and keyboard focus inside the dialo
   await expect(page.locator('.json-vault__file--active')).toHaveAttribute('data-path', 'existing.json')
   const opener = page.locator('.json-toolbar').getByRole('button', { name: 'New', exact: true })
   await opener.click()
-  const prompt = page.getByRole('dialog', { name: 'Enter a value', exact: true })
-  const name = prompt.getByRole('textbox', { name: 'New JSON filename (existing subdirectories allowed)' })
-  const confirm = prompt.getByRole('button', { name: 'Confirm', exact: true })
+  const prompt = page.getByRole('dialog', { name: 'New snippet', exact: true })
+  const name = prompt.getByRole('textbox', { name: 'File name or relative path' })
+  const confirm = prompt.getByRole('button', { name: 'Create', exact: true })
   await expect(name).toBeFocused()
   await expect(name).toHaveValue('snippet.json')
   await name.fill('keep-this-draft.json')
@@ -1187,7 +1305,7 @@ test('JSON filename prompts keep their draft and keyboard focus inside the dialo
   await page.keyboard.press('Tab')
   await expect(confirm).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(prompt.getByRole('button', { name: 'Close Enter a value' })).toBeFocused()
+  await expect(prompt.getByRole('button', { name: 'Close New snippet' })).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(confirm).toBeFocused()
   await page.mouse.click(12, 80)
@@ -5069,7 +5187,7 @@ for (const fixture of [
     } else {
       await open.click()
     }
-    const prompt = page.getByRole('dialog', { name: 'Enter a value' })
+    const prompt = page.getByRole('dialog', { name: 'New snippet' })
     const filename = prompt.getByRole('textbox')
     await expect(filename).toHaveValue(fixture.name)
     expect(await page.evaluate(() => sessionStorage.getItem('test-json-vault-write'))).toBeNull()
@@ -5150,7 +5268,7 @@ test('JSON workspace initializes an empty Vault and restores the current documen
   await activeRow.click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Delete snippet', exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: 'Confirm action' })
-  await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await confirmation.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(activeRow).toHaveAttribute('data-path', 'folder/first.json')
   await expect(editor).toHaveText('{"folder":true}')
   await switchVault.click()
@@ -5293,6 +5411,10 @@ test('JSON workspace refreshes a changed Vault path without overwriting unsaved 
   const editor = page.locator('.cm-content')
   await expect(editor).toHaveText('{"file":"old.json"}')
   await editor.fill('{"unsaved":true}')
+  await page.locator('.json-vault-more summary').click()
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  const rename = page.getByRole('dialog', { name: 'Rename', exact: true })
+  await rename.getByRole('textbox').fill('older')
   await page.evaluate(async () => {
     const { settingsApi } = await import('/src/platform/api/settingsApi.ts')
     const settings = await settingsApi.get()
@@ -5300,6 +5422,9 @@ test('JSON workspace refreshes a changed Vault path without overwriting unsaved 
   })
   await expect(page.locator('.json-vault__root')).toHaveText('/new-vault')
   await expect(page.locator('.json-vault [data-path="new.json"]')).toHaveText('new')
+  await rename.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(rename.getByRole('alert')).toContainText('The Vault directory changed')
+  await page.keyboard.press('Escape')
   await expect(editor).toHaveText('{"unsaved":true}')
   await expect(page.getByText(/The Vault directory changed/)).toBeVisible()
 })

@@ -28,22 +28,22 @@ export function createVaultApi(invokeCommand: Invoke = invoke): Omit<VaultApi, '
     }),
     ensureWorkspaceDocument: (rootDirectory) => invokeCommand<VaultDocument | null>('ensure_vault_workspace_document', { rootDirectory }),
     save: (request: VaultSaveRequest) => invokeCommand<VaultDocument>('save_vault_document', { request }),
-    createDirectory: (relativePath) => invokeCommand<string>('create_vault_directory', { relativePath }),
-    move: (relativePath, destinationPath, expectedFingerprint) => invokeCommand<string>(
+    createDirectory: (relativePath, rootDirectory) => invokeCommand<string>('create_vault_directory', { relativePath, rootDirectory }),
+    move: (relativePath, destinationPath, expectedFingerprint, rootDirectory) => invokeCommand<string>(
       'move_vault_entry',
-      { relativePath, destinationPath, expectedFingerprint }
+      { relativePath, destinationPath, expectedFingerprint, rootDirectory }
     ),
-    duplicate: (relativePath, destinationPath, expectedFingerprint) => invokeCommand<VaultDocument>(
+    duplicate: (relativePath, destinationPath, expectedFingerprint, rootDirectory) => invokeCommand<VaultDocument>(
       'duplicate_vault_document',
-      { relativePath, destinationPath, expectedFingerprint }
+      { relativePath, destinationPath, expectedFingerprint, rootDirectory }
     ),
     delete: (relativePath, expectedFingerprint) => invokeCommand<VaultTrashResult>(
       'delete_vault_document',
       { relativePath, expectedFingerprint }
     ),
-    deleteEntry: (relativePath, expectedFingerprint) => invokeCommand<VaultTrashResult>(
+    deleteEntry: (relativePath, expectedFingerprint, rootDirectory) => invokeCommand<VaultTrashResult>(
       'delete_vault_entry',
-      { relativePath, expectedFingerprint }
+      { relativePath, expectedFingerprint, rootDirectory }
     ),
     gitStatus: () => invokeCommand<VaultGitStatus>('get_vault_git_status'),
     gitDetails: (relativePath) => invokeCommand<VaultGitDetails>('get_vault_git_details', { relativePath }),

@@ -913,6 +913,8 @@ export function JsonToolSurface() {
     const opened = vaultDocumentRef.current
     if (previousRoot !== snapshot.rootPath) {
       setGitDetailsOpen(false)
+      setVaultMenu(null)
+      draggedVaultEntry.current = null
       setReadyVaultRoot(null)
       openWorkspaceRequested.current = true
       if (previousRoot) {
@@ -1028,6 +1030,31 @@ export function JsonToolSurface() {
     }
   }
 
+  async function commitVaultEdit<T>(root: string, write: () => Promise<T>, apply: (value: T) => void): Promise<void> {
+    if (vaultSnapshotRef.current?.rootPath !== root) throw new Error(t('notice.vaultChangedBeforeSave'))
+    setVaultBusy(true)
+    try {
+      const value = await write()
+      if (vaultSnapshotRef.current?.rootPath !== root) return
+      apply(value)
+      setVaultQuery('')
+      // A failed refresh must not offer to repeat an already committed write.
+      await refreshVault(false).catch((cause) => {
+        showToast({ tone: 'error', message: errorMessage(cause, 'json.vault.refresh') })
+      })
+    } finally {
+      setVaultBusy(false)
+    }
+  }
+
+  function newVaultPath(input: string, file: boolean): string {
+    const path = input.trim().replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/$/, '')
+    if (path.split('/').some((part) => !part || part.startsWith('.')) || (!file && /\.json$/i.test(path))) {
+      throw new Error(t('prompt.invalidPath'))
+    }
+    return file && !/\.json$/i.test(path) ? `${path}.json` : path
+  }
+
   async function createVaultDocument(
     seed = { name: 'snippet.json', content: metricsRef.current.content || emptySnippet },
     root = vaultSnapshotRef.current?.rootPath
@@ -1038,39 +1065,27 @@ export function JsonToolSurface() {
       return false
     }
     if (!snapshot || snapshot.rootPath !== root) return false
-    const suggestion = unusedSnippetPath(seed.name, vaultSelection, snapshot)
-    const name = (await dialog.prompt(t('prompt.newFile'), suggestion))?.trim()
-    if (!name) return false
-    if (vaultSnapshotRef.current?.rootPath !== root) {
-      showToast({ tone: 'error', message: t('notice.vaultChangedBeforeSave') })
-      return false
-    }
-    const relativePath = /\.json$/i.test(name) ? name : `${name}.json`
-    const request = ++vaultOpenRequest.current
-    setVaultBusy(true)
-    try {
-      const document = await vaultApi.save({
-        rootDirectory: root,
-        relativePath,
-        content: seed.content,
-        expectedFingerprint: null
-      })
-      if (request === vaultOpenRequest.current && vaultSnapshotRef.current?.rootPath === root) {
-        activateVaultDocument(document)
-        setVaultQuery('')
-        setNotice({ key: 'notice.created', values: { path: document.relativePath } })
-        recordJsonVaultActivity('Create JSON snippet')
+    const suggestion = unusedSnippetPath(seed.name, selectedEntry ?? vaultSelection, snapshot)
+    const name = await dialog.prompt(t('prompt.newFile'), suggestion, {
+      title: t('vault.new'), confirmLabel: t('prompt.create'), placeholder: t('prompt.fileHint'),
+      submit: (input) => {
+        const relativePath = newVaultPath(input, true)
+        const request = ++vaultOpenRequest.current
+        return commitVaultEdit(root, () => vaultApi.save({
+          rootDirectory: root, relativePath, content: seed.content, expectedFingerprint: null
+        }), (document) => {
+          if (request !== vaultOpenRequest.current) return
+          activateVaultDocument(document)
+          setNotice({ key: 'notice.created', values: { path: document.relativePath } })
+          recordJsonVaultActivity('Create JSON snippet')
+        })
       }
-      await refreshVault(false)
-      return true
-    } catch (cause) {
-      const message = errorMessage(cause, 'json.vault.create')
-      setNotice({ raw: message })
-      showToast({ tone: 'error', message })
-      return false
-    } finally {
-      setVaultBusy(false)
-    }
+    })
+    if (name === null) return false
+    window.requestAnimationFrame(() => {
+      if (vaultSnapshotRef.current?.rootPath === root && !document.querySelector('dialog[open]')) editorRef.current?.focus()
+    })
+    return true
   }
 
   async function saveVaultDocument(): Promise<boolean> {
@@ -1110,76 +1125,61 @@ export function JsonToolSurface() {
   }
 
   async function createVaultDirectory(): Promise<void> {
-    if (!vault?.rootPath) {
-      await chooseVault()
-      return
-    }
-    const relativePath = (await dialog.prompt(t('prompt.newFolder'), 'examples'))?.trim()
-    if (!relativePath) return
-    setVaultBusy(true)
-    try {
-      const path = await vaultApi.createDirectory(relativePath)
-      setVaultSelection({ path, kind: 'folder' })
-      await refreshVault(false)
-      setNotice({ key: 'notice.folderCreated', values: { path } })
-      recordJsonVaultActivity('Create JSON Vault folder')
-    } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.create-directory') })
-    } finally {
-      setVaultBusy(false)
-    }
-  }
-
-  async function moveVaultEntry(prepared?: { destinationPath: string; activity: string; notice: 'notice.moved' | 'vault.renamed' }, entry: VaultSelection | undefined = vaultSelection): Promise<void> {
-    if (!entry) return
-    const destinationPath = prepared?.destinationPath ?? (await dialog.prompt(
-      t('prompt.moveEntry', { path: entry.path }),
-      entry.path
-    ))?.trim()
-    if (!destinationPath || destinationPath === entry.path) return
-    setVaultBusy(true)
-    try {
-      let expectedFingerprint: string | null = null
-      if (entry.kind === 'file') {
-        expectedFingerprint = vaultDocument?.relativePath === entry.path
-          ? vaultDocument.fingerprint
-          : (await vaultApi.read(entry.path)).fingerprint
-      }
-      const previousPath = entry.path
-      const movedPath = await vaultApi.move(previousPath, destinationPath, expectedFingerprint)
-      setVaultSelection({ path: movedPath, kind: entry.kind })
-      setVaultDocument((document) => {
-        if (!document) return document
-        if (entry.kind === 'file' && document.relativePath === previousPath) {
-          return { ...document, relativePath: movedPath }
-        }
-        if (entry.kind === 'folder' && document.relativePath.startsWith(`${previousPath}/`)) {
-          return { ...document, relativePath: `${movedPath}${document.relativePath.slice(previousPath.length)}` }
-        }
-        return document
+    const root = vault?.rootPath
+    if (!root) return chooseVault()
+    const suggestion = [selectedDirectory(selectedEntry ?? vaultSelection), t('prompt.defaultFolder')].filter(Boolean).join('/')
+    await dialog.prompt(t('prompt.newFolder'), suggestion, {
+      title: t('vault.newFolder'), confirmLabel: t('prompt.create'),
+      submit: (input) => commitVaultEdit(root, () => vaultApi.createDirectory(newVaultPath(input, false), root), (path) => {
+        vaultTree.expand(path)
+        setVaultSelection({ path, kind: 'folder' })
+        setNotice({ key: 'notice.folderCreated', values: { path } })
+        recordJsonVaultActivity('Create JSON Vault folder')
       })
-      await refreshVault(false)
-      setNotice({ key: prepared?.notice ?? 'notice.moved', values: { path: movedPath } })
-      recordJsonVaultActivity(prepared?.activity ?? 'Move JSON Vault entry')
-    } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.move') })
-    } finally {
-      setVaultBusy(false)
-    }
+    })
   }
 
-  async function renameVaultEntry(entry: VaultSelection | undefined = vaultSelection): Promise<void> {
-    if (!entry) return
+  async function moveVaultEntry(entry: VaultSelection, destination: string, rename = false): Promise<void> {
+    const root = vault?.rootPath
+    if (!root || destination === entry.path) return
+    await commitVaultEdit(root, async () => {
+      const opened = vaultDocumentRef.current
+      const fingerprint = entry.kind === 'file'
+        ? (opened?.relativePath === entry.path ? opened : await vaultApi.read(entry.path, root)).fingerprint
+        : null
+      return vaultApi.move(entry.path, destination, fingerprint, root)
+    }, (path) => {
+      if (entry.kind === 'folder') vaultTree.moveFolder(entry.path, path)
+      setVaultSelection({ path, kind: entry.kind })
+      const opened = vaultDocumentRef.current
+      if (opened && (opened.relativePath === entry.path || (entry.kind === 'folder' && opened.relativePath.startsWith(`${entry.path}/`)))) {
+        const moved = { ...opened, relativePath: path + opened.relativePath.slice(entry.path.length) }
+        vaultDocumentRef.current = moved
+        setVaultDocument(moved)
+      }
+      setNotice({ key: rename ? 'vault.renamed' : 'notice.moved', values: { path } })
+      recordJsonVaultActivity(rename ? 'Rename JSON Vault entry' : 'Move JSON Vault entry')
+    })
+  }
+
+  async function chooseVaultDestination(entry: VaultSelection): Promise<void> {
+    const parent = parentDirectory(entry.path)
+    const choices = ['', ...vaultFolders.slice().sort((a, b) => a.localeCompare(b))]
+      .filter((path) => path === parent || canMoveVaultEntry(entry.path, path))
+      .map((value) => ({ value, label: value || t('prompt.root') }))
+    await dialog.prompt(t('prompt.moveTo'), parent, {
+      title: t('vault.contextMove'), confirmLabel: t('action.save'), choices,
+      submit: (directory) => moveVaultEntry(entry, vaultDragDestination(entry.path, directory))
+    })
+  }
+
+  async function renameVaultEntry(entry: VaultSelection): Promise<void> {
     const leaf = entry.path.split('/').at(-1) ?? entry.path
     const current = entry.kind === 'file' ? leaf.replace(/\.json$/i, '') : leaf
-    const name = await dialog.prompt(t('vault.renamePrompt'), current)
-    if (name === null) return
-    try {
-      const destinationPath = renamedVaultPath(entry.path, name, entry.kind === 'file')
-      await moveVaultEntry({ destinationPath, activity: 'Rename JSON Vault entry', notice: 'vault.renamed' }, entry)
-    } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.rename') })
-    }
+    await dialog.prompt(t('vault.renamePrompt'), current, {
+      title: t('vault.rename'), confirmLabel: t('action.save'),
+      submit: (name) => moveVaultEntry(entry, renamedVaultPath(entry.path, name, entry.kind === 'file'), true)
+    })
   }
 
   async function exportSelectedVaultFile(paths: string[] = vaultFilePaths()): Promise<void> {
@@ -1258,11 +1258,9 @@ export function JsonToolSurface() {
     draggedVaultEntry.current = null
     setVaultDropTarget(null)
     if (!entry || !canMoveVaultEntry(entry.path, targetDirectory)) return
-    void moveVaultEntry({
-      destinationPath: vaultDragDestination(entry.path, targetDirectory),
-      activity: 'Move JSON Vault entry',
-      notice: 'notice.moved'
-    }, entry)
+    void moveVaultEntry(entry, vaultDragDestination(entry.path, targetDirectory)).catch((cause) => {
+      showToast({ tone: 'error', message: errorMessage(cause, 'json.vault.move') })
+    })
   }
 
   function endVaultDrag(): void {
@@ -1279,52 +1277,59 @@ export function JsonToolSurface() {
   }
 
   async function duplicateVaultDocument(paths: string[] = vaultFilePaths()): Promise<void> {
-    if (!paths.length) return
-    if (vaultDirty && vaultDocument && paths.includes(vaultDocument.relativePath)) {
-      const saved = await saveVaultDocument()
-      if (!saved) return
-    }
-    setVaultBusy(true)
+    const root = vault?.rootPath
+    if (!root || !paths.length) return
+    if (vaultDirty && !await saveVaultDocument()) return
+    if (vaultSnapshotRef.current?.rootPath !== root) return
+    const failures: string[] = []
     try {
-      const taken = new Set([...(vault?.files.map((file) => file.relativePath) ?? []), ...(vault?.directories ?? [])])
-      let last: VaultDocument | undefined
-      for (const path of paths) {
-        const source = vaultDocument?.relativePath === path ? vaultDocument : await vaultApi.read(path)
-        const destinationPath = uniqueDuplicatePath(path, taken)
-        taken.add(destinationPath)
-        last = await vaultApi.duplicate(path, destinationPath, source.fingerprint)
-      }
-      if (last) {
-        setVaultDocument(last)
-        setVaultSelection({ path: last.relativePath, kind: 'file' })
-        vaultTree.selectOnly(last.relativePath)
-        replaceDocument(last.content, { key: 'notice.duplicated', values: { path: last.relativePath } })
-      }
-      await refreshVault(false)
-      recordJsonVaultActivity('Duplicate JSON snippet')
+      await commitVaultEdit(root, async () => {
+        const taken = new Set([...vault.files.map((file) => file.relativePath), ...vault.directories])
+        let last: VaultDocument | undefined
+        for (const path of paths) {
+          if (vaultSnapshotRef.current?.rootPath !== root) break
+          try {
+            const opened = vaultDocumentRef.current
+            const source = opened?.relativePath === path ? opened : await vaultApi.read(path, root)
+            const destination = uniqueDuplicatePath(path, taken)
+            last = await vaultApi.duplicate(path, destination, source.fingerprint, root)
+            taken.add(destination)
+          } catch (cause) {
+            failures.push(`${path}: ${errorMessage(cause, 'json.vault.duplicate')}`)
+          }
+        }
+        return last
+      }, (last) => {
+        if (!last) return
+        const opened = vaultDocumentRef.current
+        if (!detachedVaultDraft.current && (!opened || metricsRef.current.content === editorText(opened.content))) {
+          activateVaultDocument(last)
+        }
+        setNotice({ key: 'notice.duplicated', values: { path: last.relativePath } })
+        recordJsonVaultActivity('Duplicate JSON snippet')
+      })
     } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.duplicate') })
-    } finally {
-      setVaultBusy(false)
+      failures.push(errorMessage(cause, 'json.vault.duplicate'))
     }
+    if (failures.length) showToast({ tone: 'error', message: failures.join('\n') })
   }
 
-  async function deleteVaultEntry(entry: VaultSelection | undefined = vaultSelection): Promise<void> {
-    if (!entry || !await dialog.confirm(t('confirm.remove', { path: entry.path }), { dangerous: true })) return
+  async function deleteVaultEntry(entry: VaultSelection | undefined): Promise<void> {
+    const root = vault?.rootPath
+    if (!root || !entry || !await dialog.confirm(t('confirm.remove', { path: entry.path }), {
+      dangerous: true, confirmLabel: t('prompt.delete')
+    })) return
     setVaultBusy(true)
     try {
-      const selected = entry
-      const expectedFingerprint = selected.kind === 'file'
-        ? vaultDocument?.relativePath === selected.path
-          ? vaultDocument.fingerprint
-          : (await vaultApi.read(selected.path)).fingerprint
+      if (vaultSnapshotRef.current?.rootPath !== root) throw new Error(t('notice.vaultChangedBeforeSave'))
+      const expectedFingerprint = entry.kind === 'file'
+        ? (vaultDocument?.relativePath === entry.path ? vaultDocument : await vaultApi.read(entry.path, root)).fingerprint
         : null
-      await vaultApi.deleteEntry(
-        selected.path,
-        expectedFingerprint
-      )
-      const removesOpenDocument = vaultDocument?.relativePath === selected.path
-        || (selected.kind === 'folder' && vaultDocument?.relativePath.startsWith(`${selected.path}/`))
+      await vaultApi.deleteEntry(entry.path, expectedFingerprint, root)
+      if (vaultSnapshotRef.current?.rootPath !== root) return
+      const opened = vaultDocumentRef.current
+      const removesOpenDocument = opened?.relativePath === entry.path
+        || (entry.kind === 'folder' && opened?.relativePath.startsWith(`${entry.path}/`))
       if (removesOpenDocument) {
         vaultOpenRequest.current += 1
         clearVaultDocument()
@@ -1337,7 +1342,7 @@ export function JsonToolSurface() {
       recordJsonVaultActivity('Delete JSON Vault entry')
       await refreshVault(false, Boolean(removesOpenDocument))
     } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.delete') })
+      showToast({ tone: 'error', message: errorMessage(cause, 'json.vault.delete') })
     } finally {
       setVaultBusy(false)
     }
@@ -1616,8 +1621,8 @@ export function JsonToolSurface() {
                       moreMenuRef.current.open = false
                     }
                   }}>
-                    <button type="button" disabled={!selectedEntry || vaultBusy} onClick={() => void renameVaultEntry(selectedEntry)}><Pencil />{t('vault.rename')}</button>
-                    <button type="button" disabled={!selectedEntry || vaultBusy} onClick={() => void moveVaultEntry(undefined, selectedEntry)}><Move />{t('vault.contextMove')}</button>
+                    <button type="button" disabled={!selectedEntry || vaultBusy} onClick={() => selectedEntry && void renameVaultEntry(selectedEntry)}><Pencil />{t('vault.rename')}</button>
+                    <button type="button" disabled={!selectedEntry || vaultBusy} onClick={() => selectedEntry && void chooseVaultDestination(selectedEntry)}><Move />{t('vault.contextMove')}</button>
                     <button type="button" disabled={!vaultFilePaths().length || vaultBusy} onClick={() => void duplicateVaultDocument()}><Copy />{t('vault.contextDuplicate')}</button>
                     <button type="button" disabled={!vaultFilePaths().length || vaultBusy} onClick={() => void exportSelectedVaultFile()}><Download />{t('vault.export')}</button>
                     {emptyWorkspace && <button type="button" disabled={vaultBusy} onClick={() => void chooseVault()}><FolderOpen />{t('action.switchVault')}</button>}
@@ -1931,7 +1936,7 @@ export function JsonToolSurface() {
           <button type="button" role="menuitem" disabled={!vaultFilePaths(vaultMenu.paths).length || vaultBusy} onClick={() => { const paths = vaultFilePaths(vaultMenu.paths); setVaultMenu(null); void duplicateVaultDocument(paths) }}>{t('vault.contextDuplicate')}</button>
           <button type="button" role="menuitem" disabled={!vaultFilePaths(vaultMenu.paths).length || vaultBusy} onClick={() => { const paths = vaultFilePaths(vaultMenu.paths); setVaultMenu(null); void exportSelectedVaultFile(paths) }}>{t('vault.export')}</button>
           <button type="button" role="menuitem" disabled={vaultMenu.paths.length > 1 || vaultBusy} onClick={() => { const entry = vaultMenu.entry; setVaultMenu(null); void renameVaultEntry(entry) }}>{t('vault.rename')}</button>
-          <button type="button" role="menuitem" disabled={vaultMenu.paths.length > 1 || vaultBusy} onClick={() => { const entry = vaultMenu.entry; setVaultMenu(null); void moveVaultEntry(undefined, entry) }}>{t('vault.contextMove')}</button>
+          <button type="button" role="menuitem" disabled={vaultMenu.paths.length > 1 || vaultBusy} onClick={() => { const entry = vaultMenu.entry; setVaultMenu(null); void chooseVaultDestination(entry) }}>{t('vault.contextMove')}</button>
           <button type="button" role="menuitem" disabled={vaultMenu.paths.length > 1 || vaultBusy} onClick={() => { const entry = vaultMenu.entry; setVaultMenu(null); void deleteVaultEntry(entry) }}>{t('vault.contextDelete')}</button>
           <button type="button" role="menuitem" disabled={vaultMenu.paths.length > 1 || vaultBusy} onClick={() => { const entry = vaultMenu.entry; setVaultMenu(null); void revealVaultEntry(entry) }}>{t('vault.reveal')}</button>
         </div>,
@@ -1993,8 +1998,16 @@ function editorText(content: string): string {
   return content.replace(/\r\n?/g, '\n')
 }
 
+function parentDirectory(path: string): string {
+  return path.slice(0, Math.max(0, path.lastIndexOf('/')))
+}
+
+function selectedDirectory(selection: VaultSelection | undefined): string {
+  return selection?.kind === 'folder' ? selection.path : parentDirectory(selection?.path ?? '')
+}
+
 function unusedSnippetPath(name: string, selection: VaultSelection | undefined, vault: VaultSnapshot): string {
-  const parent = selection?.kind === 'folder' ? selection.path : selection?.path.split('/').slice(0, -1).join('/')
+  const parent = selectedDirectory(selection)
   const stem = name.trim().replace(/\.json$/i, '').replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '').slice(0, 160) || 'snippet'
   const taken = new Set([...vault.files.map((file) => file.relativePath), ...vault.directories].map((path) => path.toLowerCase()))
   const prefix = parent ? `${parent}/${stem}` : stem

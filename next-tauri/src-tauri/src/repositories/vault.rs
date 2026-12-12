@@ -161,36 +161,47 @@ impl VaultRepository {
         import_document_at(&self.root()?, name, content)
     }
 
-    pub fn create_directory(&self, relative_path: &str) -> Result<String, String> {
-        create_directory_at(&self.root()?, relative_path)
+    fn edit_workspace<T>(
+        &self,
+        expected_root: &Path,
+        edit: impl FnOnce(&Path) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| "vault repository state poisoned")?;
+        let Some(root) = state.root.as_deref().filter(|root| *root == expected_root) else {
+            return Err("JSON Vault changed before the entry could be updated".into());
+        };
+        edit(root)
+    }
+
+    pub fn create_directory(&self, root: &Path, relative_path: &str) -> Result<String, String> {
+        self.edit_workspace(root, |root| create_directory_at(root, relative_path))
     }
 
     pub fn move_entry(
         &self,
+        root: &Path,
         relative_path: &str,
         destination_path: &str,
         expected_fingerprint: Option<&str>,
     ) -> Result<String, String> {
-        move_entry_at(
-            &self.root()?,
-            relative_path,
-            destination_path,
-            expected_fingerprint,
-        )
+        self.edit_workspace(root, |root| {
+            move_entry_at(root, relative_path, destination_path, expected_fingerprint)
+        })
     }
 
     pub fn duplicate_document(
         &self,
+        root: &Path,
         relative_path: &str,
         destination_path: &str,
         expected_fingerprint: &str,
     ) -> Result<VaultDocument, String> {
-        duplicate_document_at(
-            &self.root()?,
-            relative_path,
-            destination_path,
-            expected_fingerprint,
-        )
+        self.edit_workspace(root, |root| {
+            duplicate_document_at(root, relative_path, destination_path, expected_fingerprint)
+        })
     }
 
     pub fn trash_document(&self, relative_path: &str) -> Result<VaultTrashResult, String> {
@@ -199,10 +210,13 @@ impl VaultRepository {
 
     pub fn trash_entry(
         &self,
+        root: &Path,
         relative_path: &str,
         expected_fingerprint: Option<&str>,
     ) -> Result<VaultTrashResult, String> {
-        trash_entry_at(&self.root()?, relative_path, expected_fingerprint)
+        self.edit_workspace(root, |root| {
+            trash_entry_at(root, relative_path, expected_fingerprint)
+        })
     }
 
     #[cfg(test)]
@@ -396,6 +410,9 @@ fn save_document_at(root: &Path, request: VaultSaveRequest) -> Result<VaultDocum
     }
     let relative = normalize_relative_json_path(&request.relative_path)?;
     let parent_relative = relative.parent().unwrap_or_else(|| Path::new(""));
+    if request.expected_fingerprint.is_none() && !parent_relative.as_os_str().is_empty() {
+        ensure_directories(root, parent_relative)?;
+    }
     let parent = resolve_existing(root, parent_relative, true)?;
     let path = parent.join(
         relative
@@ -468,6 +485,13 @@ fn import_document_at(root: &Path, name: &str, content: &str) -> Result<String, 
 
 fn create_directory_at(root: &Path, relative_path: &str) -> Result<String, String> {
     let relative = normalize_relative_entry_path(relative_path)?;
+    if !ensure_directories(root, &relative)? {
+        return Err("JSON Vault directory already exists".into());
+    }
+    relative_text(Path::new(""), &relative)
+}
+
+fn ensure_directories(root: &Path, relative: &Path) -> Result<bool, String> {
     let mut current = root.to_path_buf();
     let mut created = false;
     for component in relative.components() {
@@ -497,10 +521,7 @@ fn create_directory_at(root: &Path, relative_path: &str) -> Result<String, Strin
             return Err("JSON Vault directory escapes its configured root".into());
         }
     }
-    if !created {
-        return Err("JSON Vault directory already exists".into());
-    }
-    relative_text(Path::new(""), &relative)
+    Ok(created)
 }
 
 fn move_entry_at(
@@ -883,6 +904,32 @@ mod tests {
     }
 
     #[test]
+    fn creating_a_snippet_prepares_parents_but_saving_never_recreates_a_deleted_folder() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path().canonicalize().unwrap();
+        let save = |fingerprint| {
+            save_document_at(
+                &root,
+                VaultSaveRequest {
+                    root_directory: None,
+                    relative_path: "Drafts/Requests/sample.json".into(),
+                    content: "{".into(),
+                    expected_fingerprint: fingerprint,
+                },
+            )
+        };
+        let created = save(None).unwrap();
+        assert!(save(None).is_err());
+        assert_eq!(
+            fs::read_to_string(root.join(&created.relative_path)).unwrap(),
+            "{"
+        );
+        fs::remove_dir_all(root.join("Drafts")).unwrap();
+        assert!(save(Some(created.fingerprint)).is_err());
+        assert!(!root.join("Drafts").exists());
+    }
+
+    #[test]
     fn rejects_traversal_symlinks_and_stale_writes() {
         let vault = tempfile::TempDir::new().expect("vault directory");
         let repository = VaultRepository::default();
@@ -931,11 +978,61 @@ mod tests {
             assert!(repository.read_document("linked/secret.json").is_err());
             assert!(
                 repository
+                    .save_document(VaultSaveRequest {
+                        root_directory: None,
+                        relative_path: "linked/nested/file.json".into(),
+                        content: "{}".into(),
+                        expected_fingerprint: None,
+                    })
+                    .is_err()
+            );
+            assert!(!outside.path().join("nested").exists());
+            assert!(
+                repository
                     .list_files()
                     .expect("list without symlink")
                     .iter()
                     .all(|file| !file.relative_path.starts_with("linked/"))
             );
+        }
+    }
+
+    #[test]
+    fn entry_edits_reject_a_different_vault_even_when_paths_and_contents_match() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        for directory in [&first, &second] {
+            fs::create_dir(directory.path().join("Work")).unwrap();
+            fs::write(directory.path().join("Work/file.json"), "{}").unwrap();
+        }
+        let repository = VaultRepository::default();
+        repository
+            .configure_without_watcher(first.path().to_path_buf())
+            .unwrap();
+        let root = repository.root().unwrap();
+        let file = repository.read_document("Work/file.json").unwrap();
+        repository
+            .configure_without_watcher(second.path().to_path_buf())
+            .unwrap();
+
+        assert!(repository.create_directory(&root, "New").is_err());
+        assert!(
+            repository
+                .move_entry(&root, "Work", "Archive", None)
+                .is_err()
+        );
+        assert!(
+            repository
+                .duplicate_document(&root, "Work/file.json", "copy.json", &file.fingerprint)
+                .is_err()
+        );
+        assert!(repository.trash_entry(&root, "Work", None).is_err());
+        for directory in [&first, &second] {
+            assert_eq!(
+                fs::read_to_string(directory.path().join("Work/file.json")).unwrap(),
+                "{}"
+            );
+            assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
         }
     }
 
@@ -946,10 +1043,11 @@ mod tests {
         repository
             .configure_without_watcher(vault.path().to_path_buf())
             .expect("configure vault");
+        let root = repository.root().unwrap();
 
         assert_eq!(
             repository
-                .create_directory("examples/nested")
+                .create_directory(&root, "examples/nested")
                 .expect("create nested directory"),
             "examples/nested"
         );
@@ -967,6 +1065,7 @@ mod tests {
             .expect("save original");
         let copied = repository
             .duplicate_document(
+                &root,
                 "examples/original.json",
                 "examples/copy.json",
                 &original.fingerprint,
@@ -975,12 +1074,18 @@ mod tests {
         assert_eq!(copied.content, original.content);
         assert!(
             repository
-                .duplicate_document("examples/original.json", "examples/stale.json", "stale")
+                .duplicate_document(
+                    &root,
+                    "examples/original.json",
+                    "examples/stale.json",
+                    "stale"
+                )
                 .is_err()
         );
         assert_eq!(
             repository
                 .move_entry(
+                    &root,
                     "examples/copy.json",
                     "examples/nested/moved.json",
                     Some(&copied.fingerprint),
@@ -990,12 +1095,12 @@ mod tests {
         );
         assert_eq!(
             repository
-                .move_entry("examples/nested", "archive", None)
+                .move_entry(&root, "examples/nested", "archive", None)
                 .expect("move directory"),
             "archive"
         );
         let recovered = repository
-            .trash_entry("archive", None)
+            .trash_entry(&root, "archive", None)
             .expect("delete directory");
         assert!(recovered.recovery_path.is_empty());
         assert!(!vault.path().join("archive").exists());

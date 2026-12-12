@@ -70,6 +70,16 @@ export function useVaultTree<Row>(
     return !gesture.ctrlKey && !gesture.metaKey && !gesture.shiftKey
   }
 
+  function expand(path: string) {
+    setExpanded((current) => new Set(current).add(path))
+  }
+
+  function moveFolder(before: string, after: string) {
+    const remap = (path: string) => path === before || path.startsWith(`${before}/`) ? after + path.slice(before.length) : path
+    known.current = new Set([...known.current].map(remap))
+    setExpanded((current) => new Set([...current].map(remap)))
+  }
+
   function toggle(path: string) {
     setExpanded((current) => {
       const next = new Set(current)
@@ -79,5 +89,5 @@ export function useVaultTree<Row>(
     })
   }
 
-  return { treeRef, expanded, rows, paths, selectOnly, select, locate, toggle }
+  return { treeRef, expanded, rows, paths, selectOnly, select, locate, toggle, expand, moveFolder }
 }

@@ -24,11 +24,11 @@ describe('Vault API', () => {
     await api.read('example.json', '/tmp/vault')
     await api.ensureWorkspaceDocument('/tmp/vault')
     await api.save(save)
-    await api.createDirectory('examples')
-    await api.move('example.json', 'examples/example.json', 'fingerprint')
-    await api.duplicate('examples/example.json', 'examples/example-copy.json', 'fingerprint')
+    await api.createDirectory('examples', '/tmp/vault')
+    await api.move('example.json', 'examples/example.json', 'fingerprint', '/tmp/vault')
+    await api.duplicate('examples/example.json', 'examples/example-copy.json', 'fingerprint', '/tmp/vault')
     await api.delete('example.json', 'fingerprint')
-    await api.deleteEntry('examples', null)
+    await api.deleteEntry('examples', null, '/tmp/vault')
     await api.gitStatus()
     await api.gitDetails('examples/example.json')
     await api.configureGitRemote('https://example.com/mootool.git')
@@ -44,11 +44,11 @@ describe('Vault API', () => {
       ['read_vault_document', { relativePath: 'example.json', rootDirectory: '/tmp/vault' }],
       ['ensure_vault_workspace_document', { rootDirectory: '/tmp/vault' }],
       ['save_vault_document', { request: save }],
-      ['create_vault_directory', { relativePath: 'examples' }],
-      ['move_vault_entry', { relativePath: 'example.json', destinationPath: 'examples/example.json', expectedFingerprint: 'fingerprint' }],
-      ['duplicate_vault_document', { relativePath: 'examples/example.json', destinationPath: 'examples/example-copy.json', expectedFingerprint: 'fingerprint' }],
+      ['create_vault_directory', { relativePath: 'examples', rootDirectory: '/tmp/vault' }],
+      ['move_vault_entry', { relativePath: 'example.json', destinationPath: 'examples/example.json', expectedFingerprint: 'fingerprint', rootDirectory: '/tmp/vault' }],
+      ['duplicate_vault_document', { relativePath: 'examples/example.json', destinationPath: 'examples/example-copy.json', expectedFingerprint: 'fingerprint', rootDirectory: '/tmp/vault' }],
       ['delete_vault_document', { relativePath: 'example.json', expectedFingerprint: 'fingerprint' }],
-      ['delete_vault_entry', { relativePath: 'examples', expectedFingerprint: null }],
+      ['delete_vault_entry', { relativePath: 'examples', expectedFingerprint: null, rootDirectory: '/tmp/vault' }],
       ['get_vault_git_status'],
       ['get_vault_git_details', { relativePath: 'examples/example.json' }],
       ['configure_vault_git_remote', { remote: 'https://example.com/mootool.git' }],

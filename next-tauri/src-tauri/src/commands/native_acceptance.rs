@@ -1386,7 +1386,8 @@ async fn verify_json_workspace_bootstrap(app: &AppHandle) -> Result<(), String> 
             )
             .await?,
             "The JSON tool did not reload unfinished text with validation feedback",
-        )
+        )?;
+        verify_json_move(&webview, &repository, unfinished).await
     }
     .await;
     let restore = super::vault::configure_vault(
@@ -1403,6 +1404,90 @@ async fn verify_json_workspace_bootstrap(app: &AppHandle) -> Result<(), String> 
         Boolean(document.querySelector('.json-vault__file--active[data-path="Imported Next Electron/Project/imported.json"]')
           && document.querySelector('.json-editor .cm-content')?.textContent.includes('9007199254740993'))
     "#).await?, "Returning to the original JSON Vault did not restore its selected document")
+}
+
+async fn verify_json_move(
+    webview: &tauri::Webview,
+    repository: &VaultRepository,
+    content: &str,
+) -> Result<(), String> {
+    webview
+        .eval("document.querySelector('.json-vault__actions button:nth-child(2)').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            webview,
+            "Boolean(document.querySelector('dialog[open] input.tool-dialog-field')?.value)",
+        )
+        .await?,
+        "New folder did not suggest a name",
+    )?;
+    webview
+        .eval("document.querySelector('dialog[open] .tool-dialog-command--primary').click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(webview, r#"
+        Boolean(!document.querySelector('dialog[open]') && document.querySelector('.json-vault__folder[aria-selected="true"]'))
+    "#).await?, "New folder did not become the selection")?;
+    let directories = repository.list_directories()?;
+    require(directories.len() == 1, "Expected one new folder")?;
+    webview
+        .eval("document.querySelector('.json-vault__actions button:last-child').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            webview,
+            r#"
+        Boolean(document.querySelector('.json-vault__file[aria-selected="true"]'))
+    "#,
+        )
+        .await?,
+        "Could not select the open snippet",
+    )?;
+    webview
+        .eval(
+            r#"
+        document.querySelector('.json-vault-more summary').click()
+        document.querySelector('.json-vault-more button:nth-child(2)').click()
+    "#,
+        )
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            webview,
+            "document.querySelector('dialog[open] select.tool-dialog-field')?.options.length === 2",
+        )
+        .await?,
+        "Move did not offer the root and the new folder",
+    )?;
+    webview
+        .eval(
+            r#"
+        const target = document.querySelector('dialog[open] select.tool-dialog-field')
+        target.selectedIndex = 1
+        target.dispatchEvent(new Event('change', { bubbles: true }))
+        document.querySelector('dialog[open] .tool-dialog-command--primary').click()
+    "#,
+        )
+        .map_err(|error| error.to_string())?;
+    let path = format!("{}/snippet.json", directories[0]);
+    require(
+        wait_for_webview_predicate(
+            webview,
+            &format!(
+                r#"
+        !document.querySelector('dialog[open]') &&
+        document.querySelector('.json-vault__file[aria-selected="true"]')?.dataset.path === {path:?}
+    "#
+            ),
+        )
+        .await?,
+        "The JSON tree did not follow the moved snippet",
+    )?;
+    require(
+        repository.read_document(&path)?.content == content
+            && !repository.root()?.join("snippet.json").exists(),
+        "Moving a snippet changed its content or left the source file behind",
+    )
 }
 
 async fn verify_quick_note_import(

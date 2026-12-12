@@ -114,11 +114,11 @@ export interface VaultApi {
   read(relativePath: string, rootDirectory?: string): Promise<VaultDocument>
   ensureWorkspaceDocument(rootDirectory: string): Promise<VaultDocument | null>
   save(request: VaultSaveRequest): Promise<VaultDocument>
-  createDirectory(relativePath: string): Promise<string>
-  move(relativePath: string, destinationPath: string, expectedFingerprint: string | null): Promise<string>
-  duplicate(relativePath: string, destinationPath: string, expectedFingerprint: string): Promise<VaultDocument>
+  createDirectory(relativePath: string, rootDirectory: string): Promise<string>
+  move(relativePath: string, destinationPath: string, expectedFingerprint: string | null, rootDirectory: string): Promise<string>
+  duplicate(relativePath: string, destinationPath: string, expectedFingerprint: string, rootDirectory: string): Promise<VaultDocument>
   delete(relativePath: string, expectedFingerprint: string): Promise<VaultTrashResult>
-  deleteEntry(relativePath: string, expectedFingerprint: string | null): Promise<VaultTrashResult>
+  deleteEntry(relativePath: string, expectedFingerprint: string | null, rootDirectory: string): Promise<VaultTrashResult>
   gitStatus(): Promise<VaultGitStatus>
   gitDetails(relativePath?: string): Promise<VaultGitDetails>
   gitDiff(input: VaultGitDiffInput): Promise<VaultGitDiffResult>

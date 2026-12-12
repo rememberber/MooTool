@@ -225,9 +225,10 @@ pub fn save_vault_document(
 #[tauri::command]
 pub fn create_vault_directory(
     repository: tauri::State<'_, VaultRepository>,
+    root_directory: String,
     relative_path: String,
 ) -> AppResult<String> {
-    let path = repository.create_directory(&relative_path)?;
+    let path = repository.create_directory(Path::new(&root_directory), &relative_path)?;
     tracing::info!(vault.directory = %path, "JSON Vault directory created");
     Ok(path)
 }
@@ -235,11 +236,13 @@ pub fn create_vault_directory(
 #[tauri::command]
 pub fn move_vault_entry(
     repository: tauri::State<'_, VaultRepository>,
+    root_directory: String,
     relative_path: String,
     destination_path: String,
     expected_fingerprint: Option<String>,
 ) -> AppResult<String> {
     let path = repository.move_entry(
+        Path::new(&root_directory),
         &relative_path,
         &destination_path,
         expected_fingerprint.as_deref(),
@@ -251,12 +254,17 @@ pub fn move_vault_entry(
 #[tauri::command]
 pub fn duplicate_vault_document(
     repository: tauri::State<'_, VaultRepository>,
+    root_directory: String,
     relative_path: String,
     destination_path: String,
     expected_fingerprint: String,
 ) -> AppResult<VaultDocument> {
-    let document =
-        repository.duplicate_document(&relative_path, &destination_path, &expected_fingerprint)?;
+    let document = repository.duplicate_document(
+        Path::new(&root_directory),
+        &relative_path,
+        &destination_path,
+        &expected_fingerprint,
+    )?;
     tracing::info!(vault.document = %document.relative_path, "JSON Vault document duplicated");
     Ok(document)
 }
@@ -279,10 +287,15 @@ pub fn delete_vault_document(
 #[tauri::command]
 pub fn delete_vault_entry(
     repository: tauri::State<'_, VaultRepository>,
+    root_directory: String,
     relative_path: String,
     expected_fingerprint: Option<String>,
 ) -> AppResult<VaultTrashResult> {
-    let result = repository.trash_entry(&relative_path, expected_fingerprint.as_deref())?;
+    let result = repository.trash_entry(
+        Path::new(&root_directory),
+        &relative_path,
+        expected_fingerprint.as_deref(),
+    )?;
     tracing::info!(vault.entry = %result.relative_path, "JSON Vault entry deleted");
     Ok(result)
 }

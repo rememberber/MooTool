@@ -67,6 +67,13 @@
   margin-top: 12px;
 }
 
+.tool-dialog-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .tool-dialog__footer {
   display: flex;
   flex: 0 0 auto;
