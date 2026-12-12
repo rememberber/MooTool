@@ -1,14 +1,16 @@
-async function reportStartupError(cause: unknown): Promise<void> {
+import { startupErrorTitle } from './bootstrapMessages'
+
+async function reportError(cause: unknown, context: 'application.bootstrap' | 'application.runtime'): Promise<void> {
   try {
     const { reportProductError, toProductError } = await import('./shared/errors')
-    await reportProductError(toProductError(cause), 'application.bootstrap')
+    await reportProductError(toProductError(cause), context)
   } catch {
-    // Startup reporting is best effort; the fallback UI must remain available.
+    // Error reporting must not trigger another unhandled rejection.
   }
 }
 
 function renderStartupError(cause: unknown): void {
-  void reportStartupError(cause)
+  void reportError(cause, 'application.bootstrap')
   const root = document.getElementById('root')
   if (!root) return
   const message = cause instanceof Error
@@ -32,8 +34,15 @@ function renderStartupError(cause: unknown): void {
   root.append(panel)
 }
 
+const startupPlaceholder = document.getElementById('root')?.firstElementChild
 window.addEventListener('error', (event) => renderStartupError(event.error ?? event.message))
-window.addEventListener('unhandledrejection', (event) => renderStartupError(event.reason))
+window.addEventListener('unhandledrejection', (event) => {
+  // A failed background task must not replace the mounted workspace and its drafts.
+  if (startupPlaceholder?.isConnected || !document.getElementById('root')?.hasChildNodes()) {
+    renderStartupError(event.reason)
+  } else {
+    void reportError(event.reason, 'application.runtime')
+  }
+})
 
 void import('./main').catch(renderStartupError)
-import { startupErrorTitle } from './bootstrapMessages'

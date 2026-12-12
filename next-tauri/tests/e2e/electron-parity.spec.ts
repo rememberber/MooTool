@@ -796,6 +796,29 @@ for (const example of layouts) {
   })
 }
 
+test('a rejected runtime cleanup preserves the mounted editor and reports the error', async ({ page }) => {
+  await page.route('**/src/platform/api/diagnosticsApi.ts*', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      diagnosticsApi.reportError = async report => {
+        document.documentElement.dataset.errorContext = report.context
+      }
+    ` })
+  })
+  await page.goto('/?surface=regex')
+  const editor = page.getByRole('textbox', { name: 'Regex test text' })
+  await editor.fill('Unsaved draft')
+  await page.evaluate(() => {
+    window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {
+      promise: Promise.resolve(), reason: new TypeError('listeners[eventId].handlerId')
+    }))
+  })
+  await expect(page.locator('html')).toHaveAttribute('data-error-context', 'application.runtime')
+  await expect(editor).toHaveText('Unsaved draft')
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).not.toHaveText('Unsaved draft')
+})
+
 test('sidebar detaches a tool without changing the workspace and docks it in the right visibility', async ({ page }) => {
   await page.route('**/src/platform/api/toolWindowApi.ts', async (route) => {
     const response = await route.fetch()

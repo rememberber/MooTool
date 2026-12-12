@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { toolWebviewApis } from '../../platform/api/toolWebviewApi'
 import { subscribeToolPlacement } from '../../platform/api/toolWindowApi'
 import {
   closedToolWebviewSnapshot,
   type ManagedToolId,
   type ToolWebviewBounds,
+  type ToolWebviewPlacement,
   type ToolWebviewSnapshot
 } from '../../platform/contracts/toolWebview'
 
@@ -66,6 +67,7 @@ export function useToolWebviewSession({
       } else if (current.exists && current.placement === 'docked') {
         if (active) {
           next = await api.updateBounds(readBounds())
+          if (cancelled) return
           next = await api.setVisible(true)
         } else {
           next = await api.setVisible(false)
@@ -80,19 +82,20 @@ export function useToolWebviewSession({
     }
   }, [active, api, autoOpen, readBounds])
 
+  const reconcilePlacement = useEffectEvent((placement: ToolWebviewPlacement, current: ToolWebviewSnapshot) => {
+    if (placement === 'docked' && current.placement === 'docked' && current.visible !== active) {
+      return api.setVisible(active)
+    }
+    return current
+  })
+
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return
     let disposed = false
     let stop: (() => void) | undefined
     void subscribeToolPlacement(({ toolId: changed, placement }) => {
       if (changed !== toolId || disposed) return
-      void api.getSnapshot().then(async (current) => {
-        if (disposed) return current
-        if (placement === 'docked' && current.placement === 'docked' && current.visible !== active) {
-          return api.setVisible(active)
-        }
-        return current
-      }).then((next) => {
+      void api.getSnapshot().then(current => disposed ? current : reconcilePlacement(placement, current)).then((next) => {
         if (!disposed) setSnapshot(next)
       }).catch(() => undefined)
     }).then((unsubscribe) => {
@@ -100,7 +103,7 @@ export function useToolWebviewSession({
       else stop = unsubscribe
     }).catch(() => undefined)
     return () => { disposed = true; stop?.() }
-  }, [active, api, toolId])
+  }, [api, toolId])
 
   useEffect(() => {
     if (!active) return
