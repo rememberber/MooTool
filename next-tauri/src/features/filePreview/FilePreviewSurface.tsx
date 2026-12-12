@@ -1,6 +1,6 @@
-import { ChevronLeft, ChevronRight, Copy, Files, FolderOpen, Minus, Plus, Search, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, Files, FolderOpen, Minus, Plus, Search, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent, type RefObject } from 'react'
-import { EditorView } from '@codemirror/view'
+import type { EditorView } from '@codemirror/view'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { clipboardApi } from '../../platform/api/clipboardApi'
@@ -8,6 +8,7 @@ import { CodeEditor } from '../../shared/CodeEditor'
 import { useToast } from '../../shared/ToastProvider'
 import type { CodeEditorViewState } from '../../shared/codeEditorViewState'
 import { defaultFindReplaceOptions, type FindReplaceOptions } from '../../shared/findReplace'
+import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
 import {
   classifyPreview,
   decodePreviewText,
@@ -226,7 +227,6 @@ function ImagePreview({ file, initialState, onStateChange }: PreviewStateProps) 
 }
 
 const encodings = ['auto', 'utf-8', 'utf-16le', 'utf-16be', 'gb18030'] as const
-const focusablePreview = EditorView.contentAttributes.of({ tabindex: '0' })
 
 function TextPreview({ file, kind, initialState, onStateChange, workbench }: PreviewStateProps & {
   kind: 'json' | 'text'
@@ -239,13 +239,12 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
   const [formatted, setFormatted] = useState(initialState?.formatted ?? true)
   const [wrap, setWrap] = useState(initialState?.wrap ?? true)
   const [findQuery, setFindQuery] = useState(initialState?.findQuery ?? '')
-  const [findOpen, setFindOpen] = useState(initialState?.findOpen ?? false)
+  const findBar = useFindBar(initialState?.findOpen ?? false)
+  const findOpen = findBar.visible
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(() => ({ ...defaultFindReplaceOptions, ...initialState?.findOptions, regex: false }))
-  const [findNotice, setFindNotice] = useState<PreviewMessageKey | ''>('')
-  const findInput = useRef<HTMLInputElement>(null)
   const editor = useRef<EditorView | null>(null)
   const editorView = useRef<CodeEditorViewState | undefined>(initialState?.editor)
-  const editorExtensions = useMemo(() => [...previewLanguageExtensions(file.name), focusablePreview], [file.name])
+  const editorExtensions = useMemo(() => previewLanguageExtensions(file.name), [file.name])
 
   useEffect(() => {
     let active = true
@@ -273,15 +272,12 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
   const matchCount = useMemo(() => findOpen ? scanPreviewMatches(text, findQuery, findOptions).count : 0, [findOpen, findOptions, findQuery, text])
 
   function openFind(): void {
-    setFindOpen(true)
-    setFindNotice('')
+    findBar.open()
     onStateChange({ findOpen: true })
-    findInput.current?.focus()
   }
 
   function closeFind(): void {
-    setFindOpen(false)
-    setFindNotice('')
+    findBar.close()
     onStateChange({ findOpen: false })
     if (editor.current?.dom.isConnected) editor.current.focus()
     else workbench.current?.focus()
@@ -315,12 +311,11 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
     const selection = view.state.selection.main
     const found = scanPreviewMatches(text, findQuery, findOptions, forward ? selection.to : selection.from, forward)
     if (!found.match) {
-      setFindNotice('find.noMatches')
+      findBar.notify('noMatches')
       return
     }
-    setFindNotice(found.wrapped ? (forward ? 'find.wrappedStart' : 'find.wrappedEnd') : '')
+    if (found.wrapped) findBar.notify(forward ? 'wrappedStart' : 'wrappedEnd')
     view.dispatch({ selection: { anchor: found.match.start, head: found.match.end }, scrollIntoView: true })
-    view.focus()
   }
 
   async function copyText(): Promise<void> {
@@ -346,16 +341,20 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
         <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.copy')} disabled={!preview} onClick={() => void copyText()}><Copy size={14} /></button>
       </div>
       {findOpen && (
-        <div className="file-preview-find">
-          <input ref={findInput} aria-label={t('action.find')} autoFocus value={findQuery} placeholder={t('action.find')} onChange={(event) => { const findQuery = event.target.value.slice(0, 256); setFindNotice(''); setFindQuery(findQuery); onStateChange({ findQuery }) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); jump(!event.shiftKey) } }} />
-          <button type="button" disabled={!preview || !findQuery} onClick={() => jump(false)}>{t('find.previous')}</button>
-          <button type="button" disabled={!preview || !findQuery} onClick={() => jump(true)}>{t('find.next')}</button>
-          <span>{findQuery ? t('find.count', { count: matchCount }) : ''}</span>
-          <label><input type="checkbox" checked={findOptions.matchCase} onChange={(event) => { const next = { ...findOptions, matchCase: event.target.checked, regex: false }; setFindOptions(next); onStateChange({ findOptions: next }) }} />{t('find.matchCase')}</label>
-          <label><input type="checkbox" checked={findOptions.wholeWord} onChange={(event) => { const next = { ...findOptions, wholeWord: event.target.checked, regex: false }; setFindOptions(next); onStateChange({ findOptions: next }) }} />{t('find.wholeWord')}</label>
-          {findNotice && <span role="status">{t(findNotice)}</span>}
-          <button type="button" aria-label={t('find.close')} onClick={closeFind}><X /></button>
-        </div>
+        <FindReplaceBar className="file-preview-find" focusRequest={findBar.focusRequest}
+          findText={findQuery} options={findOptions} matchCount={matchCount} allowRegex={false}
+          disabled={!preview}
+          onFindTextChange={(value) => {
+            const findQuery = value.slice(0, 256)
+            setFindQuery(findQuery)
+            onStateChange({ findQuery })
+          }}
+          onOptionsChange={(options) => {
+            const findOptions = { ...options, regex: false }
+            setFindOptions(findOptions)
+            onStateChange({ findOptions })
+          }}
+          onFind={jump} onClose={closeFind} />
       )}
       {error ? <p className="file-preview-empty" role="alert">{t(`error.${error}`)}</p> : preview ? (
         <>

@@ -1,4 +1,4 @@
-import { Copy, Download, Eye, FileInput, Globe2, Plus, RefreshCw, Save, Search, ServerCog, Trash2, X } from 'lucide-react'
+import { Copy, Download, Eye, FileInput, Globe2, Plus, RefreshCw, Save, Search, ServerCog, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -25,6 +25,7 @@ import {
   replaceCurrentMatch,
   type FindReplaceOptions
 } from '../../shared/findReplace'
+import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -63,8 +64,8 @@ export function HostSurface() {
   const [includeContent, setIncludeContent] = useState(true)
   const [contextMenu, setContextMenu] = useState<{ profile: HostProfile; left: number; top: number } | null>(null)
   const contextMenuRef = useRef<HTMLDivElement>(null)
-  const [findVisible, setFindVisible] = useState(false)
-  const findInput = useRef<HTMLInputElement>(null)
+  const findBar = useFindBar()
+  const findVisible = findBar.visible
   const [find, setFind] = useState('')
   const [replace, setReplace] = useState('')
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(defaultFindReplaceOptions)
@@ -119,12 +120,11 @@ export function HostSurface() {
     if (!pending || !view || view.state.doc.toString() !== content) return
     pendingSelection.current = null
     view.dispatch({ selection: { anchor: pending.start, head: pending.end }, scrollIntoView: true })
-    view.focus()
   }, [content])
 
   useEffect(() => {
     const handleFindShortcut = (event: KeyboardEvent) => {
-      if (systemOpen || dnsOpen || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return
+      if (event.isComposing || systemOpen || dnsOpen || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return
       if (event.key === 'Escape' && findVisible) {
         event.preventDefault()
         closeFind()
@@ -323,16 +323,12 @@ export function HostSurface() {
   function openFind(): void {
     const selected = editorSelection()
     if (selected && selected.end > selected.start) setFind(content.slice(selected.start, selected.end))
-    setFindVisible(true)
+    findBar.open()
     setReplacedCount(0)
-    window.requestAnimationFrame(() => {
-      findInput.current?.focus()
-      findInput.current?.select()
-    })
   }
 
   function closeFind(): void {
-    setFindVisible(false)
+    findBar.close()
     setReplacedCount(0)
     editorView.current?.focus()
   }
@@ -350,30 +346,28 @@ export function HostSurface() {
     const current = editorSelection()
     const fromIndex = forward ? (current?.end ?? 0) : (current?.start ?? 0)
     const result = findNextMatchWithWrap(content, find, findOptions, fromIndex, forward)
-    if (!result) return failMessage('notice.noMatches')
+    if (!result) return findBar.notify('noMatches')
     pendingSelection.current = { start: result.match.start, end: result.match.end }
     const view = editorView.current
     if (view && view.state.doc.toString() === content) {
       pendingSelection.current = null
       view.dispatch({ selection: { anchor: result.match.start, head: result.match.end }, scrollIntoView: true })
-      view.focus()
     }
-    if (result.wrapped) succeed(forward ? 'notice.wrappedStart' : 'notice.wrappedEnd')
-    else succeed('notice.ready')
+    if (result.wrapped) findBar.notify(forward ? 'wrappedStart' : 'wrappedEnd')
   }
 
   function replaceText(all: boolean): void {
     if (!find) return
     if (all) {
       const result = replaceAllMatches(content, find, replace, findOptions)
-      if (!result.count) return failMessage('notice.noMatches')
+      if (!result.count) return findBar.notify('noMatches')
       updateContent(result.content)
       setReplacedCount(result.count)
       succeed('notice.replaced', { count: result.count })
       return
     }
     const result = replaceCurrentMatch(content, find, replace, findOptions, editorSelection())
-    if (!result.replaced) return failMessage('notice.noMatches')
+    if (!result.replaced) return findBar.notify('noMatches')
     pendingSelection.current = { start: result.nextFrom, end: result.nextFrom }
     updateContent(result.content)
     setReplacedCount((count) => count + 1)
@@ -476,24 +470,12 @@ export function HostSurface() {
             </button>
           </header>
           {findVisible && (
-            <div className="host-find-replace">
-              <div className="host-find-replace__row">
-                <input ref={findInput} aria-label={t('find.placeholder')} value={find} placeholder={t('find.placeholder')} onChange={(event) => setFind(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); findAround(!event.shiftKey) } }} />
-                <button type="button" disabled={!find} onClick={() => findAround(false)}>{t('find.previous')}</button>
-                <button type="button" disabled={!find} onClick={() => findAround(true)}>{t('find.next')}</button>
-                <span>{find ? t('find.matches', { count: findMatches.length }) : ''}</span>
-                <label><input type="checkbox" checked={findOptions.matchCase} onChange={(event) => setFindOptions({ ...findOptions, matchCase: event.target.checked })} />{t('find.matchCase')}</label>
-                <label><input type="checkbox" checked={findOptions.wholeWord} onChange={(event) => setFindOptions({ ...findOptions, wholeWord: event.target.checked })} />{t('find.wholeWord')}</label>
-                <label><input type="checkbox" checked={findOptions.regex} onChange={(event) => setFindOptions({ ...findOptions, regex: event.target.checked })} />{t('find.regex')}</label>
-                <button type="button" aria-label={t('action.closeFind')} onClick={closeFind}><X /></button>
-              </div>
-              <div className="host-find-replace__row">
-                <input aria-label={t('replace.placeholder')} value={replace} placeholder={t('replace.placeholder')} onChange={(event) => setReplace(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); replaceText(false) } }} />
-                <button type="button" disabled={!find} onClick={() => replaceText(false)}>{t('action.replace')}</button>
-                <button type="button" disabled={!find} onClick={() => replaceText(true)}>{t('action.replaceAll')}</button>
-                <span>{t('find.replaced', { count: replacedCount })}</span>
-              </div>
-            </div>
+            <FindReplaceBar className="host-find-replace" focusRequest={findBar.focusRequest}
+              findText={find} options={findOptions} matchCount={findMatches.length}
+              onFindTextChange={(value) => { setReplacedCount(0); setFind(value) }}
+              onOptionsChange={(options) => { setReplacedCount(0); setFindOptions(options) }}
+              onFind={findAround} onClose={closeFind}
+              replace={{ text: replace, count: replacedCount, onChange: setReplace, onReplace: replaceText }} />
           )}
           <CodeEditor ariaLabel={t('editor.profile')} value={content} onChange={updateContent}
             onReady={(view) => { editorView.current = view }} className="host-code-editor" lineWrapping={false}

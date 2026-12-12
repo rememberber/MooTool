@@ -28,68 +28,6 @@
   outline: none;
 }
 
-.host-find-replace {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 6px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-
-.host-find-replace__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-
-.host-find-replace__row > input {
-  flex: 1 1 140px;
-  min-width: 0;
-  height: 28px;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
-}
-
-.host-find-replace label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.host-find-replace span {
-  color: var(--subtle);
-  font-size: 9px;
-  white-space: nowrap;
-}
-
-.host-find-replace button {
-  display: inline-flex;
-  min-height: 28px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 9px;
-  white-space: nowrap;
-}
-
-.host-find-replace svg {
-  width: 12px;
-  height: 12px;
-}
-
 .host-workbench {
   display: flex;
   flex-direction: column;

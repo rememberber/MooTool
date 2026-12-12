@@ -2012,8 +2012,10 @@ input:focus {
   flex: 1;
 }
 
-.json-find {
+.find-replace-bar {
   display: flex;
+  container: find-bar / inline-size;
+  min-width: 0;
   flex: none;
   flex-direction: column;
   gap: 5px;
@@ -2022,19 +2024,21 @@ input:focus {
   border-bottom: 1px solid var(--border-soft);
 }
 
-.json-find__row {
+.find-replace-bar__row {
   display: grid;
+  min-width: 0;
   grid-template-columns: minmax(120px, 1fr) auto minmax(0, 1.6fr) auto;
   align-items: center;
   gap: 6px;
 }
 
-.json-find__row:last-child {
+.find-replace-bar__row:nth-child(2) {
   grid-template-columns: minmax(120px, 1fr) auto minmax(0, 1.6fr);
 }
 
-.json-find__controls {
+.find-replace-bar__controls {
   display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
@@ -2042,23 +2046,23 @@ input:focus {
   font-size: 11px;
 }
 
-.json-find__controls label,
-.json-find__controls span {
+.find-replace-bar__controls label,
+.find-replace-bar__controls span {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
   gap: 4px;
 }
 
-.json-find__controls input {
+.find-replace-bar__controls input {
   width: 15px;
   height: 15px;
   accent-color: var(--accent);
   margin: 0;
 }
 
-.json-find__row > input,
-.json-find button {
+.find-replace-bar__row > input,
+.find-replace-bar button {
   min-width: 0;
   height: var(--desktop-control-height);
   padding: 0 8px;
@@ -2069,7 +2073,14 @@ input:focus {
   font-size: var(--desktop-font-size-control);
 }
 
-.json-find .toolbar-button--icon {
+.find-replace-bar button:not(.toolbar-button--icon) {
+  box-shadow: var(--desktop-control-shadow);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.find-replace-bar .toolbar-button--icon {
   display: inline-grid;
   place-items: center;
   width: 28px;
@@ -2079,63 +2090,28 @@ input:focus {
   background: transparent;
 }
 
-.json-find button:hover:not(:disabled) {
+.find-replace-bar button:hover:not(:disabled) {
   background: var(--control-hover);
 }
 
-@container json-editor (max-width: 520px) {
-  .json-find__row { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .json-find__row:first-child .json-find__controls { grid-column: 1 / -1; grid-row: 2; }
-  .json-find__row:last-child { grid-template-columns: minmax(0, 1fr) auto auto; }
+.find-replace-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
-.file-preview-find,
-.http-find {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-
-.file-preview-find input:not([type='checkbox']),
-.http-find input:not([type='checkbox']) {
-  min-width: 0;
-  height: 28px;
-  flex: 1 1 140px;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  outline: 0;
+.json-find {
   background: var(--surface);
-  color: var(--text);
+  padding: 6px 10px 7px 14px;
 }
 
-.file-preview-find label,
-.file-preview-find span,
-.http-find label,
-.http-find span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--subtle);
-  font-size: 11px;
-  white-space: nowrap;
+@container find-bar (max-width: 520px) {
+  .find-replace-bar__row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .find-replace-bar__row:first-child .find-replace-bar__controls { grid-column: 1 / -1; grid-row: 2; }
 }
 
-.file-preview-find button,
-.http-find button {
-  display: inline-flex;
-  min-height: 28px;
-  align-items: center;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
+@container find-bar (max-width: 340px) {
+  .find-replace-bar__row:nth-child(2) { grid-template-columns: minmax(0, 1fr) auto; }
+  .find-replace-bar__row:nth-child(2) .find-replace-bar__controls { grid-column: 1 / -1; }
 }
 
 .json-editor-card {
@@ -6413,69 +6389,6 @@ main.http-workbench {
   min-width: 0;
   min-height: 0;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
-}
-
-.quick-note-find {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-
-.quick-note-find input:not([type='checkbox']) {
-  min-width: 0;
-  height: 28px;
-  flex: 1 1 140px;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  outline: 0;
-  background: var(--surface);
-  color: var(--text);
-}
-
-.quick-note-find label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--subtle);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.quick-note-find span {
-  color: var(--subtle);
-  font-size: 9px;
-  white-space: nowrap;
-}
-
-.quick-note-find button {
-  display: inline-flex;
-  min-height: 28px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-  font-size: 9px;
-  white-space: nowrap;
-}
-
-.quick-note-find button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-.quick-note-find svg {
-  width: 12px;
-  height: 12px;
 }
 
 .quick-note-content {

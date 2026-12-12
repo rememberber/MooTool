@@ -93,6 +93,7 @@ export function CodeEditor({
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
           EditorView.contentAttributes.of({
+            ...(readOnly ? { tabindex: '0' } : {}),
             'aria-label': ariaLabel,
             spellcheck: 'false',
             autocapitalize: 'off',

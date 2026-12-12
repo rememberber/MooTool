@@ -1,8 +1,6 @@
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   Braces,
-  ChevronDown,
-  ChevronUp,
   CheckCircle2,
   Clipboard, Clock3, Code2,
   Copy,
@@ -43,6 +41,7 @@ import { ResizableColumns } from '../../shared/ResizableColumns'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { defaultFindReplaceOptions, findAllMatches, findNextMatchWithWrap, type FindReplaceOptions } from '../../shared/findReplace'
+import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
 import { useSettings } from '../settings/SettingsProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -86,13 +85,11 @@ export function HttpSurface() {
   const [copied, setCopied] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [curlOpen, setCurlOpen] = useState(false)
-  const [findVisible, setFindVisible] = useState(false)
+  const findBar = useFindBar()
+  const findVisible = findBar.visible
   const [findQuery, setFindQuery] = useState('')
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(defaultFindReplaceOptions)
-  const [findNotice, setFindNotice] = useState<HttpMessageKey | ''>('')
-  const [findFocus, setFindFocus] = useState(0)
   const responseEditor = useRef<EditorView | undefined>(undefined)
-  const findInput = useRef<HTMLInputElement>(null)
   const openResponseFind = useRef<() => void>(() => undefined)
   const workspaceRevision = useRef(0)
   const activeExchange = useRef<{ id: string; revision: number } | undefined>(undefined)
@@ -149,14 +146,8 @@ export function HttpSurface() {
     ? editorLanguages[responseLanguageHint] : undefined
 
   useEffect(() => {
-    if (!findVisible) return
-    findInput.current?.focus()
-    findInput.current?.select()
-  }, [findFocus, findVisible])
-
-  useEffect(() => {
     const handleFindShortcut = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+      if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
       if (event.key.toLowerCase() !== 'f') return
       const target = event.target
       if (target instanceof HTMLElement && target.closest('.http-request-card')) return
@@ -339,15 +330,13 @@ export function HttpSurface() {
     const selected = selection && selection.head !== selection.anchor
       ? responseOutput.slice(Math.min(selection.anchor, selection.head), Math.max(selection.anchor, selection.head))
       : undefined
-    setFindVisible(true)
-    setFindNotice('')
+    findBar.open()
     if (selected !== undefined) setFindQuery(selected)
-    setFindFocus((value) => value + 1)
   }
 
   function closeFind() {
-    setFindVisible(false)
-    setFindNotice('')
+    findBar.close()
+    if (findVisible) responseEditor.current?.focus()
   }
 
   function findAround(forward: boolean) {
@@ -357,15 +346,14 @@ export function HttpSurface() {
     const from = forward ? (selection?.to ?? 0) : (selection?.from ?? 0)
     const result = findNextMatchWithWrap(responseOutput, findQuery, findOptions, from, forward)
     if (!result) {
-      setFindNotice('find.noMatches')
+      findBar.notify('noMatches')
       return
     }
-    setFindNotice(result.wrapped ? (forward ? 'find.wrappedStart' : 'find.wrappedEnd') : '')
+    if (result.wrapped) findBar.notify(forward ? 'wrappedStart' : 'wrappedEnd')
     view?.dispatch({
       selection: { anchor: result.match.start, head: result.match.end },
       effects: EditorView.scrollIntoView(result.match.start, { y: 'center' })
     })
-    view?.focus()
   }
 
   openResponseFind.current = openFind
@@ -425,18 +413,11 @@ export function HttpSurface() {
           <section className="http-response-card">
             <header><Tabs values={['body', 'headers', 'cookies']} active={responseTab} labels={[t('tab.responseBody'), t('tab.responseHeaders'), t('tab.responseCookies')]} onChange={(value) => setResponseTab(value as HttpResponsePane)} /><div className="http-response-meta">{response && <><span className={response.status > 0 && response.status < 400 ? 'http-status http-status--ok' : 'http-status http-status--error'}>{response.status || response.statusText}</span><span>{formatBytes(response.sizeBytes)} · {response.durationMs} ms{response.truncated ? ` · ${t('response.truncated')}` : ''}</span><button type="button" aria-label={t('action.find')} title={t('action.find')} onClick={() => { if (findVisible) closeFind(); else openFind() }}><Search /></button><button type="button" title={t('action.copyResponse')} onClick={() => void clipboardApi.writeText(responseOutput).catch(fail)}><Copy /></button> <button type="button" aria-label={t('action.openResponse')} title={t('action.openResponse')} onClick={() => void openHttpResponseWindow(response).catch(fail)}><ExternalLink /></button></>}</div><PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly /></header>
             {findVisible && (
-              <div className="http-find" onKeyDown={(event) => { if (event.key === 'ArrowUp') { event.preventDefault(); findAround(false) } else if (event.key === 'ArrowDown') { event.preventDefault(); findAround(true) } else if (event.key === 'Escape') { event.preventDefault(); closeFind() } }}>
-                <input ref={findInput} aria-label={t('find.placeholder')} placeholder={t('find.placeholder')} value={findQuery} onChange={(event) => { setFindNotice(''); setFindQuery(event.target.value) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); findAround(!event.shiftKey); event.currentTarget.focus() } }} />
-                <button type="button" disabled={!findQuery} onClick={() => findAround(true)}>{t('action.find')}</button>
-                <button type="button" aria-label={t('find.previous')} title={t('find.previous')} disabled={!findQuery} onClick={() => findAround(false)}><ChevronUp /></button>
-                <button type="button" aria-label={t('find.next')} title={t('find.next')} disabled={!findQuery} onClick={() => findAround(true)}><ChevronDown /></button>
-                <span>{t('find.found', { count: responseMatches.length })}</span>
-                <label><input type="checkbox" checked={findOptions.matchCase} onChange={(event) => setFindOptions({ ...findOptions, matchCase: event.target.checked })} />{t('find.matchCase')}</label>
-                <label><input type="checkbox" checked={findOptions.wholeWord} onChange={(event) => setFindOptions({ ...findOptions, wholeWord: event.target.checked })} />{t('find.wholeWord')}</label>
-                <label><input type="checkbox" checked={findOptions.regex} onChange={(event) => setFindOptions({ ...findOptions, regex: event.target.checked })} />{t('find.regex')}</label>
-                {findNotice && <span role="status">{t(findNotice)}</span>}
-                <button type="button" aria-label={t('action.close')} onClick={closeFind}><X /></button>
-              </div>
+              <FindReplaceBar className="http-find" focusRequest={findBar.focusRequest}
+                findText={findQuery} options={findOptions} matchCount={responseMatches.length}
+                onFindTextChange={setFindQuery}
+                onOptionsChange={setFindOptions}
+                onFind={findAround} onClose={closeFind} />
             )}
             <CodeEditor ariaLabel={t('aria.response')} placeholder={response ? undefined : t('response.empty')} value={responseOutput} language={responseLanguage} readOnly className="utility-code-editor" searchQuery={findVisible ? findQuery : ''} searchOptions={findOptions} onReady={(view) => { responseEditor.current = view }} />
           </section>

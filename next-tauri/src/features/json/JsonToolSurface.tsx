@@ -16,7 +16,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   CloudDownload,
   CloudUpload,
   Copy,
@@ -72,6 +71,7 @@ import {
   replaceCurrentMatch,
   type FindReplaceOptions
 } from '../../shared/findReplace'
+import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
 import { ancestorDirectoryPaths } from '../../shared/vaultTreeExpand'
 import { VaultTreeActions } from '../../shared/VaultTreeActions'
 import { useVaultTree } from '../../shared/useVaultTree'
@@ -171,8 +171,8 @@ export function JsonToolSurface() {
   const ariaCompartment = useRef(new Compartment())
   const searchCompartment = useRef(new Compartment())
   const findIndexRef = useRef(0)
-  const findInputRef = useRef<HTMLInputElement>(null)
-  const [findOpen, setFindOpen] = useState(false)
+  const findBar = useFindBar()
+  const findOpen = findBar.visible
   const [findQuery, setFindQuery] = useState('')
   const [replaceText, setReplaceText] = useState('')
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(defaultFindReplaceOptions)
@@ -536,7 +536,7 @@ export function JsonToolSurface() {
 
   useEffect(() => {
     const handleFindShortcut = (event: KeyboardEvent) => {
-      if (emptyWorkspace || document.querySelector('dialog[open]') || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+      if (event.isComposing || emptyWorkspace || document.querySelector('dialog[open]') || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
       const key = event.key.toLowerCase()
       if (key !== 'f' && key !== 'r') return
       event.preventDefault()
@@ -585,7 +585,7 @@ export function JsonToolSurface() {
   const validation = smallValidation ?? (currentInspection && 'error' in currentInspection ? { kind: 'error' as const, cause: currentInspection.error }
     : inspected?.status === 'valid' ? { kind: 'valid' as const, rootType: inspected.rootType }
     : { kind: inspected ? 'idle' as const : 'pending' as const })
-  const findMatches = useMemo(() => findAllMatches(metrics.content, findQuery, findOptions), [findOptions, findQuery, metrics.content])
+  const findMatches = useMemo(() => findOpen ? findAllMatches(metrics.content, findQuery, findOptions) : [], [findOpen, findOptions, findQuery, metrics.content])
   const analysis = inspected?.analysis
   const duplicates = inspected?.duplicates ?? []
   const session = useMemo(() => describeJsonSession({
@@ -652,19 +652,13 @@ export function JsonToolSurface() {
     findIndexRef.current = 0
     setReplacedCount(0)
     if (selected !== undefined) setFindQuery(selected)
-    setFindOpen(true)
-    findInputRef.current?.select()
+    findBar.open()
   }
 
   function closeJsonFind(): void {
-    setFindOpen(false)
+    findBar.close()
     setReplacedCount(0)
     editorRef.current?.focus()
-  }
-
-  function notifyFind(key: 'find.noMatches' | 'find.wrappedStart' | 'find.wrappedEnd'): void {
-    setNotice({ key })
-    showToast({ tone: 'info', message: t(key) })
   }
 
   function selectJsonRange(start: number, end: number): void {
@@ -679,10 +673,10 @@ export function JsonToolSurface() {
     const fromIndex = forward ? selection?.to ?? findIndexRef.current : selection?.from ?? findIndexRef.current
     const result = findNextMatchWithWrap(metrics.content, findQuery, findOptions, fromIndex, forward)
     if (!result) {
-      notifyFind('find.noMatches')
+      findBar.notify('noMatches')
       return
     }
-    if (result.wrapped) notifyFind(forward ? 'find.wrappedStart' : 'find.wrappedEnd')
+    if (result.wrapped) findBar.notify(forward ? 'wrappedStart' : 'wrappedEnd')
     findIndexRef.current = forward ? result.match.end : result.match.start
     selectJsonRange(result.match.start, result.match.end)
   }
@@ -692,7 +686,7 @@ export function JsonToolSurface() {
     if (!view || !findQuery) return
     if (all) {
       const result = replaceAllMatches(metrics.content, findQuery, replaceText, findOptions)
-      if (result.count === 0) notifyFind('find.noMatches')
+      if (result.count === 0) findBar.notify('noMatches')
       else {
         view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: result.content } })
         setReplacedCount(result.count)
@@ -702,7 +696,7 @@ export function JsonToolSurface() {
     const selection = view.state.selection.main
     const result = replaceCurrentMatch(metrics.content, findQuery, replaceText, findOptions, { start: selection.from, end: selection.to })
     if (!result.replaced) {
-      notifyFind('find.noMatches')
+      findBar.notify('noMatches')
       return
     }
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: result.content } })
@@ -1726,47 +1720,12 @@ export function JsonToolSurface() {
             </div>
           )}
           {findOpen && !emptyWorkspace && (
-            <div className="json-find" onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
-              if (event.key === 'Escape') {
-                event.preventDefault()
-                closeJsonFind()
-              } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                event.preventDefault()
-                findJsonAround(event.key === 'ArrowDown')
-              }
-            }}>
-              <div className="json-find__row">
-                <input ref={findInputRef} aria-label={t('find.placeholder')} autoFocus value={findQuery} placeholder={t('find.placeholder')}
-                  onFocus={(event) => event.target.select()}
-                  onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindQuery(event.target.value) }}
-                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); findJsonAround(!event.shiftKey) } }} />
-                <button type="button" disabled={!findQuery} onClick={() => findJsonAround(true)}>{t('action.find')}</button>
-                <div className="json-find__controls">
-                  <JsonIconAction label={t('find.previous')} disabled={!findQuery} onClick={() => findJsonAround(false)}><ChevronUp size={14} /></JsonIconAction>
-                  <JsonIconAction label={t('find.next')} disabled={!findQuery} onClick={() => findJsonAround(true)}><ChevronDown size={14} /></JsonIconAction>
-                  <span>{t('find.found', { count: findMatches.length })}</span>
-                  {(['matchCase', 'wholeWord', 'regex'] as const).map((key) => (
-                    <label key={key}><input type="checkbox" checked={findOptions[key]} onChange={(event) => {
-                      findIndexRef.current = 0
-                      setReplacedCount(0)
-                      setFindOptions({ ...findOptions, [key]: event.target.checked })
-                    }} />{t(`find.${key}`)}</label>
-                  ))}
-                </div>
-                <JsonIconAction label={t('find.close')} onClick={closeJsonFind}><X size={14} /></JsonIconAction>
-              </div>
-              <div className="json-find__row">
-                <input aria-label={t('find.replacePlaceholder')} value={replaceText} placeholder={t('find.replacePlaceholder')}
-                  onChange={(event) => setReplaceText(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); replaceJson(false) } }} />
-                <button type="button" disabled={!findQuery} onClick={() => replaceJson(false)}>{t('find.replace')}</button>
-                <div className="json-find__controls">
-                  <button type="button" disabled={!findQuery} onClick={() => replaceJson(true)}>{t('find.replaceAll')}</button>
-                  <span>{t('find.replaced', { count: replacedCount })}</span>
-                </div>
-              </div>
-            </div>
+            <FindReplaceBar className="json-find" focusRequest={findBar.focusRequest}
+              findText={findQuery} options={findOptions} matchCount={findMatches.length}
+              onFindTextChange={(value) => { findIndexRef.current = 0; setReplacedCount(0); setFindQuery(value) }}
+              onOptionsChange={(options) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions(options) }}
+              onFind={findJsonAround} onClose={closeJsonFind}
+              replace={{ text: replaceText, count: replacedCount, onChange: setReplaceText, onReplace: replaceJson }} />
           )}
           <div ref={hostRef} className="json-editor" hidden={emptyWorkspace} onKeyDownCapture={(event) => {
             if (event.nativeEvent.isComposing || !(event.metaKey || event.ctrlKey)) return

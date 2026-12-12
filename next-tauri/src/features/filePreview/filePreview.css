@@ -156,9 +156,17 @@
   font-size: 11px;
   color: var(--text-muted);
 }
-.file-preview-find {
-  flex: 0 0 auto;
+.file-preview-find .find-replace-bar__row {
+  display: flex;
   flex-wrap: wrap;
+}
+.file-preview-find .find-replace-bar__row > input {
+  width: auto;
+  flex: 1 1 120px;
+  min-width: 80px;
+}
+.file-preview-find .find-replace-bar__controls {
+  flex: 1 1 260px;
 }
 .file-preview-empty {
   display: flex;

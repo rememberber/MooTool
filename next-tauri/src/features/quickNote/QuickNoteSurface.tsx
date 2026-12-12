@@ -38,6 +38,7 @@ import {
   replaceCurrentMatch,
   type FindReplaceOptions
 } from '../../shared/findReplace'
+import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
 import {
   useLocalizedMessages,
   type LocalizedMessageKey,
@@ -139,7 +140,8 @@ export function QuickNoteSurface() {
   const [mutating, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const busy = mutating || saving
-  const [findVisible, setFindVisible] = useState(false)
+  const findBar = useFindBar()
+  const findVisible = findBar.visible
   const [find, setFind] = useState('')
   const [replace, setReplace] = useState('')
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(defaultFindReplaceOptions)
@@ -217,7 +219,7 @@ export function QuickNoteSurface() {
   )
   const tree = useNoteTree(noteTree, treeExpanded, activeTreePath)
   const selectedNode = tree.paths.length === 1 ? tree.rows.find((node) => node.path === tree.paths[0]) : undefined
-  const matchCount = useMemo(() => findAllMatches(draft.content, find, findOptions).length, [draft.content, find, findOptions])
+  const matchCount = useMemo(() => findVisible ? findAllMatches(draft.content, find, findOptions).length : 0, [draft.content, find, findOptions, findVisible])
   const stats = useMemo(() => documentStats(draft.content), [draft.content])
   const session = useMemo(() => ({
     digest: JSON.stringify({ count: notes.length, activeId, titleHash: contentFingerprint(draft.title), contentHash: contentFingerprint(draft.content), dirty }),
@@ -383,7 +385,7 @@ export function QuickNoteSurface() {
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+      if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
       const key = event.key.toLowerCase()
       if (key === 's') {
         event.preventDefault()
@@ -466,7 +468,7 @@ export function QuickNoteSurface() {
     setDraft(emptyDraft(path === '*' ? '' : path))
     setDirty(false)
     setInfoVisible(false)
-    setFindVisible(false)
+    findBar.close()
     setReplacedCount(0)
     return true
   }
@@ -969,7 +971,12 @@ export function QuickNoteSurface() {
     const editor = editorViewRef.current
     if (!editor) return
     editor.dispatch({ selection: { anchor: start, head: end }, scrollIntoView: true })
-    editor.focus()
+  }
+
+  function closeFind(): void {
+    findBar.close()
+    setReplacedCount(0)
+    editorViewRef.current?.focus()
   }
 
   function openFind(): void {
@@ -979,7 +986,7 @@ export function QuickNoteSurface() {
     findIndexRef.current = 0
     setReplacedCount(0)
     if (selected !== undefined) setFind(selected)
-    setFindVisible(true)
+    findBar.open()
   }
 
   function findAround(forward: boolean): void {
@@ -988,10 +995,10 @@ export function QuickNoteSurface() {
     const fromIndex = forward ? selection?.end ?? findIndexRef.current : selection?.start ?? findIndexRef.current
     const result = findNextMatchWithWrap(draft.content, find, findOptions, fromIndex, forward)
     if (!result) {
-      failMessage('find.noMatches')
+      findBar.notify('noMatches')
       return
     }
-    if (result.wrapped) succeed(forward ? 'find.wrappedStart' : 'find.wrappedEnd')
+    if (result.wrapped) findBar.notify(forward ? 'wrappedStart' : 'wrappedEnd')
     findIndexRef.current = forward ? result.match.end : result.match.start
     selectEditorRange(result.match.start, result.match.end)
   }
@@ -1000,7 +1007,7 @@ export function QuickNoteSurface() {
     if (!find) return
     if (all) {
       const result = replaceAllMatches(draft.content, find, replace, findOptions)
-      if (result.count === 0) failMessage('find.noMatches')
+      if (result.count === 0) findBar.notify('noMatches')
       else {
         patchDraft({ content: result.content })
         setReplacedCount(result.count)
@@ -1010,7 +1017,7 @@ export function QuickNoteSurface() {
     }
     const result = replaceCurrentMatch(draft.content, find, replace, findOptions, editorSelection())
     if (!result.replaced) {
-      failMessage('find.noMatches')
+      findBar.notify('noMatches')
       return
     }
     patchDraft({ content: result.content })
@@ -1334,7 +1341,7 @@ export function QuickNoteSurface() {
             {toolbarSize !== 'small' && formatting}
             <span className="quick-note-toolbar__drag-zone" data-tauri-drag-region aria-hidden="true" />
             <NoteToolbarButton icon={Search} label={t('toolbar.findReplace')} disabled={!activeNote} pressed={findVisible}
-              onClick={() => { if (findVisible) { setFindVisible(false); setReplacedCount(0) } else openFind() }} />
+              onClick={findVisible ? closeFind : openFind} />
             <NoteToolbarButton icon={ImagePlus} label={t('attachment.add')} disabled={!activeNote || busy}
               onClick={() => enqueueAttachments([quickNoteAttachmentApi.chooseAndImport])} />
             <NoteToolbarButton icon={Replace} ref={quickReplaceButton} label={t('replace.title')} pressed={quickReplaceOpen}
@@ -1375,20 +1382,12 @@ export function QuickNoteSurface() {
             </NoteToolbarPopup>
           </div>
           {findVisible && activeNote && (
-            <div className="quick-note-find" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setFindVisible(false); setReplacedCount(0) } }}>
-              <input aria-label={t('find.placeholder')} autoFocus value={find} placeholder={t('find.placeholder')} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFind(event.target.value) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); findAround(event.shiftKey ? false : true) } }} />
-              <button type="button" disabled={!find} onClick={() => findAround(false)}>{t('find.previous')}</button>
-              <button type="button" disabled={!find} onClick={() => findAround(true)}>{t('find.next')}</button>
-              <span>{find ? t('find.found', { count: matchCount }) : ''}</span>
-              <label><input type="checkbox" checked={findOptions.matchCase} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions({ ...findOptions, matchCase: event.target.checked }) }} />{t('find.matchCase')}</label>
-              <label><input type="checkbox" checked={findOptions.wholeWord} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions({ ...findOptions, wholeWord: event.target.checked }) }} />{t('find.wholeWord')}</label>
-              <label><input type="checkbox" checked={findOptions.regex} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions({ ...findOptions, regex: event.target.checked }) }} />{t('find.regex')}</label>
-              <input aria-label={t('replace.placeholder')} value={replace} placeholder={t('replace.placeholder')} onChange={(event) => setReplace(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); replaceCurrent(false) } }} />
-              <button type="button" disabled={!find} onClick={() => replaceCurrent(false)}>{t('action.replace')}</button>
-              <button type="button" disabled={!find} onClick={() => replaceCurrent(true)}>{t('action.replaceAll')}</button>
-              <span>{t('find.replaced', { count: replacedCount })}</span>
-              <button type="button" aria-label={t('action.closeFind')} onClick={() => { setFindVisible(false); setReplacedCount(0) }}><X /></button>
-            </div>
+            <FindReplaceBar className="quick-note-find" focusRequest={findBar.focusRequest}
+              findText={find} options={findOptions} matchCount={matchCount}
+              onFindTextChange={(value) => { findIndexRef.current = 0; setReplacedCount(0); setFind(value) }}
+              onOptionsChange={(options) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions(options) }}
+              onFind={findAround} onClose={closeFind}
+              replace={{ text: replace, count: replacedCount, onChange: setReplace, onReplace: replaceCurrent }} />
           )}
           {infoVisible && (
             <ToolDialog title={t('tree.info')} closeLabel={t('info.close')} width={440} onClose={() => setInfoVisible(false)}
