@@ -313,6 +313,25 @@
   height: 100%;
 }
 
+.quick-note-layout.workspace-panes--right-overlay > .quick-replace-panel {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: min(218px, calc(100% - 48px));
+  box-shadow: -12px 0 28px rgb(0 0 0 / 18%);
+}
+
+.quick-note-layout.workspace-panes--stacked > .quick-note-sidebar {
+  min-height: 190px;
+  border-inline-end: 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.quick-note-layout.workspace-panes--stacked > .quick-note-editor {
+  min-height: 420px;
+}
+
 .quick-replace-panel header,
 .quick-replace-panel button {
   display: flex;

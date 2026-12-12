@@ -90,8 +90,7 @@ import { ToolDialog } from '../../shared/ToolDialog'
 import { useToast } from '../../shared/ToastProvider'
 import { canMoveVaultEntry, readDraggedVaultEntry, renamedVaultPath, uniqueDuplicatePath, vaultDragDestination, vaultDragKindType, vaultDragPathType } from './jsonVaultActions'
 import { GitDiffView } from '../quickNote/QuickNoteGitPanel'
-import { ResizableColumns } from '../../shared/ResizableColumns'
-import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
+import { WorkspacePanes } from '../../shared/WorkspacePanes'
 import { toolWebviewApis } from '../../platform/api/toolWebviewApi'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -162,22 +161,15 @@ function JsonPathPicker({ entries, selectedPath, onClose, onChoose }: {
   )
 }
 
-function JsonWorkspace({ inspectorVisible, children }: { inspectorVisible: boolean; children: [ReactElement, ReactElement, ReactElement] }) {
-  if (inspectorVisible) {
-    return (
-      <ResizableThreeColumns id="json-three-pane" legacyId="json-workbench" className="json-workbench__content" initialLeft={190} initialRight={280} defaultSizes={[190, 520, 280]} minLeft={150} minCenter={360} minRight={220}>
-        {children[0]}
-        {children[1]}
-        {children[2]}
-      </ResizableThreeColumns>
-    )
-  }
-  return (
-    <ResizableColumns id="json-two-pane" className="json-workbench__content" initialPrimary={190} defaultSizes={[190, 800]} minPrimary={150} minSecondary={360}>
-      {children[0]}
-      {children[1]}
-    </ResizableColumns>
-  )
+const jsonEditorLayout = { id: 'json-two-pane', sizes: [190, 800], minimums: [150, 360] }
+const jsonInspectorLayout = { id: 'json-three-pane', legacyId: 'json-workbench', sizes: [190, 520, 280], minimums: [150, 360, 220] }
+
+function JsonWorkspace({ inspectorVisible, children: [vault, editor, inspector] }: {
+  inspectorVisible: boolean
+  children: [ReactElement, ReactElement, ReactElement]
+}) {
+  return <WorkspacePanes className="json-workbench__content" layout={inspectorVisible ? jsonInspectorLayout : jsonEditorLayout}
+    compact={{ below: 1080, layout: jsonEditorLayout }} left={vault} editor={editor} right={inspectorVisible ? inspector : undefined} />
 }
 
 interface EditorMetrics {
@@ -251,6 +243,7 @@ export function JsonToolSurface() {
   const [readyVaultRoot, setReadyVaultRoot] = useState<string | null>(null)
   const [vaultDocument, setVaultDocument] = useState<VaultDocument>()
   const [inspectorOpen, setInspectorOpen] = useState(false)
+  const inspectorButton = useRef<HTMLButtonElement>(null)
   const [vaultSelection, setVaultSelection] = useState<VaultSelection>()
   const [vaultQuery, setVaultQuery] = useState('')
   const [vaultIncludeContent, setVaultIncludeContent] = useState(true)
@@ -400,6 +393,11 @@ export function JsonToolSurface() {
   const inspectorVisible = inspectorOpen && Boolean(vaultDocument)
   const filePath = vaultDocument?.relativePath
 
+  function closeInspector(): void {
+    setInspectorOpen(false)
+    inspectorButton.current?.focus({ preventScroll: true })
+  }
+
   useEffect(() => {
     if (!emptyWorkspace && filePath) editorRef.current?.focus()
   }, [emptyWorkspace, filePath])
@@ -490,7 +488,7 @@ export function JsonToolSurface() {
     view.contentDOM.addEventListener('compositionstart', handleCompositionStart)
     view.contentDOM.addEventListener('compositionend', handleCompositionEnd)
     editorRef.current = view
-    if (!inspectorVisible) view.focus()
+    view.focus()
 
     return () => {
       view.scrollDOM.removeEventListener('scroll', handleScroll)
@@ -499,7 +497,7 @@ export function JsonToolSurface() {
       editorRef.current = undefined
       view.destroy()
     }
-  }, [inspectorVisible])
+  }, [])
 
   useEffect(() => {
     editorRef.current?.dispatch({
@@ -1597,6 +1595,7 @@ export function JsonToolSurface() {
         <button
           className="icon-button"
           type="button"
+          ref={inspectorButton}
           aria-pressed={inspectorOpen}
           aria-label={t('inspector.title')}
           title={t('inspector.title')}
@@ -1779,13 +1778,17 @@ export function JsonToolSurface() {
             {taskError && <span className="json-task-status" role="alert">{taskError}</span>}
           </footer>}
         </div>
-        <aside className="json-inspector">
+        <aside className="json-inspector" onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented) return
+          event.preventDefault()
+          closeInspector()
+        }}>
           <div className="json-inspector__heading">
             <div>
               <span className="eyebrow">INSPECTOR</span>
               <h2>{t('inspector.title')}</h2>
             </div>
-            <button className="icon-button" type="button" aria-label={t('find.close')} onClick={() => setInspectorOpen(false)}><X /></button>
+            <button className="icon-button" type="button" aria-label={t('find.close')} onClick={closeInspector}><X /></button>
           </div>
 
           <dl className="json-analysis">

@@ -65,7 +65,7 @@ import { CodeEditor } from '../../shared/CodeEditor'
 import { FontSelect } from '../../shared/components/FontSelect'
 import { cssFontFamily } from '../../shared/fonts/systemFonts'
 import { ResizableColumns } from '../../shared/ResizableColumns'
-import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
+import { WorkspacePanes } from '../../shared/WorkspacePanes'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { useToast } from '../../shared/ToastProvider'
@@ -111,33 +111,22 @@ type AttachmentInsertion = {
 type QuickNoteMessageKey = LocalizedMessageKey<typeof quickNoteMessages>
 type Notice = { key: QuickNoteMessageKey; values?: MessageValues } | { raw: string }
 
-function QuickNoteWorkspace({ treeOpen, replaceOpen, replace, children }: { treeOpen: boolean; replaceOpen: boolean; replace: ReactElement; children: [ReactElement, ReactElement] }) {
-  if (treeOpen && replaceOpen) {
-    return (
-      <ResizableThreeColumns id="quick-note-tree-replace" className="quick-note-layout" initialLeft={220} initialRight={218} defaultSizes={[220, 560, 218]} minLeft={170} minCenter={320} minRight={170}>
-        {children[0]}
-        {children[1]}
-        {replace}
-      </ResizableThreeColumns>
-    )
-  }
-  if (treeOpen) {
-    return (
-      <ResizableColumns id="quick-note-tree-no-replace" legacyId="quick-note-list" className="quick-note-layout" initialPrimary={220} defaultSizes={[220, 780]} minPrimary={170} minSecondary={320}>
-        {children[0]}
-        {children[1]}
-      </ResizableColumns>
-    )
-  }
-  if (replaceOpen) {
-    return (
-      <ResizableColumns id="quick-note-no-tree-replace" className="quick-note-layout" initialPrimary={780} defaultSizes={[780, 218]} minPrimary={320} minSecondary={170}>
-        {children[1]}
-        {replace}
-      </ResizableColumns>
-    )
-  }
-  return <section className="quick-note-layout quick-note-layout--editor-only">{children[1]}</section>
+const noteOnlyLayout = { sizes: [1], minimums: [320] }
+const noteTreeLayout = { id: 'quick-note-tree-no-replace', legacyId: 'quick-note-list', sizes: [220, 780], minimums: [170, 320] }
+const noteReplaceLayout = { id: 'quick-note-no-tree-replace', sizes: [780, 218], minimums: [320, 170] }
+const noteTreeReplaceLayout = { id: 'quick-note-tree-replace', sizes: [220, 560, 218], minimums: [170, 320, 170] }
+
+function QuickNoteWorkspace({ treeOpen, replaceOpen, replace, children: [tree, editor] }: {
+  treeOpen: boolean
+  replaceOpen: boolean
+  replace: ReactElement
+  children: [ReactElement, ReactElement]
+}) {
+  const editorLayout = treeOpen ? noteTreeLayout : noteOnlyLayout
+  const replaceLayout = treeOpen ? noteTreeReplaceLayout : noteReplaceLayout
+  return <WorkspacePanes className="quick-note-layout" layout={replaceOpen ? replaceLayout : editorLayout}
+    compact={{ below: treeOpen ? 820 : 620, layout: editorLayout }} left={treeOpen ? tree : undefined} editor={editor}
+    right={replaceOpen ? replace : undefined} />
 }
 
 export function QuickNoteSurface() {
@@ -172,6 +161,7 @@ export function QuickNoteSurface() {
   const [gitOpen, setGitOpen] = useState(false)
   const [treeOpen, setTreeOpen] = useState(true)
   const [quickReplaceOpen, setQuickReplaceOpen] = useState(false)
+  const quickReplaceButton = useRef<HTMLButtonElement>(null)
   const [createMode, setCreateMode] = useState<'note' | 'folder' | null>(null)
   const [createName, setCreateName] = useState('')
   const [entryAction, setEntryAction] = useState<{ mode: 'rename' | 'move'; node: NoteTreeNode; value: string } | null>(null)
@@ -1030,6 +1020,11 @@ export function QuickNoteSurface() {
     } catch (cause) { fail(cause) }
   }
 
+  function closeQuickReplace(): void {
+    setQuickReplaceOpen(false)
+    quickReplaceButton.current?.focus({ preventScroll: true })
+  }
+
   function applyQuickReplace(action: QuickReplaceActionId): void {
     const selection = editorViewRef.current?.state.selection.main
     const start = selection?.from ?? 0
@@ -1207,8 +1202,12 @@ export function QuickNoteSurface() {
         }}><GitBranch />{t('tree.git')}</button>
       </section>
       <QuickNoteWorkspace treeOpen={treeOpen} replaceOpen={quickReplaceOpen} replace={(
-        <aside className="quick-replace-panel">
-          <header><strong>{t('replace.title')}</strong><button type="button" aria-label={t('action.closeFind')} onClick={() => setQuickReplaceOpen(false)}><X /></button></header>
+        <aside className="quick-replace-panel" onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented) return
+          event.preventDefault()
+          closeQuickReplace()
+        }}>
+          <header><strong>{t('replace.title')}</strong><button type="button" aria-label={t('action.closeFind')} onClick={closeQuickReplace}><X /></button></header>
           <div>
             {quickReplaceActionIds.map((action) => <button type="button" key={action} disabled={!activeNote} onClick={() => applyQuickReplace(action)}>{t(`replace.${action}` as QuickNoteMessageKey)}</button>)}
           </div>
@@ -1295,7 +1294,7 @@ export function QuickNoteSurface() {
             <button type="button" title={t('format.list')} disabled={!activeNote} onClick={() => prefixLines('bullet')}><List /></button>
             <button type="button" title={t('format.numbered')} disabled={!activeNote} onClick={() => prefixLines('numbered')}><ListOrdered /></button>
             <button type="button" title={t('format.document')} disabled={!activeNote || !draft.content.trim() || busy} onClick={() => void formatCurrent()}><WandSparkles /></button>
-            <button type="button" title={t('replace.title')} onClick={() => setQuickReplaceOpen((value) => !value)}><Replace /></button>
+            <button ref={quickReplaceButton} type="button" title={t('replace.title')} aria-pressed={quickReplaceOpen} onClick={() => setQuickReplaceOpen((value) => !value)}><Replace /></button>
             <button type="button" title={t('replace.openVault')} onClick={() => void openVault()}><FolderOpen /></button>
             <button type="button" title={t('attachment.add')} disabled={!activeNote || busy} onClick={() => enqueueAttachments([quickNoteAttachmentApi.chooseAndImport])}><ImagePlus /></button>
             <label className="quick-note-transform"><Sparkles /><select aria-label={t('transform.label')} disabled={!activeNote} value={transform} onChange={(event) => setTransform(event.target.value)}><option value="uppercase">{t('transform.uppercase')}</option><option value="lowercase">{t('transform.lowercase')}</option><option value="trimLines">{t('transform.trimLines')}</option><option value="sortLines">{t('transform.sortLines')}</option><option value="uniqueLines">{t('transform.uniqueLines')}</option><option value="jsonPretty">{t('transform.jsonPretty')}</option></select><button type="button" disabled={!activeNote} onClick={applyQuickTransform}>{t('transform.apply')}</button></label>

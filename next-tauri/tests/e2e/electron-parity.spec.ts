@@ -14,6 +14,17 @@ const layouts = [
   { tool: 'translation', layout: '.translation-editor-grid', panes: 2 }
 ] as const
 
+async function movePaneDivider(page: Page, divider: Locator, delta: number): Promise<void> {
+  const bounds = await divider.boundingBox()
+  expect(bounds).not.toBeNull()
+  const x = bounds!.x + bounds!.width / 2
+  const y = bounds!.y + 60
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + delta, y, { steps: 4 })
+  await page.mouse.up()
+}
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(() => {
@@ -1323,6 +1334,59 @@ test('Markdown outline jumps to headings in the editor and the rendered note', a
     const preview = pane.querySelector('.quick-note-preview')!.getBoundingClientRect()
     return Math.abs(editor.top - preview.top) < 1 && Math.abs(preview.height - workspace.height) < 1 && preview.left >= editor.right - 1
   })).toBe(true)
+})
+
+test('Quick Note keeps the editor and selection when resizing and opening quick replace', async ({ page }) => {
+  await page.setViewportSize({ width: 1080, height: 760 })
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+      id: 'Note.md', relativePath: 'Note.md', title: 'Note',
+      content: 'alpha beta gamma', syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+    }]))
+  })
+  await page.goto('/')
+  await page.locator('.tool-nav').getByRole('button', { name: 'Quick Note', exact: true }).click()
+  const editor = page.getByRole('textbox', { name: 'Quick Note Markdown content' })
+  await expect(editor).toHaveText('alpha beta gamma')
+  await editor.press('Home')
+  for (let i = 0; i < 'alpha '.length; i++) await editor.press('ArrowRight')
+  for (let i = 0; i < 'beta'.length; i++) await editor.press('Shift+ArrowRight')
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('beta')
+  await editor.evaluate((element) => { element.dataset.originalEditor = 'true' })
+
+  const layout = page.locator('.quick-note-layout')
+  const tree = layout.locator('.quick-note-sidebar')
+  const replace = layout.locator('.quick-replace-panel')
+  const toggle = page.getByRole('button', { name: 'Quick replace', exact: true })
+  const divider = layout.getByRole('separator', { name: 'Resize panels' })
+  await toggle.click()
+  await expect(divider).toHaveCount(2)
+  const leftWidth = (await tree.boundingBox())!.width
+  const initialWidth = (await replace.boundingBox())!.width
+  await movePaneDivider(page, divider.last(), -54)
+  await expect.poll(async () => (await replace.boundingBox())!.width).toBeGreaterThan(initialWidth + 45)
+  expect((await tree.boundingBox())!.width).toBeCloseTo(leftWidth, 0)
+  const resizedWidth = (await replace.boundingBox())!.width
+  await toggle.click()
+  await toggle.click()
+  await expect.poll(async () => (await replace.boundingBox())?.width).toBeCloseTo(resizedWidth, 0)
+
+  await page.setViewportSize({ width: 760, height: 560 })
+  await expect(replace).toHaveCSS('position', 'absolute')
+  await expect(divider).toHaveCount(1)
+  const center = layout.locator('.quick-note-editor')
+  const widthWithOverlay = (await center.boundingBox())!.width
+  const action = replace.getByRole('button', { name: 'Uppercase', exact: true })
+  await action.click()
+  await expect(editor).toHaveText('alpha BETA gamma')
+  await action.press('Escape')
+  await expect(replace).toHaveCount(0)
+  await expect(toggle).toBeFocused()
+  expect((await center.boundingBox())!.width).toBeCloseTo(widthWithOverlay, 0)
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).toHaveText('alpha beta gamma')
+  await page.getByRole('button', { name: 'Hide notes sidebar' }).click()
+  await expect(editor).toHaveAttribute('data-original-editor', 'true')
 })
 
 test('Quick Note opens web links outside the workbench and keeps note anchors in the preview', async ({ page }) => {
@@ -4573,6 +4637,48 @@ test.describe('JSON background processing and dialogs', () => {
         });
       ` })
     })
+  })
+
+  test('JSON resizes the docked inspector and keeps undo when opening it in a compact window', async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 920 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Collapse navigation' }).click()
+    await page.locator('.tool-nav').getByRole('button', { name: 'JSON', exact: true }).click()
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor).toHaveText('{"item":{"count":3}}')
+    await editor.fill('{"draft":true}')
+    await editor.evaluate((element) => { element.dataset.originalEditor = 'true' })
+
+    const layout = page.locator('.json-workbench__content')
+    const vault = layout.locator('.json-vault')
+    const inspector = layout.locator('.json-inspector')
+    const toggle = page.getByRole('button', { name: 'Structure and query', exact: true })
+    const divider = layout.getByRole('separator', { name: 'Resize panels' })
+    await toggle.click()
+    await expect(divider).toHaveCount(2)
+    const leftWidth = (await vault.boundingBox())!.width
+    const initialWidth = (await inspector.boundingBox())!.width
+    await movePaneDivider(page, divider.last(), -60)
+    await expect.poll(async () => (await inspector.boundingBox())!.width).toBeGreaterThan(initialWidth + 50)
+    expect((await vault.boundingBox())!.width).toBeCloseTo(leftWidth, 0)
+
+    await toggle.click()
+    await page.setViewportSize({ width: 760, height: 560 })
+    const center = layout.locator('.json-editor-card')
+    const widthWithoutInspector = (await center.boundingBox())!.width
+    await toggle.click()
+    await expect(inspector).toHaveCSS('position', 'absolute')
+    await expect(divider).toHaveCount(1)
+    expect((await center.boundingBox())!.width).toBeCloseTo(widthWithoutInspector, 0)
+    await inspector.getByLabel('Sort object keys', { exact: true }).check()
+    await expect(inspector.getByLabel('Check duplicate keys before formatting', { exact: true })).toBeChecked()
+    await expect(editor).toHaveText('{"draft":true}')
+    await inspector.getByRole('textbox', { name: 'JSONPath' }).press('Escape')
+    await expect(inspector).toHaveCount(0)
+    await expect(toggle).toBeFocused()
+    await expect(editor).toHaveAttribute('data-original-editor', 'true')
+    await editor.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('{"item":{"count":3}}')
   })
 
   test('JSON paste uses the current format options and undoes as one edit', async ({ page }) => {
