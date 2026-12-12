@@ -103,8 +103,14 @@ pub fn duplicate_quick_note(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     relative_path: String,
+    expected_workspace: String,
 ) -> AppResult<QuickNote> {
-    let saved = super::quick_note_files::duplicate_note(&app, &repository, &relative_path)?;
+    let saved = super::quick_note_files::duplicate_note(
+        &app,
+        &repository,
+        &expected_workspace,
+        &relative_path,
+    )?;
     emit_changed(&app, "quick-note")?;
     Ok(saved)
 }
@@ -115,9 +121,15 @@ pub fn rename_quick_note_entry(
     repository: tauri::State<'_, LocalDataRepository>,
     relative_path: String,
     name: String,
+    expected_workspace: String,
 ) -> AppResult<QuickNote> {
-    let saved =
-        super::quick_note_files::rename_note_entry(&app, &repository, &relative_path, &name)?;
+    let saved = super::quick_note_files::rename_note_entry(
+        &app,
+        &repository,
+        &expected_workspace,
+        &relative_path,
+        &name,
+    )?;
     emit_changed(&app, "quick-note")?;
     Ok(saved)
 }
@@ -128,10 +140,12 @@ pub fn move_quick_note_entry(
     repository: tauri::State<'_, LocalDataRepository>,
     relative_path: String,
     target_directory: String,
+    expected_workspace: String,
 ) -> AppResult<QuickNote> {
     let saved = super::quick_note_files::move_note_entry(
         &app,
         &repository,
+        &expected_workspace,
         &relative_path,
         &target_directory,
     )?;
@@ -262,9 +276,16 @@ pub fn rename_quick_note_folder(
     path: String,
     next_path: String,
     updated_at: i64,
+    expected_workspace: String,
 ) -> AppResult<Vec<QuickNoteFolder>> {
-    let renamed =
-        super::quick_note_files::rename_folder(&app, &repository, &path, &next_path, updated_at)?;
+    let renamed = super::quick_note_files::rename_folder(
+        &app,
+        &repository,
+        &expected_workspace,
+        &path,
+        &next_path,
+        updated_at,
+    )?;
     emit_changed(&app, "quick-note-folder")?;
     Ok(renamed)
 }

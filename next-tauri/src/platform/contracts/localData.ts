@@ -162,9 +162,9 @@ export interface LocalDataApi {
   watchNotes(onChange: () => void): Promise<() => void>
   saveNote(note: QuickNote, expectedWorkspace?: string, expectedNote?: QuickNote): Promise<QuickNote>
   createNote(input: CreateQuickNoteInput): Promise<QuickNote>
-  duplicateNote(relativePath: string): Promise<QuickNote>
-  moveNoteEntry(relativePath: string, targetDirectory: string): Promise<QuickNote>
-  renameNoteEntry(relativePath: string, name: string): Promise<QuickNote>
+  duplicateNote(relativePath: string, expectedWorkspace: string): Promise<QuickNote>
+  moveNoteEntry(relativePath: string, targetDirectory: string, expectedWorkspace: string): Promise<QuickNote>
+  renameNoteEntry(relativePath: string, name: string, expectedWorkspace: string): Promise<QuickNote>
   deleteNote(id: string): Promise<boolean>
   revealNoteEntry(relativePath: string): Promise<void>
   exportNotes(directory: string, relativePaths: string[]): Promise<number>
@@ -172,7 +172,7 @@ export interface LocalDataApi {
   openNoteLink(href: string): Promise<void>
   listNoteFolders(): Promise<QuickNoteFolder[]>
   saveNoteFolder(folder: QuickNoteFolder): Promise<QuickNoteFolder>
-  renameNoteFolder(path: string, nextPath: string, updatedAt: number): Promise<QuickNoteFolder[]>
+  renameNoteFolder(path: string, nextPath: string, updatedAt: number, expectedWorkspace: string): Promise<QuickNoteFolder[]>
   deleteNoteFolder(path: string): Promise<number>
   listToolFavorites(toolId: string): Promise<ToolFavorite[]>
   saveToolFavorite(favorite: ToolFavorite): Promise<ToolFavorite>

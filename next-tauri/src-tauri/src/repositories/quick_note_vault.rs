@@ -228,44 +228,34 @@ impl QuickNoteVault {
         } else {
             format!("{parent}/{next_name}")
         };
-        if next_relative != source_relative && self.resolve(&next_relative)?.exists() {
-            return Err("An entry with that name already exists".into());
+        // Validate both the original extension and the syntax of legacy notes before moving.
+        let mut file = file_entry
+            .then(|| self.read(&source_relative))
+            .transpose()?;
+        let requested = next_relative.clone();
+        if let Some(note) = &file {
+            let extension = extension_for_syntax(&note.metadata.syntax);
+            next_relative = Path::new(&requested)
+                .with_extension(extension)
+                .to_string_lossy()
+                .into_owned();
         }
-        if next_relative != source_relative {
-            let target = self.resolve(&next_relative)?;
-            if let Some(directory) = target.parent() {
-                fs::create_dir_all(directory)
-                    .map_err(|error| format!("failed to create note folder: {error}"))?;
-            }
-            fs::rename(&source, &target)
-                .map_err(|error| format!("failed to rename note: {error}"))?;
-        }
-        if file_entry {
-            let mut file = self.read(&next_relative)?;
-            file.metadata.title = title.to_string();
-            let syntax_extension = extension_for_syntax(&file.metadata.syntax);
-            let current_extension = Path::new(&next_relative)
-                .extension()
-                .and_then(|value| value.to_str())
-                .unwrap_or("");
-            if current_extension != syntax_extension {
-                let stem = Path::new(&next_relative)
-                    .file_stem()
-                    .and_then(|value| value.to_str())
-                    .unwrap_or("note");
-                let rewritten = match next_relative.rsplit_once('/') {
-                    Some((folder, _)) => format!("{folder}/{stem}.{syntax_extension}"),
-                    None => format!("{stem}.{syntax_extension}"),
-                };
-                if rewritten != next_relative && self.resolve(&rewritten)?.exists() {
+        for path in [&requested, &next_relative] {
+            if path != &source_relative {
+                let target = self.resolve(path)?;
+                if target.exists() || target.is_symlink() {
                     return Err("An entry with that name already exists".into());
                 }
-                fs::rename(self.resolve(&next_relative)?, self.resolve(&rewritten)?)
-                    .map_err(|error| format!("failed to rename note: {error}"))?;
-                file.relative_path = rewritten.clone();
-                next_relative = rewritten;
             }
-            self.save(&file)?;
+        }
+        if next_relative != source_relative {
+            fs::rename(&source, self.resolve(&next_relative)?)
+                .map_err(|error| format!("failed to rename note: {error}"))?;
+        }
+        if let Some(note) = &mut file {
+            note.metadata.title = title.to_string();
+            note.relative_path = next_relative.clone();
+            self.save(note)?;
         }
         Ok(next_relative)
     }
@@ -327,6 +317,25 @@ impl QuickNoteVault {
             .unwrap_or(&target)
             .to_string_lossy()
             .replace('\\', "/"))
+    }
+
+    pub fn relocate_folder(&self, path: &str, next: &str) -> Result<(), String> {
+        if normalize_directory(path, false)? != path || normalize_directory(next, false)? != next {
+            return Err("Invalid Vault directory".into());
+        }
+        if path == next || next.starts_with(&format!("{path}/")) {
+            return Err("Cannot move a folder into itself".into());
+        }
+        let parent = next.rsplit_once('/').map_or("", |(parent, _)| parent);
+        let source = self.resolve(path)?;
+        if !source.is_dir() || source.is_symlink() || !self.resolve(parent)?.is_dir() {
+            return Err("Vault directory does not exist".into());
+        }
+        let target = self.resolve(next)?;
+        if target.exists() || target.is_symlink() {
+            return Err("An entry with that name already exists".into());
+        }
+        fs::rename(source, target).map_err(|error| format!("failed to rename note folder: {error}"))
     }
 
     pub fn create_folder(&self, path: &str) -> Result<(), String> {
@@ -1196,6 +1205,30 @@ mod tests {
     }
 
     #[test]
+    fn relocates_external_folders_without_overwriting_entries_or_creating_parents() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let vault = QuickNoteVault::open(directory.path().to_path_buf()).expect("vault");
+        fs::create_dir_all(directory.path().join("Work/Deep")).unwrap();
+        fs::write(directory.path().join("Work/Deep/A.md"), "Draft").unwrap();
+        vault.create_folder("Inbox").unwrap();
+        for target in [
+            "Inbox",
+            "Work/Deep/New",
+            "../Outside",
+            "Missing/New",
+            ".hidden",
+        ] {
+            assert!(vault.relocate_folder("Work", target).is_err());
+            assert!(directory.path().join("Work/Deep/A.md").is_file());
+        }
+        assert!(!directory.path().join("Missing").exists());
+        vault.relocate_folder("Work", "Inbox/Work").unwrap();
+        assert!(!directory.path().join("Work").exists());
+        assert_eq!(vault.read("Inbox/Work/Deep/A.md").unwrap().content, "Draft");
+        assert!(vault.relocate_folder("Work", "Gone").is_err());
+    }
+
+    #[test]
     fn moves_a_note_without_overwriting_an_existing_file() {
         let directory = tempfile::tempdir().expect("temp dir");
         let vault = QuickNoteVault::open(directory.path().to_path_buf()).expect("vault");
@@ -1258,6 +1291,11 @@ mod tests {
                 .expect_err("collision"),
             "An entry with that name already exists"
         );
+        fs::write(directory.path().join("Work/Taken.md"), "keep this").unwrap();
+        assert!(vault.rename_entry(&saved.relative_path, "Taken").is_err());
+        assert_eq!(vault.read(&saved.relative_path).unwrap().content, "body");
+        assert!(!directory.path().join("Work/Taken.txt").exists());
+        assert_eq!(vault.read("Work/Taken.md").unwrap().content, "keep this");
         let renamed = vault
             .rename_entry(&saved.relative_path, "a/b")
             .expect("rename");

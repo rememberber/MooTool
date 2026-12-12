@@ -314,9 +314,10 @@ pub fn create_note(
 pub fn duplicate_note(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
+    expected_workspace: &str,
     relative_path: &str,
 ) -> Result<QuickNote, String> {
-    let vault = open_vault_with_migration(app, sqlite)?;
+    let vault = open_vault_in_workspace(app, expected_workspace)?;
     let saved = vault.duplicate(relative_path)?;
     let mapped = note_from_file(saved);
     sqlite.save_note(mapped.clone())?;
@@ -326,10 +327,11 @@ pub fn duplicate_note(
 pub fn rename_note_entry(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
+    expected_workspace: &str,
     relative_path: &str,
     name: &str,
 ) -> Result<QuickNote, String> {
-    let vault = open_vault_with_migration(app, sqlite)?;
+    let vault = open_vault_in_workspace(app, expected_workspace)?;
     let next_path = vault.rename_entry(relative_path, name)?;
     let mapped = note_from_file(vault.read(&next_path)?);
     sqlite.save_note(mapped.clone())?;
@@ -339,10 +341,11 @@ pub fn rename_note_entry(
 pub fn move_note_entry(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
+    expected_workspace: &str,
     relative_path: &str,
     target_directory: &str,
 ) -> Result<QuickNote, String> {
-    let vault = open_vault_with_migration(app, sqlite)?;
+    let vault = open_vault_in_workspace(app, expected_workspace)?;
     let next_path = vault.move_entry(relative_path, target_directory)?;
     let mapped = note_from_file(vault.read(&next_path)?);
     sqlite.save_note(mapped.clone())?;
@@ -377,6 +380,13 @@ pub fn list_folders(
     hide_ignored: bool,
 ) -> Result<Vec<QuickNoteFolder>, String> {
     let vault = open_vault_with_migration(app, sqlite)?;
+    folders_in_vault(&vault, hide_ignored)
+}
+
+fn folders_in_vault(
+    vault: &QuickNoteVault,
+    hide_ignored: bool,
+) -> Result<Vec<QuickNoteFolder>, String> {
     let patterns = if hide_ignored {
         gitignore_patterns(vault.root())
     } else {
@@ -410,22 +420,26 @@ pub fn save_folder(
 pub fn rename_folder(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
+    expected_workspace: &str,
     path: &str,
     next_path: &str,
     updated_at: i64,
 ) -> Result<Vec<QuickNoteFolder>, String> {
-    let vault = open_vault(app)?;
-    let source = vault.root().join(path);
-    let destination = vault.root().join(next_path);
-    if source.exists() {
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("failed to create renamed folder parent: {error}"))?;
-        }
-        fs::rename(&source, &destination)
-            .map_err(|error| format!("failed to rename note folder: {error}"))?;
+    let vault = open_vault_in_workspace(app, expected_workspace)?;
+    if updated_at < 0 {
+        return Err("invalid note folder rename".into());
     }
-    sqlite.rename_note_folder(path, next_path, updated_at)
+    vault.relocate_folder(path, next_path)?;
+    // Folders added outside MooTool need not have any rows in the legacy index.
+    if let Err(error) = sqlite.rename_note_folder(path, next_path, updated_at) {
+        tracing::warn!(error.message = %crate::contracts::error::redact_for_log(&error), "could not update the Quick Note folder index");
+    }
+    let hide_ignored = app
+        .state::<crate::repositories::settings::SettingsRepository>()
+        .snapshot()
+        .vault
+        .hide_gitignored_files;
+    folders_in_vault(&vault, hide_ignored)
 }
 
 pub fn delete_folder(

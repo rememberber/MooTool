@@ -52,9 +52,9 @@ export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi
       ...(expectedNote === undefined ? {} : { expectedNote })
     }),
     createNote: (input) => invokeCommand<QuickNote>('create_quick_note', { ...input }),
-    duplicateNote: (relativePath) => invokeCommand<QuickNote>('duplicate_quick_note', { relativePath }),
-    moveNoteEntry: (relativePath, targetDirectory) => invokeCommand<QuickNote>('move_quick_note_entry', { relativePath, targetDirectory }),
-    renameNoteEntry: (relativePath, name) => invokeCommand<QuickNote>('rename_quick_note_entry', { relativePath, name }),
+    duplicateNote: (relativePath, expectedWorkspace) => invokeCommand<QuickNote>('duplicate_quick_note', { relativePath, expectedWorkspace }),
+    moveNoteEntry: (relativePath, targetDirectory, expectedWorkspace) => invokeCommand<QuickNote>('move_quick_note_entry', { relativePath, targetDirectory, expectedWorkspace }),
+    renameNoteEntry: (relativePath, name, expectedWorkspace) => invokeCommand<QuickNote>('rename_quick_note_entry', { relativePath, name, expectedWorkspace }),
     deleteNote: (id) => invokeCommand<boolean>('delete_quick_note', { id }),
     revealNoteEntry: (relativePath) => invokeCommand<void>('reveal_quick_note_entry', { relativePath }),
     exportNotes: (directory, relativePaths) => invokeCommand<number>('export_quick_note_files', { directory, relativePaths }),
@@ -62,7 +62,7 @@ export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi
     openNoteLink: (href) => invokeCommand<void>('open_quick_note_link', { href }),
     listNoteFolders: () => invokeCommand<QuickNoteFolder[]>('list_quick_note_folders'),
     saveNoteFolder: (folder) => invokeCommand<QuickNoteFolder>('save_quick_note_folder', { folder }),
-    renameNoteFolder: (path, nextPath, updatedAt) => invokeCommand<QuickNoteFolder[]>('rename_quick_note_folder', { path, nextPath, updatedAt }),
+    renameNoteFolder: (path, nextPath, updatedAt, expectedWorkspace) => invokeCommand<QuickNoteFolder[]>('rename_quick_note_folder', { path, nextPath, updatedAt, expectedWorkspace }),
     deleteNoteFolder: (path) => invokeCommand<number>('delete_quick_note_folder', { path }),
     listToolFavorites: (toolId) => invokeCommand<ToolFavorite[]>('list_tool_favorites', { toolId }),
     saveToolFavorite: (favorite) => invokeCommand<ToolFavorite>('save_tool_favorite', { favorite }),
@@ -114,8 +114,12 @@ function createBrowserLocalDataApi(): LocalDataApi {
         throw { code: 'conflict', message: 'Quick Note changed since it was opened' }
       }
       const normalized = normalizeQuickNote({ ...note, relativePath: note.relativePath || existing?.relativePath || '' })
-      const saved = { ...normalized, relativePath: browserNotePath(normalized) }
-      writeBrowserList(NOTES_KEY, upsert(notes, saved))
+      const relativePath = browserNotePath(normalized)
+      if (existing && existing.relativePath !== relativePath && notes.some((item) => item.relativePath === relativePath)) {
+        throw new Error('An entry with that name already exists')
+      }
+      const saved = { ...normalized, relativePath, id: existing && existing.id === existing.relativePath ? relativePath : note.id }
+      writeBrowserList(NOTES_KEY, upsert(notes.filter((item) => item.id !== note.id), saved))
       return saved
     },
     createNote: async (input) => createBrowserNote(input),
@@ -134,10 +138,12 @@ function createBrowserLocalDataApi(): LocalDataApi {
       const parent = source.folderPath
       const taken = notes.some((note) => note.id !== source.id && note.folderPath === parent && (note.relativePath || '').split('/').pop() === nextLeaf)
       if (taken) throw new Error('An entry with that name already exists')
+      const nextPath = parent ? `${parent}/${nextLeaf}` : nextLeaf
       const renamed: QuickNote = {
         ...source,
         title,
-        relativePath: parent ? `${parent}/${nextLeaf}` : nextLeaf,
+        id: nextPath,
+        relativePath: nextPath,
         updatedAt: Date.now()
       }
       writeBrowserList(NOTES_KEY, notes.map((note) => note.id === source.id ? renamed : note))
@@ -150,20 +156,8 @@ function createBrowserLocalDataApi(): LocalDataApi {
       const currentParent = source.folderPath
       if (currentParent === targetDirectory) return source
       const leaf = (source.relativePath || `${source.title || 'note'}.txt`).split('/').pop() ?? 'note.txt'
-      const taken = new Set(notes.filter((note) => note.id !== source.id && note.folderPath === targetDirectory).map((note) => (note.relativePath || '').split('/').pop()))
-      let name = leaf
-      if (taken.has(name)) {
-        const dot = leaf.lastIndexOf('.')
-        const stem = dot > 0 ? leaf.slice(0, dot) : leaf
-        const extension = dot > 0 ? leaf.slice(dot) : ''
-        for (let index = 1; index < 10_000 && taken.has(name); index += 1) name = `${stem} (${index + 1})${extension}`
-      }
-      const moved: QuickNote = {
-        ...source,
-        folderPath: targetDirectory,
-        relativePath: targetDirectory ? `${targetDirectory}/${name}` : name,
-        updatedAt: Date.now()
-      }
+      const nextPath = uniqueBrowserNotePath(notes, targetDirectory ? `${targetDirectory}/${leaf}` : leaf)
+      const moved: QuickNote = { ...source, folderPath: targetDirectory, relativePath: nextPath, id: nextPath }
       writeBrowserList(NOTES_KEY, notes.map((note) => note.id === source.id ? moved : note))
       return moved
     },
@@ -172,12 +166,15 @@ function createBrowserLocalDataApi(): LocalDataApi {
       const source = notes.find((note) => note.relativePath === relativePath || note.id === relativePath)
       if (!source) throw new Error('Vault entry does not exist')
       const now = Date.now()
+      const title = `${source.title.trim() || 'note'} Copy`
+      if (title.length > 180) throw new Error('Invalid title')
+      const path = uniqueBrowserNotePath(notes, browserNotePath({ ...source, title, relativePath: '' }))
       const copy: QuickNote = {
         ...source,
-        id: crypto.randomUUID(),
-        title: `${source.title.trim() || 'note'} Copy`,
+        id: path,
+        title,
         pinned: false,
-        relativePath: '',
+        relativePath: path,
         createdAt: now,
         updatedAt: now
       }
@@ -207,8 +204,19 @@ function createBrowserLocalDataApi(): LocalDataApi {
     },
     renameNoteFolder: async (path, nextPath, updatedAt) => {
       const rename = (value: string) => value === path ? nextPath : value.startsWith(`${path}/`) ? `${nextPath}${value.slice(path.length)}` : value
-      const folders = readFolderList().map((folder) => ({ ...folder, path: rename(folder.path), updatedAt }))
-      const notes = readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote).map((note) => ({ ...note, folderPath: rename(note.folderPath), updatedAt: note.folderPath === rename(note.folderPath) ? note.updatedAt : updatedAt }))
+      const existing = readFolderList()
+      const listed = readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote)
+      const exists = (path: string) => [...existing.map((folder) => folder.path), ...listed.map((note) => note.folderPath)]
+        .some((value) => value === path || value.startsWith(`${path}/`))
+      if (!exists(path)) throw new Error('Vault entry does not exist')
+      if (exists(nextPath) || nextPath.startsWith(`${path}/`)) throw new Error('An entry with that name already exists')
+      const folders = existing.map((folder) => rename(folder.path) === folder.path ? folder : { ...folder, path: rename(folder.path), updatedAt })
+      const notes = listed.map((note) => {
+        const folderPath = rename(note.folderPath)
+        if (folderPath === note.folderPath) return note
+        const relativePath = rename(note.relativePath)
+        return { ...note, folderPath, relativePath, id: relativePath }
+      })
       writeBrowserList(NOTE_FOLDERS_KEY, folders)
       writeBrowserList(NOTES_KEY, notes)
       return folders
@@ -571,18 +579,28 @@ function deletePlainBrowserItem<T extends { id: string; updatedAt: number }>(key
   return values.length !== next.length
 }
 
+function uniqueBrowserNotePath(notes: QuickNote[], path: string): string {
+  const taken = new Set(notes.map((note) => note.relativePath))
+  if (!taken.has(path)) return path
+  const dot = path.lastIndexOf('.')
+  const split = dot > path.lastIndexOf('/') ? dot : path.length
+  for (let index = 2; index <= 10_000; index++) {
+    const candidate = `${path.slice(0, split)} (${index})${path.slice(split)}`
+    if (!taken.has(candidate)) return candidate
+  }
+  throw new Error('No free note name available')
+}
+
 function createBrowserNote(input: CreateQuickNoteInput): QuickNote {
   const title = input.title.trim()
   if (!title || title.length > 180 || /[\r\n\0]/.test(title)) throw new Error('Invalid title')
   const sanitized = title.replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '').trim().slice(0, 180)
   if (!sanitized) throw new Error('Invalid file name')
   const notes = readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote)
-  const taken = new Set(notes.filter((note) => note.folderPath === input.parentPath).map((note) => (note.relativePath || '').split('/').pop()))
-  let leaf = `${sanitized}.txt`
-  for (let index = 1; index < 10_000 && taken.has(leaf); index += 1) leaf = `${sanitized} (${index + 1}).txt`
+  const path = uniqueBrowserNotePath(notes, [input.parentPath, `${sanitized}.txt`].filter(Boolean).join('/'))
   const now = Date.now()
   const note: QuickNote = {
-    id: crypto.randomUUID(),
+    id: path,
     title,
     content: '',
     tags: [],
@@ -593,7 +611,7 @@ function createBrowserNote(input: CreateQuickNoteInput): QuickNote {
     fontSize: input.fontSize,
     fontName: input.fontName.slice(0, 120),
     lineSpacing: 1,
-    relativePath: input.parentPath ? `${input.parentPath}/${leaf}` : leaf,
+    relativePath: path,
     lineWrapping: input.lineWrap,
     syntax: 'text/plain',
     pinned: false,

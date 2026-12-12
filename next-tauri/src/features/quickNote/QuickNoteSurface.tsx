@@ -156,7 +156,7 @@ export function QuickNoteSurface() {
   const quickReplaceButton = useRef<HTMLButtonElement>(null)
   const [createMode, setCreateMode] = useState<'note' | 'folder' | null>(null)
   const [createName, setCreateName] = useState('')
-  const [entryAction, setEntryAction] = useState<{ mode: 'rename' | 'move'; node: NoteTreeNode; value: string } | null>(null)
+  const [entryAction, setEntryAction] = useState<{ mode: 'rename' | 'move'; node: NoteTreeNode; session: number; value: string; error?: string } | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [previousDrafts, setPreviousDrafts] = useState<string[]>([])
   const [diskConflict, setDiskConflict] = useState<QuickNote>()
@@ -275,6 +275,8 @@ export function QuickNoteSurface() {
     if (!settingsReady) return
     if (loadedWorkspace.current !== undefined && loadedWorkspace.current !== workspace) {
       preserveWorkspaceDraft()
+      setEntryAction(null)
+      setCreateMode(null)
       setAttachmentUrls({})
     }
     let cancelled = false
@@ -432,14 +434,23 @@ export function QuickNoteSurface() {
     else applyEmptyDraft()
   }
 
+  async function saveBeforeSwitch(): Promise<boolean> {
+    if (!dirty || !activeNote) return true
+    const saved = await persistDraft(false)
+    if (editorSnapshot.current.workspace !== workspace) return false
+    if (saved && !editorSnapshot.current.dirty) return true
+    tree.selectOnly(activeTreePath)
+    return false
+  }
+
   async function selectNote(note: QuickNote): Promise<boolean> {
-    if (dirty && activeNote && !await persistDraft(false)) return false
+    if (!await saveBeforeSwitch()) return false
     applyNote(note)
     return true
   }
 
-  async function selectFolder(path: string): Promise<void> {
-    if (dirty && activeNote && !await persistDraft(false)) return
+  async function selectFolder(path: string): Promise<boolean> {
+    if (!await saveBeforeSwitch()) return false
     noteSession.current += 1
     revisionRef.current += 1
     setActiveId('')
@@ -449,6 +460,7 @@ export function QuickNoteSurface() {
     setInfoVisible(false)
     setFindVisible(false)
     setReplacedCount(0)
+    return true
   }
 
   function openCreateNote(): void {
@@ -740,6 +752,7 @@ export function QuickNoteSurface() {
       revisionRef.current += 1
       noteSession.current += 1
       setActiveId('')
+      tree.expand(saved.path)
       setFolderFilter(saved.path)
       setDraft(emptyDraft(saved.path))
       setDirty(false)
@@ -753,33 +766,42 @@ export function QuickNoteSurface() {
   }
 
   async function duplicateSavedNotes(targets: QuickNote[]): Promise<void> {
-    if (!targets.length) return
-    const includesActive = targets.some((note) => note.id === activeId)
-    const savedActiveId = dirty && includesActive ? await persistDraft(false) : activeId
-    if (dirty && includesActive && !savedActiveId) return
+    if (!targets.length || mutating || (dirty && !await persistDraft(false))) return
+    const copies: QuickNote[] = []
+    const failures: string[] = []
+    const revision = revisionRef.current
+    const saved = editorSnapshot.current.activeNote
+    setBusy(true)
     try {
-      const listed = await localDataApi.listNotes()
-      const copies: QuickNote[] = []
       for (const note of targets) {
-        const id = note.id === activeId ? savedActiveId : note.id
-        const current = listed.find((item) => item.id === id) ?? note
-        copies.push(await localDataApi.duplicateNote(current.relativePath || current.id))
+        if (editorSnapshot.current.workspace !== workspace) return
+        const source = note.id === activeId && saved ? saved : note
+        const path = source.relativePath || source.id
+        try { copies.push(await localDataApi.duplicateNote(path, workspace)) }
+        catch (cause) { failures.push(`${path}: ${toProductError(cause).message}`) }
       }
+      if (editorSnapshot.current.workspace !== workspace) return
       const last = copies.at(-1)
-      if (!last) return
-      setNotes((items) => sortNotes([...copies, ...items]))
-      applyNote(last)
-      recordQuickNoteActivity('Duplicate Quick Note')
-      succeed('notice.duplicated')
-    } catch (cause) { fail(cause) }
+      if (last) {
+        setNotes((items) => sortNotes([...copies, ...items]))
+        if (revisionRef.current === revision && !editorSnapshot.current.dirty) {
+          setQuery('')
+          applyNote(last)
+        }
+        recordQuickNoteActivity('Duplicate Quick Note')
+        succeed('notice.duplicated')
+      }
+      if (failures.length) fail(new Error(failures.join('\n')))
+    } finally { setBusy(false) }
   }
 
   async function runTreeAction(node: NoteTreeNode, action: NoteTreeAction, files?: NoteTreeNode[]): Promise<void> {
     const targets = (files ?? []).flatMap((item) => item.note ? [item.note] : [])
     if (action === 'duplicate') return duplicateSavedNotes(targets.length ? targets : node.note ? [node.note] : [])
     if (action === 'export') return exportTreeNotes(targets.length ? targets : node.note ? [node.note] : [])
-    if (node.kind === 'directory') setFolderFilter(node.path)
-    else if (node.note && node.note.id !== activeId) await selectNote(node.note)
+    if (node.kind === 'directory') {
+      if (!await selectFolder(node.path)) return
+    } else if (node.note && node.note.id !== activeId && !await selectNote(node.note)) return
     if (action === 'rename') { openRename(node); return }
     if (action === 'move') { openMove(node); return }
     if (action === 'info' && node.note) { setInfoVisible(true); return }
@@ -792,60 +814,96 @@ export function QuickNoteSurface() {
 
   function openRename(node: NoteTreeNode): void {
     const currentName = node.kind === 'file' ? (node.note?.id === activeId ? draft.title : node.note?.title ?? node.name) : node.name
-    setEntryAction({ mode: 'rename', node, value: currentName })
+    setEntryAction({ mode: 'rename', node, session: noteSession.current, value: currentName })
   }
 
   function openMove(node: NoteTreeNode): void {
     const current = node.kind === 'file' ? node.note?.folderPath ?? '' : (node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/')) : '')
-    setEntryAction({ mode: 'move', node, value: current })
+    setEntryAction({ mode: 'move', node, session: noteSession.current, value: current })
   }
 
   async function submitEntryAction(): Promise<void> {
     if (!entryAction || busy) return
-    const { mode, node, value } = entryAction
-    setEntryAction(null)
-    if (mode === 'move') {
-      await moveTreeNode(node, value)
-      return
+    const { mode, node, value, session } = entryAction
+    // Autosave can change the file extension while the dialog is open.
+    const target = node.note && activeNote && session === noteSession.current
+      ? { ...node, note: activeNote, path: activeTreePath }
+      : node
+    try {
+      if (await changeTreeEntry(target, mode, value)) setEntryAction(null)
+    } catch (cause) {
+      setEntryAction((current) => current === entryAction ? { ...current, error: toProductError(cause).message } : current)
     }
-    await renameTreeNode(node, value)
   }
 
-  async function renameTreeNode(node: NoteTreeNode, entered: string): Promise<void> {
-    const name = entered.trim()
-    const currentName = node.kind === 'file' ? (node.note?.id === activeId ? draft.title : node.note?.title ?? node.name) : node.name
-    if (!name || name === currentName) return
-    if (node.kind === 'file' && node.note) {
-      const movingActive = node.note.id === activeId
-      if (movingActive && dirty && !await persistDraft(false)) return
-      try {
-        const listed = await localDataApi.listNotes()
-        const current = listed.find((item) => item.id === node.note?.id) ?? node.note
-        const saved = await localDataApi.renameNoteEntry(current.relativePath || node.path, name)
-        recordQuickNoteActivity('Rename Quick Note entry')
-        setNotes((items) => sortNotes([saved, ...items.filter((item) => item.id !== saved.id)]))
-        if (movingActive) { setDraft(noteDraft(saved)); setDirty(false) }
-        succeed('notice.renamed', { name: saved.title })
-      } catch (cause) { fail(cause) }
-      return
-    }
-    const parent = node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/')) : ''
-    let leaf = ''
-    try { leaf = sanitizeFolderName(name) } catch (cause) { fail(cause); return }
-    const nextPath = parent ? `${parent}/${leaf}` : leaf
-    if (!nextPath || nextPath === node.path) return
+  async function changeTreeEntry(node: NoteTreeNode, mode: 'move' | 'rename', value: string): Promise<boolean> {
+    if (mutating || loadedWorkspace.current !== workspace) return false
+    const moving = mode === 'move'
+    if (moving && !canMoveToDirectory(node.path, value)) return true
+    const affectsSelection = node.path === activeTreePath || (node.kind === 'directory' && activeTreePath.startsWith(`${node.path}/`))
+    if (affectsSelection && dirty && !await persistDraft(false)) return false
+    const current = editorSnapshot.current
+    if (current.workspace !== workspace || (affectsSelection && (current.dirty || current.diskConflict))) return false
+    const session = noteSession.current
+    const name = value.trim()
+    setBusy(true)
     try {
-      await localDataApi.renameNoteFolder(node.path, nextPath, Date.now())
-      recordQuickNoteActivity('Rename Quick Note entry')
-      const [loadedNotes, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
-      setNotes(loadedNotes)
-      setFolders(loadedFolders)
-      setFolderFilter(nextPath)
-      if (draft.folderPath === node.path || draft.folderPath.startsWith(`${node.path}/`)) {
-        setDraft((current) => ({ ...current, folderPath: `${nextPath}${current.folderPath.slice(node.path.length)}` }))
+      if (node.note) {
+        const source = affectsSelection && current.activeNote ? current.activeNote : node.note
+        if (!moving && (!name || name === source.title)) return true
+        const path = source.relativePath || node.path
+        const saved = moving
+          ? await localDataApi.moveNoteEntry(path, value, workspace)
+          : await localDataApi.renameNoteEntry(path, name, workspace)
+        if (editorSnapshot.current.workspace !== workspace) return false
+        setNotes((items) => sortNotes([saved, ...items.filter((item) => item.id !== saved.id && item.id !== source.id)]))
+        if (editorSnapshot.current.activeNote?.id === source.id) {
+          setQuery('')
+          followMovedNote(saved)
+        }
+        if (moving) succeed('notice.moved', { path: saved.folderPath || t('folder.root') })
+        else succeed('notice.renamed', { name: saved.title })
+      } else {
+        const parent = moving ? value : node.path.slice(0, Math.max(0, node.path.lastIndexOf('/')))
+        const leaf = moving ? node.name : sanitizeFolderName(name)
+        const nextPath = parent ? `${parent}/${leaf}` : leaf
+        if (nextPath === node.path) return true
+        const loadedFolders = await localDataApi.renameNoteFolder(node.path, nextPath, Date.now(), workspace)
+        if (editorSnapshot.current.workspace !== workspace) return false
+        const loadedNotes = await localDataApi.listNotes()
+        if (editorSnapshot.current.workspace !== workspace) return false
+        setNotes(loadedNotes)
+        setFolders(loadedFolders)
+        tree.moveFolder(node.path, nextPath)
+        const active = editorSnapshot.current.activeNote
+        if (active?.relativePath.startsWith(`${node.path}/`)) {
+          const path = nextPath + active.relativePath.slice(node.path.length)
+          const moved = loadedNotes.find((note) => note.relativePath === path)
+          if (moved) followMovedNote(moved)
+          setQuery('')
+        } else if (!active && affectsSelection && session === noteSession.current) {
+          const path = nextPath + activeTreePath.slice(node.path.length)
+          setQuery('')
+          setFolderFilter(path)
+          setDraft(emptyDraft(path))
+        }
+        if (moving) succeed('notice.moved', { path: nextPath })
+        else succeed('notice.renamed', { name: nextPath })
       }
-      succeed('notice.renamed', { name: nextPath })
-    } catch (cause) { fail(cause) }
+      recordQuickNoteActivity(moving ? 'Move Quick Note entry' : 'Rename Quick Note entry')
+      return true
+    } finally { setBusy(false) }
+  }
+
+  function followMovedNote(note: QuickNote): void {
+    const current = editorSnapshot.current
+    if (!current.dirty) return applyNote(note)
+    // Edits made while the filesystem operation was in flight belong to the new path.
+    const next = { ...current.draft, folderPath: note.folderPath }
+    editorSnapshot.current = { ...current, activeNote: note, draft: next }
+    setActiveId(note.id)
+    setFolderFilter(note.folderPath)
+    setDraft(next)
   }
 
   async function exportTreeNotes(targets: QuickNote[]): Promise<void> {
@@ -891,39 +949,6 @@ export function QuickNoteSurface() {
       setFolders(loadedFolders)
       if (draft.folderPath === node.path || draft.folderPath.startsWith(`${node.path}/`)) setDraft((current) => ({ ...current, folderPath: '' }))
       succeed('notice.folderDeleted', { count: moved })
-    } catch (cause) { fail(cause) }
-  }
-
-  async function moveTreeNode(node: NoteTreeNode, targetDirectory: string): Promise<void> {
-    if (!canMoveToDirectory(node.path, targetDirectory) || busy) return
-    try {
-      if (node.kind === 'file' && node.note) {
-        const movingActive = node.note.id === activeId
-        if (movingActive && dirty && !await persistDraft(false)) return
-        const listed = await localDataApi.listNotes()
-        const current = listed.find((item) => item.id === node.note?.id) ?? node.note
-        const saved = await localDataApi.moveNoteEntry(current.relativePath || node.path, targetDirectory)
-        recordQuickNoteActivity('Move Quick Note entry')
-        setNotes((items) => sortNotes([saved, ...items.filter((item) => item.id !== saved.id)]))
-        if (movingActive) {
-          setDraft(noteDraft(saved))
-          setDirty(false)
-          setFolderFilter(saved.folderPath)
-        }
-        succeed('notice.moved', { path: targetDirectory || t('folder.root') })
-        return
-      }
-      const nextPath = targetDirectory ? `${targetDirectory}/${node.name}` : node.name
-      await localDataApi.renameNoteFolder(node.path, nextPath, Date.now())
-      recordQuickNoteActivity('Move Quick Note entry')
-      const [loadedNotes, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
-      setNotes(loadedNotes)
-      setFolders(loadedFolders)
-      setFolderFilter(nextPath)
-      if (draft.folderPath === node.path || draft.folderPath.startsWith(`${node.path}/`)) {
-        setDraft((current) => ({ ...current, folderPath: `${nextPath}${current.folderPath.slice(node.path.length)}` }))
-      }
-      succeed('notice.moved', { path: nextPath })
     } catch (cause) { fail(cause) }
   }
 
@@ -1241,7 +1266,7 @@ export function QuickNoteSurface() {
               tree={tree}
               onOpenNote={(note) => { if (note.id !== activeId) void selectNote(note) }}
               onSelectFolder={(path) => { void selectFolder(path) }}
-              onMove={(node, targetDirectory) => { void moveTreeNode(node, targetDirectory) }}
+              onMove={(node, targetDirectory) => { void changeTreeEntry(node, 'move', targetDirectory).catch(fail) }}
               onAction={(node, action, files) => { void runTreeAction(node, action, files) }}
               labels={{
                 rename: t('tree.rename'),
@@ -1384,22 +1409,23 @@ export function QuickNoteSurface() {
       />}
       {entryAction && (
         <ToolDialog title={t(entryAction.mode === 'move' ? 'tree.moveTitle' : 'tree.renameTitle')} closeLabel={t('info.close')}
-          width={440} onClose={() => setEntryAction(null)} onSubmit={() => void submitEntryAction()} footer={<>
-            <button className="tool-dialog-command" type="button" onClick={() => setEntryAction(null)}>{t('note.createCancel')}</button>
+          width={440} onClose={() => { if (!busy) setEntryAction(null) }} onSubmit={() => void submitEntryAction()} footer={<>
+            <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => setEntryAction(null)}>{t('note.createCancel')}</button>
             <button className="tool-dialog-command tool-dialog-command--primary" type="submit"
               disabled={busy || (entryAction.mode === 'rename' && !entryAction.value.trim())}>{t('tree.moveApply')}</button>
           </>}>
           <p className="tool-dialog-message">{t(entryAction.mode === 'move' ? 'tree.moveTarget' : 'note.createName')}</p>
           {entryAction.mode === 'move' ? (
-            <select className="tool-dialog-field" aria-label={t('tree.moveTarget')} value={entryAction.value}
-              onChange={(event) => setEntryAction({ ...entryAction, value: event.target.value })}>
+            <select className="tool-dialog-field" aria-label={t('tree.moveTarget')} disabled={mutating} value={entryAction.value}
+              onChange={(event) => setEntryAction({ ...entryAction, value: event.target.value, error: undefined })}>
               <option value="">{t('tree.moveRoot')}</option>
               {moveDestinations(entryAction.node, notes, folders).map((path) => <option key={path} value={path}>{path}</option>)}
             </select>
           ) : (
-            <input className="tool-dialog-field" aria-label={t('note.createName')} value={entryAction.value}
-              onChange={(event) => setEntryAction({ ...entryAction, value: event.target.value })} />
+            <input className="tool-dialog-field" aria-label={t('note.createName')} readOnly={mutating} value={entryAction.value}
+              onChange={(event) => setEntryAction({ ...entryAction, value: event.target.value, error: undefined })} />
           )}
+          {entryAction.error && <p className="tool-dialog-error" role="alert">{entryAction.error}</p>}
         </ToolDialog>
       )}
       {createMode && (

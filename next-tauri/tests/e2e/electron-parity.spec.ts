@@ -1334,6 +1334,143 @@ test('JSON filename prompts keep their draft and keyboard focus inside the dialo
   await expect(page.locator('.json-vault__file--active')).toHaveAttribute('data-path', 'first-of-two.json')
 })
 
+test.describe('Quick Note file operations', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      if (localStorage.getItem('mootool-next-tauri:quick-notes:v1')) return
+      localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+        general: { language: 'en-US' }, vault: { quickNoteTreeExpandMode: 'expandAll' }
+      }))
+      localStorage.setItem('mootool-next-tauri:quick-note-folders:v1', JSON.stringify(
+        ['Work', 'Work/Deep', 'Inbox'].map((path) => ({ path, createdAt: 1, updatedAt: 1 }))
+      ))
+      localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify(
+        ['Work/Deep/A.md', 'Work/Deep/B.md', 'Inbox/Report.md'].map((path, index) => ({
+          id: path, relativePath: path, folderPath: path.slice(0, path.lastIndexOf('/')),
+          title: path.split('/').at(-1)!.slice(0, -3), content: 'Body ' + index,
+          createdAt: index + 1, updatedAt: index + 1, syntax: 'text/markdown'
+        }))
+      ))
+    })
+    await page.goto('/?surface=quick-note')
+    await page.locator('[data-path="Work/Deep/A.md"]').click()
+  })
+
+  test('keeps the draft on conflict and follows the actual path after rename, move and reload', async ({ page }) => {
+    const row = (path: string) => page.locator(`[data-path="${path}"]`)
+    const dialog = page.getByRole('dialog')
+    const title = page.getByRole('textbox', { name: 'Note title' })
+    const editor = page.locator('.quick-note-content .cm-content')
+    await editor.fill('Edited before rename')
+    await row('Work/Deep/A.md').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    const name = dialog.getByRole('textbox')
+    await name.fill('B')
+    await name.press('Enter')
+    await expect(dialog.getByRole('alert')).toContainText('already exists')
+    await expect(name).toHaveValue('B')
+    await name.fill('Report')
+    await name.press('Enter')
+    await expect(row('Work/Deep/A.md')).toHaveCount(0)
+    await expect(row('Work/Deep/Report.md')).toHaveAttribute('aria-selected', 'true')
+    await expect(title).toHaveValue('Report')
+    await row('Work/Deep/Report.md').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Move' }).click()
+    await dialog.getByRole('combobox').selectOption('Inbox')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(row('Work/Deep/Report.md')).toHaveCount(0)
+    await expect(row('Inbox/Report (2).md')).toHaveAttribute('aria-selected', 'true')
+    await expect(editor).toHaveText('Edited before rename')
+    await editor.fill('Edited after move')
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:quick-notes:v1')!)
+      .map((note: { id: string; content: string }) => [note.id, note.content]).sort())).toEqual([
+      ['Inbox/Report (2).md', 'Edited after move'], ['Inbox/Report.md', 'Body 2'], ['Work/Deep/B.md', 'Body 1']
+    ])
+    await page.reload()
+    await expect(row('Inbox/Report (2).md')).toHaveAttribute('aria-selected', 'true')
+    await expect(editor).toHaveText('Edited after move')
+  })
+
+  test('uses the new extension if autosave runs inside the rename dialog', async ({ page }) => {
+    const time = new Date('2025-06-15T08:30:00Z')
+    await page.clock.install({ time })
+    await page.clock.pauseAt(new Date(time.getTime() + 60_000))
+    await page.getByRole('combobox', { name: 'Syntax', exact: true }).selectOption('text/plain')
+    await page.locator('[data-path="Work/Deep/A.md"]').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    const name = page.getByRole('dialog').getByRole('textbox')
+    await name.fill('Updated')
+    await page.clock.runFor(500)
+    await expect(page.locator('[data-path="Work/Deep/A.txt"]')).toHaveAttribute('aria-selected', 'true')
+    await name.press('Enter')
+    await expect(page.locator('[data-path="Work/Deep/Updated.txt"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.quick-note-content .cm-content')).toHaveText('Body 0')
+  })
+
+  test('keeps the current selection when a draft cannot be saved before switching folders', async ({ page }) => {
+    await page.evaluate(() => {
+      const key = 'mootool-next-tauri:quick-notes:v1'
+      const notes = JSON.parse(localStorage.getItem(key)!)
+      notes.find((note: { title: string }) => note.title === 'A').content = 'Edited outside'
+      localStorage.setItem(key, JSON.stringify(notes))
+    })
+    const editor = page.locator('.quick-note-content .cm-content')
+    await editor.fill('Unsaved here')
+    await page.locator('[data-path="Inbox"]').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    await expect(page.getByRole('alert')).toContainText('Autosave is paused')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('[data-path="Work/Deep/A.md"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(editor).toHaveText('Unsaved here')
+  })
+
+  test('keeps the open note when dragging an ancestor and refuses a folder collision', async ({ page }) => {
+    const row = (path: string) => page.locator(`[data-path="${path}"]`)
+    const editor = page.locator('.quick-note-content .cm-content')
+    await editor.fill('Draft in nested note')
+    await row('Work').dragTo(row('Inbox'))
+    await expect(row('Inbox/Work/Deep/A.md')).toHaveAttribute('aria-selected', 'true')
+    await expect(row('Work')).toHaveCount(0)
+    await expect(editor).toHaveText('Draft in nested note')
+    await row('Inbox/Work').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Move' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('combobox').selectOption('')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(row('Work')).toHaveAttribute('aria-selected', 'true')
+    await row('Work').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    await dialog.getByRole('textbox').fill('Inbox')
+    await dialog.getByRole('textbox').press('Enter')
+    await expect(dialog.getByRole('alert')).toContainText('already exists')
+    await page.keyboard.press('Escape')
+    await row('Work/Deep/A.md').click()
+    await expect(editor).toHaveText('Draft in nested note')
+  })
+
+  test('continues a batch after a failed copy and numbers subsequent copies', async ({ page }) => {
+    await page.evaluate(() => {
+      const key = 'mootool-next-tauri:quick-notes:v1'
+      const notes = JSON.parse(localStorage.getItem(key)!)
+      notes.find((note: { title: string }) => note.title === 'B').title = 'B'.repeat(180)
+      localStorage.setItem(key, JSON.stringify(notes))
+      window.dispatchEvent(new StorageEvent('storage', { key }))
+    })
+    const row = (path: string) => page.locator(`[data-path="${path}"]`)
+    await expect(row('Work/Deep/B.md')).toContainText('B'.repeat(180))
+    await row('Work/Deep/B.md').click()
+    await row('Work/Deep/A.md').click({ modifiers: ['ControlOrMeta'] })
+    await row('Work/Deep/A.md').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Duplicate' }).click()
+    await expect(page.locator('.utility-status--error')).toContainText('Work/Deep/B.md')
+    await expect(row('Work/Deep/A Copy.md')).toHaveAttribute('aria-selected', 'true')
+    await row('Work/Deep/A.md').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Duplicate' }).click()
+    await expect(row('Work/Deep/A Copy (2).md')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.quick-note-content .cm-content')).toHaveText('Body 0')
+  })
+})
+
 test('Quick Note keeps the new note name when clicking the backdrop', async ({ page }) => {
   await page.goto('/?surface=quick-note')
   const opener = page.getByRole('button', { name: 'New note', exact: true })

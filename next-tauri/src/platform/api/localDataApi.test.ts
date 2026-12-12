@@ -72,13 +72,13 @@ describe('local data API', () => {
 
     await api.listNoteFolders()
     await api.saveNoteFolder(folder)
-    await api.renameNoteFolder('work', 'projects', 3)
+    await api.renameNoteFolder('work', 'projects', 3, '/notes')
     await api.deleteNoteFolder('projects')
 
     expect(invoke.mock.calls).toEqual([
       ['list_quick_note_folders'],
       ['save_quick_note_folder', { folder }],
-      ['rename_quick_note_folder', { path: 'work', nextPath: 'projects', updatedAt: 3 }],
+      ['rename_quick_note_folder', { path: 'work', nextPath: 'projects', updatedAt: 3, expectedWorkspace: '/notes' }],
       ['delete_quick_note_folder', { path: 'projects' }]
     ])
   })

@@ -1547,6 +1547,25 @@ async fn verify_quick_note_workspace_bootstrap(
         require(
             empty.path().join("Untitled.txt").is_file() && !empty.path().join(imported).exists(),
             "The new Quick Note Vault should contain its own starter",
+        )?;
+        let webview = app
+            .get_webview(ManagedToolId::QuickNote.webview_label())
+            .ok_or("Quick Note WebView is unavailable")?;
+        fs::create_dir(empty.path().join("Inbox")).map_err(|error| error.to_string())?;
+        require(
+            wait_for_webview_predicate(
+                &webview,
+                r#"Boolean(document.querySelector('[data-path="Inbox"]'))"#,
+            )
+            .await?,
+            "Quick Note did not discover the destination folder",
+        )?;
+        verify_quick_note_relocation(&webview, state).await?;
+        require(
+            empty.path().join("Inbox/Report.txt").is_file()
+                && !empty.path().join("Untitled.txt").exists()
+                && !empty.path().join("Report.txt").exists(),
+            "Quick Note relocation left the wrong files on disk",
         )
     }
     .await;
@@ -1555,6 +1574,60 @@ async fn verify_quick_note_workspace_bootstrap(
         .map_err(|error| error.to_string())?;
     starter?;
     wait_for_quick_note_fixture(state, imported, &source.content, 2).await
+}
+
+async fn verify_quick_note_relocation(
+    webview: &tauri::Webview,
+    state: &ToolWebviewManager,
+) -> Result<(), String> {
+    for (action, field, value, path) in [
+        (1, "input", "Report", "Report.txt"),
+        (2, "select", "Inbox", "Inbox/Report.txt"),
+    ] {
+        webview
+            .eval(
+                r#"
+            document.querySelector('.quick-note-tree__row[aria-selected="true"]')
+              .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        "#,
+            )
+            .map_err(|error| error.to_string())?;
+        require(
+            wait_for_webview_predicate(
+                webview,
+                "Boolean(document.querySelector('.quick-note-tree-menu'))",
+            )
+            .await?,
+            "Quick Note context menu did not open",
+        )?;
+        webview
+            .eval(format!(
+                "document.querySelector('.quick-note-tree-menu button:nth-child({action})').click()"
+            ))
+            .map_err(|error| error.to_string())?;
+        require(
+            wait_for_webview_predicate(
+                webview,
+                &format!(
+                    "Boolean(document.querySelector('dialog[open] {field}.tool-dialog-field'))"
+                ),
+            )
+            .await?,
+            "Quick Note entry dialog did not open",
+        )?;
+        webview.eval(format!(r#"(() => {{
+            const field = document.querySelector('dialog[open] {field}.tool-dialog-field')
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, '{value}')
+            field.dispatchEvent(new Event(field.tagName === 'INPUT' ? 'input' : 'change', {{ bubbles: true }}))
+            document.querySelector('dialog[open] .tool-dialog-command--primary').click()
+        }})()"#)).map_err(|error| error.to_string())?;
+        wait_for_quick_note_fixture(state, path, "", 1).await?;
+        require(wait_for_webview_predicate(webview, &format!(r#"
+            !document.querySelector('dialog[open]') &&
+            document.querySelector('.quick-note-tree__row[aria-selected="true"]')?.dataset.path === {path:?}
+        "#)).await?, "Quick Note selection did not follow the file")?;
+    }
+    Ok(())
 }
 
 async fn verify_quick_note_attachment(
