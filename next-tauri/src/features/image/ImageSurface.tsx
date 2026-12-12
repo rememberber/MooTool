@@ -27,7 +27,7 @@ import {
 import { Image as TauriImage } from '@tauri-apps/api/image'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readImage as readClipboardImage, writeImage as writeClipboardImage } from '@tauri-apps/plugin-clipboard-manager'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import {
   useLocalizedMessages,
   type LocalizedMessageKey,
@@ -39,6 +39,7 @@ import { userFilesApi } from '../../platform/api/userFilesApi'
 import { nativeDesktopApi } from '../../platform/api/nativeDesktopApi'
 import { ocrApi } from '../../platform/api/ocrApi'
 import type { OcrSource, OcrStatus } from '../../platform/contracts/ocr'
+import { ImageCompressDialog, ImageResizeDialog, ImageSvgDialog, ImageWatermarkDialog } from './ImageBatchDialogs'
 import { ImageOcrDialog } from './ImageOcrDialog'
 import { OcrComponentDialog } from './OcrComponentDialog'
 import type { ImageAsset, ImageAssetSummary, ImageBatchProgress, ImageVectorizeOptions } from '../../platform/contracts/image'
@@ -51,17 +52,14 @@ import { toProductError } from '../../shared/errors'
 import {
   compressImage,
   ensureImageDataUrl,
-  resizeGeometry,
   resizeImage,
   ImageToolError,
   imageDimensions,
   overwriteImageName,
   processedImageName,
   type ImageOutputMode,
-  type ResizeImageOptions,
   watermarkImage,
-  type ImageFormat,
-  type WatermarkPosition
+  type ImageFormat
 } from './imageTools'
 import { imageMessages } from './imageMessages'
 import { runImageBatch, startImageBatch } from './imageBatch'
@@ -71,14 +69,6 @@ import './imageWorkspace.css'
 type ImageMessageKey = LocalizedMessageKey<typeof imageMessages>
 type ImageNotice = { key: ImageMessageKey; values?: MessageValues } | { raw: string }
 type ProcessingMode = 'compress' | 'watermark' | 'resize' | 'base64-import' | 'base64-export' | 'svg'
-const processingTitles = {
-  compress: 'panel.compress', watermark: 'panel.watermark', resize: 'panel.resize',
-  'base64-import': 'panel.base64Import', 'base64-export': 'panel.base64Export', svg: 'panel.svg'
-} as const
-const processingActions = {
-  'base64-import': 'action.import', svg: 'svg.start', resize: 'resize.start',
-  compress: 'action.startCompress', watermark: 'action.addWatermark'
-} as const
 
 class ImageLocalizedError extends Error {
   constructor(readonly key: ImageMessageKey, readonly values?: MessageValues) {
@@ -114,30 +104,8 @@ export function ImageSurface() {
   const [batchOutputPath, setBatchOutputPath] = useState('')
   const [cancellingBatch, setCancellingBatch] = useState(false)
   const batchController = useRef<AbortController | undefined>(undefined)
-  const [resizePreset, setResizePreset] = useState<'small' | 'medium' | 'large' | 'custom'>('medium')
-  const [resizeWidth, setResizeWidth] = useState('1280')
-  const [resizeHeight, setResizeHeight] = useState('720')
-  const [resizeFit, setResizeFit] = useState<ResizeImageOptions['fit']>('fit')
-  const [resizeShrinkOnly, setResizeShrinkOnly] = useState(true)
-  const [resizeFormat, setResizeFormat] = useState<ImageFormat>('auto')
-  const [outputMode, setOutputMode] = useState<ImageOutputMode>('keep')
   const [base64Input, setBase64Input] = useState('')
   const [base64DataUrl, setBase64DataUrl] = useState(true)
-  const [quality, setQuality] = useState(0.8)
-  const [scale, setScale] = useState(1)
-  const [format, setFormat] = useState<ImageFormat>('auto')
-  const [watermarkText, setWatermarkText] = useState('MooTool')
-  const [watermarkOpacity, setWatermarkOpacity] = useState(0.5)
-  const [watermarkColor, setWatermarkColor] = useState('#FFFFFF')
-  const [watermarkSize, setWatermarkSize] = useState<'auto' | 'small' | 'medium' | 'large'>('auto')
-  const [watermarkPosition, setWatermarkPosition] = useState<WatermarkPosition>('bottom-right')
-  const [watermarkDiagonal, setWatermarkDiagonal] = useState(false)
-  const [vectorizeOptions, setVectorizeOptions] = useState<ImageVectorizeOptions>({
-    preset: 'poster',
-    colorCount: 16,
-    detail: 'medium',
-    filterSpeckle: 8
-  })
   const [nativeDragActive, setNativeDragActive] = useState(false)
   const [pinning, setPinning] = useState(false)
   const [captureShortcut, setCaptureShortcut] = useState<string | null>(null)
@@ -425,7 +393,7 @@ export function ImageSurface() {
     } catch (cause) { fail(cause) }
   }
 
-  async function vectorizeSelected() {
+  async function vectorizeSelected(vectorizeOptions: ImageVectorizeOptions) {
     if (!processingNames.length || busy || batchController.current) return
     const controller = beginBatch()
     try {
@@ -458,64 +426,29 @@ export function ImageSurface() {
     }
   }
 
-  const resizeOptions: ResizeImageOptions = {
-    width: resizeWidth === '' ? null : Number(resizeWidth),
-    height: resizeHeight === '' ? null : Number(resizeHeight),
-    fit: resizeFit,
-    shrinkOnly: resizeShrinkOnly,
-    format: resizeFormat
-  }
-  const resizePreview = processingNames.map((name) => {
-    const asset = assets.find((item) => item.name === name)
-    if (!asset) return { name, output: '—', ready: false }
-    try {
-      const geometry = resizeGeometry(asset.width, asset.height, resizeOptions)
-      return { name, output: `${geometry.width} × ${geometry.height}`, ready: true }
-    } catch (cause) {
-      return { name, output: cause instanceof ImageToolError ? t(`error.${cause.code}`) : '—', ready: false }
-    }
-  })
-  const resizeReady = resizePreview.length > 0 && resizePreview.every((row) => row.ready)
-
-  async function saveProcessed(sourceName: string, dataUrl: string, dimensions: { width: number; height: number }, suffix: 'compressed' | 'watermarked' | 'resized', nextFormat: ImageFormat) {
-    const name = outputMode === 'overwrite' ? overwriteImageName(sourceName, nextFormat) : processedImageName(sourceName, suffix, nextFormat)
-    const saved = await imageApi.save({ name, dataUrl, ...dimensions, createOnly: outputMode === 'keep' || name !== sourceName })
-    if (outputMode === 'overwrite' && saved.name !== sourceName) await imageApi.delete([sourceName])
-    return saved
-  }
-
-  function selectResizePreset(value: 'small' | 'medium' | 'large' | 'custom') {
-    setResizePreset(value)
-    const presets = { small: ['640', '480'], medium: ['1280', '720'], large: ['1920', '1080'] } as const
-    if (value !== 'custom') {
-      setResizeWidth(presets[value][0])
-      setResizeHeight(presets[value][1])
-    }
-  }
-
-  async function processSelected(mode: 'compress' | 'watermark' | 'resize') {
-    if (!processingNames.length || busy || batchController.current || (mode === 'resize' && !resizeReady)) return
-    const transform = {
-      compress: (source: string) => compressImage(source, { quality, scale, format }),
-      watermark: (source: string) => watermarkImage(source, {
-        text: watermarkText, opacity: watermarkOpacity, color: watermarkColor,
-        fontSize: watermarkSize, position: watermarkPosition, diagonal: watermarkDiagonal
-      }),
-      resize: (source: string) => resizeImage(source, resizeOptions)
-    }[mode]
+  async function processSelected(
+    mode: 'compress' | 'watermark' | 'resize',
+    transform: (source: string) => Promise<string>,
+    outputMode: ImageOutputMode,
+    nextFormat: ImageFormat
+  ) {
+    if (!processingNames.length || busy || batchController.current) return
     const suffix = { compress: 'compressed', watermark: 'watermarked', resize: 'resized' } as const
-    const outputFormat = mode === 'compress' ? format : mode === 'resize' ? resizeFormat : 'auto'
-
     const controller = beginBatch()
     let first = ''
     try {
-      const result = await runImageBatch(processingNames, async (name, signal) => {
-        const asset = await imageApi.read(name)
+      const result = await runImageBatch(processingNames, async (sourceName, signal) => {
+        const asset = await imageApi.read(sourceName)
         signal.throwIfAborted()
         const dataUrl = await transform(asset.dataUrl)
+        signal.throwIfAborted()
         const dimensions = await imageDimensions(dataUrl)
         signal.throwIfAborted()
-        const saved = await saveProcessed(asset.name, dataUrl, dimensions, suffix[mode], outputFormat)
+        const name = outputMode === 'overwrite'
+          ? overwriteImageName(sourceName, nextFormat)
+          : processedImageName(sourceName, suffix[mode], nextFormat)
+        const saved = await imageApi.save({ name, dataUrl, ...dimensions, createOnly: outputMode === 'keep' || name !== sourceName })
+        if (outputMode === 'overwrite' && saved.name !== sourceName) await imageApi.delete([sourceName])
         first ||= saved.name
       }, controller.signal, (progress) => {
         if (batchController.current === controller) setBatch(progress)
@@ -660,20 +593,18 @@ export function ImageSurface() {
     setPanel(mode)
   }
 
-  const panelFooter = panel === 'base64-export' ? <>
+  function closePanel() {
+    if (!busy) setPanel(null)
+  }
+
+  const batchProps = { busy, count: processingNames.length, onClose: closePanel }
+  const base64Footer = panel === 'base64-export' ? <>
     <button className="tool-dialog-command" type="button" disabled={!base64ExportValue} onClick={() => void copyBase64()}><ClipboardCopy />{t('base64.copy')}</button>
     <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={!base64ExportValue} onClick={() => void saveBase64()}><Download />{t('base64.save')}</button>
-  </> : panel && <>
-    <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => setPanel(null)}>{t('dialog.cancel')}</button>
+  </> : <>
+    <button className="tool-dialog-command" type="button" disabled={busy} onClick={closePanel}>{t('dialog.cancel')}</button>
     <button className="tool-dialog-command tool-dialog-command--primary" type="button"
-      disabled={busy || (panel === 'resize' && !resizeReady) || (panel === 'watermark' && !watermarkText.trim()) || (panel === 'base64-import' && !base64Input.trim())}
-      onClick={() => {
-        if (panel === 'base64-import') void importBase64()
-        else if (panel === 'svg') void vectorizeSelected()
-        else void processSelected(panel)
-      }}>
-      {t(processingActions[panel])}
-    </button>
+      disabled={busy || !base64Input.trim()} onClick={() => void importBase64()}>{t('action.import')}</button>
   </>
 
   return (
@@ -752,46 +683,28 @@ export function ImageSurface() {
         </section>
         </ResizableColumns>
       </section>
-      {panel && (
-          <ProcessingDialog mode={panel} onClose={() => { if (!busy) setPanel(null) }} footer={panelFooter}>
-            {panel === 'base64-import' ? <>
-              <textarea data-dialog-initial-focus aria-label={t('base64.placeholder')} value={base64Input} placeholder={t('base64.placeholder')} onChange={(event) => setBase64Input(event.target.value)} />
-            </> : panel === 'base64-export' ? <>
-              <label className="image-base64-mode"><input type="checkbox" checked={base64DataUrl} onChange={(event) => setBase64DataUrl(event.target.checked)} />{t('base64.includePrefix')}</label>
+      <ImageResizeDialog open={panel === 'resize'} busy={busy} onClose={closePanel} names={processingNames} assets={assets}
+        onConfirm={(options, mode) => void processSelected('resize', source => resizeImage(source, options), mode, options.format)} />
+      <ImageCompressDialog {...batchProps} open={panel === 'compress'}
+        onConfirm={(options, mode) => void processSelected('compress', source => compressImage(source, options), mode, options.format)} />
+      <ImageWatermarkDialog {...batchProps} open={panel === 'watermark'}
+        onConfirm={(options, mode) => void processSelected('watermark', source => watermarkImage(source, options), mode, 'auto')} />
+      <ImageSvgDialog {...batchProps} open={panel === 'svg'} onConfirm={options => void vectorizeSelected(options)} />
+      {(panel === 'base64-import' || panel === 'base64-export') && (
+        <ToolDialog title={t(panel === 'base64-import' ? 'panel.base64Import' : 'panel.base64Export')} closeLabel={t('dialog.close')}
+          width={720} onClose={closePanel} footer={base64Footer}>
+          <div className="image-processing">
+            {panel === 'base64-import' ? (
+              <textarea data-dialog-initial-focus aria-label={t('base64.placeholder')} value={base64Input}
+                placeholder={t('base64.placeholder')} onChange={event => setBase64Input(event.target.value)} />
+            ) : <>
+              <label className="image-base64-mode"><input type="checkbox" checked={base64DataUrl}
+                onChange={event => setBase64DataUrl(event.target.checked)} />{t('base64.includePrefix')}</label>
               <textarea readOnly value={base64ExportValue} aria-label={t('base64.output')} />
-            </> : panel === 'svg' ? <>
-              <label>{t('svg.preset')} <select value={vectorizeOptions.preset} onChange={(event) => setVectorizeOptions((value) => ({ ...value, preset: event.target.value as ImageVectorizeOptions['preset'] }))}><option value="poster">{t('svg.poster')}</option><option value="photo">{t('svg.photo')}</option><option value="bw">{t('svg.bw')}</option></select></label>
-              <label>{t('svg.colors')} <input type="number" min="2" max="64" disabled={vectorizeOptions.preset === 'bw'} value={vectorizeOptions.colorCount} onChange={(event) => setVectorizeOptions((value) => ({ ...value, colorCount: Math.min(64, Math.max(2, Number(event.target.value) || 2)) }))} /></label>
-              <label>{t('svg.detail')} <select value={vectorizeOptions.detail} onChange={(event) => setVectorizeOptions((value) => ({ ...value, detail: event.target.value as ImageVectorizeOptions['detail'] }))}><option value="low">{t('svg.low')}</option><option value="medium">{t('svg.medium')}</option><option value="high">{t('svg.high')}</option></select></label>
-              <label>{t('svg.speckle')} <input type="number" min="0" max="128" value={vectorizeOptions.filterSpeckle} onChange={(event) => setVectorizeOptions((value) => ({ ...value, filterSpeckle: Math.min(128, Math.max(0, Number(event.target.value) || 0)) }))} /></label>
-              <p className="image-vectorize-hint">{t('svg.hint')}</p>
-            </> : panel === 'resize' ? <>
-              <label>{t('resize.preset')} <select aria-label={t('resize.preset')} value={resizePreset} onChange={(event) => selectResizePreset(event.target.value as 'small' | 'medium' | 'large' | 'custom')}><option value="small">{t('resize.small')} · 640 × 480</option><option value="medium">{t('resize.medium')} · 1280 × 720</option><option value="large">{t('resize.large')} · 1920 × 1080</option><option value="custom">{t('resize.custom')}</option></select></label>
-              <label>{t('resize.width')} <input type="number" min={1} max={16384} placeholder={t('resize.auto')} value={resizeWidth} onChange={(event) => { setResizeWidth(event.target.value); setResizePreset('custom') }} /></label>
-              <label>{t('resize.height')} <input type="number" min={1} max={16384} placeholder={t('resize.auto')} value={resizeHeight} onChange={(event) => { setResizeHeight(event.target.value); setResizePreset('custom') }} /></label>
-              <p>{t('resize.dimensionsHint')}</p>
-              <label>{t('resize.mode')} <select aria-label={t('resize.mode')} value={resizeFit} onChange={(event) => setResizeFit(event.target.value as ResizeImageOptions['fit'])}><option value="fit">{t('resize.fit')}</option><option value="fill">{t('resize.fill')}</option><option value="stretch">{t('resize.stretch')}</option></select></label>
-              <label>{t('compress.format')} <select value={resizeFormat} onChange={(event) => setResizeFormat(event.target.value as ImageFormat)}><option value="auto">{t('compress.auto')}</option><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>
-              <label><input type="checkbox" checked={resizeShrinkOnly} onChange={(event) => setResizeShrinkOnly(event.target.checked)} />{t('resize.shrinkOnly')}</label>
-              <p>{t(resizeFit === 'fit' ? 'resize.fitHint' : resizeFit === 'fill' ? 'resize.fillHint' : 'resize.stretchHint')}</p>
-              <ul>{resizePreview.map((row) => <li key={row.name}>{row.name} → {row.output ?? '—'}</li>)}</ul>
-              <OutputMode value={outputMode} onChange={setOutputMode} />
-            </> : panel === 'compress' ? <>
-              <label>{t('compress.quality')} <input type="range" min="10" max="100" value={Math.round(quality * 100)} onChange={(event) => setQuality(Number(event.target.value) / 100)} /><span>{Math.round(quality * 100)}%</span></label>
-              <label>{t('compress.scale')} <input type="range" min="10" max="100" value={Math.round(scale * 100)} onChange={(event) => setScale(Number(event.target.value) / 100)} /><span>{Math.round(scale * 100)}%</span></label>
-              <label>{t('compress.format')} <select value={format} onChange={(event) => setFormat(event.target.value as ImageFormat)}><option value="auto">{t('compress.auto')}</option><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>
-              <OutputMode value={outputMode} onChange={setOutputMode} />
-            </> : <>
-              <label>{t('watermark.text')} <input value={watermarkText} onChange={(event) => setWatermarkText(event.target.value)} /></label>
-              <label>{t('watermark.color')} <input type="color" value={watermarkColor} onChange={(event) => setWatermarkColor(event.target.value)} /></label>
-              <label>{t('watermark.opacity')} <input type="range" min="5" max="100" value={Math.round(watermarkOpacity * 100)} onChange={(event) => setWatermarkOpacity(Number(event.target.value) / 100)} /><span>{Math.round(watermarkOpacity * 100)}%</span></label>
-              <label>{t('watermark.fontSize')} <select value={watermarkSize} onChange={(event) => setWatermarkSize(event.target.value as typeof watermarkSize)}>{(['auto', 'small', 'medium', 'large'] as const).map((size) => <option key={size} value={size}>{t(`watermark.font.${size}`)}</option>)}</select></label>
-              <label>{t('watermark.position')} <select value={watermarkPosition} onChange={(event) => setWatermarkPosition(event.target.value as WatermarkPosition)}><option value="bottom-right">{t('watermark.bottomRight')}</option><option value="bottom-left">{t('watermark.bottomLeft')}</option><option value="top-right">{t('watermark.topRight')}</option><option value="top-left">{t('watermark.topLeft')}</option><option value="center">{t('watermark.center')}</option><option value="tile">{t('watermark.tile')}</option></select></label>
-              <label><input type="checkbox" checked={watermarkDiagonal} onChange={(event) => setWatermarkDiagonal(event.target.checked)} />{t('watermark.diagonal')}</label>
-              <OutputMode value={outputMode} onChange={setOutputMode} />
             </>}
             {failed && <p className="image-processing-error" role="alert">{noticeText}</p>}
-          </ProcessingDialog>
+          </div>
+        </ToolDialog>
       )}
       {batch && <ToolDialog
         title={t('batch.title')} closeLabel={t(busy ? 'dialog.cancel' : 'dialog.close')} onClose={closeBatch} width={560}
@@ -828,20 +741,6 @@ export function ImageSurface() {
       }} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
-  )
-}
-
-function OutputMode({ value, onChange }: { value: ImageOutputMode; onChange: (value: ImageOutputMode) => void }) {
-  const { t } = useLocalizedMessages(imageMessages)
-  return <fieldset><legend>{t('output.mode')}</legend><label><input type="radio" name="image-output-mode" value="keep" checked={value === 'keep'} onChange={() => onChange('keep')} />{t('output.keep')}</label><label><input type="radio" name="image-output-mode" value="overwrite" checked={value === 'overwrite'} onChange={() => onChange('overwrite')} />{t('output.overwrite')}</label></fieldset>
-}
-
-function ProcessingDialog({ mode, onClose, footer, children }: { mode: ProcessingMode; onClose: () => void; footer: ReactNode; children: ReactNode }) {
-  const { t } = useLocalizedMessages(imageMessages)
-  return (
-    <ToolDialog title={t(processingTitles[mode])} closeLabel={t('dialog.close')} width={mode.startsWith('base64') ? 680 : 560} onClose={onClose} footer={footer}>
-      <div className="image-processing">{children}</div>
-    </ToolDialog>
   )
 }
 

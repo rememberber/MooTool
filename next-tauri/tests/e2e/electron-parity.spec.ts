@@ -2862,8 +2862,8 @@ test('Code Runner keeps options per runtime and separates streamed output from t
   await expect(javaModes.getByRole('tab', { name: 'Groovy' })).toHaveAttribute('aria-selected', 'true')
 })
 
-async function openImageBatchFixture(page: Page, mode: 'fail' | 'pause' | 'svg') {
-  await page.route('**/src/platform/api/imageApi.ts', async (route) => {
+async function openImageBatchFixture(page: Page, mode?: 'fail' | 'pause' | 'svg') {
+  if (mode) await page.route('**/src/platform/api/imageApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       if ('${mode}' === 'svg') {
@@ -3021,7 +3021,7 @@ test('image processing shows batch results and continues after a file fails', as
   const options = page.getByRole('dialog', { name: 'Compress images' })
   await expect(options).toBeVisible()
   await expect(options.getByRole('radio', { name: 'Keep original and create a new file' })).toBeChecked()
-  await options.getByRole('button', { name: 'Start compression' }).click()
+  await options.getByRole('button', { name: 'Start processing' }).click()
   const progress = page.getByRole('dialog', { name: 'Batch processing' })
   await expect(progress.getByText('Batch finished', { exact: true })).toBeVisible()
   await expect(progress.getByText('Processed 3/3 · 2 succeeded · 1 failed')).toBeVisible()
@@ -3227,11 +3227,106 @@ test('image OCR OpenCV bindings run under the desktop worker content policy', as
   expect(pixels).toEqual([1, 1])
 })
 
+test('image batch dialogs keep overwrite and draft settings specific to each operation', async ({ page }) => {
+  await openImageBatchFixture(page)
+  const dialog = page.getByRole('dialog')
+  const keep = dialog.getByRole('radio', { name: 'Keep original and create a new file' })
+  const overwrite = dialog.getByRole('radio', { name: 'Overwrite original' })
+  const compress = page.getByRole('button', { name: 'Compress', exact: true })
+  await compress.click()
+  await overwrite.check()
+  await dialog.getByRole('slider', { name: /Quality/ }).press('ArrowLeft')
+  await page.keyboard.press('Escape')
+  await expect(compress).toBeFocused()
+  for (const name of ['Watermark', 'Resize']) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(keep).toBeChecked()
+    await expect(dialog.getByText('3 images selected')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  }
+  await compress.click()
+  await expect(overwrite).toBeChecked()
+  await expect(dialog.getByRole('slider', { name: /Quality/ })).toHaveValue('79')
+})
+
+test('image resize previews every source, validates sizes and writes the displayed geometry', async ({ page }) => {
+  const library = await openImageBatchFixture(page)
+  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Batch resize images' })
+  const preview = dialog.getByRole('region', { name: 'Output size preview' })
+  const rows = preview.locator('tbody tr')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first().getByRole('cell')).toHaveText(['first.png', '20 × 20', '20 × 20'])
+  const width = dialog.getByRole('spinbutton', { name: 'Width (px)' })
+  const height = dialog.getByRole('spinbutton', { name: 'Height (px)' })
+  const start = dialog.getByRole('button', { name: 'Start processing' })
+  const fit = dialog.getByRole('combobox', { name: 'Resize mode' })
+  await expect(dialog).toHaveCSS('width', '720px')
+  expect((await width.boundingBox())!.y).toBe((await height.boundingBox())!.y)
+  await width.fill('')
+  await height.fill('')
+  await expect(start).toBeDisabled()
+  await expect(dialog.getByRole('alert')).toContainText('Enter at least one valid size')
+  await width.fill('10')
+  await expect(rows.last().getByRole('cell')).toHaveText(['third.png', '20 × 20', '10 × 10'])
+  await fit.selectOption('fill')
+  await expect(dialog.getByText(/target box also shrinks/)).toBeVisible()
+  await dialog.getByRole('checkbox', { name: /Shrink only/ }).uncheck()
+  await width.fill('6000')
+  await expect(start).toBeDisabled()
+  await expect(dialog.getByRole('alert')).toContainText('Output is too large')
+  await width.fill('12')
+  await height.fill('8')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await expect(rows.nth(1).getByRole('cell')).toHaveText(['second.png', '20 × 20', '12 × 8'])
+  await page.setViewportSize({ width: 480, height: 650 })
+  await expect.poll(() => dialog.locator('.tool-dialog__body').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await start.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('Processed 3/3 · 3 succeeded · 0 failed')).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(library.getByRole('checkbox', { name: 'Select first.png', exact: true })).toBeVisible()
+  const result = page.locator('.image-preview img')
+  await expect(result).toHaveAttribute('alt', 'first_resized.png')
+  await expect.poll(() => result.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight])).toEqual([12, 8])
+})
+
+test('image resize overwrite preserves a different library image with the target extension', async ({ page }) => {
+  await page.goto('/?surface=image')
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 48
+    canvas.height = 24
+    const png = canvas.toDataURL('image/png')
+    canvas.width = 10
+    canvas.height = 30
+    return { png, jpg: canvas.toDataURL('image/jpeg') }
+  })
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(data.png.split(',')[1], 'base64') },
+    { name: 'cover.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(data.jpg.split(',')[1], 'base64') }
+  ])
+  const library = page.locator('.image-library')
+  await expect(library.getByRole('checkbox', { name: 'Select cover.png' })).toBeChecked()
+  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Batch resize images' })
+  await dialog.getByRole('combobox', { name: 'Output format' }).selectOption('jpeg')
+  await dialog.getByRole('radio', { name: 'Overwrite original' }).check()
+  await dialog.getByRole('spinbutton', { name: 'Width (px)' }).fill('16')
+  await expect(dialog.getByRole('cell', { name: '16 × 8' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Start processing' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(library.getByRole('checkbox', { name: 'Select cover.png' })).toHaveCount(0)
+  await expect(library.getByRole('button', { name: /cover-2.jpg/ })).toContainText('16 × 8')
+  await library.getByRole('button', { name: /cover.jpg/ }).click()
+  await expect(page.locator('.image-preview img')).toHaveAttribute('src', data.jpg)
+})
+
 test('image batch cancellation keeps finished files and stops before writing the next input', async ({ page }) => {
   const library = await openImageBatchFixture(page, 'pause')
   await page.getByRole('button', { name: 'Resize', exact: true }).click()
   const options = page.getByRole('dialog', { name: 'Batch resize images' })
-  await options.getByRole('button', { name: 'Start', exact: true }).click()
+  await options.getByRole('button', { name: 'Start processing', exact: true }).click()
   const progress = page.getByRole('dialog', { name: 'Batch processing' })
   await expect(progress.getByText('second.png', { exact: true })).toBeVisible()
   await expect(progress.getByRole('progressbar')).toHaveAttribute('value', '1')

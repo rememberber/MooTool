@@ -5347,25 +5347,11 @@ input:focus {
   gap: 11px;
 }
 
-.image-processing label {
-  display: grid;
-  grid-template-columns: minmax(100px, max-content) minmax(0, 1fr) auto;
+.image-base64-mode {
+  display: flex;
   align-items: center;
   gap: 7px;
-  color: var(--subtle);
-}
-
-.image-processing label:has(input[type='checkbox']),
-.image-processing label:has(input[type='radio']) {
-  display: flex;
-}
-
-.image-processing fieldset {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  border: 0;
-  padding: 0;
+  color: var(--text-muted);
 }
 
 .image-processing textarea {
@@ -5379,7 +5365,7 @@ input:focus {
   font-family: var(--font-mono);
 }
 
-.image-processing :is(p, ul) {
+.image-processing p {
   margin-block: 0;
 }
 
