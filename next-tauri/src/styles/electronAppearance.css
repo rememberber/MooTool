@@ -540,7 +540,6 @@ select {
 }
 
 :root .utility-toolbar,
-:root .json-toolbar,
 :root .text-diff-toolbar,
 :root .code-runtime-toolbar,
 :root .host-toolbar {
@@ -554,9 +553,7 @@ select {
 }
 
 :root .utility-toolbar .primary-button,
-:root .utility-toolbar .secondary-button,
-:root .json-toolbar .primary-button,
-:root .json-toolbar .secondary-button {
+:root .utility-toolbar .secondary-button {
   min-height: var(--desktop-control-height);
   padding-inline: 12px;
   font-size: 13px;

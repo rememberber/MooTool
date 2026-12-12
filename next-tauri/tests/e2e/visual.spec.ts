@@ -25,7 +25,7 @@ const visualScreenshotOptions = {
 
 const stableCss = `
   *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
-  .utility-session, .json-workbench__session, .json-workbench__footer code,
+  .utility-session,
   .tool-surface-report-error, .utility-status code { visibility: hidden !important; }
 `
 
@@ -338,7 +338,7 @@ test('Time Converter full-screen clock visual baseline', async ({ page }) => {
   await expect(clock).toHaveScreenshot('timestamp-clock-zh-light.png', visualScreenshotOptions)
 })
 
-test('JSON resizers and conversion menu are keyboard reachable', async ({ page }) => {
+test('JSON resizers and conversion panel are keyboard reachable', async ({ page }) => {
   await open(page, '/?surface=json')
   const separators = page.getByRole('separator')
   await expect(separators).toHaveCount(1)
@@ -346,8 +346,14 @@ test('JSON resizers and conversion menu are keyboard reachable', async ({ page }
   await separators.first().focus()
   await page.keyboard.press('ArrowRight')
   await expect(separators.first()).not.toHaveAttribute('aria-valuenow', initial ?? '')
-  await page.getByText(/更多|More|その他/, { exact: true }).click()
-  await expect(page.getByRole('button', { name: /JSON → XML/ })).toBeVisible()
+  const more = page.getByRole('button', { name: '更多工具', exact: true })
+  await more.press('Enter')
+  const inspector = page.locator('.json-inspector')
+  await expect(inspector.getByRole('button', { name: '关闭' })).toBeFocused()
+  await expect(inspector.getByRole('button', { name: 'JSON 转 XML' })).toBeVisible()
+  await expect(inspector).toHaveScreenshot('json-inspector-zh-light.png', visualScreenshotOptions)
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
 })
 
 test('tool surfaces load on first visit instead of at shell startup', async ({ page }) => {

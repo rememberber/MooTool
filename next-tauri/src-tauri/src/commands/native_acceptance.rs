@@ -1234,10 +1234,10 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
         "JSON workbench did not refresh the tree and preserve the dirty editor",
     )?;
     webview
-        .eval("document.querySelector('.json-toolbar .primary-button').click()")
+        .eval("document.querySelector('.json-vault__actions .vault-tree-actions__active').click()")
         .map_err(|error| error.to_string())?;
     require(
-        wait_for_webview_predicate(&webview, "Boolean(document.querySelector('.json-toolbar .primary-button:disabled') && !document.querySelector('.json-vault__dirty'))").await?,
+        wait_for_webview_predicate(&webview, "Boolean(document.querySelector('.json-vault__actions button:nth-child(3):disabled') && !document.querySelector('.json-vault__dirty'))").await?,
         "JSON workbench could not save the existing draft after migration",
     )?;
     webview.eval(r#"document.querySelector('[data-path="Imported Next Electron/Project/imported.json"]').click()"#)

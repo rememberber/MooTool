@@ -1292,7 +1292,7 @@ test('JSON filename prompts keep their draft and keyboard focus inside the dialo
   await page.goto('/')
   await page.locator('.tool-nav').getByRole('button', { name: 'JSON', exact: true }).click()
   await expect(page.locator('.json-vault__file--active')).toHaveAttribute('data-path', 'existing.json')
-  const opener = page.locator('.json-toolbar').getByRole('button', { name: 'New', exact: true })
+  const opener = page.locator('.json-vault__actions').getByRole('button', { name: 'New snippet', exact: true })
   await opener.click()
   const prompt = page.getByRole('dialog', { name: 'New snippet', exact: true })
   const name = prompt.getByRole('textbox', { name: 'File name or relative path' })
@@ -5211,10 +5211,16 @@ test.describe('JSON background processing and dialogs', () => {
     const layout = page.locator('.json-workbench__content')
     const vault = layout.locator('.json-vault')
     const inspector = layout.locator('.json-inspector')
-    const toggle = page.getByRole('button', { name: 'Structure and query', exact: true })
+    const toggle = page.getByRole('button', { name: 'More tools', exact: true })
     const divider = layout.getByRole('separator', { name: 'Resize panels' })
     await toggle.click()
     await expect(divider).toHaveCount(2)
+    const toolbar = layout.locator('.json-editor-card > .json-toolbar')
+    const bounds = (await toolbar.boundingBox())!
+    expect(bounds.y).toBe((await vault.boundingBox())!.y)
+    expect(bounds.y).toBe((await inspector.boundingBox())!.y)
+    expect(bounds.height).toBeLessThanOrEqual(52)
+    expect(await toolbar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
     const leftWidth = (await vault.boundingBox())!.width
     const initialWidth = (await inspector.boundingBox())!.width
     await movePaneDivider(page, divider.last(), -60)
@@ -5240,11 +5246,42 @@ test.describe('JSON background processing and dialogs', () => {
     await expect(editor).toHaveText('{"item":{"count":3}}')
   })
 
+  test('JSON keeps search focus while navigating and replaces the selected occurrence', async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 620 })
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor).toHaveText('{"item":{"count":3}}')
+    await editor.fill('["item","item","other"]')
+    await editor.press('Home')
+    const toolbar = page.locator('.json-toolbar')
+    expect(await toolbar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+    await toolbar.getByRole('button', { name: 'Find', exact: true }).click()
+    const bar = page.locator('.json-find')
+    const find = bar.getByRole('textbox', { name: 'Find', exact: true })
+    await expect(find).toBeFocused()
+    await find.fill('item')
+    await expect(bar.getByText('Found: 2')).toBeVisible()
+    await find.press('Enter')
+    await find.press('ArrowDown')
+    await find.press('ArrowUp')
+    await expect(find).toBeFocused()
+    const replace = bar.getByRole('textbox', { name: 'Replace with' })
+    await replace.fill('changed')
+    await replace.press('Enter')
+    await expect(editor).toHaveText('["changed","item","other"]')
+    await expect(bar.getByText('Replaced: 1')).toBeVisible()
+    await replace.press('Escape')
+    await expect(bar).toHaveCount(0)
+    await expect(editor).toBeFocused()
+    await editor.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('["item","item","other"]')
+  })
+
   test('JSON paste uses the current format options and undoes as one edit', async ({ page }) => {
     await page.goto('/?surface=json')
     const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
     await expect(editor).toHaveText('{"item":{"count":3}}')
-    await page.getByRole('button', { name: 'Structure and query', exact: true }).click()
+    await page.getByRole('button', { name: 'More tools', exact: true }).click()
     await page.getByRole('combobox', { name: 'Indent spaces', exact: true }).selectOption('4')
     await page.getByLabel('Sort object keys', { exact: true }).check()
     await page.getByLabel('Ignore case when sorting and checking duplicates', { exact: true }).check()
@@ -5329,9 +5366,18 @@ test.describe('JSON background processing and dialogs', () => {
     await page.goto('/?surface=json')
     const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
     await expect(editor).toHaveText('{"item":{"count":3}}')
-    const more = page.locator('.json-toolbar').getByText('More', { exact: true })
-    await more.click()
-    await page.getByRole('button', { name: 'JSON → XML', exact: true }).click()
+    await page.locator('.json-toolbar').getByRole('button', { name: 'More tools' }).click()
+    const inspector = page.locator('.json-inspector')
+    await expect(inspector.getByRole('heading')).toHaveText(['Format options', 'Convert', 'JSON Path', 'Result'])
+    const conversions = inspector.locator('.inspector-action-grid button')
+    await expect(conversions).toHaveText([
+      'JSON to XML', 'XML to JSON', 'JavaBean to JSON', 'JSON to JavaBean', 'Swap Key / Value',
+      'Escape JSON string', 'Unescape JSON string', 'Escape text', 'Unescape text'
+    ])
+    const columns = await conversions.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().left))
+    expect(new Set(columns).size).toBe(2)
+    expect(columns[0]).toBeLessThan(columns[1])
+    await page.getByRole('button', { name: 'JSON to XML', exact: true }).click()
     const xml = page.getByRole('dialog', { name: 'JSON to XML' })
     await expect(xml.getByRole('button', { name: 'Copy', exact: true })).toBeFocused()
     await expect(xml.getByRole('textbox', { name: 'Output' })).toHaveValue(/<count>3<\/count>/u)
@@ -5339,8 +5385,7 @@ test.describe('JSON background processing and dialogs', () => {
     await expect(xml).toHaveCount(0)
     await expect(editor).toHaveText('{"item":{"count":3}}')
 
-    if (!await page.getByRole('button', { name: 'JavaBean → JSON', exact: true }).isVisible()) await more.click()
-    await page.getByRole('button', { name: 'JavaBean → JSON', exact: true }).click()
+    await page.getByRole('button', { name: 'JavaBean to JSON', exact: true }).click()
     const bean = page.getByRole('dialog', { name: 'JavaBean to JSON' })
     const conversionInput = bean.getByRole('textbox', { name: 'Input' })
     await expect(conversionInput).toBeFocused()
@@ -5353,7 +5398,6 @@ test.describe('JSON background processing and dialogs', () => {
     await expect(bean).toHaveCount(0)
     await expect(editor.locator('.cm-line')).toHaveText(['{', '"count": 0', '}'])
 
-    await page.getByRole('button', { name: 'Structure and query' }).click()
     const selectPath = page.getByRole('button', { name: 'Visual picker' })
     await selectPath.click()
     const picker = page.getByRole('dialog', { name: 'Select JSON Path' })
@@ -5417,7 +5461,7 @@ for (const fixture of [
     await expect(empty).toHaveCount(0)
     await expect(page.locator('.json-vault__file--active')).toHaveAttribute('data-path', fixture.name)
     await expect(editor).toBeFocused()
-    const save = page.locator('.json-toolbar').getByRole('button', { name: 'Save', exact: true })
+    const save = page.locator('.json-vault__actions').getByRole('button', { name: 'Save snippet', exact: true })
     await expect(save).toBeDisabled()
     const write = await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-json-vault-write')!))
     expect(write.content).toBe(fixture.content)
@@ -5433,6 +5477,53 @@ for (const fixture of [
     }
   })
 }
+
+test('JSON keeps an imported draft when connecting the first Vault and cancelling Save to Vault', async ({ page }) => {
+  await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      let rootPath = null;
+      const files = new Map([['existing.json', '{"saved":true}']]);
+      vaultApi.chooseRootDirectory = async () => '/fixtures/new-vault';
+      vaultApi.configure = async root => { rootPath = root; return vaultApi.snapshot(); };
+      vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath, files: rootPath
+        ? [...files.keys()].map(relativePath => ({ relativePath, sizeBytes: 14, modifiedAt: 1 })) : [] });
+      vaultApi.read = async relativePath => ({ relativePath, content: files.get(relativePath), fingerprint: relativePath, modifiedAt: 1 });
+      vaultApi.save = async ({ relativePath, content, rootDirectory }) => {
+        if (rootDirectory !== rootPath || files.has(relativePath)) throw new Error('Unexpected write');
+        files.set(relativePath, content);
+        return vaultApi.read(relativePath);
+      };
+    ` })
+  })
+  await page.goto('/?surface=json')
+  const toolbar = page.locator('.json-toolbar')
+  const editor = page.locator('.json-editor .cm-content')
+  const chooser = page.waitForEvent('filechooser')
+  await toolbar.getByRole('button', { name: 'Import', exact: true }).click()
+  const draft = '{"draft":9007199254740993}'
+  await (await chooser).setFiles({ name: 'draft.json', mimeType: 'application/json', buffer: Buffer.from(draft) })
+  await expect(editor).toHaveText(draft)
+  await toolbar.getByRole('button', { name: 'More tools' }).click()
+  await expect(page.getByRole('button', { name: 'JSON to XML' })).toBeVisible()
+  const save = toolbar.getByRole('button', { name: 'Save to Vault' })
+  await save.click()
+  const prompt = page.getByRole('dialog', { name: 'New snippet' })
+  await expect(prompt).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(prompt).toHaveCount(0)
+  await expect(editor).toHaveText(draft)
+  await expect(page.locator('.json-vault__file--active')).toHaveCount(0)
+  await save.click()
+  await prompt.getByRole('textbox').fill('draft.json')
+  await prompt.getByRole('button', { name: 'Create' }).click()
+  await expect(page.locator('.json-vault__file--active')).toHaveAttribute('data-path', 'draft.json')
+  await expect(save).toHaveCount(0)
+  await page.locator('[data-path="existing.json"]').click()
+  await expect(editor).toHaveText('{"saved":true}')
+  await page.locator('[data-path="draft.json"]').click()
+  await expect(editor).toHaveText(draft)
+})
 
 test('JSON workspace initializes an empty Vault and restores the current document across switches and deletion', async ({ page }) => {
   await page.addInitScript(() => {
@@ -5484,6 +5575,7 @@ test('JSON workspace initializes an empty Vault and restores the current documen
   await expect(activeRow).toHaveAttribute('data-path', 'snippet.json')
   await expect(editor).toHaveText('{}')
   await expect(editor).toHaveAttribute('contenteditable', 'true')
+  await page.locator('.json-vault-more summary').click()
   await switchVault.click()
   await expect(activeRow).toHaveAttribute('data-path', 'z-selected.json')
   await expect(editor).toHaveText('{"previous":true}')
@@ -5493,6 +5585,7 @@ test('JSON workspace initializes an empty Vault and restores the current documen
   await confirmation.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(activeRow).toHaveAttribute('data-path', 'folder/first.json')
   await expect(editor).toHaveText('{"folder":true}')
+  await page.locator('.json-vault-more summary').click()
   await switchVault.click()
   await expect(activeRow).toHaveAttribute('data-path', 'snippet.json')
   await expect(editor).toHaveText('{}')
@@ -5581,7 +5674,7 @@ test.describe('JSON Vault Git modal', () => {
     await expect(git).toHaveCount(0)
     await expect(opener).toBeFocused()
     await expect(editor).toHaveText('{"version":"committed"}')
-    await expect(page.locator('.json-toolbar').getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await expect(page.locator('.json-vault__actions').getByRole('button', { name: 'Save snippet', exact: true })).toBeDisabled()
   })
 
   test('shows failed saves and pull conflicts inside the modal', async ({ page }) => {

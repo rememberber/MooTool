@@ -13,15 +13,12 @@ import {
   lineNumbers
 } from '@codemirror/view'
 import {
-  Braces,
-  ArrowLeftRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Clipboard,
+  ChevronUp,
   CloudDownload,
   CloudUpload,
-  CodeXml,
   Copy,
   Download,
   Eraser,
@@ -31,24 +28,23 @@ import {
   History,
   GitBranch,
   GitCommitHorizontal,
+  ListTree,
   LoaderCircle,
+  Minimize2,
   MoreHorizontal,
   Move,
-  PanelRight,
   Pencil,
   RefreshCw,
   Save,
   Search,
   Sparkles,
-  UnfoldHorizontal,
   Undo2,
   Unplug,
-  Upload,
   WrapText,
   X,
   XCircle
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { useI18n } from '../../app/i18n'
@@ -161,6 +157,10 @@ function JsonPathPicker({ entries, selectedPath, onClose, onChoose }: {
 const jsonEditorLayout = { id: 'json-two-pane', sizes: [190, 800], minimums: [150, 360] }
 const jsonInspectorLayout = { id: 'json-three-pane', legacyId: 'json-workbench', sizes: [190, 520, 280], minimums: [150, 360, 220] }
 
+function JsonIconAction({ label, ...props }: ComponentProps<'button'> & { label: string }) {
+  return <button type="button" className="toolbar-button toolbar-button--icon" aria-label={label} title={label} {...props} />
+}
+
 function JsonWorkspace({ inspectorVisible, children: [vault, editor, inspector] }: {
   inspectorVisible: boolean
   children: [ReactElement, ReactElement, ReactElement]
@@ -204,6 +204,7 @@ export function JsonToolSurface() {
   const ariaCompartment = useRef(new Compartment())
   const searchCompartment = useRef(new Compartment())
   const findIndexRef = useRef(0)
+  const findInputRef = useRef<HTMLInputElement>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [replaceText, setReplaceText] = useState('')
@@ -226,7 +227,6 @@ export function JsonToolSurface() {
   formatOptionsRef.current = formatOptions
   const [className, setClassName] = useState('Root')
   const [jsonPath, setJsonPath] = useState('$')
-  const [pathResult, setPathResult] = useState('')
   const [pathEntries, setPathEntries] = useState<JsonPathPreview[]>()
   const [inspection, setInspection] = useState<{ input: string; details: boolean; ignoreCase: boolean } & (
     { result: JsonInspection } | { error: unknown }
@@ -379,7 +379,7 @@ export function JsonToolSurface() {
     setWrap(settings.editor.softWrap)
   }, [settings.editor.softWrap])
 
-  const inspectorVisible = inspectorOpen && Boolean(vaultDocument)
+  const inspectorVisible = inspectorOpen && !emptyWorkspace
   const filePath = vaultDocument?.relativePath
 
   function closeInspector(): void {
@@ -551,7 +551,7 @@ export function JsonToolSurface() {
 
   useEffect(() => {
     const handleFindShortcut = (event: KeyboardEvent) => {
-      if (emptyWorkspace || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+      if (emptyWorkspace || document.querySelector('dialog[open]') || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
       const key = event.key.toLowerCase()
       if (key !== 'f' && key !== 'r') return
       event.preventDefault()
@@ -664,13 +664,24 @@ export function JsonToolSurface() {
     setReplacedCount(0)
     if (selected !== undefined) setFindQuery(selected)
     setFindOpen(true)
+    findInputRef.current?.select()
+  }
+
+  function closeJsonFind(): void {
+    setFindOpen(false)
+    setReplacedCount(0)
+    editorRef.current?.focus()
+  }
+
+  function notifyFind(key: 'find.noMatches' | 'find.wrappedStart' | 'find.wrappedEnd'): void {
+    setNotice({ key })
+    showToast({ tone: 'info', message: t(key) })
   }
 
   function selectJsonRange(start: number, end: number): void {
     const view = editorRef.current
     if (!view) return
     view.dispatch({ selection: { anchor: start, head: end }, scrollIntoView: true })
-    view.focus()
   }
 
   function findJsonAround(forward: boolean): void {
@@ -679,10 +690,10 @@ export function JsonToolSurface() {
     const fromIndex = forward ? selection?.to ?? findIndexRef.current : selection?.from ?? findIndexRef.current
     const result = findNextMatchWithWrap(metrics.content, findQuery, findOptions, fromIndex, forward)
     if (!result) {
-      setNotice({ key: 'find.noMatches' })
+      notifyFind('find.noMatches')
       return
     }
-    if (result.wrapped) setNotice({ key: forward ? 'find.wrappedStart' : 'find.wrappedEnd' })
+    if (result.wrapped) notifyFind(forward ? 'find.wrappedStart' : 'find.wrappedEnd')
     findIndexRef.current = forward ? result.match.end : result.match.start
     selectJsonRange(result.match.start, result.match.end)
   }
@@ -692,7 +703,7 @@ export function JsonToolSurface() {
     if (!view || !findQuery) return
     if (all) {
       const result = replaceAllMatches(metrics.content, findQuery, replaceText, findOptions)
-      if (result.count === 0) setNotice({ key: 'find.noMatches' })
+      if (result.count === 0) notifyFind('find.noMatches')
       else {
         view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: result.content } })
         setReplacedCount(result.count)
@@ -702,7 +713,7 @@ export function JsonToolSurface() {
     const selection = view.state.selection.main
     const result = replaceCurrentMatch(metrics.content, findQuery, replaceText, findOptions, { start: selection.from, end: selection.to })
     if (!result.replaced) {
-      setNotice({ key: 'find.noMatches' })
+      notifyFind('find.noMatches')
       return
     }
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: result.content } })
@@ -833,6 +844,7 @@ export function JsonToolSurface() {
         if (file.name.toLocaleLowerCase().endsWith('.xml')) content = await calculate({ kind: 'fromXml', input: content })
         replaceDocument(content, { key: 'notice.imported', values: { name: file.name } })
       }
+      showToast({ tone: 'success', message: t('notice.imported', { name: file.name }) })
       recordOperation(t('operation.import'), `${file.name} · ${content.length}`, 'success', {
         outputText: content, metadata: { fileName: file.name, indent, sortKeys, wrap, jsonPath }
       })
@@ -850,9 +862,11 @@ export function JsonToolSurface() {
       const path = await userFilesApi.exportText(vaultDocument?.relativePath.split('/').at(-1) ?? 'mootool.json', metrics.content)
       if (!path) return
       setNotice({ key: 'notice.exported', values: { path } })
+      showToast({ tone: 'success', message: t('notice.exported', { path }) })
       recordOperation(t('operation.export'), `${path} · ${metrics.content.length}`, 'success')
     } catch (cause) {
       const message = errorMessage(cause, 'json.export')
+      showToast({ tone: 'error', message })
       setNotice({ raw: message })
       recordOperation(t('operation.export'), message, 'error')
     }
@@ -874,7 +888,6 @@ export function JsonToolSurface() {
     const input = metrics.content
     try {
       const output = await calculate({ kind: 'query', input, path: jsonPath })
-      setPathResult(output)
       setOutputDialog({ title: t('history.query'), value: output })
       setNotice({ raw: t('history.query') })
       recordOperation(t('action.query'), `${jsonPath} · ${output.length}`, 'success', {
@@ -885,20 +898,21 @@ export function JsonToolSurface() {
       if (isJsonAbort(cause)) return
       const message = jsonErrorText(cause, t)
       setTaskError(message)
-      setPathResult(message)
       setNotice({ raw: message })
       recordOperation(t('action.query'), message, 'error', { inputText: input, metadata: { operation: 'jsonPath', jsonPath } })
     }
   }
 
-  async function copyContent(): Promise<void> {
+  async function copyContent(value = metrics.content): Promise<void> {
     try {
-      await clipboardApi.writeText(metrics.content)
+      await clipboardApi.writeText(value)
       setCopied(true)
       setNotice({ key: 'notice.copied' })
-      window.setTimeout(() => setCopied(false), 1200)
+      showToast({ tone: 'success', message: t('notice.copied') })
+      window.setTimeout(() => setCopied(false), 1400)
     } catch {
       setNotice({ key: 'notice.copyFailed' })
+      showToast({ tone: 'error', message: t('notice.copyFailed') })
     }
   }
 
@@ -917,9 +931,12 @@ export function JsonToolSurface() {
       draggedVaultEntry.current = null
       setReadyVaultRoot(null)
       openWorkspaceRequested.current = true
-      if (previousRoot) {
+      // Imports and conversions can produce a draft before a Vault is connected.
+      if (previousRoot || (!opened && metricsRef.current.content)) {
         vaultOpenRequest.current += 1
-        detachedVaultDraft.current ||= Boolean(opened && metricsRef.current.content !== editorText(opened.content))
+        detachedVaultDraft.current ||= opened
+          ? metricsRef.current.content !== editorText(opened.content)
+          : Boolean(metricsRef.current.content)
         clearVaultDocument()
         setVaultQuery('')
         if (detachedVaultDraft.current) setNotice({ key: 'notice.vaultChangedDraft' })
@@ -990,7 +1007,7 @@ export function JsonToolSurface() {
     setVaultDocument(document)
     setVaultSelection({ path: document.relativePath, kind: 'file' })
     vaultTree.selectOnly(document.relativePath)
-    replaceDocument(document.content, { key: 'notice.opened', values: { path: document.relativePath } })
+    replaceDocument(document.content, { key: 'notice.ready' })
   }
 
   function clearVaultDocument(): void {
@@ -1090,8 +1107,10 @@ export function JsonToolSurface() {
 
   async function saveVaultDocument(): Promise<boolean> {
     if (!vaultDocument) {
-      await createVaultDocument()
-      return false
+      if (!vaultSnapshotRef.current?.rootPath) await chooseVault()
+      const root = vaultSnapshotRef.current?.rootPath
+      if (!root || vaultDocumentRef.current) return false
+      return createVaultDocument(undefined, root)
     }
     const root = vaultSnapshotRef.current?.rootPath ?? undefined
     const original = vaultDocument.content
@@ -1509,98 +1528,7 @@ export function JsonToolSurface() {
 
   return (
     <main className={emptyWorkspace ? 'json-workbench json-workbench--empty' : 'json-workbench'}>
-      <header className="json-workbench__header">
-        <h1 className="visually-hidden">JSON</h1>
-        <span className="json-workbench__session">
-          {t('session.label')} <code>{sessionId.current}</code>
-        </span>
-      </header>
-
-      <section className="json-toolbar" aria-label={t('aria.operations')} hidden={emptyWorkspace}>
-        <button className="secondary-button" type="button" disabled={vaultBusy} onClick={() => void chooseVault()}>
-          <FolderOpen />{vault?.rootPath ? t('action.switchVault') : t('action.chooseVault')}
-        </button>
-        <button className="secondary-button" type="button" disabled={vaultBusy} onClick={() => void createVaultDocument()}>
-          <FilePlus2 />{t('action.new')}
-        </button>
-        <button className="primary-button" type="button" disabled={vaultBusy || Boolean(vaultDocument && !vaultDirty)} onClick={() => void saveVaultDocument()}>
-          <Save />{vaultDocument ? t('action.save') : t('action.saveToVault')}
-        </button>
-        <button className="secondary-button" type="button" onClick={() => void importContent()}>
-          <Upload />{t('action.import')}
-        </button>
-        <button className="secondary-button" type="button" disabled={!metrics.content} onClick={() => void exportContent()}>
-          <Download />{t('action.export')}
-        </button>
-        <button
-          className="secondary-button"
-          type="button"
-          data-json-command="format"
-          onClick={() => void runTransform(
-            { kind: 'format', input: metrics.content, options: { indent: 2, sortKeys: false, checkDuplicateKeys: false } },
-            'notice.formatted'
-          )}
-        >
-          <Sparkles />{t('action.format')}
-        </button>
-        <button
-          className="secondary-button"
-          type="button"
-          onClick={() => void runTransform({ kind: 'compress', input: metrics.content }, 'notice.minified')}
-        >
-          <UnfoldHorizontal />{t('action.minify')}
-        </button>
-        <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
-        <button className="secondary-button" type="button" onClick={() => setWrap((value) => !value)}>
-          <WrapText />{wrap ? t('action.wrapOff') : t('action.wrapOn')}
-        </button>
-        <label className="json-toolbar__select">
-          <FontSelect ariaLabel={settingsText('settings.jsonFontFamily')} value={settings.editor.jsonFontName} labels={{ 'ui-monospace': settingsText('settings.interfaceFontMono') }} onChange={(jsonFontName) => { void save({ ...settings, editor: { ...settings.editor, jsonFontName } }) }} />
-        </label>
-        <button
-          className="secondary-button"
-          type="button"
-          onClick={() => { if (findOpen) { setFindOpen(false); setReplacedCount(0) } else openJsonFind() }}
-        >
-          <Search />{t('action.find')}
-        </button>
-        <details className="json-toolbar-more">
-          <summary className="secondary-button"><MoreHorizontal />{t('action.more')}</summary>
-          <div>
-            <button type="button" onClick={() => void copyContent()}>{copied ? <Clipboard /> : <Copy />}{copied ? t('action.copied') : t('action.copy')}</button>
-            <button type="button" onClick={() => void runTransform({ kind: 'escape', input: metrics.content }, 'notice.escaped')}><Braces />{t('action.escape')}</button>
-            <button type="button" onClick={() => void runTransform({ kind: 'unescape', input: metrics.content }, 'notice.unescaped')}><CodeXml />{t('action.unescape')}</button>
-            <button type="button" onClick={() => void runTransform({ kind: 'escapeText', input: metrics.content }, 'notice.escapedText')}><Braces />{t('action.escapeText')}</button>
-            <button type="button" onClick={() => void runTransform({ kind: 'unescapeText', input: metrics.content }, 'notice.unescapedText')}><CodeXml />{t('action.unescapeText')}</button>
-            <button type="button" onClick={() => void runTransform({ kind: 'swap', input: metrics.content }, 'notice.swapped')}><ArrowLeftRight />{t('action.swap')}</button>
-            <button type="button" onClick={() => void showOutput({ kind: 'toXml', input: metrics.content }, 'history.toXml')}><CodeXml />{t('action.toXml')}</button>
-            <button type="button" onClick={(event) => openInputConversion('xmlToJson', event.currentTarget)}><Braces />{t('action.toJson')}</button>
-            <button type="button" onClick={() => void showOutput({ kind: 'toBean', input: metrics.content, className }, 'history.toBean')}><CodeXml />{t('action.jsonToBean')}</button>
-            <button type="button" onClick={(event) => openInputConversion('beanToJson', event.currentTarget)}><Braces />{t('action.beanToJson')}</button>
-          </div>
-        </details>
-        <button
-          className="icon-button"
-          type="button"
-          ref={inspectorButton}
-          aria-pressed={inspectorOpen}
-          aria-label={t('inspector.title')}
-          title={t('inspector.title')}
-          disabled={!vaultDocument}
-          onClick={() => setInspectorOpen((value) => !value)}
-        >
-          <PanelRight />
-        </button>
-        <button
-          className="icon-button json-toolbar__clear"
-          type="button"
-          aria-label={t('action.clear')}
-          onClick={() => replaceDocument('', { key: 'notice.cleared' })}
-        >
-          <Eraser />
-        </button>
-      </section>
-
+      <h1 className="visually-hidden">JSON</h1>
       <JsonWorkspace inspectorVisible={inspectorVisible}>
         <aside className="json-vault">
           <h2 className="visually-hidden">{t('vault.workspace')}</h2>
@@ -1625,7 +1553,7 @@ export function JsonToolSurface() {
                     <button type="button" disabled={!selectedEntry || vaultBusy} onClick={() => selectedEntry && void chooseVaultDestination(selectedEntry)}><Move />{t('vault.contextMove')}</button>
                     <button type="button" disabled={!vaultFilePaths().length || vaultBusy} onClick={() => void duplicateVaultDocument()}><Copy />{t('vault.contextDuplicate')}</button>
                     <button type="button" disabled={!vaultFilePaths().length || vaultBusy} onClick={() => void exportSelectedVaultFile()}><Download />{t('vault.export')}</button>
-                    {emptyWorkspace && <button type="button" disabled={vaultBusy} onClick={() => void chooseVault()}><FolderOpen />{t('action.switchVault')}</button>}
+                    <button type="button" disabled={vaultBusy} onClick={() => void chooseVault()}><FolderOpen />{t('action.switchVault')}</button>
                     <button type="button" disabled={vaultBusy} onClick={() => void disconnectVault()}><Unplug />{t('vault.disconnect')}</button>
                     <button type="button" disabled={vaultBusy} onClick={() => void refreshVault(false)}><RefreshCw />{t('vault.refresh')}</button>
                     <button type="button" disabled={vaultBusy} onClick={() => void openVaultFolder()}><FolderOpen />{t('vault.openFolder')}</button>
@@ -1635,7 +1563,7 @@ export function JsonToolSurface() {
               <VaultTreeActions className="json-vault__actions"
                 create={{ label: t('vault.new'), disabled: vaultBusy, onClick: () => void createVaultDocument() }}
                 folder={{ label: t('vault.newFolder'), disabled: vaultBusy, onClick: () => void createVaultDirectory() }}
-                save={{ label: t('vault.save'), active: vaultDirty, disabled: vaultBusy, onClick: () => void saveVaultDocument() }}
+                save={{ label: t('vault.save'), active: vaultDirty, disabled: vaultBusy || !vaultDirty, onClick: () => void saveVaultDocument() }}
                 remove={{ label: t('vault.recover'), disabled: !selectedEntry || vaultBusy, onClick: () => void deleteVaultEntry(selectedEntry) }}
                 git={{ label: t('git.open'), badge: vault.git.changedFiles, disabled: vaultBusy || gitBusy, onClick: (event) => {
                   gitOpener.current = event.currentTarget
@@ -1719,7 +1647,45 @@ export function JsonToolSurface() {
             </div>
           )}
         </aside>
-        <div className="json-editor-card">
+        <div className="json-editor-card editor-shell">
+          {!emptyWorkspace && (
+            <section className="json-toolbar editor-toolbar" aria-label={t('aria.operations')}>
+              <button className="primary-execution-button" type="button" data-json-command="format"
+                title={t('action.format')} aria-label={t('action.format')}
+                onClick={() => void runTransform(
+                  { kind: 'format', input: metrics.content, options: { indent: 2, sortKeys: false, checkDuplicateKeys: false } },
+                  'notice.formatted'
+                )}>
+                <Sparkles size={14} /><span>{t('action.format')}</span>
+              </button>
+              <button className="toolbar-button" type="button" title={t('action.minify')} aria-label={t('action.minify')}
+                onClick={() => void runTransform({ kind: 'compress', input: metrics.content }, 'notice.minified')}>
+                <Minimize2 size={14} /><span>{t('action.minify')}</span>
+              </button>
+              <FontSelect className="editor-font-select" ariaLabel={t('action.font')}
+                value={settings.editor.jsonFontName} labels={{ 'ui-monospace': settingsText('settings.interfaceFontMono') }}
+                onChange={(jsonFontName) => void save((current) => ({ ...current, editor: { ...current.editor, jsonFontName } }))} />
+              <JsonIconAction label={wrap ? t('action.wrapOff') : t('action.wrapOn')} onClick={() => setWrap((value) => !value)}>
+                <WrapText size={14} />
+              </JsonIconAction>
+              <JsonIconAction label={copied ? t('action.copied') : t('action.copy')} onClick={() => void copyContent()}><Copy size={14} /></JsonIconAction>
+              <span className="json-toolbar__drag" data-tauri-drag-region />
+              <span className="toolbar-divider" />
+              <JsonIconAction label={t('action.find')} aria-pressed={findOpen}
+                onClick={findOpen ? closeJsonFind : openJsonFind}>
+                <Search size={14} />
+              </JsonIconAction>
+              <JsonIconAction label={t('action.import')} onClick={() => void importContent()}><FolderOpen size={14} /></JsonIconAction>
+              <JsonIconAction label={t('action.export')} disabled={!metrics.content} onClick={() => void exportContent()}><Download size={14} /></JsonIconAction>
+              {!vaultDocument && <JsonIconAction label={t('action.saveToVault')} disabled={vaultBusy} onClick={() => void saveVaultDocument()}><Save size={14} /></JsonIconAction>}
+              <JsonIconAction label={t('action.history')} onClick={() => setHistoryOpen(true)}><History size={14} /></JsonIconAction>
+              <JsonIconAction label={t('action.more')} ref={inspectorButton} aria-pressed={inspectorVisible}
+                onClick={() => setInspectorOpen((value) => !value)}>
+                <MoreHorizontal size={14} />
+              </JsonIconAction>
+              <JsonIconAction label={t('action.clear')} onClick={() => replaceDocument('', { key: 'notice.cleared' })}><Eraser size={14} /></JsonIconAction>
+            </section>
+          )}
           {emptyWorkspace && (
             <div className="json-empty-state">
               <FileJson size={36} aria-hidden="true" />
@@ -1733,19 +1699,46 @@ export function JsonToolSurface() {
             </div>
           )}
           {findOpen && !emptyWorkspace && (
-            <div className="json-find" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setFindOpen(false); setReplacedCount(0) } }}>
-              <input aria-label={t('find.placeholder')} autoFocus value={findQuery} placeholder={t('find.placeholder')} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindQuery(event.target.value) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); findJsonAround(!event.shiftKey) } }} />
-              <button type="button" disabled={!findQuery} onClick={() => findJsonAround(false)}>{t('find.previous')}</button>
-              <button type="button" disabled={!findQuery} onClick={() => findJsonAround(true)}>{t('find.next')}</button>
-              <span>{findQuery ? t('find.found', { count: findMatches.length }) : ''}</span>
-              <label><input type="checkbox" checked={findOptions.matchCase} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions({ ...findOptions, matchCase: event.target.checked }) }} />{t('find.matchCase')}</label>
-              <label><input type="checkbox" checked={findOptions.wholeWord} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions({ ...findOptions, wholeWord: event.target.checked }) }} />{t('find.wholeWord')}</label>
-              <label><input type="checkbox" checked={findOptions.regex} onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions({ ...findOptions, regex: event.target.checked }) }} />{t('find.regex')}</label>
-              <input aria-label={t('find.replacePlaceholder')} value={replaceText} placeholder={t('find.replacePlaceholder')} onChange={(event) => setReplaceText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); replaceJson(false) } }} />
-              <button type="button" disabled={!findQuery} onClick={() => replaceJson(false)}>{t('find.replace')}</button>
-              <button type="button" disabled={!findQuery} onClick={() => replaceJson(true)}>{t('find.replaceAll')}</button>
-              <span>{t('find.replaced', { count: replacedCount })}</span>
-              <button type="button" aria-label={t('find.close')} onClick={() => { setFindOpen(false); setReplacedCount(0) }}><X /></button>
+            <div className="json-find" onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                closeJsonFind()
+              } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                event.preventDefault()
+                findJsonAround(event.key === 'ArrowDown')
+              }
+            }}>
+              <div className="json-find__row">
+                <input ref={findInputRef} aria-label={t('find.placeholder')} autoFocus value={findQuery} placeholder={t('find.placeholder')}
+                  onFocus={(event) => event.target.select()}
+                  onChange={(event) => { findIndexRef.current = 0; setReplacedCount(0); setFindQuery(event.target.value) }}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); findJsonAround(!event.shiftKey) } }} />
+                <button type="button" disabled={!findQuery} onClick={() => findJsonAround(true)}>{t('action.find')}</button>
+                <div className="json-find__controls">
+                  <JsonIconAction label={t('find.previous')} disabled={!findQuery} onClick={() => findJsonAround(false)}><ChevronUp size={14} /></JsonIconAction>
+                  <JsonIconAction label={t('find.next')} disabled={!findQuery} onClick={() => findJsonAround(true)}><ChevronDown size={14} /></JsonIconAction>
+                  <span>{t('find.found', { count: findMatches.length })}</span>
+                  {(['matchCase', 'wholeWord', 'regex'] as const).map((key) => (
+                    <label key={key}><input type="checkbox" checked={findOptions[key]} onChange={(event) => {
+                      findIndexRef.current = 0
+                      setReplacedCount(0)
+                      setFindOptions({ ...findOptions, [key]: event.target.checked })
+                    }} />{t(`find.${key}`)}</label>
+                  ))}
+                </div>
+                <JsonIconAction label={t('find.close')} onClick={closeJsonFind}><X size={14} /></JsonIconAction>
+              </div>
+              <div className="json-find__row">
+                <input aria-label={t('find.replacePlaceholder')} value={replaceText} placeholder={t('find.replacePlaceholder')}
+                  onChange={(event) => setReplaceText(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); replaceJson(false) } }} />
+                <button type="button" disabled={!findQuery} onClick={() => replaceJson(false)}>{t('find.replace')}</button>
+                <div className="json-find__controls">
+                  <button type="button" disabled={!findQuery} onClick={() => replaceJson(true)}>{t('find.replaceAll')}</button>
+                  <span>{t('find.replaced', { count: replacedCount })}</span>
+                </div>
+              </div>
             </div>
           )}
           <div ref={hostRef} className="json-editor" hidden={emptyWorkspace} />
@@ -1771,71 +1764,77 @@ export function JsonToolSurface() {
           event.preventDefault()
           closeInspector()
         }}>
-          <div className="json-inspector__heading">
-            <div>
-              <span className="eyebrow">INSPECTOR</span>
-              <h2>{t('inspector.title')}</h2>
-            </div>
-            <button className="icon-button" type="button" aria-label={t('find.close')} onClick={closeInspector}><X /></button>
-          </div>
-
-          <dl className="json-analysis">
-            <div><dt>{t('analysis.rootType')}</dt><dd>{analysis?.rootType ?? '—'}</dd></div>
-            <div><dt>{t('analysis.nodes')}</dt><dd>{analysis?.nodes ?? '—'}</dd></div>
-            <div><dt>{t('analysis.keys')}</dt><dd>{analysis?.keys ?? '—'}</dd></div>
-            <div><dt>{t('analysis.maxDepth')}</dt><dd>{analysis?.maxDepth ?? '—'}</dd></div>
-            <div><dt>{t('analysis.duplicates')}</dt><dd className={duplicates.length ? 'json-duplicate-count json-duplicate-count--error' : 'json-duplicate-count'}>{validation.kind === 'pending' ? '—' : duplicates.length}</dd></div>
-            <div><dt>UTF-8</dt><dd>{analysis ? `${analysis.bytes} B` : '—'}</dd></div>
-          </dl>
-
-          {!!duplicates.length && <div className="json-duplicate-list" role="alert">{duplicates.map((path) => <code key={path}>{path}</code>)}</div>}
-
-          <section className="json-inspector-format">
-            <h2>{t('format.title')}</h2>
-            <label className="json-path-field">
-              {t('option.indent')}
+          <section className="inspector-section">
+            <header className="json-inspector-format-header">
+              <h2>{t('format.title')}</h2>
+              <button autoFocus type="button" aria-label={t('find.close')} title={t('find.close')} onClick={closeInspector}><X size={14} /></button>
+            </header>
+            <label className="option-row option-row--select">
+              <span>{t('option.indent')}</span>
               <select value={indent} onChange={(event) => setIndent(Number(event.target.value) as 2 | 4)}>
                 <option value={2}>2</option>
                 <option value={4}>4</option>
               </select>
             </label>
-            <label className="json-toolbar__check"><input type="checkbox" checked={sortKeys} onChange={(event) => setSortKeys(event.target.checked)} />{t('option.sortKeys')}</label>
-            <label className="json-toolbar__check"><input type="checkbox" checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{t('option.ignoreCase')}</label>
-            <label className="json-toolbar__check"><input type="checkbox" checked={checkDuplicateKeys} onChange={(event) => setCheckDuplicateKeys(event.target.checked)} />{t('option.duplicateKeys')}</label>
-            <button className="secondary-button" type="button" onClick={() => void runTransform(
+            <label className="option-row"><input type="checkbox" checked={sortKeys} onChange={(event) => setSortKeys(event.target.checked)} />{t('option.sortKeys')}</label>
+            <label className="option-row"><input type="checkbox" checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{t('option.ignoreCase')}</label>
+            <label className="option-row"><input type="checkbox" checked={checkDuplicateKeys} onChange={(event) => setCheckDuplicateKeys(event.target.checked)} />{t('option.duplicateKeys')}</label>
+            <button className="inspector-action inspector-action--primary" type="button" onClick={() => void runTransform(
               { kind: 'format', input: metrics.content, options: formatOptions },
               'notice.formatted',
               'format.apply'
             )}><Sparkles size={14} />{t('format.apply')}</button>
           </section>
-          <label className="json-path-field">
-            {t('bean.className')}
-            <input value={className} spellCheck={false} onChange={(event) => setClassName(event.target.value)} />
-          </label>
-
-          <button className="secondary-button" type="button" onClick={(event) => {
-            event.currentTarget.focus()
-            void openPathPicker()
-          }}>{t('path.picker')}</button>
-
-          <label className="json-path-field">
-            JSONPath
-            <input
-              value={jsonPath}
-              spellCheck={false}
-              onChange={(event) => setJsonPath(event.target.value)}
+          <section className="inspector-section">
+            <h2>{t('inspector.convert')}</h2>
+            <div className="inspector-action-grid">
+              <button className="inspector-action" type="button" onClick={() => void showOutput({ kind: 'toXml', input: metrics.content }, 'history.toXml')}>{t('history.toXml')}</button>
+              <button className="inspector-action" type="button" onClick={(event) => openInputConversion('xmlToJson', event.currentTarget)}>{t('history.toJson')}</button>
+              <button className="inspector-action" type="button" onClick={(event) => openInputConversion('beanToJson', event.currentTarget)}>{t('history.beanToJson')}</button>
+              <button className="inspector-action" type="button" onClick={() => void showOutput({ kind: 'toBean', input: metrics.content, className }, 'history.toBean')}>{t('history.toBean')}</button>
+              <button className="inspector-action" type="button" onClick={() => void runTransform({ kind: 'swap', input: metrics.content }, 'notice.swapped')}>{t('history.swap')}</button>
+              <button className="inspector-action" type="button" onClick={() => void runTransform({ kind: 'escape', input: metrics.content }, 'notice.escaped')}>{t('action.escape')}</button>
+              <button className="inspector-action" type="button" onClick={() => void runTransform({ kind: 'unescape', input: metrics.content }, 'notice.unescaped')}>{t('action.unescape')}</button>
+              <button className="inspector-action" type="button" onClick={() => void runTransform({ kind: 'escapeText', input: metrics.content }, 'notice.escapedText')}>{t('action.escapeText')}</button>
+              <button className="inspector-action" type="button" onClick={() => void runTransform({ kind: 'unescapeText', input: metrics.content }, 'notice.unescapedText')}>{t('action.unescapeText')}</button>
+            </div>
+            <label className="class-name-field">
+              <span>{t('bean.className')}</span>
+              <input value={className} spellCheck={false} onChange={(event) => setClassName(event.target.value)} />
+            </label>
+          </section>
+          <section className="inspector-section">
+            <h2>JSON Path</h2>
+            <input className="inspector-input" aria-label="JSONPath" placeholder={t('path.placeholder')}
+              value={jsonPath} spellCheck={false} onChange={(event) => setJsonPath(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') void runJsonPath()
-              }}
-            />
-          </label>
-          <button className="secondary-button" type="button" onClick={() => void runJsonPath()}>
-            {t('action.query')}
-          </button>
-          <pre className="json-path-result">{pathResult}</pre>
-          <section className="json-inspector-result">
-            <h3>{t('inspector.result')}</h3>
-            <p className={inspectorShowsValidation && validation.kind === 'error' ? 'json-inspector-result--error' : undefined}>{inspectorShowsValidation ? validationText : noticeText}</p>
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) void runJsonPath()
+              }} />
+            <div className="inspector-inline-actions">
+              <button className="inspector-action inspector-action--primary" type="button" onClick={() => void runJsonPath()}>{t('action.query')}</button>
+              <button className="inspector-action" type="button" onClick={(event) => {
+                event.currentTarget.focus()
+                void openPathPicker()
+              }}><ListTree size={14} />{t('path.picker')}</button>
+            </div>
+          </section>
+          <section className="inspector-section json-inspector-result">
+            <h2>{t('inspector.result')}</h2>
+            <p className={taskError || (inspectorShowsValidation && validation.kind === 'error') ? 'json-inspector-result--error' : undefined}>
+              {inspectorShowsValidation ? validationText : noticeText}
+            </p>
+            {!!duplicates.length && <div className="json-duplicate-list" role="alert">{duplicates.map((path) => <code key={path}>{path}</code>)}</div>}
+            <details>
+              <summary>{t('inspector.title')}</summary>
+              <dl className="json-analysis">
+                <div><dt>{t('analysis.rootType')}</dt><dd>{analysis?.rootType ?? '—'}</dd></div>
+                <div><dt>{t('analysis.nodes')}</dt><dd>{analysis?.nodes ?? '—'}</dd></div>
+                <div><dt>{t('analysis.keys')}</dt><dd>{analysis?.keys ?? '—'}</dd></div>
+                <div><dt>{t('analysis.maxDepth')}</dt><dd>{analysis?.maxDepth ?? '—'}</dd></div>
+                <div><dt>{t('analysis.duplicates')}</dt><dd className={duplicates.length ? 'json-duplicate-count json-duplicate-count--error' : 'json-duplicate-count'}>{validation.kind === 'pending' ? '—' : duplicates.length}</dd></div>
+                <div><dt>UTF-8</dt><dd>{analysis ? `${analysis.bytes} B` : '—'}</dd></div>
+              </dl>
+            </details>
           </section>
         </aside>
       </JsonWorkspace>
@@ -1955,7 +1954,7 @@ export function JsonToolSurface() {
         <ToolDialog title={outputDialog.title} closeLabel={t('find.close')} onClose={() => setOutputDialog(null)} footer={
           <>
             <button className="tool-dialog-command" type="button" data-dialog-initial-focus onClick={() => {
-              void clipboardApi.writeText(outputDialog.value).catch(() => setNotice({ key: 'notice.copyFailed' }))
+              void copyContent(outputDialog.value)
             }}><Copy size={14} />{t('action.copy')}</button>
             <button className="tool-dialog-command tool-dialog-command--primary" type="button"
               onClick={() => { replaceDocument(outputDialog.value, { raw: outputDialog.title }); setOutputDialog(null) }}>
