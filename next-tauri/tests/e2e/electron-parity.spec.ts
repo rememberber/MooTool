@@ -1897,6 +1897,100 @@ test('File Preview fills the workspace and restores per-file reading controls', 
   await expect(preview.locator('.cm-content')).toHaveText('Previewed from a drop')
 })
 
+test('File Preview searches from the toolbar and keeps the same reader when changing format or encoding', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.setViewportSize({ width: 760, height: 560 })
+  await page.addInitScript(() => {
+    const read = File.prototype.arrayBuffer
+    File.prototype.arrayBuffer = function () {
+      if (this.name === 'tokens.json') {
+        const root = document.documentElement
+        root.dataset.previewReads = String(Number(root.dataset.previewReads ?? 0) + 1)
+      }
+      return read.call(this)
+    }
+  })
+  await page.goto('/?surface=file-preview')
+  const raw = '{"id":9007199254740993,"value":"a.b A.B","other":"abb"}'
+  await page.locator('input[type="file"]').setInputFiles({ name: 'tokens.json', mimeType: 'application/json', buffer: Buffer.from(raw) })
+  const editor = page.getByRole('textbox', { name: 'File content preview' })
+  await expect(editor).toContainText('9007199254740993')
+  const reads = await page.locator('html').getAttribute('data-preview-reads')
+  expect(Number(reads)).toBeGreaterThan(0)
+  await editor.evaluate((element) => { element.dataset.originalReader = 'true' })
+
+  const choose = page.locator('.file-preview-toolbar').getByRole('button', { name: 'Choose files', exact: true })
+  await choose.press('ControlOrMeta+f')
+  const find = page.getByRole('textbox', { name: 'Find', exact: true })
+  await expect(find).toBeFocused()
+  await find.fill('a.b')
+  const bar = page.locator('.file-preview-find')
+  await expect(bar.getByText('2', { exact: true })).toBeVisible()
+  await bar.getByRole('checkbox', { name: 'Match case' }).check()
+  await expect(bar.getByText('1', { exact: true })).toBeVisible()
+  await find.press('Enter')
+  await expect(editor).toBeFocused()
+  await editor.press('ControlOrMeta+f')
+  await expect(find).toBeFocused()
+  await expect(find).toHaveValue('a.b')
+  await choose.press('Escape')
+  await expect(bar).toHaveCount(0)
+  await expect(editor).toBeFocused()
+
+  await page.getByRole('checkbox', { name: 'Format JSON' }).uncheck()
+  await expect(editor).toHaveText(raw)
+  await page.getByRole('combobox', { name: 'Encoding' }).selectOption('utf-8')
+  await expect(editor).toHaveAttribute('data-original-reader', 'true')
+  await expect(page.locator('html')).toHaveAttribute('data-preview-reads', reads!)
+  await page.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect(page.getByText('Preview copied', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(raw)
+})
+
+test('File Preview accepts mixed drops over the reader and retains the batch at the file count limit', async ({ page }) => {
+  const pdf = await PDFDocument.create()
+  pdf.addPage([360, 500])
+  pdf.addPage([360, 500])
+  const pdfBytes = Array.from(await pdf.save())
+  await page.setViewportSize({ width: 760, height: 560 })
+  await page.goto('/?surface=file-preview')
+  await page.locator('input[type="file"]').setInputFiles({ name: 'original.txt', mimeType: 'text/plain', buffer: Buffer.from('Original batch') })
+  const editor = page.getByRole('textbox', { name: 'File content preview' })
+  await expect(editor).toHaveText('Original batch')
+  await editor.evaluate((element, pdfBytes) => {
+    const files = new DataTransfer()
+    files.items.add(new File(['<b>Read as source</b>'], 'source.html', { type: 'text/html' }))
+    files.items.add(new File([new Uint8Array([97, 0, 98])], 'binary.txt'))
+    files.items.add(new File([new Uint8Array(pdfBytes)], 'two-pages.pdf', { type: 'application/pdf' }))
+    element.addEventListener('drop', (event) => event.stopPropagation(), { once: true })
+    element.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: files }))
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }))
+  }, pdfBytes)
+  const batch = page.getByRole('navigation', { name: 'Files in this batch' })
+  await expect(batch.getByRole('button')).toHaveCount(3)
+  await expect(editor).toHaveText('<b>Read as source</b>')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('alert')).toContainText('contains binary data')
+  await page.getByRole('button', { name: 'Next file', exact: true }).click()
+  const rendered = page.locator('canvas[data-rendered="true"]')
+  await expect(rendered).toHaveAttribute('data-page', '1')
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  await expect(rendered).toHaveAttribute('data-page', '2')
+
+  await page.locator('.file-preview-workbench').evaluate((element) => {
+    const files = new DataTransfer()
+    for (let position = 0; position < 101; position++) files.items.add(new File(['text'], `${position}.txt`))
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }))
+  })
+  await expect(page.getByRole('alert')).toContainText('Up to 100 files per batch')
+  await expect(batch.getByRole('button')).toHaveCount(3)
+  await expect(rendered).toHaveAttribute('data-page', '2')
+
+  await batch.getByRole('button', { name: /source.html/ }).click()
+  await batch.getByRole('button', { name: /two-pages.pdf/ }).click()
+  await expect(rendered).toHaveAttribute('data-page', '2')
+})
+
 test('Batch Rename keeps its control rows aligned and the empty table fills the workspace', async ({ page }) => {
   await page.goto('/?surface=batch-rename')
   const table = page.locator('.batch-rename-table-wrap')

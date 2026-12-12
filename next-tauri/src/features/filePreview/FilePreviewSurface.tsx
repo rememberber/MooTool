@@ -1,10 +1,11 @@
 import { ChevronLeft, ChevronRight, Copy, Files, FolderOpen, Minus, Plus, Search, Trash2, X } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import type { EditorView } from '@codemirror/view'
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent, type RefObject } from 'react'
+import { EditorView } from '@codemirror/view'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { CodeEditor } from '../../shared/CodeEditor'
+import { useToast } from '../../shared/ToastProvider'
 import type { CodeEditorViewState } from '../../shared/codeEditorViewState'
 import { defaultFindReplaceOptions, type FindReplaceOptions } from '../../shared/findReplace'
 import {
@@ -28,6 +29,7 @@ import './filePreview.css'
 const PdfPreview = lazy(() => import('./PdfPreview').then((module) => ({ default: module.PdfPreview })))
 
 type PreviewMessageKey = LocalizedMessageKey<typeof filePreviewMessages>
+type PreviewStateProps = { file: File; initialState?: PreviewViewState; onStateChange: (patch: Partial<PreviewViewState>) => void }
 
 export function FilePreviewSurface() {
   const { t } = useLocalizedMessages(filePreviewMessages)
@@ -68,6 +70,8 @@ export function FilePreviewSurface() {
   function drop(event: DragEvent): void {
     event.preventDefault()
     setDragging(false)
+    if (event.dataTransfer.files.length === 0) return
+    event.stopPropagation()
     select(Array.from(event.dataTransfer.files))
   }
 
@@ -76,16 +80,17 @@ export function FilePreviewSurface() {
       ref={root}
       className={`utility-workbench file-preview-workbench${dragging ? ' file-preview-workbench--dragging' : ''}`}
       tabIndex={-1}
-      onDragOver={(event) => {
+      onDragOverCapture={(event) => {
         event.preventDefault()
         if (!event.dataTransfer.types.includes('Files')) return
+        event.stopPropagation()
         event.dataTransfer.dropEffect = 'copy'
         setDragging(true)
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
       }}
-      onDrop={drop}
+      onDropCapture={drop}
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
         if (event.target instanceof Element && event.target.closest('input, select, textarea, .cm-editor, [contenteditable="true"]')) return
@@ -136,6 +141,7 @@ export function FilePreviewSurface() {
               : file.size > previewLimits[kind] ? <p className="file-preview-empty" role="status">{t('tooLarge', { limit: formatPreviewSize(previewLimits[kind]) })}</p>
               : <PreviewPane
                 key={`${batch}:${index}`}
+                workbench={root}
                 file={file}
                 kind={kind}
                 initialState={views.current.states.get(index)}
@@ -159,148 +165,175 @@ export function FilePreviewSurface() {
   )
 }
 
-function PreviewPane({ file, kind, initialState, onStateChange }: {
-  file: File
+function PreviewPane({ kind, workbench, ...props }: PreviewStateProps & {
   kind: Exclude<PreviewKind, 'unsupported'>
-  initialState?: PreviewViewState
-  onStateChange: (patch: Partial<PreviewViewState>) => void
+  workbench: RefObject<HTMLElement | null>
 }) {
   const { t } = useLocalizedMessages(filePreviewMessages)
-  const [encoding, setEncoding] = useState<TextEncoding>(initialState?.encoding ?? 'auto')
-  const [formatted, setFormatted] = useState(initialState?.formatted ?? true)
-  const [wrap, setWrap] = useState(initialState?.wrap ?? true)
-  const [text, setText] = useState('')
-  const [error, setError] = useState('')
-  const [imageUrl, setImageUrl] = useState('')
-  const [jsonValid, setJsonValid] = useState(true)
-  const [encodingName, setEncodingName] = useState('utf-8')
-  const [findQuery, setFindQuery] = useState(initialState?.findQuery ?? '')
-  const [findOpen, setFindOpen] = useState(initialState?.findOpen ?? false)
-  const [findOptions, setFindOptions] = useState<FindReplaceOptions>(initialState?.findOptions ?? defaultFindReplaceOptions)
-  const [findNotice, setFindNotice] = useState<PreviewMessageKey | ''>('')
-  const [zoom, setZoom] = useState<number | null>(initialState?.imageZoom ?? null)
-  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
-  const [imageError, setImageError] = useState(false)
-  const [decoded, setDecoded] = useState(false)
-  const editor = useRef<EditorView | null>(null)
-  const editorView = useRef<CodeEditorViewState | undefined>(initialState?.editor)
-
-  useEffect(() => {
-    let active = true
-    setText('')
-    setError('')
-    setDecoded(false)
-    setImageError(false)
-    setJsonValid(true)
-    if (kind === 'pdf') return
-    if (kind === 'image') {
-      const url = URL.createObjectURL(file)
-      setImageUrl(url)
-      return () => {
-        active = false
-        URL.revokeObjectURL(url)
-      }
-    }
-    void readPreviewBytes(file, kind).then((bytes) => {
-      if (!active) return
-      try {
-        const decoded = decodePreviewText(bytes, encoding)
-        setEncodingName(decoded.encoding)
-        if (kind === 'json') {
-          const parsed = jsonPreview(decoded.text, file.name)
-          setJsonValid(parsed.valid)
-          setText(formatted && parsed.valid ? parsed.formatted : decoded.text)
-        } else {
-          setText(decoded.text)
-        }
-        setDecoded(true)
-      } catch (cause) {
-        setError(cause instanceof PreviewError ? t(`error.${cause.code === 'tooLarge' ? 'unreadable' : cause.code}`) : t('error.unreadable'))
-      }
-    }).catch(() => {
-      if (active) setError(t('error.unreadable'))
-    })
-    return () => { active = false }
-  }, [encoding, file, formatted, kind, t])
-
-  const encodings = useMemo(() => ['auto', 'utf-8', 'utf-16le', 'utf-16be', 'gb18030'] as const, [])
-
   if (kind === 'pdf') {
     return (
       <Suspense fallback={<p className="file-preview-empty" role="status">{t('loading')}</p>}>
-        <PdfPreview file={file} initialPage={initialState?.pdfPage ?? 1} initialZoom={initialState?.pdfZoom ?? 1} onViewChange={onStateChange} />
+        <PdfPreview file={props.file} initialPage={props.initialState?.pdfPage ?? 1} initialZoom={props.initialState?.pdfZoom ?? 1} onViewChange={props.onStateChange} />
       </Suspense>
     )
   }
-  const matches = scanPreviewMatches(text, findQuery, findOptions)
-  const previewOptions = { ...findOptions, regex: false as const }
+  if (kind === 'image') return <ImagePreview {...props} />
+  return <TextPreview {...props} kind={kind} workbench={workbench} />
+}
+
+function ImagePreview({ file, initialState, onStateChange }: PreviewStateProps) {
+  const { t } = useLocalizedMessages(filePreviewMessages)
+  const [imageUrl, setImageUrl] = useState('')
+  const [zoom, setZoom] = useState<number | null>(initialState?.imageZoom ?? null)
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
+  const [imageError, setImageError] = useState(false)
+
+  useEffect(() => {
+    const url = URL.createObjectURL(file)
+    setImageUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+
+  function changeZoom(next: number | null): void {
+    setZoom(next)
+    onStateChange({ imageZoom: next })
+  }
+
+  return (
+    <section className="file-preview-content">
+      <div className="file-preview-options">
+        <button className="toolbar-button" type="button" aria-pressed={zoom === null} onClick={() => changeZoom(null)}>{t('image.fit')}</button>
+        <button className="toolbar-button" type="button" aria-pressed={zoom === 1} onClick={() => changeZoom(1)}>{t('image.actual')}</button>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('image.zoomOut')} onClick={() => changeZoom(Math.max(0.1, (zoom ?? 1) / 1.25))}><Minus /></button>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('image.zoomIn')} onClick={() => changeZoom(Math.min(4, (zoom ?? 1) * 1.25))}><Plus /></button>
+        <span>{zoom !== null ? `${Math.round(zoom * 100)}%` : ''} {dimensions ? `${dimensions.width} × ${dimensions.height}` : ''}</span>
+      </div>
+      {imageError ? <p className="file-preview-empty" role="status">{t('error.image')}</p> : (
+        <div className={zoom === null ? 'file-preview-image-stage file-preview-image--fit' : 'file-preview-image-stage'}>
+          {imageUrl && (
+            <img
+              alt={file.name}
+              src={imageUrl}
+              style={zoom !== null && dimensions ? { width: dimensions.width * zoom, height: dimensions.height * zoom } : undefined}
+              onLoad={(event) => setDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+              onError={() => setImageError(true)}
+            />
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+const encodings = ['auto', 'utf-8', 'utf-16le', 'utf-16be', 'gb18030'] as const
+const focusablePreview = EditorView.contentAttributes.of({ tabindex: '0' })
+
+function TextPreview({ file, kind, initialState, onStateChange, workbench }: PreviewStateProps & {
+  kind: 'json' | 'text'
+  workbench: RefObject<HTMLElement | null>
+}) {
+  const { t } = useLocalizedMessages(filePreviewMessages)
+  const showToast = useToast()
+  const [source, setSource] = useState<{ bytes: Uint8Array } | { error: 'unreadable' }>()
+  const [encoding, setEncoding] = useState<TextEncoding>(initialState?.encoding ?? 'auto')
+  const [formatted, setFormatted] = useState(initialState?.formatted ?? true)
+  const [wrap, setWrap] = useState(initialState?.wrap ?? true)
+  const [findQuery, setFindQuery] = useState(initialState?.findQuery ?? '')
+  const [findOpen, setFindOpen] = useState(initialState?.findOpen ?? false)
+  const [findOptions, setFindOptions] = useState<FindReplaceOptions>(() => ({ ...defaultFindReplaceOptions, ...initialState?.findOptions, regex: false }))
+  const [findNotice, setFindNotice] = useState<PreviewMessageKey | ''>('')
+  const findInput = useRef<HTMLInputElement>(null)
+  const editor = useRef<EditorView | null>(null)
+  const editorView = useRef<CodeEditorViewState | undefined>(initialState?.editor)
+  const editorExtensions = useMemo(() => [...previewLanguageExtensions(file.name), focusablePreview], [file.name])
+
+  useEffect(() => {
+    let active = true
+    void readPreviewBytes(file, kind).then((bytes) => {
+      if (active) setSource({ bytes })
+    }, () => {
+      if (active) setSource({ error: 'unreadable' })
+    })
+    return () => { active = false }
+  }, [file, kind])
+
+  const decoded = useMemo(() => {
+    if (!source || 'error' in source) return source
+    try {
+      const decoded = decodePreviewText(source.bytes, encoding)
+      return { ...decoded, json: kind === 'json' ? jsonPreview(decoded.text, file.name) : undefined }
+    } catch (cause) {
+      const error = cause instanceof PreviewError && cause.code !== 'tooLarge' ? cause.code : 'unreadable'
+      return { error }
+    }
+  }, [encoding, file.name, kind, source])
+  const preview = decoded && 'text' in decoded ? decoded : undefined
+  const error = decoded && 'error' in decoded ? decoded.error : undefined
+  const text = formatted && preview?.json ? preview.json.formatted : preview?.text ?? ''
+  const matchCount = useMemo(() => findOpen ? scanPreviewMatches(text, findQuery, findOptions).count : 0, [findOpen, findOptions, findQuery, text])
 
   function openFind(): void {
     setFindOpen(true)
     setFindNotice('')
     onStateChange({ findOpen: true })
+    findInput.current?.focus()
   }
 
+  function closeFind(): void {
+    setFindOpen(false)
+    setFindNotice('')
+    onStateChange({ findOpen: false })
+    if (editor.current?.dom.isConnected) editor.current.focus()
+    else workbench.current?.focus()
+  }
+
+  const handleFindShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return
+    const command = event.metaKey || event.ctrlKey
+    if (command && event.key.toLowerCase() === 'f' && preview) {
+      event.preventDefault()
+      event.stopPropagation()
+      openFind()
+    } else if (!command && event.key === 'Escape' && !event.repeat && findOpen) {
+      event.preventDefault()
+      event.stopPropagation()
+      closeFind()
+    }
+  })
+
+  useEffect(() => {
+    const root = workbench.current
+    if (!root) return
+    const onKeyDown = (event: KeyboardEvent) => handleFindShortcut(event)
+    root.addEventListener('keydown', onKeyDown, true)
+    return () => root.removeEventListener('keydown', onKeyDown, true)
+  }, [workbench])
+
   function jump(forward: boolean): void {
-    if (!findQuery) return
     const view = editor.current
-    const from = view ? (forward ? view.state.selection.main.to : view.state.selection.main.from) : 0
-    const found = scanPreviewMatches(text, findQuery, previewOptions, from, forward)
-    if (!found.match || !view) {
+    if (!preview || !findQuery || !view) return
+    const selection = view.state.selection.main
+    const found = scanPreviewMatches(text, findQuery, findOptions, forward ? selection.to : selection.from, forward)
+    if (!found.match) {
       setFindNotice('find.noMatches')
       return
     }
     setFindNotice(found.wrapped ? (forward ? 'find.wrappedStart' : 'find.wrappedEnd') : '')
-    view.dispatch({
-      selection: { anchor: found.match.start, head: found.match.end },
-      scrollIntoView: true
-    })
+    view.dispatch({ selection: { anchor: found.match.start, head: found.match.end }, scrollIntoView: true })
     view.focus()
   }
 
-  if (kind === 'image') {
-    return (
-      <section className="file-preview-content">
-        <div className="file-preview-options">
-          <button className="toolbar-button" type="button" aria-pressed={zoom === null} onClick={() => { setZoom(null); onStateChange({ imageZoom: null }) }}>{t('image.fit')}</button>
-          <button className="toolbar-button" type="button" aria-pressed={zoom === 1} onClick={() => { setZoom(1); onStateChange({ imageZoom: 1 }) }}>{t('image.actual')}</button>
-          <button className="toolbar-button file-preview-icon" type="button" aria-label={t('image.zoomOut')} onClick={() => { const next = Math.max(0.1, (zoom ?? 1) / 1.25); setZoom(next); onStateChange({ imageZoom: next }) }}><Minus /></button>
-          <button className="toolbar-button file-preview-icon" type="button" aria-label={t('image.zoomIn')} onClick={() => { const next = Math.min(4, (zoom ?? 1) * 1.25); setZoom(next); onStateChange({ imageZoom: next }) }}><Plus /></button>
-          <span>{zoom !== null ? `${Math.round(zoom * 100)}%` : ''} {dimensions ? `${dimensions.width} × ${dimensions.height}` : ''}</span>
-        </div>
-        {imageError ? <p className="file-preview-empty" role="status">{t('error.image')}</p> : (
-          <div className={zoom === null ? 'file-preview-image-stage file-preview-image--fit' : 'file-preview-image-stage'}>
-            {imageUrl && (
-              <img
-                alt={file.name}
-                src={imageUrl}
-                style={zoom !== null && dimensions ? { width: dimensions.width * zoom, height: dimensions.height * zoom } : undefined}
-                onLoad={(event) => setDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-                onError={() => setImageError(true)}
-              />
-            )}
-          </div>
-        )}
-      </section>
-    )
+  async function copyText(): Promise<void> {
+    try {
+      await clipboardApi.writeText(text)
+      showToast({ tone: 'success', message: t('notice.copied') })
+    } catch {
+      showToast({ tone: 'error', message: t('notice.copyFailed') })
+    }
   }
+
   return (
-    <section
-      className="file-preview-content file-preview-text"
-      onKeyDownCapture={(event) => {
-        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && decoded) {
-          event.preventDefault()
-          event.stopPropagation()
-          openFind()
-        } else if (event.key === 'Escape' && findOpen) {
-          event.preventDefault()
-          event.stopPropagation()
-          setFindOpen(false)
-          setFindNotice('')
-          onStateChange({ findOpen: false })
-        }
-      }}
-    >
+    <section className="file-preview-content file-preview-text">
       <div className="file-preview-options">
         <label>{t('encoding')}
           <select aria-label={t('encoding')} value={encoding} onChange={(event) => { const next = event.target.value as TextEncoding; setEncoding(next); onStateChange({ encoding: next }) }}>
@@ -309,25 +342,25 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
         </label>
         <label><input type="checkbox" checked={wrap} onChange={(event) => { setWrap(event.target.checked); onStateChange({ wrap: event.target.checked }) }} />{t('wrap')}</label>
         {kind === 'json' && <label><input type="checkbox" checked={formatted} onChange={(event) => { setFormatted(event.target.checked); onStateChange({ formatted: event.target.checked }) }} />{t('formatJson')}</label>}
-        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.find')} title={t('find.shortcut')} disabled={!decoded} onClick={openFind}><Search size={14} /></button>
-        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.copy')} disabled={!decoded} onClick={() => void clipboardApi.writeText(text)}><Copy size={14} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.find')} title={t('find.shortcut')} disabled={!preview} onClick={openFind}><Search size={14} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.copy')} disabled={!preview} onClick={() => void copyText()}><Copy size={14} /></button>
       </div>
       {findOpen && (
         <div className="file-preview-find">
-          <input aria-label={t('action.find')} autoFocus value={findQuery} placeholder={t('action.find')} onChange={(event) => { const findQuery = event.target.value.slice(0, 256); setFindNotice(''); setFindQuery(findQuery); onStateChange({ findQuery }) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); jump(!event.shiftKey) } }} />
-          <button type="button" disabled={!findQuery} onClick={() => jump(false)}>{t('find.previous')}</button>
-          <button type="button" disabled={!findQuery} onClick={() => jump(true)}>{t('find.next')}</button>
-          <span>{findQuery ? t('find.count', { count: matches.count }) : ''}</span>
+          <input ref={findInput} aria-label={t('action.find')} autoFocus value={findQuery} placeholder={t('action.find')} onChange={(event) => { const findQuery = event.target.value.slice(0, 256); setFindNotice(''); setFindQuery(findQuery); onStateChange({ findQuery }) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); jump(!event.shiftKey) } }} />
+          <button type="button" disabled={!preview || !findQuery} onClick={() => jump(false)}>{t('find.previous')}</button>
+          <button type="button" disabled={!preview || !findQuery} onClick={() => jump(true)}>{t('find.next')}</button>
+          <span>{findQuery ? t('find.count', { count: matchCount }) : ''}</span>
           <label><input type="checkbox" checked={findOptions.matchCase} onChange={(event) => { const next = { ...findOptions, matchCase: event.target.checked, regex: false }; setFindOptions(next); onStateChange({ findOptions: next }) }} />{t('find.matchCase')}</label>
           <label><input type="checkbox" checked={findOptions.wholeWord} onChange={(event) => { const next = { ...findOptions, wholeWord: event.target.checked, regex: false }; setFindOptions(next); onStateChange({ findOptions: next }) }} />{t('find.wholeWord')}</label>
           {findNotice && <span role="status">{t(findNotice)}</span>}
-          <button type="button" aria-label={t('find.close')} onClick={() => { setFindOpen(false); setFindNotice(''); onStateChange({ findOpen: false }) }}><X /></button>
+          <button type="button" aria-label={t('find.close')} onClick={closeFind}><X /></button>
         </div>
       )}
-      {error ? <p className="file-preview-empty" role="alert">{error}</p> : decoded ? (
+      {error ? <p className="file-preview-empty" role="alert">{t(`error.${error}`)}</p> : preview ? (
         <>
           <div className="file-preview-text-status" role="status">
-            {encodingName.toUpperCase()} · {kind === 'json' && !jsonValid ? t('invalidJson') : t('status.readOnly')}
+            {preview.encoding.toUpperCase()} · {preview.json?.valid === false ? t('invalidJson') : t('status.readOnly')}
           </div>
           <CodeEditor
             className="conversion-code-editor"
@@ -336,10 +369,10 @@ function PreviewPane({ file, kind, initialState, onStateChange }: {
             readOnly
             lineWrapping={wrap}
             searchQuery={findOpen ? findQuery : ''}
-            searchOptions={previewOptions}
+            searchOptions={findOptions}
             initialViewState={editorView.current}
             onViewStateChange={(state) => { editorView.current = state; onStateChange({ editor: state }) }}
-            extensions={previewLanguageExtensions(file.name)}
+            extensions={editorExtensions}
             onReady={(view) => { editor.current = view }}
           />
         </>

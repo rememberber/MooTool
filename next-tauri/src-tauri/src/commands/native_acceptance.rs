@@ -681,6 +681,10 @@ async fn exercise_tool(
         "detach/dock operation count was not 2",
     )?;
 
+    if tool_id == ManagedToolId::FilePreview {
+        verify_file_preview(app).await?;
+    }
+
     #[cfg(target_os = "macos")]
     if tool_id == ManagedToolId::MessageBoard {
         verify_message_board_presentation(app, state.inner()).await?;
@@ -711,6 +715,35 @@ async fn exercise_tool(
         detach_dock_duration_ms: detach_dock_started_at.elapsed().as_millis(),
         failure: None,
     })
+}
+
+async fn verify_file_preview(app: &AppHandle) -> Result<(), String> {
+    let tool = app
+        .get_webview(ManagedToolId::FilePreview.webview_label())
+        .ok_or("File Preview WebView is unavailable")?;
+    tool.eval(r#"(() => {
+        const root = document.querySelector('.file-preview-workbench');
+        const files = new DataTransfer();
+        files.items.add(new File(['Native preview needle'], 'preview.txt', { type: 'text/plain' }));
+        root.dispatchEvent(new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true }));
+    })()"#).map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&tool, r#"
+        document.querySelector('.file-preview-content .cm-content')?.textContent === 'Native preview needle'
+    "#).await?, "File Preview did not read the dropped file")?;
+    tool.eval(r#"(() => {
+        const root = document.querySelector('.file-preview-workbench');
+        root.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+    })()"#).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            r#"
+        document.activeElement === document.querySelector('.file-preview-find input')
+    "#,
+        )
+        .await?,
+        "the find shortcut did not focus the input from the workbench",
+    )
 }
 
 async fn verify_color_picker(app: &AppHandle) -> Result<(), String> {

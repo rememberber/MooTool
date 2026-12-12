@@ -264,10 +264,11 @@ pub(crate) fn open_tool_webview_owned(
         builder
     };
 
-    // Quick Note uses DOM coordinates to insert images at the editor's drop position.
-    // File Preview also needs HTML drops on Windows to read browser File objects.
-    let uses_html_drop = tool_id == ManagedToolId::QuickNote
-        || (cfg!(target_os = "windows") && tool_id == ManagedToolId::FilePreview);
+    // Quick Note uses DOM coordinates for insertion, and File Preview reads DOM File objects.
+    let uses_html_drop = matches!(
+        tool_id,
+        ManagedToolId::QuickNote | ManagedToolId::FilePreview
+    );
     let builder = if uses_html_drop {
         builder.disable_drag_drop_handler()
     } else {
