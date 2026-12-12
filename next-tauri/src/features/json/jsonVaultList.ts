@@ -21,8 +21,7 @@ export function selectVaultRows(
     if (file.relativePath.toLocaleLowerCase().includes(keyword)) return true
     return includeContent && contentMatches.has(file.relativePath)
   })
-  const folders = new Set(directories)
-  for (const file of files) addParentFolders(folders, file.relativePath)
+  const folders = collectVaultFolders(files, directories)
   if (keyword) {
     const keep = new Set<string>()
     for (const path of folders) {
@@ -36,6 +35,12 @@ export function selectVaultRows(
     for (const path of [...folders]) if (!keep.has(path)) folders.delete(path)
   }
   return flatten('', [...folders], visibleFiles, sort)
+}
+
+export function collectVaultFolders(files: VaultFileEntry[], directories: string[]): Set<string> {
+  const folders = new Set(directories)
+  for (const file of files) addParentFolders(folders, file.relativePath)
+  return folders
 }
 
 function addParentFolders(folders: Set<string>, relativePath: string): void {

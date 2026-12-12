@@ -27,25 +27,20 @@ import {
   Eraser,
   FileJson,
   FilePlus2,
-  FoldVertical,
-  FolderPlus,
-  FolderGit2,
   FolderOpen,
   History,
   GitBranch,
   GitCommitHorizontal,
-  LocateFixed,
   LoaderCircle,
   MoreHorizontal,
+  Move,
   PanelRight,
   Pencil,
   RefreshCw,
   Save,
   Search,
   Sparkles,
-  Trash2,
   UnfoldHorizontal,
-  UnfoldVertical,
   Undo2,
   Unplug,
   Upload,
@@ -81,9 +76,11 @@ import {
   replaceCurrentMatch,
   type FindReplaceOptions
 } from '../../shared/findReplace'
-import { ancestorDirectoryPaths, ensureAncestorsExpanded, resolveExpandedPaths } from '../../shared/vaultTreeExpand'
-import { selectTreePaths, type SelectionGesture } from '../../shared/vaultSelection'
-import { selectVaultRows, type VaultListSort } from './jsonVaultList'
+import { ancestorDirectoryPaths } from '../../shared/vaultTreeExpand'
+import { VaultTreeActions } from '../../shared/VaultTreeActions'
+import { useVaultTree } from '../../shared/useVaultTree'
+import type { SelectionGesture } from '../../shared/vaultSelection'
+import { collectVaultFolders, selectVaultRows, type VaultListRow, type VaultListSort } from './jsonVaultList'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
@@ -249,12 +246,7 @@ export function JsonToolSurface() {
   const [vaultIncludeContent, setVaultIncludeContent] = useState(true)
   const [vaultSort, setVaultSort] = useState<VaultListSort>('name')
   const [contentMatches, setContentMatches] = useState<ReadonlySet<string>>(new Set())
-  const [locateVaultRequest, setLocateVaultRequest] = useState(0)
-  const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string> | null>(null)
-  const knownFolders = useRef(new Set<string>())
-  const vaultListRef = useRef<HTMLDivElement>(null)
-  const handledVaultLocate = useRef(0)
-  const appliedExpandMode = useRef<string | null>(null)
+  const moreMenuRef = useRef<HTMLDetailsElement>(null)
   const jsonExpandMode = settings.vault.jsonTreeExpandMode === 'collapseAll' ? 'collapseAll' : 'expandAll'
   const vaultSelectionPath = vaultSelection?.path ?? ''
   const [vaultBusy, setVaultBusy] = useState(false)
@@ -271,8 +263,6 @@ export function JsonToolSurface() {
   const [gitRemoteDraft, setGitRemoteDraft] = useState(settings.vault.gitRemote)
   const [gitCommitMessage, setGitCommitMessage] = useState(t('git.defaultMessage'))
   const [vaultMenu, setVaultMenu] = useState<{ entry: VaultSelection; paths: string[]; left: number; top: number } | null>(null)
-  const [selectedVaultPaths, setSelectedVaultPaths] = useState<string[]>([])
-  const vaultSelectionAnchor = useRef('')
   const [vaultDropTarget, setVaultDropTarget] = useState<string | null>(null)
   const draggedVaultEntry = useRef<VaultSelection | null>(null)
   const [gitDetailsBusy, setGitDetailsBusy] = useState(false)
@@ -291,38 +281,20 @@ export function JsonToolSurface() {
     && !vaultDocument && !metrics.content && !detachedVaultDraft.current)
   const noticeText = localizeNotice(notice, t)
   const vaultFileKey = vault?.files.map((file) => `${file.relativePath}\0${file.modifiedAt}\0${file.sizeBytes}`).join('\n') ?? ''
-  const vaultRows = vault ? selectVaultRows(vault.files, vault.directories, vaultQuery, vaultIncludeContent, contentMatches, vaultSort) : []
-  const visibleVaultRows = vaultRows.filter((row) => ancestorDirectoryPaths(row.kind === 'folder' ? row.path : row.file.relativePath).every((parent) => !expandedFolders || expandedFolders.has(parent)))
-  const visibleVaultPaths = visibleVaultRows.map((row) => row.kind === 'folder' ? row.path : row.file.relativePath)
-  const visibleVaultKey = visibleVaultPaths.join('\n')
+  const vaultRows = useMemo(() => vault
+    ? selectVaultRows(vault.files, vault.directories, vaultQuery, vaultIncludeContent, contentMatches, vaultSort) : [],
+  [vault, vaultQuery, vaultIncludeContent, contentMatches, vaultSort])
+  const vaultFolders = useMemo(() => vault ? [...collectVaultFolders(vault.files, vault.directories)] : [], [vault])
+  const vaultTree = useVaultTree(vaultFolders, jsonExpandMode, vaultSelectionPath,
+    (expanded) => vaultRows.filter((row) => ancestorDirectoryPaths(vaultRowPath(row)).every((parent) => expanded.has(parent))),
+    vaultRowPath)
+  const { rows: visibleVaultRows, paths: selectedVaultPaths, expanded: expandedFolders } = vaultTree
   const multipleVaultSelection = selectedVaultPaths.length > 1
-  const vaultLocatePath = vaultDocument?.relativePath || (vaultSelection?.kind === 'file' ? vaultSelection.path : '')
+  const selectedRow = selectedVaultPaths.length === 1 ? visibleVaultRows.find((row) => vaultRowPath(row) === selectedVaultPaths[0]) : undefined
+  const selectedEntry = selectedRow && { kind: selectedRow.kind, path: vaultRowPath(selectedRow) }
+  const vaultLocatePath = vaultDocument?.relativePath ?? ''
 
   useEffect(() => { setJsonVaultEditorDirty(vaultDirty) }, [vaultDirty])
-  useEffect(() => {
-    setSelectedVaultPaths((current) => {
-      const next = current.filter((path) => visibleVaultPaths.includes(path))
-      return next.length === current.length ? current : next
-    })
-  }, [visibleVaultKey])
-  useEffect(() => {
-    if (!vault) return
-    const folders = vaultFolderPaths(vault)
-    if (appliedExpandMode.current !== jsonExpandMode) {
-      appliedExpandMode.current = jsonExpandMode
-      knownFolders.current = new Set(folders)
-      setExpandedFolders(resolveExpandedPaths(folders, jsonExpandMode, vaultSelectionPath))
-      return
-    }
-    const fresh = folders.filter((path) => !knownFolders.current.has(path))
-    knownFolders.current = new Set(folders)
-    setExpandedFolders((current) => {
-      const next = new Set(current ?? [])
-      if (jsonExpandMode === 'expandAll') fresh.forEach((path) => next.add(path))
-      for (const path of ancestorDirectoryPaths(vaultSelectionPath)) next.add(path)
-      return next
-    })
-  }, [jsonExpandMode, vault, vaultSelectionPath])
   useEffect(() => {
     const keyword = vaultQuery.trim().toLocaleLowerCase()
     if (!vault || !keyword || !vaultIncludeContent) {
@@ -347,13 +319,30 @@ export function JsonToolSurface() {
     return () => { cancelled = true }
   }, [vault, vaultFileKey, vaultIncludeContent, vaultQuery])
   useEffect(() => {
-    if (!locateVaultRequest || handledVaultLocate.current === locateVaultRequest || !vaultLocatePath) return
-    const row = vaultListRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(vaultLocatePath)}"]`)
-    if (!row) return
-    handledVaultLocate.current = locateVaultRequest
-    row.focus({ preventScroll: true })
-    row.scrollIntoView({ block: 'nearest' })
-  }, [expandedFolders, locateVaultRequest, vaultFileKey, vaultLocatePath, vaultQuery])
+    const menu = moreMenuRef.current
+    if (!menu) return
+    const close = () => { menu.open = false }
+    const outside = (event: Event) => {
+      if (menu.open && event.target instanceof Node && !menu.contains(event.target)) close()
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !menu.open) return
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      menu.querySelector('summary')?.focus()
+    }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', outside, true)
+    document.addEventListener('keydown', escape, true)
+    window.addEventListener('blur', close)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', outside, true)
+      document.removeEventListener('keydown', escape, true)
+      window.removeEventListener('blur', close)
+    }
+  }, [vault?.rootPath])
 
   useEffect(() => {
     if (vault?.rootPath && vaultDocument) {
@@ -998,8 +987,7 @@ export function JsonToolSurface() {
     vaultDocumentRef.current = document
     setVaultDocument(document)
     setVaultSelection({ path: document.relativePath, kind: 'file' })
-    setSelectedVaultPaths([document.relativePath])
-    vaultSelectionAnchor.current = document.relativePath
+    vaultTree.selectOnly(document.relativePath)
     replaceDocument(document.content, { key: 'notice.opened', values: { path: document.relativePath } })
   }
 
@@ -1007,8 +995,7 @@ export function JsonToolSurface() {
     vaultDocumentRef.current = undefined
     setVaultDocument(undefined)
     setVaultSelection(undefined)
-    setSelectedVaultPaths([])
-    vaultSelectionAnchor.current = ''
+    vaultTree.selectOnly('')
   }
 
   async function chooseVault(): Promise<void> {
@@ -1226,8 +1213,7 @@ export function JsonToolSurface() {
   function openVaultMenu(entry: VaultSelection, clientX: number, clientY: number): void {
     const paths = selectedVaultPaths.includes(entry.path) ? selectedVaultPaths : [entry.path]
     if (!selectedVaultPaths.includes(entry.path)) {
-      setSelectedVaultPaths(paths)
-      vaultSelectionAnchor.current = entry.path
+      vaultTree.selectOnly(entry.path)
       setVaultSelection(entry)
     }
     setVaultMenu({
@@ -1239,17 +1225,14 @@ export function JsonToolSurface() {
   }
 
   function chooseVaultRow(entry: VaultSelection, gesture: SelectionGesture): boolean {
-    setSelectedVaultPaths((current) => selectTreePaths(current, entry.path, vaultSelectionAnchor.current, visibleVaultPaths, gesture))
-    if (!gesture.shiftKey) vaultSelectionAnchor.current = entry.path
-    const plain = !gesture.ctrlKey && !gesture.metaKey && !gesture.shiftKey
+    const plain = vaultTree.select(entry.path, gesture)
     if (plain) setVaultSelection(entry)
     return plain
   }
 
   function vaultFilePaths(paths = selectedVaultPaths): string[] {
     const files = new Set(vault?.files.map((file) => file.relativePath) ?? [])
-    const source = paths.length ? paths : vaultSelection?.kind === 'file' ? [vaultSelection.path] : []
-    return source.filter((path) => files.has(path))
+    return paths.filter((path) => files.has(path))
   }
 
   function startVaultDrag(event: React.DragEvent, entry: VaultSelection): void {
@@ -1314,8 +1297,7 @@ export function JsonToolSurface() {
       if (last) {
         setVaultDocument(last)
         setVaultSelection({ path: last.relativePath, kind: 'file' })
-        setSelectedVaultPaths([last.relativePath])
-        vaultSelectionAnchor.current = last.relativePath
+        vaultTree.selectOnly(last.relativePath)
         replaceDocument(last.content, { key: 'notice.duplicated', values: { path: last.relativePath } })
       }
       await refreshVault(false)
@@ -1616,35 +1598,55 @@ export function JsonToolSurface() {
 
       <JsonWorkspace inspectorVisible={inspectorVisible}>
         <aside className="json-vault">
-          <div className="json-vault__heading">
-            <div><span className="eyebrow">JSON VAULT</span><h2>{t('vault.workspace')}</h2></div>
-            {emptyWorkspace
-              ? <button className="icon-button" type="button" title={t('action.switchVault')} aria-label={t('action.switchVault')}
-                  disabled={vaultBusy} onClick={() => void chooseVault()}><FolderOpen size={17} /></button>
-              : <FolderGit2 />}
-          </div>
+          <h2 className="visually-hidden">{t('vault.workspace')}</h2>
           {vault?.rootPath ? (
             <>
-              <code className="json-vault__root" title={vault.rootPath}>{vault.rootPath}</code>
-              <label className="json-vault__search"><Search /><input aria-label={t('vault.search')} value={vaultQuery} placeholder={t('vault.search')} onChange={(event) => setVaultQuery(event.target.value)} /></label>
+              <code className="json-vault__root visually-hidden">{vault.rootPath}</code>
+              <label className="json-vault__search" title={vault.rootPath}><Search /><input aria-label={t('vault.search')} value={vaultQuery} placeholder={t('vault.search')} onChange={(event) => setVaultQuery(event.target.value)} /></label>
               <div className="json-vault__list-controls">
                 <label><input type="checkbox" checked={vaultIncludeContent} onChange={(event) => setVaultIncludeContent(event.target.checked)} />{t('vault.searchContent')}</label>
                 <select aria-label={t('vault.sort')} value={vaultSort} onChange={(event) => setVaultSort(event.target.value as VaultListSort)}>
                   <option value="name">{t('vault.sortName')}</option>
                   <option value="modified">{t('vault.sortModified')}</option>
                 </select>
-                <details className="json-toolbar-more json-vault-more">
+                <details ref={moreMenuRef} className="json-toolbar-more json-vault-more">
                   <summary className="icon-button" aria-label={t('vault.more')} title={t('vault.more')}><MoreHorizontal /></summary>
-                  <div>
-                    <button type="button" disabled={!vaultSelection || multipleVaultSelection || vaultBusy} onClick={() => void renameVaultEntry()}>{t('vault.rename')}</button>
-                    <button type="button" disabled={!vaultFilePaths().length || vaultBusy} onClick={() => void exportSelectedVaultFile()}>{t('vault.export')}</button>
-                    <button type="button" disabled={vaultBusy} onClick={() => void refreshVault(false)}>{t('vault.refresh')}</button>
-                    <button type="button" disabled={vaultBusy} onClick={() => void openVaultFolder()}>{t('vault.openFolder')}</button>
+                  <div onClickCapture={(event) => {
+                    if (event.target instanceof Element && event.target.closest('button:enabled') && moreMenuRef.current) {
+                      moreMenuRef.current.open = false
+                    }
+                  }}>
+                    <button type="button" disabled={!selectedEntry || vaultBusy} onClick={() => void renameVaultEntry(selectedEntry)}><Pencil />{t('vault.rename')}</button>
+                    <button type="button" disabled={!selectedEntry || vaultBusy} onClick={() => void moveVaultEntry(undefined, selectedEntry)}><Move />{t('vault.contextMove')}</button>
+                    <button type="button" disabled={!vaultFilePaths().length || vaultBusy} onClick={() => void duplicateVaultDocument()}><Copy />{t('vault.contextDuplicate')}</button>
+                    <button type="button" disabled={!vaultFilePaths().length || vaultBusy} onClick={() => void exportSelectedVaultFile()}><Download />{t('vault.export')}</button>
+                    {emptyWorkspace && <button type="button" disabled={vaultBusy} onClick={() => void chooseVault()}><FolderOpen />{t('action.switchVault')}</button>}
+                    <button type="button" disabled={vaultBusy} onClick={() => void disconnectVault()}><Unplug />{t('vault.disconnect')}</button>
+                    <button type="button" disabled={vaultBusy} onClick={() => void refreshVault(false)}><RefreshCw />{t('vault.refresh')}</button>
+                    <button type="button" disabled={vaultBusy} onClick={() => void openVaultFolder()}><FolderOpen />{t('vault.openFolder')}</button>
                   </div>
                 </details>
               </div>
+              <VaultTreeActions className="json-vault__actions"
+                create={{ label: t('vault.new'), disabled: vaultBusy, onClick: () => void createVaultDocument() }}
+                folder={{ label: t('vault.newFolder'), disabled: vaultBusy, onClick: () => void createVaultDirectory() }}
+                save={{ label: t('vault.save'), active: vaultDirty, disabled: vaultBusy, onClick: () => void saveVaultDocument() }}
+                remove={{ label: t('vault.recover'), disabled: !selectedEntry || vaultBusy, onClick: () => void deleteVaultEntry(selectedEntry) }}
+                git={{ label: t('git.open'), badge: vault.git.changedFiles, disabled: vaultBusy || gitBusy, onClick: (event) => {
+                  gitOpener.current = event.currentTarget
+                  void loadGitDetails()
+                } }}
+                expanded={jsonExpandMode === 'expandAll'}
+                toggle={{ label: t(jsonExpandMode === 'expandAll' ? 'vault.collapseAll' : 'vault.expandAll'), disabled: vaultBusy,
+                  onClick: () => void save((current) => ({ ...current, vault: { ...current.vault, jsonTreeExpandMode: jsonExpandMode === 'expandAll' ? 'collapseAll' : 'expandAll' } })) }}
+                locate={{ label: t('vault.locate'), disabled: !vaultLocatePath || vaultBusy, onClick: () => {
+                  setVaultQuery('')
+                  setVaultSelection({ path: vaultLocatePath, kind: 'file' })
+                  vaultTree.locate(vaultLocatePath)
+                } }}
+              />
               <div
-                ref={vaultListRef}
+                ref={vaultTree.treeRef}
                 className={vaultDropTarget === '' ? 'json-vault__files json-vault__files--drop' : 'json-vault__files'}
                 role="tree"
                 aria-multiselectable="true"
@@ -1659,11 +1661,11 @@ export function JsonToolSurface() {
                     type="button"
                     role="treeitem"
                     aria-selected={selectedVaultPaths.includes(row.path)}
-                    aria-expanded={expandedFolders ? expandedFolders.has(row.path) : true}
+                    aria-expanded={expandedFolders.has(row.path)}
                     aria-level={row.depth + 1}
                     data-path={row.path}
                     title={row.path}
-                    style={{ paddingLeft: `${row.depth * 10 + 5}px` }}
+                    style={{ paddingLeft: `${row.depth * 14 + 9}px` }}
                     disabled={vaultBusy}
                     draggable={!vaultBusy && !multipleVaultSelection}
                     onDragStart={(event) => startVaultDrag(event, { path: row.path, kind: 'folder' })}
@@ -1674,14 +1676,9 @@ export function JsonToolSurface() {
                     onClick={(event) => {
                       const entry = { path: row.path, kind: 'folder' as const }
                       if (!chooseVaultRow(entry, event)) return
-                      setExpandedFolders((current) => {
-                        const next = new Set(current ?? resolveExpandedPaths(vaultFolderPaths(vault), jsonExpandMode, row.path))
-                        if (next.has(row.path)) next.delete(row.path)
-                        else next.add(row.path)
-                        return next
-                      })
+                      vaultTree.toggle(row.path)
                     }}
-                  >{(expandedFolders ? expandedFolders.has(row.path) : true) ? <ChevronDown /> : <ChevronRight />}<FolderOpen /><span>{row.name}</span></button>
+                  >{(expandedFolders.has(row.path)) ? <ChevronDown /> : <ChevronRight />}<FolderOpen /><span>{row.name}</span></button>
                 ) : (
                   <button
                     key={row.file.relativePath}
@@ -1691,8 +1688,8 @@ export function JsonToolSurface() {
                     aria-selected={selectedVaultPaths.includes(row.file.relativePath)}
                     aria-level={row.depth + 1}
                     data-path={row.file.relativePath}
-                    title={row.file.relativePath}
-                    style={{ paddingLeft: `${row.depth * 10 + 7}px` }}
+                    title={`${row.file.relativePath} · ${formatBytes(row.file.sizeBytes)}`}
+                    style={{ paddingLeft: `${row.depth * 14 + 24}px` }}
                     disabled={vaultBusy}
                     draggable={!vaultBusy && !multipleVaultSelection}
                     onDragStart={(event) => startVaultDrag(event, { path: row.file.relativePath, kind: 'file' })}
@@ -1701,28 +1698,14 @@ export function JsonToolSurface() {
                     onClick={(event) => {
                       const entry = { path: row.file.relativePath, kind: 'file' as const }
                       if (!chooseVaultRow(entry, event)) return
-                      void openVaultDocument(entry.path)
+                      if (entry.path !== vaultLocatePath) void openVaultDocument(entry.path)
                     }}
                   >
-                    <span>{row.name}{vaultDocument?.relativePath === row.file.relativePath && vaultDirty && <i className="json-vault__dirty" />}</span><small>{formatBytes(row.file.sizeBytes)}</small>
+                    <span>{row.name.replace(/\.json$/i, '')}{vaultDocument?.relativePath === row.file.relativePath && vaultDirty && <i className="json-vault__dirty" />}</span>
                   </button>
                 )) : <p className="json-vault__empty">{t(vaultQuery.trim() ? 'vault.noMatches' : 'vault.empty')}</p>}
               </div>
               {multipleVaultSelection && <div className="json-vault__selection">{t('vault.selected', { count: selectedVaultPaths.length })}</div>}
-              <div className="json-vault__actions">
-                <button type="button" title={t('vault.new')} disabled={vaultBusy} onClick={() => void createVaultDocument()}><FilePlus2 /></button>
-                <button type="button" title={t('vault.newFolder')} disabled={vaultBusy} onClick={() => void createVaultDirectory()}><FolderPlus /></button>
-                <button type="button" title={t(jsonExpandMode === 'expandAll' ? 'vault.collapseAll' : 'vault.expandAll')} disabled={vaultBusy} onClick={() => void save((current) => ({ ...current, vault: { ...current.vault, jsonTreeExpandMode: current.vault.jsonTreeExpandMode === 'expandAll' ? 'collapseAll' : 'expandAll' } }))}>{jsonExpandMode === 'expandAll' ? <FoldVertical /> : <UnfoldVertical />}</button>
-                <button type="button" title={t('vault.locate')} disabled={!vaultLocatePath || vaultBusy} onClick={() => { setVaultQuery(''); setVaultSelection({ path: vaultLocatePath, kind: 'file' }); setExpandedFolders((current) => ensureAncestorsExpanded(current ?? new Set(), vaultLocatePath)); setLocateVaultRequest((value) => value + 1) }}><LocateFixed /></button>
-                <button type="button" title={t('vault.move')} disabled={!vaultSelection || multipleVaultSelection || vaultBusy} onClick={() => void moveVaultEntry()}><Pencil /></button>
-                <button type="button" title={t('vault.duplicate')} disabled={!vaultFilePaths().length || vaultBusy} onClick={() => void duplicateVaultDocument()}><Copy /></button>
-                <button type="button" title={t('vault.recover')} disabled={!vaultSelection || multipleVaultSelection || vaultBusy} onClick={() => void deleteVaultEntry()}><Trash2 /></button>
-                <button type="button" title={t('git.open')} aria-label={t('git.open')} disabled={vaultBusy || gitBusy} onClick={(event) => {
-                  gitOpener.current = event.currentTarget
-                  void loadGitDetails()
-                }}><GitBranch />{vault.git.changedFiles > 0 && <span className="json-vault-git-badge">{vault.git.changedFiles > 99 ? '99+' : vault.git.changedFiles}</span>}</button>
-                <button type="button" title={t('vault.disconnect')} disabled={vaultBusy} onClick={() => void disconnectVault()}><Unplug /></button>
-              </div>
             </>
           ) : (
             <div className="json-vault__empty json-vault__empty--setup">
@@ -2006,10 +1989,6 @@ export function JsonToolSurface() {
   )
 }
 
-type VaultRow =
-  | { kind: 'folder'; path: string; name: string; depth: number }
-  | { kind: 'file'; file: VaultSnapshot['files'][number]; name: string; depth: number }
-
 function editorText(content: string): string {
   return content.replace(/\r\n?/g, '\n')
 }
@@ -2024,32 +2003,8 @@ function unusedSnippetPath(name: string, selection: VaultSelection | undefined, 
   return path
 }
 
-function vaultFolderPaths(snapshot: VaultSnapshot): string[] {
-  return buildVaultRows(snapshot.files, snapshot.directories)
-    .flatMap((row) => row.kind === 'folder' ? [row.path] : [])
-}
-
-function buildVaultRows(files: VaultSnapshot['files'], directories: VaultSnapshot['directories']): VaultRow[] {
-  const folders = new Set(directories)
-  for (const file of files) {
-    const segments = file.relativePath.split('/')
-    for (let depth = 0; depth < segments.length - 1; depth += 1) {
-      folders.add(segments.slice(0, depth + 1).join('/'))
-    }
-  }
-  const rows: VaultRow[] = [...folders].map((path) => {
-    const segments = path.split('/')
-    return { kind: 'folder', path, name: segments.at(-1) ?? path, depth: segments.length - 1 }
-  })
-  rows.push(...files.map((file) => {
-    const segments = file.relativePath.split('/')
-    return { kind: 'file' as const, file, name: segments.at(-1) ?? file.relativePath, depth: segments.length - 1 }
-  }))
-  return rows.sort((left, right) => {
-    const leftPath = left.kind === 'folder' ? left.path : left.file.relativePath
-    const rightPath = right.kind === 'folder' ? right.path : right.file.relativePath
-    return leftPath.localeCompare(rightPath)
-  })
+function vaultRowPath(row: VaultListRow): string {
+  return row.kind === 'folder' ? row.path : row.file.relativePath
 }
 
 function formatBytes(value: number): string {

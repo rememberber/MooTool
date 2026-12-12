@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, Folder, FolderOpen } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { QuickNote, QuickNoteFolder } from '../../platform/contracts/localData'
 import type { VaultTreeExpandMode } from '../../platform/contracts/settings'
-import { ancestorDirectoryPaths, resolveExpandedPaths } from '../../shared/vaultTreeExpand'
-import { selectTreePaths, type SelectionGesture } from '../../shared/vaultSelection'
+import { ancestorDirectoryPaths } from '../../shared/vaultTreeExpand'
+import { useVaultTree } from '../../shared/useVaultTree'
+import type { SelectionGesture } from '../../shared/vaultSelection'
 
 export type NoteTreeAction = 'rename' | 'move' | 'duplicate' | 'export' | 'info' | 'delete' | 'reveal'
 
@@ -110,13 +111,14 @@ export function canMoveToDirectory(relativePath: string, targetDirectory: string
     && !targetDirectory.startsWith(`${relativePath}/`)
 }
 
-export function QuickNoteTree({ nodes, activeId, selectedFolder, selectedPath, expandMode, locateRequest = 0, onOpenNote, onSelectFolder, onMove, onAction, onGit, labels, gitLabel, selectedLabel }: {
+export function useNoteTree(nodes: NoteTreeNode[], mode: VaultTreeExpandMode, activePath: string) {
+  const directories = useMemo(() => directoryPaths(nodes), [nodes])
+  return useVaultTree(directories, mode, activePath, (expanded) => visibleNotes(nodes, expanded), (node) => node.path)
+}
+
+export function QuickNoteTree({ nodes, tree, onOpenNote, onSelectFolder, onMove, onAction, onGit, labels, gitLabel }: {
   nodes: NoteTreeNode[]
-  activeId: string
-  selectedFolder: string
-  selectedPath: string
-  expandMode: VaultTreeExpandMode
-  locateRequest?: number
+  tree: ReturnType<typeof useNoteTree>
   onOpenNote(note: QuickNote): void
   onSelectFolder(path: string): void
   onMove(node: NoteTreeNode, targetDirectory: string): void
@@ -124,44 +126,12 @@ export function QuickNoteTree({ nodes, activeId, selectedFolder, selectedPath, e
   onGit(): void
   labels: Record<NoteTreeAction, string>
   gitLabel: string
-  selectedLabel?(count: number): string
 }) {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const { expanded, paths: selectedPaths, treeRef } = tree
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<{ node: NoteTreeNode; paths: string[]; left: number; top: number } | null>(null)
-  const [selectedPaths, setSelectedPaths] = useState<string[]>([])
-  const selectionAnchor = useRef('')
   const menuRef = useRef<HTMLDivElement>(null)
-  const treeRef = useRef<HTMLDivElement>(null)
-  const handledLocate = useRef(0)
-  const knownDirectories = useRef(new Set<string>())
-  const appliedMode = useRef<VaultTreeExpandMode | null>(null)
   const draggedPath = useRef('')
-  useEffect(() => {
-    const paths = directoryPaths(nodes)
-    if (appliedMode.current !== expandMode) {
-      appliedMode.current = expandMode
-      knownDirectories.current = new Set(paths)
-      setExpanded(resolveExpandedPaths(paths, expandMode, selectedPath))
-      return
-    }
-    const fresh = paths.filter((path) => !knownDirectories.current.has(path))
-    knownDirectories.current = new Set(paths)
-    setExpanded((current) => {
-      const next = new Set(current)
-      if (expandMode === 'expandAll') fresh.forEach((path) => next.add(path))
-      for (const path of ancestorDirectoryPaths(selectedPath)) next.add(path)
-      return next
-    })
-  }, [expandMode, nodes, selectedPath])
-  useEffect(() => {
-    if (!locateRequest || handledLocate.current === locateRequest || !selectedPath) return
-    const row = treeRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(selectedPath)}"]`)
-    if (!row) return
-    handledLocate.current = locateRequest
-    row.focus({ preventScroll: true })
-    row.scrollIntoView({ block: 'nearest' })
-  }, [expanded, locateRequest, nodes, selectedPath])
   useEffect(() => {
     if (!contextMenu) return
     const close = () => setContextMenu(null)
@@ -173,25 +143,9 @@ export function QuickNoteTree({ nodes, activeId, selectedFolder, selectedPath, e
       document.removeEventListener('keydown', closeOnEscape)
     }
   }, [contextMenu])
-  const visiblePaths = visibleNotePaths(nodes, expanded)
-  const visibleKey = visiblePaths.join('\n')
-  useEffect(() => {
-    setSelectedPaths((current) => {
-      const next = current.filter((path) => visiblePaths.includes(path))
-      return next.length === current.length ? current : next
-    })
-  }, [visibleKey])
-  function chooseNode(node: NoteTreeNode, gesture: SelectionGesture): boolean {
-    setSelectedPaths((current) => selectTreePaths(current, node.path, selectionAnchor.current, visiblePaths, gesture))
-    if (!gesture.shiftKey) selectionAnchor.current = node.path
-    return !gesture.ctrlKey && !gesture.metaKey && !gesture.shiftKey
-  }
   function openContextMenu(node: NoteTreeNode, left: number, top: number): void {
     const paths = selectedPaths.includes(node.path) ? selectedPaths : [node.path]
-    if (!selectedPaths.includes(node.path)) {
-      setSelectedPaths(paths)
-      selectionAnchor.current = node.path
-    }
+    if (!selectedPaths.includes(node.path)) tree.selectOnly(node.path)
     setContextMenu({ node, paths, left, top })
   }
   function selectedFiles(paths: string[]): NoteTreeNode[] {
@@ -227,17 +181,10 @@ export function QuickNoteTree({ nodes, activeId, selectedFolder, selectedPath, e
           key={node.path}
           node={node}
           depth={0}
-          activeId={activeId}
-          selectedFolder={selectedFolder}
           expanded={expanded}
           selectedPaths={selectedPaths}
           dropTarget={dropTarget}
-          onToggle={(path) => setExpanded((current) => {
-            const next = new Set(current)
-            if (next.has(path)) next.delete(path)
-            else next.add(path)
-            return next
-          })}
+          onToggle={tree.toggle}
           onOpenNote={onOpenNote}
           onSelectFolder={onSelectFolder}
           onDragPath={(path) => { draggedPath.current = path }}
@@ -245,11 +192,10 @@ export function QuickNoteTree({ nodes, activeId, selectedFolder, selectedPath, e
           onDragEnd={() => { draggedPath.current = ''; setDropTarget(null) }}
           onDragHover={setDropTarget}
           onDropNode={moveDropped}
-          onChoose={chooseNode}
+          onChoose={(node, gesture) => tree.select(node.path, gesture)}
           onContextMenu={openContextMenu}
         />
       ))}
-      {selectedPaths.length > 1 && selectedLabel && <div className="quick-note-tree__selection">{selectedLabel(selectedPaths.length)}</div>}
       {contextMenu && createPortal(
         <div
           ref={menuRef}
@@ -282,8 +228,8 @@ export function QuickNoteTree({ nodes, activeId, selectedFolder, selectedPath, e
   )
 }
 
-function visibleNotePaths(nodes: NoteTreeNode[], expanded: ReadonlySet<string>): string[] {
-  return nodes.flatMap((node) => [node.path, ...(node.kind === 'directory' && expanded.has(node.path) ? visibleNotePaths(node.children, expanded) : [])])
+function visibleNotes(nodes: NoteTreeNode[], expanded: ReadonlySet<string>): NoteTreeNode[] {
+  return nodes.flatMap((node) => [node, ...(node.kind === 'directory' && expanded.has(node.path) ? visibleNotes(node.children, expanded) : [])])
 }
 
 function directoryPaths(nodes: NoteTreeNode[]): string[] {
@@ -299,11 +245,9 @@ function findNode(nodes: NoteTreeNode[], path: string): NoteTreeNode | undefined
   return undefined
 }
 
-function TreeNode({ node, depth, activeId, selectedFolder, expanded, selectedPaths, dropTarget, onToggle, onOpenNote, onSelectFolder, onDragPath, canDrop, onDragEnd, onDragHover, onDropNode, onChoose, onContextMenu }: {
+function TreeNode({ node, depth, expanded, selectedPaths, dropTarget, onToggle, onOpenNote, onSelectFolder, onDragPath, canDrop, onDragEnd, onDragHover, onDropNode, onChoose, onContextMenu }: {
   node: NoteTreeNode
   depth: number
-  activeId: string
-  selectedFolder: string
   expanded: ReadonlySet<string>
   selectedPaths: string[]
   dropTarget: string | null
@@ -319,15 +263,19 @@ function TreeNode({ node, depth, activeId, selectedFolder, expanded, selectedPat
   onContextMenu(node: NoteTreeNode, left: number, top: number): void
 }) {
   const open = node.kind === 'directory' && expanded.has(node.path)
-  const active = node.kind === 'file' ? node.note?.id === activeId : selectedFolder === node.path
   const selected = selectedPaths.includes(node.path)
   const dropping = node.kind === 'directory' && dropTarget === node.path
   return (
-    <div role="treeitem" aria-expanded={node.kind === 'directory' ? open : undefined} aria-selected={selected || active}>
+    <div role="none">
       <button
+        role="treeitem"
+        title={node.path}
+        aria-level={depth + 1}
+        aria-expanded={node.kind === 'directory' ? open : undefined}
+        aria-selected={selected}
         data-path={node.path}
-        className={`quick-note-tree__row${active ? ' quick-note-tree__row--active' : ''}${selected ? ' quick-note-tree__row--selected' : ''}${dropping ? ' quick-note-tree__row--drop' : ''}`}
-        style={{ paddingInlineStart: `${8 + depth * 16}px`, color: node.kind === 'file' ? noteColor(node.note?.color) : undefined }}
+        className={`quick-note-tree__row${selected ? ' quick-note-tree__row--selected' : ''}${dropping ? ' quick-note-tree__row--drop' : ''}`}
+        style={{ paddingInlineStart: `${7 + depth * 15}px`, color: node.kind === 'file' ? noteColor(node.note?.color) : undefined }}
         type="button"
         draggable={selectedPaths.length <= 1}
         onDragStart={(event) => {
@@ -370,7 +318,7 @@ function TreeNode({ node, depth, activeId, selectedFolder, expanded, selectedPat
         {node.kind === 'directory'
           ? open ? <ChevronDown size={14} /> : <ChevronRight size={14} />
           : <span className="quick-note-tree__spacer" />}
-        {node.kind === 'directory' ? open ? <FolderOpen size={15} /> : <Folder size={15} /> : <FileText size={15} />}
+        {node.kind === 'directory' && (open ? <FolderOpen size={16} /> : <Folder size={16} />)}
         <span>{node.name}</span>
       </button>
       {open && node.children.map((child) => (
@@ -378,8 +326,6 @@ function TreeNode({ node, depth, activeId, selectedFolder, expanded, selectedPat
           key={child.path}
           node={child}
           depth={depth + 1}
-          activeId={activeId}
-          selectedFolder={selectedFolder}
           expanded={expanded}
           selectedPaths={selectedPaths}
           dropTarget={dropTarget}

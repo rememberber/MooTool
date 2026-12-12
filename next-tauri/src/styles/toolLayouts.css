@@ -368,21 +368,12 @@
   background: var(--navigation-hover, rgb(0 0 0 / 4%));
 }
 
-.quick-note-workbench .quick-note-sidebar {
-  grid-template-rows: auto auto auto minmax(0, 1fr);
-}
-
-.quick-note-tree-scroll {
-  min-height: 0;
-  overflow: auto;
-}
-
 .quick-note-tree__row {
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
-  min-height: 30px;
+  min-height: 34px;
   padding-inline-end: 8px;
   color: var(--text-body);
   background: transparent;
@@ -397,17 +388,7 @@
   background: var(--navigation-hover, rgb(0 0 0 / 4%));
 }
 
-.quick-note-tree__row--selected {
-  background: var(--navigation-hover, rgb(0 0 0 / 6%));
-}
-
-.quick-note-tree__selection {
-  margin: 6px 8px;
-  color: var(--text-muted, #667085);
-  font-size: 12px;
-}
-
-.quick-note-tree__row--active,
+.quick-note-tree__row--selected,
 .quick-note-tree__row--drop,
 .quick-note-tree--drop {
   color: var(--text-strong);

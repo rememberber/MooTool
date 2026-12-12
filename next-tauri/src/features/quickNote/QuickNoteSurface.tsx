@@ -14,26 +14,17 @@ import {
   ListOrdered,
   ListTree,
   FileInput,
-  FilePlus2,
-  FoldVertical,
   Folder,
   FolderOpen,
-  FolderPlus,
-  GitBranch,
   ImagePlus,
-  LocateFixed,
   NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
   Palette,
-  Pencil,
   Replace,
-  Save,
   Search,
   Sparkles,
-  Trash2,
   TriangleAlert,
-  UnfoldVertical,
   WandSparkles,
   X
 } from 'lucide-react'
@@ -82,7 +73,8 @@ import { renderQuickNoteMarkdown, sanitizeQuickNotePreview } from './quickNoteMa
 import { quickReplaceActionIds, runQuickReplace, type QuickReplaceActionId } from './quickReplace'
 import { quickNoteMessages } from './quickNoteMessages'
 import { QuickNoteGitPanel } from './QuickNoteGitPanel'
-import { buildNoteTree, canMoveToDirectory, QuickNoteTree, type NoteSort, type NoteTreeAction, type NoteTreeNode } from './QuickNoteTree'
+import { VaultTreeActions } from '../../shared/VaultTreeActions'
+import { useNoteTree, buildNoteTree, canMoveToDirectory, QuickNoteTree, type NoteSort, type NoteTreeAction, type NoteTreeNode } from './QuickNoteTree'
 
 interface Draft {
   content: string
@@ -142,7 +134,7 @@ export function QuickNoteSurface() {
   const [query, setQuery] = useState('')
   const [includeContent, setIncludeContent] = useState(true)
   const [noteSort, setNoteSort] = useState<NoteSort>('modified')
-  const [locateRequest, setLocateRequest] = useState(0)
+  const [gitChangeCount, setGitChangeCount] = useState(0)
   const [viewMode, setViewMode] = useState<ViewMode>('editor')
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -225,6 +217,8 @@ export function QuickNoteSurface() {
     () => buildNoteTree(notes, folders, query, '', { includeContent, sort: noteSort }),
     [folders, includeContent, noteSort, notes, query]
   )
+  const tree = useNoteTree(noteTree, treeExpanded, activeTreePath)
+  const selectedNode = tree.paths.length === 1 ? tree.rows.find((node) => node.path === tree.paths[0]) : undefined
   const matchCount = useMemo(() => findAllMatches(draft.content, find, findOptions).length, [draft.content, find, findOptions])
   const stats = useMemo(() => documentStats(draft.content), [draft.content])
   const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
@@ -246,7 +240,7 @@ export function QuickNoteSurface() {
     if (!await selectNote(imported)) return
     importedSelection.current = loadedWorkspace.current !== workspace
     rememberVaultSelection('quickNote', workspace, path)
-    setLocateRequest((value) => value + 1)
+    tree.locate(path)
   }, fail)
 
   useOperationRestore('quick-note', (entry) => {
@@ -319,6 +313,23 @@ export function QuickNoteSurface() {
     }).catch((cause: unknown) => { if (!disposed) fail(cause) })
     return () => { disposed = true; unlisten?.() }
   }, [settingsReady, workspace])
+
+  useEffect(() => {
+    if (!workspaceLoaded || !treeOpen || gitOpen) return
+    let cancelled = false
+    const refresh = () => {
+      void quickNoteGitApi.status().then((status) => {
+        if (!cancelled) setGitChangeCount(status.changes.length)
+      }).catch(() => { if (!cancelled) setGitChangeCount(0) })
+    }
+    const timer = window.setTimeout(refresh, 200)
+    window.addEventListener('focus', refresh)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [workspace, workspaceLoaded, treeOpen, gitOpen, diskRevision, notes, folders])
 
   const applyDiskUpdate = useEffectEvent(reconcileNotes)
   useEffect(() => {
@@ -717,6 +728,7 @@ export function QuickNoteSurface() {
   async function submitCreateFolder(): Promise<void> {
     const name = createName.trim()
     if (!name || busy) return
+    if (dirty && activeNote && !await persistDraft(false)) return
     setBusy(true)
     try {
       const parent = folderFilter === '*' ? '' : folderFilter
@@ -781,12 +793,6 @@ export function QuickNoteSurface() {
   function openRename(node: NoteTreeNode): void {
     const currentName = node.kind === 'file' ? (node.note?.id === activeId ? draft.title : node.note?.title ?? node.name) : node.name
     setEntryAction({ mode: 'rename', node, value: currentName })
-  }
-
-  function openRenameFolder(): void {
-    if (!folderFilter || folderFilter === '*') return
-    const name = folderFilter.split('/').pop() ?? folderFilter
-    openRename({ name, path: folderFilter, kind: 'directory', children: [] })
   }
 
   function openMove(node: NoteTreeNode): void {
@@ -918,19 +924,6 @@ export function QuickNoteSurface() {
         setDraft((current) => ({ ...current, folderPath: `${nextPath}${current.folderPath.slice(node.path.length)}` }))
       }
       succeed('notice.moved', { path: nextPath })
-    } catch (cause) { fail(cause) }
-  }
-
-  async function renameFolder(): Promise<void> {
-    openRenameFolder()
-  }
-
-  async function removeFolder(): Promise<void> {
-    if (folderFilter === '*' || !folderFilter || !await dialog.confirm(t('confirm.deleteFolder', { path: folderFilter }), { dangerous: true })) return
-    try {
-      const moved = await localDataApi.deleteNoteFolder(folderFilter)
-      recordQuickNoteActivity('Delete Quick Note entry')
-      await reloadWorkspaceAfterDelete({ key: 'notice.folderDeleted', values: { count: moved } })
     } catch (cause) { fail(cause) }
   }
 
@@ -1196,10 +1189,6 @@ export function QuickNoteSurface() {
         <span />
         {previousDrafts.length > 0 && <button type="button" onClick={() => void copyPreviousDraft()}><CopyPlus />{t('toolbar.copyPreviousDraft')}</button>}
         <button type="button" disabled={!activeNote} onClick={() => { if (findVisible) { setFindVisible(false); setReplacedCount(0) } else openFind() }}><Search />{t('toolbar.findReplace')}</button>
-        <button type="button" onClick={(event) => {
-          event.currentTarget.focus()
-          setGitOpen(true)
-        }}><GitBranch />{t('tree.git')}</button>
       </section>
       <QuickNoteWorkspace treeOpen={treeOpen} replaceOpen={quickReplaceOpen} replace={(
         <aside className="quick-replace-panel" onKeyDown={(event) => {
@@ -1217,7 +1206,6 @@ export function QuickNoteSurface() {
           <div className="quick-note-search">
             <Search />
             <input aria-label={t('search.placeholder')} value={query} placeholder={t('search.placeholder')} onChange={(event) => setQuery(event.target.value)} />
-            <button type="button" aria-label={t('search.new')} onClick={openCreateNote}><FilePlus2 /></button>
           </div>
           <div className="quick-note-list-controls">
             <label><input type="checkbox" checked={includeContent} onChange={(event) => setIncludeContent(event.target.checked)} />{t('search.content')}</label>
@@ -1227,34 +1215,34 @@ export function QuickNoteSurface() {
               <option value="name">{t('search.sort.name')}</option>
             </select>
           </div>
-          <section className="quick-note-folders" aria-label={t('folder.tree')}>
-            <header>
-              <strong><Folder />{t('folder.tree')}</strong>
-              <span>
-                <button type="button" aria-label={t('folder.create')} onClick={openCreateFolder}><FolderPlus /></button>
-                <button type="button" aria-label={t('folder.rename')} disabled={!folderFilter} onClick={() => void renameFolder()}><Pencil /></button>
-                <button type="button" aria-label={t('folder.delete')} disabled={!folderFilter} onClick={() => void removeFolder()}><Trash2 /></button>
-                <button type="button" aria-label={t(treeExpanded === 'expandAll' ? 'tree.collapseAll' : 'tree.expandAll')} onClick={() => void save((current) => ({ ...current, vault: { ...current.vault, quickNoteTreeExpandMode: current.vault.quickNoteTreeExpandMode === 'expandAll' ? 'collapseAll' : 'expandAll' } }))}>{treeExpanded === 'expandAll' ? <FoldVertical /> : <UnfoldVertical />}</button>
-                <button type="button" aria-label={t('tree.locate')} disabled={!activeNote} onClick={() => { setQuery(''); setLocateRequest((value) => value + 1) }}><LocateFixed /></button>
-              </span>
-            </header>
-          </section>
+          <VaultTreeActions className="quick-note-tree-actions"
+            create={{ label: t('search.new'), onClick: openCreateNote }}
+            folder={{ label: t('folder.create'), onClick: openCreateFolder }}
+            save={{ label: t('action.save'), active: dirty, disabled: !activeNote || busy || Boolean(diskConflict), onClick: () => void persistDraft(true) }}
+            remove={{ label: t('action.delete'), disabled: !selectedNode || busy || Boolean(diskConflict),
+              onClick: () => { if (selectedNode) void deleteTreeNode(selectedNode) } }}
+            git={{ label: t('tree.git'), badge: gitChangeCount, onClick: (event) => {
+              event.currentTarget.focus()
+              setGitOpen(true)
+            } }}
+            expanded={treeExpanded === 'expandAll'}
+            toggle={{ label: t(treeExpanded === 'expandAll' ? 'tree.collapseAll' : 'tree.expandAll'),
+              onClick: () => void save((current) => ({ ...current, vault: { ...current.vault, quickNoteTreeExpandMode: treeExpanded === 'expandAll' ? 'collapseAll' : 'expandAll' } })) }}
+            locate={{ label: t('tree.locate'), disabled: !activeNote, onClick: () => {
+              setQuery('')
+              if (activeNote) setFolderFilter(activeNote.folderPath)
+              tree.locate(activeTreePath)
+            } }}
+          />
+          {tree.paths.length > 1 && <div className="quick-note-tree__selection">{t('tree.selected', { count: tree.paths.length })}</div>}
           <div className="quick-note-tree-scroll">
             <QuickNoteTree
               nodes={noteTree}
-              activeId={activeId}
-              selectedFolder={folderFilter}
-              selectedPath={activeTreePath}
-              expandMode={treeExpanded}
-              locateRequest={locateRequest}
-              onOpenNote={(note) => {
-                setFolderFilter(note.folderPath)
-                void selectNote(note)
-              }}
+              tree={tree}
+              onOpenNote={(note) => { if (note.id !== activeId) void selectNote(note) }}
               onSelectFolder={(path) => { void selectFolder(path) }}
               onMove={(node, targetDirectory) => { void moveTreeNode(node, targetDirectory) }}
               onAction={(node, action, files) => { void runTreeAction(node, action, files) }}
-              selectedLabel={(count) => t('tree.selected', { count })}
               labels={{
                 rename: t('tree.rename'),
                 move: t('tree.move'),
@@ -1284,8 +1272,6 @@ export function QuickNoteSurface() {
                 aria-pressed={outlineVisible} aria-controls={outlineVisible ? outlineId : undefined}
                 onClick={() => setOutlineOpen((open) => !open)}><ListTree /></button>
             )}
-            <button className="secondary-button quick-note-delete" type="button" disabled={!activeNote || busy || Boolean(diskConflict)} onClick={() => void remove()}><Trash2 />{t('action.delete')}</button>
-            <button className="primary-button" type="button" disabled={!activeNote || !dirty || busy || Boolean(diskConflict)} onClick={() => void persistDraft(true)}><Save />{t(busy ? 'action.saving' : 'action.save')}</button>
           </header>
           <div className="quick-note-editor-tools">
             <button type="button" title={t('format.bold')} disabled={!activeNote} onClick={() => insertMarkdown('**', '**', t('format.text'))}><Bold /></button>

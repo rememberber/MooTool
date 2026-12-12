@@ -1248,6 +1248,47 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
               && document.querySelector('.json-editor .cm-content')?.textContent === '{"fixture": 9007199254740993,  "fixture": true}')
         "#).await?,
         "JSON workbench could not open the imported JSON",
+    )?;
+    verify_vault_locate(&webview, "Imported Next Electron/Project/imported.json").await
+}
+
+async fn verify_vault_locate(webview: &tauri::Webview, path: &str) -> Result<(), String> {
+    webview
+        .eval(
+            r#"
+        document.querySelector('[data-path="Imported Next Electron"]').dispatchEvent(
+            new MouseEvent('click', { bubbles: true, ctrlKey: true })
+        )
+    "#,
+        )
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            webview,
+            r#"
+            document.querySelectorAll('[role="treeitem"][aria-selected="true"]').length === 2
+              && document.querySelectorAll('.vault-tree-actions button').length === 7
+        "#,
+        )
+        .await?,
+        "Vault tree could not select a second item",
+    )?;
+    webview
+        .eval("document.querySelector('.vault-tree-actions button:last-child').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            webview,
+            &format!(
+                r#"
+            document.querySelectorAll('[role="treeitem"][aria-selected="true"]').length === 1
+              && document.activeElement?.dataset.path === {path:?}
+              && document.activeElement?.getAttribute('aria-selected') === 'true'
+        "#
+            ),
+        )
+        .await?,
+        "Locating the open file did not restore focus and single selection",
     )
 }
 
@@ -1392,7 +1433,8 @@ async fn verify_quick_note_import(
         .ok_or("Quick Note WebView is unavailable")?;
     webview.eval(r#"document.querySelector('[data-path="Imported Next Electron/Guides/Guide.md"]').click()"#)
         .map_err(|error| error.to_string())?;
-    wait_for_quick_note_fixture(state, imported, content, 2).await
+    wait_for_quick_note_fixture(state, imported, content, 2).await?;
+    verify_vault_locate(&webview, imported).await
 }
 
 async fn verify_quick_note_workspace_bootstrap(

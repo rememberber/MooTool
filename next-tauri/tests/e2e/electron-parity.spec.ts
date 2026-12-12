@@ -1035,6 +1035,131 @@ test('workspace shortcuts use the saved combinations and Escape returns to the a
   await expect(editor).toHaveText('Keep the workspace')
 })
 
+test.describe('Vault tree actions', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const titles = [...Array.from({ length: 35 }, (_, index) => 'entry-' + String(index).padStart(2, '0')), 'zz-current']
+      localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+        general: { language: 'en-US' }, vault: { jsonTreeExpandMode: 'expandAll', quickNoteTreeExpandMode: 'expandAll' }
+      }))
+      localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify(titles.map((title, index) => ({
+        id: `folder/deep/${title}.txt`, relativePath: `folder/deep/${title}.txt`, folderPath: 'folder/deep',
+        title, content: title, syntax: 'text/plain', createdAt: index + 1, updatedAt: index + 1
+      }))))
+    })
+    await page.route(/\/src\/platform\/api\/vaultApi\.ts(?:\?|$)/, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        const notes = JSON.parse(localStorage.getItem('mootool-next-tauri:quick-notes:v1'));
+        const files = new Map(notes.map(note => [note.relativePath.replace(/txt$/, 'json'), JSON.stringify({ title: note.title })]));
+        vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath: '/fixtures/json', directories: ['folder', 'folder/deep'],
+          files: [...files.keys()].map(relativePath => ({ relativePath, sizeBytes: 24, modifiedAt: 1 })) });
+        vaultApi.read = async relativePath => ({ relativePath, content: files.get(relativePath), fingerprint: relativePath, modifiedAt: 1 });
+        vaultApi.save = async ({ relativePath, content }) => { files.set(relativePath, content); return vaultApi.read(relativePath); };
+      ` })
+    })
+  })
+
+  for (const tool of ['json', 'quick-note']) {
+    test(`${tool} restores focus, selection and the Shift anchor without reopening the file`, async ({ page }) => {
+      const json = tool === 'json'
+      await page.goto('/?surface=' + tool)
+      const sidebar = page.locator(json ? '.json-vault' : '.quick-note-sidebar')
+      if (!json) await sidebar.locator('select').selectOption('name')
+      const actions = sidebar.locator('.vault-tree-actions')
+      const scroll = sidebar.locator(json ? '.json-vault__files' : '.quick-note-tree-scroll')
+      const buttons = actions.getByRole('button')
+      const locate = actions.getByRole('button', { name: 'Locate current file' })
+      const remove = actions.getByRole('button', { name: /^Delete/ })
+      const tree = sidebar.getByRole('tree')
+      const row = (name: string) => tree.locator(`[data-path="folder/deep/${name}.${json ? 'json' : 'txt'}"]`)
+      const current = row('zz-current')
+      const selected = tree.getByRole('treeitem', { selected: true })
+      const editor = page.locator(json ? '.json-editor .cm-content' : '.quick-note-content .cm-content')
+      await expect(buttons).toHaveCount(7)
+      await expect(actions).toHaveCSS('gap', '3px')
+      expect(await buttons.locator('svg').evaluateAll((icons) => icons.map(icon => [...icon.classList].at(-1)))).toEqual([
+        'lucide-file-plus-corner', 'lucide-folder-plus', 'lucide-save', 'lucide-trash-2', 'lucide-git-branch', 'lucide-fold-vertical', 'lucide-locate-fixed'
+      ])
+      await current.click()
+      await expect(editor).toContainText('zz-current')
+      await scroll.evaluate((element) => { element.scrollTop = 0 })
+      await expect(current).not.toBeInViewport()
+      await locate.click()
+      await expect(current).toBeInViewport()
+      await expect(current).toBeFocused()
+      await row('entry-00').click({ modifiers: ['ControlOrMeta'] })
+      await expect(selected).toHaveCount(2)
+      await expect(remove).toBeDisabled()
+      await locate.click()
+      await expect(selected).toHaveCount(1)
+      await expect(current).toHaveAttribute('aria-selected', 'true')
+      await expect(remove).toBeEnabled()
+      await row('entry-34').click({ modifiers: ['Shift'] })
+      await expect(selected).toHaveCount(2)
+      await expect(current).toHaveAttribute('aria-selected', 'true')
+
+      const draft = json ? '{"draft":true}' : 'changed note'
+      await editor.fill(draft)
+      await current.click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(editor).toHaveText(draft)
+      const search = sidebar.getByRole('textbox')
+      await search.fill('no-such-file')
+      await expect(current).toHaveCount(0)
+      await locate.click()
+      await expect(search).toHaveValue('')
+      await expect(current).toBeFocused()
+      await expect(current).toBeInViewport()
+      await expect(selected).toHaveCount(1)
+      await expect(editor).toHaveText(draft)
+      if (json) {
+        await tree.locator('[data-path="folder"]').click()
+        await expect(current).toHaveCount(0)
+        await locate.click()
+        await expect(current).toBeFocused()
+        await expect(current).toBeInViewport()
+        await expect(editor).toHaveText(draft)
+      }
+      await actions.getByRole('button', { name: /^Save/ }).click()
+      await expect(actions.locator('.vault-tree-actions__active')).toHaveCount(0)
+      await page.setViewportSize({ width: 760, height: 560 })
+      await expect(locate).toBeInViewport()
+      const rects = await buttons.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON()))
+      expect(rects.every((rect, index) => rect.top === rects[0].top && (index === 0 || rect.left - rects[index - 1].right === 3))).toBe(true)
+      expect(rects.at(-1)!.right).toBeLessThanOrEqual((await sidebar.boundingBox())!.x + (await sidebar.boundingBox())!.width)
+    })
+  }
+
+  test('JSON Vault more actions close on outside pointer, focus change, Escape and action', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const more = page.locator('.json-vault-more')
+    const summary = more.locator('summary')
+    const refresh = more.getByRole('button', { name: 'Refresh Vault' })
+    await expect(page.locator('.json-vault__file--active')).toBeVisible()
+    for (const outside of ['.json-vault__files', '.json-editor .cm-content']) {
+      await summary.click()
+      await expect(more).toHaveJSProperty('open', true)
+      await page.locator(outside).click({ position: { x: 2, y: 2 } })
+      await expect(more).toHaveJSProperty('open', false)
+    }
+    await summary.click()
+    await expect(more.getByRole('button', { name: 'Move', exact: true })).toBeEnabled()
+    await expect(more.getByRole('button', { name: 'Duplicate snippet' })).toBeEnabled()
+    await refresh.focus()
+    await page.keyboard.press('Escape')
+    await expect(more).toHaveJSProperty('open', false)
+    await expect(summary).toBeFocused()
+    await summary.click()
+    await more.getByRole('button', { name: 'Open Vault in file manager' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(more).toHaveJSProperty('open', false)
+    await summary.click()
+    await refresh.click()
+    await expect(more).toHaveJSProperty('open', false)
+  })
+})
+
 test('JSON filename prompts keep their draft and keyboard focus inside the dialog', async ({ page }) => {
   await page.route(/\/src\/platform\/api\/vaultApi\.ts(?:\?|$)/, async (route) => {
     const response = await route.fetch()
@@ -1273,7 +1398,7 @@ test('command imports select the exact new JSON or note even when another docume
   await palette.getByRole('button', { name: 'Import to JSON workspace' }).click()
   await expect(palette).toHaveCount(0)
   await expect(jsonEditor).toContainText('"new": 1')
-  await expect(page.locator('.json-vault').getByText('snippet (2).json', { exact: true })).toBeVisible()
+  await expect(page.locator('.json-vault [data-path="snippet (2).json"]')).toHaveText('snippet (2)')
 
   await opener.click()
   await input.fill('clipboard text Imported note fixture')
@@ -5174,7 +5299,7 @@ test('JSON workspace refreshes a changed Vault path without overwriting unsaved 
     await settingsApi.update({ ...settings, vault: { ...settings.vault, jsonPath: '/new-vault', rootDirectory: '/new-vault' } })
   })
   await expect(page.locator('.json-vault__root')).toHaveText('/new-vault')
-  await expect(page.getByText('new.json', { exact: true })).toBeVisible()
+  await expect(page.locator('.json-vault [data-path="new.json"]')).toHaveText('new')
   await expect(editor).toHaveText('{"unsaved":true}')
   await expect(page.getByText(/The Vault directory changed/)).toBeVisible()
 })
