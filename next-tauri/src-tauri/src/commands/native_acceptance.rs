@@ -1228,17 +1228,20 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
         wait_for_webview_predicate(&webview, r#"
             Boolean(document.querySelector('[data-path="Imported Next Electron/Project/imported.json"]')
               && document.querySelector('[data-path="Imported Next Electron/Project/Empty"]')
-              && document.querySelector('.json-vault__file--active .json-vault__dirty')
+              && document.querySelector('.json-vault__file--active')
+              && !document.querySelector('.json-vault__dirty')
               && document.querySelector('.json-editor .cm-content')?.textContent.includes('second command result with JSON already open'))
         "#).await?,
-        "JSON workbench did not refresh the tree and preserve the dirty editor",
+        "JSON workbench did not refresh the tree and finish saving the editor during migration",
     )?;
-    webview
-        .eval("document.querySelector('.json-vault__actions .vault-tree-actions__active').click()")
-        .map_err(|error| error.to_string())?;
+    let formatted = "{\n  \"fixture\": \"second command result with JSON already open\"\n}";
     require(
-        wait_for_webview_predicate(&webview, "Boolean(document.querySelector('.json-vault__actions button:nth-child(3):disabled') && !document.querySelector('.json-vault__dirty'))").await?,
-        "JSON workbench could not save the existing draft after migration",
+        vault.list_files()?.iter().any(|file| {
+            vault
+                .read_document(&file.relative_path)
+                .is_ok_and(|document| document.content == formatted)
+        }),
+        "JSON workbench did not automatically persist the formatted command result",
     )?;
     webview.eval(r#"document.querySelector('[data-path="Imported Next Electron/Project/imported.json"]').click()"#)
         .map_err(|error| error.to_string())?;

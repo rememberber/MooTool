@@ -1150,7 +1150,7 @@ test.describe('Vault tree actions', () => {
         await expect(current).toBeInViewport()
         await expect(editor).toHaveText(draft)
       }
-      await actions.getByRole('button', { name: /^Save/ }).click()
+      if (!json) await actions.getByRole('button', { name: /^Save/ }).click()
       await expect(actions.locator('.vault-tree-actions__active')).toHaveCount(0)
       await page.setViewportSize({ width: 760, height: 560 })
       await expect(locate).toBeInViewport()
@@ -1224,7 +1224,6 @@ test.describe('Vault tree actions', () => {
     await expect(field).toHaveValue('entry-00')
     await page.keyboard.press('Escape')
     await expect(editor).toHaveText('{"unfinished":')
-    await sidebar.getByRole('button', { name: 'Save snippet' }).click()
     await expect(sidebar.locator('.json-vault__dirty')).toHaveCount(0)
     await row('folder/deep/entry-00.json').click()
     await expect(editor).toContainText('entry-00')
@@ -5191,11 +5190,32 @@ test.describe('JSON background processing and dialogs', () => {
           ...browserSnapshot, rootPath: '/json-worker-fixture',
           files: [{ relativePath: 'sample.json', sizeBytes: 19, modifiedAt: 1 }]
         });
+        let sample = '{"item":{"count":3}}';
         vaultApi.read = async () => ({
-          relativePath: 'sample.json', content: '{"item":{"count":3}}', fingerprint: 'fixture', modifiedAt: 1
+          relativePath: 'sample.json', content: sample, fingerprint: sample, modifiedAt: 1
         });
+        vaultApi.save = async ({ content, expectedFingerprint }) => {
+          if (expectedFingerprint !== sample) throw new Error('File conflict');
+          sample = content;
+          return vaultApi.read();
+        };
       ` })
     })
+  })
+
+  test('JSON formatting shortcuts use the toolbar format and preserve undo', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    const original = '{"item":{"count":3}}'
+    await expect(editor).toHaveText(original)
+    for (const shortcut of ['Control+Shift+f', 'Meta+Shift+f', 'Meta+Alt+l']) {
+      await editor.press(shortcut)
+      await expect(editor.locator('.cm-line')).toHaveText(['{', '"item": {', '"count": 3', '}', '}'])
+      await editor.press('ControlOrMeta+z')
+      await expect(editor).toHaveText(original)
+    }
+    await editor.press('ControlOrMeta+f')
+    await expect(page.locator('.json-find input').first()).toBeFocused()
   })
 
   test('JSON resizes the docked inspector and keeps undo when opening it in a compact window', async ({ page }) => {
@@ -5588,6 +5608,70 @@ test('JSON keeps an imported draft when connecting the first Vault and cancellin
   await expect(editor).toHaveText('{"saved":true}')
   await page.locator('[data-path="draft.json"]').click()
   await expect(editor).toHaveText(draft)
+})
+
+test('JSON autosave serializes edits, blocks a failed switch and retries with the latest fingerprint', async ({ page }) => {
+  await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const rootPath = '/fixtures/idle';
+      const files = new Map([['first.json', '{}'], ['second.json', '{"other":1}']]);
+      const writes = [];
+      vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath,
+        files: [...files.keys()].map(relativePath => ({ relativePath, sizeBytes: 12, modifiedAt: 1 })) });
+      vaultApi.read = async relativePath => ({ relativePath, content: files.get(relativePath), fingerprint: files.get(relativePath), modifiedAt: 1 });
+      vaultApi.save = async ({ relativePath, content, expectedFingerprint, rootDirectory }) => {
+        writes.push([relativePath, content, expectedFingerprint]);
+        sessionStorage.setItem('json-writes', JSON.stringify(writes));
+        if (writes.length === 1) await new Promise(resolve => window.addEventListener('release-save', resolve, { once: true }));
+        if (sessionStorage.getItem('reject-save')) throw new Error('Cannot write snippet');
+        if (rootDirectory !== rootPath || files.get(relativePath) !== expectedFingerprint) throw new Error('Stale write');
+        files.set(relativePath, content);
+        return vaultApi.read(relativePath);
+      };
+    ` })
+  })
+  await page.goto('/?surface=json')
+  const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+  const writes = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('json-writes') ?? '[]'))
+  const active = page.locator('.json-vault__file--active')
+  const other = page.locator('[data-path="second.json"]')
+  const save = page.getByRole('button', { name: 'Save snippet' })
+  await expect(editor).toHaveText('{}')
+  await editor.fill('{"version":1}')
+  await expect.poll(writes).toEqual([['first.json', '{"version":1}', '{}']])
+  await editor.fill('{"version":2}')
+  await editor.fill('{"version":3}')
+  await page.evaluate(() => window.dispatchEvent(new Event('release-save')))
+  await expect.poll(writes).toEqual([
+    ['first.json', '{"version":1}', '{}'],
+    ['first.json', '{"version":3}', '{"version":1}']
+  ])
+  await expect(page.locator('.json-vault__dirty')).toHaveCount(0)
+  await expect(editor).toHaveText('{"version":3}')
+
+  await page.evaluate(() => sessionStorage.setItem('reject-save', 'true'))
+  await editor.fill('{"unfinished":')
+  await expect.poll(writes).toHaveLength(3)
+  await expect(save).toBeEnabled()
+  await other.click()
+  await expect.poll(writes).toHaveLength(4)
+  await expect(active).toHaveAttribute('data-path', 'first.json')
+  await expect(active).toHaveAttribute('aria-selected', 'true')
+  await expect(editor).toHaveText('{"unfinished":')
+  await expect(save).toBeEnabled()
+  await page.evaluate(() => sessionStorage.removeItem('reject-save'))
+  await editor.press('ControlOrMeta+s')
+  await expect(save).toBeDisabled()
+  await expect.poll(writes).toHaveLength(5)
+  await editor.fill('{"version":4}')
+  await other.click()
+  await expect(editor).toHaveText('{"other":1}')
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).toHaveText('{"other":1}')
+  expect((await writes()).at(-1)).toEqual(['first.json', '{"version":4}', '{"unfinished":'])
+  await page.locator('[data-path="first.json"]').click()
+  await expect(editor).toHaveText('{"version":4}')
 })
 
 test('JSON workspace initializes an empty Vault and restores the current document across switches and deletion', async ({ page }) => {
