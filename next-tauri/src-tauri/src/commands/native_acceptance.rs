@@ -1018,7 +1018,42 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
     )?;
     pin.eval("document.querySelector('.pinned-image-window__close').click()")
         .map_err(|error| error.to_string())?;
-    wait_until_closed(app, pin.label()).await
+    wait_until_closed(app, pin.label()).await?;
+
+    // Exercise the WebView paste path without replacing the user's clipboard.
+    tool.eval(
+        r#"(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 31;
+        canvas.height = 17;
+        canvas.toBlob(blob => {
+          const data = new DataTransfer();
+          data.items.add(new File([blob], 'pasted.png', { type: 'image/png' }));
+          document.body.dispatchEvent(new ClipboardEvent('paste', {
+            clipboardData: data, bubbles: true, cancelable: true
+          }));
+        });
+    })()"#,
+    )
+    .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            r#"document.querySelector('.image-preview img')?.alt.startsWith('Untitled-')
+              && document.querySelector('.image-library-item--active input')?.checked"#,
+        )
+        .await?,
+        "pasting an image did not select the new gallery entry",
+    )?;
+    require(
+        repository.list_image_assets()?.iter().any(|item| {
+            item.name.starts_with("Untitled-")
+                && item.mime_type == "image/png"
+                && item.width == 31
+                && item.height == 17
+        }),
+        "pasting an image did not persist its dimensions in the library",
+    )
 }
 
 async fn verify_http_response_windows(app: &AppHandle) -> Result<(), String> {

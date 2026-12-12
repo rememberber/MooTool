@@ -7,5 +7,5 @@ const ImageSurface = lazy(async () => ({ default: (await import('./ImageSurface'
 
 export function ImageHost({ active }: { active: boolean }) {
   const { t } = useLocalizedMessages(imageMessages)
-  return <ManagedToolHost active={active} toolId="image" title={t('title')}><Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}><ImageSurface /></Suspense></ManagedToolHost>
+  return <ManagedToolHost active={active} toolId="image" title={t('title')}><Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}><ImageSurface active={active} /></Suspense></ManagedToolHost>
 }

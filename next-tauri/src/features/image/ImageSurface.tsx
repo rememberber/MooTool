@@ -84,7 +84,7 @@ function batchCounts(progress: ImageBatchProgress) {
   }
 }
 
-export function ImageSurface() {
+export function ImageSurface({ active = true }: { active?: boolean }) {
   const dialog = useDesktopDialog()
   const { t } = useLocalizedMessages(imageMessages)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -93,6 +93,9 @@ export function ImageSurface() {
   const [current, setCurrent] = useState<ImageAsset>()
   const currentName = useRef<string | undefined>(undefined)
   currentName.current = current?.name
+  const libraryRevision = useRef(0)
+  const previewRevision = useRef(0)
+  const clipboardPending = useRef(false)
   const [selected, setSelected] = useState<string[]>([])
   const { canvasRef, fit, fitImage, effectiveZoom, manualZoom, zoomIn, zoomOut, actualSize } =
     useImagePreviewZoom(current?.width ?? 0, current?.height ?? 0)
@@ -121,24 +124,45 @@ export function ImageSurface() {
     ? base64DataUrl ? current.dataUrl : current.dataUrl.slice(current.dataUrl.indexOf(',') + 1)
     : ''
 
-  const load = useCallback(async (preferredName?: string) => {
+  const load = useCallback(async (preferredName?: string, preserveSelection = false) => {
+    const library = ++libraryRevision.current
+    const preview = ++previewRevision.current
+    const previousName = currentName.current
     try {
       const next = await imageApi.list()
+      if (library !== libraryRevision.current) return
       setAssets(next)
-      const name = preferredName ?? currentName.current
-      const available = next.find((item) => item.name === name) ?? next[0]
+      const names = new Set(next.map(item => item.name))
+      const preferred = preferredName ?? previousName
+      const available = preferred && names.has(preferred) ? preferred : next[0]?.name
       if (!available) {
         setCurrent(undefined)
         setSelected([])
         return
       }
-      setCurrent(await imageApi.read(available.name))
-      setSelected((values) => values.length ? values.filter((value) => next.some((item) => item.name === value)) : [available.name])
-      if (available.name !== currentName.current) fitImage()
-    } catch (cause) { fail(cause) }
+      if (preview !== previewRevision.current) return
+      const asset = await imageApi.read(available)
+      if (preview !== previewRevision.current) return
+      setCurrent(asset)
+      setSelected(values => {
+        // A single default check follows a new import. Keep explicit batch selections.
+        if (!preserveSelection && values.length === 1 && values[0] === previousName) return [available]
+        const retained = values.filter(value => names.has(value))
+        return retained.length ? retained : [available]
+      })
+      fitImage()
+    } catch (cause) {
+      if (preview === previewRevision.current) throw cause
+    }
   }, [fitImage])
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    void load().catch(fail)
+    return () => {
+      libraryRevision.current += 1
+      previewRevision.current += 1
+    }
+  }, [load])
   useEffect(() => () => {
     batchController.current?.abort()
     batchController.current = undefined
@@ -203,11 +227,16 @@ export function ImageSurface() {
   }, [load, recordOperation, t])
 
   async function selectAsset(name: string) {
+    const preview = ++previewRevision.current
     try {
-      setCurrent(await imageApi.read(name))
+      const asset = await imageApi.read(name)
+      if (preview !== previewRevision.current) return
+      setCurrent(asset)
       fitImage()
-      if (!selected.includes(name)) setSelected([name])
-    } catch (cause) { fail(cause) }
+      setSelected(values => values.includes(name) ? values : [name])
+    } catch (cause) {
+      if (preview === previewRevision.current) fail(cause)
+    }
   }
 
   async function selectImages(): Promise<void> {
@@ -232,17 +261,8 @@ export function ImageSurface() {
     let first = ''
     try {
       for (const file of files.slice(0, 50)) {
-        const bmp = /^(?:image\/(?:bmp|x-ms-bmp))$/i.test(file.type) || (!file.type && /\.bmp$/i.test(file.name))
-        if (!bmp && !/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
-          throw new ImageLocalizedError('error.unsupportedFormat', { file: file.name })
-        }
-        if (file.size > 20 * 1024 * 1024) {
-          throw new ImageLocalizedError('error.fileLimit', { file: file.name })
-        }
-        const encoded = await fileToDataUrl(file)
-        const dataUrl = bmp ? encoded.replace(/^data:[^;]*;/i, 'data:image/bmp;') : encoded
-        const dimensions = await imageDimensions(dataUrl)
-        const saved = await imageApi.save({ name: file.name, dataUrl, ...dimensions, createOnly: true })
+        const image = await readImportFile(file)
+        const saved = await imageApi.save({ name: file.name, ...image, createOnly: true })
         first ||= saved.name
       }
       await load(first)
@@ -252,37 +272,44 @@ export function ImageSurface() {
     } catch (cause) { fail(cause) } finally { setBusy(false) }
   }
 
-  async function importClipboard() {
+  async function importClipboard(file?: File) {
+    if (!active || busy || batchController.current || clipboardPending.current) return
+    clipboardPending.current = true
+    setBusy(true)
     try {
-      if (window.__TAURI_INTERNALS__) {
-        const clipboardImage = await readClipboardImage()
-        try {
-          const [{ width, height }, rgba] = await Promise.all([clipboardImage.size(), clipboardImage.rgba()])
-          if (!width || !height || width > 50_000 || height > 50_000 || rgba.byteLength > 80 * 1024 * 1024) {
-            throw new ImageLocalizedError('error.clipboardDimensions')
-          }
-          const dataUrl = rgbaToPngDataUrl(rgba, width, height)
-          const saved = await imageApi.save({ name: `Clipboard-${timestamp()}.png`, dataUrl, width, height })
-          await load(saved.name)
-          succeed('notice.clipboardImported')
-          recordOperation(t('operation.clipboardImport'), `${width}×${height}`, 'success')
-          return
-        } finally {
-          await clipboardImage.close()
-        }
-      }
-      if (!navigator.clipboard.read) throw new ImageLocalizedError('error.clipboardRead')
-      const items = await navigator.clipboard.read()
-      for (const item of items) {
-        const mimeType = item.types.find((type) => type.startsWith('image/'))
-        if (!mimeType) continue
-        const blob = await item.getType(mimeType)
-        await importFiles([new File([blob], `Clipboard-${timestamp()}.${mimeExtension(mimeType)}`, { type: mimeType })])
-        return
-      }
-      throw new ImageLocalizedError('error.clipboardEmpty')
-    } catch (cause) { fail(cause) }
+      const image = file ? await readImportFile(file) : await readSystemImage()
+      const mimeType = image.dataUrl.split(';', 1)[0].slice('data:'.length)
+      const name = `Untitled-${timestamp()}.${mimeExtension(mimeType)}`
+      const saved = await imageApi.save({ name, ...image, createOnly: true })
+      await load(saved.name)
+      succeed('notice.clipboardImported')
+      recordOperation(t('operation.clipboardImport'), `${image.width}×${image.height}`, 'success')
+    } catch (cause) { fail(cause) } finally {
+      clipboardPending.current = false
+      setBusy(false)
+    }
   }
+
+  const handlePaste = useEffectEvent((event: ClipboardEvent) => {
+    if (!active || busy || clipboardPending.current || batchController.current || event.defaultPrevented) return
+    const target = event.target
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return
+    if (document.querySelector('dialog[open], [role="dialog"], [role="menu"], [aria-modal="true"]')) return
+
+    const data = event.clipboardData
+    const file = data && (Array.from(data.files).find(item => item.type.startsWith('image/'))
+      ?? Array.from(data.items).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile())
+    // Some WebViews expose the paste gesture without the native clipboard image.
+    if (!file && !event.isTrusted) return
+    event.preventDefault()
+    void importClipboard(file ?? undefined)
+  })
+  useEffect(() => {
+    if (!active) return
+    const paste = (event: ClipboardEvent) => handlePaste(event)
+    window.addEventListener('paste', paste)
+    return () => window.removeEventListener('paste', paste)
+  }, [active])
 
   async function beginCapture(ocrOpener?: HTMLButtonElement) {
     if (busy || batchController.current || (ocrOpener && !canRecognize(ocrOpener))) return
@@ -315,7 +342,7 @@ export function ImageSurface() {
       canvas.height = video.videoHeight
       canvas.getContext('2d')?.drawImage(video, 0, 0)
       const dataUrl = canvas.toDataURL('image/png')
-      const saved = await imageApi.save({ name: `Screenshot-${timestamp()}.png`, dataUrl, width: canvas.width, height: canvas.height })
+      const saved = await imageApi.save({ name: `Screenshot-${timestamp()}.png`, dataUrl, width: canvas.width, height: canvas.height, createOnly: true })
       await load(saved.name)
       succeed('notice.screenshotSaved')
       recordOperation(t('operation.screenshot'), `${canvas.width} × ${canvas.height}`, 'success')
@@ -331,10 +358,12 @@ export function ImageSurface() {
     return false
   }
 
-  const captureSaved = useEffectEvent((asset: ImageAssetSummary) => {
-    void load(asset.name)
-    succeed('notice.screenshotSaved')
-    recordOperation(t('operation.screenshot'), `${asset.width} × ${asset.height}`, 'success')
+  const captureSaved = useEffectEvent(async (asset: ImageAssetSummary) => {
+    try {
+      await load(asset.name)
+      succeed('notice.screenshotSaved')
+      recordOperation(t('operation.screenshot'), `${asset.width} × ${asset.height}`, 'success')
+    } catch (cause) { fail(cause) }
   })
   useEffect(() => {
     if (!desktop) return
@@ -345,7 +374,7 @@ export function ImageSurface() {
     }).catch(() => undefined)
     void import('@tauri-apps/api/event').then(({ listen }) =>
       listen<ImageAssetSummary>('mootool://screen-capture-saved', ({ payload }) => {
-        if (!disposed) captureSaved(payload)
+        if (!disposed) void captureSaved(payload)
       })
     ).then((unsubscribe) => {
       if (disposed) unsubscribe()
@@ -368,7 +397,7 @@ export function ImageSurface() {
       const dataUrl = ensureImageDataUrl(base64Input)
       const dimensions = await imageDimensions(dataUrl)
       const mimeType = dataUrl.match(/^data:([^;]+)/)?.[1] ?? 'image/png'
-      const saved = await imageApi.save({ name: `Base64-${timestamp()}.${mimeExtension(mimeType)}`, dataUrl, ...dimensions })
+      const saved = await imageApi.save({ name: `Base64-${timestamp()}.${mimeExtension(mimeType)}`, dataUrl, ...dimensions, createOnly: true })
       setPanel(null)
       setBase64Input('')
       await load(saved.name)
@@ -454,7 +483,7 @@ export function ImageSurface() {
         if (batchController.current === controller) setBatch(progress)
       })
       if (batchController.current !== controller) return
-      if (first) await load(first)
+      if (first) await load(first, true)
       if (batchController.current !== controller) return
       if (result.cancelled || result.failures.length) {
         setFailed(result.failures.length > 0)
@@ -466,6 +495,8 @@ export function ImageSurface() {
         t(`operation.${mode}`), t('batch.summary', batchCounts(result)),
         result.cancelled || result.failures.length ? 'error' : 'success'
       )
+    } catch (cause) {
+      fail(cause)
     } finally {
       finishBatch(controller)
     }
@@ -742,6 +773,41 @@ export function ImageSurface() {
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )
+}
+
+async function readImportFile(file: File) {
+  const bmp = /^(?:image\/(?:bmp|x-ms-bmp))$/i.test(file.type) || (!file.type && /\.bmp$/i.test(file.name))
+  if (!bmp && !/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
+    throw new ImageLocalizedError('error.unsupportedFormat', { file: file.name })
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new ImageLocalizedError('error.fileLimit', { file: file.name })
+  }
+  const encoded = await fileToDataUrl(file)
+  const dataUrl = bmp ? encoded.replace(/^data:[^;]*;/i, 'data:image/bmp;') : encoded
+  return { dataUrl, ...await imageDimensions(dataUrl) }
+}
+
+async function readSystemImage() {
+  if (!window.__TAURI_INTERNALS__) {
+    if (!navigator.clipboard?.read) throw new ImageLocalizedError('error.clipboardRead')
+    const file = await clipboardApi.readImageFile()
+    if (!file) throw new ImageLocalizedError('error.clipboardEmpty')
+    return readImportFile(file)
+  }
+
+  const image = await readClipboardImage()
+  try {
+    const { width, height } = await image.size()
+    if (!width || !height || width > 50_000 || height > 50_000 || width * height * 4 > 80 * 1024 * 1024) {
+      throw new ImageLocalizedError('error.clipboardDimensions')
+    }
+    const rgba = await image.rgba()
+    if (rgba.byteLength !== width * height * 4) throw new ImageLocalizedError('error.clipboardDimensions')
+    return { dataUrl: rgbaToPngDataUrl(rgba, width, height), width, height }
+  } finally {
+    await image.close()
+  }
 }
 
 function fileToDataUrl(file: File): Promise<string> {

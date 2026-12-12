@@ -2884,7 +2884,9 @@ async function openImageBatchFixture(page: Page, mode?: 'fail' | 'pause' | 'svg'
         imageApi.read = async (name) => {
           if (name === 'second.png') {
             if ('${mode}' === 'fail') throw new Error('Cannot decode second image');
+            document.documentElement.dataset.imageRead = 'pending';
             await new Promise(resolve => window.addEventListener('fixture-image-resume', resolve, { once: true }));
+            document.documentElement.dataset.imageRead = 'resumed';
           }
           return readFixture(name);
         };
@@ -2908,6 +2910,95 @@ async function openImageBatchFixture(page: Page, mode?: 'fail' | 'pause' | 'svg'
   for (const name of sources) await library.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check()
   return library
 }
+
+async function pasteGalleryImage(target: Locator, width: number) {
+  return target.evaluate(async (element, width) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = 12
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!)))
+    const data = new DataTransfer()
+    data.items.add(new File([blob], 'clipboard.png', { type: 'image/png' }))
+    return !element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, width)
+}
+
+test('image paste follows the active workspace, leaves dialogs alone and keeps same-second copies', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-01-02T03:04:05Z'))
+  await page.goto('/')
+  const images = page.locator('.tool-nav').getByRole('button', { name: 'Images', exact: true })
+  await images.click()
+  const gallery = page.locator('.image-library')
+  await expect(gallery).toBeVisible()
+  const body = page.locator('body')
+  expect(await pasteGalleryImage(body, 25)).toBe(true)
+  const first = 'Untitled-2026-01-02T03-04-05.png'
+  const next = 'Untitled-2026-01-02T03-04-05-2.png'
+  await expect(gallery.getByRole('checkbox', { name: 'Select ' + first })).toBeChecked()
+  await page.getByRole('button', { name: 'Import Base64', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Import Base64' })
+  expect(await pasteGalleryImage(dialog.getByRole('textbox'), 32)).toBe(false)
+  expect(await pasteGalleryImage(body, 32)).toBe(false)
+  await page.keyboard.press('Escape')
+  await page.locator('.tool-nav').getByRole('button', { name: 'Calculator', exact: true }).click()
+  await expect(gallery).toBeHidden()
+  expect(await pasteGalleryImage(body, 40)).toBe(false)
+  await images.click()
+  await expect(gallery).toBeVisible()
+  expect(await pasteGalleryImage(body, 48)).toBe(true)
+  await expect(page.locator('.image-preview img')).toHaveAttribute('alt', next)
+  await expect(gallery.getByRole('checkbox', { name: 'Select ' + next })).toBeChecked()
+  await expect(gallery.getByRole('checkbox', { name: 'Select ' + first })).not.toBeChecked()
+  await expect(gallery.locator('article')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  const preview = page.getByRole('region', { name: 'Output size preview' })
+  await expect(preview.locator('tbody td')).toHaveText([next, '48 × 12', '48 × 12'])
+})
+
+test('image clipboard import keeps the checked batch and blocks overlapping paste requests', async ({ page }) => {
+  const gallery = await openImageBatchFixture(page)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      read: async () => {
+        document.documentElement.dataset.clipboardRead = 'pending'
+        await new Promise(resolve => window.addEventListener('resume-clipboard-read', resolve, { once: true }))
+        const canvas = document.createElement('canvas')
+        canvas.width = 36
+        canvas.height = 18
+        const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!)))
+        return [{ types: ['image/png'], getType: async () => blob }]
+      }
+    } })
+  })
+  const importButton = page.getByRole('button', { name: 'Clipboard', exact: true })
+  await importButton.click()
+  await expect(page.locator('html')).toHaveAttribute('data-clipboard-read', 'pending')
+  await expect(importButton).toBeDisabled()
+  expect(await pasteGalleryImage(page.locator('body'), 64)).toBe(false)
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-clipboard-read')))
+  await expect(importButton).toBeEnabled()
+  await expect(gallery.locator('article')).toHaveCount(4)
+  await expect(gallery.locator('.image-library-item--active')).toContainText('36 × 18')
+  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  const preview = page.getByRole('region', { name: 'Output size preview' })
+  await expect(preview.locator('tbody td:first-child')).toHaveText(['first.png', 'second.png', 'third.png'])
+})
+
+test('image gallery ignores a late read after another image has been selected', async ({ page }) => {
+  const gallery = await openImageBatchFixture(page, 'pause')
+  await gallery.getByRole('checkbox', { name: 'Select second.png' }).uncheck()
+  await gallery.getByRole('checkbox', { name: 'Select third.png' }).uncheck()
+  await gallery.getByRole('button', { name: /second\.png/ }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-image-read', 'pending')
+  await gallery.getByRole('button', { name: /third\.png/ }).click()
+  const image = page.locator('.image-preview img')
+  await expect(image).toHaveAttribute('alt', 'third.png')
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture-image-resume')))
+  await expect(page.locator('html')).toHaveAttribute('data-image-read', 'resumed')
+  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Output size preview' }).locator('tbody td').first()).toHaveText('third.png')
+  await expect(image).toHaveAttribute('alt', 'third.png')
+})
 
 test('image workspace fills the window and keeps the same canvas when hiding the library', async ({ page }) => {
   await page.setViewportSize({ width: 1192, height: 920 })
