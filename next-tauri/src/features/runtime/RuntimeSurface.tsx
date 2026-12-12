@@ -349,8 +349,8 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
             event.preventDefault()
             void formatSource()
           }}>
-            <CodeEditor ariaLabel={t('aria.source')} value={code} onChange={(value) => setCodes((current) => ({ ...current, [runtime]: value }))}
-              language={code.length <= 1_000_000 ? languages[runtime] : undefined} className="runtime-code-editor" lineWrapping={false} />
+            <CodeEditor key={runtime} ariaLabel={t('aria.source')} value={code} onChange={(value) => setCodes((current) => ({ ...current, [runtime]: value }))}
+              language={languages[runtime]} className="runtime-code-editor" lineWrapping={false} />
           </div>
         </section>
         <section className="runtime-pane runtime-output-pane" aria-label={t('pane.output')}>

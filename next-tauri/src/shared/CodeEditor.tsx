@@ -1,27 +1,35 @@
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, foldGutter } from '@codemirror/language'
-import { EditorState, type Extension, Compartment } from '@codemirror/state'
-import {
-  drawSelection,
-  EditorView,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  keymap,
-  lineNumbers,
-  placeholder as editorPlaceholder
-} from '@codemirror/view'
+import { history } from '@codemirror/commands'
+import { Annotation, Compartment, EditorState, Transaction, type Extension } from '@codemirror/state'
+import { EditorView, placeholder as editorPlaceholder } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
 import { clampCodeEditorSelection, readCodeEditorViewState, type CodeEditorViewState } from './codeEditorViewState'
-import { electronCodeHighlighting } from './codeHighlight'
+import { codeEditorBehavior, codeEditorLanguage, richCodeDocumentLimit } from './codeEditorBehavior'
 import { codeEditorSearchHighlight } from './codeEditorSearchHighlight'
 import { defaultFindReplaceOptions, type FindReplaceOptions } from './findReplace'
+
+const externalValue = Annotation.define<boolean>()
+
+function editorAttributes(ariaLabel: string, readOnly: boolean): Extension {
+  return [
+    EditorState.readOnly.of(readOnly),
+    EditorView.editable.of(!readOnly),
+    EditorView.contentAttributes.of({
+      ...(readOnly ? { tabindex: '0' } : {}),
+      'aria-label': ariaLabel,
+      spellcheck: 'false',
+      autocapitalize: 'off',
+      autocomplete: 'off'
+    })
+  ]
+}
 
 interface CodeEditorProps {
   ariaLabel: string
   placeholder?: string
   value: string
   onChange?(value: string): void
-  onReady?(view: EditorView): void
+  onReady?(view: EditorView): void | (() => void)
+  onScroll?(state: Pick<CodeEditorViewState, 'scrollTop' | 'scrollLeft'>): void
   extensions?: Extension[]
   language?: Extension
   className?: string
@@ -39,6 +47,7 @@ export function CodeEditor({
   value,
   onChange,
   onReady,
+  onScroll,
   extensions = [],
   language,
   className = '',
@@ -51,14 +60,19 @@ export function CodeEditor({
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | undefined>(undefined)
+  const localValueRef = useRef(value)
+  const richLanguage = value.length <= richCodeDocumentLimit
+  const attributesCompartment = useRef(new Compartment())
   const wrappingCompartment = useRef(new Compartment())
   const searchCompartment = useRef(new Compartment())
   const placeholderCompartment = useRef(new Compartment())
   const languageCompartment = useRef(new Compartment())
+  const onScrollRef = useRef(onScroll)
   const onChangeRef = useRef(onChange)
   const onReadyRef = useRef(onReady)
   const onViewStateChangeRef = useRef(onViewStateChange)
   const initialViewStateRef = useRef(initialViewState)
+  onScrollRef.current = onScroll
   onChangeRef.current = onChange
   onReadyRef.current = onReady
   onViewStateChangeRef.current = onViewStateChange
@@ -74,33 +88,18 @@ export function CodeEditor({
         selection: clampCodeEditorSelection(initialViewStateRef.current, value.length),
         extensions: [
           history(),
-          lineNumbers(),
-          drawSelection(),
-          highlightActiveLine(),
-          highlightActiveLineGutter(),
-          bracketMatching(),
-          foldGutter(),
-          electronCodeHighlighting(),
-          keymap.of([
-            ...defaultKeymap,
-            ...historyKeymap,
-            indentWithTab
-          ]),
+          codeEditorBehavior,
           wrappingCompartment.current.of(lineWrapping ? EditorView.lineWrapping : []),
           searchCompartment.current.of([]),
           placeholderCompartment.current.of([]),
           languageCompartment.current.of([]),
-          EditorState.readOnly.of(readOnly),
-          EditorView.editable.of(!readOnly),
-          EditorView.contentAttributes.of({
-            ...(readOnly ? { tabindex: '0' } : {}),
-            'aria-label': ariaLabel,
-            spellcheck: 'false',
-            autocapitalize: 'off',
-            autocomplete: 'off'
-          }),
+          attributesCompartment.current.of(editorAttributes(ariaLabel, readOnly)),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) onChangeRef.current?.(update.state.doc.toString())
+            if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(externalValue))) {
+              const nextValue = update.state.doc.toString()
+              localValueRef.current = nextValue
+              onChangeRef.current?.(nextValue)
+            }
             if (update.docChanged || update.selectionSet) onViewStateChangeRef.current?.(readCodeEditorViewState(update.view))
           }),
           ...extensions
@@ -110,21 +109,33 @@ export function CodeEditor({
     viewRef.current = view
     const saved = initialViewStateRef.current
     const restoreFrame = window.requestAnimationFrame(() => {
-      if (!saved) return
-      view.scrollDOM.scrollTop = saved.scrollTop
-      view.scrollDOM.scrollLeft = saved.scrollLeft
+      if (saved) {
+        view.scrollDOM.scrollTop = saved.scrollTop
+        view.scrollDOM.scrollLeft = saved.scrollLeft
+      }
+      view.requestMeasure()
     })
-    const handleScroll = () => onViewStateChangeRef.current?.(readCodeEditorViewState(view))
+    const handleScroll = () => {
+      onScrollRef.current?.({ scrollTop: view.scrollDOM.scrollTop, scrollLeft: view.scrollDOM.scrollLeft })
+      onViewStateChangeRef.current?.(readCodeEditorViewState(view))
+    }
     view.scrollDOM.addEventListener('scroll', handleScroll, { passive: true })
-    onReadyRef.current?.(view)
+    const cleanup = onReadyRef.current?.(view)
     return () => {
       window.cancelAnimationFrame(restoreFrame)
       view.scrollDOM.removeEventListener('scroll', handleScroll)
+      cleanup?.()
       viewRef.current = undefined
       view.destroy()
     }
     // Callers configure extra extensions for the lifetime of the editor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: attributesCompartment.current.reconfigure(editorAttributes(ariaLabel, readOnly))
+    })
   }, [ariaLabel, readOnly])
 
   useEffect(() => {
@@ -137,18 +148,18 @@ export function CodeEditor({
     viewRef.current?.dispatch({
       effects: placeholderCompartment.current.reconfigure(placeholder ? editorPlaceholder(placeholder) : [])
     })
-  }, [ariaLabel, placeholder, readOnly])
+  }, [placeholder])
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: languageCompartment.current.reconfigure(language ?? []) })
-  }, [ariaLabel, language, readOnly])
+    viewRef.current?.dispatch({ effects: languageCompartment.current.reconfigure(codeEditorLanguage(language, richLanguage)) })
+  }, [language, richLanguage])
 
   useEffect(() => {
     const view = viewRef.current
-    if (!view) return
-    const current = view.state.doc.toString()
-    if (current === value) return
+    if (!view || localValueRef.current === value) return
+    localValueRef.current = value
     view.dispatch({
+      annotations: [externalValue.of(true), Transaction.addToHistory.of(!view.state.readOnly)],
       changes: { from: 0, to: view.state.doc.length, insert: value },
       selection: { anchor: Math.min(view.state.selection.main.head, value.length) }
     })
@@ -156,13 +167,13 @@ export function CodeEditor({
 
   useEffect(() => {
     const view = viewRef.current
-    if (!view || searchQuery === undefined) return
+    if (!view) return
     view.dispatch({
       effects: searchCompartment.current.reconfigure(
         searchQuery ? codeEditorSearchHighlight(searchQuery, { ...defaultFindReplaceOptions, ...searchOptions }) : []
       )
     })
-  }, [ariaLabel, readOnly, searchOptions, searchQuery])
+  }, [searchOptions, searchQuery])
 
   return <div className={`shared-code-editor ${className}`.trim()} ref={hostRef} />
 }

@@ -368,6 +368,7 @@ export function RegexSurface() {
                 ref={editorRef}
                 ariaLabel={t('aria.source')}
                 className="regex-source-editor"
+                lineWrapping
                 decorations={decorations}
                 readOnly={false}
                 value={source}

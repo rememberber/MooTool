@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
+import { EditorState } from '@codemirror/state'
 import { crosshairCursor, rectangularSelection, EditorView } from '@codemirror/view'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent, type ReactElement } from 'react'
 import {
@@ -51,6 +52,7 @@ import { isQuickNoteImageFile, quickNoteAttachmentApi } from '../../platform/api
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { normalizeNoteSyntax, sameQuickNote, type QuickNote, type QuickNoteAttachment, type QuickNoteFolder } from '../../platform/contracts/localData'
 import { CodeEditor } from '../../shared/CodeEditor'
+import type { CodeEditorViewState } from '../../shared/codeEditorViewState'
 import { FontSelect } from '../../shared/components/FontSelect'
 import { cssFontFamily } from '../../shared/fonts/systemFonts'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -161,6 +163,7 @@ export function QuickNoteSurface() {
   const [previousDrafts, setPreviousDrafts] = useState<string[]>([])
   const [diskConflict, setDiskConflict] = useState<QuickNote>()
   const [diskRevision, setDiskRevision] = useState(0)
+  const lastView = useRef<{ session: number; state: CodeEditorViewState } | undefined>(undefined)
   const editorViewRef = useRef<EditorView | undefined>(undefined)
   const previewRef = useRef<HTMLElement>(null)
   const outlineId = useId()
@@ -169,6 +172,8 @@ export function QuickNoteSurface() {
   const importedSelection = useRef(false)
   const revisionRef = useRef(0)
   const noteSession = useRef(0)
+  // An autosave can change the path-based note ID without opening a new document.
+  const editorSession = noteSession.current
   const attachmentQueue = useRef<Promise<AttachmentInsertion | undefined>>(Promise.resolve(undefined))
   const saveInFlight = useRef<{ revision: number; promise: Promise<string | false> } | undefined>(undefined)
   const findIndexRef = useRef(0)
@@ -1412,8 +1417,13 @@ export function QuickNoteSurface() {
                 <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview" initialPrimary={1}
                   defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}
                   primaryCollapsed={viewMode === 'preview'} secondaryCollapsed={viewMode === 'editor'}>
-                  <CodeEditor ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent}
-                    onReady={(view) => { editorViewRef.current = view }} className="utility-code-editor"
+                  <CodeEditor key={editorSession} ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent}
+                    initialViewState={lastView.current?.session === editorSession ? lastView.current.state : undefined}
+                    onViewStateChange={(state) => { lastView.current = { session: editorSession, state } }}
+                    onReady={(view) => {
+                      editorViewRef.current = view
+                      return () => { editorViewRef.current = undefined }
+                    }} className="utility-code-editor"
                     lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS}
                     searchQuery={findVisible ? find : ''} searchOptions={findOptions} />
                   <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} onOpenLink={openPreviewLink} />
@@ -1528,7 +1538,7 @@ function attachmentPaths(content: string): string[] {
   return [...new Set([...content.matchAll(/(?:\(|["'])(attachments\/[A-Za-z0-9_.-]+)(?:\)|["'])/g)].map((match) => match[1]))]
 }
 
-const QUICK_NOTE_EDITOR_EXTENSIONS = [rectangularSelection(), crosshairCursor()]
+const QUICK_NOTE_EDITOR_EXTENSIONS = [EditorState.allowMultipleSelections.of(true), rectangularSelection(), crosshairCursor()]
 
 function emptyDraft(folderPath = ''): Draft {
   return {

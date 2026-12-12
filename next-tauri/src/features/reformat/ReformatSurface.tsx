@@ -8,6 +8,7 @@ import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { CodeEditor } from '../../shared/CodeEditor'
+import { richCodeDocumentLimit } from '../../shared/codeEditorBehavior'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import { errorMessage } from '../../shared/errors'
@@ -24,7 +25,6 @@ const tabs = ['text', 'file'] as const
 type ReformatTab = (typeof tabs)[number]
 
 const editorLanguages = { nginx: undefined, java: java(), xml: xml(), html: html() }
-const richCodeDocumentLimit = 1_000_000
 const indentSizes = [2, 3, 4, 5, 6]
 
 function typeLabel(type: ReformatType): string {
@@ -40,6 +40,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
   const [indent, setIndent] = useState(4)
   const [stacked, setStacked] = useState(false)
   const [text, setText] = useState(reformatSamples.nginx)
+  const [fileSession, setFileSession] = useState(0)
   const [fileName, setFileName] = useState('')
   const [fileSource, setFileSource] = useState('')
   const [fileResult, setFileResult] = useState('')
@@ -93,6 +94,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
     if (metadata.mode === 'file') {
       revision.current.file += 1
       setTab('file')
+      setFileSession((session) => session + 1)
       setFileName(typeof metadata.fileName === 'string' ? metadata.fileName : '')
       setFileSource(input)
       setFileResult(output)
@@ -148,6 +150,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
       const file = await userFilesApi.pickText('source')
       if (!file || revision.current.file !== currentRevision) return
       revision.current.file += 1
+      setFileSession((session) => session + 1)
       setFileName(file.name)
       setFileSource(file.content)
       setFileResult('')
@@ -268,7 +271,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
               initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260} overlayDivider>
               <div className="reformat-pane">
                 <span>{t('editor.original')}</span>
-                <CodeEditor ariaLabel={t('editor.original')} value={fileSource} onChange={(value) => updateSource('file', value)}
+                <CodeEditor key={fileSession} ariaLabel={t('editor.original')} value={fileSource} onChange={(value) => updateSource('file', value)}
                   className={editorClass(fileSource)} language={editorLanguage(fileSource)} />
               </div>
               <div className="reformat-pane">

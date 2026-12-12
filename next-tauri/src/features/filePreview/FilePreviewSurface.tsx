@@ -371,7 +371,7 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
             searchOptions={findOptions}
             initialViewState={editorView.current}
             onViewStateChange={(state) => { editorView.current = state; onStateChange({ editor: state }) }}
-            extensions={editorExtensions}
+            language={editorExtensions}
             onReady={(view) => { editor.current = view }}
           />
         </>

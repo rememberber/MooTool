@@ -1,17 +1,7 @@
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
-import {
-  Decoration,
-  type DecorationSet,
-  drawSelection,
-  EditorView,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  keymap,
-  lineNumbers
-} from '@codemirror/view'
+import { StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Decoration, type DecorationSet, EditorView } from '@codemirror/view'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { electronCodeHighlighting } from './codeHighlight'
+import { CodeEditor } from './CodeEditor'
 import { transformPastedDocument } from './transformPastedDocument'
 
 export type DiffEditorDecoration = {
@@ -63,8 +53,8 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
   ariaLabel: string
   decorations: readonly DiffEditorDecoration[]
   extensions?: Extension[]
-  languageKey?: string
   className?: string
+  lineWrapping?: boolean
   readOnly?: boolean
   onChange?: (value: string) => void
   onScroll?: (scroll: DiffEditorScroll) => void
@@ -73,26 +63,17 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
   value,
   ariaLabel,
   decorations,
-  extensions = [],
-  languageKey = '',
+  extensions,
   className = 'git-diff-editor',
+  lineWrapping = false,
   readOnly = true,
   onChange,
   onScroll,
   preparePaste
 }, ref) {
-  const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
-  const onScrollRef = useRef(onScroll)
-  const onChangeRef = useRef(onChange)
   const preparePasteRef = useRef(preparePaste)
-  const extensionsRef = useRef(extensions)
-  const valueRef = useRef(value)
-  onScrollRef.current = onScroll
-  onChangeRef.current = onChange
   preparePasteRef.current = preparePaste
-  extensionsRef.current = extensions
-  valueRef.current = value
 
   useImperativeHandle(ref, () => ({
     syncScroll: (scrollTop, scrollLeft) => {
@@ -112,61 +93,18 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
   }), [])
 
   useEffect(() => {
-    const host = hostRef.current
-    if (!host) return
-    const view = new EditorView({
-      parent: host,
-      state: EditorState.create({
-        doc: valueRef.current,
-        extensions: [
-          lineNumbers(),
-          drawSelection(),
-          highlightActiveLine(),
-          highlightActiveLineGutter(),
-          electronCodeHighlighting(),
-          externalDecorations,
-          ...(readOnly ? [] : [
-            history(),
-            keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-            transformPastedDocument(() => preparePasteRef.current)
-          ]),
-          EditorState.readOnly.of(readOnly),
-          EditorView.editable.of(!readOnly),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) onChangeRef.current?.(update.state.doc.toString())
-          }),
-          EditorView.contentAttributes.of({
-            'aria-label': ariaLabel,
-            spellcheck: 'false'
-          }),
-          ...extensionsRef.current
-        ]
-      })
-    })
-    viewRef.current = view
-    const scroller = view.scrollDOM
-    const handleScroll = () => {
-      onScrollRef.current?.({ scrollTop: scroller.scrollTop, scrollLeft: scroller.scrollLeft })
-    }
-    scroller.addEventListener('scroll', handleScroll)
-    return () => {
-      scroller.removeEventListener('scroll', handleScroll)
-      view.destroy()
-      viewRef.current = null
-    }
-  }, [ariaLabel, languageKey, readOnly])
-
-  useEffect(() => {
-    const view = viewRef.current
-    if (!view || view.state.doc.toString() === value) return
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
-  }, [value])
-
-  useEffect(() => {
     const view = viewRef.current
     if (!view) return
     view.dispatch({ effects: replaceDecorations.of(buildDecorations(decorations, view.state.doc.length)) })
   }, [decorations, value])
 
-  return <div className={`shared-code-editor ${className}`.trim()} ref={hostRef} />
+  return (
+    <CodeEditor value={value} ariaLabel={ariaLabel} className={className} readOnly={readOnly}
+      language={extensions} lineWrapping={lineWrapping} onChange={onChange} onScroll={onScroll}
+      extensions={[externalDecorations, transformPastedDocument(() => preparePasteRef.current)]}
+      onReady={(view) => {
+        viewRef.current = view
+        return () => { viewRef.current = null }
+      }} />
+  )
 })

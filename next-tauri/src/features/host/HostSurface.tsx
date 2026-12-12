@@ -48,6 +48,7 @@ export function HostSurface() {
   const [activeProfile, setActiveProfile] = useState<HostProfile | null>(null)
   const [name, setName] = useState(() => t('profile.new'))
   const [content, setContent] = useState(template)
+  const [draftSession, setDraftSession] = useState(0)
   const [pristineNew, setPristineNew] = useState(true)
   const [system, setSystem] = useState<SystemHostsFile>()
   const [systemOpen, setSystemOpen] = useState(false)
@@ -392,6 +393,7 @@ export function HostSurface() {
   function applyDraft(nextName: string, nextContent: string, pristine: boolean) {
     revisionRef.current += 1
     pendingSelection.current = null
+    setDraftSession((session) => session + 1)
     setName(nextName)
     setContent(nextContent)
     setPristineNew(pristine)
@@ -477,7 +479,7 @@ export function HostSurface() {
               onFind={findAround} onClose={closeFind}
               replace={{ text: replace, count: replacedCount, onChange: setReplace, onReplace: replaceText }} />
           )}
-          <CodeEditor ariaLabel={t('editor.profile')} value={content} onChange={updateContent}
+          <CodeEditor key={draftSession} ariaLabel={t('editor.profile')} value={content} onChange={updateContent}
             onReady={(view) => { editorView.current = view }} className="host-code-editor" lineWrapping={false}
             searchQuery={findVisible ? find : ''} searchOptions={findOptions} />
           {noticeText && <p className={failed ? 'host-notice host-notice--error' : 'host-notice'}

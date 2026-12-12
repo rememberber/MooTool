@@ -307,6 +307,23 @@ test('Host keeps the profile editor open while viewing system hosts and highligh
   await expect(dns.getByText('127.0.0.1', { exact: true })).toBeVisible()
 })
 
+test('Host starts a separate undo history when opening another profile', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:host-profiles:v2', JSON.stringify(['Alpha', 'Beta'].map((name, index) => ({
+      id: index + 1, name, content: '# Profile ' + name, createTime: '', modifiedTime: ''
+    }))))
+  })
+  await page.goto('/?surface=host')
+  const editor = page.getByRole('textbox', { name: 'Host profile', exact: true })
+  const list = page.locator('.host-profile-list')
+  await list.getByRole('button', { name: /^Alpha/ }).click()
+  await expect(editor).toHaveText('# Profile Alpha')
+  await list.getByRole('button', { name: /^Beta/ }).click()
+  await expect(editor).toHaveText('# Profile Beta')
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).toHaveText('# Profile Beta')
+})
+
 test('Host ignores outdated search responses and preserves typing during initial profile loading', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:host-profiles:v2', JSON.stringify(['Alpha', 'Beta'].map((name, index) => ({
@@ -455,6 +472,22 @@ test('crypto file digest history restores the filename and algorithm without ove
   await expect(page.locator('.crypto-digest-file')).toHaveText('notes.txt')
   await expect(page.locator('.digest-output output')).toHaveText('file-digest')
   await expect(input).toHaveText('keep my text')
+})
+
+test('Encoding keeps both drafts and isolates undo across tabs', async ({ page }) => {
+  await page.goto('/?surface=encode')
+  const panes = page.locator('.encode-layout').getByRole('textbox')
+  await panes.first().fill('Unicode input')
+  await panes.last().fill('Unicode output')
+  await page.getByRole('tab', { name: 'Native / ASCII' }).click()
+  await expect(panes.first()).toHaveText('MooTool')
+  await panes.first().press('ControlOrMeta+z')
+  await panes.last().press('ControlOrMeta+z')
+  await expect(panes.first()).toHaveText('MooTool')
+  await expect(panes.last()).toHaveText('')
+  await page.getByRole('tab', { name: 'Native / Unicode' }).click()
+  await expect(panes.first()).toHaveText('Unicode input')
+  await expect(panes.last()).toHaveText('Unicode output')
 })
 
 test('Java conversion history restores the recorded tab, options and panes', async ({ page }) => {
@@ -626,6 +659,7 @@ test('regex keeps the editor and matches side by side and restores the complete 
   const status = page.locator('.regex-results__status')
   const matches = page.locator('.regex-match-list button')
   await expect(status).toHaveText('2 matches')
+  await expect(editor).toHaveClass(/cm-lineWrapping/)
   const sourceBounds = (await page.locator('.regex-source').boundingBox())!
   const resultsBounds = (await page.locator('.regex-results').boundingBox())!
   expect(sourceBounds.y).toBe(resultsBounds.y)
@@ -1436,6 +1470,64 @@ test.describe('Quick Note file operations', () => {
     await expect(editor).toBeFocused()
   })
 
+  test('undo after switching notes never restores text from the previous file', async ({ page }) => {
+    const editor = page.locator('.quick-note-content .cm-content')
+    await expect(editor).toHaveText('Body 0')
+    await page.locator('[data-path="Work/Deep/B.md"]').click()
+    await expect(editor).toHaveText('Body 1')
+    await editor.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('Body 1')
+    await editor.press('End')
+    await editor.pressSequentially(' local')
+    await editor.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('Body 1')
+    await editor.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('Body 1')
+  })
+
+  test('Alt-drag edits a column across lines and undo restores the entire selection', async ({ page }) => {
+    const editor = page.locator('.quick-note-content .cm-content')
+    await editor.fill('aaa\naaa\naaa')
+    const lines = editor.locator('.cm-line')
+    await expect(lines).toHaveCount(3)
+    const points = await lines.evaluateAll((nodes) => nodes.map((node) => {
+      const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode()!
+      const range = document.createRange()
+      range.setStart(text, 0)
+      range.setEnd(text, 1)
+      const box = range.getBoundingClientRect()
+      return { x: box.right, y: box.y + box.height / 2, width: box.width }
+    }))
+    await page.keyboard.down('Alt')
+    await page.mouse.move(points[0].x, points[0].y)
+    await page.mouse.down()
+    await page.mouse.move(points[2].x + points[2].width, points[2].y, { steps: 6 })
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    await page.keyboard.press('x')
+    await expect(lines).toHaveText(['axa', 'axa', 'axa'])
+    await editor.press('ControlOrMeta+z')
+    await expect(lines).toHaveText(['aaa', 'aaa', 'aaa'])
+  })
+
+  test('restores the selection after Markdown preview and deletes a line with the editor shortcut', async ({ page }) => {
+    const editor = page.locator('.quick-note-content .cm-content')
+    await editor.fill('one\ntwo\nthree')
+    await editor.press('ControlOrMeta+Home')
+    await editor.press('ArrowDown')
+    await editor.press('Home')
+    await editor.press('Shift+End')
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('two')
+    await page.getByRole('tab', { name: 'Preview', exact: true }).click()
+    await page.getByRole('tab', { name: 'Editor', exact: true }).click()
+    await editor.focus()
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('two')
+    await editor.press('ControlOrMeta+d')
+    await expect(editor.locator('.cm-line')).toHaveText(['one', 'three'])
+    await editor.press('ControlOrMeta+z')
+    await expect(editor.locator('.cm-line')).toHaveText(['one', 'two', 'three'])
+  })
+
   test('keeps undo and highlights while switching wrap and split mode', async ({ page }) => {
     const editor = page.locator('.quick-note-content .cm-content')
     await editor.press('ControlOrMeta+a')
@@ -1514,6 +1606,21 @@ test.describe('Quick Note file operations', () => {
     await page.reload()
     await expect(row('Inbox/Report (2).md')).toHaveAttribute('aria-selected', 'true')
     await expect(editor).toHaveText('Edited after move')
+  })
+
+  test('autosaving a syntax change keeps the current editor focused and undoable at the new path', async ({ page }) => {
+    const time = new Date('2025-06-15T08:30:00Z')
+    await page.clock.install({ time })
+    await page.clock.pauseAt(new Date(time.getTime() + 60_000))
+    const editor = page.locator('.quick-note-content .cm-content')
+    await editor.fill('Updated text')
+    await page.getByRole('combobox', { name: 'Syntax', exact: true }).selectOption('text/plain')
+    await editor.focus()
+    await page.clock.runFor(500)
+    await expect(page.locator('[data-path="Work/Deep/A.txt"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(editor).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('Body 0')
   })
 
   test('uses the new extension if autosave runs inside the rename dialog', async ({ page }) => {
@@ -2655,6 +2762,29 @@ test('runtime paths save from the settings page and refresh the open Code Runner
   await expect(run).toBeEnabled()
   await run.click()
   await expect(page.locator('.runtime-stdout')).toHaveText('Node fixture output')
+})
+
+test('Code Runner isolates language drafts and supports paired delimiters and line deletion', async ({ page }) => {
+  await page.goto('/?surface=runtime')
+  const editor = page.getByRole('textbox', { name: 'Runtime source' })
+  await editor.fill('java draft')
+  await page.getByRole('tab', { name: 'Python', exact: true }).click()
+  await expect(editor).not.toHaveText('java draft')
+  const python = await editor.innerText()
+  await editor.press('ControlOrMeta+z')
+  expect(await editor.innerText()).toBe(python)
+  await editor.fill('print')
+  await editor.press('End')
+  await editor.pressSequentially('(')
+  await expect(editor).toHaveText('print()')
+  await editor.press('Backspace')
+  await expect(editor).toHaveText('print')
+  await editor.press('ControlOrMeta+d')
+  await expect(editor).toHaveText('')
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).toHaveText('print')
+  await page.getByRole('tab', { name: 'Java / Groovy', exact: true }).click()
+  await expect(editor).toHaveText('java draft')
 })
 
 test('Code Runner keeps options per runtime and separates streamed output from the next session', async ({ page }) => {
@@ -4816,6 +4946,15 @@ test('Formatter keeps file source and result separate through export, clear, and
   await expect(original).toHaveText(content)
   await expect(page.getByText('schema|raw.xml', { exact: true })).toBeVisible()
   await expect(result.locator('.cm-line').nth(2)).toHaveText('    <name>MooTool</name>')
+  await original.press('ControlOrMeta+z')
+  await expect(original).toHaveText(content)
+
+  const otherFile = page.waitForEvent('filechooser')
+  await choose.click()
+  await (await otherFile).setFiles({ name: 'schema|raw.xml', mimeType: 'application/xml', buffer: Buffer.from('<other/>') })
+  await expect(original).toHaveText('<other/>')
+  await original.press('ControlOrMeta+z')
+  await expect(original).toHaveText('<other/>')
 })
 
 async function pasteIntoEditor(editor: Locator, text: string) {

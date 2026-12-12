@@ -1,17 +1,9 @@
 import { readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
 import { useExternalFileImport } from '../../platform/api/externalFilesApi'
-import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
+import { history, isolateHistory } from '@codemirror/commands'
 import { json } from '@codemirror/lang-json'
-import { bracketMatching } from '@codemirror/language'
 import { Compartment, EditorState } from '@codemirror/state'
-import {
-  drawSelection,
-  EditorView,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  keymap,
-  lineNumbers
-} from '@codemirror/view'
+import { EditorView } from '@codemirror/view'
 import {
   CheckCircle2,
   ChevronDown,
@@ -58,7 +50,7 @@ import type {
   VaultGitOperation,
   VaultSnapshot
 } from '../../platform/contracts/vault'
-import { electronCodeHighlighting } from '../../shared/codeHighlight'
+import { codeEditorBehavior, codeEditorLanguage, richCodeDocumentLimit } from '../../shared/codeEditorBehavior'
 import { codeEditorSearchHighlight } from '../../shared/codeEditorSearchHighlight'
 import { transformPastedDocument } from '../../shared/transformPastedDocument'
 import { errorMessage } from '../../shared/errors'
@@ -160,6 +152,7 @@ export function JsonToolSurface() {
   const [calculating, setCalculating] = useState(false)
   const [taskError, setTaskError] = useState('')
   const taskController = useRef<AbortController | undefined>(undefined)
+  const languageCompartment = useRef(new Compartment())
   const historyCompartment = useRef(new Compartment())
   const readOnlyCompartment = useRef(new Compartment())
   const hostRef = useRef<HTMLDivElement>(null)
@@ -400,18 +393,8 @@ export function JsonToolSurface() {
         selection: { anchor: Math.min(metrics.anchor, length), head: Math.min(metrics.head, length) },
         extensions: [
           historyCompartment.current.of(history()),
-          lineNumbers(),
-          drawSelection(),
-          highlightActiveLine(),
-          highlightActiveLineGutter(),
-          bracketMatching(),
-          json(),
-          electronCodeHighlighting(),
-          keymap.of([
-            ...defaultKeymap,
-            ...historyKeymap,
-            indentWithTab
-          ]),
+          codeEditorBehavior,
+          languageCompartment.current.of([]),
           wrapCompartment.current.of(wrap ? EditorView.lineWrapping : []),
           readOnlyCompartment.current.of(EditorState.readOnly.of(!vaultDocument)),
           searchCompartment.current.of(findOpen ? codeEditorSearchHighlight(findQuery, findOptions) : []),
@@ -472,6 +455,13 @@ export function JsonToolSurface() {
       view.destroy()
     }
   }, [])
+
+  const richLanguage = metrics.content.length <= richCodeDocumentLimit
+  useEffect(() => {
+    editorRef.current?.dispatch({
+      effects: languageCompartment.current.reconfigure(codeEditorLanguage(json(), richLanguage))
+    })
+  }, [richLanguage])
 
   useEffect(() => {
     editorRef.current?.dispatch({

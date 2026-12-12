@@ -202,6 +202,7 @@ export function EncodeSurface() {
 
       <ResizableThreeColumns id="encode-panes" stacked={stacked} className="encode-layout conversion-layout" initialLeft={1} initialRight={1} defaultSizes={[1, 0.32, 1]} minLeft={240} minCenter={120} minRight={240}>
         <EditorPane
+          key={`left-${tab}`}
           label={labels.left}
           value={pair.left}
           copied={copiedSide === 'left'}
@@ -246,6 +247,7 @@ export function EncodeSurface() {
           )}
         </div>
         <EditorPane
+          key={`right-${tab}`}
           label={labels.right}
           value={pair.right}
           copied={copiedSide === 'right'}
