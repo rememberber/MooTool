@@ -2659,6 +2659,10 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
         wait_for_webview_predicate(shell, &format!("document.activeElement === {search}")).await?,
         "search from the docked editor did not focus the command palette",
     )?;
+    require(
+        !state.snapshot(tool_id).visible,
+        "the command palette took focus before the docked tool was hidden",
+    )?;
     shell.eval(escape).map_err(|error| error.to_string())?;
     let tool_focus = if cfg!(target_os = "linux") {
         "true"
@@ -2680,6 +2684,30 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
     })
     .await
     .map_err(|_| "calculator did not become visible after the command palette closed")?;
+
+    shell
+        .eval("document.querySelector('.sidebar-group-manage').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            shell,
+            "Boolean(document.activeElement.closest('.custom-group-manager'))",
+        )
+        .await?
+            && !state.snapshot(tool_id).visible,
+        "the group manager did not receive focus above the hidden tool",
+    )?;
+    shell
+        .eval("document.querySelector('dialog[open] .tool-dialog__close').click()")
+        .map_err(|error| error.to_string())?;
+    tokio::time::timeout(SESSION_TIMEOUT, async {
+        while !state.snapshot(tool_id).visible {
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| "calculator did not become visible after closing the group manager")?;
+    assert_session_preserved(&before, &state.snapshot(tool_id), "group manager")?;
     app.emit_to(
         shell.label(),
         super::desktop::TRAY_NOTICE_EVENT,

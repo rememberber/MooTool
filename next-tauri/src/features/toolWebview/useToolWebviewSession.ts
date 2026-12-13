@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { WorkspaceToolActivity } from './useDetachedToolWindows'
 import { toolWebviewApis } from '../../platform/api/toolWebviewApi'
 import { shellToolWindows } from '../../platform/api/toolWindowApi'
 import {
@@ -23,8 +24,10 @@ export function useToolWebviewSession({
   containerNotReadyMessage = 'The tool WebView container is not ready'
 }: ToolWebviewSessionOptions) {
   const api = toolWebviewApis[toolId]
+  const reportActivity = useContext(WorkspaceToolActivity)
   const slotRef = useRef<HTMLDivElement>(null)
   const opening = useRef<Promise<ToolWebviewSnapshot> | null>(null)
+  const visibility = useRef<Promise<ToolWebviewSnapshot> | null>(null)
   const [snapshot, setSnapshot] = useState(() => closedToolWebviewSnapshot(toolId))
   const [initialized, setInitialized] = useState(false)
   const [busy, setBusy] = useState('')
@@ -51,6 +54,17 @@ export function useToolWebviewSession({
     return opening.current
   }, [api, readBounds])
 
+  // Closing an overlay can request a show before the preceding hide returns.
+  // Preserve the order of native visibility changes for this tool.
+  const setVisible = useCallback((visible: boolean) => {
+    const apply = () => api.setVisible(visible)
+    const request = visibility.current?.then(apply, apply) ?? apply()
+    visibility.current = request
+    return request.finally(() => {
+      if (visibility.current === request) visibility.current = null
+    })
+  }, [api])
+
   const run = useCallback(async (
     label: string,
     operation: () => Promise<ToolWebviewSnapshot>
@@ -67,7 +81,13 @@ export function useToolWebviewSession({
   }, [])
 
   useEffect(() => {
+    if (!shellToolWindows.available) return
+    return () => reportActivity?.(toolId, false)
+  }, [reportActivity, toolId])
+
+  useEffect(() => {
     let cancelled = false
+    if (active && shellToolWindows.available) reportActivity?.(toolId, true)
     void (opening.current ?? api.getSnapshot()).then(async (current) => {
       if (cancelled) return
       let next = current
@@ -77,21 +97,22 @@ export function useToolWebviewSession({
         if (active) {
           next = await api.updateBounds(readBounds())
           if (cancelled) return
-          next = await api.setVisible(true)
-        } else {
-          next = await api.setVisible(false)
         }
+        next = await setVisible(active)
       }
       if (!cancelled) setSnapshot(next)
     }).catch((cause: unknown) => {
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     }).finally(() => {
-      if (!cancelled) setInitialized(true)
+      if (cancelled) return
+      setInitialized(true)
+      // Native children sit above the shell until setVisible(false) completes.
+      if (!active && shellToolWindows.available) reportActivity?.(toolId, false)
     })
     return () => {
       cancelled = true
     }
-  }, [active, api, autoOpen, open, readBounds])
+  }, [active, api, autoOpen, open, readBounds, reportActivity, setVisible, toolId])
 
   const refreshDockedBounds = useEffectEvent((current: ToolWebviewSnapshot) => {
     if (active && slotRef.current && current.exists && current.placement === 'docked') {
@@ -102,7 +123,7 @@ export function useToolWebviewSession({
 
   const reconcilePlacement = useEffectEvent((placement: ToolWebviewPlacement, current: ToolWebviewSnapshot) => {
     if (placement === 'docked' && current.exists && current.placement === 'docked' && current.visible !== active) {
-      return api.setVisible(active)
+      return setVisible(active)
     }
     return current
   })

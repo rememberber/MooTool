@@ -1,8 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import { shellToolWindows } from '../../platform/api/toolWindowApi'
 import type { ManagedToolId, ToolWebviewBounds, ToolWebviewPlacement } from '../../platform/contracts/toolWebview'
 
+export const WorkspaceToolActivity = createContext<((tool: ManagedToolId, active: boolean) => void) | null>(null)
+
 export function useDetachedToolWindows() {
+  // Several previously selected tools may still be hiding after rapid navigation.
+  const [workspaceTools, setWorkspaceTools] = useState<ReadonlySet<ManagedToolId>>(() => new Set())
+  const reportActivity = useCallback((toolId: ManagedToolId, active: boolean) => {
+    setWorkspaceTools(current => {
+      if (current.has(toolId) === active) return current
+      const next = new Set(current)
+      if (active) next.add(toolId)
+      else next.delete(toolId)
+      return next
+    })
+  }, [])
+
   const [detached, setDetached] = useState<ReadonlySet<ManagedToolId>>(() => new Set())
   const [pending, setPending] = useState<ReadonlySet<ManagedToolId>>(() => new Set())
   const running = useRef(new Set<ManagedToolId>())
@@ -55,5 +69,5 @@ export function useDetachedToolWindows() {
     }
   }
 
-  return { available: shellToolWindows.available, detached, pending, toggle }
+  return { available: shellToolWindows.available, detached, pending, toggle, reportActivity, overlayReady: workspaceTools.size === 0 }
 }

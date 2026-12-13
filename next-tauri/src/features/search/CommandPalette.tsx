@@ -36,6 +36,7 @@ import {
 
 interface CommandPaletteProps {
   open: boolean
+  focusReady: boolean
   actionRequest?: { actionId: CommandActionId; sequence: number } | null
   onClose(): void
   onOpenTool(toolId: ToolId): void
@@ -50,7 +51,7 @@ type Result =
 
 const previewLanguages = { text: undefined, json: json(), html: html(), markdown: markdown() }
 
-export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool, onOpenImportedTool, onOpenHistory }: CommandPaletteProps) {
+export function CommandPalette({ open, focusReady, actionRequest = null, onClose, onOpenTool, onOpenImportedTool, onOpenHistory }: CommandPaletteProps) {
   const { t: shell, toolTitle, groupTitle } = useI18n()
   const { t } = useLocalizedMessages(commandPaletteMessages)
   const { settings } = useSettings()
@@ -120,8 +121,8 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
   }, [results])
 
   useLayoutEffect(() => {
-    if (open) (preview ? copyRef.current : inputRef.current)?.focus({ preventScroll: true })
-  }, [open, preview])
+    if (open && focusReady) (preview ? copyRef.current : inputRef.current)?.focus({ preventScroll: true })
+  }, [open, preview, focusReady])
 
   useEffect(() => {
     if (open && !preview) dialogRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -339,16 +340,16 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
 
   return createPortal(
     <div className="command-palette-backdrop" role="presentation" onMouseDown={closePalette}>
-      <section ref={dialogRef} className="command-palette" role="dialog" aria-modal="true" aria-label={shell('shell.search')} aria-busy={busy}
+      <section ref={dialogRef} className="command-palette" role="dialog" aria-modal="true" aria-label={t('title')} aria-busy={busy}
         onKeyDown={handleKeyDown} onMouseDown={(event) => event.stopPropagation()}>
         <div className="command-palette__search">
-          {preview ? <button className="icon-button" type="button" aria-label={t('back')} onClick={back}><ArrowLeft /></button> : <Search aria-hidden="true" />}
+          {preview ? <button className="icon-ghost" type="button" aria-label={t('back')} onClick={back}><ArrowLeft /></button> : <Search aria-hidden="true" />}
           {preview ? <strong>{preview.title}</strong> : (
             <input
               ref={inputRef}
               value={query}
-              placeholder={shell('shell.search')}
-              aria-label={shell('shell.search')}
+              placeholder={t('placeholder')}
+              aria-label={t('placeholder')}
               role="combobox" aria-expanded="true" aria-autocomplete="list"
               aria-controls="command-palette-results"
               aria-activedescendant={results[selectedIndex] ? resultId(results[selectedIndex]) : undefined}
@@ -361,8 +362,8 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
               }}
             />
           )}
-          {!preview && <button className="icon-button" type="button" aria-label={shell('shell.history')} title={shell('shell.history')} onClick={() => { invalidate(); onOpenHistory() }}><History /></button>}
-          <button className="icon-button" type="button" aria-label={shell('settings.close')} onClick={closePalette}><X /></button>
+          {!preview && <button className="icon-ghost" type="button" aria-label={shell('shell.history')} title={shell('shell.history')} onClick={() => { invalidate(); onOpenHistory() }}><History /></button>}
+          <button className="icon-ghost" type="button" aria-label={t('close')} onClick={closePalette}><X /></button>
         </div>
         {preview ? (
           <div className="command-palette__preview">
@@ -384,24 +385,26 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
             </div>
           </div>
         ) : (
-          <div id="command-palette-results" className="command-palette__results" role="listbox" aria-label={shell('shell.search')}>
-            {results.length === 0 ? <p className="command-palette__empty">{shell('shell.searchEmpty')}</p> : results.map((result, index) => {
+          <div id="command-palette-results" className="command-palette__results" role="listbox" aria-label={t('title')}>
+            {results.length === 0 ? <p className="command-palette__empty">{t('empty')}</p> : results.map((result, index) => {
               const Icon = result.kind === 'tool' ? toolIcon(result.id) : WandSparkles
               return (
                 <Fragment key={resultId(result)}>
-                  {result.section && result.section !== results[index - 1]?.section && <div className="command-palette__section">{t(`section.${result.section}`)}</div>}
+                  {result.section && result.section !== results[index - 1]?.section && <div className="command-palette__section" role="presentation">{t(`section.${result.section}`)}</div>}
                   <button
                     id={resultId(result)}
                     className={index === selectedIndex ? 'command-result command-result--selected' : 'command-result'}
                     type="button"
                     role="option"
+                    data-command-kind={result.kind}
+                    data-command-id={result.kind === 'tool' ? result.id : result.match.action.id}
                     tabIndex={-1}
                     aria-selected={index === selectedIndex}
                     onMouseEnter={() => setSelectedIndex(index)}
                     onClick={() => choose(result)}
                   >
                     <Icon aria-hidden="true" />
-                    <span>{result.label}<small>{result.detail}</small></span>
+                    <span className="command-result__label"><span>{result.label}</span><small>{result.detail}</small></span>
                     <small>{result.kind === 'action' && preferences.pinnedActionIds.includes(result.match.action.id) ? <Star aria-label={t('pinned')} /> : t(result.kind === 'action' ? 'action' : 'tool')}</small>
                   </button>
                 </Fragment>
@@ -421,7 +424,7 @@ export function CommandPalette({ open, actionRequest = null, onClose, onOpenTool
         )}
         {error && <p className="command-palette__error" role="alert">{error}</p>}
         {preferenceError && <p className="command-palette__error" role="alert">{preferenceError}</p>}
-        <footer className="command-palette__hint">{busy ? t('busy') : t(preview ? 'previewHint' : 'hint')}</footer>
+        <footer className="command-palette__hint" role="status">{busy ? t('busy') : t(preview ? 'previewHint' : 'hint')}</footer>
       </section>
     </div>,
     document.body

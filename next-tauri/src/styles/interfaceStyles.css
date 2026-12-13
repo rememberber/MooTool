@@ -1871,3 +1871,12 @@
   --panel: var(--surface);
   --panel-strong: var(--surface);
 }
+
+/* The search bar draws one focus indicator for its input and actions. */
+:root[data-interface-style] .command-palette__search input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']) {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  outline: 0;
+}

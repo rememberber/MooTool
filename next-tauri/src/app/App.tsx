@@ -46,7 +46,7 @@ import { TranslationHost } from '../features/translation/TranslationHost'
 import { UaHost } from '../features/ua/UaHost'
 import { VariablesHost } from '../features/variables/VariablesHost'
 import { SystemHost } from '../features/system/SystemHost'
-import { useDetachedToolWindows } from '../features/toolWebview/useDetachedToolWindows'
+import { useDetachedToolWindows, WorkspaceToolActivity } from '../features/toolWebview/useDetachedToolWindows'
 import { toolWebviewMessages } from '../features/toolWebview/toolWebviewMessages'
 import { CommandPalette } from '../features/search/CommandPalette'
 import { commandActions } from '../features/search/commandActions'
@@ -243,6 +243,19 @@ export function App() {
     if (shortcut === 'search') setCommandPaletteOpen(true)
     else openSettings()
   })
+
+  // Before the child WebView finishes hiding, neither overlay owns the keyboard.
+  useEffect(() => {
+    if (toolWindows.overlayReady || (!commandPaletteOpen && !customGroupsOpen)) return
+    const cancelPendingOverlay = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return
+      event.preventDefault()
+      if (commandPaletteOpen) setCommandPaletteOpen(false)
+      else setCustomGroupsOpen(false)
+    }
+    window.addEventListener('keydown', cancelPendingOverlay)
+    return () => window.removeEventListener('keydown', cancelPendingOverlay)
+  }, [commandPaletteOpen, customGroupsOpen, toolWindows.overlayReady])
 
   useEffect(() => {
     const handleOpenSettings = (event: Event) => openSettings((event as CustomEvent<string | undefined>).detail)
@@ -660,11 +673,13 @@ export function App() {
         <div className={!settingsOpen && activeTool === 'home' ? 'view-layer' : 'view-layer view-layer--hidden'}>
           <HomePage runtimeInfo={runtimeInfo} />
         </div>
-        {toolHosts.map(({ id, Host }) => visitedTools.has(id) && (
-          <div className={!settingsOpen && activeTool === id && !showUpdateNotesPlaceholder ? 'view-layer' : 'view-layer view-layer--hidden'} key={id}>
-            <Host active={activeTool === id && !workspaceOverlayOpen} />
-          </div>
-        ))}
+        <WorkspaceToolActivity.Provider value={toolWindows.reportActivity}>
+          {toolHosts.map(({ id, Host }) => visitedTools.has(id) && (
+            <div className={!settingsOpen && activeTool === id && !showUpdateNotesPlaceholder ? 'view-layer' : 'view-layer view-layer--hidden'} key={id}>
+              <Host active={activeTool === id && !workspaceOverlayOpen} />
+            </div>
+          ))}
+        </WorkspaceToolActivity.Provider>
         {showUpdateNotesPlaceholder && (
           <section className="update-notes-workspace-placeholder" role="status">
             <span><Megaphone size={30} aria-hidden="true" /></span>
@@ -686,9 +701,10 @@ export function App() {
           </>}>
           <p className="tool-dialog-message migration-hint-message">{t('migrationHint.body')}</p>
         </ToolDialog>}
-        {customGroupsOpen && <CustomGroupDialog onClose={() => setCustomGroupsOpen(false)} />}
+        {customGroupsOpen && toolWindows.overlayReady && <CustomGroupDialog onClose={() => setCustomGroupsOpen(false)} />}
         <CommandPalette
           open={commandPaletteOpen}
+          focusReady={toolWindows.overlayReady}
           actionRequest={commandActionRequest}
           onClose={() => setCommandPaletteOpen(false)}
           onOpenTool={openTool}

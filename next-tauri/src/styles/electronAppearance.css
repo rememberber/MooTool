@@ -694,32 +694,15 @@ select {
   outline: 2px solid var(--desktop-control-focus);
 }
 
-:root .command-palette {
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  background: var(--surface-command);
-  box-shadow: 0 18px 54px var(--shadow-color);
-}
-
-:root .command-result--selected {
-  background: var(--navigation-selected);
-  color: var(--text-strong);
-}
-
-:root .desktop-dialog,
-:root .command-palette {
-  backdrop-filter: blur(18px);
-}
-
 :root .desktop-dialog {
+  backdrop-filter: blur(18px);
   border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
   border-radius: 13px;
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
-:root .desktop-dialog-backdrop,
-:root .command-palette-backdrop {
+:root .desktop-dialog-backdrop {
   background: rgba(18, 18, 20, 0.24);
   backdrop-filter: blur(7px);
 }
