@@ -1279,32 +1279,43 @@
   border-radius: 8px;
 }
 
-.http-url-line > select {
+:root .http-url-line > select:not([multiple]) {
   width: 92px;
-  padding-inline: 12px;
-  font-size: var(--app-font-size);
-  font-weight: 500;
+  padding-inline: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .http-url-line > input {
+  padding-inline: 8px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 12px;
+}
+
+:root .http-url-line .primary-button {
+  padding-inline: 10px;
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .http-url-space {
   min-width: 20px;
   min-height: 28px;
-  flex: 0 1 42px;
+  flex: 0 1 36px;
   align-self: stretch;
 }
 
 .http-timeout {
+  padding-inline: 8px;
+  border-color: var(--border-soft);
   font-size: 11px;
 }
 
 .http-timeout > button {
   display: grid;
   place-items: center;
-  padding: 0 4px;
+  padding: 0;
+  color: var(--text-body);
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -1317,7 +1328,8 @@
 .http-timeout input {
   width: 68px;
   padding: 0;
-  font-family: var(--font-mono);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
   text-align: center;
   appearance: textfield;
 }
@@ -1332,6 +1344,8 @@
 
 :root .http-collection-panel > header label {
   height: 34px;
+  padding-inline: 8px;
+  gap: 6px;
   border-radius: 8px;
   color: var(--text-muted);
 }
@@ -1378,6 +1392,7 @@
 
 :root .http-workbench :is(.http-request-card, .http-response-card) > header .utility-segments {
   flex: 0 1 auto;
+  align-self: flex-end;
   gap: 2px;
   padding: 0;
   background: transparent;
@@ -1388,9 +1403,10 @@
 :root .http-workbench :is(.http-request-card, .http-response-card) > header .utility-segment {
   position: relative;
   height: auto;
-  min-height: 39px;
+  min-height: 37px;
+  align-self: flex-end;
   padding-inline: 14px;
-  line-height: 1.25;
+  line-height: 1.45;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -1569,15 +1585,6 @@
   margin-inline-start: auto;
 }
 
-.http-workbench > .utility-status:not(.utility-status--error) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 :root .text-diff-workbench {
   padding: 0;
   -webkit-font-smoothing: antialiased;
@@ -1695,7 +1702,7 @@
 }
 
 .http-url-line > button:not(.primary-button) {
-  width: 36px;
+  width: 32px;
   padding-inline: 0;
   background: transparent;
   border: 0;

@@ -37,7 +37,7 @@
 }
 
 :root .shared-code-editor.text-code-editor .cm-line {
-  padding: 0 var(--text-code-padding, 12px);
+  padding: 0 var(--text-code-inline-padding, var(--text-code-padding, 12px));
 }
 
 :root .shared-code-editor.text-code-editor .cm-gutters {
@@ -52,8 +52,22 @@
   text-align: right;
 }
 
-.shared-code-editor.text-code-editor .cm-foldGutter {
-  display: none;
+.shared-code-editor.text-code-editor .cm-foldGutter .cm-gutterElement {
+  width: 15px;
+  padding: 0 2px;
+  color: var(--text-code-editor-line-number);
+  cursor: pointer;
+  text-align: center;
+}
+
+.shared-code-editor.text-code-editor .cm-foldGutter .cm-gutterElement:hover {
+  color: var(--text-code-editor-active-number);
+}
+
+.shared-code-editor.text-code-editor .cm-foldGutter .cm-gutterElement > span {
+  font-size: 1.15em;
+  font-weight: 700;
+  line-height: 1;
 }
 
 :root .shared-code-editor.text-code-editor .cm-activeLine {

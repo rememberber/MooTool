@@ -8,6 +8,7 @@ import type { HttpResponseData } from '../../platform/contracts/http'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { errorMessage } from '../../shared/errors'
 import { defaultFindReplaceOptions, findNextMatchWithWrap } from '../../shared/findReplace'
+import { HttpTabs } from './HttpTabs'
 import { httpMessages } from './httpMessages'
 import { httpResponsePaneText, type HttpResponsePane } from './httpTools'
 
@@ -65,17 +66,13 @@ export function HttpResponseWindow() {
         {snapshot && (snapshot.status || snapshot.statusText) ? <span>{[snapshot.status || undefined, snapshot.statusText].filter(Boolean).join(' ')} · {snapshot.durationMs} ms</span> : null}
         {error && <span role="alert">{error}</span>}
       </header>
-      <div className="http-response-window__tabs" role="tablist">
-        {(['body', 'headers', 'cookies'] as const).map((id) => (
-          <button key={id} type="button" role="tab" aria-selected={pane === id} onClick={() => setPane(id)}>{paneLabel[id]}</button>
-        ))}
-      </div>
+      <HttpTabs<HttpResponsePane> label={t('aria.response')} labels={paneLabel} active={pane} onChange={setPane} detached />
       <div className="http-response-window__actions">
         <input aria-label={t('find.placeholder')} placeholder={t('find.placeholder')} value={find} onChange={(event) => setFind(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') findNext() }} />
         <button className="toolbar-button" type="button" disabled={!find || !text} onClick={findNext}>{t('action.find')}</button>
         <button className="toolbar-button" type="button" disabled={!text} onClick={() => void copy()}>{t('action.copyResponse')}</button>
       </div>
-      <CodeEditor ariaLabel={paneLabel[pane]} value={text} readOnly language={language} className="utility-code-editor" searchQuery={find} onReady={(view) => { editor.current = view }} />
+      <CodeEditor ariaLabel={paneLabel[pane]} value={text} readOnly language={language} className="utility-code-editor text-code-editor" searchQuery={find} onReady={(view) => { editor.current = view }} />
     </section>
   )
 }
