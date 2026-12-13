@@ -11,7 +11,8 @@
   --window-glass-alpha: 0.5;
   --window-glass-top: 24%;
 }
-:root:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']),
+/* Match the specificity of dark interface palettes so the native material stays visible. */
+:root[data-theme]:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']),
 :root:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']) body,
 :root:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']) #root,
 :root:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']) .app-shell {
@@ -38,7 +39,7 @@
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  :root:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']),
+  :root[data-theme]:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']),
   :root:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']) body,
   :root:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']) #root,
   :root:is([data-window-material='vibrancy'], [data-window-material='liquid-glass']) .app-shell { background: var(--surface); }
