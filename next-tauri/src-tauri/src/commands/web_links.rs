@@ -37,7 +37,30 @@ pub async fn open_quick_note_link(caller: Webview, href: String) -> AppResult<()
     let Some(url) = preview_web_url(&href) else {
         return Ok(());
     };
-    let status = tokio::process::Command::from(system_browser_command(url.as_str()))
+    open_in_browser(url.as_str()).await
+}
+
+fn external_page(page_id: &str) -> Option<Url> {
+    let pages: std::collections::HashMap<&str, &str> = serde_json::from_str(include_str!(
+        "../../../src/platform/contracts/externalPages.json"
+    ))
+    .ok()?;
+    Url::parse(pages.get(page_id)?)
+        .ok()
+        .filter(|url| url.scheme() == "https")
+}
+
+#[tauri::command]
+pub async fn open_external_page(caller: Webview, page_id: String) -> AppResult<()> {
+    if caller.label() != "main" {
+        return Err("external pages require the main WebView".into());
+    }
+    let url = external_page(&page_id).ok_or("unknown external page")?;
+    open_in_browser(url.as_str()).await
+}
+
+async fn open_in_browser(url: &str) -> AppResult<()> {
+    let status = tokio::process::Command::from(system_browser_command(url))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -52,6 +75,16 @@ pub async fn open_quick_note_link(caller: Webview, href: String) -> AppResult<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_pages_accept_only_known_ids() {
+        assert_eq!(
+            external_page("gitee").unwrap().as_str(),
+            "https://gitee.com/zhoubochina/MooTool"
+        );
+        assert!(external_page("https://example.org/").is_none());
+        assert!(external_page("unknown").is_none());
+    }
 
     #[test]
     fn quick_note_opens_only_web_links_in_the_system_browser() {

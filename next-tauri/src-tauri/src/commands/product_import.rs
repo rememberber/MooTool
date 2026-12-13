@@ -7,6 +7,7 @@ use std::{
 };
 
 use rusqlite::{Connection, OpenFlags};
+use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tauri::{Emitter, Manager};
@@ -24,8 +25,9 @@ use crate::{
             ProductImportSource, ProductImportStatus,
         },
         settings::{
-            AccentColor, AppLanguage, AppSettings, CustomToolGroup, MAX_CUSTOM_GROUP_ID,
-            MAX_CUSTOM_GROUPS, NavigationStyle, OPERATION_HISTORY_LIMIT, ThemePreference,
+            AccentColor, AppLanguage, AppSettings, CustomToolGroup, InterfaceStyle,
+            MAX_CUSTOM_GROUP_ID, MAX_CUSTOM_GROUPS, NavigationStyle, OPERATION_HISTORY_LIMIT,
+            ThemePreference, WindowMaterial, font_name_valid, normalize_interface_font_family,
             valid_custom_group_id, valid_custom_group_name,
         },
         translation::TranslationProvider,
@@ -84,6 +86,11 @@ struct SafeSettingsPatch {
     auto_check_updates: Option<bool>,
     theme: Option<ThemePreference>,
     accent_color: Option<AccentColor>,
+    interface_style: Option<InterfaceStyle>,
+    window_material: Option<WindowMaterial>,
+    font_family: Option<String>,
+    font_size: Option<u8>,
+    unified_background: Option<bool>,
     hide_navigation_titles: Option<bool>,
     navigation_style: Option<NavigationStyle>,
     compact_navigation: Option<bool>,
@@ -101,6 +108,11 @@ impl SafeSettingsPatch {
             && self.auto_check_updates.is_none()
             && self.theme.is_none()
             && self.accent_color.is_none()
+            && self.interface_style.is_none()
+            && self.window_material.is_none()
+            && self.font_family.is_none()
+            && self.font_size.is_none()
+            && self.unified_background.is_none()
             && self.hide_navigation_titles.is_none()
             && self.navigation_style.is_none()
             && self.compact_navigation.is_none()
@@ -123,6 +135,21 @@ impl SafeSettingsPatch {
         }
         if let Some(value) = self.accent_color {
             settings.appearance.accent_color = value;
+        }
+        if let Some(value) = self.interface_style {
+            settings.appearance.interface_style = value;
+        }
+        if let Some(value) = self.window_material {
+            settings.appearance.window_material = value;
+        }
+        if let Some(value) = &self.font_family {
+            settings.appearance.font_family.clone_from(value);
+        }
+        if let Some(value) = self.font_size {
+            settings.appearance.font_size = value;
+        }
+        if let Some(value) = self.unified_background {
+            settings.appearance.unified_background = value;
         }
         if let Some(value) = self.hide_navigation_titles {
             settings.layout.hide_navigation_titles = value;
@@ -1694,6 +1721,18 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         auto_check_updates: json_bool(settings, &["general", "autoCheckUpdates"]),
         theme: json_string(settings, &["appearance", "theme"]).and_then(parse_theme),
         accent_color: json_string(settings, &["appearance", "accentColor"]).and_then(parse_accent),
+        interface_style: json_value(settings, &["appearance", "interfaceStyle"])
+            .and_then(|value| InterfaceStyle::deserialize(value).ok()),
+        window_material: json_value(settings, &["appearance", "windowMaterial"])
+            .and_then(|value| WindowMaterial::deserialize(value).ok()),
+        font_family: json_string(settings, &["appearance", "fontFamily"])
+            .map(str::trim)
+            .filter(|value| font_name_valid(value))
+            .map(normalize_interface_font_family),
+        font_size: json_u64(settings, &["appearance", "fontSize"])
+            .and_then(|value| u8::try_from(value).ok())
+            .filter(|value| (12..=18).contains(value)),
+        unified_background: json_bool(settings, &["appearance", "unifiedBackground"]),
         hide_navigation_titles: json_bool(settings, &["layout", "sidebarCompact"])
             .or(hide_navigation_titles)
             .or_else(|| json_bool(settings, &["layout", "compactNavigation"])),
@@ -3530,6 +3569,36 @@ mod tests {
             layout.hidden_navigation_tool_ids,
             Some(vec!["quick-note".into(), "system".into()])
         );
+    }
+
+    #[test]
+    fn imports_electron_appearance_without_replacing_preferences_with_unknown_values() {
+        let mut settings = AppSettings::default();
+        let patch = parse_electron_settings(
+            br#"{"appearance":{
+            "interfaceStyle":"miui-v5","windowMaterial":"liquid-glass",
+            "fontFamily":"mono","fontSize":17,"unifiedBackground":false
+        }}"#,
+        )
+        .unwrap();
+        assert!(!patch.preferences_are_empty());
+        patch.apply(&mut settings);
+        assert_eq!(settings.appearance.interface_style, InterfaceStyle::MiuiV5);
+        assert_eq!(
+            settings.appearance.window_material,
+            WindowMaterial::LiquidGlass
+        );
+        assert_eq!(settings.appearance.font_family, "ui-monospace");
+        assert_eq!(settings.appearance.font_size, 17);
+        assert!(!settings.appearance.unified_background);
+        let invalid = parse_electron_settings(
+            br#"{"appearance":{
+            "interfaceStyle":"future","windowMaterial":"unknown",
+            "fontFamily":"bad\nname","fontSize":240,"unifiedBackground":1
+        }}"#,
+        )
+        .unwrap();
+        assert!(invalid.preferences_are_empty());
     }
 
     #[test]

@@ -39,6 +39,7 @@ import type {
   CloseBehavior,
   NavigationStyle,
   InterfaceStyle,
+  WindowMaterial,
   ThemePreference
 } from '../../platform/contracts/settings'
 import { normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
@@ -107,7 +108,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
   categoryRequest?: { category?: string; focusImport?: boolean }
   onBack?: () => void
 }) {
-  const { settings, ready, save, reset, error: providerError } = useSettings()
+  const { settings, materialStatus, ready, save, reset, error: providerError } = useSettings()
   const { t, toolTitle, groupTitle, locale } = useI18n()
   const dialog = useDesktopDialog()
   const [status, setStatus] = useState('')
@@ -469,6 +470,31 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                     onChange={(theme) => commit((current) => updateAppearance(current, { theme: theme as ThemePreference }))}
                   />
                 </SettingRow>
+                <div className="settings-row setting-row window-material-row">
+                  <label htmlFor="window-material">{t('settings.windowMaterial')}</label>
+                  <div>
+                    <select
+                      id="window-material"
+                      value={settings.appearance.windowMaterial}
+                      onChange={(event) => {
+                        const windowMaterial = event.target.value as WindowMaterial
+                        commit((current) => updateAppearance(current, { windowMaterial }))
+                      }}
+                    >
+                      <option value="auto">{t('settings.windowMaterial.auto')}</option>
+                      <option value="solid">{t('settings.windowMaterial.solid')}</option>
+                      <option value="vibrancy">{t('settings.windowMaterial.vibrancy')}</option>
+                      <option value="liquid-glass">Liquid Glass</option>
+                    </select>
+                    <p className="settings-description">{t('settings.windowMaterial.hint')}</p>
+                    {materialStatus && <div className="window-material-status" role="status">
+                      <span>{t('settings.windowMaterial.current')}: {materialStatus.effective === 'liquid-glass'
+                        ? 'Liquid Glass' : t(`settings.windowMaterial.${materialStatus.effective}`)}</span>
+                      {materialStatus.reason !== 'selected' && <span>{t(`settings.windowMaterial.reason.${materialStatus.reason}`)}</span>}
+                      {materialStatus.pendingRestart && <strong>{t('settings.windowMaterial.pending')}</strong>}
+                    </div>}
+                  </div>
+                </div>
                 <SettingRow label={t('settings.accent')}>
                   <div className="accent-options">
                     {(['blue', 'yellow', 'coral', 'green', 'red', 'purple', 'indigo', 'teal', 'orange'] as AccentColor[]).map((accent) => (

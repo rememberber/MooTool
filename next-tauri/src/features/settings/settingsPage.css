@@ -142,6 +142,21 @@
   gap: 24px;
 }
 
+.window-material-row > div {
+  width: min(420px, 70%);
+  padding-block: 12px;
+}
+
+.window-material-status {
+  display: grid;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.window-material-status strong { color: var(--accent-strong); font-weight: 500; }
+
+.settings-page .window-material-row select,
 .settings-page .settings-row > select {
   width: min(260px, 55%);
   height: 34px;
@@ -152,6 +167,8 @@
   border-radius: 6px;
   font-weight: 600;
 }
+
+.settings-page .window-material-row select { width: min(260px, 100%); }
 
 .settings-page .settings-row > .settings-text-input,
 .settings-page .settings-row > .settings-number-input,

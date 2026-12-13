@@ -32,3 +32,4 @@ pub mod update;
 pub mod user_files;
 pub mod vault;
 pub mod web_links;
+pub mod window_material;

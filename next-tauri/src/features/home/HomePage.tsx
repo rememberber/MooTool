@@ -5,6 +5,8 @@ import {
   PackageOpen,
   Users
 } from 'lucide-react'
+import { openExternalPage, type ExternalPageId } from '../../platform/api/externalPages'
+import { useToast } from '../../shared/ToastProvider'
 import { useI18n } from '../../app/i18n'
 import type { RuntimeInfo } from '../../platform/contracts/runtime'
 import sponsorQrImage from '../../../../assets/material/wx-zanshang.jpg'
@@ -15,22 +17,20 @@ interface HomePageProps {
 }
 
 const contributors = [
-  { name: 'CassianFlorin', url: 'https://github.com/CassianFlorin' },
-  { name: 'felixcn', url: 'https://github.com/felixcn' },
-  { name: 'felixnan168', url: 'https://github.com/felixnan168' },
-  { name: 'Lyp', url: 'https://github.com/Lyp' },
-  { name: 'sunsence', url: 'https://github.com/sunsence' },
-  { name: 'rememberber', url: 'https://github.com/rememberber' }
-]
-
-function openExternalPage(url: string): void {
-  if (typeof window !== 'undefined') {
-    window.open(url, '_blank', 'noopener,noreferrer')
-  }
-}
+  { name: 'CassianFlorin', page: 'contributorCassianFlorin' },
+  { name: 'felixcn', page: 'contributorFelixcn' },
+  { name: 'felixnan168', page: 'contributorFelixnan168' },
+  { name: 'Lyp', page: 'contributorLyp' },
+  { name: 'sunsence', page: 'contributorSunsence' },
+  { name: 'rememberber', page: 'contributorRememberber' }
+] as const
 
 export function HomePage({ runtimeInfo }: HomePageProps) {
   const { t } = useI18n()
+  const showToast = useToast()
+  function openPage(id: ExternalPageId): void {
+    void openExternalPage(id).catch(() => showToast({ tone: 'error', message: t('app.home.openFailed') }))
+  }
 
   return (
     <section className="home-page">
@@ -40,7 +40,7 @@ export function HomePage({ runtimeInfo }: HomePageProps) {
             className="home-logo-button"
             type="button"
             aria-label={t('app.home.website')}
-            onClick={() => openExternalPage('https://mootool.luoboduner.com')}
+            onClick={() => openPage('home')}
           >
             <img className="brand-symbol brand-symbol--large" src={brandLogo} alt="" aria-hidden="true" draggable={false} />
           </button>
@@ -49,7 +49,7 @@ export function HomePage({ runtimeInfo }: HomePageProps) {
             <button
               className="home-website"
               type="button"
-              onClick={() => openExternalPage('https://mootool.luoboduner.com')}
+              onClick={() => openPage('home')}
             >
               mootool.luoboduner.com <ExternalLink size={13} />
             </button>
@@ -81,7 +81,7 @@ export function HomePage({ runtimeInfo }: HomePageProps) {
           <h2><Users size={15} />{t('app.home.contributors.title')}</h2>
           <div className="home-contributors">
             {contributors.map((contributor) => (
-              <button type="button" key={contributor.name} onClick={() => openExternalPage(contributor.url)}>
+              <button type="button" key={contributor.name} onClick={() => openPage(contributor.page)}>
                 <span className="home-contributor-initial">{contributor.name.slice(0, 1).toUpperCase()}</span>
                 {contributor.name}
               </button>
@@ -102,10 +102,10 @@ export function HomePage({ runtimeInfo }: HomePageProps) {
         <section className="home-section">
           <h2>{t('app.home.source.title')}</h2>
           <div className="home-link-list">
-            <button type="button" onClick={() => openExternalPage('https://github.com/rememberber/MooTool')}>
+            <button type="button" onClick={() => openPage('github')}>
               <GitFork size={15} />GitHub<ExternalLink size={12} />
             </button>
-            <button type="button" onClick={() => openExternalPage('https://gitee.com/rememberber/MooTool')}>
+            <button type="button" onClick={() => openPage('gitee')}>
               <PackageOpen size={15} />Gitee<ExternalLink size={12} />
             </button>
           </div>
@@ -113,7 +113,7 @@ export function HomePage({ runtimeInfo }: HomePageProps) {
 
         <section className="home-section">
           <h2>{t('app.home.help.title')}</h2>
-          <button className="home-inline-link" type="button" onClick={() => openExternalPage('https://github.com/rememberber/MooTool/issues')}>
+          <button className="home-inline-link" type="button" onClick={() => openPage('issues')}>
             {t('app.home.help.issue')} <ExternalLink size={12} />
           </button>
         </section>
@@ -121,11 +121,11 @@ export function HomePage({ runtimeInfo }: HomePageProps) {
         <section className="home-section">
           <h2>{t('app.home.otherWorks.title')}</h2>
           <div className="home-work-list">
-            <button type="button" onClick={() => openExternalPage('https://github.com/rememberber/WePush')}>
+            <button type="button" onClick={() => openPage('wePush')}>
               <span><strong>WePush</strong><small>{t('app.home.wePush.desc')}</small></span>
               <ExternalLink size={14} />
             </button>
-            <button type="button" onClick={() => openExternalPage('https://github.com/rememberber/MooInfo')}>
+            <button type="button" onClick={() => openPage('mooInfo')}>
               <span><strong>MooInfo</strong><small>{t('app.home.mooInfo.desc')}</small></span>
               <ExternalLink size={14} />
             </button>

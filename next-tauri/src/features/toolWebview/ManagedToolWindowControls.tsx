@@ -80,7 +80,7 @@ function WindowControls({ surface }: { surface: string }) {
   const Icon = detached ? PanelTopClose : PanelTopOpen
   return (
     <div className="tool-window-toggle-slot">
-      <button className="toolbar-button tool-window-toggle" type="button" disabled={busy}
+      <button className="toolbar-button tool-window-toggle glass-control" type="button" disabled={busy}
         aria-label={label} title={label}
         onClick={(event) => { event.currentTarget.blur(); setMenu(false); void toggle() }}
         onContextMenu={(event) => { event.preventDefault(); setMenu((open) => !open) }}>

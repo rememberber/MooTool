@@ -6,6 +6,12 @@ export type NavigationStyle = 'classic' | 'card' | 'grouped'
 
 export type AppLanguage = 'zh-CN' | 'en-US' | 'ja-JP'
 export type ThemePreference = 'system' | 'light' | 'dark'
+export type WindowMaterial = 'auto' | 'solid' | 'vibrancy' | 'liquid-glass'
+
+export function normalizeWindowMaterial(value: unknown): WindowMaterial {
+  return value === 'solid' || value === 'vibrancy' || value === 'liquid-glass' ? value : 'auto'
+}
+
 export type InterfaceStyle = 'modern' | 'quiet' | 'hero' | 'smartisan' | 'miui-v5' | 'claude'
 export type AccentColor =
   | 'blue'
@@ -55,6 +61,7 @@ export interface AppSettings {
   }
   appearance: {
     theme: ThemePreference
+    windowMaterial: WindowMaterial
     interfaceStyle: InterfaceStyle
     unifiedBackground: boolean
     accentColor: AccentColor
@@ -166,6 +173,7 @@ export function defaultAppSettings(): AppSettings {
     },
     appearance: {
       theme: 'system',
+      windowMaterial: 'auto',
       interfaceStyle: 'modern',
       unifiedBackground: true,
       accentColor: 'blue',

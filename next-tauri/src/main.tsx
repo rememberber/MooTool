@@ -14,6 +14,8 @@ import './styles.css'
 import './styles/electronAppearance.css'
 import './styles/interfaceStyles.css'
 import './styles/toolLayouts.css'
+import './styles/windowMaterial.css'
+import './styles/glassControls.css'
 
 const surface = new URLSearchParams(window.location.search).get('surface')
 const SettingsSurface = lazy(() => import('./features/settings/SettingsSurface').then(({ SettingsSurface }) => ({ default: SettingsSurface })))

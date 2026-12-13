@@ -983,6 +983,8 @@ fn ensure_detached_window(
         .visible(false)
         .build()
         .map_err(|error| format!("failed to create detached tool window: {error}"))?;
+    #[cfg(target_os = "macos")]
+    super::window_material::initialize_detached(&window);
     if let Some(repository) = app.try_state::<WindowStateRepository>()
         && let Err(error) = repository.restore_window(
             &window,

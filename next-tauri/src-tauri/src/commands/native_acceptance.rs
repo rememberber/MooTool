@@ -199,6 +199,35 @@ fn report_and_exit(
     }
 }
 
+async fn verify_window_material(app: &AppHandle) -> Result<(), String> {
+    let shell = app.get_webview("main").ok_or("main shell is unavailable")?;
+    let status = super::window_material::get_window_material_status(app.state());
+    eprintln!("[native-acceptance] {status:?}");
+    let status = serde_json::to_value(status).map_err(|error| error.to_string())?;
+    require(
+        status["reason"] != "native-failure",
+        "could not attach native window material",
+    )?;
+    let predicate = format!(
+        r#"(() => {{
+          const root = document.documentElement
+          const sidebar = document.querySelector('.sidebar')
+          if (!sidebar || !root.dataset.windowMaterial) return false
+          const solid = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)').matches
+          if (root.dataset.windowMaterial !== (solid ? 'solid' : {})) return false
+          const transparent = el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'
+          if (root.dataset.windowMaterial === 'solid') return !transparent(sidebar)
+          return [root, document.body, document.querySelector('#root'), document.querySelector('.app-shell')].every(transparent)
+            && (!CSS.supports('color', 'hsl(from white h s l)') || getComputedStyle(sidebar).backgroundImage !== 'none')
+        }})()"#,
+        status["effective"]
+    );
+    require(
+        wait_for_webview_predicate(&shell, &predicate).await?,
+        "main shell did not render the resolved material",
+    )
+}
+
 async fn run_acceptance(
     app: &AppHandle,
     config: &NativeAcceptanceConfig,
@@ -214,6 +243,10 @@ async fn run_acceptance(
 
     let mut tools = Vec::with_capacity(PRODUCT_TOOLS.len());
     let mut failures = Vec::new();
+    match verify_window_material(app).await {
+        Ok(()) => eprintln!("[native-acceptance] window material: passed"),
+        Err(error) => failures.push(format!("window material: {error}")),
+    }
     match verify_java_migration_onboarding(app).await {
         Ok(()) => eprintln!("[native-acceptance] Java migration onboarding: passed"),
         Err(error) => failures.push(format!("Java migration onboarding: {error}")),

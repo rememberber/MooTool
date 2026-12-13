@@ -73,6 +73,24 @@ pub enum ThemePreference {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum WindowMaterial {
+    Solid,
+    Vibrancy,
+    LiquidGlass,
+    #[default]
+    Auto,
+}
+
+fn deserialize_window_material<'de, D>(deserializer: D) -> Result<WindowMaterial, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(WindowMaterial::deserialize(value).unwrap_or_default())
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum InterfaceStyle {
     #[default]
     Modern,
@@ -148,7 +166,8 @@ impl Default for GeneralSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct AppearanceSettings {
     pub theme: ThemePreference,
-    #[serde(default)]
+    #[serde(deserialize_with = "deserialize_window_material")]
+    pub window_material: WindowMaterial,
     pub interface_style: InterfaceStyle,
     #[serde(default = "default_true")]
     pub unified_background: bool,
@@ -166,6 +185,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             theme: ThemePreference::default(),
+            window_material: WindowMaterial::default(),
             interface_style: InterfaceStyle::default(),
             unified_background: true,
             accent_color: AccentColor::default(),
@@ -386,7 +406,7 @@ where
     )?))
 }
 
-fn normalize_interface_font_family(value: &str) -> String {
+pub(crate) fn normalize_interface_font_family(value: &str) -> String {
     let trimmed: String = value.trim().chars().take(120).collect();
     match trimmed.as_str() {
         "" | "system" => "system-ui".into(),
@@ -395,7 +415,7 @@ fn normalize_interface_font_family(value: &str) -> String {
     }
 }
 
-fn font_name_valid(value: &str) -> bool {
+pub(crate) fn font_name_valid(value: &str) -> bool {
     !value.is_empty() && value.chars().count() <= 120 && !value.chars().any(char::is_control)
 }
 
@@ -1106,6 +1126,25 @@ fn validate_custom_groups(groups: &[CustomToolGroup]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_material_preserves_preferences_and_defaults_legacy_settings() {
+        for (input, expected) in [
+            ("{}", "auto"),
+            (r#"{"windowMaterial":"future"}"#, "auto"),
+            (r#"{"windowMaterial":null}"#, "auto"),
+            (r#"{"windowMaterial":42}"#, "auto"),
+            (r#"{"windowMaterial":"solid"}"#, "solid"),
+            (r#"{"windowMaterial":"vibrancy"}"#, "vibrancy"),
+            (r#"{"windowMaterial":"liquid-glass"}"#, "liquid-glass"),
+        ] {
+            let settings: AppearanceSettings = serde_json::from_str(input).unwrap();
+            assert_eq!(
+                serde_json::to_value(settings).unwrap()["windowMaterial"],
+                expected
+            );
+        }
+    }
 
     #[test]
     fn defaults_cover_the_versioned_product_schema() {

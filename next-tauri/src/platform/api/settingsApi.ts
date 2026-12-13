@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import {
   defaultAppSettings,
   normalizeCloseBehavior,
+  normalizeWindowMaterial,
   normalizeCustomGroups,
   normalizeEditorSettings,
   normalizeDataSettings,
@@ -67,6 +68,7 @@ function loadBrowserSettings(): AppSettings {
       appearance: {
         ...defaults.appearance,
         theme: parsed.appearance?.theme ?? defaults.appearance.theme,
+        windowMaterial: normalizeWindowMaterial(parsed.appearance?.windowMaterial),
         interfaceStyle: parsed.appearance?.interfaceStyle ?? defaults.appearance.interfaceStyle,
         unifiedBackground: parsed.appearance?.unifiedBackground ?? defaults.appearance.unifiedBackground,
         accentColor: parsed.appearance?.accentColor ?? defaults.appearance.accentColor,

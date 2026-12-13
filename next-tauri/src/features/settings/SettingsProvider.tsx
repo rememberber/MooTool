@@ -17,8 +17,11 @@ import { errorMessage } from '../../shared/errors'
 import { configureVaultCheckpoints } from './vaultCheckpoints'
 import { accentPresets, resolveTheme } from './appearance'
 import { cssFontFamily } from '../../shared/fonts/systemFonts'
+import { useWindowMaterial } from './useWindowMaterial'
+import type { WindowMaterialStatus } from '../../platform/contracts/windowMaterial'
 
 interface SettingsContextValue {
+  materialStatus: WindowMaterialStatus | null
   settings: AppSettings
   ready: boolean
   error: string
@@ -109,13 +112,15 @@ export function SettingsProvider({ children }: PropsWithChildren) {
     configureVaultCheckpoints(settings)
   }, [ready, settings])
 
+  const materialStatus = useWindowMaterial(ready, settings.appearance.windowMaterial)
   const value = useMemo<SettingsContextValue>(() => ({
+    materialStatus,
     settings,
     ready,
     error,
     save,
     reset
-  }), [error, ready, reset, save, settings])
+  }), [error, materialStatus, ready, reset, save, settings])
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
 }
@@ -135,6 +140,7 @@ function applyDocumentAppearance(settings: AppSettings): () => void {
     const fontSize = Math.min(18, Math.max(12, settings.appearance.fontSize || 13))
     root.dataset.theme = resolved
     root.dataset.accent = settings.appearance.accentColor
+    root.dataset.controlMaterial = settings.appearance.windowMaterial === 'solid' ? 'solid' : 'glass'
     root.dataset.interfaceStyle = settings.appearance.interfaceStyle
     root.lang = settings.general.language
     root.style.colorScheme = resolved

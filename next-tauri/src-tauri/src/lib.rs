@@ -100,6 +100,10 @@ pub fn run() {
                 .map_err(|error| format!("failed to initialize settings: {error}"))?;
             let settings_snapshot = repository.snapshot();
             app.manage(repository);
+            app.manage(commands::window_material::initialize(
+                app.handle(),
+                settings_snapshot.appearance.window_material,
+            ));
             commands::vault::configure_from_settings(
                 app.handle(),
                 app.state::<repositories::vault::VaultRepository>().inner(),
@@ -183,6 +187,8 @@ pub fn run() {
             commands::ai_integration::ai_integration,
             commands::ai_integration::ai_data_access,
             commands::settings::get_settings,
+            commands::window_material::get_window_material_status,
+            commands::web_links::open_external_page,
             commands::settings::update_settings,
             commands::settings::reset_settings,
             commands::global_shortcut::get_global_shortcut_status,

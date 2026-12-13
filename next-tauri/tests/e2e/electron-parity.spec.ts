@@ -2922,6 +2922,78 @@ test('Settings open in the workspace and returning restores the selected tool', 
   await expect(settings.getByRole('heading', { name: 'Tool Defaults' })).toBeVisible()
 })
 
+test('window material persists the preference separately from the running window', async ({ page }) => {
+  await page.setViewportSize({ width: 1080, height: 720 })
+  const openAppearance = async () => {
+    await page.locator('.sidebar-settings-button').click()
+    await page.locator('.settings-nav').getByRole('button', { name: 'Appearance' }).click()
+  }
+  await page.goto('/')
+  await openAppearance()
+  const mode = page.getByRole('combobox', { name: 'Window material' })
+  const status = page.locator('.window-material-status')
+  await expect(mode).toHaveValue('auto')
+  await expect(status).toContainText('Solid surfaces on this platform')
+  await mode.selectOption('solid')
+  await expect(page.locator('html')).toHaveAttribute('data-control-material', 'solid')
+  await expect(status).toContainText('Restart the app')
+  await mode.selectOption('auto')
+  await expect(status).not.toContainText('Restart the app')
+  await mode.selectOption('liquid-glass')
+  await expect(status).toContainText('Restart the app')
+  await expect(page.locator('html')).toHaveAttribute('data-control-material', 'glass')
+  await page.reload()
+  await openAppearance()
+  await expect(mode).toHaveValue('liquid-glass')
+  await expect(status).not.toContainText('Restart the app')
+  await expect(status).toContainText('Current material: Solid')
+  expect(await page.locator('.window-material-row').evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true)
+})
+
+test('window material responds to contrast changes without changing the saved selection', async ({ page }) => {
+  await page.route('**/src/platform/api/windowMaterialApi.ts', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export async function getWindowMaterialStatus() {
+      return { requested: 'auto', effective: 'liquid-glass', reason: 'selected' }
+    }`
+  }))
+  await page.goto('/')
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-window-material', 'liquid-glass')
+  await expect(page.locator('.app-shell')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(page.locator('.sidebar')).toHaveCSS('background-image', /linear-gradient/)
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: 'Appearance' }).click()
+  const status = page.locator('.window-material-status')
+  await expect(status).toContainText('Current material: Liquid Glass')
+  await page.emulateMedia({ contrast: 'more' })
+  await expect(root).toHaveAttribute('data-window-material', 'solid')
+  await expect(status).toContainText('accessibility preferences')
+  await expect(page.getByRole('combobox', { name: 'Window material' })).toHaveValue('auto')
+  await page.emulateMedia({ contrast: 'no-preference' })
+  await expect(root).toHaveAttribute('data-window-material', 'liquid-glass')
+  await expect(status).not.toContainText('Restart the app')
+})
+
+test('home page opens the Electron project and contributor destinations', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.open = (url, target, features) => {
+      sessionStorage.setItem('external', JSON.stringify([url, target, features]))
+      return null
+    }
+  })
+  await page.goto('/')
+  for (const [name, url] of [
+    ['Gitee', 'https://gitee.com/zhoubochina/MooTool'],
+    ['felixnan168', 'https://gitee.com/felixnan168'],
+    ['Lyp', 'https://gitee.com/L1yp']
+  ]) {
+    await page.locator('.home-page button').filter({ hasText: name }).click()
+    expect(await page.evaluate(() => sessionStorage.getItem('external')))
+      .toEqual(JSON.stringify([url, '_blank', 'noopener,noreferrer']))
+  }
+})
+
 test('General, Appearance and Data Directory save immediately', async ({ page }) => {
   await page.route('**/src/platform/api/backupApi.ts', async (route) => {
     const response = await route.fetch()
