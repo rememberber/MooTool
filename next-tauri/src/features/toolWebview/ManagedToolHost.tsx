@@ -1,6 +1,7 @@
-import { LocateFixed, MoreHorizontal, PanelsTopLeft, PanelTopClose, Power, RotateCcw, X } from 'lucide-react'
+import { LocateFixed, MoreHorizontal, PanelsTopLeft, PanelTopClose, Power, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useI18n } from '../../app/i18n'
+import { surfaceMessages } from '../../app/surfaceMessages'
 import { toolCatalog } from '../../app/toolCatalog'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import type { ManagedToolId } from '../../platform/contracts/toolWebview'
@@ -17,6 +18,7 @@ interface ManagedToolHostProps {
 
 export function ManagedToolHost({ active, toolId, title, children }: ManagedToolHostProps) {
   const { t } = useLocalizedMessages(toolWebviewMessages)
+  const { t: surface } = useLocalizedMessages(surfaceMessages)
   const { toolTitle } = useI18n()
   const {
     api,
@@ -24,6 +26,7 @@ export function ManagedToolHost({ active, toolId, title, children }: ManagedTool
     error,
     initialized,
     nativeRuntime,
+    open,
     readBounds,
     run,
     slotRef,
@@ -43,22 +46,21 @@ export function ManagedToolHost({ active, toolId, title, children }: ManagedTool
 
   return (
     <div ref={slotRef} className="managed-tool-host" aria-label={t('area', { title })}>
+      {!initialized && !snapshot.exists && (
+        <div className="workspace-loading" role="status">{surface('loading')}</div>
+      )}
       {snapshot.rendererStatus === 'recovering' && (
-        <section className="tool-webview-placeholder" role="status">
-          <RotateCcw aria-hidden="true" />
-          <strong>{t('recovery.loading', { title })}</strong>
-        </section>
+        <div className="workspace-loading" role="status">{t('recovery.loading', { title })}</div>
       )}
       {snapshot.rendererStatus === 'failed' && (
-        <section className="tool-webview-placeholder">
-          <RotateCcw aria-hidden="true" />
-          <strong>{t('recovery.failed', { title })}</strong>
-          <span>{t('recovery.detail')}</span>
-          {error && <span className="managed-tool-host__notice--error" role="alert">{error}</span>}
-          <button className="primary-button" type="button" disabled={busy !== ''}
+        <section className="detached-tool-placeholder" role="alert" data-tauri-drag-region>
+          <h1>{t('recovery.failed')}</h1>
+          <p>{t('recovery.detail')}</p>
+          <button className="toolbar-button toolbar-button--primary" type="button" disabled={busy !== ''}
             onClick={() => void run(t('busy.reload'), () => api.retryRenderer())}>
-            <RotateCcw />{t('action.reload')}
+            {t('action.reload')}
           </button>
+          {error && <p className="managed-tool-host__notice--error">{error}</p>}
         </section>
       )}
       {detached && (
@@ -110,7 +112,7 @@ export function ManagedToolHost({ active, toolId, title, children }: ManagedTool
             className="primary-button"
             type="button"
             disabled={busy !== ''}
-            onClick={() => void run(t('busy.start'), () => api.open(readBounds()))}
+            onClick={() => void run(t('busy.start'), open)}
           >
             <Power />{t('action.start')}
           </button>

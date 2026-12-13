@@ -905,6 +905,33 @@ test('native tool fills the workspace on open, dock and return from a resized wi
   await expect.poll(() => request('open')).toEqual(await workspace.boundingBox())
 })
 
+test('a tool that finishes opening after navigation stays hidden and reuses its session', async ({ page }) => {
+  await mockToolWindows(page)
+  await page.goto('/')
+  const sessions = '/src/platform/api/toolWebviewApi.ts'
+  await page.evaluate(async path => {
+    const { toolWebviewApis: { calculator } } = await import(path)
+    const open = calculator.open
+    calculator.open = async (bounds: unknown) => {
+      sessionStorage.setItem('opens', String(Number(sessionStorage.getItem('opens')) + 1))
+      await new Promise(resolve => window.addEventListener('finish-open', resolve, { once: true }))
+      return open(bounds)
+    }
+  }, sessions)
+  const snapshot = () => page.evaluate(async path => (await import(path)).toolWebviewApis.calculator.getSnapshot(), sessions)
+  const nav = page.locator('.tool-nav')
+  const calculator = nav.getByRole('button', { name: 'Calculator', exact: true })
+  await calculator.click()
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('opens'))).toBe('1')
+  await expect(page.locator('.workspace').getByRole('status')).toHaveText('Loading…')
+  await nav.getByRole('button', { name: 'MooTool', exact: true }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-open')))
+  await expect.poll(snapshot).toMatchObject({ exists: true, visible: false })
+  await calculator.click()
+  await expect.poll(snapshot).toMatchObject({ exists: true, visible: true })
+  expect(await page.evaluate(() => sessionStorage.getItem('opens'))).toBe('1')
+})
+
 test('sidebar detaches a tool without changing the workspace and docks it in the right visibility', async ({ page }) => {
   await mockToolWindows(page)
   await page.goto('/')

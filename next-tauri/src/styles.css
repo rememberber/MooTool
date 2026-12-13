@@ -643,6 +643,13 @@ svg {
   background: var(--surface-muted);
 }
 
+.workspace-loading {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--text-muted);
+}
+
 .view-layer {
   width: 100%;
   height: 100%;

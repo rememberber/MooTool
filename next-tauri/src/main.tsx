@@ -108,7 +108,7 @@ const HttpResponseWindow = lazy(async () => ({ default: (await import('./feature
 
 function SurfaceFallback() {
   const { t } = useLocalizedMessages(surfaceMessages)
-  return <div className="tool-webview-placeholder">{t('loading')}</div>
+  return <div className="workspace-loading" role="status">{t('loading')}</div>
 }
 
 createRoot(document.getElementById('root')!).render(

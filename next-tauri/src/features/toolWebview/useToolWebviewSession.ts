@@ -24,6 +24,7 @@ export function useToolWebviewSession({
 }: ToolWebviewSessionOptions) {
   const api = toolWebviewApis[toolId]
   const slotRef = useRef<HTMLDivElement>(null)
+  const opening = useRef<Promise<ToolWebviewSnapshot> | null>(null)
   const [snapshot, setSnapshot] = useState(() => closedToolWebviewSnapshot(toolId))
   const [initialized, setInitialized] = useState(false)
   const [busy, setBusy] = useState('')
@@ -43,6 +44,13 @@ export function useToolWebviewSession({
     }
   }, [containerNotReadyMessage])
 
+  // Navigation can change before the native child has finished opening. All
+  // activations must see the same session before deciding whether to show it.
+  const open = useCallback(() => {
+    opening.current ??= api.open(readBounds()).finally(() => { opening.current = null })
+    return opening.current
+  }, [api, readBounds])
+
   const run = useCallback(async (
     label: string,
     operation: () => Promise<ToolWebviewSnapshot>
@@ -60,11 +68,11 @@ export function useToolWebviewSession({
 
   useEffect(() => {
     let cancelled = false
-    void api.getSnapshot().then(async (current) => {
+    void (opening.current ?? api.getSnapshot()).then(async (current) => {
       if (cancelled) return
       let next = current
       if (active && !current.exists && autoOpen) {
-        next = await api.open(readBounds())
+        next = await open()
       } else if (current.exists && current.placement === 'docked') {
         if (active) {
           next = await api.updateBounds(readBounds())
@@ -83,7 +91,7 @@ export function useToolWebviewSession({
     return () => {
       cancelled = true
     }
-  }, [active, api, autoOpen, readBounds])
+  }, [active, api, autoOpen, open, readBounds])
 
   const refreshDockedBounds = useEffectEvent((current: ToolWebviewSnapshot) => {
     if (active && slotRef.current && current.exists && current.placement === 'docked') {
@@ -152,6 +160,7 @@ export function useToolWebviewSession({
     error,
     initialized,
     nativeRuntime: shellToolWindows.available,
+    open,
     readBounds,
     run,
     setSnapshot,

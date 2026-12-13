@@ -1,7 +1,7 @@
 import { defineMessages } from './localizedMessages'
 
 export const surfaceMessages = defineMessages({
-  'zh-CN': { 'loading': '正在加载工具…' },
-  'en-US': { 'loading': 'Loading tool…' },
-  'ja-JP': { 'loading': 'ツールを読み込み中…' }
+  'zh-CN': { 'loading': '正在加载…' },
+  'en-US': { 'loading': 'Loading…' },
+  'ja-JP': { 'loading': '読み込み中…' }
 })

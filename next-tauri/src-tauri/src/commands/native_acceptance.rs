@@ -467,8 +467,7 @@ async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
     let shell = app
         .get_webview("main")
         .ok_or("Main workspace WebView is missing")?;
-    let retry_button =
-        ".managed-tool-host .tool-webview-placeholder button:has(.lucide-rotate-ccw)";
+    let retry_button = ".managed-tool-host [role=alert] button";
     require(
         wait_for_webview_predicate(
             &shell,
@@ -484,6 +483,24 @@ async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
     require(
         retried.placement == ToolWebviewPlacement::Docked && retried.visible,
         "explicit retry did not restore the tool in the workspace",
+    )?;
+    let bounds = state
+        .stored_bounds(tool)
+        .ok_or("Missing calculator bounds")?;
+    require(
+        evaluate_webview(
+            &shell,
+            &format!(
+                "(() => {{ const r = document.querySelector('.workspace').getBoundingClientRect();
+                 return Math.round(r.x) === {} && Math.round(r.y) === {} &&
+                        Math.round(r.width) === {} && Math.round(r.height) === {}; }})()",
+                bounds.x, bounds.y, bounds.width, bounds.height
+            ),
+        )
+        .await?
+        .as_deref()
+            == Some("true"),
+        "the restored calculator does not fill the workspace",
     )
 }
 
