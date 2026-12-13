@@ -208,71 +208,8 @@
 }
 
 .translation-record-editor {
-  --record-editor-background: #ffffff;
-  --record-editor-text: #080808;
-  --record-editor-gutter: #ffffff;
-  --record-editor-line-number: #aeb3c2;
-  --record-editor-active-number: #767a8a;
-  --record-editor-active-gutter: #f5f8fe;
-  --record-editor-active-line: rgb(235 241 253 / 50%);
-  min-height: 0;
-  background: var(--record-editor-background);
   border: 1px solid var(--border-control);
   border-radius: 6px;
-}
-
-:root[data-theme='dark'] .translation-record-editor {
-  --record-editor-background: #1e1f22;
-  --record-editor-text: #bcbec4;
-  --record-editor-gutter: #313335;
-  --record-editor-line-number: #4b5059;
-  --record-editor-active-number: #a1a3ab;
-  --record-editor-active-gutter: #26282e;
-  --record-editor-active-line: rgb(46 49 58 / 50%);
-}
-
-.translation-record-layout .translation-record-editor .cm-editor {
-  color: var(--record-editor-text);
-  background: var(--record-editor-background);
-  font-family: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
-}
-
-.translation-record-layout .translation-record-editor .cm-scroller {
-  line-height: 1.55;
-}
-
-.translation-record-layout .translation-record-editor .cm-content {
-  padding: 12px 0;
-}
-
-.translation-record-layout .translation-record-editor .cm-line {
-  padding: 0 12px;
-}
-
-.translation-record-layout .translation-record-editor .cm-gutters {
-  color: var(--record-editor-line-number);
-  background: var(--record-editor-gutter);
-  border-right-color: var(--record-editor-gutter);
-}
-
-.translation-record-editor .cm-lineNumbers .cm-gutterElement {
-  min-width: 42px;
-  padding: 0 8px 0 4px;
-  text-align: right;
-}
-
-.translation-record-editor .cm-foldGutter {
-  display: none;
-}
-
-.translation-record-layout .translation-record-editor .cm-activeLine {
-  background: var(--record-editor-active-line);
-}
-
-.translation-record-layout .translation-record-editor .cm-activeLineGutter {
-  color: var(--record-editor-active-number);
-  background: var(--record-editor-active-gutter);
 }
 
 .translation-history {
@@ -317,7 +254,6 @@
 .translation-record-empty {
   display: grid;
   min-height: 280px;
-  grid-row: 1 / -1;
   place-items: center;
   color: var(--text-muted);
 }

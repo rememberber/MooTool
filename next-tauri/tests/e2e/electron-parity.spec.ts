@@ -5071,6 +5071,105 @@ test('Color favorites keep card order, edit colors and remember the selected fol
   await expect(name).toHaveValue('Color-#112233')
 })
 
+test('Translation keeps the Electron toolbar and editor bounds at desktop and compact widths', async ({ page }) => {
+  await page.setViewportSize({ width: 1192, height: 920 })
+  await page.goto('/?surface=translation')
+  const tabs = page.getByRole('tablist')
+  await expect(tabs.getByRole('tab')).toHaveText(['Translate', 'Word Book', 'History'])
+  expect(await tabs.boundingBox()).toMatchObject({ x: 0, y: 0, width: 1192, height: 45 })
+  expect(await tabs.getByRole('tab').first().boundingBox()).toMatchObject({ x: 10 })
+  const source = page.locator('.translation-source-editor')
+  const result = page.locator('.translation-result')
+  await expect(source.locator('.cm-gutters')).toHaveCSS('width', '43px')
+  await expect(source.locator('.cm-placeholder')).toHaveText('Enter text to translate')
+  expect(await source.boundingBox()).toMatchObject({ x: 0, y: 143, width: 596, height: 777 })
+  expect(await result.locator('footer').boundingBox()).toMatchObject({ x: 596, y: 886, height: 34 })
+
+  await page.setViewportSize({ width: 760, height: 560 })
+  await expect(page.getByRole('combobox', { name: 'Provider' })).toBeInViewport({ ratio: 1 })
+  for (const name of ['Copy translation', 'Save to word book', 'Clear']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  }
+  expect(await result.boundingBox()).toMatchObject({ x: 380, y: 143, width: 380 })
+  await tabs.getByRole('tab', { name: 'Word Book' }).click()
+  await expect(page.locator('.translation-record-layout > aside')).toBeInViewport()
+  await expect(page.locator('.translation-word-detail')).toBeInViewport()
+  await tabs.getByRole('tab', { name: 'Translate' }).click()
+  await page.setViewportSize({ width: 520, height: 620 })
+  await expect(source).toBeInViewport({ ratio: 1 })
+  await expect(result).toBeInViewport({ ratio: 1 })
+  expect(await result.boundingBox()).toMatchObject({ x: 0, width: 520 })
+})
+
+test('Translation cancels pending DeepL key checks and follows language preferences from another window', async ({ page }) => {
+  await page.clock.install()
+  await page.route('**/src/platform/api/credentialApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      credentialApi.getDeepLStatus = () => new Promise(resolve => {
+        window.addEventListener('test-key-ready', () => resolve({ stored: true }), { once: true });
+      });
+    ` })
+  })
+  await page.route('**/src/platform/api/translationApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      translationApi.translate = async request => {
+        document.documentElement.dataset.request = [request.preferredProvider, request.text, request.targetLang].join('/');
+        return { text: 'HTTP response', provider: request.preferredProvider, fallbackUsed: false };
+      };
+    ` })
+  })
+  await page.goto('/?surface=translation')
+  const provider = page.getByRole('combobox', { name: 'Provider' })
+  const source = page.locator('.translation-source-editor .cm-content')
+  const result = page.locator('.translation-result .cm-content')
+  await provider.selectOption('deepl')
+  await source.fill('getHTTPResponse')
+  await page.getByRole('button', { name: 'Split identifier' }).click()
+  await expect(source).toHaveText('get HTTP Response')
+  await page.clock.runFor(650)
+  await expect(result).toBeEmpty()
+  await page.getByRole('button', { name: 'Translate', exact: true }).click()
+  await expect(result).toHaveText('Translating…')
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('test-key-ready')))
+  await expect(page.locator('html')).not.toHaveAttribute('data-request')
+  await expect(result).toHaveText('')
+
+  await source.fill('test')
+  await page.evaluate(() => {
+    const key = 'mootool-next-tauri:settings'
+    const settings = JSON.parse(localStorage.getItem(key)!)
+    settings.revision++
+    Object.assign(settings.tools, { translationProvider: 'bing', translationSourceLang: 'auto', translationTargetLang: 'jp' })
+    const newValue = JSON.stringify(settings)
+    localStorage.setItem(key, newValue)
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
+  })
+  await expect(provider).toHaveValue('bing')
+  await expect(page.getByRole('combobox', { name: 'Target language' })).toHaveValue('jp')
+  await page.getByRole('button', { name: 'Swap languages and text' }).click()
+  await expect(page.getByRole('combobox', { name: 'Source language' })).toHaveValue('jp')
+  await expect(page.getByRole('combobox', { name: 'Target language' })).toHaveValue('en')
+  await source.fill('応答')
+  await page.clock.runFor(650)
+  await expect(page.locator('html')).toHaveAttribute('data-request', 'bing/応答/en')
+  await expect(result).toHaveText('HTTP response')
+  await expect(page.locator('.translation-name-preview')).toHaveText('httpResponse')
+
+  await source.fill('同期')
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+    detail: {
+      toolId: 'translation', inputText: '同期', outputText: 'Saved translation',
+      metadataJson: JSON.stringify({ sourceLang: 'jp', targetLang: 'en', provider: 'bing' })
+    }
+  })))
+  await page.clock.runFor(650)
+  await expect(page.locator('html')).toHaveAttribute('data-request', 'bing/応答/en')
+  await expect(result).toHaveText('Saved translation')
+})
+
 test('Translation records keep the latest search, preserve edits and restore the saved language pair', async ({ page }) => {
   await page.clock.install({ time: new Date('2025-06-15T08:30:00Z') })
   await page.addInitScript(() => {
@@ -5116,7 +5215,7 @@ test('Translation records keep the latest search, preserve edits and restore the
     ` })
   })
   await page.goto('/?surface=translation')
-  await page.getByRole('button', { name: 'Word book', exact: true }).click()
+  await page.getByRole('tab', { name: 'Word Book', exact: true }).click()
   const wordTab = page.locator('.translation-record-layout')
   const wordSearch = wordTab.getByRole('textbox', { name: 'Search words, translations, or notes' })
   await expect(wordTab.locator('.translation-record')).toHaveCount(3)
@@ -5146,7 +5245,7 @@ test('Translation records keep the latest search, preserve edits and restore the
   await expect(page.getByRole('combobox', { name: 'Target language', exact: true })).toHaveValue('fra')
   await expect(page.locator('.translation-result .cm-content')).toHaveText('New translation')
 
-  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await page.getByRole('tab', { name: 'History', exact: true }).click()
   const history = page.locator('.translation-history')
   const historySearch = history.getByRole('textbox', { name: 'Search source, translation, or language' })
   await expect(history.locator('article')).toHaveCount(3)
@@ -5164,7 +5263,7 @@ test('Translation records keep the latest search, preserve edits and restore the
   await expect(page.locator('.translation-result .cm-content')).toHaveText('Gamma result')
   await expect(page.locator('html')).toHaveAttribute('data-translation-request', 'Beta phrase')
 
-  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await page.getByRole('tab', { name: 'History', exact: true }).click()
   await expect(history.locator('article')).toHaveCount(3)
   await history.locator('article').filter({ hasText: 'Gamma phrase' }).getByRole('button', { name: 'Delete record', exact: true }).click()
   await expect(history.locator('article')).toHaveCount(2)
@@ -5183,7 +5282,7 @@ test('Translation records keep the latest search, preserve edits and restore the
   await page.reload()
   await expect(page.getByRole('combobox', { name: 'Source language', exact: true })).toHaveValue('jp')
   await expect(page.getByRole('combobox', { name: 'Target language', exact: true })).toHaveValue('en')
-  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await page.getByRole('tab', { name: 'History', exact: true }).click()
   await expect(history.getByText('No history yet', { exact: true })).toBeVisible()
 })
 

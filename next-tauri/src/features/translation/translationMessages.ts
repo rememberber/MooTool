@@ -2,9 +2,8 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const translationMessages = defineMessages({
   'zh-CN': {
-    'title': '翻译', 'session.label': '会话', 'session.summary': '{source} → {target} · {count} 字符',
-    'notice.ready': '输入内容后将自动翻译', 'notice.translating': '正在翻译…', 'notice.complete': '翻译完成 · {provider}', 'notice.completeFallback': '翻译完成 · {provider}（备用源）',
-    'notice.fallback': '（备用源）', 'notice.copied': '译文已复制', 'notice.copyFailed': '复制失败，请检查剪贴板权限',
+    'title': '翻译', 'session.summary': '{source} → {target} · {count} 字符',
+    'notice.copied': '译文已复制', 'notice.copyFailed': '复制失败，请检查剪贴板权限',
     'notice.savedWord': '已保存到单词本', 'notice.wordUpdated': '已保存', 'dialog.close': '关闭', 'operation.translate': '翻译文本',
     'tab.translate': '翻译', 'tab.words': '单词本', 'tab.history': '历史记录', 'action.exchange': '交换语言与文本',
     'option.provider': '翻译源', 'action.copy': '复制译文', 'action.favorite': '收藏到单词本', 'action.clear': '清空',
@@ -19,7 +18,6 @@ export const translationMessages = defineMessages({
     'error.DEEPL_UNSUPPORTED_LANGUAGE': 'DeepL 暂不支持所选语言，请更换语言或引擎。',
     'error.DEEPL_EMPTY_RESPONSE': 'DeepL 未返回有效译文，请重试。',
     'aria.source': '输入要翻译的文本', 'aria.result': '译文', 'status.translating': '翻译中…', 'status.fallback': '已使用备用翻译源',
-    'status.result': '译文', 'footer.capabilities': 'Rust 网络请求 · Google/Bing 故障切换 · SQLite 单词本与历史',
     'report.error': '翻译状态上报失败：{error}', 'aria.sourceLanguage': '源语言', 'aria.targetLanguage': '目标语言',
     'confirm.deleteWord': '删除当前单词？', 'search.words': '搜索单词、译文或备注', 'action.new': '添加',
     'action.delete': '删除', 'action.apply': '应用到翻译', 'action.retranslate': '重新翻译', 'field.source': '输入要翻译的文本', 'field.target': '译文',
@@ -28,11 +26,10 @@ export const translationMessages = defineMessages({
     'action.clearAll': '全部清空', 'history.empty': '暂无历史记录', 'history.delete': '删除记录', 'host.loading': '正在加载翻译工作台…'
   },
   'en-US': {
-    'title': 'Translate', 'session.label': 'Session', 'session.summary': '{source} → {target} · {count} chars',
-    'notice.ready': 'Translation starts automatically when you enter text', 'notice.translating': 'Translating…', 'notice.complete': 'Translation completed · {provider}', 'notice.completeFallback': 'Translation completed · {provider} (fallback)',
-    'notice.fallback': ' (fallback)', 'notice.copied': 'Translation copied', 'notice.copyFailed': 'Copy failed; check clipboard permission',
+    'title': 'Translate', 'session.summary': '{source} → {target} · {count} chars',
+    'notice.copied': 'Translation copied', 'notice.copyFailed': 'Copy failed; check clipboard permission',
     'notice.savedWord': 'Saved to word book', 'notice.wordUpdated': 'Saved', 'dialog.close': 'Close', 'operation.translate': 'Translate text',
-    'tab.translate': 'Translate', 'tab.words': 'Word book', 'tab.history': 'History', 'action.exchange': 'Swap languages and text',
+    'tab.translate': 'Translate', 'tab.words': 'Word Book', 'tab.history': 'History', 'action.exchange': 'Swap languages and text',
     'option.provider': 'Provider', 'action.copy': 'Copy translation', 'action.favorite': 'Save to word book', 'action.clear': 'Clear',
     'action.splitIdentifiers': 'Split identifier', 'action.translateNow': 'Translate', 'action.namingFormat': 'Naming format',
     'action.copyName': 'Copy name', 'action.namingHint': 'Translate a short phrase into English to copy a name',
@@ -45,7 +42,6 @@ export const translationMessages = defineMessages({
     'error.DEEPL_UNSUPPORTED_LANGUAGE': 'DeepL does not support the selected language. Change the language or engine.',
     'error.DEEPL_EMPTY_RESPONSE': 'DeepL returned no valid translation. Try again.',
     'aria.source': 'Enter text to translate', 'aria.result': 'Translation', 'status.translating': 'Translating…', 'status.fallback': 'fallback used',
-    'status.result': 'Translation', 'footer.capabilities': 'Rust networking · Google/Bing failover · SQLite word book and history',
     'report.error': 'Translation status reporting failed: {error}', 'aria.sourceLanguage': 'Source language', 'aria.targetLanguage': 'Target language',
     'confirm.deleteWord': 'Delete this word?', 'search.words': 'Search words, translations, or notes', 'action.new': 'Add',
     'action.delete': 'Delete', 'action.apply': 'Apply to translation', 'action.retranslate': 'Translate again', 'field.source': 'Enter text to translate', 'field.target': 'Translation',
@@ -54,9 +50,8 @@ export const translationMessages = defineMessages({
     'action.clearAll': 'Clear all', 'history.empty': 'No history yet', 'history.delete': 'Delete record', 'host.loading': 'Loading translation workbench…'
   },
   'ja-JP': {
-    'title': '翻訳', 'session.label': 'セッション', 'session.summary': '{source} → {target} · {count} 文字',
-    'notice.ready': '内容を入力すると自動的に翻訳します', 'notice.translating': '翻訳中…', 'notice.complete': '翻訳完了 · {provider}', 'notice.completeFallback': '翻訳完了 · {provider}（予備ソース）',
-    'notice.fallback': '（予備ソース）', 'notice.copied': '訳文をコピーしました', 'notice.copyFailed': 'コピーに失敗しました。クリップボード権限を確認してください',
+    'title': '翻訳', 'session.summary': '{source} → {target} · {count} 文字',
+    'notice.copied': '訳文をコピーしました', 'notice.copyFailed': 'コピーに失敗しました。クリップボード権限を確認してください',
     'notice.savedWord': '単語帳に保存しました', 'notice.wordUpdated': '保存しました', 'dialog.close': '閉じる', 'operation.translate': 'テキストを翻訳',
     'tab.translate': '翻訳', 'tab.words': '単語帳', 'tab.history': '履歴', 'action.exchange': '言語とテキストを入れ替え',
     'option.provider': '翻訳元', 'action.copy': '翻訳をコピー', 'action.favorite': '単語帳に保存', 'action.clear': 'クリア',
@@ -71,7 +66,6 @@ export const translationMessages = defineMessages({
     'error.DEEPL_UNSUPPORTED_LANGUAGE': 'DeepL は選択した言語に対応していません。言語またはサービスを変更してください。',
     'error.DEEPL_EMPTY_RESPONSE': 'DeepL から有効な翻訳が返されませんでした。再試行してください。',
     'aria.source': '翻訳するテキストを入力', 'aria.result': '翻訳結果', 'status.translating': '翻訳中…', 'status.fallback': '代替サービスを使用',
-    'status.result': '訳文', 'footer.capabilities': 'Rust ネットワーク · Google/Bing フェイルオーバー · SQLite 単語帳と履歴',
     'report.error': '翻訳状態の報告に失敗しました：{error}', 'aria.sourceLanguage': '原文の言語', 'aria.targetLanguage': '翻訳先の言語',
     'confirm.deleteWord': 'この単語を削除しますか？', 'search.words': '単語、翻訳、メモを検索', 'action.new': '追加',
     'action.delete': '削除', 'action.apply': '翻訳に適用', 'action.retranslate': '再翻訳', 'field.source': '翻訳するテキストを入力', 'field.target': '翻訳結果',

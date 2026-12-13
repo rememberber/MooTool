@@ -43,7 +43,7 @@ import type {
   ThemePreference
 } from '../../platform/contracts/settings'
 import { normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
-import { supportsTranslationLanguage, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
+import { supportedTranslationDefaults, supportsTranslationLanguage, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { errorMessage } from '../../shared/errors'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -1223,11 +1223,4 @@ function updateVaultPath(settings: AppSettings, key: VaultPathSetting, directory
   const vault = { ...settings.vault, [key]: path }
   if (key === 'jsonPath') vault.rootDirectory = path || null
   return { ...settings, vault }
-}
-
-function supportedTranslationDefaults(tools: AppSettings['tools']) {
-  const { translationProvider, translationSourceLang, translationTargetLang } = tools
-  const target = supportsTranslationLanguage(translationProvider, translationTargetLang, false) ? translationTargetLang : 'en'
-  const source = translationSourceLang !== target && supportsTranslationLanguage(translationProvider, translationSourceLang, true) ? translationSourceLang : 'auto'
-  return { translationSourceLang: source, translationTargetLang: target }
 }

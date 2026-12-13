@@ -1,4 +1,4 @@
-import type { AppLanguage } from './settings'
+import type { AppLanguage, AppSettings } from './settings'
 import type { TranslationProvider } from './translation'
 
 export const translationLanguageCodes = [
@@ -42,4 +42,12 @@ export function supportsTranslationLanguage(provider: TranslationProvider, code:
   if (!source && code === 'auto') return false
   if (provider === 'deepl' && (code === 'yue' || code === 'wyw')) return false
   return translationLanguageCodes.some((language) => language === code)
+}
+
+export function supportedTranslationDefaults(tools: Pick<AppSettings['tools'],
+  'translationProvider' | 'translationSourceLang' | 'translationTargetLang'>) {
+  const { translationProvider, translationSourceLang, translationTargetLang } = tools
+  const target = supportsTranslationLanguage(translationProvider, translationTargetLang, false) ? translationTargetLang : 'en'
+  const source = translationSourceLang !== target && supportsTranslationLanguage(translationProvider, translationSourceLang, true) ? translationSourceLang : 'auto'
+  return { translationSourceLang: source, translationTargetLang: target }
 }

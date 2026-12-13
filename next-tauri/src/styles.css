@@ -4582,153 +4582,6 @@ input:focus {
   }
 }
 
-/* Translation */
-.translation-workbench {
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-}
-
-.translation-tabs {
-  justify-content: flex-start;
-  padding: 8px 14px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.translation-main {
-  min-height: 0;
-  overflow: hidden;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.translation-toolbar {
-  display: grid;
-  grid-template-columns: minmax(120px, 180px) auto minmax(120px, 180px) minmax(12px, 1fr) auto auto auto auto;
-  align-items: center;
-  gap: 7px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.translation-toolbar label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--subtle);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.translation-toolbar select,
-.translation-toolbar button {
-  min-height: 30px;
-}
-
-.translation-toolbar button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--panel-strong);
-  color: var(--text);
-}
-
-.translation-toolbar button svg {
-  width: 13px;
-  height: 13px;
-}
-
-.translation-editor-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  min-height: 0;
-}
-
-.translation-editor-grid > .translation-source-editor,
-.translation-result {
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-}
-
-.translation-editor-grid > .translation-source-editor {
-  border-right: 1px solid var(--border-soft);
-}
-
-.translation-result {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) 34px;
-}
-
-.translation-result footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 12px;
-  color: var(--text-faint, var(--subtle));
-  background: var(--toolbar);
-  border-top: 1px solid var(--border-soft, var(--border));
-  font-size: 10px;
-}
-
-.translation-result footer span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.translation-editor-grid > section {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  min-width: 0;
-  min-height: 0;
-}
-
-.translation-editor-grid > section + section {
-  border-left: 1px solid var(--border);
-}
-
-.translation-editor-grid > section > header {
-  display: flex;
-  justify-content: space-between;
-  padding: 8px 12px;
-  color: var(--subtle);
-  font-size: 11px;
-  border-bottom: 1px solid var(--border);
-}
-
-.translation-editor-grid .utility-code-editor {
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-}
-
-@media (max-width: 900px) {
-  .translation-toolbar {
-    grid-template-columns: minmax(110px, 1fr) auto minmax(110px, 1fr);
-  }
-
-  .translation-toolbar > span,
-  .translation-toolbar > label,
-  .translation-toolbar > button:nth-last-child(-n + 3) {
-    display: none;
-  }
-
-  .translation-editor-grid {
-    grid-template-columns: 1fr;
-    grid-template-rows: repeat(2, minmax(220px, 1fr));
-    overflow: auto;
-  }
-
-  .translation-editor-grid > section + section {
-    border-top: 1px solid var(--border);
-    border-left: 0;
-  }
-}
-
 /* HTTP collection, request builder and response history. */
 .http-workbench {
   position: relative;
@@ -5392,13 +5245,13 @@ main.http-workbench {
 }
 
 @media (max-width: 760px) {
-  .resizable-columns {
+  .resizable-columns:where(:not(.translation-editor-grid, .translation-record-layout)) {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-auto-rows: minmax(180px, auto);
     overflow: auto !important;
   }
 
-  .resizable-columns > .resize-separator {
+  .resizable-columns:where(:not(.translation-editor-grid, .translation-record-layout)) > .resize-separator {
     display: none;
   }
 }
