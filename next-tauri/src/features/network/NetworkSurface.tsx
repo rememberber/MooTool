@@ -320,7 +320,7 @@ export function NetworkSurface() {
         <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
       </header>
 
-      <ResizableColumns id="network-workspace" className="network-workspace" initialPrimary={1.15} defaultSizes={[1.15, 0.85]} minPrimary={340} minSecondary={300}>
+      <ResizableColumns id="network-workspace" className="network-workspace" defaultSizes={[1.15, 0.85]} minPaneWidths={[340, 300]}>
         <section className="network-output-panel">
           <header data-tauri-drag-region>
             <button type="button" disabled={Boolean(busy)} onClick={() => void loadInterfaces(true)}><Network />{navigator.userAgent.includes('Windows') ? 'ipconfig /all' : navigator.userAgent.includes('Linux') ? 'ip address' : 'ifconfig'}</button>

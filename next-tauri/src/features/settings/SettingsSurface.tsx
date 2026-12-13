@@ -362,7 +362,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
         <h1 id="settings-title">{t('settings.title')}</h1>
       </header>
 
-      <ResizableColumns id="settings-page" className="settings-layout" initialPrimary={220} defaultSizes={[220, 780]} minPrimary={180} minSecondary={420} overlayDivider>
+      <ResizableColumns id="settings-page" className="settings-layout" defaultSizes={[220, 780]} minPaneWidths={[180, 420]}>
         <nav className="settings-nav" aria-label={t('settings.title')}>
           {settingsCategories.map((item) => {
             const Icon = item.icon

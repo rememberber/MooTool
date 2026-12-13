@@ -312,7 +312,7 @@ export function TranslationSurface() {
             {formattedName && <code className="translation-name-preview" title={formattedName}>{formattedName}</code>}
           </div>
           {provider === 'deepl' && <div className="translation-engine-hint"><span>{t('deepl.hint')}</span><button className="secondary-button" type="button" onClick={() => void settingsApi.openWindow('tools')}>{t('deepl.configure')}</button></div>}
-          <ResizableColumns id="translation-editor" stacked={stacked} className="translation-editor-grid" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={280} minSecondary={280}>
+          <ResizableColumns id="translation-editor" stacked={stacked} className="translation-editor-grid" defaultSizes={[1, 1]} minPaneWidths={[280, 280]}>
             <CodeEditor ariaLabel={t('aria.source')} value={source} onChange={changeSource} className="utility-code-editor translation-source-editor" lineWrapping />
             <div className="translation-result">
               <CodeEditor ariaLabel={t('aria.result')} value={translating ? t('status.translating') : target} readOnly className="utility-code-editor" lineWrapping />

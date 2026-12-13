@@ -1,139 +1,161 @@
-import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
-import { useSettings } from '../features/settings/SettingsProvider'
+import { Children, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { useI18n } from '../app/i18n'
+import { useSettings } from '../features/settings/SettingsProvider'
 import { normalizePaneSizeList, storedPaneSizes } from '../platform/contracts/settings'
 
-interface ResizableColumnsProps {
-  id: string
+export interface PaneLayout {
+  id?: string
   legacyId?: string
-  className?: string
+  sizes: readonly number[]
+  minimums: readonly number[]
+}
+
+interface ResizableColumnsProps {
+  id?: string
+  legacyId?: string
+  className: string
   stacked?: boolean
   primaryCollapsed?: boolean
   secondaryCollapsed?: boolean
-  overlayDivider?: boolean
-  initialPrimary: number
-  defaultSizes?: [number, number]
-  minPrimary?: number
-  minSecondary?: number
-  children: [ReactElement, ReactElement]
+  defaultSizes: readonly number[]
+  minPaneWidths: readonly number[]
+  workspace?: { compact?: { below: number; layout: PaneLayout } }
+  children: ReactElement | (ReactElement | undefined)[]
+}
+
+interface Drag {
+  pointerId: number
+  index: number
+  startX: number
+  widths: number[]
+}
+
+// Use the rendered widths, including any pane already pinned to its minimum.
+// Only the two panes touching the divider may exchange space.
+function resizePair(widths: number[], minimums: readonly number[], index: number, delta: number) {
+  const next = [...widths]
+  const pair = widths[index] + widths[index + 1]
+  next[index] = Math.max(minimums[index], Math.min(widths[index] + delta, pair - minimums[index + 1]))
+  next[index + 1] = pair - next[index]
+  return normalizePaneSizeList(next)
 }
 
 export function ResizableColumns({
-  id,
-  legacyId,
-  className = '', stacked = false, primaryCollapsed = false, secondaryCollapsed = false, overlayDivider = false,
-  initialPrimary,
-  defaultSizes,
-  minPrimary = 180,
-  minSecondary = 280,
-  children
+  id, legacyId, className, stacked = false, primaryCollapsed, secondaryCollapsed,
+  defaultSizes, minPaneWidths, workspace, children
 }: ResizableColumnsProps) {
-  const { settings, save } = useSettings()
   const { t } = useI18n()
-  const containerRef = useRef<HTMLElement>(null)
-  const [dragging, setDragging] = useState(false)
-  const stored = storedPaneSizes(settings.layout.paneSizes, id, legacyId, 2)
-  const [ratios, setRatios] = useState<number[] | null>(stored)
-  const panels = Children.toArray(children)
-  const single = primaryCollapsed || secondaryCollapsed
-  const dividerWidth = overlayDivider ? 0 : 6
-
-  useEffect(() => {
-    if (dragging) return
-    const next = storedPaneSizes(settings.layout.paneSizes, id, legacyId, 2)
-    if (next) setRatios(next)
-  }, [dragging, id, legacyId, settings.layout.paneSizes])
+  const { settings, save } = useSettings()
+  const host = useRef<HTMLElement>(null)
+  const drag = useRef<Drag | null>(null)
+  const [width, setWidth] = useState(0)
+  const [preview, setPreview] = useState<{ id: string; ratios: number[] }>()
+  const [active, setActive] = useState<number | null>(null)
+  const isWorkspace = !!workspace
+  // Keep the surviving pane in the same keyed array when its neighbour
+  // collapses, so the editor undo stack and the image canvas stay mounted.
+  const panels = Children.toArray(children).filter((_, index) =>
+    !(primaryCollapsed && index === 0) && !(secondaryCollapsed && index === 1))
+  const overlay = workspace?.compact && width < workspace.compact.below ? workspace.compact.layout : undefined
+  const layout = overlay ?? { id, legacyId, sizes: defaultSizes, minimums: minPaneWidths }
+  const key = layout.id
+  const count = layout.minimums.length
+  const single = primaryCollapsed || secondaryCollapsed || count === 1
+  const vertical = !single && (stacked || (isWorkspace && width < layout.minimums.reduce((a, b) => a + b, 0)))
+  const enabled = !single && !vertical && !!key
+  const saved = key ? storedPaneSizes(settings.layout.paneSizes, key, layout.legacyId, count) : null
+  const ratios = preview && preview.id === key ? preview.ratios : saved ?? normalizePaneSizeList(layout.sizes)
 
   useLayoutEffect(() => {
-    if (ratios || storedPaneSizes(settings.layout.paneSizes, id, legacyId, 2)) return
-    if (defaultSizes) {
-      setRatios(normalizePaneSizeList(defaultSizes))
-      return
-    }
-    const width = containerRef.current?.getBoundingClientRect().width ?? 0
-    if (width < minPrimary + minSecondary + dividerWidth) return
-    const secondary = Math.max(minSecondary, width - initialPrimary - dividerWidth)
-    setRatios(normalizePaneSizeList([initialPrimary, secondary]))
-  }, [defaultSizes, dividerWidth, id, initialPrimary, legacyId, minPrimary, minSecondary, ratios, settings.layout.paneSizes])
+    if (!isWorkspace || !host.current) return
+    const element = host.current
+    const measure = () => setWidth(element.clientWidth)
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    measure()
+    return () => observer.disconnect()
+  }, [isWorkspace])
 
-  function widthRatios(primary: number): number[] {
-    const width = containerRef.current?.getBoundingClientRect().width ?? primary + minSecondary + dividerWidth
-    const available = Math.max(minPrimary + minSecondary, width - dividerWidth)
-    const nextPrimary = Math.round(Math.max(minPrimary, Math.min(primary, available - minSecondary)))
-    return normalizePaneSizeList([nextPrimary, available - nextPrimary])
+  useLayoutEffect(() => {
+    drag.current = null
+    setActive(null)
+    setPreview(undefined)
+  }, [key, enabled])
+
+  function widths() {
+    return Array.from(host.current!.children).slice(0, count).map(pane => pane.getBoundingClientRect().width)
   }
 
-  function persist(next: number[]): void {
-    setRatios(next)
-    const current = settings.layout.paneSizes[id]
-    if (current && current.join(',') === next.join(',')) return
-    void save((value) => ({
+  function persist(next: number[]) {
+    if (!key) return
+    const pending = { id: key, ratios: next }
+    setPreview(pending)
+    const settle = () => setPreview(current => current === pending ? undefined : current)
+    void save(value => ({
       ...value,
-      layout: {
-        ...value.layout,
-        paneSizes: { ...value.layout.paneSizes, [id]: next }
-      }
-    }))
+      layout: { ...value.layout, paneSizes: { ...value.layout.paneSizes, [key]: next } }
+    })).then(settle, settle)
   }
 
-  const columns = ratios
-    ? `minmax(${minPrimary}px, ${ratios[0]}fr) ${dividerWidth}px minmax(${minSecondary}px, ${ratios[1]}fr)`
-    : defaultSizes
-      ? `minmax(${minPrimary}px, ${defaultSizes[0]}fr) ${dividerWidth}px minmax(${minSecondary}px, ${defaultSizes[1]}fr)`
-      : `${initialPrimary}px ${dividerWidth}px minmax(${minSecondary}px, 1fr)`
+  function cancel(pointerId: number) {
+    if (drag.current?.pointerId !== pointerId) return
+    drag.current = null
+    setActive(null)
+    setPreview(undefined)
+  }
+
+  const classes = [
+    workspace ? 'workspace-panes' : 'resizable-columns',
+    !workspace && count === 3 && 'resizable-three-columns',
+    workspace && vertical && 'workspace-panes--stacked',
+    overlay && 'workspace-panes--right-overlay',
+    active !== null && 'resizable-columns--dragging',
+    className
+  ].filter(Boolean).join(' ')
+  // A fractional track below 1fr can leave unused space after another track
+  // hits its minimum. Scale all weights together to keep the full row filled.
+  const columns = ratios.map((ratio, i) =>
+    `minmax(${layout.minimums[i]}px, ${Math.round(ratio * 1_000_000)}fr)`).join(' ')
 
   return (
-    <section
-      ref={containerRef}
-      className={`resizable-columns ${dragging ? 'resizable-columns--dragging' : ''} ${className}`.trim()}
-      data-pane-layout={stacked && !single ? 'stacked' : undefined}
-      style={{ gridTemplateColumns: single ? 'minmax(0, 1fr)' : stacked ? undefined : columns }}
-    >
-      {!primaryCollapsed && panels[0]}
-      {!single && !stacked && <div
-        className={overlayDivider ? 'resize-separator resize-separator--overlay' : 'resize-separator'}
-        role="separator"
-        aria-label={t('layout.resizePanels')}
-        aria-orientation="vertical"
-        aria-valuemin={minPrimary}
-        aria-valuenow={ratios ? Math.round(ratios[0] * 1000) : initialPrimary}
-        tabIndex={0}
-        onDoubleClick={() => {
-          if (defaultSizes) {
-            persist(normalizePaneSizeList(defaultSizes))
-            return
-          }
-          const width = containerRef.current?.getBoundingClientRect().width ?? initialPrimary + minSecondary + 6
-          const secondary = Math.max(minSecondary, width - initialPrimary - dividerWidth)
-          persist(normalizePaneSizeList([initialPrimary, secondary]))
-        }}
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId)
-          setDragging(true)
-        }}
-        onPointerMove={(event) => {
-          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
-          const left = containerRef.current?.getBoundingClientRect().left ?? 0
-          setRatios(widthRatios(event.clientX - left))
-        }}
-        onPointerUp={(event) => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId)
-          }
-          setDragging(false)
-          const left = containerRef.current?.getBoundingClientRect().left ?? 0
-          persist(widthRatios(event.clientX - left))
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-          event.preventDefault()
-          const width = containerRef.current?.getBoundingClientRect().width ?? initialPrimary + minSecondary + dividerWidth
-          const available = Math.max(minPrimary + minSecondary, width - dividerWidth)
-          const current = (ratios?.[0] ?? initialPrimary / available) * available
-          persist(widthRatios(current + (event.key === 'ArrowLeft' ? -16 : 16)))
-        }}
-      />}
-      {!secondaryCollapsed && panels[1]}
+    <section ref={host} className={classes} data-pane-layout={!workspace && vertical ? 'stacked' : undefined}
+      style={{ gridTemplateColumns: single || (vertical && workspace) ? 'minmax(0, 1fr)' : vertical ? undefined : columns }}>
+      {panels}
+      {enabled && layout.minimums.slice(1).map((_, index) => (
+        <div key={`${key}-${index}`} className={`resize-separator${active === index ? ' resize-separator--active' : ''}`}
+          style={{ gridColumn: `${index + 1} / ${index + 2}`, gridRow: '1 / 2' }}
+          role="separator" aria-label={t('layout.resizePanels')} aria-orientation="vertical"
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratios.slice(0, index + 1).reduce((a, b) => a + b, 0) * 100)}
+          tabIndex={0}
+          onDoubleClick={() => persist(normalizePaneSizeList(layout.sizes))}
+          onPointerDown={event => {
+            if (event.button !== 0 || drag.current) return
+            event.preventDefault()
+            event.currentTarget.setPointerCapture(event.pointerId)
+            drag.current = { pointerId: event.pointerId, index, startX: event.clientX, widths: widths() }
+            setActive(index)
+          }}
+          onPointerMove={event => {
+            const start = drag.current
+            if (!start || start.pointerId !== event.pointerId || start.index !== index) return
+            setPreview({ id: key, ratios: resizePair(start.widths, layout.minimums, index, event.clientX - start.startX) })
+          }}
+          onPointerUp={event => {
+            const start = drag.current
+            if (!start || start.pointerId !== event.pointerId || start.index !== index) return
+            drag.current = null
+            setActive(null)
+            if (event.clientX === start.startX) setPreview(undefined)
+            else persist(resizePair(start.widths, layout.minimums, index, event.clientX - start.startX))
+          }}
+          onPointerCancel={event => cancel(event.pointerId)}
+          onLostPointerCapture={event => cancel(event.pointerId)}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            persist(resizePair(widths(), layout.minimums, index, event.key === 'ArrowLeft' ? -16 : 16))
+          }} />
+      ))}
     </section>
   )
 }

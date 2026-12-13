@@ -181,7 +181,7 @@ export function CronSurface() {
   return (
     <main className="cron-workbench">
       <h1 className="visually-hidden">Cron</h1>
-      <ResizableColumns id="cron-builder" className="cron-content" initialPrimary={660} defaultSizes={[660, 340]} minPrimary={460} minSecondary={260} overlayDivider>
+      <ResizableColumns id="cron-builder" className="cron-content" defaultSizes={[660, 340]} minPaneWidths={[460, 260]}>
         <section className="cron-builder">
           <header className="cron-builder__header">
             <h2>{t('builder.title')}</h2>

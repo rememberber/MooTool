@@ -7,7 +7,6 @@ import { localDataApi } from '../../platform/api/localDataApi'
 import { fileDigestApi } from '../../platform/api/fileDigestApi'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
-import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -424,8 +423,8 @@ export function CryptoSurface() {
         {tab === 'symmetric' && symAlgorithm === 'AES' && <label className="crypto-legacy-option">
           <input type="checkbox" checked={legacyAes} onChange={(event) => setLegacyAes(event.target.checked)} />{t('option.legacyAes')}
         </label>}
-        <ResizableThreeColumns key={tab} stacked={stacked} id={tab === 'base' ? 'crypto-base' : 'crypto-symmetric'}
-          className="crypto-editor-grid" initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+        <ResizableColumns key={tab} stacked={stacked} id={tab === 'base' ? 'crypto-base' : 'crypto-symmetric'}
+          className="crypto-editor-grid" defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]}>
           {renderPairEditor(tab, 'plain', t('pane.plainText'))}
           <div className="crypto-actions">
             <button className="primary-button" type="button" onClick={() => tab === 'symmetric' ? runSymmetric('encrypt') : runBase('encode')}>
@@ -436,7 +435,7 @@ export function CryptoSurface() {
             </button>
           </div>
           {renderPairEditor(tab, 'cipher', tab === 'symmetric' ? t('pane.cipherText') : baseAlgorithm)}
-        </ResizableThreeColumns>
+        </ResizableColumns>
       </section>}
 
       {tab === 'asymmetric' && <section className="crypto-panel crypto-panel--asymmetric">
@@ -455,13 +454,13 @@ export function CryptoSurface() {
             <KeyRound size={14} />{t(asymBusy ? 'action.generating' : 'action.generateKeys')}
           </button>
         </div>
-        <ResizableColumns id="crypto-key-pair" stacked={stacked} className="crypto-key-pair" initialPrimary={1}
-          defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
+        <ResizableColumns id="crypto-key-pair" stacked={stacked} className="crypto-key-pair"
+          defaultSizes={[1, 1]} minPaneWidths={[260, 260]}>
           <CryptoEditorPane label={t('field.public')} value={publicKey} onChange={setPublicKey} copyLabel={t('action.copy')} onCopy={copyText} />
           <CryptoEditorPane label={t('field.private')} value={privateKey} onChange={setPrivateKey} copyLabel={t('action.copy')} onCopy={copyText} />
         </ResizableColumns>
-        <ResizableColumns id="crypto-asymmetric-data" stacked={stacked} className="crypto-data-grid" initialPrimary={1}
-          defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}>
+        <ResizableColumns id="crypto-asymmetric-data" stacked={stacked} className="crypto-data-grid"
+          defaultSizes={[1, 1]} minPaneWidths={[260, 260]}>
           {renderPairEditor('asymmetric', 'plain', t('pane.plainText'))}
           {renderPairEditor('asymmetric', 'cipher', t('pane.cipherOrSignature'))}
         </ResizableColumns>

@@ -404,8 +404,8 @@ export function HostSurface() {
   return (
     <main className="host-workbench">
       <h1 className="visually-hidden">{t('title')}</h1>
-      <ResizableColumns id="host-workspace" className="host-layout" initialPrimary={220}
-        defaultSizes={[220, 780]} minPrimary={170} minSecondary={360} overlayDivider>
+      <ResizableColumns id="host-workspace" className="host-layout"
+        defaultSizes={[220, 780]} minPaneWidths={[170, 360]}>
         <aside className="host-profiles">
           <header data-tauri-drag-region>
             <label className="host-profile-search">

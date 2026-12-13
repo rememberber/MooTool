@@ -23,7 +23,7 @@ describe('settings contract', () => {
     expect(normalizeEditorFontName('mono')).toBe('ui-monospace')
     expect(normalizeEditorFontName('system')).toBe('system-ui')
     expect(normalizeEditorFontName(' PingFang SC ')).toBe('PingFang SC')
-    expect(normalizePaneSizes({ json: [200, 600, 200], invalid: [0, 1], '../unsafe': [1, 1], legacy: 260 })).toEqual({
+    expect(normalizePaneSizes({ json: [200, 600, 200], invalid: [0, 1], underflow: [1, 1e10], overflow: [1e308, 1e308], '../unsafe': [1, 1], legacy: 260 })).toEqual({
       json: [0.2, 0.6, 0.2]
     })
     expect(storedPaneSizes({ 'http-workspace': [0.2, 0.8], 'http-collection': [0.4, 0.6] }, 'http-workspace', 'http-collection', 2)).toEqual([0.2, 0.8])

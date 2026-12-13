@@ -112,6 +112,7 @@
 .crypto-editor-grid,
 .crypto-key-pair,
 .crypto-data-grid {
+  --pane-gap: 12px;
   grid-template-rows: minmax(0, 1fr);
   min-height: 200px;
   padding: 12px;

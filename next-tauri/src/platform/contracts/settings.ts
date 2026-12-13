@@ -300,7 +300,9 @@ export function normalizePaneSizes(value: unknown): Record<string, number[]> {
       if (!/^[a-z0-9-]{1,64}$/i.test(key) || !Array.isArray(sizes) || sizes.length < 2 || sizes.length > 4) return []
       const validSizes = sizes.map(Number)
       if (validSizes.some((size) => !Number.isFinite(size) || size <= 0)) return []
-      return [[key, normalizePaneSizeList(validSizes)]]
+      const ratios = normalizePaneSizeList(validSizes)
+      if (ratios.some(size => size <= 0)) return []
+      return [[key, ratios]]
     }))
 }
 

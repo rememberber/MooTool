@@ -671,8 +671,7 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
       </div>
       <section className="image-layout">
         {nativeDragActive && <div className="image-drop-overlay"><Upload /><strong>{t('drop.title')}</strong><span>{t('drop.hint')}</span></div>}
-        <ResizableColumns id="image-library" className={listVisible ? 'image-split' : 'image-split image-split--collapsed'}
-          initialPrimary={230} defaultSizes={[230, 770]} minPrimary={180} minSecondary={360} primaryCollapsed={!listVisible} overlayDivider>
+        <ResizableColumns id="image-library" className={listVisible ? 'image-split' : 'image-split image-split--collapsed'} defaultSizes={[230, 770]} minPaneWidths={[180, 360]} primaryCollapsed={!listVisible}>
         <aside className="image-library">
           <header>
             <strong>{t('library.title')}</strong>

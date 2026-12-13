@@ -355,7 +355,7 @@ export function RegexSurface() {
               {engine === 'javascript' && <Flag label="u · Unicode" checked={options.unicode} onChange={(value) => setOption('unicode', value)} />}
             </div>
           </div>
-          <ResizableColumns id="regex-test" className="regex-grid" initialPrimary={710} defaultSizes={[710, 290]} minPrimary={320} minSecondary={220} overlayDivider>
+          <ResizableColumns id="regex-test" className="regex-grid" defaultSizes={[710, 290]} minPaneWidths={[320, 220]}>
             <section className="regex-source">
               <header>
                 <span>{t('pane.source')} <small>{t('pane.characters', { count: source.length })}</small></span>

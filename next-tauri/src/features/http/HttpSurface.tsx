@@ -384,7 +384,7 @@ export function HttpSurface() {
   return (
     <main className="utility-workbench http-workbench">
       <header className="utility-header"><h1 className="visually-hidden">{t('title')}</h1><span className="utility-session">{t('session.label')} <code>{sessionId}</code></span></header>
-      <ResizableColumns id="http-workspace" legacyId="http-collection" className="http-workspace-layout" initialPrimary={230} defaultSizes={[230, 770]} minPrimary={180} minSecondary={420}>
+      <ResizableColumns id="http-workspace" legacyId="http-collection" className="http-workspace-layout" defaultSizes={[230, 770]} minPaneWidths={[180, 420]}>
         <aside className="http-collection-panel">
           <header><label><Search /><input aria-label={t('search.saved')} value={savedQuery} placeholder={t('search.saved')} onChange={(event) => setSavedQuery(event.target.value)} /></label><button type="button" title={t('action.new')} onClick={createNew}><Plus /></button></header>
           <div>{saved.length ? saved.map((item) => <button className={item.id === activeSavedId ? 'http-saved-request http-saved-request--active' : 'http-saved-request'} type="button" key={item.id} onClick={() => openSaved(item)}><strong>{item.name}</strong><span><em>{item.method}</em>{item.url || t('saved.noUrl')}</span></button>) : <p>{t('saved.empty')}</p>}</div>

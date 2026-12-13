@@ -200,6 +200,7 @@ function total(counts: ProductImportCounts): number {
 function warningText(warning: string, t: ReturnType<typeof useI18n>['t']): string {
   const known: Record<string, Parameters<typeof t>[0]> = {
     secretsSkipped: 'settings.importWarningSecrets',
+    workspacePreferences: 'settings.importWarningWorkspace',
     httpContents: 'settings.importWarningHttpContents',
     missingDataOnly: 'settings.importWarningMissingDataOnly',
     sourceRemainsReadOnly: 'settings.importWarningReadOnly',

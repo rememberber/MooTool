@@ -7,7 +7,7 @@ import { localDataApi } from '../../platform/api/localDataApi'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import { contentFingerprint } from '../../shared/fingerprint'
-import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
+import { ResizableColumns } from '../../shared/ResizableColumns'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -253,8 +253,7 @@ export function ConfigSurface() {
         role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
 
       {validateTab ? (
-        <ResizableThreeColumns key="validate" id="config-validate" stacked={stacked} className="config-layout config-layout--validation conversion-layout"
-          initialLeft={1} initialRight={0.6} defaultSizes={[1, 0.32, 0.6]} minLeft={240} minCenter={110} minRight={220}>
+        <ResizableColumns key="validate" id="config-validate" stacked={stacked} className="config-layout config-layout--validation conversion-layout" defaultSizes={[1, 0.32, 0.6]} minPaneWidths={[240, 110, 220]}>
           <ConfigPane label="YAML" value={validateSource} onChange={changeValidationSource} onCopy={() => void copy(validateSource)} />
           <div className="config-actions">
             <button className="primary-button" type="button" onClick={validateDocument}>{t('action.validate')}</button>
@@ -264,10 +263,9 @@ export function ConfigSurface() {
             <h2 id="config-validation-title">{t('validation.title')}</h2>
             <output className="config-validation-output" data-valid={validation?.valid}>{validationText}</output>
           </section>
-        </ResizableThreeColumns>
+        </ResizableColumns>
       ) : (
-        <ResizableThreeColumns key="convert" id="config-convert" stacked={stacked} className="config-layout conversion-layout"
-          initialLeft={1} initialRight={1} defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+        <ResizableColumns key="convert" id="config-convert" stacked={stacked} className="config-layout conversion-layout" defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]}>
           <ConfigPane label="Properties" value={properties} onChange={setProperties} onCopy={() => void copy(properties)} />
           <div className="config-actions">
             <button className="conversion-action" type="button" onClick={() => convert('toYaml')}>
@@ -278,7 +276,7 @@ export function ConfigSurface() {
             </button>
           </div>
           <ConfigPane label="YAML" value={yaml} onChange={setYaml} onCopy={() => void copy(yaml)} />
-        </ResizableThreeColumns>
+        </ResizableColumns>
       )}
 
       {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}

@@ -211,8 +211,7 @@ export function ColorSurface() {
           setHistoryOpen(true)
         }}><History size={14} />{t('action.history')}</button>
       </div>
-      <ResizableColumns id="color-board" className="color-board-layout" overlayDivider
-        initialPrimary={0.34} defaultSizes={[0.34, 0.66]} minPrimary={240} minSecondary={420}>
+      <ResizableColumns id="color-board" className="color-board-layout" defaultSizes={[0.34, 0.66]} minPaneWidths={[240, 420]}>
         <section className="color-current-panel" aria-label={t('picker.current')}>
           <div className="color-preview" style={{ background: primary, color: colorPreviewText(parsed) }}>
             <span>{t('picker.current')}</span><strong>{primary}</strong><small>{formatColor(parsed, 'RGB')}</small>

@@ -293,7 +293,7 @@ export function QrcodeSurface() {
         if (file) void run(() => recognize(file))
       }} />
       {tab === 'generate' && (
-        <ResizableColumns id="qrcode-generate" className="qrcode-generate-layout" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={300} minSecondary={280} overlayDivider>
+        <ResizableColumns id="qrcode-generate" className="qrcode-generate-layout" defaultSizes={[1, 1]} minPaneWidths={[300, 280]}>
           <section className="qrcode-input-panel">
             <div className="qrcode-content-editor">
               <span>{t('compose.content')}</span>
@@ -335,7 +335,7 @@ export function QrcodeSurface() {
         </ResizableColumns>
       )}
       {tab === 'recognize' && (
-        <ResizableColumns id="qrcode-recognize" className="qrcode-recognize-layout" initialPrimary={1} defaultSizes={[1, 1]} minPrimary={300} minSecondary={280} overlayDivider>
+        <ResizableColumns id="qrcode-recognize" className="qrcode-recognize-layout" defaultSizes={[1, 1]} minPaneWidths={[300, 280]}>
           <section className="qrcode-recognize-source">
             <div className="qrcode-recognize-actions">
               <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => imagePicker.current?.click()}><FolderOpen size={14} />{t('action.chooseImage')}</button>

@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File},
     io::Read,
     path::{Component, Path, PathBuf},
@@ -26,9 +26,11 @@ use crate::{
         },
         settings::{
             AccentColor, AppLanguage, AppSettings, CustomToolGroup, InterfaceStyle,
-            MAX_CUSTOM_GROUP_ID, MAX_CUSTOM_GROUPS, NavigationStyle, OPERATION_HISTORY_LIMIT,
-            ThemePreference, WindowMaterial, font_name_valid, normalize_interface_font_family,
-            valid_custom_group_id, valid_custom_group_name,
+            MAX_CUSTOM_GROUP_ID, MAX_CUSTOM_GROUPS, MAX_PANE_LAYOUTS, NavigationStyle,
+            OPERATION_HISTORY_LIMIT, ThemePreference, VaultTreeExpandMode, WindowMaterial,
+            font_name_valid, normalize_editor_font_name, normalize_interface_font_family,
+            normalize_pane_sizes, sql_dialect_valid, valid_custom_group_id,
+            valid_custom_group_name,
         },
         translation::TranslationProvider,
         vault::VaultChangedEvent,
@@ -99,7 +101,143 @@ struct SafeSettingsPatch {
     hidden_navigation_tool_ids: Option<Vec<String>>,
     custom_groups: Vec<CustomToolGroup>,
     editor_font_size: Option<u8>,
+    workspace: WorkspacePreferences,
     vault_auto_commit: Option<bool>,
+}
+
+// Only import presentation preferences. Local paths, credentials, active
+// documents and the current tool belong to the running Tauri workspace.
+#[derive(Debug, Default, PartialEq)]
+struct WorkspacePreferences {
+    pane_sizes: BTreeMap<String, Vec<f64>>,
+    recent: Vec<String>,
+    json_font_name: Option<String>,
+    quick_note_font_name: Option<String>,
+    quick_note_font_size: Option<u8>,
+    sql_dialect: Option<String>,
+    soft_wrap: Option<bool>,
+    quick_note_tree: Option<VaultTreeExpandMode>,
+    json_tree: Option<VaultTreeExpandMode>,
+}
+
+fn electron_pane_count(key: &str) -> Option<usize> {
+    match key {
+        "config-convert"
+        | "config-validate"
+        | "crypto-base"
+        | "crypto-symmetric"
+        | "encode-panes"
+        | "json-three-pane"
+        | "protobuf-wire"
+        | "protobuf-convert"
+        | "quick-note-tree-replace" => Some(3),
+        "calculator-panels"
+        | "color-board"
+        | "cron-builder"
+        | "crypto-asymmetric-data"
+        | "crypto-key-pair"
+        | "host-workspace"
+        | "http-workspace"
+        | "image-library"
+        | "json-two-pane"
+        | "network-workspace"
+        | "protobuf-json"
+        | "qrcode-generate"
+        | "qrcode-recognize"
+        | "quick-note-editor-preview"
+        | "quick-note-tree-no-replace"
+        | "quick-note-no-tree-replace"
+        | "reformat-file"
+        | "regex-test"
+        | "runtime-editor-output"
+        | "settings-page"
+        | "text-diff"
+        | "translation-editor"
+        | "translation-words"
+        | "ua-parser" => Some(2),
+        _ => None,
+    }
+}
+
+impl WorkspacePreferences {
+    fn from_electron(document: &Value, settings: &Value) -> Self {
+        let editor_font = |name: &str, legacy: &str| {
+            json_string(settings, &["editor", name])
+                .or_else(|| json_string(settings, &["editor", legacy]))
+                .map(str::trim)
+                .filter(|name| font_name_valid(name))
+                .map(normalize_editor_font_name)
+        };
+        let tree_mode = |key: &str| {
+            json_value(settings, &["vault", key])
+                .and_then(|value| VaultTreeExpandMode::deserialize(value).ok())
+        };
+        let recent = json_string_array(document, &["workspace", "recentToolIds"])
+            .map(map_electron_navigation_tools)
+            .unwrap_or_default();
+        let mut pane_sizes = json_value(settings, &["layout", "paneSizes"])
+            .map(normalize_pane_sizes)
+            .unwrap_or_default();
+        pane_sizes.retain(|key, sizes| electron_pane_count(key) == Some(sizes.len()));
+        Self {
+            pane_sizes,
+            recent: recent.into_iter().take(5).collect(),
+            json_font_name: editor_font("jsonFontName", "jsonFontFamily"),
+            quick_note_font_name: editor_font("quickNoteFontName", "quickNoteFontFamily"),
+            quick_note_font_size: json_u64(settings, &["editor", "quickNoteFontSize"])
+                .and_then(|value| u8::try_from(value).ok())
+                .filter(|value| (10..=24).contains(value)),
+            sql_dialect: json_string(settings, &["editor", "sqlDialect"])
+                .filter(|value| sql_dialect_valid(value))
+                .map(str::to_owned),
+            soft_wrap: json_bool(settings, &["editor", "softWrap"])
+                .or_else(|| json_bool(settings, &["editor", "wordWrap"])),
+            quick_note_tree: tree_mode("quickNoteTreeExpandMode"),
+            json_tree: tree_mode("jsonTreeExpandMode"),
+        }
+    }
+
+    fn apply(&self, settings: &mut AppSettings) {
+        let panes = &mut settings.layout.pane_sizes;
+        for (key, sizes) in &self.pane_sizes {
+            if panes.len() < MAX_PANE_LAYOUTS || panes.contains_key(key) {
+                panes.insert(key.clone(), sizes.clone());
+            }
+        }
+        if !self.recent.is_empty() {
+            let mut recent = self.recent.clone();
+            for id in &settings.tools.recent {
+                if recent.len() == 5 {
+                    break;
+                }
+                if !recent.contains(id) {
+                    recent.push(id.clone());
+                }
+            }
+            settings.tools.recent = recent;
+        }
+        if let Some(name) = &self.json_font_name {
+            settings.editor.json_font_name.clone_from(name);
+        }
+        if let Some(name) = &self.quick_note_font_name {
+            settings.editor.quick_note_font_name.clone_from(name);
+        }
+        if let Some(size) = self.quick_note_font_size {
+            settings.editor.quick_note_font_size = size;
+        }
+        if let Some(dialect) = &self.sql_dialect {
+            settings.editor.sql_dialect.clone_from(dialect);
+        }
+        if let Some(wrap) = self.soft_wrap {
+            settings.editor.soft_wrap = wrap;
+        }
+        if let Some(mode) = self.quick_note_tree {
+            settings.vault.quick_note_tree_expand_mode = mode;
+        }
+        if let Some(mode) = self.json_tree {
+            settings.vault.json_tree_expand_mode = mode;
+        }
+    }
 }
 
 impl SafeSettingsPatch {
@@ -120,6 +258,7 @@ impl SafeSettingsPatch {
             && self.show_recent.is_none()
             && self.hidden_navigation_tool_ids.is_none()
             && self.editor_font_size.is_none()
+            && self.workspace == WorkspacePreferences::default()
             && self.vault_auto_commit.is_none()
     }
 
@@ -169,6 +308,7 @@ impl SafeSettingsPatch {
         if let Some(value) = self.hidden_navigation_tool_ids.clone() {
             settings.layout.hidden_navigation_tool_ids = value;
         }
+        self.workspace.apply(settings);
         if let Some(value) = self.editor_font_size {
             settings.editor.json_font_size = value;
         }
@@ -753,6 +893,9 @@ fn scan_resolved_source(
         return Err("source contains too many importable records".into());
     }
     let mut warnings = vec!["secretsSkipped".into(), "sourceRemainsReadOnly".into()];
+    if settings_patch.workspace != WorkspacePreferences::default() {
+        warnings.push("workspacePreferences".into());
+    }
     if !database_found {
         warnings.push("databaseNotFound".into());
     }
@@ -1748,8 +1891,9 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         .or_else(|| json_string_array(settings, &["layout", "hiddenTools"]))
         .map(map_electron_navigation_tools),
         custom_groups: read_electron_custom_groups(settings),
-        editor_font_size: json_u64(settings, &["editor", "fontSize"])
-            .or_else(|| json_u64(settings, &["editor", "jsonFontSize"]))
+        workspace: WorkspacePreferences::from_electron(&document, settings),
+        editor_font_size: json_u64(settings, &["editor", "jsonFontSize"])
+            .or_else(|| json_u64(settings, &["editor", "fontSize"]))
             .and_then(|value| u8::try_from(value).ok())
             .filter(|value| (10..=24).contains(value)),
         vault_auto_commit: json_bool(settings, &["vault", "autoCommit"]),
@@ -3599,6 +3743,90 @@ mod tests {
         )
         .unwrap();
         assert!(invalid.preferences_are_empty());
+    }
+
+    #[test]
+    fn imports_workspace_preferences_and_keeps_unrelated_local_state() {
+        let mut settings = AppSettings::default();
+        settings.tools.recent = vec!["image".into(), "json".into(), "pdf".into()];
+        settings
+            .layout
+            .pane_sizes
+            .insert("settings-page".into(), vec![0.22, 0.78]);
+        let patch = parse_electron_settings(br#"{
+            "workspace":{"activeToolId":"hardware","recentToolIds":["mootool","quickNote","json","quickNote","unknown","java"]},
+            "settings":{
+                "layout":{"paneSizes":{"json-three-pane":[200,600,200],"settings-page":[1,2,3],"quick-note-tree-no-replace":[300,700],"../bad":[2,1]}},
+                "editor":{"jsonFontName":"mono","jsonFontSize":16,"fontSize":12,"quickNoteFontFamily":"system","quickNoteFontSize":18,"sqlDialect":"Spark","softWrap":false},
+                "vault":{"quickNoteTreeExpandMode":"collapseAll","jsonTreeExpandMode":"collapseAll","quickNotePath":"/private","gitRemote":"https://example.test"},
+                "runtime":{"nodePath":"/foreign/node"},
+                "data":{"directory":"/foreign/database"}
+            }
+        }"#).unwrap();
+        patch.apply(&mut settings);
+        settings.validate().unwrap();
+        assert_eq!(settings.layout.pane_sizes.len(), 3);
+        assert_eq!(settings.layout.pane_sizes["settings-page"], [0.22, 0.78]);
+        assert_eq!(
+            settings.layout.pane_sizes["json-three-pane"],
+            [0.2, 0.6, 0.2]
+        );
+        assert_eq!(
+            settings.layout.pane_sizes["quick-note-tree-no-replace"],
+            [0.3, 0.7]
+        );
+        assert_eq!(
+            settings.tools.recent,
+            ["quick-note", "json", "runtime", "image", "pdf"]
+        );
+        assert_eq!(settings.editor.json_font_size, 16);
+        assert_eq!(settings.editor.json_font_name, "ui-monospace");
+        assert_eq!(settings.editor.quick_note_font_size, 18);
+        assert_eq!(settings.editor.quick_note_font_name, "system-ui");
+        assert_eq!(settings.editor.sql_dialect, "Spark");
+        assert!(!settings.editor.soft_wrap);
+        assert_eq!(
+            settings.vault.quick_note_tree_expand_mode,
+            VaultTreeExpandMode::CollapseAll
+        );
+        assert_eq!(
+            settings.vault.json_tree_expand_mode,
+            VaultTreeExpandMode::CollapseAll
+        );
+        assert!(settings.vault.quick_note_path.is_empty());
+        assert!(settings.vault.git_remote.is_empty());
+        assert!(settings.runtime.node_path.is_empty());
+        assert!(settings.data.directory.is_empty());
+    }
+
+    #[test]
+    fn ignores_invalid_workspace_preferences_and_limits_merged_layouts() {
+        let invalid = parse_electron_settings(br#"{
+            "layout":{"paneSizes":{"json-two-pane":[1,1e20],"crypto-base":[2,1],"unknown":[2,1]}},
+            "editor":{"sqlDialect":"other","quickNoteFontName":"bad\nfont","quickNoteFontSize":255,"softWrap":"no"},
+            "vault":{"jsonTreeExpandMode":"other"}
+        }"#).unwrap();
+        assert!(invalid.preferences_are_empty());
+        let mut settings = AppSettings::default();
+        for index in 1..MAX_PANE_LAYOUTS {
+            settings
+                .layout
+                .pane_sizes
+                .insert(format!("local-{index}"), vec![0.1, 0.9]);
+        }
+        settings
+            .layout
+            .pane_sizes
+            .insert("settings-page".into(), vec![0.3, 0.7]);
+        let patch = parse_electron_settings(
+            br#"{"layout":{"paneSizes":{"settings-page":[1,3],"color-board":[1,1]}}}"#,
+        )
+        .unwrap();
+        assert!(!patch.preferences_are_empty());
+        patch.apply(&mut settings);
+        settings.validate().unwrap();
+        assert_eq!(settings.layout.pane_sizes["settings-page"], [0.25, 0.75]);
+        assert!(!settings.layout.pane_sizes.contains_key("color-board"));
     }
 
     #[test]

@@ -264,7 +264,7 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
   }
 
   const editors = (
-    <ResizableColumns id="text-diff" stacked={stacked} className="diff-editor-grid" initialPrimary={480} defaultSizes={[1, 1]} minPrimary={240} minSecondary={240} overlayDivider>
+    <ResizableColumns id="text-diff" stacked={stacked} className="diff-editor-grid" defaultSizes={[1, 1]} minPaneWidths={[240, 240]}>
       {editorPane('left')}
       {editorPane('right')}
     </ResizableColumns>

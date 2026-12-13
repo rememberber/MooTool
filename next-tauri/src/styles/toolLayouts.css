@@ -1258,8 +1258,7 @@
 }
 
 .conversion-layout {
-  column-gap: 3px;
-  row-gap: 12px;
+  --pane-gap: 12px;
   padding: 14px;
 }
 
@@ -1844,24 +1843,6 @@
 
 .diff-editor-grid[data-pane-layout='stacked'] > .diff-editor-pane:first-child {
   border-bottom: 1px solid var(--border-soft);
-}
-
-@media (min-width: 761px) {
-  .conversion-layout:not([data-pane-layout]) > .conversion-pane:first-child {
-    margin-inline-end: 6px;
-  }
-
-  .conversion-layout:not([data-pane-layout]) > .conversion-pane:last-child {
-    margin-inline-start: 6px;
-  }
-
-  .http-workspace-layout > .http-editor-grid {
-    margin-inline-start: -6px;
-  }
-
-  .http-workspace-layout > .resize-separator {
-    z-index: 1;
-  }
 }
 
 .http-url-line > button:not(.primary-button) {

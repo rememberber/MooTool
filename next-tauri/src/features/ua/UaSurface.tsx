@@ -110,7 +110,7 @@ export function UaSurface({ active = true }: { active?: boolean }) {
     <main className="ua-workbench">
       <h1 className="visually-hidden">{t('title')}</h1>
 
-      <ResizableColumns id="ua-parser" className="ua-workspace" initialPrimary={1} defaultSizes={[0.9, 1.1]} minPrimary={300} minSecondary={300} overlayDivider>
+      <ResizableColumns id="ua-parser" className="ua-workspace" defaultSizes={[0.9, 1.1]} minPaneWidths={[300, 300]}>
         <section className="ua-input-panel">
           <header className="ua-heading">
             <span>{t('input.label')}</span>

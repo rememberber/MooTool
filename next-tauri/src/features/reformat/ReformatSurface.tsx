@@ -267,8 +267,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
               <button className="tool-dialog-command" type="button" disabled={picking} onClick={() => void chooseFile()}><FolderOpen size={14} />{t('action.chooseFile')}</button>
               <span title={fileName}>{fileName || t('editor.noFile')}</span>
             </div>
-            <ResizableColumns id="reformat-file" stacked={stacked} legacyId="reformat-result" className="reformat-editor-grid"
-              initialPrimary={1} defaultSizes={[1, 1]} minPrimary={260} minSecondary={260} overlayDivider>
+            <ResizableColumns id="reformat-file" stacked={stacked} legacyId="reformat-result" className="reformat-editor-grid" defaultSizes={[1, 1]} minPaneWidths={[260, 260]}>
               <div className="reformat-pane">
                 <span>{t('editor.original')}</span>
                 <CodeEditor key={fileSession} ariaLabel={t('editor.original')} value={fileSource} onChange={(value) => updateSource('file', value)}

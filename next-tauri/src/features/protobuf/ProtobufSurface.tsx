@@ -14,7 +14,6 @@ import { localDataApi } from '../../platform/api/localDataApi'
 import { json } from '@codemirror/lang-json'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
-import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -310,8 +309,8 @@ export function ProtobufSurface() {
       {noticeText && <p className={failed ? 'protobuf-notice protobuf-notice--error' : 'protobuf-notice'}
         role={failed ? 'alert' : 'status'}>{noticeText}</p>}
 
-      {tab === 'json' && <ResizableColumns id="protobuf-json" stacked={stacked} className="protobuf-grid" initialPrimary={0.34}
-        defaultSizes={[0.34, 0.66]} minPrimary={240} minSecondary={420} overlayDivider>
+      {tab === 'json' && <ResizableColumns id="protobuf-json" stacked={stacked} className="protobuf-grid"
+        defaultSizes={[0.34, 0.66]} minPaneWidths={[240, 420]}>
         <section className="protobuf-schema">
           <header>
             <span>{t('pane.schema')}</span>
@@ -356,20 +355,20 @@ export function ProtobufSurface() {
       </ResizableColumns>}
 
       {tab === 'wire' && (
-        <ResizableThreeColumns id="protobuf-wire" stacked={stacked} className="protobuf-io" initialLeft={1} initialRight={1}
-          defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+        <ResizableColumns id="protobuf-wire" stacked={stacked} className="protobuf-io"
+          defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]}>
           <ProtobufEditorPane label={t('pane.wireInput')} value={wireInput} onChange={setWireInput} />
           <div className="protobuf-actions">
             <BinaryFormatSelect ariaLabel={t('field.binaryFormat')} format={wireFormat} onChange={setWireFormat} />
             <button className="primary-button" type="button" onClick={decodeWireInput}><Play size={14} />{t('action.decodeWire')}</button>
           </div>
           <ProtobufEditorPane label={t('pane.wireOutput')} value={wireOutput} />
-        </ResizableThreeColumns>
+        </ResizableColumns>
       )}
 
       {tab === 'convert' && (
-        <ResizableThreeColumns id="protobuf-convert" stacked={stacked} className="protobuf-io" initialLeft={1} initialRight={1}
-          defaultSizes={[1, 0.28, 1]} minLeft={240} minCenter={110} minRight={240}>
+        <ResizableColumns id="protobuf-convert" stacked={stacked} className="protobuf-io"
+          defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]}>
           <ProtobufEditorPane label="Hex" value={hex} onChange={setHex} />
           <div className="protobuf-actions">
             <button className="primary-button" type="button" onClick={() => convertBinary('hexToBase64')}>
@@ -380,7 +379,7 @@ export function ProtobufSurface() {
             </button>
           </div>
           <ProtobufEditorPane label="Base64" value={base64} onChange={setBase64} />
-        </ResizableThreeColumns>
+        </ResizableColumns>
       )}
 
       {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}

@@ -14,7 +14,7 @@ import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } fr
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { CodeEditor } from '../../shared/CodeEditor'
-import { ResizableThreeColumns } from '../../shared/ResizableThreeColumns'
+import { ResizableColumns } from '../../shared/ResizableColumns'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -200,7 +200,7 @@ export function EncodeSurface() {
         </div>
       </section>
 
-      <ResizableThreeColumns id="encode-panes" stacked={stacked} className="encode-layout conversion-layout" initialLeft={1} initialRight={1} defaultSizes={[1, 0.32, 1]} minLeft={240} minCenter={120} minRight={240}>
+      <ResizableColumns id="encode-panes" stacked={stacked} className="encode-layout conversion-layout" defaultSizes={[1, 0.32, 1]} minPaneWidths={[240, 120, 240]}>
         <EditorPane
           key={`left-${tab}`}
           label={labels.left}
@@ -254,7 +254,7 @@ export function EncodeSurface() {
           onChange={(right) => updatePair({ right })}
           onCopy={() => void copy('right')}
         />
-      </ResizableThreeColumns>
+      </ResizableColumns>
 
       <footer role="status" className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
         <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>

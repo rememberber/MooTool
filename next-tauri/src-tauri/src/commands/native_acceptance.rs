@@ -1298,8 +1298,15 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
     fs::create_dir_all(source.join("Empty")).map_err(|error| error.to_string())?;
     let content = "{\"fixture\": 9007199254740993,  \"fixture\": true}";
     fs::write(source.join("imported.json"), content).map_err(|error| error.to_string())?;
+    fs::write(
+        fixture.path().join("mootool-next.json"),
+        br#"{
+        "settings":{"layout":{"paneSizes":{"json-two-pane":[320,680]}},"editor":{"jsonFontSize":16}}
+    }"#,
+    )
+    .map_err(|error| error.to_string())?;
     let result = import_electron_fixture(app, fixture.path(), |items| {
-        items.vault_files == 1 && items.vault_folders == 2
+        items.settings == 1 && items.vault_files == 1 && items.vault_folders == 2
     })?;
     let vault = app.state::<VaultRepository>();
     require(
@@ -1328,6 +1335,15 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
               && document.querySelector('.json-editor .cm-content')?.textContent.includes('second command result with JSON already open'))
         "#).await?,
         "JSON workbench did not refresh the tree and finish saving the editor during migration",
+    )?;
+    require(
+        wait_for_webview_predicate(&webview, r#"(() => {
+            const root = document.querySelector('.json-workbench__content')
+            const tree = root.querySelector('.json-vault')
+            return Math.abs(tree.getBoundingClientRect().width / root.clientWidth - 0.32) < 0.002
+              && document.documentElement.style.getPropertyValue('--json-editor-font-size') === '16px'
+        })()"#).await?,
+        "the open JSON workspace did not adopt imported pane sizes and editor settings",
     )?;
     let formatted = "{\n  \"fixture\": \"second command result with JSON already open\"\n}";
     require(

@@ -8,25 +8,3 @@
   grid-auto-rows: minmax(180px, auto);
   overflow: auto;
 }
-
-.workspace-divider {
-  position: absolute;
-  inset-block: 0;
-  left: calc(100% + var(--workspace-divider-offset));
-  z-index: 2;
-  width: 10px;
-  transform: translateX(-50%);
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.workspace-divider::after {
-  position: absolute;
-  inset: 0 calc(50% - 1px);
-  background: transparent;
-  content: '';
-}
-
-.workspace-divider:is(:hover, :focus-visible, :active)::after {
-  background: var(--accent);
-}

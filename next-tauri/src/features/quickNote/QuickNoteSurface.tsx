@@ -1414,8 +1414,8 @@ export function QuickNoteSurface() {
           >
             {activeNote ? (
               <>
-                <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview" initialPrimary={1}
-                  defaultSizes={[1, 1]} minPrimary={260} minSecondary={260}
+                <ResizableColumns id="quick-note-editor-preview" className="quick-note-editor-preview"
+                  defaultSizes={[1, 1]} minPaneWidths={[260, 260]}
                   primaryCollapsed={viewMode === 'preview'} secondaryCollapsed={viewMode === 'editor'}>
                   <CodeEditor key={editorSession} ariaLabel={t('editor.content')} value={draft.content} onChange={updateNoteContent}
                     initialViewState={lastView.current?.session === editorSession ? lastView.current.state : undefined}

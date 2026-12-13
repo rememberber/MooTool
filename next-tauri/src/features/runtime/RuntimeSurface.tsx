@@ -340,8 +340,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
         }}>{t('action.openSettings')}</button>
       </div>}
 
-      <ResizableColumns id="runtime-editor-output" stacked={stacked} legacyId="runtime-source" className="code-runtime-layout runtime-workspace"
-        initialPrimary={1} defaultSizes={[1, 1]} minPrimary={300} minSecondary={300} overlayDivider>
+      <ResizableColumns id="runtime-editor-output" stacked={stacked} legacyId="runtime-source" className="code-runtime-layout runtime-workspace" defaultSizes={[1, 1]} minPaneWidths={[300, 300]}>
         <section className="runtime-pane runtime-code-pane">
           <header>{t('pane.editor')}<span>{runtimeName(runtime)}</span></header>
           <div className="runtime-editor-wrap" onKeyDown={(event) => {

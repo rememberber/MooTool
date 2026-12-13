@@ -5343,10 +5343,11 @@ main.http-workbench {
 }
 
 .resizable-columns {
+  position: relative;
   display: grid;
   min-width: 0;
   min-height: 0;
-  gap: 0 !important;
+  gap: var(--pane-gap, 0px) !important;
 }
 
 .resizable-columns > *:not(.resize-separator) {
@@ -5359,33 +5360,31 @@ main.http-workbench {
 }
 
 .resize-separator {
-  position: relative;
-  z-index: 2;
-  width: 6px;
-  min-height: 0;
+  position: absolute;
+  inset-block: 0;
+  left: calc(100% + var(--pane-gap, 0px) / 2);
+  z-index: 30;
+  width: 10px;
+  transform: translateX(-50%);
   cursor: col-resize;
   touch-action: none;
 }
 
-.resize-separator--overlay {
-  transform: translateX(-50%);
-}
-
 .resize-separator::after {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 2px;
-  width: 2px;
-  background: transparent;
+  inset-block: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--accent-strong);
   content: "";
+  opacity: 0;
+  transition: opacity 120ms ease, width 120ms ease;
 }
 
-.resize-separator:hover::after,
-.resize-separator:focus-visible::after,
-.resizable-columns--dragging .resize-separator::after {
-  background: var(--accent);
-}
+.resize-separator:is(:hover, :focus-visible)::after { opacity: 0.5; }
+.resize-separator:focus-visible { outline: none; }
+.resize-separator.resize-separator--active::after { width: 2px; opacity: 0.9; }
 
 .resizable-columns--dragging {
   cursor: col-resize;
@@ -5399,7 +5398,7 @@ main.http-workbench {
     overflow: auto !important;
   }
 
-  .resize-separator {
+  .resizable-columns > .resize-separator {
     display: none;
   }
 }

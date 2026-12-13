@@ -124,6 +124,72 @@ test('main workspace keeps explicit navigation when a saved tool finishes loadin
   await expect(calculator).toHaveAttribute('aria-current', 'page')
 })
 
+test('three-pane dividers move only adjacent panels, persist ratios and reset on double-click', async ({ page }) => {
+  await page.goto('/?surface=config')
+  const layout = page.locator('.config-layout')
+  const dividers = layout.getByRole('separator')
+  await expect(dividers).toHaveCount(2)
+  const widths = () => layout.locator(':scope > :not([role="separator"])').evaluateAll(elements =>
+    elements.map(el => Math.round(el.getBoundingClientRect().width)))
+  const [left, center, right] = await widths()
+  const saved = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).layout?.paneSizes?.['config-convert'])
+  await dividers.first().click()
+  expect(await saved()).toBeUndefined()
+  await movePaneDivider(page, dividers.first(), -80)
+  await expect.poll(widths).toEqual([left - 80, center + 80, right])
+  await dividers.last().press('ArrowRight')
+  await expect.poll(widths).toEqual([left - 80, center + 96, right - 16])
+  await expect.poll(saved).toHaveLength(3)
+  await page.reload()
+  await expect.poll(widths).toEqual([left - 80, center + 96, right - 16])
+  await movePaneDivider(page, dividers.first(), 420)
+  const limited = await widths()
+  expect(limited[1]).toBe(110)
+  expect(limited[2]).toBe(right - 16)
+  await dividers.last().dblclick()
+  await expect.poll(widths).toEqual([left, center, right])
+})
+
+test('two-pane dividers use the imported ratio, handle cancelled drags and release space at the minimum', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'mootool-next-tauri:settings'
+    localStorage.setItem(key, JSON.stringify({
+      general: { language: 'en-US' },
+      layout: { paneSizes: { 'qrcode-generate': [1, 9] } }
+    }))
+  })
+  await page.goto('/?surface=qrcode')
+  const layout = page.locator('.qrcode-generate-layout')
+  const divider = layout.getByRole('separator')
+  await expect(divider).toBeVisible()
+  const left = layout.locator(':scope > :first-child')
+  const right = layout.locator(':scope > :nth-child(2)')
+  const width = async () => Math.round((await left.boundingBox())!.width)
+  await expect.poll(width).toBe(300)
+  const box = (await layout.boundingBox())!
+  const other = (await right.boundingBox())!
+  expect(other.x + other.width).toBeCloseTo(box.x + box.width, 0)
+  await divider.press('ArrowRight')
+  await expect.poll(width).toBe(316)
+  const before = (await divider.boundingBox())!
+  await page.mouse.move(before.x + 5, before.y + 32)
+  await page.mouse.down()
+  await page.mouse.move(before.x + 65, before.y + 32)
+  await expect.poll(width).toBe(376)
+  await divider.evaluate(el => el.releasePointerCapture(1))
+  await page.mouse.up()
+  await expect.poll(width).toBe(316)
+  await expect(layout).not.toHaveClass(/dragging/)
+  await page.getByRole('tab', { name: 'Recognize', exact: true }).click()
+  const recognition = page.locator('.qrcode-recognize-layout > :first-child')
+  await expect.poll(async () => Math.round((await recognition.boundingBox())!.width)).toBe(Math.round(box.width / 2))
+  await page.getByRole('tab', { name: 'Generate', exact: true }).click()
+  await expect.poll(width).toBe(316)
+  await divider.dblclick()
+  await expect.poll(width).toBe(Math.round(box.width / 2))
+})
+
 test('configuration conversion restores both panes and switches back from validation', async ({ page }) => {
   await page.goto('/?surface=config')
   const properties = page.getByRole('textbox', { name: 'Properties editor' })
@@ -1256,15 +1322,15 @@ test('Electron import previews and reports restored files, history and favorites
       const preview = {
         sourceProduct: 'nextElectron', sourceDirectory: source, fingerprint,
         databaseFound: true, settingsFound: true, alreadyImported: false,
-        items: { customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
+        items: { settings: 1, customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
           quickNoteAttachments: 2, toolHistory: 3, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
-        totalItems: 22, warnings: ['httpContents']
+        totalItems: 23, warnings: ['workspacePreferences', 'httpContents']
       };
       productImportApi.chooseSourceDirectory = async () => source;
       productImportApi.preview = async () => preview;
       productImportApi.run = async (product, directory, expectedFingerprint) => {
         if (product !== 'nextElectron' || directory !== source || expectedFingerprint !== fingerprint) throw Error('Wrong import source');
-        return { preview, imported: { customGroups: 1, httpRequests: 2, httpHistory: 1, quickNotes: 1, quickNoteFolders: 1,
+        return { preview, imported: { settings: 1, customGroups: 1, httpRequests: 2, httpHistory: 1, quickNotes: 1, quickNoteFolders: 1,
           quickNoteAttachments: 2, toolHistory: 2, toolFavoriteFolders: 1, toolFavorites: 2, vaultFiles: 2, vaultFolders: 1 },
           skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2, toolHistory: 1, toolFavoriteFolders: 1, toolFavorites: 1,
             vaultFiles: 0, vaultFolders: 0 },
@@ -1289,10 +1355,11 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview.getByText('Tool favorites', { exact: false }).locator('strong')).toHaveText('3')
   await expect(preview.getByText('JSON Vault files', { exact: false }).locator('strong')).toHaveText('2')
   await expect(preview.getByText('JSON Vault folders', { exact: false }).locator('strong')).toHaveText('1')
+  await expect(preview).toContainText('pane widths, editor preferences and file tree settings')
   await expect(preview).toContainText('including headers, cookies, and bodies')
   await preview.getByRole('button', { name: 'Back up and import' }).click()
   const confirmation = page.getByRole('dialog')
-  await expect(confirmation).toContainText('Import 22 items from MooTool Next Electron?')
+  await expect(confirmation).toContainText('Import 23 items from MooTool Next Electron?')
   await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.locator('.settings-import-result')).toContainText('Groups imported 1 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('HTTP favorites imported 2 · skipped 0')

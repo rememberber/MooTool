@@ -124,7 +124,7 @@ function JsonWorkspace({ inspectorVisible, children: [vault, editor, inspector] 
   children: [ReactElement, ReactElement, ReactElement]
 }) {
   return <WorkspacePanes className="json-workbench__content" layout={inspectorVisible ? jsonInspectorLayout : jsonEditorLayout}
-    compact={{ below: 1080, layout: jsonEditorLayout }} left={vault} editor={editor} right={inspectorVisible ? inspector : undefined} />
+    compact={{ below: 1100, layout: jsonEditorLayout }} left={vault} editor={editor} right={inspectorVisible ? inspector : undefined} />
 }
 
 interface EditorMetrics {

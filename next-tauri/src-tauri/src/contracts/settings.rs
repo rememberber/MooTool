@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Deserializer, Serialize};
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 12;
+pub(crate) const MAX_PANE_LAYOUTS: usize = 64;
 pub const MAX_CUSTOM_GROUPS: usize = 32;
 pub const MAX_CUSTOM_GROUP_NAME: usize = 64;
 pub const MAX_CUSTOM_GROUP_ID: usize = 80;
@@ -339,7 +340,7 @@ where
     )?))
 }
 
-fn normalize_editor_font_name(value: &str) -> String {
+pub(crate) fn normalize_editor_font_name(value: &str) -> String {
     let trimmed: String = value.trim().chars().take(120).collect();
     match trimmed.as_str() {
         "" | "mono" => "ui-monospace".into(),
@@ -360,12 +361,17 @@ fn deserialize_pane_sizes<'de, D>(deserializer: D) -> Result<BTreeMap<String, Ve
 where
     D: Deserializer<'de>,
 {
-    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(normalize_pane_sizes(&serde_json::Value::deserialize(
+        deserializer,
+    )?))
+}
+
+pub(crate) fn normalize_pane_sizes(value: &serde_json::Value) -> BTreeMap<String, Vec<f64>> {
     let mut sizes = BTreeMap::new();
     let Some(object) = value.as_object() else {
-        return Ok(sizes);
+        return sizes;
     };
-    for (key, entry) in object.iter().take(64) {
+    for (key, entry) in object.iter().take(MAX_PANE_LAYOUTS) {
         if !pane_size_key_valid(key) {
             continue;
         }
@@ -382,15 +388,15 @@ where
             continue;
         }
         let total: f64 = numbers.iter().sum();
-        sizes.insert(
-            key.clone(),
-            numbers
-                .iter()
-                .map(|size| (size / total * 1_000_000.0).round() / 1_000_000.0)
-                .collect(),
-        );
+        let ratios: Vec<_> = numbers
+            .iter()
+            .map(|size| (size / total * 1_000_000.0).round() / 1_000_000.0)
+            .collect();
+        if ratios.iter().all(|ratio| *ratio > 0.0) {
+            sizes.insert(key.clone(), ratios);
+        }
     }
-    Ok(sizes)
+    sizes
 }
 
 fn default_interface_font_family() -> String {
@@ -766,6 +772,22 @@ impl Default for AppSettings {
     }
 }
 
+pub(crate) fn sql_dialect_valid(value: &str) -> bool {
+    [
+        "Standard SQL",
+        "MySQL",
+        "MariaDB",
+        "PostgreSQL",
+        "Oracle PL/SQL",
+        "SQL Server Transact-SQL",
+        "IBM DB2",
+        "Couchbase N1QL",
+        "Amazon Redshift",
+        "Spark",
+    ]
+    .contains(&value)
+}
+
 impl AppSettings {
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != SETTINGS_SCHEMA_VERSION {
@@ -784,20 +806,7 @@ impl AppSettings {
         {
             return Err("tool editor font name is invalid".into());
         }
-        if ![
-            "Standard SQL",
-            "MySQL",
-            "MariaDB",
-            "PostgreSQL",
-            "Oracle PL/SQL",
-            "SQL Server Transact-SQL",
-            "IBM DB2",
-            "Couchbase N1QL",
-            "Amazon Redshift",
-            "Spark",
-        ]
-        .contains(&self.editor.sql_dialect.as_str())
-        {
+        if !sql_dialect_valid(&self.editor.sql_dialect) {
             return Err("unsupported SQL dialect".into());
         }
         if !(1_000..=120_000).contains(&self.network.request_timeout_ms) {
@@ -835,7 +844,7 @@ impl AppSettings {
         {
             return Err("hidden tools contains an unknown tool".into());
         }
-        if self.layout.pane_sizes.len() > 64
+        if self.layout.pane_sizes.len() > MAX_PANE_LAYOUTS
             || self.layout.pane_sizes.iter().any(|(key, sizes)| {
                 !pane_size_key_valid(key)
                     || !(2..=4).contains(&sizes.len())

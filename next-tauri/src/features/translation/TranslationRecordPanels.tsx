@@ -148,8 +148,8 @@ export function TranslationWordBook({ provider, timeoutMs, onApply, onSaved }: {
     })
   }
 
-  return <ResizableColumns id="translation-words" className="translation-record-layout" initialPrimary={220}
-    defaultSizes={[220, 780]} minPrimary={170} minSecondary={360} overlayDivider>
+  return <ResizableColumns id="translation-words" className="translation-record-layout"
+    defaultSizes={[220, 780]} minPaneWidths={[170, 360]}>
     <aside>
       <TranslationSearch label={t('search.words')} value={query} onChange={search} />
       <div className="translation-record-list" aria-busy={loading}>

@@ -90,7 +90,6 @@
 }
 
 .color-current-panel { border-right: 1px solid var(--border-soft); }
-.color-palette-panel { grid-column: 3; }
 
 .color-preview {
   display: flex;
