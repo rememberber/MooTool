@@ -286,7 +286,7 @@ export function TranslationSurface() {
         <h1 className="visually-hidden">{t('title')}</h1>
         <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
       </header>
-      <nav className="utility-segments translation-tabs">
+      <nav className="utility-segments translation-tabs" data-tauri-drag-region>
         {([['translate', 'tab.translate'], ['words', 'tab.words'], ['history', 'tab.history']] as const).map(([id, label]) => (
           <button key={id} className={tab === id ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" onClick={() => setTab(id)}>{t(label)}</button>
         ))}
@@ -294,7 +294,7 @@ export function TranslationSurface() {
       </nav>
       {tab === 'translate' && (
         <section className="translation-main">
-          <div className="translation-toolbar">
+          <div className="translation-toolbar" data-tauri-drag-region>
             <LanguageSelect provider={provider} value={sourceLang} includeAuto onChange={updateSourceLanguage} />
             <button className="icon-button" type="button" aria-label={t('action.exchange')} onClick={exchange}><ArrowLeftRight /></button>
             <LanguageSelect provider={provider} value={targetLang} onChange={updateTargetLanguage} />

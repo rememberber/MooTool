@@ -176,7 +176,7 @@ export function ColorSurface() {
   return (
     <main className="utility-workbench color-workbench">
       <h1 className="visually-hidden">{t('title')}</h1>
-      <div className="color-toolbar">
+      <div className="color-toolbar" data-tauri-drag-region>
         <button className="toolbar-button" type="button" disabled={sampling} onClick={() => void pickScreenColor()}>
           <Eye size={14} />{t('action.pickScreen')}
         </button>

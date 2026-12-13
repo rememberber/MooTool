@@ -322,7 +322,7 @@ export function NetworkSurface() {
 
       <ResizableColumns id="network-workspace" className="network-workspace" initialPrimary={1.15} defaultSizes={[1.15, 0.85]} minPrimary={340} minSecondary={300}>
         <section className="network-output-panel">
-          <header>
+          <header data-tauri-drag-region>
             <button type="button" disabled={Boolean(busy)} onClick={() => void loadInterfaces(true)}><Network />{navigator.userAgent.includes('Windows') ? 'ipconfig /all' : navigator.userAgent.includes('Linux') ? 'ip address' : 'ifconfig'}</button>
             <button type="button" disabled={Boolean(busy)} onClick={() => void loadConnections()}><Globe2 />netstat</button>
             {busy && <button type="button" onClick={() => void cancelScan()}><Square />{t('action.stop')}</button>}

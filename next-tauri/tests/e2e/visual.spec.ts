@@ -81,6 +81,19 @@ test('main shell and compact navigation remain usable', async ({ page }) => {
   await expect(page.locator('.app-shell')).toHaveScreenshot('shell-compact.png')
 })
 
+async function expectWorkspaceDragRegion(page: Page) {
+  // A flex spacer can collapse or be covered by controls. Tauri only starts
+  // dragging when the pointer hits the marked element itself.
+  await expect.poll(() => page.locator('[data-tauri-drag-region]').evaluateAll(regions =>
+    regions.some(region => {
+      const { left, right, top, bottom, width, height } = region.getBoundingClientRect()
+      if (width < 8 || height < 8) return false
+      return [left + 3, left + width / 2, right - 3].some(x =>
+        [top + 3, top + height / 2, bottom - 3].some(y => document.elementFromPoint(x, y) === region))
+    })
+  ), { message: 'The tool should expose a draggable gap in the workspace' }).toBe(true)
+}
+
 for (const surface of productSurfaces) {
   for (const visual of visualMatrix) {
     test(`${surface} visual baseline · ${visual.key}`, async ({ page }) => {
@@ -98,6 +111,7 @@ for (const surface of productSurfaces) {
       }
       await open(page, `/?surface=${surface}`, visual.width, 900, visual)
       await expect(page.locator('h1.visually-hidden')).toHaveCount(1)
+      await expectWorkspaceDragRegion(page)
       if (surface === 'system') {
         await expect(page.locator('.system-workbench')).toHaveAttribute('data-system-ready', 'true')
         await expect(page.locator('.system-workbench time')).toHaveAttribute('datetime', '2025-06-15T08:30:00.000Z')
@@ -117,6 +131,7 @@ for (const surface of productSurfaces) {
     await open(page, `/?surface=${surface}`, 720, 760)
     await expect(page.locator('h1')).toHaveCount(1)
     await expect(page.locator('h1.visually-hidden')).toHaveCount(1)
+    await expectWorkspaceDragRegion(page)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
     expect(await page.locator('.eyebrow').allTextContents()).not.toContainEqual(expect.stringMatching(/tauri/i))
     expect(await page.locator('button').evaluateAll((buttons) => buttons

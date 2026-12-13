@@ -1663,7 +1663,7 @@ export function JsonToolSurface() {
         </aside>
         <div className="json-editor-card editor-shell">
           {!emptyWorkspace && (
-            <section className="json-toolbar editor-toolbar" aria-label={t('aria.operations')}>
+            <section className="json-toolbar editor-toolbar" data-tauri-drag-region aria-label={t('aria.operations')}>
               <button className="primary-execution-button" type="button" data-json-command="format"
                 title={t('action.format')} aria-label={t('action.format')}
                 onClick={formatDocument}>

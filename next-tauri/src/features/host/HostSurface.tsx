@@ -407,7 +407,7 @@ export function HostSurface() {
       <ResizableColumns id="host-workspace" className="host-layout" initialPrimary={220}
         defaultSizes={[220, 780]} minPrimary={170} minSecondary={360} overlayDivider>
         <aside className="host-profiles">
-          <header>
+          <header data-tauri-drag-region>
             <label className="host-profile-search">
               <Search size={14} />
               <input value={query} aria-label={t('search.placeholder')} placeholder={t('search.placeholder')} onChange={(event) => {
@@ -449,7 +449,7 @@ export function HostSurface() {
           </footer>
         </aside>
         <section className="host-editor">
-          <header className="host-editor-toolbar">
+          <header className="host-editor-toolbar" data-tauri-drag-region>
             <input className="host-name" aria-label={t('editor.name')} value={name} onChange={(event) => updateName(event.target.value)} />
             <span className="host-editor-toolbar__drag" data-tauri-drag-region aria-hidden="true" />
             <button className="toolbar-button host-icon" type="button" aria-label={t('dns.placeholder')} title={t('dns.placeholder')} onClick={(event) => {

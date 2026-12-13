@@ -171,8 +171,8 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
   return (
     <main className="variables-workspace">
       <h1 className="visually-hidden">{t('title')}</h1>
-      <header className="variables-header">
-        <div className="variables-tablist" role="tablist" aria-label={t('title')} onKeyDown={(event) => {
+      <header className="variables-header" data-tauri-drag-region>
+        <div className="variables-tablist" data-tauri-drag-region role="tablist" aria-label={t('title')} onKeyDown={(event) => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
           event.preventDefault()
           const next = event.key === 'Home' ? 'environment' : event.key === 'End' ? 'runtime' : tab === 'environment' ? 'runtime' : 'environment'

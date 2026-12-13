@@ -277,7 +277,7 @@ export function QrcodeSurface() {
         <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
       </header>
 
-      <div className="qrcode-tabs" role="tablist">
+      <div className="qrcode-tabs" role="tablist" data-tauri-drag-region>
         {(['generate', 'recognize', 'history'] as const).map((id) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{t(`tab.${id}`)}</button>
         ))}
