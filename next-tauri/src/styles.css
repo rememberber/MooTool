@@ -90,13 +90,12 @@ svg {
   top: 0;
   right: 0;
   left: 0;
-  height: 30px;
+  height: var(--window-drag-height);
   -webkit-app-region: drag;
 }
 
 .sidebar {
   position: relative;
-  z-index: 10;
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -202,34 +201,7 @@ svg {
 
 .nav-button {
   position: relative;
-  display: flex;
-  width: 100%;
-  height: 35px;
-  align-items: center;
-  gap: 10px;
-  padding: 0 10px;
   overflow: hidden;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  text-align: left;
-}
-
-.nav-button:hover {
-  background: #edf0f4;
-  color: var(--text);
-}
-
-.nav-button--active {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
-.nav-button--active:hover {
-  background: var(--accent-soft);
 }
 
 .nav-button svg {
@@ -239,7 +211,6 @@ svg {
 .nav-button span {
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -299,10 +270,6 @@ svg {
   font-weight: 600;
 }
 
-.app-shell--compact .tool-group-divider {
-  display: none;
-}
-
 .sidebar-footer {
   display: flex;
   min-height: 56px;
@@ -350,64 +317,6 @@ svg {
   display: flex;
 }
 
-.app-shell--compact {
-  grid-template-columns: 64px minmax(0, 1fr);
-}
-
-.app-shell--compact .sidebar-toolbar {
-  justify-content: center;
-  gap: 0;
-  padding-inline: 4px;
-}
-
-.app-shell--compact .sidebar-toolbar > .icon-button {
-  width: 28px;
-  flex-basis: 28px;
-}
-
-.app-shell--compact .search-control,
-.app-shell--compact .nav-group h2,
-.app-shell--compact .recent-group,
-.app-shell--compact .nav-button span,
-.app-shell--compact .nav-button i,
-.app-shell--compact .brand-lockup {
-  display: none;
-}
-
-.app-shell--compact .compact-search-button {
-  display: inline-grid;
-}
-
-.app-shell--compact .tool-nav {
-  padding-inline: 8px;
-}
-
-.app-shell--compact .nav-group {
-  margin-top: 8px;
-}
-
-.app-shell--compact .nav-button {
-  justify-content: center;
-  padding: 0;
-}
-
-.app-shell--compact .sidebar-footer {
-  justify-content: center;
-  padding-inline: 8px;
-}
-
-.app-shell--compact-nav .nav-button,
-.app-shell--compact-nav .recent-item {
-  height: 30px;
-  min-height: 30px;
-  font-size: calc(var(--app-font-size) - 1px);
-}
-
-.app-shell--compact-nav .nav-group {
-  gap: 1px;
-  margin-top: 12px;
-}
-
 .app-shell--nav-separators .tool-group {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--navigation-separator);
@@ -415,28 +324,6 @@ svg {
 
 .app-shell--nav-classic .nav-group:not(.nav-group--custom):not(.nav-group--favorites) h2 {
   display: none;
-}
-
-.app-shell--nav-card .nav-button {
-  margin-bottom: 2px;
-  border: 1px solid transparent;
-}
-
-.app-shell--nav-card .nav-button--active {
-  background: var(--surface-elevated);
-  border-color: var(--border-control);
-  box-shadow: 0 3px 10px var(--shadow-soft);
-}
-
-.app-shell--compact .footer-actions {
-  display: grid;
-  grid-template-columns: repeat(2, 30px);
-}
-
-.app-shell--compact .footer-actions .icon-button {
-  width: 30px;
-  height: 30px;
-  flex-basis: 30px;
 }
 
 .command-palette-backdrop {
@@ -4292,63 +4179,6 @@ input:focus {
 }
 
 @media (max-width: 760px) {
-  .app-shell {
-    grid-template-columns: 64px minmax(0, 1fr);
-  }
-
-  .sidebar-toolbar {
-    justify-content: center;
-    gap: 0;
-    padding-inline: 4px;
-  }
-
-  .sidebar-toolbar > .icon-button {
-    width: 28px;
-    flex-basis: 28px;
-  }
-
-  .search-control,
-  .nav-group h2,
-  .recent-group,
-  .nav-button span,
-  .nav-button i,
-  .brand-lockup {
-    display: none;
-  }
-
-  .compact-search-button {
-    display: inline-grid;
-  }
-
-  .tool-nav {
-    padding-inline: 8px;
-  }
-
-  .nav-group {
-    margin-top: 8px;
-  }
-
-  .nav-button {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .sidebar-footer {
-    justify-content: center;
-    padding-inline: 8px;
-  }
-
-  .footer-actions {
-    display: grid;
-    grid-template-columns: repeat(2, 30px);
-  }
-
-  .footer-actions .icon-button {
-    width: 30px;
-    height: 30px;
-    flex-basis: 30px;
-  }
-
   .home-page,
   .tool-page,
   .webview-lab {
@@ -5590,18 +5420,22 @@ main.http-workbench {
   }
 }
 
-.nav-button-row--favoritable > .nav-button {
+:root .nav-button-row--favoritable > .nav-button {
   padding-right: 29px;
 }
 
 :root .nav-button-row--window-action > .nav-button {
+  padding-right: 38px;
+}
+
+:root .nav-button-row--window-action:is(:hover, :focus-within, :has(.nav-favorite--active)) > .nav-button {
   padding-right: 58px;
 }
 
 .nav-window-action {
   position: absolute;
   top: 50%;
-  right: 30px;
+  right: 6px;
   display: grid;
   width: 24px;
   height: 24px;
@@ -5636,11 +5470,16 @@ main.http-workbench {
 }
 
 .nav-window-action svg {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
+}
+
+.nav-button-row--window-action .nav-favorite {
+  right: 32px;
 }
 
 .nav-favorite {
+  pointer-events: none;
   position: absolute;
   top: 50%;
   right: 5px;
@@ -5661,6 +5500,7 @@ main.http-workbench {
 .nav-button-row:hover .nav-favorite,
 .nav-button-row:focus-within .nav-favorite,
 .nav-favorite--active {
+  pointer-events: auto;
   opacity: 1;
 }
 
@@ -6238,19 +6078,8 @@ main.http-workbench {
   --accent-soft: #322e42;
 }
 
-:root[data-theme="dark"] .sidebar {
-  background: rgba(25, 28, 33, 0.94);
-}
-
-:root[data-theme="dark"] .icon-button:hover,
-:root[data-theme="dark"] .nav-button:hover {
+:root[data-theme="dark"] .icon-button:hover {
   background: #282c33;
-}
-
-:root[data-theme="dark"] .nav-button--active,
-:root[data-theme="dark"] .nav-button--active:hover {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
 }
 
 :root[data-theme="dark"] input {
@@ -7197,18 +7026,6 @@ main.http-workbench {
   justify-content: flex-end;
   gap: 10px;
   margin-top: 24px;
-}
-
-.nav-group--custom > h2 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent-strong);
-}
-
-.nav-group--custom > h2 svg {
-  width: 12px;
-  height: 12px;
 }
 
 /* Keep formal workbench panes flat even when feature-specific styles load later. */

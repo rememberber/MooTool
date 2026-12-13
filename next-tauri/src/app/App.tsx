@@ -72,6 +72,8 @@ import { TOOL_TOAST_EVENT, useToast, type ToastNotice } from '../shared/ToastPro
 import { ToolDialog } from '../shared/ToolDialog'
 import { useI18n } from './i18n'
 import { useLocalizedMessages } from './localizedMessages'
+import { displayShortcut } from '../platform/contracts/shortcuts'
+import { SidebarTooltip } from './SidebarTooltip'
 import { useWorkspaceShortcuts } from './workspaceShortcuts'
 import {
   homeTool,
@@ -200,6 +202,8 @@ export function App() {
     if (settingsError) notify({ tone: 'error', message: settingsError })
   }, [notify, settingsError])
   const hideNavigationTitles = settings.layout.hideNavigationTitles
+  const sidebarToggleLabel = hideNavigationTitles ? t('shell.expand') : t('shell.collapse')
+  const searchShortcut = displayShortcut(settings.shortcuts.search).replace('Cmd+', '⌘')
   const hiddenNavigationToolIds = new Set(settings.layout.hiddenNavigationToolIds)
   const recent = settings.tools.recent.filter(isToolId)
   const favorites = settings.tools.favorites
@@ -522,30 +526,38 @@ export function App() {
       <aside className="sidebar">
         <div className="toolbar-spacer" data-tauri-drag-region />
         <div className="sidebar-actions">
-          <button
-            className="icon-ghost"
-            type="button"
-            aria-label={hideNavigationTitles ? t('shell.expand') : t('shell.collapse')}
-            aria-pressed={hideNavigationTitles}
-            onClick={toggleSidebar}
-          >
-            {hideNavigationTitles ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
-          </button>
-          <button
-            className="icon-ghost"
-            type="button"
-            aria-label={t('shell.search')}
-            onClick={(event) => {
-              event.currentTarget.focus({ preventScroll: true })
-              setCommandPaletteOpen(true)
-            }}
-          >
-            <Search size={17} />
-          </button>
-          <button className="icon-ghost sidebar-group-manage" type="button" aria-label={t('shell.groups')} disabled={!settingsReady}
-            onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setCustomGroupsOpen(true) }}>
-            <FolderCog size={17} />
-          </button>
+          <SidebarTooltip content={sidebarToggleLabel} side="bottom">
+            <button
+              className="icon-ghost"
+              type="button"
+              aria-label={sidebarToggleLabel}
+              aria-pressed={hideNavigationTitles}
+              onClick={toggleSidebar}
+            >
+              {hideNavigationTitles ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            </button>
+          </SidebarTooltip>
+          <SidebarTooltip content={`${t('shell.search')} · ${searchShortcut}`} side="bottom">
+            <button
+              className="icon-ghost"
+              type="button"
+              aria-label={t('shell.search')}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true })
+                setCommandPaletteOpen(true)
+              }}
+            >
+              <Search size={17} />
+            </button>
+          </SidebarTooltip>
+          {!hideNavigationTitles && (
+            <SidebarTooltip content={t('shell.groups')} side="bottom">
+              <button className="icon-ghost sidebar-group-manage" type="button" aria-label={t('shell.groups')} disabled={!settingsReady}
+                onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setCustomGroupsOpen(true) }}>
+                <FolderCog size={17} />
+              </button>
+            </SidebarTooltip>
+          )}
         </div>
 
         <div className="sidebar-scroll">
@@ -557,7 +569,7 @@ export function App() {
             compact={hideNavigationTitles}
             onClick={() => openTool('home')}
           />
-          {favorites.length > 0 && (
+          {!hideNavigationTitles && favorites.length > 0 && (
             <section className="nav-group tool-group nav-group--favorites">
               <h2><Star />{t('shell.favorites')}</h2>
               {favorites.map((tool) => (
@@ -575,9 +587,9 @@ export function App() {
               ))}
             </section>
           )}
-          {visibleCustomGroups.map((group) => (
+          {!hideNavigationTitles && visibleCustomGroups.map((group) => (
             <section className="nav-group tool-group tool-group--custom nav-group--custom" key={group.id}>
-              <h2><FolderCog />{group.name}</h2>
+              <h2>{group.name}</h2>
               {group.tools.map((tool) => (
                 <NavButton
                   key={`${group.id}-${tool.id}`}
@@ -593,7 +605,7 @@ export function App() {
               ))}
             </section>
           ))}
-          {visibleCustomGroups.length > 0 && visibleGroups.length > 0 && <div className="tool-group-divider">{t('shell.allTools')}</div>}
+          {!hideNavigationTitles && visibleCustomGroups.length > 0 && visibleGroups.length > 0 && <div className="tool-group-divider">{t('shell.allTools')}</div>}
           {visibleGroups.map(({ group, tools }) => (
             <section className="nav-group tool-group" key={group}>
               <h2>{groupTitle(group)}</h2>
@@ -656,15 +668,17 @@ export function App() {
                 <option value="ja-JP">日</option>
               </select>
             </label>
-            <button
-              className="icon-ghost sidebar-settings-button"
-              type="button"
-              aria-label={t('shell.settings')}
-              aria-current={settingsOpen ? 'page' : undefined}
-              onClick={() => openSettings()}
-            >
-              <Settings size={17} />
-            </button>
+            <SidebarTooltip content={t('shell.settings')} side="top">
+              <button
+                className="icon-ghost sidebar-settings-button"
+                type="button"
+                aria-label={t('shell.settings')}
+                aria-current={settingsOpen ? 'page' : undefined}
+                onClick={() => openSettings()}
+              >
+                <Settings size={17} />
+              </button>
+            </SidebarTooltip>
           </div>
         </footer>
       </aside>
@@ -787,24 +801,26 @@ function NavButton({
 }) {
   const { t } = useI18n()
   const WindowIcon = windowAction?.detached ? PanelTopClose : PanelTopOpen
+  const button = (
+    <button
+      className={`nav-button tool-button ${active ? 'nav-button--active tool-button--active' : ''}`}
+      type="button"
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+    >
+      <Icon />
+      <span>{label}</span>
+      {planned && <i aria-label={t('shell.planned')} />}
+    </button>
+  )
   return (
     <div className={[
       'nav-button-row tool-button-row',
       onToggleFavorite && !compact ? 'nav-button-row--favoritable' : '',
       windowAction ? 'nav-button-row--window-action' : ''
     ].filter(Boolean).join(' ')}>
-      <button
-        className={`nav-button tool-button ${active ? 'nav-button--active tool-button--active' : ''}`}
-        type="button"
-        aria-label={label}
-        aria-current={active ? 'page' : undefined}
-        title={compact ? label : undefined}
-        onClick={onClick}
-      >
-        <Icon />
-        <span>{label}</span>
-        {planned && <i aria-label={t('shell.planned')} />}
-      </button>
+      {compact ? <SidebarTooltip content={label} side="inside">{button}</SidebarTooltip> : button}
       {windowAction && <button
         className={windowAction.detached ? 'nav-window-action nav-window-action--detached' : 'nav-window-action'}
         type="button"

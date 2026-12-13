@@ -4,9 +4,9 @@ import type { AppLanguage } from '../platform/contracts/settings'
 import type { ToolDefinition, ToolId } from './toolCatalog'
 
 const zhCN = {
-  'shell.expand': '展开导航',
-  'shell.collapse': '收起导航',
-  'shell.search': '搜索工具',
+  'shell.expand': '展开导航栏',
+  'shell.collapse': '收起导航栏',
+  'shell.search': '搜索',
   'shell.recent': '最近',
   'shell.recentEmpty': '暂无最近使用',
   'shell.allTools': '全部工具',
@@ -32,7 +32,7 @@ const zhCN = {
   'dialog.confirmTitle': '确认操作',
   'dialog.cancel': '取消',
   'dialog.confirm': '确认',
-  'shell.groups': '管理自定义分组',
+  'shell.groups': '管理分组',
   'groups.title': '管理功能分组',
   'groups.add': '新建分组',
   'groups.defaultName': '自定义分组 {number}',
@@ -386,9 +386,9 @@ type MessageKey = keyof typeof zhCN
 type Messages = Record<MessageKey, string>
 
 const enUS: Messages = {
-  'shell.expand': 'Expand navigation',
-  'shell.collapse': 'Collapse navigation',
-  'shell.search': 'Search tools',
+  'shell.expand': 'Expand sidebar',
+  'shell.collapse': 'Collapse sidebar',
+  'shell.search': 'Search',
   'shell.recent': 'Recent',
   'shell.recentEmpty': 'No recent tools',
   'shell.allTools': 'All tools',
@@ -414,7 +414,7 @@ const enUS: Messages = {
   'dialog.confirmTitle': 'Confirm action',
   'dialog.cancel': 'Cancel',
   'dialog.confirm': 'Confirm',
-  'shell.groups': 'Manage custom groups',
+  'shell.groups': 'Manage groups',
   'groups.title': 'Manage tool groups',
   'groups.add': 'New group',
   'groups.defaultName': 'Custom group {number}',
@@ -765,9 +765,9 @@ const enUS: Messages = {
 }
 
 const jaJP: Messages = {
-  'shell.expand': 'ナビゲーションを展開',
-  'shell.collapse': 'ナビゲーションを折りたたむ',
-  'shell.search': 'ツールを検索',
+  'shell.expand': 'サイドバーを展開',
+  'shell.collapse': 'サイドバーを折りたたむ',
+  'shell.search': '検索',
   'shell.recent': '最近',
   'shell.recentEmpty': '最近使ったツールはありません',
   'shell.allTools': 'すべてのツール',
@@ -793,7 +793,7 @@ const jaJP: Messages = {
   'dialog.confirmTitle': '操作を確認',
   'dialog.cancel': 'キャンセル',
   'dialog.confirm': '確認',
-  'shell.groups': 'カスタムグループを管理',
+  'shell.groups': 'グループを管理',
   'groups.title': 'ツールグループを管理',
   'groups.add': 'グループを作成',
   'groups.defaultName': 'カスタムグループ {number}',

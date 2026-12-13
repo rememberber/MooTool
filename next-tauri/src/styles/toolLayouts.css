@@ -958,34 +958,6 @@
   grid-row: 1;
 }
 
-.language-menu {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 30px;
-  padding: 0 6px;
-  color: var(--text-muted);
-  background: var(--control);
-  border-radius: 8px;
-}
-
-.language-menu select {
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  outline: 0;
-  box-shadow: none;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.app-shell--compact .language-menu {
-  display: none;
-}
-
 .network-workbench .network-diagnostics {
   display: grid;
   grid-template-columns: minmax(360px, 1.15fr) minmax(320px, 0.85fr);

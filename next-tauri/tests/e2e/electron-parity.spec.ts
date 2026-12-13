@@ -81,7 +81,7 @@ test('main workspace restores the selected tool and remembers returning home', a
     }, ...records]))
   })
   const historyWithRegex = await history()
-  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('button', { name: 'Operation history', exact: true }).click()
   const operations = page.getByRole('dialog', { name: 'Operation history', exact: true })
   await operations.locator('article').filter({ hasText: 'Saved regex test' })
@@ -889,7 +889,7 @@ test('native tool fills the workspace on open, dock and return from a resized wi
 
   await changePlacement('detached')
   await expect(title).toBeVisible()
-  await page.getByRole('button', { name: 'Collapse navigation' }).click()
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect.poll(async () => (await workspace.boundingBox())?.x).toBe(84)
   await page.setViewportSize({ width: 1120, height: 800 })
   // Let the resize observer finish while the tool is still detached.
@@ -965,7 +965,7 @@ test('workspace waits for the native tool to hide before focusing search or open
   await page.keyboard.press('Escape')
   await expect.poll(toolVisible).toBe(true)
 
-  const manage = page.getByRole('button', { name: 'Manage custom groups' })
+  const manage = page.getByRole('button', { name: 'Manage groups' })
   await manage.click()
   await expect.poll(hiding).toBe('true')
   const groups = page.getByRole('dialog', { name: 'Manage tool groups' })
@@ -989,7 +989,7 @@ test('workspace waits for the native tool to hide before focusing search or open
 test('command palette matches the Electron list, preview and compact window layout', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
   const palette = page.getByRole('dialog', { name: 'Command palette' })
   await expect(palette).toBeVisible()
   expect(await palette.boundingBox()).toEqual({ x: 330, y: 128, width: 620, height: 570 })
@@ -1009,6 +1009,85 @@ test('command palette matches the Electron list, preview and compact window layo
   await page.keyboard.press('Escape')
   await expect(search).toBeFocused()
   await expect(search).toHaveValue('base64 encode MooTool')
+})
+
+test('sidebar keeps labels below 1320px and exposes its entire toolbar above the drag region', async ({ page }) => {
+  await page.setViewportSize({ width: 1321, height: 820 })
+  await page.goto('/')
+  const sidebar = page.locator('.sidebar')
+  const search = sidebar.getByRole('button', { name: 'Search', exact: true })
+  await expect(sidebar).toHaveCSS('width', '248px')
+  await expect(sidebar.locator('.sidebar-scroll')).toBeVisible()
+  expect((await sidebar.locator('.sidebar-scroll').boundingBox())!.y).toBe(62)
+  await expect(sidebar.locator('.nav-button').first()).toHaveCSS('min-height', '36px')
+  for (const width of [1320, 720]) {
+    await page.setViewportSize({ width, height: 820 })
+    await expect(sidebar).toHaveCSS('width', '232px')
+    await expect(sidebar.locator('.nav-button span').first()).toBeVisible()
+    await expect(sidebar.locator('.language-menu')).toBeVisible()
+  }
+  for (const button of await sidebar.locator('.sidebar-actions button').all()) {
+    expect(await button.evaluate((element) => {
+      const { x, y, width } = element.getBoundingClientRect()
+      return element.contains(document.elementFromPoint(x + width / 2, y + 3))
+    })).toBe(true)
+  }
+  await search.hover()
+  await expect(page.getByRole('tooltip')).toHaveText(/Search · (⌘|Ctrl\+)K/)
+  await search.click({ position: { x: 15, y: 3 } })
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toBeVisible()
+})
+
+test('sidebar density and icon-only mode work independently with custom groups and keyboard tooltips', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US' },
+      layout: {
+        navigationStyle: 'card', compactNavigation: true, showRecent: true, showSeparators: false,
+        customGroups: [{ id: 'work', name: 'Work', toolIds: ['json'] }]
+      }
+    }))
+  })
+  await page.goto('/')
+  const sidebar = page.locator('.sidebar')
+  const home = sidebar.getByRole('button', { name: 'MooTool', exact: true })
+  const json = sidebar.getByRole('button', { name: 'JSON', exact: true })
+  const tip = page.getByRole('tooltip')
+  await expect(json).toHaveCount(2)
+  expect((await home.boundingBox())!.height).toBe(30)
+  await expect(home.locator('span')).toHaveCSS('font-size', '12px')
+  await expect(sidebar.locator('.tool-group').first()).toHaveCSS('gap', '1px')
+  await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect(sidebar).toHaveCSS('width', '84px')
+  await expect(json).toHaveCount(1)
+  await expect(sidebar.locator('.footer-actions')).toBeHidden()
+  await expect(sidebar.locator('.brand-symbol')).toBeVisible()
+  await expect(sidebar.locator('.recent-group')).toBeHidden()
+  await expect(home.locator('span')).toBeHidden()
+  expect(await home.boundingBox()).toMatchObject({ x: 12, y: 100, width: 59, height: 30 })
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(home).toBeFocused()
+  await expect(tip).toHaveText('MooTool')
+  await expect(home).toHaveAttribute('aria-describedby', (await tip.getAttribute('id'))!)
+  const bounds = (await tip.boundingBox())!
+  expect(bounds.x).toBeGreaterThanOrEqual(8)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(76)
+  await page.keyboard.press('Escape')
+  await expect(tip).toHaveCount(0)
+  await json.hover()
+  await expect(tip).toHaveText('JSON')
+  await sidebar.locator('.sidebar-scroll').evaluate(element => element.scrollBy(0, 100))
+  await expect(tip).toHaveCount(0)
+  await sidebar.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect(json).toHaveCount(2)
+  await expect(sidebar.locator('.language-menu')).toBeVisible()
+  await expect(sidebar.locator('.recent-group')).toBeVisible()
+  await page.reload()
+  await expect(json).toHaveCount(2)
+  await expect(home.locator('span')).toBeVisible()
+  expect((await home.boundingBox())!.height).toBe(30)
 })
 
 test('sidebar detaches a tool without changing the workspace and docks it in the right visibility', async ({ page }) => {
@@ -1053,7 +1132,7 @@ test('sidebar detaches a tool without changing the workspace and docks it in the
 
 test('tool groups save membership and order, and deleting a group requires confirmation', async ({ page }) => {
   await page.goto('/')
-  const manage = page.getByRole('button', { name: 'Manage custom groups' })
+  const manage = page.getByRole('button', { name: 'Manage groups' })
   await manage.click()
   const groups = page.getByRole('dialog', { name: 'Manage tool groups', exact: true })
   const groupName = groups.getByRole('textbox', { name: 'Group name' })
@@ -1239,6 +1318,8 @@ test('workspace shortcuts use the saved combinations and Escape returns to the a
     }))
   })
   await page.goto('/')
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).hover()
+  await expect(page.getByRole('tooltip')).toHaveText(/Search · (⌘|Ctrl\+)Space/)
   await page.locator('.sidebar').getByRole('button', { name: 'Encode', exact: true }).click()
   const editor = page.getByRole('textbox', { name: 'Native text', exact: true })
   await editor.fill('Keep the workspace')
@@ -1932,7 +2013,7 @@ test('command palette copies from the keyboard and ignores a superseded clipboar
     } })
   })
   await page.goto('/')
-  const opener = page.getByRole('button', { name: 'Search tools', exact: true })
+  const opener = page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true })
   await opener.click()
   const palette = page.getByRole('dialog', { name: 'Command palette' })
   const input = palette.getByRole('combobox')
@@ -1978,7 +2059,7 @@ test('command palette reads rich clipboard formats together and treats HTML as s
     } })
   }, html)
   await page.goto('/')
-  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
   const palette = page.getByRole('dialog', { name: 'Command palette' })
   const input = palette.getByRole('combobox')
   const preview = palette.getByRole('textbox', { name: 'Result preview' })
@@ -2015,7 +2096,7 @@ test('command palette reads rich clipboard formats together and treats HTML as s
 
 test('desktop command palette uses the native clipboard bridge for text and rich content', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
   const palette = page.getByRole('dialog', { name: 'Command palette' })
   const input = palette.getByRole('combobox')
   const preview = palette.getByRole('textbox', { name: 'Result preview' })
@@ -2072,7 +2153,7 @@ test('command imports select the exact new JSON or note even when another docume
   await navigation.getByRole('button', { name: 'JSON', exact: true }).click()
   const jsonEditor = page.locator('.json-workbench .cm-content').first()
   await expect(jsonEditor).toHaveText('{"old":true}')
-  const opener = page.getByRole('button', { name: 'Search tools', exact: true })
+  const opener = page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true })
   const palette = page.getByRole('dialog', { name: 'Command palette' })
   const input = palette.getByRole('combobox')
   await opener.click()
@@ -4371,7 +4452,7 @@ test('Calculator restores saved conversions and older Electron integer operation
   await expect(result).toHaveText('2.0')
 
   await page.goto('/')
-  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('button', { name: 'Operation history', exact: true }).click()
   const operations = page.getByRole('dialog', { name: 'Operation history' })
   await operations.locator('article').filter({ hasText: 'IEEE 754 64 (little) HEX → DEC' })
@@ -5491,7 +5572,7 @@ test('Text Diff restores comparison options from both history entry points and a
   await expect(highlight).toHaveValue('lines')
 
   await page.goto('/')
-  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('button', { name: 'Operation history', exact: true }).click()
   await page.getByRole('dialog', { name: 'Operation history' }).getByRole('button', { name: 'Restore in tool', exact: true }).click()
   await expect(left).toHaveText('operation left')
@@ -5913,7 +5994,7 @@ test.describe('JSON background processing and dialogs', () => {
   test('JSON resizes the docked inspector and keeps undo when opening it in a compact window', async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 920 })
     await page.goto('/')
-    await page.getByRole('button', { name: 'Collapse navigation' }).click()
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click()
     await page.locator('.tool-nav').getByRole('button', { name: 'JSON', exact: true }).click()
     const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
     await expect(editor).toHaveText('{"item":{"count":3}}')
@@ -6619,7 +6700,7 @@ test('Layout settings update the sidebar immediately and visibility applies only
   await expect(page.locator('.nav-group--custom').getByRole('button', { name: 'JSON', exact: true })).toBeVisible()
   await expect(page.locator('.nav-group--favorites').getByRole('button', { name: 'JSON', exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Search tools', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
   const search = page.getByRole('dialog').getByRole('combobox')
   await search.fill('JSON')
   await page.getByRole('option', { name: /^JSON\s+Development & Format/i }).click()

@@ -186,22 +186,52 @@ select {
   font-weight: var(--editor-font-weight);
 }
 
+:root[data-interface-style='claude'] {
+  --navigation-radius: 9px;
+  --navigation-weight: 450;
+  --navigation-selected: color-mix(in srgb, var(--claude-accent) 13%, transparent);
+  --navigation-selected-text: var(--claude-accent-strong);
+}
+:root[data-interface-style='claude'][data-theme='dark'] {
+  --navigation-selected: color-mix(in srgb, var(--claude-accent) 20%, transparent);
+  --navigation-selected-text: #f2a087;
+}
+:root[data-interface-style='miui-v5'] {
+  --navigation-radius: 4px;
+  --navigation-selected: color-mix(in srgb, var(--miui-orange) 14%, transparent);
+  --navigation-selected-text: var(--text-strong);
+}
+:root[data-interface-style='smartisan'] {
+  --navigation-radius: 6px;
+  --navigation-weight: 550;
+}
+:root[data-interface-style='hero'] {
+  --navigation-radius: 10px;
+}
+
 :root .app-shell {
   grid-template-columns: var(--navigation-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   background: var(--surface);
 }
 
+@media (max-width: 1320px) {
+  :root .app-shell {
+    --navigation-width: 232px;
+  }
+
+  :root .home-page {
+    --home-padding: 28px;
+  }
+}
+
 :root .app-shell--compact {
-  grid-template-columns: 84px minmax(0, 1fr);
+  --navigation-width: 84px;
 }
 
 :root .app-shell--immersive-tool > .window-drag-region {
   width: var(--navigation-width);
   right: auto;
-}
-
-:root .app-shell--immersive-tool.app-shell--compact > .window-drag-region {
-  width: 84px;
 }
 
 :root .workspace,
@@ -235,12 +265,42 @@ select {
   -webkit-app-region: no-drag;
 }
 
+.sidebar-tooltip-trigger {
+  display: inline-flex;
+}
+
+.tool-button-row > .sidebar-tooltip-trigger {
+  display: flex;
+  width: 100%;
+}
+
+.sidebar-tooltip {
+  position: fixed;
+  z-index: 500;
+  padding: 6px 8px;
+  color: var(--tooltip-text);
+  background: var(--tooltip-bg);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px var(--shadow);
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+  animation: sidebar-tooltip-in 120ms ease-out;
+}
+
+@keyframes sidebar-tooltip-in {
+  from { opacity: 0; }
+}
+
 :root .sidebar-scroll {
   flex: 1;
   min-height: 0;
   margin: 10px -6px 0;
-  padding: 0 6px 12px;
-  overflow: auto;
+  padding: 0 6px 18px;
+  overflow-x: hidden;
+  overflow-y: auto;
   scrollbar-width: none;
 }
 
@@ -263,11 +323,26 @@ select {
   margin-top: 18px;
 }
 
+:root .app-shell--compact-nav .tool-group {
+  gap: 1px;
+  margin-top: 12px;
+}
+
+:root .app-shell--compact-nav .tool-button,
+:root .app-shell--compact-nav .recent-item {
+  min-height: 30px;
+  font-size: calc(var(--app-font-size) - 1px);
+}
+
 :root .app-shell--nav-classic .tool-group {
   margin-top: 3px;
 }
 
 :root .sidebar .icon-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
   padding: 0;
   border: 0;
   box-shadow: none;
@@ -284,29 +359,47 @@ select {
   border-radius: 8px;
 }
 
+:root .sidebar .language-menu:hover {
+  color: var(--text-strong);
+  background: var(--control-hover);
+}
+
+:root .sidebar .language-menu svg {
+  width: 14px;
+  height: 14px;
+}
+
 :root .sidebar .language-menu select {
   width: auto;
-  min-width: 32px;
+  min-width: 42px;
   height: 100%;
-  padding: 0 20px 0 4px;
+  padding: 0 0 0 4px;
+  cursor: pointer;
   font-size: 12px;
-  field-sizing: content;
 }
 
 :root .nav-group h2,
-:root .tool-group h2,
 :root .section-title {
-  margin: 0 10px 5px;
-  padding: 0;
+  margin: 0;
+  padding: 0 10px 5px;
   color: var(--text-faint);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.01em;
-  line-height: 1.35;
+  line-height: 1.45;
   text-transform: none;
 }
 
-:root .nav-button,
+:root .nav-group--custom h2 {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+:root .section-title {
+  padding-bottom: 8px;
+  font-size: 13px;
+}
+
 :root .tool-button,
 :root .recent-item {
   display: flex;
@@ -324,34 +417,44 @@ select {
   font-size: var(--app-font-size);
   font-weight: var(--navigation-weight);
   line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-:root .nav-button span,
 :root .tool-button span,
 :root .recent-item span {
   color: inherit;
-  font-size: var(--app-font-size);
+  font-size: inherit;
   font-weight: inherit;
 }
 
-:root .nav-button:hover,
+:root .sidebar .icon-ghost svg,
+:root .tool-button svg {
+  color: inherit;
+  stroke-width: 2;
+}
+
+:root .tool-button:focus-visible,
+:root .recent-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+:root .tool-button-row:hover > .tool-button,
 :root .tool-button:hover,
 :root .recent-item:hover,
-:root[data-theme='dark'] .nav-button:hover,
 :root[data-theme='dark'] .icon-button:hover {
   color: var(--text-strong);
   background: var(--navigation-hover);
 }
 
-:root .nav-button--active,
-:root .nav-button--active:hover,
-:root .tool-button--active,
 :root .tool-button-row > .tool-button--active,
-:root[data-theme='dark'] .nav-button--active,
-:root[data-theme='dark'] .nav-button--active:hover {
+:root .tool-button-row:hover > .tool-button--active,
+:root .tool-button-row > .tool-button:active,
+:root .recent-item:active {
   color: var(--navigation-selected-text);
   background: var(--navigation-selected);
-  font-weight: var(--navigation-weight);
 }
 
 :root .recent-list {
@@ -376,14 +479,19 @@ select {
 :root .sidebar-footer {
   min-height: 0;
   margin-top: auto;
-  padding: 8px 0 0;
+  padding: 0;
   border-top: 0;
+}
+
+:root .footer-actions {
+  align-items: center;
+  gap: 5px;
 }
 
 :root .brand-lockup,
 :root .brand-mark {
-  gap: 8px;
-  color: var(--text-strong);
+  gap: 9px;
+  color: var(--text-body);
   font-size: 13px;
   font-weight: 600;
 }
@@ -418,21 +526,31 @@ select {
   background: var(--control-hover);
 }
 
+:root .sidebar-settings-button[aria-current='page'] {
+  color: var(--accent);
+  background: var(--control-active);
+}
+
 :root .app-shell--compact .sidebar {
-  padding-right: 10px;
-  padding-left: 10px;
+  padding-inline: 12px;
 }
 
 :root .app-shell--compact .sidebar-actions {
-  position: static;
-  justify-content: center;
-  gap: 4px;
-  margin-bottom: 4px;
+  top: calc(var(--window-drag-height) + 4px);
+  right: 12px;
+  gap: 0;
 }
 
-:root .app-shell--compact .sidebar-group-manage,
+:root .app-shell--compact .toolbar-spacer {
+  height: 72px;
+  flex-basis: 72px;
+}
+
 :root .app-shell--compact .nav-group h2,
+:root .app-shell--compact .nav-button span,
+:root .app-shell--compact .nav-button i,
 :root .app-shell--compact .recent-group,
+:root .app-shell--compact .footer-actions,
 :root .app-shell--compact .brand-lockup span {
   display: none;
 }
@@ -448,17 +566,9 @@ select {
   padding-inline: 0;
 }
 
-:root .app-shell--compact .footer-actions {
-  display: grid;
-  grid-template-columns: 30px;
-  justify-items: center;
-}
-
-:root .app-shell--nav-card .nav-button--active,
-:root .app-shell--nav-card .tool-button--active {
-  background: var(--surface);
-  border: 1px solid var(--border-control);
-  box-shadow: var(--desktop-control-shadow);
+:root .app-shell--nav-card .tool-button {
+  margin-bottom: 2px;
+  border: 1px solid transparent;
 }
 
 :root .primary-button,
@@ -740,7 +850,7 @@ select {
 :root .home-page {
   height: 100%;
   width: 100%;
-  padding: calc(var(--window-drag-height) + 12px) 36px 48px;
+  padding: calc(var(--window-drag-height) + 12px) var(--home-padding, 36px) 48px;
   overflow: auto;
   scrollbar-gutter: stable;
 }
