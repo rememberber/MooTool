@@ -6746,3 +6746,74 @@ test('Editor settings persist font size, dialect and wrap without saving the who
   await expect(jsonFont).toHaveValue('17')
   await expect(wrap).not.toBeChecked()
 })
+
+test('AI integration previews the selected client, confirms the preview and controls each vault independently', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/')
+  await page.locator('.sidebar-settings-button').click()
+  await page.evaluate(() => {
+    const access: Record<string, string | null> = { notes: null, json: null }
+    let installed = false
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {
+      invoke: async (command: string, args: { request: { action: string; client: string; mode: string; id: string }; change?: { kind: string; enabled: boolean } }) => {
+        if (command === 'ai_data_access') {
+          if (args.change) {
+            const { kind, enabled } = args.change
+            access[kind] = enabled ? '/vault/' + kind : null
+          }
+          return { ...access }
+        }
+        if (command !== 'ai_integration') return
+        const { action, client, mode, id } = args.request
+        if (action === 'test') return { tools: ['mootool_json_format', 'mootool_encode'] }
+        const selection = client + '-' + mode
+        if (action === 'inspect') {
+          if (document.body.dataset.missingNode) throw { message: 'AI_NODE_UNAVAILABLE' }
+          const state = installed ? 'installed' : 'not-installed'
+          return {
+            status: { mcp: state, skill: state, version: '1' },
+            preview: { id: selection, configuration: selection, files: [{ action: 'create', path: '/preview/' + selection, content: 'Managed content' }] }
+          }
+        }
+        if (action === 'install' && id !== selection) throw new Error('Unexpected preview')
+        installed = action === 'install'
+        return { paths: [], backups: ['/backup/' + selection] }
+      }
+    } })
+  })
+  await page.locator('.settings-nav').getByRole('button', { name: 'AI integration' }).click()
+  const ai = page.locator('.ai-integration')
+  const client = ai.getByLabel('AI client')
+  const mode = ai.getByLabel('Integration', { exact: true })
+  const notes = ai.getByLabel('Allow reading Quick Notes')
+  const json = ai.getByLabel('Allow reading JSON documents')
+  await expect(ai.locator('summary')).toContainText('/preview/codex-both')
+  await expect(notes).not.toBeChecked()
+  await notes.check()
+  await expect(ai.getByText('/vault/notes')).toBeVisible()
+  await expect(json).not.toBeChecked()
+  await client.selectOption('claude-code')
+  await mode.selectOption('skill')
+  await expect(ai.locator('summary')).toContainText('/preview/claude-code-skill')
+  await expect(ai.getByRole('button', { name: /Copy MCP/ })).toHaveCount(0)
+  await client.selectOption('cursor')
+  await expect(mode.locator('option')).toHaveText(['MCP'])
+  await expect(ai.locator('summary')).toContainText('/preview/cursor-mcp')
+  await ai.locator('summary').click()
+  await expect(ai.locator('pre')).toHaveText('Managed content')
+  await ai.getByRole('button', { name: /Copy MCP/ }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('cursor-mcp')
+  await ai.getByRole('button', { name: 'Test connection' }).click()
+  await expect(ai.getByText(/2 tools available/)).toBeVisible()
+  await ai.getByRole('button', { name: 'Install in one click' }).click()
+  await expect(ai.getByText('/backup/cursor-mcp')).toBeVisible()
+  await ai.getByRole('button', { name: /Uninstall selected/ }).click()
+  await expect(ai.getByText(/Selected integration removed/)).toBeVisible()
+  await page.evaluate(() => { document.body.dataset.missingNode = 'true' })
+  await ai.getByRole('button', { name: 'Refresh preview' }).click()
+  await expect(ai.getByRole('alert')).toContainText('Node.js')
+  await expect(ai.locator('summary')).toHaveCount(0)
+  await expect(ai.getByRole('button', { name: 'Install in one click' })).toBeDisabled()
+  await notes.uncheck()
+  await expect(ai.getByText('/vault/notes')).toHaveCount(0)
+})

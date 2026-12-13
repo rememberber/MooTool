@@ -33,6 +33,7 @@
     "targets": "all",
     "createUpdaterArtifacts": true,
     "category": "DeveloperTool",
+    "resources": ["native/mootool-mcp.cjs", "native/mootool-installer.cjs"],
     "shortDescription": "Developer utilities powered by Tauri and Rust",
     "icon": [
       "icons/32x32.png",

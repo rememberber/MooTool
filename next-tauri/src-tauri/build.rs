@@ -2,6 +2,13 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_ocr_helper();
     }
+    println!("cargo:rerun-if-changed=../scripts/build-ai.mjs");
+    println!("cargo:rerun-if-changed=../package-lock.json");
+    let status = std::process::Command::new("node")
+        .arg("../scripts/build-ai.mjs")
+        .status()
+        .expect("Launch Node.js to bundle MooTool AI integration");
+    assert!(status.success(), "MooTool AI integration bundling failed");
     tauri_build::build()
 }
 

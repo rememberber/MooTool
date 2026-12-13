@@ -1,3 +1,5 @@
+pub mod ai_access;
+
 use std::{
     fs,
     io::Write,
@@ -46,6 +48,7 @@ impl SettingsRepository {
             .lock()
             .map_err(|_| "settings repository state poisoned".to_string())?;
         next.revision = current.revision.saturating_add(1);
+        self.revoke_moved_vaults(&current, &next)?;
         write_atomically(&self.file_path, &next)?;
         *current = next.clone();
         Ok(next)
@@ -58,6 +61,7 @@ impl SettingsRepository {
             .lock()
             .map_err(|_| "settings repository state poisoned".to_string())?;
         next.revision = current.revision.saturating_add(1);
+        ai_access::clear_grants(&self.file_path)?;
         write_atomically(&self.file_path, &next)?;
         *current = next.clone();
         Ok(next)
@@ -66,6 +70,7 @@ impl SettingsRepository {
 
 fn load_or_recover(file_path: &Path) -> Result<AppSettings, String> {
     if !file_path.exists() {
+        ai_access::clear_grants(file_path)?;
         let mut settings = AppSettings::default();
         settings.general.language = preferred_language(sys_locale::get_locales());
         settings.general.legacy_migration_hint_dismissed = false;
@@ -93,6 +98,7 @@ fn load_or_recover(file_path: &Path) -> Result<AppSettings, String> {
             settings.schema_version, SETTINGS_SCHEMA_VERSION
         )),
         Err(error) => {
+            ai_access::clear_grants(file_path)?;
             let recovered_path = corrupt_backup_path(file_path);
             fs::rename(file_path, &recovered_path).map_err(|rename_error| {
                 format!(
@@ -146,7 +152,7 @@ fn corrupt_backup_path(file_path: &Path) -> PathBuf {
     file_path.with_file_name(format!("mootool-tauri.corrupt-{timestamp}.json"))
 }
 
-fn write_atomically(file_path: &Path, settings: &AppSettings) -> Result<(), String> {
+fn write_atomically(file_path: &Path, settings: &impl serde::Serialize) -> Result<(), String> {
     let parent = file_path
         .parent()
         .ok_or_else(|| "settings file has no parent directory".to_string())?;

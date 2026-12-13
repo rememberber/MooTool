@@ -180,6 +180,8 @@ pub fn run() {
             commands::vault::configure_vault_git_remote,
             commands::vault::run_vault_git,
             commands::vault::cancel_vault_git,
+            commands::ai_integration::ai_integration,
+            commands::ai_integration::ai_data_access,
             commands::settings::get_settings,
             commands::settings::update_settings,
             commands::settings::reset_settings,

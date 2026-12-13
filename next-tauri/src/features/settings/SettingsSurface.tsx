@@ -12,6 +12,7 @@ import {
   Info,
   Network,
   PanelLeft,
+  Plug,
   RefreshCw,
   RotateCcw,
   Settings2,
@@ -22,6 +23,7 @@ import {
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { hasTransientUi, shouldDismissWindowOnEscape } from '../../app/escapeHidesWindow'
 import { FontSelect } from '../../shared/components/FontSelect'
+import { AiIntegrationSettings } from './AiIntegrationSettings'
 import { useI18n } from '../../app/i18n'
 import { productToolCatalog, toolGroups } from '../../app/toolCatalog'
 import { backupApi } from '../../platform/api/backupApi'
@@ -59,6 +61,7 @@ type SettingsCategory =
   | 'data'
   | 'vault'
   | 'runtime'
+  | 'ai'
   | 'tools'
   | 'shortcuts'
   | 'about'
@@ -75,6 +78,7 @@ const settingsCategories = [
   { id: 'data', label: 'settings.data', icon: Database },
   { id: 'vault', label: 'settings.vault', icon: FolderGit2 },
   { id: 'runtime', label: 'settings.runtimeOnly', icon: SquareTerminal },
+  { id: 'ai', label: 'settings.category.ai', icon: Plug },
   { id: 'tools', label: 'settings.tools', icon: SlidersHorizontal },
   { id: 'shortcuts', label: 'settings.shortcuts', icon: Command },
   { id: 'about', label: 'settings.about', icon: Info }
@@ -715,6 +719,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                 })}
               </SettingsSection>
 
+              {active && ready && activeCategory === 'ai' && <AiIntegrationSettings />}
               <SettingsSection active={activeCategory === 'tools'} className="settings-group--tool-defaults" title={t('settings.group.toolDefaults')}>
                 <SettingsNumberField
                   label={t('settings.qrCodeSize')}

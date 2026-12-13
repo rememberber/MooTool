@@ -6,7 +6,7 @@ MooTool Next Tauri 是基于 Tauri 2、Rust、React 和 TypeScript 的独立桌�
 
 前置条件：
 
-- Node.js 20+
+- Node.js 24+
 - Rust stable
 - Tauri 对应平台的系统依赖
 
@@ -23,6 +23,16 @@ npm test
 npm run check
 npm run build:desktop
 ```
+
+## AI 接入
+
+在桌面端打开「设置 → AI 接入」。Codex 和 Claude Code 支持 MCP、Skill 或两者一起安装，Cursor 支持 MCP。运行时需要本机 Node.js 20 或更高版本。若没有检测到 Node.js，请在「设置 → 运行环境」指定路径，再刷新预览。
+
+安装前可以展开文件列表检查路径和新增内容。「测试连接」会启动本地 MCP 服务、列出工具并实际调用 JSON 格式化。安装时会再次测试并备份需要修改的原文件。完成后请重新加载客户端。移动应用或更换 Node.js 路径后，可在同一页面修复配置。卸载仅移除对应客户端中由 MooTool 管理的内容。
+
+随手记与 JSON 文档库的只读授权默认关闭，两项可分别开启。授权适用于所有已接入的客户端。撤销后下一次调用即失效，更换文档库位置后需重新授权。文档内容会返回给发起调用的 AI 客户端，请按需授权。
+
+## 工具与工作区
 
 Calculator 已作为首个独立工具 WebView 接入：从首页或导航打开后，可在工具栏中分离到独立原生窗口、收回、关闭/重启，并执行 100 次状态保持压力测试。
 

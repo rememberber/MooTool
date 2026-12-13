@@ -1,3 +1,4 @@
+pub mod ai_integration;
 pub mod backup;
 pub mod batch_rename;
 pub mod clipboard;
