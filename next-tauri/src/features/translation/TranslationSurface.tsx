@@ -315,9 +315,9 @@ export function TranslationSurface() {
           </div>
           {provider === 'deepl' && <div className="translation-engine-hint"><span>{t('deepl.hint')}</span><button className="toolbar-button" type="button" onClick={() => void settingsApi.openWindow('tools')}>{t('deepl.configure')}</button></div>}
           <ResizableColumns id="translation-editor" stacked={stacked} className="translation-editor-grid" defaultSizes={[1, 1]} minPaneWidths={[280, 280]}>
-            <CodeEditor ariaLabel={t('aria.source')} placeholder={t('aria.source')} value={source} onChange={changeSource} className="translation-editor translation-source-editor" lineWrapping />
+            <CodeEditor ariaLabel={t('aria.source')} placeholder={t('aria.source')} value={source} onChange={changeSource} className="translation-editor translation-source-editor text-code-editor" lineWrapping />
             <div className="translation-result">
-              <CodeEditor ariaLabel={t('aria.result')} value={translating ? t('status.translating') : target} readOnly className="translation-editor" lineWrapping />
+              <CodeEditor ariaLabel={t('aria.result')} value={translating ? t('status.translating') : target} readOnly className="translation-editor text-code-editor" lineWrapping />
               <footer>
                 {providerUsed && <span><Languages size={13} />{providerLabel(providerUsed)}{fallbackUsed ? ` · ${t('status.fallback')}` : ''}</span>}
                 <span>{source.length} / 50000</span>

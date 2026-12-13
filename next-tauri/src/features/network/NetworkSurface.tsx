@@ -1,5 +1,4 @@
 import {
-  CheckCircle2,
   ClipboardCopy,
   Globe2,
   Network,
@@ -7,14 +6,16 @@ import {
   RefreshCw,
   Search,
   Square,
-  Trash2,
-  TriangleAlert
+  Trash2
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { networkToolsApi } from '../../platform/api/networkToolsApi'
-import type { NetworkInterfaceInfo, NetworkRangeScanResult, PingResult, PortScanResult, WhoisResult } from '../../platform/contracts/networkTools'
+import type { NetworkInterfaceInfo } from '../../platform/contracts/networkTools'
+import { CodeEditor } from '../../shared/CodeEditor'
+import { contentFingerprint } from '../../shared/fingerprint'
+import { useToast } from '../../shared/ToastProvider'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { useSettings } from '../settings/SettingsProvider'
@@ -23,17 +24,14 @@ import { useOperationHistory } from '../history/useOperationHistory'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { networkMessages } from './networkMessages'
 import { classifyNetworkCommandError, formatOpenPorts, formatPingRange, parseIpv4Range, parsePortSpec } from './networkCommand'
-import { analyzeIpv4Cidr, integerToIpv4, ipv4ToLong, NetworkToolError, type Ipv4Category } from './networkTools'
-
-type NetworkMessageKey = LocalizedMessageKey<typeof networkMessages>
-type NetworkNotice = { key: NetworkMessageKey; values?: MessageValues } | { raw: string }
-type NetworkTab = 'calculator' | 'interfaces' | 'diagnostics'
+import { integerToIpv4, ipv4ToLong } from './networkTools'
+import './networkWorkspace.css'
 
 export function NetworkSurface() {
   const { settings } = useSettings()
   const dialog = useDesktopDialog()
-  const { t, locale } = useLocalizedMessages(networkMessages)
-  const [input, setInput] = useState('192.168.1.10/24')
+  const { t } = useLocalizedMessages(networkMessages)
+  const toast = useToast()
   const [ipv4, setIpv4] = useState('127.0.0.1')
   const [longValue, setLongValue] = useState('2130706433')
   const [output, setOutput] = useState('')
@@ -43,87 +41,49 @@ export function NetworkSurface() {
   const [portSpec, setPortSpec] = useState('')
   const [resolveHost, setResolveHost] = useState('localhost')
   const [whoisTarget, setWhoisTarget] = useState('example.com')
-  const [integerInput, setIntegerInput] = useState('3232235777')
-  const [result, setResult] = useState(() => analyzeIpv4Cidr('192.168.1.10/24'))
-  const [integerResult, setIntegerResult] = useState('192.168.1.1')
-  const [notice, setNotice] = useState<NetworkNotice>({ key: 'notice.ready' })
-  const [failed, setFailed] = useState(false)
-  const [copied, setCopied] = useState('')
-  const [tab, setTab] = useState<NetworkTab>('calculator')
-  const [interfaces, setInterfaces] = useState<NetworkInterfaceInfo[]>([])
-  const [target, setTarget] = useState('localhost')
-  const [dnsResults, setDnsResults] = useState<string[]>([])
-  const [pingResult, setPingResult] = useState<PingResult>()
-  const [scanResult, setScanResult] = useState<PortScanResult>()
-  const [whoisResult, setWhoisResult] = useState<WhoisResult>()
-  const [rangeCidr, setRangeCidr] = useState('192.168.1.0/24')
-  const [rangePorts, setRangePorts] = useState('22, 80, 443')
-  const [rangeResult, setRangeResult] = useState<NetworkRangeScanResult>()
-  const [startPort, setStartPort] = useState(1)
-  const [endPort, setEndPort] = useState(1024)
+  const [addresses, setAddresses] = useState({ IPv4: '', IPv6: '' })
+  const addressRevision = useRef(0)
   const [busy, setBusy] = useState('')
   const [taskId, setTaskId] = useState('')
-  const category = t(categoryMessageKey(result.category))
-  const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
-  const session = useMemo(() => ({
-    digest: JSON.stringify({ input, integerInput, network: result.network }),
-    summary: `${result.address}/${result.prefix} · ${category}`
-  }), [category, input, integerInput, result])
-  const { sessionId, reportError } = useToolSessionReport('network', session.digest, session.summary)
+  const outputHash = useMemo(() => contentFingerprint(output), [output])
+  const digest = JSON.stringify({ ipv4, longValue, outputHash })
+  const { reportError } = useToolSessionReport('network', digest, t('title'))
   const recordOperation = useOperationHistory('network')
   useOperationRestore('network', (entry) => {
-    const metadata = parseOperationMetadata(entry)
-    if (metadata.operation === 'cidr') {
-      setTab('calculator'); setInput(entry.inputText); try { setResult(analyzeIpv4Cidr(entry.inputText)); setFailed(false) } catch (cause) { fail(cause) }
-    } else if (metadata.operation === 'integer') {
-      setTab('calculator'); setIntegerInput(entry.inputText); setIntegerResult(entry.outputText)
-    } else {
-      setTab('diagnostics')
-      if (typeof metadata.startPort === 'number') setStartPort(metadata.startPort)
-      if (typeof metadata.endPort === 'number') setEndPort(metadata.endPort)
-      if (metadata.operation === 'range') {
-        setRangeCidr(entry.inputText)
-        if (Array.isArray(metadata.ports)) setRangePorts(metadata.ports.filter((port) => typeof port === 'number').join(', '))
-        setRangeResult({
-          cidr: entry.inputText,
-          scannedHosts: Number(metadata.scannedHosts ?? 0),
-          reachableHosts: entry.outputText.split('\n').filter(Boolean).map((line) => {
-            const [address, ports = ''] = line.split('\t')
-            return { address, openPorts: ports.split(',').map(Number).filter(Number.isFinite) }
-          }),
-          durationMs: Number(metadata.durationMs ?? 0),
-          cancelled: Boolean(metadata.cancelled)
-        })
-      } else {
-        setTarget(entry.inputText)
-        if (metadata.operation === 'dns') setDnsResults(entry.outputText ? entry.outputText.split('\n') : [])
-        if (metadata.operation === 'ping') setPingResult({ host: entry.inputText, success: Boolean(metadata.success), output: entry.outputText, durationMs: Number(metadata.durationMs ?? 0) })
-        if (metadata.operation === 'scan') setScanResult({ host: entry.inputText, resolvedAddress: typeof metadata.resolvedAddress === 'string' ? metadata.resolvedAddress : entry.inputText, startPort: Number(metadata.startPort ?? 1), endPort: Number(metadata.endPort ?? 1), openPorts: entry.outputText ? entry.outputText.split(',').map(Number).filter(Number.isFinite) : [], durationMs: Number(metadata.durationMs ?? 0), cancelled: Boolean(metadata.cancelled) })
-        if (metadata.operation === 'whois') setWhoisResult({ query: entry.inputText, server: typeof metadata.server === 'string' ? metadata.server : '', output: entry.outputText, durationMs: Number(metadata.durationMs ?? 0) })
-      }
+    const { operation } = parseOperationMetadata(entry)
+    if (operation === 'dns') setResolveHost(entry.inputText)
+    if (operation === 'ping') setPingTarget(entry.inputText)
+    if (operation === 'whois') setWhoisTarget(entry.inputText)
+    if (operation === 'integer') {
+      setLongValue(entry.inputText)
+      setIpv4(entry.outputText)
+    } else if (operation === 'cidr') {
+      setIpv4(entry.inputText.split('/')[0])
     }
-    setFailed(false)
+    setOutput(entry.outputText)
   })
 
-  useEffect(() => { void loadInterfaces(false) }, [])
+  useEffect(() => {
+    void refreshAddresses()
+    return () => { addressRevision.current++ }
+  }, [])
 
-  function analyze(): void {
+  // Reading local addresses must not alter the command output or its busy state.
+  async function refreshAddresses(): Promise<void> {
+    const revision = ++addressRevision.current
     try {
-      const next = analyzeIpv4Cidr(input)
-      setResult(next)
-      succeed('notice.analyzed')
-      recordOperation(t('action.calculate'), `${next.network}/${next.prefix}`, 'success', { inputText: input, outputText: JSON.stringify(next, null, 2), metadata: { operation: 'cidr' } })
+      const loaded = await networkToolsApi.interfaces()
+      if (revision === addressRevision.current) {
+        setAddresses({ IPv4: uniqueAddresses(loaded, false), IPv6: uniqueAddresses(loaded, true) })
+      }
     } catch (cause) {
-      fail(cause)
+      if (revision === addressRevision.current) fail(cause)
     }
   }
 
   function convertAddress(): void {
     try {
-      const next = String(ipv4ToLong(ipv4))
-      setLongValue(next)
-      setIntegerInput(next)
-      succeed('notice.converted')
+      setLongValue(String(ipv4ToLong(ipv4)))
     } catch (cause) {
       fail(cause)
     }
@@ -131,38 +91,27 @@ export function NetworkSurface() {
 
   function convertInteger(): void {
     try {
-      const next = integerToIpv4(longValue)
-      setIpv4(next)
-      setIntegerResult(next)
-      succeed('notice.converted')
+      setIpv4(integerToIpv4(longValue))
     } catch (cause) {
       fail(cause)
     }
   }
 
-  async function copy(value: string): Promise<void> {
+  async function copyOutput(): Promise<void> {
     try {
-      await clipboardApi.writeText(value)
-      setCopied(value)
-      succeed('notice.copied', { value })
-      window.setTimeout(() => setCopied(''), 1200)
+      await clipboardApi.writeText(output)
+      toast({ tone: 'success', message: t('notice.copied') })
     } catch {
-      setNotice({ key: 'error.clipboard' })
-      setFailed(true)
+      toast({ tone: 'error', message: t('error.clipboard') })
     }
   }
 
-  async function loadInterfaces(publish = true): Promise<void> {
+  async function loadInterfaceReport(): Promise<void> {
     setBusy('interfaces')
-    if (publish) setOutput(t('layout.running'))
+    setOutput(t('layout.running'))
     try {
-      const loaded = await networkToolsApi.interfaces()
-      setInterfaces(loaded)
-      if (publish) {
-        const report = await networkToolsApi.interfaceReport()
-        setOutput(report || t('layout.noOutput'))
-      }
-      succeed('notice.interfaces', { count: loaded.length })
+      const report = await networkToolsApi.interfaceReport()
+      setOutput(report || t('layout.noOutput'))
     } catch (cause) { reportCommandFailure(cause) } finally { setBusy('') }
   }
 
@@ -172,7 +121,6 @@ export function NetworkSurface() {
     try {
       const loaded = await networkToolsApi.connections()
       setOutput(loaded || t('layout.noOutput'))
-      succeed('notice.connections', { count: loaded ? loaded.split('\n').length : 0 })
     } catch (cause) { reportCommandFailure(cause) } finally { setBusy('') }
   }
 
@@ -181,11 +129,9 @@ export function NetworkSurface() {
     setOutput(t('layout.running'))
     try {
       const loaded = await networkToolsApi.resolve(resolveHost.trim())
-      setDnsResults(loaded)
       setOutput(loaded.join('\n') || t('layout.noOutput'))
-      succeed('notice.resolved', { count: loaded.length })
-      recordOperation(t('operation.dns'), `${target} · ${loaded.join(', ')}`, 'success', { inputText: target.trim(), outputText: loaded.join('\n'), metadata: { operation: 'dns' } })
-    } catch (cause) { reportCommandFailure(cause); recordOperation(t('operation.dns'), String(cause), 'error', { inputText: target.trim(), metadata: { operation: 'dns' } }) } finally { setBusy('') }
+      recordOperation(t('operation.dns'), `${resolveHost.trim()} · ${loaded.join(', ')}`, 'success', { inputText: resolveHost.trim(), outputText: loaded.join('\n'), metadata: { operation: 'dns' } })
+    } catch (cause) { reportCommandFailure(cause); recordOperation(t('operation.dns'), String(cause), 'error', { inputText: resolveHost.trim(), metadata: { operation: 'dns' } }) } finally { setBusy('') }
   }
 
   async function runPing(): Promise<void> {
@@ -193,11 +139,9 @@ export function NetworkSurface() {
     setOutput(t('layout.running'))
     try {
       const loaded = await networkToolsApi.ping(pingTarget.trim())
-      setPingResult(loaded)
       setOutput(loaded.output || t('layout.noOutput'))
-      succeed(loaded.success ? 'notice.pingComplete' : 'notice.pingFailed')
-      recordOperation(t('operation.ping'), `${target} · ${loaded.durationMs} ms`, loaded.success ? 'success' : 'error', { inputText: target.trim(), outputText: loaded.output, metadata: { operation: 'ping', durationMs: loaded.durationMs, success: loaded.success } })
-    } catch (cause) { reportCommandFailure(cause); recordOperation(t('operation.ping'), String(cause), 'error', { inputText: target.trim(), metadata: { operation: 'ping' } }) } finally { setBusy('') }
+      recordOperation(t('operation.ping'), `${pingTarget.trim()} · ${loaded.durationMs} ms`, loaded.success ? 'success' : 'error', { inputText: pingTarget.trim(), outputText: loaded.output, metadata: { operation: 'ping', durationMs: loaded.durationMs, success: loaded.success } })
+    } catch (cause) { reportCommandFailure(cause); recordOperation(t('operation.ping'), String(cause), 'error', { inputText: pingTarget.trim(), metadata: { operation: 'ping' } }) } finally { setBusy('') }
   }
 
   async function scanTarget(): Promise<void> {
@@ -209,9 +153,7 @@ export function NetworkSurface() {
       const ports = parsePortSpec(portSpec)
       const budgetMs = commandTimeout(settings.network.requestTimeoutMs)
       const loaded = await networkToolsApi.scanPorts(requestId, portHost.trim(), ports, Math.min(budgetMs, 500), budgetMs)
-      setScanResult(loaded)
       setOutput(formatOpenPorts(portHost.trim(), ports, loaded.openPorts))
-      succeed('notice.scanComplete', { count: loaded.openPorts.length })
     } catch (cause) {
       reportCommandFailure(cause)
     } finally { setBusy(''); setTaskId('') }
@@ -226,7 +168,6 @@ export function NetworkSurface() {
       parseIpv4Range(ipRange)
       const loaded = await networkToolsApi.pingRange(requestId, ipRange.trim(), commandTimeout(settings.network.requestTimeoutMs))
       setOutput(formatPingRange(loaded.reachableHosts, loaded.scannedHosts))
-      succeed('notice.pingRangeComplete', { count: loaded.reachableHosts.length })
     } catch (cause) {
       reportCommandFailure(cause)
     } finally { setBusy(''); setTaskId('') }
@@ -236,12 +177,7 @@ export function NetworkSurface() {
     const message = cause instanceof Error ? cause.message : String(cause)
     setOutput(message || t('layout.noOutput'))
     const code = classifyNetworkCommandError(message)
-    if (code === 'ABORTED') {
-      setFailed(false)
-      return
-    }
-    setNotice({ key: `error.${code}` })
-    setFailed(true)
+    if (code !== 'ABORTED') toast({ tone: 'error', message: t(`error.${code}`) })
   }
 
   async function queryWhois(): Promise<void> {
@@ -249,32 +185,14 @@ export function NetworkSurface() {
     setOutput(t('layout.running'))
     try {
       const loaded = await networkToolsApi.whois(whoisTarget.trim())
-      setWhoisResult(loaded)
       setOutput(loaded.output || t('layout.noOutput'))
-      succeed('notice.whois', { server: loaded.server })
       recordOperation(t('operation.whois'), `${loaded.query} · ${loaded.server}`, 'success', { inputText: loaded.query, outputText: loaded.output, metadata: { operation: 'whois', server: loaded.server, durationMs: loaded.durationMs } })
-    } catch (cause) { reportCommandFailure(cause); recordOperation(t('operation.whois'), String(cause), 'error', { inputText: target.trim(), metadata: { operation: 'whois' } }) } finally { setBusy('') }
-  }
-
-  async function scanRange(): Promise<void> {
-    const ports = rangePorts.split(/[,\s]+/).filter(Boolean).map(Number)
-    const requestId = crypto.randomUUID()
-    setTaskId(requestId)
-    setBusy('range')
-    try {
-      const loaded = await networkToolsApi.scanRange(requestId, rangeCidr.trim(), ports, 500)
-      setRangeResult(loaded)
-      succeed(loaded.cancelled ? 'notice.scanCancelled' : 'notice.rangeComplete', { count: loaded.reachableHosts.length })
-      recordOperation(t('operation.range'), `${loaded.cidr} · ${loaded.reachableHosts.length}/${loaded.scannedHosts}`, 'success', {
-        inputText: loaded.cidr, outputText: loaded.reachableHosts.map((host) => `${host.address}\t${host.openPorts.join(',')}`).join('\n'),
-        metadata: { operation: 'range', ports, scannedHosts: loaded.scannedHosts, durationMs: loaded.durationMs, cancelled: loaded.cancelled }
-      })
-    } catch (cause) { fail(cause); recordOperation(t('operation.range'), String(cause), 'error', { inputText: rangeCidr.trim(), metadata: { operation: 'range', ports } }) } finally { setBusy(''); setTaskId('') }
+    } catch (cause) { reportCommandFailure(cause); recordOperation(t('operation.whois'), String(cause), 'error', { inputText: whoisTarget.trim(), metadata: { operation: 'whois' } }) } finally { setBusy('') }
   }
 
   async function cancelScan(): Promise<void> {
     if (!taskId) return
-    try { await networkToolsApi.cancelTask(taskId); setNotice({ key: 'notice.cancelling' }) } catch (cause) { fail(cause) }
+    try { await networkToolsApi.cancelTask(taskId) } catch (cause) { fail(cause) }
   }
 
   async function flushDns(): Promise<void> {
@@ -284,70 +202,65 @@ export function NetworkSurface() {
     try {
       const report = await networkToolsApi.flushDns()
       setOutput(report || t('layout.noOutput'))
-      succeed('notice.dnsFlushed')
     } catch (cause) { reportCommandFailure(cause) } finally { setBusy('') }
   }
 
-  function succeed(key: NetworkMessageKey, values?: MessageValues): void {
-    setNotice({ key, values })
-    setFailed(false)
-  }
-
   function fail(cause: unknown): void {
-    setNotice(cause instanceof NetworkToolError ? { key: `error.${cause.code}` } : { raw: cause instanceof Error ? cause.message : String(cause) })
-    setFailed(true)
+    toast({ tone: 'error', message: cause instanceof Error ? cause.message : String(cause) })
   }
-
-  const facts = [
-    [t('fact.address'), result.address],
-    [t('fact.category'), category],
-    [t('fact.netmask'), result.netmask],
-    [t('fact.wildcard'), result.wildcard],
-    [t('fact.network'), result.network],
-    [t('fact.broadcast'), result.broadcast],
-    [t('fact.firstHost'), result.firstHost],
-    [t('fact.lastHost'), result.lastHost],
-    [t('fact.total'), result.totalAddresses.toLocaleString(locale)],
-    [t('fact.usable'), result.usableHosts.toLocaleString(locale)],
-    [t('fact.integer'), String(result.integer)],
-    [t('fact.binary'), result.binary]
-  ] as const
 
   return (
     <main className="utility-workbench network-workbench">
-      <header className="utility-header">
-        <h1 className="visually-hidden">{t('title')}</h1>
-        <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-      </header>
-
+      <h1 className="visually-hidden">{t('title')}</h1>
       <ResizableColumns id="network-workspace" className="network-workspace" defaultSizes={[1.15, 0.85]} minPaneWidths={[340, 300]}>
         <section className="network-output-panel">
           <header data-tauri-drag-region>
-            <button type="button" disabled={Boolean(busy)} onClick={() => void loadInterfaces(true)}><Network />{navigator.userAgent.includes('Windows') ? 'ipconfig /all' : navigator.userAgent.includes('Linux') ? 'ip address' : 'ifconfig'}</button>
-            <button type="button" disabled={Boolean(busy)} onClick={() => void loadConnections()}><Globe2 />netstat</button>
-            {busy && <button type="button" onClick={() => void cancelScan()}><Square />{t('action.stop')}</button>}
-            <button type="button" aria-label={t('action.copyOutput')} disabled={!output} onClick={() => void copy(output)}><ClipboardCopy /></button>
-            <button type="button" aria-label={t('action.clearOutput')} disabled={!output} onClick={() => setOutput('')}><Trash2 /></button>
+            <button className="toolbar-button" type="button" disabled={Boolean(busy)} onClick={() => void loadInterfaceReport()}>
+              <Network size={14} />{navigator.userAgent.includes('Windows') ? 'ipconfig /all' : navigator.userAgent.includes('Linux') ? 'ip address' : 'ifconfig'}
+            </button>
+            <button className="toolbar-button" type="button" disabled={Boolean(busy)} onClick={() => void loadConnections()}>
+              <Globe2 size={14} />netstat
+            </button>
+            <span className="network-toolbar-space" data-tauri-drag-region />
+            {taskId && <button className="toolbar-button" type="button" onClick={() => void cancelScan()}><Square size={13} />{t('action.stop')}</button>}
+            <button className="icon-button" type="button" aria-label={t('action.copyOutput')} disabled={!output} onClick={() => void copyOutput()}><ClipboardCopy size={14} /></button>
+            <button className="icon-button" type="button" aria-label={t('action.clearOutput')} disabled={!output} onClick={() => setOutput('')}><Trash2 size={14} /></button>
           </header>
           <pre>{output || t('layout.outputPlaceholder')}</pre>
         </section>
         <section className="network-actions">
-          <section><h2>{t('layout.ipv4Long')}</h2><label><span>IPv4</span><input aria-label="IPv4" value={ipv4} onChange={(event) => setIpv4(event.target.value)} /></label><div><button type="button" onClick={convertAddress}>{t('action.convert')} ↓</button><button type="button" onClick={convertInteger}>↑ {t('action.convert')}</button></div><label><span>Long</span><input aria-label="Long" value={longValue} onChange={(event) => setLongValue(event.target.value)} /></label></section>
-          <section><h2>{t('layout.ping')}</h2><div className="network-command-row"><Search /><input aria-label={t('layout.ping')} value={pingTarget} onChange={(event) => setPingTarget(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void runPing()}><Play />PING</button></div></section>
-          <section><h2>{t('layout.ipRange')}</h2><div className="network-command-row"><Search /><input aria-label={t('layout.ipRange')} placeholder={t('layout.ipRangePlaceholder')} value={ipRange} onChange={(event) => setIpRange(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void probeRange()}><Play />{t('layout.scan')}</button></div><p>{t('layout.ipRangeHint')}</p></section>
-          <section><h2>{t('layout.portScan')}</h2><div className="network-command-row"><Search /><input aria-label={t('layout.portHostPlaceholder')} placeholder={t('layout.portHostPlaceholder')} value={portHost} onChange={(event) => setPortHost(event.target.value)} /><input aria-label={t('layout.portSpecPlaceholder')} placeholder={t('layout.portSpecPlaceholder')} value={portSpec} onChange={(event) => setPortSpec(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void scanTarget()}><Play />{t('layout.scan')}</button></div><p>{t('layout.portScanHint')}</p></section>
-          <section><h2>{t('layout.resolve')}</h2><div className="network-command-row"><Search /><input aria-label={t('layout.resolve')} value={resolveHost} onChange={(event) => setResolveHost(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void resolveTarget()}><Play />{t('layout.resolveAction')}</button></div></section>
-          <section><h2>{t('layout.whois')}</h2><div className="network-command-row"><Search /><input aria-label={t('layout.whois')} value={whoisTarget} onChange={(event) => setWhoisTarget(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void queryWhois()}><Play />{t('layout.query')}</button></div></section>
-          <section><h2>{t('layout.dns')}</h2><button type="button" disabled={Boolean(busy)} onClick={() => void flushDns()}><RefreshCw />{t('action.flushDns')}</button></section>
-          <section><h2>{t('layout.localAddresses')}</h2><div className="network-local-addresses"><label><span>IPv4</span><textarea readOnly aria-label="IPv4" value={uniqueAddresses(interfaces, false)} /></label><label><span>IPv6</span><textarea readOnly aria-label="IPv6" value={uniqueAddresses(interfaces, true)} /></label></div><button type="button" aria-label={t('action.refresh')} onClick={() => void loadInterfaces(false)}><RefreshCw /></button></section>
+          <section className="network-conversion">
+            <h2>{t('layout.ipv4Long')}</h2>
+            <label><span>IPv4</span><input value={ipv4} onChange={(event) => setIpv4(event.target.value)} /></label>
+            <div className="network-inline-actions">
+              <button type="button" onClick={convertAddress}>{t('action.convert')} ↓</button>
+              <button type="button" onClick={convertInteger}>↑ {t('action.convert')}</button>
+            </div>
+            <label><span>Long</span><input value={longValue} onChange={(event) => setLongValue(event.target.value)} /></label>
+          </section>
+          <section><h2>{t('layout.ping')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.ping')} value={pingTarget} onChange={(event) => setPingTarget(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void runPing()}><Play size={13} />PING</button></div></section>
+          <section><h2>{t('layout.ipRange')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.ipRange')} placeholder={t('layout.ipRangePlaceholder')} value={ipRange} onChange={(event) => setIpRange(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void probeRange()}><Play size={13} />{t('layout.scan')}</button></div><p>{t('layout.ipRangeHint')}</p></section>
+          <section><h2>{t('layout.portScan')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.portHostPlaceholder')} placeholder={t('layout.portHostPlaceholder')} value={portHost} onChange={(event) => setPortHost(event.target.value)} /><input aria-label={t('layout.portSpecPlaceholder')} placeholder={t('layout.portSpecPlaceholder')} value={portSpec} onChange={(event) => setPortSpec(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void scanTarget()}><Play size={13} />{t('layout.scan')}</button></div><p>{t('layout.portScanHint')}</p></section>
+          <section><h2>{t('layout.resolve')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.resolve')} value={resolveHost} onChange={(event) => setResolveHost(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void resolveTarget()}><Play size={13} />{t('layout.resolveAction')}</button></div></section>
+          <section><h2>{t('layout.whois')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.whois')} value={whoisTarget} onChange={(event) => setWhoisTarget(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void queryWhois()}><Play size={13} />{t('layout.query')}</button></div></section>
+          <section><h2>{t('layout.dns')}</h2><button type="button" disabled={Boolean(busy)} onClick={() => void flushDns()}><RefreshCw size={14} />{t('action.flushDns')}</button></section>
+          <section>
+            <h2>{t('layout.localAddresses')}</h2>
+            <div className="network-local-addresses">
+              {(['IPv4', 'IPv6'] as const).map((family) => (
+                <div key={family}>
+                  <span>{family}</span>
+                  <CodeEditor className="text-code-editor network-address-editor" ariaLabel={family}
+                    value={addresses[family]} readOnly />
+                </div>
+              ))}
+            </div>
+            <button className="icon-button" type="button" aria-label={t('action.refresh')} onClick={() => void refreshAddresses()}>
+              <RefreshCw size={14} />
+            </button>
+          </section>
         </section>
       </ResizableColumns>
-
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-        <span>{t('footer.capabilities')}</span>
-        <code>{session.summary}</code>
-      </footer>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )
@@ -359,15 +272,4 @@ function uniqueAddresses(interfaces: NetworkInterfaceInfo[], ipv6: boolean): str
 
 function commandTimeout(milliseconds: number): number {
   return Number.isFinite(milliseconds) ? Math.max(1_000, Math.min(120_000, Math.round(milliseconds))) : 30_000
-}
-
-function categoryMessageKey(category: Ipv4Category): NetworkMessageKey {
-  return `category.${category}`
-}
-
-function formatBytes(value: number): string {
-  if (value < 1024) return `${value} B`
-  if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KiB`
-  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MiB`
-  return `${(value / 1024 ** 3).toFixed(2)} GiB`
 }

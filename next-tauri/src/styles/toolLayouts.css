@@ -856,7 +856,6 @@
 
 .utility-workbench > .encode-layout,
 .utility-workbench > .pdf-table-wrap,
-.utility-workbench > .network-tab-content,
 .text-diff-workbench > .text-diff-editors {
   flex: 1 1 auto;
   min-height: 0;
@@ -887,98 +886,6 @@
   gap: 0;
   min-height: 0;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-
-.network-workbench > .network-tab-content,
-.network-workbench > .network-native-panel {
-  flex: 1 1 auto;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.network-workbench .network-calculator {
-  display: grid;
-  grid-template-columns: minmax(360px, 1.15fr) minmax(300px, 0.85fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: 0;
-  height: 100%;
-}
-
-.network-workbench .network-results {
-  grid-column: 1;
-  min-height: 0;
-  overflow: auto;
-  border-right: 1px solid var(--border-soft);
-  background: var(--workspace);
-}
-
-.network-workbench .network-inputs {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  grid-column: 2;
-  grid-template-columns: minmax(0, 1fr);
-  width: auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  padding: 16px;
-  gap: 10px;
-  background: var(--surface-soft);
-}
-
-.network-workbench .network-inputs > label {
-  display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-  min-width: 0;
-}
-
-.network-workbench .network-results {
-  grid-column: 1;
-  grid-row: 1;
-  align-self: stretch;
-  height: auto;
-  min-height: 0;
-  border: 0;
-  border-right: 1px solid var(--border-soft);
-  border-radius: 0;
-}
-
-.network-workbench .network-inputs {
-  grid-row: 1;
-}
-
-.network-workbench .network-diagnostics {
-  display: grid;
-  grid-template-columns: minmax(360px, 1.15fr) minmax(320px, 0.85fr);
-  grid-template-rows: auto auto auto auto minmax(0, 1fr);
-  height: 100%;
-  overflow: hidden;
-}
-
-.network-workbench .network-diagnostic-results {
-  grid-column: 1;
-  grid-row: 1 / -1;
-  min-height: 0;
-  overflow: auto;
-  border-right: 1px solid var(--border-soft);
-  background: var(--workspace);
-}
-
-.network-workbench .network-diagnostics > header,
-.network-workbench .network-target,
-.network-workbench .network-diagnostic-actions,
-.network-workbench .network-scan {
-  grid-column: 2;
-}
-
-.network-workbench .network-native-panel:not(.network-diagnostics) {
-  grid-template-rows: auto minmax(0, 1fr);
-  height: 100%;
 }
 
 .text-diff-editor-pane,

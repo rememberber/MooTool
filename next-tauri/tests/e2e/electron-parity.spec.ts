@@ -4239,6 +4239,90 @@ test('PDF cancellation discards staged split outputs and makes the queue editabl
   expect(downloads).toEqual([])
 })
 
+test('Network workspace keeps the Electron split, conversion fields and output across width changes', async ({ page }) => {
+  await page.setViewportSize({ width: 1192, height: 920 })
+  await page.goto('/?surface=network')
+  const output = page.locator('.network-output-panel')
+  const form = page.locator('.network-actions')
+  const divider = page.locator('.network-workspace').getByRole('separator')
+  const address = form.locator('.network-conversion').getByRole('textbox', { name: 'IPv4' })
+  const integer = form.getByRole('textbox', { name: 'Long' })
+  await expect(output.locator('header')).toHaveCSS('height', '49px')
+  await expect(output.locator('pre')).toContainText('Run a network command')
+  expect((await output.boundingBox())!.height).toBe(920)
+  const split = () => output.evaluate(el => Math.round(el.getBoundingClientRect().width))
+  expect(await split()).toBe(685)
+  await expect(address).toHaveValue('127.0.0.1')
+  await integer.fill('4294967295')
+  await form.getByRole('button', { name: '↑ Convert' }).click()
+  await expect(address).toHaveValue('255.255.255.255')
+  await address.fill('0.0.0.0')
+  await form.getByRole('button', { name: 'Convert ↓' }).click()
+  await expect(integer).toHaveValue('0')
+  await integer.fill('4294967296')
+  await form.getByRole('button', { name: '↑ Convert' }).click()
+  await expect(page.getByRole('alert')).toContainText('Invalid IPv4 number')
+  await expect(address).toHaveValue('0.0.0.0')
+  await page.getByRole('button', { name: 'Dismiss notification' }).click()
+  await movePaneDivider(page, divider, 190)
+  await expect.poll(split).toBe(875)
+  expect(await form.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.setViewportSize({ width: 720, height: 760 })
+  await expect(divider).toBeHidden()
+  expect(await output.boundingBox()).toMatchObject({ x: 0, width: 720, height: 310 })
+  expect(await form.boundingBox()).toMatchObject({ x: 0, y: 310, width: 720 })
+  await form.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.setViewportSize({ width: 1192, height: 920 })
+  await expect.poll(split).toBe(875)
+  await expect(integer).toHaveValue('4294967296')
+  await page.reload()
+  await expect.poll(split).toBe(875)
+})
+
+test('Network local address editors show the latest refresh without replacing the output', async ({ page }) => {
+  await page.route('**/src/platform/api/networkToolsApi.ts', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export const networkToolsApi = {
+      interfaces: () => new Promise((resolve, reject) => {
+        const id = document.documentElement.dataset.refresh = String(Number(document.documentElement.dataset.refresh || 0) + 1)
+        window.addEventListener('addresses-' + id, ({ detail }) => {
+          if (!detail) reject(new Error('Could not refresh addresses'))
+          else resolve(detail)
+        }, { once: true })
+      })
+    }`
+  }))
+  await page.goto('/?surface=network')
+  const editors = page.locator('.network-local-addresses .cm-content')
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
+  await expect(editors).toHaveCount(2)
+  await expect(editors.first()).toHaveAttribute('contenteditable', 'false')
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+    detail: { toolId: 'network', inputText: '2130706433', outputText: '127.0.0.1', metadataJson: '{"operation":"integer"}' }
+  })))
+  const output = page.locator('.network-output-panel pre')
+  await expect(output).toHaveText('127.0.0.1')
+  await refresh.click()
+  await refresh.click()
+  await page.evaluate(() => {
+    const latest = Number(document.documentElement.dataset.refresh)
+    window.dispatchEvent(new CustomEvent('addresses-' + latest, {
+      detail: [
+        { addresses: ['192.0.2.21', '2001:db8:1234:1234:1234:1234:1234:1234'] },
+        { addresses: ['192.0.2.20', '192.0.2.21', '::1'] }
+      ]
+    }))
+    window.dispatchEvent(new CustomEvent('addresses-' + (latest - 1), { detail: [{ addresses: ['192.0.2.1'] }] }))
+  })
+  await expect(editors.first().locator('.cm-line')).toHaveText(['192.0.2.20', '192.0.2.21'])
+  await expect(editors.last().locator('.cm-line')).toHaveText(['2001:db8:1234:1234:1234:1234:1234:1234', '::1'])
+  await refresh.click()
+  await page.evaluate(() => window.dispatchEvent(new Event('addresses-' + document.documentElement.dataset.refresh)))
+  await expect(page.getByRole('alert')).toContainText('Could not refresh addresses')
+  await expect(editors.first().locator('.cm-line')).toHaveCount(2)
+  await expect(output).toHaveText('127.0.0.1')
+})
+
 test('HTTP keeps the collection, request fields and response controls usable side by side', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({

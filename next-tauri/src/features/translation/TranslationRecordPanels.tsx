@@ -181,9 +181,9 @@ export function TranslationWordBook({ provider, timeoutMs, onApply, onSaved }: {
           </div>
         </header>
         <CodeEditor key={`source-${word.id ?? 'new'}`} ariaLabel={t('field.source')} placeholder={t('field.source')}
-          value={word.sourceText} readOnly={busy} onChange={(sourceText) => edit({ sourceText })} className="translation-record-editor" />
+          value={word.sourceText} readOnly={busy} onChange={(sourceText) => edit({ sourceText })} className="translation-record-editor text-code-editor" />
         <CodeEditor key={`target-${word.id ?? 'new'}`} ariaLabel={t('field.target')} placeholder={t('field.target')}
-          value={word.targetText} readOnly={busy} onChange={(targetText) => edit({ targetText })} className="translation-record-editor" />
+          value={word.targetText} readOnly={busy} onChange={(targetText) => edit({ targetText })} className="translation-record-editor text-code-editor" />
         <input aria-label={t('field.remark')} value={word.remark} placeholder={t('field.remark')} readOnly={busy}
           onChange={(event) => edit({ remark: event.currentTarget.value })} />
         <footer>

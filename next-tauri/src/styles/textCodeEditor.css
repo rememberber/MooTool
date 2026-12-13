@@ -1,0 +1,66 @@
+.shared-code-editor.text-code-editor {
+  --text-code-editor-background: #ffffff;
+  --text-code-editor-text: #080808;
+  --text-code-editor-gutter: #ffffff;
+  --text-code-editor-line-number: #aeb3c2;
+  --text-code-editor-active-number: #767a8a;
+  --text-code-editor-active-gutter: #f5f8fe;
+  --text-code-editor-active-line: rgb(235 241 253 / 50%);
+  min-height: 0;
+  background: var(--text-code-editor-background);
+}
+
+:root[data-theme='dark'] .shared-code-editor.text-code-editor {
+  --text-code-editor-background: #1e1f22;
+  --text-code-editor-text: #bcbec4;
+  --text-code-editor-gutter: #313335;
+  --text-code-editor-line-number: #4b5059;
+  --text-code-editor-active-number: #a1a3ab;
+  --text-code-editor-active-gutter: #26282e;
+  --text-code-editor-active-line: rgb(46 49 58 / 50%);
+}
+
+:root .shared-code-editor.text-code-editor .cm-editor {
+  color: var(--text-code-editor-text);
+  background: var(--text-code-editor-background);
+  font-family: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  font-size: var(--text-code-editor-size, 12px);
+}
+
+:root .shared-code-editor.text-code-editor .cm-scroller {
+  font-family: inherit;
+  line-height: var(--text-code-line-height, 1.55);
+}
+
+:root .shared-code-editor.text-code-editor .cm-content {
+  padding: var(--text-code-padding, 12px) 0;
+}
+
+:root .shared-code-editor.text-code-editor .cm-line {
+  padding: 0 var(--text-code-padding, 12px);
+}
+
+:root .shared-code-editor.text-code-editor .cm-gutters {
+  color: var(--text-code-editor-line-number);
+  background: var(--text-code-editor-gutter);
+  border-right-color: var(--text-code-editor-gutter);
+}
+
+.shared-code-editor.text-code-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 42px;
+  padding: 0 8px 0 4px;
+  text-align: right;
+}
+
+.shared-code-editor.text-code-editor .cm-foldGutter {
+  display: none;
+}
+
+:root .shared-code-editor.text-code-editor .cm-activeLine {
+  background: var(--text-code-editor-active-line);
+}
+
+:root .shared-code-editor.text-code-editor .cm-activeLineGutter {
+  color: var(--text-code-editor-active-number);
+  background: var(--text-code-editor-active-gutter);
+}

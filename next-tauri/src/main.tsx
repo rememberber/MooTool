@@ -14,6 +14,7 @@ import './styles.css'
 import './styles/electronAppearance.css'
 import './styles/interfaceStyles.css'
 import './styles/toolLayouts.css'
+import './styles/textCodeEditor.css'
 import './styles/windowMaterial.css'
 import './styles/glassControls.css'
 
