@@ -349,6 +349,7 @@ pub fn run() {
             commands::tool_webview::detach_tool_webview,
             commands::tool_webview::dock_tool_webview,
             commands::tool_webview::toggle_own_tool_webview,
+            commands::tool_webview::set_own_tool_window_title,
             commands::tool_webview::close_own_tool_webview,
             commands::tool_webview::dismiss_escape_window,
             commands::tool_webview::stress_tool_webview_reparent,

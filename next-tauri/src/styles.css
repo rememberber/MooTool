@@ -1355,71 +1355,124 @@ input:focus {
 
 .managed-tool-host {
   position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
-.managed-tool-host__detached h1 {
+.detached-tool-placeholder {
+  display: grid;
+  height: 100%;
+  padding: 32px;
+  place-content: center;
+  justify-items: center;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.detached-tool-placeholder__icon {
+  position: relative;
+  display: grid;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 18px;
+  place-items: center;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface-card));
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  border-radius: 20px;
+}
+
+.detached-tool-placeholder__icon > svg:first-child {
+  width: 32px;
+  height: 32px;
+}
+
+.detached-tool-placeholder__icon > svg:last-child {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  right: -5px;
+  bottom: -5px;
+  padding: 5px;
+  box-sizing: content-box;
+  color: var(--accent-contrast);
+  background: var(--accent-strong);
+  border: 3px solid var(--workspace);
+  border-radius: 10px;
+}
+
+.detached-tool-placeholder h1 {
   margin: 0;
   color: var(--text-strong);
-  font-size: 18px;
+  font-size: 23px;
 }
 
-.managed-tool-host__detached > div {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 6px;
+.detached-tool-placeholder p {
+  max-width: 440px;
+  margin: 10px 0 20px;
+  line-height: 1.6;
 }
 
-.managed-tool-host__toolbar {
-  position: relative;
-  z-index: 3;
+.detached-tool-placeholder__actions {
   display: flex;
-  min-height: 34px;
-  flex: 0 0 34px;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  padding: 3px 8px 3px 12px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 94%, var(--surface-muted));
 }
 
-.managed-tool-host__toolbar > strong {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
+.detached-tool-placeholder__actions svg {
+  width: 15px;
+  height: 15px;
+}
+
+:where(.detached-tool-placeholder) .toolbar-button {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 11px;
+  color: var(--text-body);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--desktop-control-radius);
+  font-size: 15px;
+  font-weight: var(--desktop-font-weight-medium);
   white-space: nowrap;
 }
 
-.managed-tool-host__toolbar > .primary-button {
-  min-height: 28px;
-  margin-left: auto;
-  padding-inline: 9px;
-  font-size: 11px;
+:where(.detached-tool-placeholder) .toolbar-button--primary {
+  color: var(--text-strong);
+  background: var(--control);
+  border-color: var(--border-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--surface) 35%, transparent);
+}
+
+:where(.detached-tool-placeholder) .toolbar-button:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--control-hover);
 }
 
 .managed-tool-host__notice {
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
+  position: absolute;
+  inset: auto 16px 16px;
   color: var(--muted);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.managed-tool-host__notice:empty {
-  display: none;
-}
-
+.managed-tool-host__notice[role='alert'],
 .managed-tool-host__notice--error {
   color: var(--danger);
 }
 
 .managed-tool-host__menu {
-  position: relative;
-  flex: 0 0 auto;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  text-align: left;
 }
 
 .managed-tool-host__menu > summary {

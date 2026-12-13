@@ -819,7 +819,7 @@ test('a rejected runtime cleanup preserves the mounted editor and reports the er
   await expect(editor).not.toHaveText('Unsaved draft')
 })
 
-test('sidebar detaches a tool without changing the workspace and docks it in the right visibility', async ({ page }) => {
+async function mockToolWindows(page: Page) {
   await page.route('**/src/platform/api/toolWindowApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
@@ -838,16 +838,84 @@ test('sidebar detaches a tool without changing the workspace and docks it in the
       shellToolWindows.dock = async (toolId, bounds, visible) => changePlacement(toolId, bounds, 'docked', visible);
     ` })
   })
+}
 
+test('native tool fills the workspace on open, dock and return from a resized window', async ({ page }) => {
+  await mockToolWindows(page)
+  await page.goto('/')
+  await page.evaluate(async ([sessions, windows]) => {
+    const { toolWebviewApis: { calculator } } = await import(sessions)
+    const { shellToolWindows } = await import(windows)
+    shellToolWindows.focus = async (id: string) => sessionStorage.setItem('focused', id)
+    for (const action of ['open', 'dock', 'updateBounds', 'setVisible']) {
+      const run = calculator[action]
+      calculator[action] = async (value: unknown) => {
+        if (action === 'setVisible' && value) {
+          sessionStorage.setItem('boundsWhenShown', sessionStorage.getItem('updateBounds') ?? 'null')
+        }
+        sessionStorage.setItem(action, JSON.stringify(value))
+        return run(value)
+      }
+    }
+  }, ['/src/platform/api/toolWebviewApi.ts', '/src/platform/api/toolWindowApi.ts'])
+  const request = (key: string) => page.evaluate(key => JSON.parse(sessionStorage.getItem(key) ?? 'null'), key)
+  const changePlacement = (placement: 'detached' | 'docked') => page.evaluate(async ({ sessions, placement }) => {
+    const { toolWebviewApis: { calculator } } = await import(sessions)
+    if (placement === 'detached') await calculator.detach()
+    else {
+      await calculator.dock()
+      await calculator.setVisible(false)
+      sessionStorage.removeItem('updateBounds')
+      sessionStorage.removeItem('boundsWhenShown')
+    }
+    window.dispatchEvent(new CustomEvent('tool-placement-fixture', { detail: { toolId: 'calculator', placement } }))
+  }, { sessions: '/src/platform/api/toolWebviewApi.ts', placement })
+
+  await page.locator('.tool-nav').getByRole('button', { name: 'Calculator', exact: true }).click()
+  const workspace = page.locator('.workspace')
+  await expect.poll(() => request('open')).toEqual(await workspace.boundingBox())
+  await changePlacement('detached')
+  const title = workspace.getByRole('heading', { name: 'Calculator is open in a separate window' })
+  await expect(title).toBeVisible()
+  const icon = workspace.locator('.detached-tool-placeholder__icon')
+  await expect(icon).toHaveCSS('width', '72px')
+  await expect(icon.locator('.lucide-calculator')).toHaveCSS('width', '32px')
+  await expect(icon.locator('.lucide-panel-top-close')).toHaveCSS('width', '16px')
+  await workspace.getByRole('button', { name: 'Find window' }).click()
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('focused'))).toBe('calculator')
+  await workspace.getByRole('button', { name: 'Return to workspace' }).click()
+  await expect.poll(() => request('dock')).toEqual(await workspace.boundingBox())
+  await expect(title).toBeHidden()
+
+  await changePlacement('detached')
+  await expect(title).toBeVisible()
+  await page.getByRole('button', { name: 'Collapse navigation' }).click()
+  await expect.poll(async () => (await workspace.boundingBox())?.x).toBe(84)
+  await page.setViewportSize({ width: 1120, height: 800 })
+  // Let the resize observer finish while the tool is still detached.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await changePlacement('docked')
+  await expect.poll(() => request('boundsWhenShown')).toEqual(await workspace.boundingBox())
+  await expect(title).toBeHidden()
+
+  await changePlacement('detached')
+  await workspace.getByLabel('Manage Calculator window').click()
+  await workspace.getByRole('button', { name: 'Close Calculator' }).click()
+  await workspace.getByRole('button', { name: 'Start' }).click()
+  await expect.poll(() => request('open')).toEqual(await workspace.boundingBox())
+})
+
+test('sidebar detaches a tool without changing the workspace and docks it in the right visibility', async ({ page }) => {
+  await mockToolWindows(page)
   await page.goto('/')
   const navigation = page.locator('.tool-nav')
   const home = navigation.getByRole('button', { name: 'MooTool', exact: true })
   const calculator = navigation.getByRole('button', { name: 'Calculator', exact: true })
   const detach = navigation.getByRole('button', { name: 'Open Calculator in a separate window', exact: true })
-  const dock = navigation.getByRole('button', { name: 'Dock Calculator in the main window', exact: true })
+  const dock = navigation.getByRole('button', { name: 'Return Calculator to the workspace', exact: true })
   const lastRequest = () => page.evaluate(() => JSON.parse(localStorage.getItem('tool-window-request-fixture')!))
 
-  await expect(navigation.getByRole('button', { name: /^Dock .* in the main window$/ })).toHaveCount(1)
+  await expect(navigation.getByRole('button', { name: /^Return .* to the workspace$/ })).toHaveCount(1)
   await calculator.hover()
   await detach.click()
   await expect(dock).toBeVisible()

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { toolWebviewApis } from '../../platform/api/toolWebviewApi'
-import { subscribeToolPlacement } from '../../platform/api/toolWindowApi'
+import { shellToolWindows } from '../../platform/api/toolWindowApi'
 import {
   closedToolWebviewSnapshot,
   type ManagedToolId,
@@ -25,6 +25,7 @@ export function useToolWebviewSession({
   const api = toolWebviewApis[toolId]
   const slotRef = useRef<HTMLDivElement>(null)
   const [snapshot, setSnapshot] = useState(() => closedToolWebviewSnapshot(toolId))
+  const [initialized, setInitialized] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
 
@@ -76,28 +77,41 @@ export function useToolWebviewSession({
       if (!cancelled) setSnapshot(next)
     }).catch((cause: unknown) => {
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
+    }).finally(() => {
+      if (!cancelled) setInitialized(true)
     })
     return () => {
       cancelled = true
     }
   }, [active, api, autoOpen, readBounds])
 
+  const refreshDockedBounds = useEffectEvent((current: ToolWebviewSnapshot) => {
+    if (active && slotRef.current && current.exists && current.placement === 'docked') {
+      return api.updateBounds(readBounds())
+    }
+    return current
+  })
+
   const reconcilePlacement = useEffectEvent((placement: ToolWebviewPlacement, current: ToolWebviewSnapshot) => {
-    if (placement === 'docked' && current.placement === 'docked' && current.visible !== active) {
+    if (placement === 'docked' && current.exists && current.placement === 'docked' && current.visible !== active) {
       return api.setVisible(active)
     }
     return current
   })
 
   useEffect(() => {
-    if (!window.__TAURI_INTERNALS__) return
+    if (!shellToolWindows.available) return
     let disposed = false
     let stop: (() => void) | undefined
-    void subscribeToolPlacement(({ toolId: changed, placement }) => {
+    void shellToolWindows.subscribe(({ toolId: changed, placement }) => {
       if (changed !== toolId || disposed) return
-      void api.getSnapshot().then(current => disposed ? current : reconcilePlacement(placement, current)).then((next) => {
-        if (!disposed) setSnapshot(next)
-      }).catch(() => undefined)
+      // A native window close restores the old docked bounds while hidden.
+      // Measure again before showing it, even if the workspace has stopped resizing.
+      void api.getSnapshot()
+        .then(current => !disposed && placement === 'docked' ? refreshDockedBounds(current) : current)
+        .then(current => disposed ? current : reconcilePlacement(placement, current))
+        .then(next => { if (!disposed) setSnapshot(next) })
+        .catch(() => undefined)
     }).then((unsubscribe) => {
       if (disposed) unsubscribe()
       else stop = unsubscribe
@@ -119,12 +133,7 @@ export function useToolWebviewSession({
     const update = () => {
       window.cancelAnimationFrame(frame)
       frame = window.requestAnimationFrame(() => {
-        void api.getSnapshot().then((current) => {
-          if (current.exists && current.placement === 'docked') {
-            return api.updateBounds(readBounds()).then(setSnapshot)
-          }
-          return undefined
-        }).catch(() => undefined)
+        void api.getSnapshot().then(refreshDockedBounds).then(setSnapshot).catch(() => undefined)
       })
     }
     const observer = new ResizeObserver(update)
@@ -135,13 +144,14 @@ export function useToolWebviewSession({
       observer.disconnect()
       window.removeEventListener('resize', update)
     }
-  }, [active, api, readBounds])
+  }, [active, api])
 
   return {
     api,
     busy,
     error,
-    nativeRuntime: typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__),
+    initialized,
+    nativeRuntime: shellToolWindows.available,
     readBounds,
     run,
     setSnapshot,

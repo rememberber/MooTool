@@ -445,6 +445,27 @@ pub async fn toggle_own_tool_webview(
 }
 
 #[tauri::command]
+pub async fn set_own_tool_window_title(caller: Webview, title: String) -> AppResult<()> {
+    let tool_id = ManagedToolId::from_webview_label(caller.label())
+        .ok_or("Only an owned tool WebView can set its window title")?;
+    let window = caller.window();
+    // A late title update after docking must never rename the main window.
+    if window.label() == tool_id.detached_window_label() {
+        let title = title.replace(char::is_control, " ");
+        let title: String = title.trim().chars().take(160).collect();
+        let caption = if title.is_empty() {
+            "MooTool".to_owned()
+        } else {
+            format!("MooTool — {title}")
+        };
+        window
+            .set_title(&caption)
+            .map_err(|error| format!("failed to set detached window title: {error}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn close_own_tool_webview(
     caller: Webview,
     app: AppHandle,

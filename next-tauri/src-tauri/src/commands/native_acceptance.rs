@@ -413,6 +413,16 @@ async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
         .get_webview(tool.webview_label())
         .map(|webview| webview.window())
         .ok_or("Detached calculator window is missing")?;
+    tokio::time::timeout(SESSION_TIMEOUT, async {
+        while !matches!(
+            window.title().as_deref(),
+            Ok("MooTool — Calculator" | "MooTool — 计算器" | "MooTool — 計算機")
+        ) {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| "the detached calculator did not receive its localized title")?;
     let original_size = window.inner_size().map_err(|error| error.to_string())?;
     let instance = state
         .instance(tool)

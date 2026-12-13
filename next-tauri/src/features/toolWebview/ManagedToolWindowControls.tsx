@@ -4,6 +4,7 @@ import { PanelTopClose, PanelTopOpen } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { useI18n } from '../../app/i18n'
+import { toolCatalog } from '../../app/toolCatalog'
 import { useWorkspaceShortcuts } from '../../app/workspaceShortcuts'
 import { openWorkspaceShortcut } from '../../platform/api/desktopApi'
 import { subscribeToolPlacement } from '../../platform/api/toolWindowApi'
@@ -19,7 +20,9 @@ export function ManagedToolWindowControls({ surface }: { surface: string }) {
 
 function WindowControls({ surface }: { surface: string }) {
   const { t } = useLocalizedMessages(toolWebviewMessages)
-  const { t: common } = useI18n()
+  const { t: common, toolTitle } = useI18n()
+  const tool = toolCatalog.find(item => item.id === surface)
+  const title = tool && toolTitle(tool)
   const showToast = useToast()
   const [detached, setDetached] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -55,6 +58,11 @@ function WindowControls({ surface }: { surface: string }) {
       window.removeEventListener('focus', refresh)
     }
   }, [surface])
+
+  useEffect(() => {
+    if (!detached || !title) return
+    void invoke('set_own_tool_window_title', { title }).catch(cause => errorMessage(cause, 'tool.window.title'))
+  }, [detached, title])
 
   async function toggle(): Promise<void> {
     setBusy(true)
