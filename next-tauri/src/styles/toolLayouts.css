@@ -1763,3 +1763,52 @@
   border: 0;
   border-radius: 8px;
 }
+
+.expression-workbench input:is([type="radio"], [type="checkbox"]) {
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  cursor: pointer;
+}
+
+:root .expression-workbench .toolbar-button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 11px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--desktop-control-radius);
+  color: var(--text-body);
+  font-size: var(--app-font-size);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:root .expression-workbench .toolbar-button:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+:root .expression-workbench .primary-button {
+  min-height: 34px;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--desktop-button-prominent-text);
+  background: var(--desktop-button-prominent);
+  border-color: var(--desktop-button-prominent);
+  border-radius: var(--desktop-control-radius);
+  box-shadow: var(--desktop-control-shadow);
+}
+
+:root .expression-workbench .primary-button:hover:not(:disabled) {
+  background: var(--desktop-button-prominent-hover);
+}
+
+.expression-workbench :is(.primary-button, .toolbar-button) svg {
+  width: 16px;
+  height: 16px;
+}

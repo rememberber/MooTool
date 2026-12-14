@@ -16,26 +16,34 @@ export interface RegexMatch {
 
 export const commonRegexes = [
   { id: 'phone', pattern: '1[3-9]\\d{9}' },
-  { id: 'email', pattern: '^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$' },
-  { id: 'url', pattern: "https?:\\/\\/[^\\s<>\"']+" },
-  { id: 'domain', pattern: '(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,}' },
-  { id: 'ipv4', pattern: '(?:(?:25[0-5]|2[0-4]\\d|[01]?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|[01]?\\d?\\d)' },
-  { id: 'ipv6', pattern: '(?:[\\da-fA-F]{1,4}:){7}[\\da-fA-F]{1,4}' },
+  { id: 'email', pattern: '^[a-zA-Z0-9_-]+@[a-zA-Z0-9_-]+(\\.[a-zA-Z0-9_-]+)+$' },
+  { id: 'domain', pattern: '^((http:\\/\\/)|(https:\\/\\/))?([a-zA-Z0-9]([a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,6}(\\/)' },
+  { id: 'ipv4', pattern: '((?:(?:25[0-5]|2[0-4]\\d|[01]?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|[01]?\\d?\\d))' },
   { id: 'account', pattern: '^[a-zA-Z][a-zA-Z0-9_]{4,15}$' },
   { id: 'htmlId', pattern: '(?<=id=")[\\s\\S]*?(?=")' },
-  { id: 'color', pattern: '#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})\\b' },
-  { id: 'image', pattern: "https?:\\/\\/[^\\s'\"<>]+?\\.(?:png|jpe?g|gif|webp|svg)(?:\\?[^\\s]*)?" },
+  { id: 'color', pattern: '#([a-fA-F0-9]{6})' },
+  { id: 'jpg', pattern: 'http[s:]{1,2}//[^\\s\'"<>]*?.jpg' },
   { id: 'magnet', pattern: 'magnet:\\?xt=urn:btih:[0-9a-fA-F]{40,}' },
-  { id: 'chinese', pattern: '[\\u3400-\\u9fff]+' },
+  { id: 'chinese', pattern: '^[\\u4e00-\\u9fa5]{0,}$' },
   { id: 'alnum', pattern: '^[A-Za-z0-9]+$' },
   { id: 'len3to20', pattern: '^.{3,20}$' },
   { id: 'letters26', pattern: '^[A-Za-z]+$' },
   { id: 'wordUnderscore', pattern: '^\\w+$' },
-  { id: 'cnEnNum', pattern: '^[\\u3400-\\u9fffA-Za-z0-9_]+$' },
-  { id: 'integer', pattern: '^-?(?:0|[1-9]\\d*)$' },
+  { id: 'cnEnNum', pattern: '^[\\u4E00-\\u9FA5A-Za-z0-9_]+$' },
+  { id: 'noSpecial', pattern: '[^%&\',;=?$\\x22]+' },
+  { id: 'integer', pattern: '^-?[1-9]\\d*$' },
   { id: 'positiveInt', pattern: '^[1-9]\\d*$' },
-  { id: 'nonNegativeInt', pattern: '^(?:0|[1-9]\\d*)$' },
-  { id: 'float', pattern: '^-?(?:0|[1-9]\\d*)\\.\\d+$' }
+  { id: 'negativeInt', pattern: '^-[1-9]\\d*$' },
+  { id: 'nonNegativeInt', pattern: '^(?:[1-9]\\d*|0)$' },
+  { id: 'float', pattern: '^-?([1-9]\\d*\\.\\d*|0\\.\\d*[1-9]\\d*|0?\\.0+|0)$' }
+] as const
+
+// Keep the extra Tauri patterns searchable without changing the Electron grid.
+export const searchableRegexes = [
+  ...commonRegexes,
+  { id: 'url', pattern: "https?:\\/\\/[^\\s<>\"']+" },
+  { id: 'ipv6', pattern: '(?:[\\da-fA-F]{1,4}:){7}[\\da-fA-F]{1,4}' },
+  { id: 'image', pattern: "https?:\\/\\/[^\\s'\"<>]+?\\.(?:png|jpe?g|gif|webp|svg)(?:\\?[^\\s]*)?" }
 ] as const
 
 const maxMatches = 5_000

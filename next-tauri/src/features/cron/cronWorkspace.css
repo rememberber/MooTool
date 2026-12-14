@@ -26,25 +26,28 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 
 .cron-builder__header {
-  min-height: 32px;
+  min-height: 34px;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
 .cron-builder__drag {
   flex: 1;
+  min-width: 24px;
+  min-height: 24px;
   align-self: stretch;
 }
 
 .cron-builder h2,
 .cron-runs h2 {
-  margin: 0;
+  margin: 0 0 12px;
   color: var(--text-body);
-  font-size: 12px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .cron-fields {
@@ -58,7 +61,7 @@
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-size: 11px;
 }
 
@@ -71,18 +74,20 @@
 .cron-mode-values input:not([type="checkbox"]),
 .cron-expression-panel :is(input, select) {
   min-width: 0;
-  height: 32px;
-  padding: 0 8px;
+  height: 34px;
+  padding: 0 7px;
+  font-size: 12px;
   color: var(--text-body);
   background: var(--surface);
   border: 1px solid var(--border-control);
-  border-radius: 6px;
+  border-radius: var(--desktop-control-radius);
   outline: none;
 }
 
 .cron-fields input,
 .cron-expression-panel input {
   font-family: ui-monospace, Menlo, monospace;
+  font-weight: 400;
 }
 
 .cron-fields input:focus,
@@ -94,28 +99,26 @@
 .cron-field-tabs,
 .cron-mode-options,
 .cron-mode-values {
-  margin: 12px 0;
+  margin: 14px 0;
 }
 
 .cron-field-tabs button {
-  min-height: 29px;
-  padding: 0 10px;
+  padding: 6px 12px;
   border: 1px solid var(--border-control);
   border-radius: 5px;
   background: var(--surface);
   color: var(--text-body);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--app-font-size);
 }
 
 .cron-field-tabs button[aria-selected="true"] {
-  border-color: var(--accent);
-  color: var(--text-body);
-  background: var(--accent-soft);
+  border-color: var(--text-body);
+  background: var(--surface-soft);
 }
 
 .cron-field-editor {
-  min-height: 168px;
+  min-height: 210px;
   color: var(--text-body);
   font-size: 12px;
 }
@@ -124,13 +127,7 @@
 .cron-mode-values label {
   display: flex;
   align-items: center;
-  gap: 4px;
-}
-
-.cron-mode-options input,
-.cron-mode-values input[type="checkbox"] {
-  margin: 0;
-  accent-color: var(--accent);
+  gap: 5px;
 }
 
 .cron-mode-values input[type="number"] {
@@ -140,17 +137,25 @@
 .cron-value-grid {
   display: grid;
   width: 100%;
-  grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 9px;
 }
 
 .cron-presets {
-  margin-top: 12px;
+  margin-top: 13px;
+  gap: 5px;
+}
+
+:root .cron-presets .tool-dialog-command {
+  min-height: 34px;
+  padding-inline: 11px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .cron-presets > span,
 .cron-description > span {
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-size: 11px;
 }
 
@@ -159,23 +164,24 @@
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 8px;
-  border-inline-start: 1px solid var(--border-soft);
   background: var(--surface-soft);
 }
 
 .cron-expression-panel > label {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .cron-expression-panel input {
   height: 36px;
+  padding-inline: 10px;
+  font-size: 13.3333px;
 }
 
-.cron-expression-panel button {
-  justify-content: center;
-  min-height: 30px;
+.cron-expression-panel select {
+  font-weight: 600;
+  box-shadow: var(--desktop-control-shadow);
 }
 
 .cron-description {
@@ -191,7 +197,10 @@
 }
 
 .cron-runs ol {
-  margin: 10px 0 0;
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  background: var(--border-soft);
   padding: 0;
   list-style: none;
   counter-reset: cron-run;
@@ -202,16 +211,15 @@
   align-items: center;
   min-height: 38px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--border-soft);
   background: var(--surface);
   color: var(--text-body);
-  font: 12px ui-monospace, Menlo, monospace;
+  font: 500 12px/1.45 ui-monospace, Menlo, monospace;
   counter-increment: cron-run;
 }
 
 .cron-runs li::before {
-  width: 26px;
-  color: var(--text-muted);
+  width: 24px;
+  color: var(--text-faint);
   content: counter(cron-run);
 }
 
@@ -228,6 +236,8 @@
 
 .cron-example-list {
   display: grid;
+  max-height: 65vh;
+  overflow: auto;
   gap: 6px;
 }
 
@@ -247,6 +257,14 @@
   background: var(--control-hover);
 }
 
+@container cron (width <= 1320px) {
+  .cron-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container cron (width > 1320px) {
+  .cron-builder { border-inline-end: 1px solid var(--border-soft); }
+}
+
 @container cron (width < 900px) {
   .cron-content.resizable-columns {
     grid-template-columns: minmax(0, 1fr) !important;
@@ -257,14 +275,9 @@
   .cron-content > .resize-separator {
     display: none;
   }
-
-  .cron-expression-panel {
-    border-inline-start: 0;
-  }
 }
 
-@container cron (width < 600px) {
-  .cron-fields {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+@container cron (width < 500px) {
+  .cron-value-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .cron-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

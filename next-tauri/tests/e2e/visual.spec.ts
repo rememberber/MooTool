@@ -439,3 +439,11 @@ test('Formatter file visual baseline with original and formatted XML', async ({ 
   await page.mouse.move(0, 0)
   await expect(page.locator('#root')).toHaveScreenshot('reformat-file-zh-light.png', visualScreenshotOptions)
 })
+
+test('regex common patterns visual baseline', async ({ page }) => {
+  await open(page, '/?surface=regex', 1192, 920)
+  await page.getByRole('tab', { name: '常用正则' }).click()
+  await expect(page.locator('.common-pattern-list button')).toHaveCount(21)
+  await page.mouse.move(0, 0)
+  await expect(page.locator('#root')).toHaveScreenshot('regex-common-zh-light.png', visualScreenshotOptions)
+})

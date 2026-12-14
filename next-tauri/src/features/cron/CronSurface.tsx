@@ -1,11 +1,13 @@
 import { History, Play, Star } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import type { AppLanguage } from '../../platform/contracts/settings'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { ResizableColumns } from '../../shared/ResizableColumns'
+import { ToolTabs } from '../../shared/components/ToolTabs'
+import { useToast } from '../../shared/ToastProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -37,15 +39,7 @@ type CronRequest = {
 }
 type CronResult = { runs: string[]; description: string } | { error: CronError }
 
-const fieldLabels: ReadonlyArray<readonly [keyof CronFields, CronMessageKey]> = [
-  ['second', 'field.second'],
-  ['minute', 'field.minute'],
-  ['hour', 'field.hour'],
-  ['day', 'field.day'],
-  ['month', 'field.month'],
-  ['week', 'field.week'],
-  ['year', 'field.year']
-]
+const fieldKeys = ['second', 'minute', 'hour', 'day', 'month', 'week', 'year'] as const
 
 const timezones = [
   'UTC',
@@ -61,6 +55,10 @@ const timezones = [
 
 export function CronSurface() {
   const { t, locale } = useLocalizedMessages(cronMessages)
+  const fieldLabels = {
+    second: t('field.second'), minute: t('field.minute'), hour: t('field.hour'), day: t('field.day'),
+    month: t('field.month'), week: t('field.week'), year: t('field.year')
+  }
   const systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const [fields, setFields] = useState(defaultCronFields)
   const [input, setInput] = useState(() => ({ expression: buildCron(defaultCronFields), incomplete: false }))
@@ -71,7 +69,8 @@ export function CronSurface() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [favoritesOpen, setFavoritesOpen] = useState(false)
   const [preview, setPreview] = useState<{ request: CronRequest; result: CronResult }>()
-  const [notice, setNotice] = useState<{ request: CronRequest; error: CronError }>()
+  const toast = useToast()
+  const panelId = useId()
   const previewTimer = useRef<number | undefined>(undefined)
   const request = useMemo(() => ({ ...input, timeZone, descriptionLanguage }), [input, timeZone, descriptionLanguage])
   const { expression } = input
@@ -123,8 +122,8 @@ export function CronSurface() {
     if (key === 'week') next.day = value.trim() === '?' ? '*' : '?'
     setFields(next)
     setInput({
-      expression: fieldLabels.map(([name]) => next[name].trim()).join(' ').trimEnd(),
-      incomplete: fieldLabels.some(([name]) => name !== 'year' && !next[name].trim())
+      expression: fieldKeys.map((name) => next[name].trim()).join(' ').trimEnd(),
+      incomplete: fieldKeys.some((name) => name !== 'year' && !next[name].trim())
     })
   }
 
@@ -134,15 +133,14 @@ export function CronSurface() {
       const parsedFields = splitCron(expression)
       describeCron(expression, descriptionLanguage)
       setFields(parsedFields)
-      setNotice(undefined)
     } catch (cause) {
-      setNotice({ request, error: cronError(cause) })
+      window.clearTimeout(previewTimer.current)
+      setPreview({ request, result: { error: cronError(cause) } })
     }
   }
 
   function run(action: 'parse' | 'describe'): void {
     window.clearTimeout(previewTimer.current)
-    setNotice(undefined)
     const next = calculateCron(request)
     setPreview({ request, result: next })
     const metadata = { timeZone, descriptionLanguage }
@@ -172,14 +170,14 @@ export function CronSurface() {
   async function copyExpression(): Promise<void> {
     try {
       await clipboardApi.writeText(expression)
-      setNotice(undefined)
+      toast({ tone: 'success', message: t('action.copied') })
     } catch {
-      setNotice({ request, error: { key: 'error.clipboard' } })
+      toast({ tone: 'error', message: t('error.clipboard') })
     }
   }
 
   return (
-    <main className="cron-workbench">
+    <main className="expression-workbench cron-workbench">
       <h1 className="visually-hidden">Cron</h1>
       <ResizableColumns id="cron-builder" className="cron-content" defaultSizes={[660, 340]} minPaneWidths={[460, 260]}>
         <section className="cron-builder">
@@ -196,19 +194,19 @@ export function CronSurface() {
             }}><History size={14} />{t('action.history')}</button>
           </header>
           <div className="cron-fields">
-            {fieldLabels.map(([key, label]) => (
+            {fieldKeys.map((key) => (
               <label key={key}>
-                <span>{t(label)}</span>
+                <span>{fieldLabels[key]}</span>
                 <input value={fields[key]} spellCheck={false} onChange={(event) => updateField(key, event.target.value)} />
               </label>
             ))}
           </div>
-          <div className="cron-field-tabs" role="tablist" aria-label={t('builder.title')}>
-            {fieldLabels.map(([key, label]) => (
-              <button type="button" role="tab" aria-selected={activeField === key} key={key} onClick={() => setActiveField(key)}>{t(label)}</button>
-            ))}
+          <ToolTabs<keyof CronFields> className="cron-field-tabs" label={t('builder.title')} active={activeField}
+            panelId={panelId} onChange={setActiveField} labels={fieldLabels} />
+          <div role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${activeField}`}>
+            <CronFieldEditor key={activeField} field={activeField} value={fields[activeField]} language={locale}
+              onChange={(value) => updateField(activeField, value)} />
           </div>
-          <CronFieldEditor key={activeField} field={activeField} value={fields[activeField]} language={locale} onChange={(value) => updateField(activeField, value)} />
           <button className="toolbar-button" type="button" onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true })
             setExamplesOpen(true)
@@ -216,7 +214,7 @@ export function CronSurface() {
           <div className="cron-presets">
             <span>{t('preset.title')}</span>
             {cronPresets.map((preset) => (
-              <button className="toolbar-button" type="button" key={preset.id} onClick={() => updateExpression(preset.expression)}>
+              <button className="tool-dialog-command" type="button" key={preset.id} onClick={() => updateExpression(preset.expression)}>
                 {t(`preset.${preset.id}`)}
               </button>
             ))}
@@ -241,10 +239,9 @@ export function CronSurface() {
           <button className="toolbar-button" type="button" onClick={() => run('describe')}>{t('action.convert')}</button>
           <button className="toolbar-button" type="button" onClick={() => void copyExpression()}>{t('action.copy')}</button>
           <button className="primary-button" type="submit"><Play size={14} />{t('action.parse')}</button>
-          {notice?.request === request && <p className="cron-error" role="alert">{t(notice.error.key, notice.error.values)}</p>}
           <div className="cron-description">
             <span id="cron-description-label">{t('description.title')}</span>
-            <output aria-labelledby="cron-description-label">{description || '—'}</output>
+            <output aria-labelledby="cron-description-label">{description}</output>
           </div>
         </form>
       </ResizableColumns>

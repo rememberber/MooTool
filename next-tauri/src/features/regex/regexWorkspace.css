@@ -1,37 +1,3 @@
-.regex-workbench {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--workspace);
-}
-
-.regex-tabs {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-height: 48px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border-soft);
-  background: var(--toolbar);
-}
-
-.regex-tabs__drag {
-  flex: 1;
-  align-self: stretch;
-}
-
-.regex-tabs button,
-.regex-results button,
-.regex-source button {
-  white-space: nowrap;
-}
-
 .regex-test {
   display: flex;
   flex: 1;
@@ -51,15 +17,15 @@
 .regex-source header,
 .regex-replace label {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .regex-expression {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
-  align-items: center;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
 }
 
 .regex-expression input,
@@ -70,11 +36,11 @@
   height: 36px;
   padding: 0 10px;
   border: 1px solid var(--border-control);
-  border-radius: 6px;
+  border-radius: var(--desktop-control-radius);
   outline: none;
   background: var(--workspace);
   color: var(--text-body);
-  font-family: ui-monospace, Menlo, monospace;
+  font: 400 13.3333px ui-monospace, Menlo, monospace;
 }
 
 .regex-expression input:focus,
@@ -84,9 +50,28 @@
   border-color: var(--accent);
 }
 
-.regex-icon.toolbar-button {
-  justify-content: center;
-  padding-inline: 6px;
+.regex-pattern-field {
+  position: relative;
+  min-width: 0;
+}
+
+.regex-pattern-field input { padding-right: 74px; }
+
+.regex-pattern-actions {
+  display: flex;
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  opacity: 0;
+}
+
+:root .regex-pattern-actions .toolbar-button {
+  width: 32px;
+  padding: 0;
+}
+
+.regex-pattern-field:is(:hover, :focus-within) .regex-pattern-actions {
+  opacity: 1;
 }
 
 .regex-engine,
@@ -96,34 +81,47 @@
   align-items: center;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.regex-engine select {
+:root .regex-engine select:not([multiple]) {
   width: auto;
-  height: 28px;
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 8px 7px;
+  color: var(--text-body);
   font: inherit;
 }
 
-.regex-engine .toolbar-button {
-  min-height: 26px;
+.regex-hint {
+  margin: 1em 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.regex-hint button {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--accent-strong);
+  cursor: pointer;
 }
 
 .regex-flags {
   gap: 6px 14px;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .regex-flags label {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
 }
 
-.regex-flags input {
-  margin: 0;
-  accent-color: var(--accent);
-}
+.regex-flags input { accent-color: var(--accent-strong); }
 
 .regex-grid {
   flex: 1;
@@ -137,26 +135,23 @@
   padding: 14px;
 }
 
-.regex-source header,
-.regex-results__header {
+.regex-source header {
+  position: relative;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 8px;
 }
 
-.regex-source small {
-  margin-inline-start: 5px;
-  color: var(--text-faint);
-  font-size: 10px;
-  font-weight: 400;
+:root .regex-source header .toolbar-button {
+  position: absolute;
+  right: 0;
+  min-height: 26px;
+  padding-inline: 6px;
+  font-size: 12px;
+  opacity: 0;
 }
 
-.regex-source-editor {
-  flex: 1;
-  min-height: 0;
-  border: 1px solid var(--border-control);
-  border-radius: 6px;
+:root .regex-source:is(:hover, :focus-within) header .toolbar-button {
+  opacity: 1;
 }
 
 .regex-match-highlight {
@@ -167,35 +162,22 @@
 .regex-results {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  container: matches / inline-size;
   padding: 14px;
   border-left: 1px solid var(--border-soft);
   background: var(--surface-soft);
 }
 
-.regex-results__header {
-  align-items: flex-start;
-}
-
 .regex-results__status {
-  display: flex;
-  min-height: 28px;
-  align-items: center;
-  gap: 5px;
+  margin-bottom: 10px;
   color: var(--success-text);
-  font-size: 11px;
+  font-size: 12px;
   overflow-wrap: anywhere;
-}
-
-.regex-results__status svg {
-  flex: 0 0 auto;
 }
 
 .regex-results__status--error {
   max-height: 8em;
   overflow: auto;
-  align-items: flex-start;
-  padding-top: 6px;
   color: var(--error-text);
   white-space: pre-wrap;
 }
@@ -209,24 +191,26 @@
 
 .regex-navigation {
   display: flex;
-  gap: 4px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .regex-match-list,
-.regex-common__grid {
+.common-pattern-list {
   flex: 1;
   min-height: 0;
   overflow: auto;
 }
 
 .regex-match-list button,
-.regex-common__grid button {
+.common-pattern-list button {
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
   width: 100%;
   padding: 10px;
+  font-weight: 500;
   border: 1px solid var(--border-soft);
   border-radius: 6px;
   background: var(--surface);
@@ -248,82 +232,81 @@
 }
 
 .regex-match-list button:hover,
-.regex-common__grid button:hover {
+.common-pattern-list button:hover {
   background: var(--control-hover);
 }
 
 .regex-match-list button > span {
   color: var(--text-faint);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .regex-match-list strong {
   font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
+  font-size: 12px;
   white-space: pre-wrap;
 }
 
-.regex-groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.regex-groups code {
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: var(--accent-soft);
+.regex-match-list code {
   color: var(--text-muted);
+  font-size: 11px;
+  white-space: pre-wrap;
 }
 
 .regex-common {
   display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: 8px;
   min-height: 0;
-  padding: 14px;
 }
 
 .regex-common__search {
   display: flex;
   align-items: center;
   gap: 7px;
-  width: min(420px, 100%);
-  padding: 7px 9px;
+  width: clamp(150px, 22cqi, 280px);
+  padding: 0 9px;
+  height: 32px;
   border: 1px solid var(--border-control);
   border-radius: 6px;
   color: var(--text-muted);
 }
 
-.regex-common__search input {
+:root .regex-common__search input {
+  height: 100%;
   width: 100%;
+  font-family: inherit;
+  box-shadow: none;
+  min-width: 0;
+  padding: 0;
+  font-size: 12px;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--text-body);
 }
 
-.regex-common__grid {
+.common-pattern-list {
   display: grid;
+  padding: 14px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
   gap: 8px;
 }
 
-.regex-common__grid button {
+.common-pattern-list button {
   gap: 8px;
   padding: 14px;
   background: var(--surface-soft);
+  border-radius: 7px;
 }
 
-.regex-common__grid strong {
-  font-size: 12px;
+.common-pattern-list strong {
+  font-size: 13px;
 }
 
-.regex-common__grid code {
+.common-pattern-list code {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .regex-replace {
@@ -349,9 +332,19 @@
   user-select: text;
 }
 
-@media (max-width: 760px) {
-  .regex-grid {
-    grid-template-rows: minmax(220px, 1fr) minmax(160px, .7fr);
+@container matches (width < 250px) {
+  :root .regex-navigation .toolbar-button {
+    min-height: 30px;
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+}
+
+@container conversion (width <= 760px) {
+  .regex-grid.resizable-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(220px, 1fr) minmax(200px, .7fr);
+    overflow: auto;
   }
 
   .regex-results {
@@ -360,12 +353,6 @@
   }
 }
 
-@media (max-width: 480px) {
-  .regex-common__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .regex-tabs__drag {
-    display: none;
-  }
+@container conversion (width < 500px) {
+  .common-pattern-list { grid-template-columns: minmax(0, 1fr); }
 }

@@ -15,12 +15,12 @@ export const cronFieldLabels = {
 
 export const cronMessages = defineMessages({
   'zh-CN': {
-    'session.summary': '{expression} · {count} 个执行时间', 'action.parse': '解析', 'builder.title': '字段构建器',
-    'field.second': '秒', 'field.minute': '分', 'field.hour': '时', 'field.day': '日', 'field.month': '月', 'field.week': '周',
+    'session.summary': '{expression} · {count} 个执行时间', 'action.parse': '解析运行时间', 'builder.title': '表达式构建器',
+    'field.second': '秒', 'field.minute': '分钟', 'field.hour': '小时', 'field.day': '日', 'field.month': '月', 'field.week': '星期',
     'field.year': '年（可选）', 'preset.minute': '每分钟', 'preset.hour': '每小时', 'preset.day': '每天午夜',
-    'preset.weekdays': '工作日 09:00', 'preset.title': '预设', 'description.title': '自然语言说明',
+    'preset.weekdays': '工作日上午 9 点', 'preset.title': '常用表达式', 'description.title': '自然语言',
     'field.expression': 'Cron 表达式', 'field.timezone': '时区', 'action.close': '关闭', 'error.clipboard': '复制失败，请检查剪贴板权限。',
-    'action.examples': '常用表达式', 'action.resolve': '反解析到界面', 'action.convert': '转自然语言', 'action.copy': '复制表达式', 'description.locale': '描述语言',
+    'action.copied': '已复制', 'action.examples': '常用表达式', 'action.resolve': '反解析到界面', 'action.convert': '转自然语言', 'action.copy': '复制表达式', 'description.locale': '描述语言',
     'language.zh': '中文', 'language.en': 'English', 'language.ja': '日本語',
     'runs.title': '最近 10 次运行时间', 'runs.pending': '正在计算执行时间…', 'runs.empty': '没有未来执行时间', 'error.invalid': '无法解析 Cron：{message}', 'action.history': '历史', 'favorite.title': '收藏夹',
     'error.requiredFields': 'Cron 的前 6 个字段不能为空',
@@ -30,12 +30,12 @@ export const cronMessages = defineMessages({
     'report.error': 'Cron 状态上报失败：{error}', 'host.loading': '正在加载 Cron…'
   },
   'en-US': {
-    'session.summary': '{expression} · {count} run times', 'action.parse': 'Parse', 'builder.title': 'Field builder',
+    'session.summary': '{expression} · {count} run times', 'action.parse': 'Parse schedule', 'builder.title': 'Expression builder',
     'field.second': 'Second', 'field.minute': 'Minute', 'field.hour': 'Hour', 'field.day': 'Day', 'field.month': 'Month', 'field.week': 'Weekday',
     'field.year': 'Year (optional)', 'preset.minute': 'Every minute', 'preset.hour': 'Every hour', 'preset.day': 'Daily at midnight',
-    'preset.weekdays': 'Weekdays at 09:00', 'preset.title': 'Presets', 'description.title': 'Natural-language description',
+    'preset.weekdays': 'Weekdays at 9 AM', 'preset.title': 'Common expressions', 'description.title': 'Natural language',
     'field.expression': 'Cron expression', 'field.timezone': 'Timezone', 'action.close': 'Close', 'error.clipboard': 'Copy failed. Check clipboard permission.',
-    'action.examples': 'Common expressions', 'action.resolve': 'Resolve to builder', 'action.convert': 'Describe', 'action.copy': 'Copy expression', 'description.locale': 'Description language',
+    'action.copied': 'Copied', 'action.examples': 'Common expressions', 'action.resolve': 'Resolve to builder', 'action.convert': 'Describe', 'action.copy': 'Copy expression', 'description.locale': 'Description language',
     'language.zh': '中文', 'language.en': 'English', 'language.ja': '日本語',
     'runs.title': 'Next 10 runs', 'runs.pending': 'Calculating run times…', 'runs.empty': 'No future executions', 'error.invalid': 'Cannot parse Cron: {message}', 'action.history': 'History', 'favorite.title': 'Favorites',
     'error.requiredFields': 'The first 6 Cron fields cannot be empty',
@@ -45,12 +45,12 @@ export const cronMessages = defineMessages({
     'report.error': 'Cron status reporting failed: {error}', 'host.loading': 'Loading Cron…'
   },
   'ja-JP': {
-    'session.summary': '{expression} · 実行時刻 {count} 件', 'action.parse': '解析', 'builder.title': 'フィールドビルダー',
+    'session.summary': '{expression} · 実行時刻 {count} 件', 'action.parse': '実行時刻を解析', 'builder.title': '式ビルダー',
     'field.second': '秒', 'field.minute': '分', 'field.hour': '時', 'field.day': '日', 'field.month': '月', 'field.week': '曜日',
-    'field.year': '年（任意）', 'preset.minute': '毎分', 'preset.hour': '毎時', 'preset.day': '毎日午前 0 時',
-    'preset.weekdays': '平日 09:00', 'preset.title': 'プリセット', 'description.title': '自然言語での説明',
+    'field.year': '年（任意）', 'preset.minute': '毎分', 'preset.hour': '毎時', 'preset.day': '毎日午前0時',
+    'preset.weekdays': '平日午前9時', 'preset.title': 'よく使う式', 'description.title': '自然言語',
     'field.expression': 'Cron 式', 'field.timezone': 'タイムゾーン', 'action.close': '閉じる', 'error.clipboard': 'コピーに失敗しました。クリップボード権限を確認してください。',
-    'action.examples': 'よく使う式', 'action.resolve': '画面に反映', 'action.convert': '自然言語に変換', 'action.copy': '式をコピー', 'description.locale': '説明の言語',
+    'action.copied': 'コピー済み', 'action.examples': 'よく使う式', 'action.resolve': '画面に反映', 'action.convert': '自然言語に変換', 'action.copy': '式をコピー', 'description.locale': '説明の言語',
     'language.zh': '中文', 'language.en': 'English', 'language.ja': '日本語',
     'runs.title': '次の 10 回', 'runs.pending': '実行時刻を計算中…', 'runs.empty': '今後の実行はありません', 'error.invalid': 'Cron を解析できません: {message}', 'action.history': '履歴', 'favorite.title': 'お気に入り',
     'error.requiredFields': 'Cron の先頭 6 フィールドを空にはできません',

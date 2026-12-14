@@ -1,17 +1,13 @@
 import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Eraser,
   History,
   Star,
   Play,
   Replace,
-  Search,
-  TriangleAlert
+  Search
 } from 'lucide-react'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
@@ -19,6 +15,8 @@ import { javaRegexApi } from '../../platform/api/javaRegexApi'
 import { settingsApi } from '../../platform/api/settingsApi'
 import { DiffCodeEditor, type DiffEditorDecoration, type DiffEditorHandle } from '../../shared/DiffCodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
+import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
+import { useToast } from '../../shared/ToastProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { errorMessage } from '../../shared/errors'
 import { contentFingerprint } from '../../shared/fingerprint'
@@ -28,6 +26,7 @@ import { useOperationHistory } from '../history/useOperationHistory'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import {
   commonRegexes,
+  searchableRegexes,
   normalizeRegexDraft,
   regexFlags,
   replaceRegexMatches,
@@ -53,6 +52,8 @@ function readRegexDraft() {
 
 export function RegexSurface() {
   const { t } = useLocalizedMessages(regexMessages)
+  const panelId = useId()
+  const toast = useToast()
   const initialDraft = useMemo(readRegexDraft, [])
   const [tab, setTab] = useState<RegexTab>('test')
   const [pattern, setPatternState] = useState(initialDraft.pattern)
@@ -92,8 +93,6 @@ export function RegexSurface() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [favoritesOpen, setFavoritesOpen] = useState(false)
   const [replaceOpen, setReplaceOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [actionError, setActionError] = useState('')
   const replacementPreview = useMemo(() => replaceOpen && !limited
     ? replaceRegexMatches(source, replacement, matches) : undefined, [limited, matches, replaceOpen, replacement, source])
   const session = useMemo(() => ({
@@ -116,7 +115,6 @@ export function RegexSurface() {
   const matchListRef = useRef<HTMLDivElement>(null)
   const debounceTimer = useRef<number | undefined>(undefined)
   const activeRun = useRef<AbortController | null>(null)
-  const copyTimer = useRef<number | undefined>(undefined)
   const decorations = useMemo<DiffEditorDecoration[]>(() => matches.filter((match) => match.value.length).map((match) => ({
     from: match.index,
     to: match.index + match.value.length,
@@ -144,10 +142,7 @@ export function RegexSurface() {
   }, [])
   useEffect(() => {
     if (!draftReady) return
-    const timer = window.setTimeout(() => {
-      writeStoredToolDraft('regex', JSON.stringify({ pattern, source, replacement, options, engine }))
-    }, 250)
-    return () => window.clearTimeout(timer)
+    writeStoredToolDraft('regex', JSON.stringify({ pattern, source, replacement, options, engine }))
   }, [draftReady, engine, options, pattern, replacement, source])
   const runAutomatically = useEffectEvent(() => { void run(false) })
   useLayoutEffect(() => {
@@ -164,7 +159,6 @@ export function RegexSurface() {
       activeRun.current?.abort()
     }
   }, [draftReady, engine, options, pattern, source, tab])
-  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
   function restoreTest(pattern: string, source: string, metadata: Record<string, unknown>): void {
     const draft = normalizeRegexDraft({ ...metadata, pattern, source })
@@ -180,10 +174,10 @@ export function RegexSurface() {
     const metadata = parseOperationMetadata(entry)
     restoreTest(typeof metadata.pattern === 'string' ? metadata.pattern : pattern, entry.inputText, { engine, ...metadata })
   })
-  const filteredPatterns = commonRegexes.filter((item) => (
-    !patternFilter.trim()
-    || `${t(`common.${item.id}`)} ${item.pattern}`.toLowerCase().includes(patternFilter.trim().toLowerCase())
-  ))
+  const query = patternFilter.trim().toLowerCase()
+  const filteredPatterns = query ? searchableRegexes.filter((item) =>
+    `${t(`common.${item.id}`)} ${item.pattern}`.toLowerCase().includes(query)
+  ) : commonRegexes
 
   async function run(saveHistory = true): Promise<void> {
     window.clearTimeout(debounceTimer.current)
@@ -274,61 +268,49 @@ export function RegexSurface() {
   async function copyPattern(): Promise<void> {
     try {
       await clipboardApi.writeText(pattern)
-      setCopied(true)
-      setActionError('')
-      window.clearTimeout(copyTimer.current)
-      copyTimer.current = window.setTimeout(() => setCopied(false), 1200)
+      toast({ tone: 'success', message: t('action.copied') })
     } catch {
-      setActionError(t('error.clipboard'))
+      toast({ tone: 'error', message: t('error.clipboard') })
     }
   }
 
   return (
-    <main className="regex-workbench">
-      <h1 className="visually-hidden">Regex</h1>
-      <header className="regex-tabs">
-        <div className="utility-segments" role="tablist">
-          <button className={tab === 'test' ? 'utility-segment utility-segment--active' : 'utility-segment'}
-            type="button" role="tab" aria-selected={tab === 'test'} onClick={() => setTab('test')}>
-            {t('tab.test')}
-          </button>
-          <button className={tab === 'common' ? 'utility-segment utility-segment--active' : 'utility-segment'}
-            type="button" role="tab" aria-selected={tab === 'common'} onClick={() => setTab('common')}>
-            {t('tab.common')}
-          </button>
-        </div>
-        <span className="regex-tabs__drag" data-tauri-drag-region aria-hidden="true" />
+    <main className="conversion-workbench expression-workbench regex-workbench">
+      <h1 className="visually-hidden">{t('field.pattern')}</h1>
+      <ConversionToolbar<RegexTab> label={t('field.pattern')} panelId={panelId} active={tab} onChange={setTab}
+        labels={{ test: t('tab.test'), common: t('tab.common') }}>
+        {tab === 'common' && <label className="regex-common__search">
+          <Search size={14} />
+          <input type="search" value={patternFilter} aria-label={t('search.placeholder')}
+            placeholder={t('search.placeholder')} onChange={(event) => setPatternFilter(event.target.value)} />
+        </label>}
         <button className="toolbar-button" type="button" onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true })
           setFavoritesOpen(true)
         }}><Star size={14} />{t('favorite.title')}</button>
-        <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
-      </header>
+        <button className="toolbar-button" type="button" onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true })
+          setHistoryOpen(true)
+        }}><History size={14} />{t('action.history')}</button>
+      </ConversionToolbar>
 
       {tab === 'test' ? (
-        <section className="regex-test">
+        <section className="regex-test" role="tabpanel" id={panelId} aria-labelledby={`${panelId}-test`}>
           <div className="regex-controls">
             <label htmlFor="regex-pattern">{t('field.pattern')}</label>
             <form className="regex-expression" onSubmit={(event) => {
               event.preventDefault()
               void run()
             }}>
-              <input
-                id="regex-pattern"
-                value={pattern}
-                spellCheck={false}
-                onChange={(event) => setPattern(event.target.value)}
-              />
-              <button className="toolbar-button regex-icon" type="button"
-                aria-label={t(copied ? 'action.copied' : 'action.copy')}
-                title={t(copied ? 'action.copied' : 'action.copy')} onClick={() => void copyPattern()}>
-                {copied ? <CheckCircle2 size={14} /> : <Copy size={14} />}
-              </button>
-              <button className="toolbar-button regex-icon" type="button"
-                aria-label={t('action.clear')} title={t('action.clear')} onClick={() => {
-                  setPattern('')
-                  setSource('')
-                }}><Eraser size={14} /></button>
+              <div className="regex-pattern-field">
+                <input id="regex-pattern" value={pattern} spellCheck={false} onChange={(event) => setPattern(event.target.value)} />
+                <div className="regex-pattern-actions">
+                  <button className="toolbar-button" type="button" aria-label={t('action.copy')} title={t('action.copy')}
+                    onClick={() => void copyPattern()}><Copy size={14} /></button>
+                  <button className="toolbar-button" type="button" aria-label={t('action.clear')} title={t('action.clear')}
+                    onClick={() => { setPattern(''); setSource('') }}><Eraser size={14} /></button>
+                </div>
+              </div>
               <button className="primary-button" type="submit">
                 <Play size={14} />{t('action.run')}
               </button>
@@ -339,14 +321,13 @@ export function RegexSurface() {
                 <option value="java">{t('engine.java')}</option>
                 <option value="javascript">{t('engine.javascript')}</option>
               </select>
-              {engine === 'java' && <>
-                <span>{t('engine.hint')}</span>
-                <button className="toolbar-button" type="button" onClick={() => {
-                  setActionError('')
-                  void settingsApi.openWindow('runtime').catch((cause: unknown) => setActionError(errorMessage(cause, 'regex.settings')))
-                }}>{t('engine.settings')}</button>
-              </>}
             </div>
+            {engine === 'java' && <p className="regex-hint">
+              {t('engine.hint')} <button type="button" onClick={() => {
+                void settingsApi.openWindow('runtime').catch((cause: unknown) =>
+                  toast({ tone: 'error', message: errorMessage(cause, 'regex.settings') }))
+              }}>{t('engine.settings')}</button>
+            </p>}
             <div className="regex-flags" role="group" aria-label={t('aria.flags')}>
               <Flag label={t('flag.global')} checked={options.global} onChange={(value) => setOption('global', value)} />
               <Flag label={t('flag.ignoreCase')} checked={options.ignoreCase} onChange={(value) => setOption('ignoreCase', value)} />
@@ -358,7 +339,7 @@ export function RegexSurface() {
           <ResizableColumns id="regex-test" className="regex-grid" defaultSizes={[710, 290]} minPaneWidths={[320, 220]}>
             <section className="regex-source">
               <header>
-                <span>{t('pane.source')} <small>{t('pane.characters', { count: source.length })}</small></span>
+                <span title={t('pane.characters', { count: source.length })}>{t('pane.source')}</span>
                 <button className="toolbar-button" type="button" onClick={(event) => {
                   event.currentTarget.focus({ preventScroll: true })
                   setReplaceOpen(true)
@@ -367,7 +348,7 @@ export function RegexSurface() {
               <DiffCodeEditor
                 ref={editorRef}
                 ariaLabel={t('aria.source')}
-                className="regex-source-editor"
+                className="regex-source-editor text-code-editor conversion-editor"
                 lineWrapping
                 decorations={decorations}
                 readOnly={false}
@@ -378,15 +359,13 @@ export function RegexSurface() {
             <section className="regex-results">
               <header className="regex-results__header">
                 <div role="status" className={error ? 'regex-results__status regex-results__status--error' : 'regex-results__status'}>
-                  {error ? <TriangleAlert size={13} /> : hasRun && !busy ? <CheckCircle2 size={13} /> : null}
                   <span>{error || (busy ? t('match.working') : hasRun ? t('result.matches', { count: matches.length }) : t('result.waiting'))}</span>
                 </div>
                 <div className="regex-navigation">
-                  <button className="toolbar-button regex-icon" type="button" aria-label={t('match.previous')}
-                    title={t('match.previous')} disabled={!matches.length}
-                    onClick={() => focusMatch(selected < 0 ? matches.length - 1 : selected - 1)}><ChevronUp size={14} /></button>
-                  <button className="toolbar-button regex-icon" type="button" aria-label={t('match.next')}
-                    title={t('match.next')} disabled={!matches.length} onClick={() => focusMatch(selected + 1)}><ChevronDown size={14} /></button>
+                  <button className="toolbar-button" type="button" disabled={!matches.length}
+                    onClick={() => focusMatch(selected < 0 ? matches.length - 1 : selected - 1)}>{t('match.previous')}</button>
+                  <button className="toolbar-button" type="button" disabled={!matches.length}
+                    onClick={() => focusMatch(selected + 1)}>{t('match.next')}</button>
                 </div>
               </header>
               {limited && <p className="regex-results__limit" role="status">{t('match.limited')}</p>}
@@ -395,18 +374,12 @@ export function RegexSurface() {
                 {!hasRun && !busy && <p className="regex-empty">{t('result.instructions')}</p>}
                 {matches.map((match, index) => (
                   <button type="button" aria-pressed={selected === index} key={[match.index, match.end, index].join(':')} onClick={() => focusMatch(index)}>
-                    <span>#{index + 1} · {match.index}–{match.end}</span>
+                    <span>#{index + 1} · {match.index}</span>
                     <strong>{match.value || '∅'}</strong>
-                    {match.groups.length > 0 && (
-                      <span className="regex-groups">
-                        {match.groups.map((group, groupIndex) => (
-                          <code key={groupIndex}>{'$'}{groupIndex + 1} {group || '∅'}</code>
-                        ))}
-                        {Object.entries(match.namedGroups).map(([name, group]) => (
-                          <code key={name}>{'$<'}{name}{'>'} {group || '∅'}</code>
-                        ))}
-                      </span>
-                    )}
+                    {match.groups.length > 0 && <code>{match.groups.join(' · ')}</code>}
+                    {Object.entries(match.namedGroups).map(([name, group]) => (
+                      <code key={name}>{'$<'}{name}{'>'} {group || '∅'}</code>
+                    ))}
                   </button>
                 ))}
               </div>
@@ -414,17 +387,8 @@ export function RegexSurface() {
           </ResizableColumns>
         </section>
       ) : (
-        <section className="regex-common">
-          <label className="regex-common__search">
-            <Search size={14} />
-            <input
-              value={patternFilter}
-              aria-label={t('search.placeholder')}
-              placeholder={t('search.placeholder')}
-              onChange={(event) => setPatternFilter(event.target.value)}
-            />
-          </label>
-          <div className="regex-common__grid">
+        <section className="regex-common" role="tabpanel" id={panelId} aria-labelledby={`${panelId}-common`}>
+          <div className="common-pattern-list">
             {filteredPatterns.map((item) => (
               <button type="button" key={item.id} onClick={() => {
                 setPattern(item.pattern)
@@ -463,7 +427,7 @@ export function RegexSurface() {
             : <pre aria-label={t('field.preview')}>{replacementPreview}</pre>}
         </div>
       </ToolDialog>}
-      {(actionError || reportError) && <p className="tool-surface-report-error" role="alert">{actionError || t('report.error', { error: reportError })}</p>}
+      {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
     </main>
   )
 }

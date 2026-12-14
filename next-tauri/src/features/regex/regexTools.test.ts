@@ -59,8 +59,19 @@ describe('regex tools', () => {
     expect(replaceRegexMatches(source, 'x'.repeat(500_000), matchRegex('o', source, options))).toBeUndefined()
   })
 
-  it('ships the frozen common-pattern set', () => {
-    expect(commonRegexes).toHaveLength(21)
-    expect(new Set(commonRegexes.map((item) => item.id)).size).toBe(21)
+  it('keeps Electron common patterns in order with their original captures and anchors', () => {
+    expect(commonRegexes.map(item => item.id)).toEqual([
+      'phone', 'email', 'domain', 'ipv4', 'account', 'htmlId', 'color', 'jpg', 'magnet', 'chinese',
+      'alnum', 'len3to20', 'letters26', 'wordUnderscore', 'cnEnNum', 'noSpecial', 'integer',
+      'positiveInt', 'negativeInt', 'nonNegativeInt', 'float'
+    ])
+    const match = (id: string, text: string) => matchRegex(commonRegexes.find(item => item.id === id)!.pattern, text, options)
+    expect(match('email', 'name@example.com')[0].groups).toEqual(['.com'])
+    expect(match('ipv4', '127.0.0.1')[0].groups).toEqual(['127.0.0.1'])
+    expect(match('jpg', 'https://example.org/photo.jpg')[0].value).toBe('https://example.org/photo.jpg')
+    expect(match('noSpecial', 'a%b&c').map(item => item.value)).toEqual(['a', 'b', 'c'])
+    expect(match('integer', '0')).toEqual([])
+    expect(match('negativeInt', '-42')[0].value).toBe('-42')
+    expect(match('nonNegativeInt', '0')[0].value).toBe('0')
   })
 })
