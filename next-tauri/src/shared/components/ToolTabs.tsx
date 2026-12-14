@@ -1,11 +1,11 @@
 import type { KeyboardEvent } from 'react'
 
-export function HttpTabs<T extends string>({ label, labels, active, onChange, detached = false }: {
+export function ToolTabs<T extends string>({ label, labels, active, onChange, className }: {
   label: string
   labels: Record<T, string>
   active: T
   onChange(value: T): void
-  detached?: boolean
+  className?: string
 }) {
   const values = Object.keys(labels) as T[]
 
@@ -25,10 +25,10 @@ export function HttpTabs<T extends string>({ label, labels, active, onChange, de
   }
 
   return (
-    <div className={detached ? 'http-response-window__tabs' : 'utility-segments'} role="tablist" aria-label={label}>
+    <div className={className ?? 'utility-segments'} role="tablist" aria-label={label}>
       {values.map((value, index) => (
         <button key={value} type="button" role="tab" aria-selected={active === value} tabIndex={active === value ? 0 : -1}
-          className={detached ? undefined : active === value ? 'utility-segment utility-segment--active' : 'utility-segment'}
+          className={className ? undefined : active === value ? 'utility-segment utility-segment--active' : 'utility-segment'}
           onKeyDown={event => navigate(event, index)} onClick={() => onChange(value)}>{labels[value]}</button>
       ))}
     </div>

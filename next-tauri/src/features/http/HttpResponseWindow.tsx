@@ -8,7 +8,7 @@ import type { HttpResponseData } from '../../platform/contracts/http'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { errorMessage } from '../../shared/errors'
 import { defaultFindReplaceOptions, findNextMatchWithWrap } from '../../shared/findReplace'
-import { HttpTabs } from './HttpTabs'
+import { ToolTabs } from '../../shared/components/ToolTabs'
 import { httpMessages } from './httpMessages'
 import { httpResponsePaneText, type HttpResponsePane } from './httpTools'
 
@@ -66,7 +66,7 @@ export function HttpResponseWindow() {
         {snapshot && (snapshot.status || snapshot.statusText) ? <span>{[snapshot.status || undefined, snapshot.statusText].filter(Boolean).join(' ')} · {snapshot.durationMs} ms</span> : null}
         {error && <span role="alert">{error}</span>}
       </header>
-      <HttpTabs<HttpResponsePane> label={t('aria.response')} labels={paneLabel} active={pane} onChange={setPane} detached />
+      <ToolTabs<HttpResponsePane> label={t('aria.response')} labels={paneLabel} active={pane} onChange={setPane} className="http-response-window__tabs" />
       <div className="http-response-window__actions">
         <input aria-label={t('find.placeholder')} placeholder={t('find.placeholder')} value={find} onChange={(event) => setFind(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') findNext() }} />
         <button className="toolbar-button" type="button" disabled={!find || !text} onClick={findNext}>{t('action.find')}</button>

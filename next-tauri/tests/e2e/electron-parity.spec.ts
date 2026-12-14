@@ -190,10 +190,67 @@ test('two-pane dividers use the imported ratio, handle cancelled drags and relea
   await expect.poll(width).toBe(Math.round(box.width / 2))
 })
 
+test('YAML validation moves below the editor at 1320px and retains input and diagnostics', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?surface=config')
+  await page.getByRole('tab', { name: 'YAML / Properties' }).press('End')
+  await expect(page.getByRole('tab', { name: 'YAML validation' })).toBeFocused()
+  const yaml = page.getByRole('textbox', { name: 'YAML editor' })
+  const result = page.locator('.config-validation-output')
+  await yaml.fill('root: [')
+  await page.getByRole('button', { name: 'Validate', exact: true }).click()
+  await expect(result).toHaveAttribute('data-valid', 'false')
+  const layout = () => page.locator('.config-layout--validation').evaluate(node => {
+    const [editor, commands, output] = Array.from(node.children, el => el.getBoundingClientRect())
+    if (output.left >= editor.right) return 'right'
+    if (output.top >= editor.bottom && output.width > editor.width) return 'below'
+    if (commands.top >= editor.bottom && output.top >= commands.bottom) return 'stacked'
+    return 'overlap'
+  })
+  await expect.poll(layout).toBe('right')
+  for (const [width, position] of [[1320, 'below'], [720, 'stacked'], [1321, 'right']] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(layout).toBe(position)
+    await expect(yaml).toHaveText('root: [')
+    await expect(result).toHaveAttribute('data-valid', 'false')
+  }
+})
+
+test('conversion errors and success keep editors in place while empty conversions skip tool history', async ({ page }) => {
+  await page.goto('/?surface=encode')
+  const tabs = page.getByRole('tablist')
+  const editors = page.locator('.encode-layout .cm-editor')
+  await tabs.getByRole('tab', { name: 'Native / Unicode' }).press('ArrowLeft')
+  const ascii = tabs.getByRole('tab', { name: 'Native / ASCII' })
+  await expect(ascii).toBeFocused()
+  await ascii.press('ArrowLeft')
+  await expect(tabs.getByRole('tab', { name: 'Native / Hex' })).toHaveAttribute('aria-selected', 'true')
+  await editors.last().getByRole('textbox').fill('f')
+  const bounds = await editors.first().boundingBox()
+  await page.getByRole('button', { name: 'To text', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Invalid hexadecimal input')
+  await expect(editors.first().getByRole('textbox')).toHaveText('MooTool')
+  expect(await editors.first().boundingBox()).toEqual(bounds)
+  await page.getByRole('button', { name: 'Clear current conversion' }).click()
+  await page.getByRole('button', { name: 'To hex', exact: true }).click()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1') ?? '[]'))).toEqual([])
+  await editors.first().getByRole('textbox').fill('A')
+  await page.getByRole('button', { name: 'To hex', exact: true }).click()
+  await expect(editors.last().getByRole('textbox')).toHaveText('41')
+  expect(await editors.first().boundingBox()).toEqual(bounds)
+  await page.setViewportSize({ width: 600, height: 760 })
+  await expect.poll(async () => (await editors.last().boundingBox())!.y).toBeGreaterThan(bounds!.y + 100)
+  await expect(editors.first().getByRole('textbox')).toHaveText('A')
+  await expect(editors.last().getByRole('textbox')).toHaveText('41')
+})
+
 test('configuration conversion restores both panes and switches back from validation', async ({ page }) => {
   await page.goto('/?surface=config')
   const properties = page.getByRole('textbox', { name: 'Properties editor' })
   const yaml = page.getByRole('textbox', { name: 'YAML editor' })
+  const textInset = (editor: Locator) => editor.evaluate(node =>
+    node.getBoundingClientRect().left - node.closest('.cm-editor')!.getBoundingClientRect().left)
+  await expect.poll(async () => (await textInset(yaml)) - (await textInset(properties))).toBe(0)
   const conversionTab = page.getByRole('tab', { name: 'YAML / Properties', exact: true })
   const validationTab = page.getByRole('tab', { name: 'YAML validation', exact: true })
   await yaml.fill('server:\n  port: 9000')
@@ -623,7 +680,7 @@ test('protobuf restores the schema, format and results of JSON and Binary conver
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=protobuf')
   const definition = page.locator('.protobuf-schema')
-  const schema = definition.getByRole('textbox', { name: '.proto definition' })
+  const schema = definition.getByRole('textbox', { name: 'Proto definition' })
   const message = definition.getByLabel('Message type')
   const format = definition.getByRole('combobox', { name: 'Binary format' })
   const json = page.getByRole('textbox', { name: 'Protobuf JSON input' })
@@ -631,7 +688,16 @@ test('protobuf restores the schema, format and results of JSON and Binary conver
   const copy = page.getByRole('button', { name: 'Copy', exact: true })
   const proto = 'syntax = "proto3";\npackage examples;\nmessage Counter { uint32 value = 1; }'
   await expect(format).toHaveValue('hex')
-  await expect(page.locator('.protobuf-toolbar select')).toHaveCount(0)
+  await expect(page.locator('.conversion-toolbar select')).toHaveCount(0)
+  await expect(page.locator('.conversion-toolbar')).toHaveCount(1)
+  await expect(page.locator('.conversion-toolbar')).not.toContainText('Copy')
+  await expect(copy).toBeDisabled()
+  const copyBounds = await copy.boundingBox()
+  const outputBounds = await page.locator('.conversion-pane').filter({ has: binary }).boundingBox()
+  expect(copyBounds!.x).toBeGreaterThan(outputBounds!.x)
+  expect(copyBounds!.y).toBeGreaterThan(outputBounds!.y + outputBounds!.height / 2)
+  await expect(schema).toHaveClass(/cm-lineWrapping/)
+  await expect(json).toHaveClass(/cm-lineWrapping/)
   await schema.fill(proto)
   await expect(definition.locator('datalist option')).toHaveAttribute('value', 'examples.Counter')
   await message.fill('examples.Counter')
@@ -682,6 +748,11 @@ test('protobuf restores Wire history without changing the JSON settings and copi
   await expect(wireFields).toContainText('value=150')
   await copy.click()
   await expect.poll(clipboard).toContain('field=1')
+  await expect(page.locator('.toast--success')).toBeVisible()
+  expect(await copy.evaluate(button => {
+    const box = button.getBoundingClientRect()
+    return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+  })).toBe(true)
   await wireFormat.selectOption('hex')
   await wireData.fill('0801')
 

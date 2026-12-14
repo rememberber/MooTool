@@ -1,11 +1,12 @@
 import { yaml as yamlLanguage } from '@codemirror/lang-yaml'
-import { ArrowLeft, ArrowRight, Copy, History, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, Trash2, WandSparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
-import { CodeEditor } from '../../shared/CodeEditor'
-import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
+import { ConversionPane } from '../../shared/components/ConversionPane'
+import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
+import { useToast } from '../../shared/ToastProvider'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -19,7 +20,6 @@ import './configWorkspace.css'
 type Conversion = 'toYaml' | 'toProperties'
 type ConfigAction = Conversion | 'validate' | 'format'
 type ConfigTab = 'convert' | 'validate'
-type Notice = { text: string; error?: boolean }
 type Validation = ReturnType<typeof validateYaml>
 
 const yamlSyntax = yamlLanguage()
@@ -70,7 +70,7 @@ export function ConfigSurface() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [validateSource, setValidateSource] = useState('app:\n  name: MooTool\n  enabled: true\n')
   const [check, setCheck] = useState<{ input: string; result: Validation }>()
-  const [notice, setNotice] = useState<Notice>()
+  const toast = useToast()
   const validation = check?.input === validateSource ? check.result : undefined
   const validationText = validation ? describeValidation(validation) : t('validation.prompt')
   const validateTab = tab === 'validate'
@@ -97,7 +97,7 @@ export function ConfigSurface() {
       const legacy = readLegacyPair(entry.inputText)
       const direction = metadata.target === 'properties' ? 'toProperties' : 'toYaml'
       if (legacy && entry.status === 'error') {
-        activateTab('convert')
+        setTab('convert')
         setYaml(legacy.yaml)
         setProperties(legacy.properties)
       } else {
@@ -106,14 +106,9 @@ export function ConfigSurface() {
       }
     }
     if (entry.status === 'error' && action !== 'validate' && action !== 'format' && entry.summary) {
-      setNotice({ text: entry.summary, error: true })
+      toast({ tone: 'error', message: entry.summary })
     }
   })
-
-  function activateTab(next: ConfigTab): void {
-    setTab(next)
-    setNotice(undefined)
-  }
 
   function describeValidation(result: Validation): string {
     return result.valid ? t('validation.detailValid') : t('validation.detailInvalid', { message: result.message })
@@ -121,13 +116,13 @@ export function ConfigSurface() {
 
   function restore(action: ConfigAction, input: string, output: string, failed = false): void {
     if (action === 'validate' || action === 'format') {
-      activateTab('validate')
+      setTab('validate')
       const document = action === 'format' && !failed ? output : input
       setValidateSource(document)
       setCheck({ input: document, result: validateYaml(document) })
       return
     }
-    activateTab('convert')
+    setTab('convert')
     if (action === 'toProperties') {
       setYaml(input)
       if (!failed) setProperties(output)
@@ -138,6 +133,7 @@ export function ConfigSurface() {
   }
 
   function saveToolHistory(action: ConfigAction, inputText: string, outputText: string): void {
+    if (!inputText.trim() && !outputText.trim()) return
     void localDataApi.saveFuncHistory({
       funcType: 'ymlProperties',
       summary: t(actionLabels[action]),
@@ -149,7 +145,7 @@ export function ConfigSurface() {
 
   function showError(action: ConfigAction, input: string, cause: unknown): void {
     const message = cause instanceof Error ? cause.message : String(cause)
-    setNotice({ text: message, error: true })
+    toast({ tone: 'error', message })
     recordOperation(t(actionLabels[action]), message, 'error', { inputText: input, metadata: { direction: action } })
   }
 
@@ -160,7 +156,6 @@ export function ConfigSurface() {
       const output = forward ? propertiesToYaml(input) : yamlToProperties(input)
       if (forward) setYaml(output)
       else setProperties(output)
-      setNotice({ text: t(forward ? 'notice.toYaml' : 'notice.toProperties') })
       recordOperation(t(actionLabels[direction]), input.length + ' → ' + output.length, 'success', {
         inputText: input,
         outputText: output,
@@ -176,14 +171,12 @@ export function ConfigSurface() {
     if (input === validateSource) return
     setValidateSource(input)
     setCheck(undefined)
-    setNotice(undefined)
   }
 
   function validateDocument(): void {
     const result = validateYaml(validateSource)
     const message = describeValidation(result)
     setCheck({ input: validateSource, result })
-    setNotice(undefined)
     recordOperation(t(actionLabels.validate), message, result.valid ? 'success' : 'error', {
       inputText: validateSource, outputText: message, metadata: { direction: 'validate', valid: result.valid }
     })
@@ -195,7 +188,6 @@ export function ConfigSurface() {
       const output = formatYaml(validateSource)
       setValidateSource(output)
       setCheck({ input: output, result: { valid: true, message: '' } })
-      setNotice({ text: t('notice.formatted') })
       recordOperation(t(actionLabels.format), validateSource.length + ' → ' + output.length, 'success', {
         inputText: validateSource, outputText: output, metadata: { direction: 'format' }
       })
@@ -205,7 +197,6 @@ export function ConfigSurface() {
       setCheck({ input: validateSource, result })
       if (result.valid) showError('format', validateSource, cause)
       else {
-        setNotice(undefined)
         recordOperation(t(actionLabels.format), describeValidation(result), 'error', {
           inputText: validateSource, metadata: { direction: 'format' }
         })
@@ -216,57 +207,32 @@ export function ConfigSurface() {
   async function copy(value: string): Promise<void> {
     try {
       await clipboardApi.writeText(value)
-      setNotice({ text: t('action.copied') })
+      toast({ tone: 'success', message: t('action.copied') })
     } catch {
-      setNotice({ text: t('notice.copyFailed'), error: true })
+      toast({ tone: 'error', message: t('notice.copyFailed') })
     }
   }
 
   return (
-    <main className="config-workbench">
+    <main className="conversion-workbench config-workbench">
       <h1 className="visually-hidden">YAML / Properties</h1>
-      <header className="utility-toolbar conversion-toolbar">
-        <div className="utility-segments" role="tablist">
-          {(['convert', 'validate'] as const).map((id) => (
-            <button className={tab === id ? 'utility-segment utility-segment--active' : 'utility-segment'}
-              key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => activateTab(id)}>
-              {t(`tab.${id}`)}
-            </button>
-          ))}
-        </div>
-        <span className="conversion-toolbar__space" data-tauri-drag-region aria-hidden="true" />
-        <div className="conversion-toolbar__actions">
-          <div className="config-layout-toggle"><PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly /></div>
-          <button className="toolbar-button" type="button" onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true })
-            setHistoryOpen(true)
-          }}><History size={14} />{t('action.history')}</button>
-          {!validateTab && <button className="toolbar-button" type="button" aria-label={t('action.clear')} onClick={() => {
-            setYaml('')
-            setProperties('')
-            setNotice(undefined)
-          }}><Trash2 size={14} /></button>}
-        </div>
-      </header>
-
-      {notice && <p className={notice.error ? 'config-notice config-notice--error' : 'config-notice'}
-        role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+      <ConversionToolbar<ConfigTab> label="YAML / Properties" active={tab} onChange={setTab}
+        labels={{ convert: t('tab.convert'), validate: t('tab.validate') }}
+        stacked={stacked} onLayoutChange={setStacked} historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)} />
 
       {validateTab ? (
         <ResizableColumns key="validate" id="config-validate" stacked={stacked} className="config-layout config-layout--validation conversion-layout" defaultSizes={[1, 0.32, 0.6]} minPaneWidths={[240, 110, 220]}>
           <ConfigPane label="YAML" value={validateSource} onChange={changeValidationSource} onCopy={() => void copy(validateSource)} />
           <div className="config-actions">
             <button className="primary-button" type="button" onClick={validateDocument}>{t('action.validate')}</button>
-            <button className="secondary-button" type="button" onClick={formatDocument}><Sparkles size={14} />{t('action.format')}</button>
+            <button className="secondary-button" type="button" onClick={formatDocument}><WandSparkles size={14} />{t('action.format')}</button>
           </div>
-          <section className="config-validation-pane" aria-labelledby="config-validation-title">
-            <h2 id="config-validation-title">{t('validation.title')}</h2>
-            <output className="config-validation-output" data-valid={validation?.valid}>{validationText}</output>
-          </section>
+          <output className="config-validation-output" aria-label={t('validation.title')} data-valid={validation?.valid}>{validationText}</output>
         </ResizableColumns>
       ) : (
         <ResizableColumns key="convert" id="config-convert" stacked={stacked} className="config-layout conversion-layout" defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]}>
-          <ConfigPane label="Properties" value={properties} onChange={setProperties} onCopy={() => void copy(properties)} />
+          <ConfigPane label="Properties" value={properties} onChange={setProperties} onCopy={() => void copy(properties)}
+            onClear={() => { setProperties(''); setYaml('') }} />
           <div className="config-actions">
             <button className="conversion-action" type="button" onClick={() => convert('toYaml')}>
               <ArrowRight className="pane-direction-arrow" />{t('action.toYaml')}
@@ -288,22 +254,23 @@ export function ConfigSurface() {
   )
 }
 
-function ConfigPane({ label, value, onChange, onCopy }: {
+function ConfigPane({ label, value, onChange, onCopy, onClear }: {
   label: 'YAML' | 'Properties'
   value: string
   onChange(value: string): void
   onCopy(): void
+  onClear?(): void
 }) {
   const { t } = useLocalizedMessages(configMessages)
   return (
-    <section className="conversion-pane">
-      <header>
-        <span>{label}</span>
-        <button className="toolbar-button config-copy" type="button" aria-label={t('action.copyPane', { type: label })}
-          disabled={!value} onClick={onCopy}><Copy size={14} /></button>
-      </header>
-      <CodeEditor ariaLabel={t('editor.label', { type: label })} value={value} onChange={onChange}
-        language={label === 'YAML' ? yamlSyntax : undefined} className="conversion-code-editor" />
-    </section>
+    <ConversionPane label={label} ariaLabel={t('editor.label', { type: label })} value={value} onChange={onChange}
+      language={label === 'YAML' ? yamlSyntax : undefined} actions={
+        <>
+          {onClear && <button className="utility-copy" type="button" aria-label={t('action.clear')} title={t('action.clear')}
+            onClick={onClear}><Trash2 size={14} /></button>}
+          <button className="utility-copy" type="button" aria-label={t('action.copyPane', { type: label })}
+            title={t('action.copyPane', { type: label })} disabled={!value} onClick={onCopy}><Copy size={14} /></button>
+        </>
+      } />
   )
 }

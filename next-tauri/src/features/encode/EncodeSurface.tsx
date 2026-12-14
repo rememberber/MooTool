@@ -1,19 +1,11 @@
-import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
-import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  Clipboard,
-  Copy,
-  Trash2,
-  History,
-  TriangleAlert
-} from 'lucide-react'
+import { ArrowLeft, ArrowRight, Clipboard, Copy, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
-import { CodeEditor } from '../../shared/CodeEditor'
+import { ConversionPane } from '../../shared/components/ConversionPane'
+import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
+import { useToast } from '../../shared/ToastProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
@@ -36,7 +28,7 @@ interface Pair {
   right: string
 }
 type EncodeMessageKey = LocalizedMessageKey<typeof encodeMessages>
-type EncodeNotice = { key: EncodeMessageKey; values?: MessageValues } | { raw: string }
+type EncodeNotice = { key: EncodeMessageKey; values?: MessageValues }
 
 const initialPairs: Record<EncodeTab, Pair> = {
   unicode: { left: encodeMessages['zh-CN']['sample.unicode'], right: '' },
@@ -72,12 +64,12 @@ export function EncodeSurface() {
   const [asciiFormat, setAsciiFormat] = useState<AsciiFormat>('decimal')
   const [notice, setNotice] = useState<EncodeNotice>({ key: 'notice.ready', values: { tab: t('tab.unicode') } })
   const [stacked, setStacked] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const toast = useToast()
   const [copiedSide, setCopiedSide] = useState<'left' | 'right' | ''>('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const pair = pairs[tab]
   const labels = labelsFor(tab, t)
-  const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
+  const noticeText = t(notice.key, notice.values)
   const session = useMemo(() => ({
     digest: JSON.stringify({
       tab,
@@ -109,7 +101,6 @@ export function EncodeSurface() {
         ? { left: input, right: output }
         : { left: output, right: input }
     }))
-    setFailed(false)
   }
 
   function updatePair(patch: Partial<Pair>): void {
@@ -122,23 +113,23 @@ export function EncodeSurface() {
       const output = convertEncoding(tab, direction, input, { charset, asciiFormat })
       updatePair(direction === 'forward' ? { right: output } : { left: output })
       setNotice({ key: 'notice.done', values: { action: direction === 'forward' ? labels.forward : labels.reverse } })
-      setFailed(false)
       const summary = direction === 'forward' ? labels.forward : labels.reverse
       recordOperation(summary, `${t(`tab.${tab}`)} · ${input.length} → ${output.length}`, 'success', {
         inputText: input, outputText: output, metadata: { tab, direction, charset, asciiFormat }
       })
+      if (!input.trim() && !output.trim()) return
       void localDataApi.saveFuncHistory({
         funcType: 'encode',
         summary,
         inputText: input,
         outputText: output,
         extraData: JSON.stringify({ tab, direction, charset, asciiFormat })
-      })
+      }).catch(() => undefined)
     } catch (cause) {
-      setNotice(cause instanceof EncodeToolError
-        ? { key: `error.${cause.code}`, values: cause.values }
-        : { raw: cause instanceof Error ? cause.message : String(cause) })
-      setFailed(true)
+      const message = cause instanceof EncodeToolError
+        ? t(`error.${cause.code}`, cause.values)
+        : cause instanceof Error ? cause.message : String(cause)
+      toast({ tone: 'error', message })
       recordOperation(direction === 'forward' ? labels.forward : labels.reverse, cause instanceof Error ? cause.message : String(cause), 'error', {
         inputText: direction === 'forward' ? pair.left : pair.right,
         metadata: { tab, direction, charset, asciiFormat }
@@ -152,53 +143,30 @@ export function EncodeSurface() {
       setCopiedSide(side)
       window.setTimeout(() => setCopiedSide(''), 1200)
     } catch {
-      setNotice({ key: 'error.clipboard' })
-      setFailed(true)
+      toast({ tone: 'error', message: t('error.clipboard') })
     }
   }
 
   function activateTab(next: EncodeTab): void {
     setTab(next)
     setNotice({ key: 'notice.ready', values: { tab: t(`tab.${next}`) } })
-    setFailed(false)
   }
 
   return (
-    <main className="utility-workbench encode-workbench">
-      <header className="utility-header">
+    <main className="conversion-workbench encode-workbench">
+      <header className="visually-hidden">
         <h1 className="visually-hidden">{t('title')}</h1>
         <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
       </header>
 
-      <section className="utility-toolbar conversion-toolbar encode-toolbar" aria-label={t('aria.types')}>
-        <div className="utility-segments" role="tablist">
-          {encodeTabs.map((item) => (
-            <button
-              className={tab === item ? 'utility-segment utility-segment--active' : 'utility-segment'}
-              type="button"
-              role="tab"
-              aria-selected={tab === item}
-              key={item}
-              onClick={() => activateTab(item)}
-            >
-              {t(`tab.${item}`)}
-            </button>
-          ))}
-        </div>
-        <span className="conversion-toolbar__space" data-tauri-drag-region />
-        <div className="conversion-toolbar__actions">
-        <PaneLayoutButton stacked={stacked} onChange={setStacked} />
-        <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('action.history')}</button>
-        <button
-          className="toolbar-button"
-          type="button"
-          aria-label={t('action.clear')}
-          onClick={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })}
-        >
+      <ConversionToolbar<EncodeTab> label={t('aria.types')} active={tab} onChange={activateTab}
+        labels={{ unicode: t('tab.unicode'), url: t('tab.url'), hex: t('tab.hex'), ascii: t('tab.ascii') }}
+        stacked={stacked} onLayoutChange={setStacked} historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)}>
+        <button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('action.clear')} title={t('action.clear')}
+          onClick={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })}>
           <Trash2 size={14} />
         </button>
-        </div>
-      </section>
+      </ConversionToolbar>
 
       <ResizableColumns id="encode-panes" stacked={stacked} className="encode-layout conversion-layout" defaultSizes={[1, 0.32, 1]} minPaneWidths={[240, 120, 240]}>
         <EditorPane
@@ -256,11 +224,7 @@ export function EncodeSurface() {
         />
       </ResizableColumns>
 
-      <footer role="status" className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span>{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-        <span>{t('footer.capabilities')}</span>
-        <code>{session.summary}</code>
-      </footer>
+      <span className="visually-hidden" role="status">{noticeText}</span>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
       {historyOpen && <FuncHistoryDialog funcType="encode" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         try {
@@ -285,21 +249,11 @@ function EditorPane({ label, value, copied, onChange, onCopy }: {
 }) {
   const { t } = useLocalizedMessages(encodeMessages)
   return (
-    <section className="conversion-pane">
-      <header>
-        <span>{label}</span>
-        <button className="utility-copy" type="button" onClick={onCopy}>
-          {copied ? <Clipboard /> : <Copy />}{copied ? t('action.copied') : t('action.copy')}
-        </button>
-      </header>
-      <CodeEditor
-        ariaLabel={label}
-        value={value}
-        onChange={onChange}
-        className="conversion-code-editor"
-      />
-      <footer>{t('pane.metrics', { characters: value.length, bytes: new TextEncoder().encode(value).length })}</footer>
-    </section>
+    <ConversionPane label={label} value={value} onChange={onChange} actions={
+      <button className="utility-copy" type="button" onClick={onCopy}>
+        {copied ? <Clipboard /> : <Copy />}{copied ? t('action.copied') : t('action.copy')}
+      </button>
+    } />
   )
 }
 

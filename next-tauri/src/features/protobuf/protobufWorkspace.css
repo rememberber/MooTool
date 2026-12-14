@@ -1,65 +1,26 @@
-.protobuf-workbench {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--workspace);
-  container: protobuf / inline-size;
-}
-
-.protobuf-toolbar {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-height: 48px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border-soft);
-  background: var(--toolbar);
-}
-
-.protobuf-toolbar__drag {
-  flex: 1;
-  align-self: stretch;
-}
-
-.protobuf-toolbar button {
-  white-space: nowrap;
-}
-
-.protobuf-notice {
-  margin: 0;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border-soft);
-  color: var(--success-text);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-
-.protobuf-notice--error {
-  color: var(--error-text);
-}
-
-.protobuf-workbench > .protobuf-grid,
-.protobuf-workbench > .protobuf-io {
-  flex: 1;
+.protobuf-workbench > .protobuf-grid {
   grid-template-rows: minmax(0, 1fr);
 }
 
-.protobuf-schema,
-.protobuf-pane {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 8px;
+.protobuf-io {
+  --pane-gap: 12px;
+  padding: 12px;
+}
+
+.protobuf-workbench .protobuf-copy {
+  position: absolute;
+  right: 42px;
+  bottom: 42px;
+  z-index: 2;
+  min-height: 34px;
+  padding: 0 8px;
 }
 
 .protobuf-schema {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  gap: 9px;
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding: 12px;
   border-inline-end: 1px solid var(--border-soft);
@@ -72,10 +33,9 @@
   gap: 6px;
 }
 
-.protobuf-pane > span,
 .protobuf-schema > header > span {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -91,36 +51,27 @@
   flex-direction: column;
   gap: 5px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .protobuf-schema__options :is(input, select),
 .protobuf-actions select {
   width: 100%;
   min-width: 0;
-  min-height: 32px;
+  height: 34px;
+  min-height: 34px;
   padding: 0 8px;
   border: 1px solid var(--border-control);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text-body);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .protobuf-schema__options :is(input, select):focus,
 .protobuf-actions select:focus {
   border-color: var(--accent);
   outline: none;
-}
-
-.protobuf-editor {
-  min-height: 0;
-  border: 1px solid var(--border-control);
-  border-radius: 6px;
-}
-
-.protobuf-editor .cm-editor {
-  height: 100%;
 }
 
 .protobuf-convert {
@@ -130,10 +81,6 @@
   grid-template-columns: minmax(0, 1fr) 124px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 10px;
-  padding: 12px;
-}
-
-.protobuf-io > .protobuf-pane {
   padding: 12px;
 }
 
@@ -149,7 +96,7 @@
   width: 100%;
   min-height: 34px;
   padding-inline: 7px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .protobuf-actions svg {
@@ -181,27 +128,16 @@
   width: auto;
 }
 
-@container protobuf (width < 800px) {
-  .protobuf-toolbar__layout,
-  .protobuf-grid .resize-separator,
-  .protobuf-io .resize-separator {
-    display: none;
-  }
-
+@container conversion (width < 761px) {
   .protobuf-workbench > .protobuf-grid.resizable-columns {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: minmax(200px, 2fr) minmax(300px, 3fr);
     overflow: auto;
   }
 
-  .protobuf-workbench > .protobuf-io.resizable-columns,
   .protobuf-convert {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: minmax(130px, 1fr) auto minmax(130px, 1fr);
-  }
-
-  .protobuf-workbench > .protobuf-io.resizable-columns {
-    overflow: auto;
   }
 
   .protobuf-schema {
@@ -209,17 +145,31 @@
     border-bottom: 1px solid var(--border-soft);
   }
 
-  .protobuf-actions {
+  .protobuf-workbench .protobuf-actions {
     flex-flow: row wrap;
     justify-content: center;
     align-items: center;
   }
 
-  .protobuf-actions :is(select, button) {
+  .protobuf-workbench .protobuf-actions :is(select, button) {
     width: auto;
   }
 
-  .protobuf-actions .pane-direction-arrow {
-    transform: rotate(90deg);
+  .protobuf-workbench .protobuf-copy {
+    right: 24px;
+    bottom: 24px;
   }
+}
+
+body:has(.protobuf-workbench) .toast-viewport {
+  --toast-bottom-inset: 64px;
+}
+
+.protobuf-workbench .protobuf-schema .conversion-editor {
+  --text-code-editor-size: 12px;
+  --text-code-line-height: 1.6;
+}
+
+.protobuf-workbench .tool-dialog-command--primary {
+  font-weight: 650;
 }

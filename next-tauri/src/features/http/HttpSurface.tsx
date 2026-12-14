@@ -46,7 +46,7 @@ import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useOperationRestore } from '../history/operationRestore'
 import { CurlImportDialog, HttpHistoryDialog, SaveRequestDialog } from './HttpDialogs'
-import { HttpTabs } from './HttpTabs'
+import { ToolTabs } from '../../shared/components/ToolTabs'
 import { httpMessages } from './httpMessages'
 import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, httpBodyLanguage, httpResponsePaneText, HttpToolError, parseCurl, recordToResponse, type HttpMethod, type HttpResponsePane } from './httpTools'
 
@@ -400,7 +400,7 @@ export function HttpSurface() {
           </div>
           <section className="http-request-card">
             <header>
-              <HttpTabs<RequestTab> label={t('title')} active={requestTab} onChange={setRequestTab}
+              <ToolTabs<RequestTab> label={t('title')} active={requestTab} onChange={setRequestTab}
                 labels={{ params: t('tab.params'), headers: t('tab.headers'), cookies: t('tab.cookies'), body: t('tab.body') }} />
               {activeSavedId && <span>{request.name}</span>}
             </header>
@@ -414,7 +414,7 @@ export function HttpSurface() {
           </section>
           <section className="http-response-card">
             <header>
-              <HttpTabs<HttpResponsePane> label={t('aria.response')} active={responseTab} onChange={setResponseTab}
+              <ToolTabs<HttpResponsePane> label={t('aria.response')} active={responseTab} onChange={setResponseTab}
                 labels={{ body: t('tab.responseBody'), headers: t('tab.responseHeaders'), cookies: t('tab.responseCookies') }} />
               {response && (
                 <div className="http-response-meta">
