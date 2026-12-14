@@ -421,3 +421,21 @@ for (const fontSize of [12, 18] as const) {
     await expect(page.locator('.app-shell')).toHaveScreenshot(`shell-font-${fontSize}.png`, visualScreenshotOptions)
   })
 }
+
+test('Formatter file visual baseline with original and formatted XML', async ({ page }) => {
+  await open(page, '/?surface=reformat', 1192, 920)
+  await page.getByRole('tab', { name: '文件', exact: true }).click()
+  await page.getByRole('combobox', { name: '类型' }).selectOption('xml')
+  const pick = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '选择文件' }).click()
+  await (await pick).setFiles({
+    name: 'tool.xml',
+    mimeType: 'application/xml',
+    buffer: Buffer.from('<root><tool id="mootool"><name>MooTool</name></tool></root>')
+  })
+  await page.getByRole('button', { name: '格式化', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: '格式化结果' }).locator('.cm-line')).toHaveCount(5)
+  await page.locator('.toast--success .toast__dismiss').click()
+  await page.mouse.move(0, 0)
+  await expect(page.locator('#root')).toHaveScreenshot('reformat-file-zh-light.png', visualScreenshotOptions)
+})

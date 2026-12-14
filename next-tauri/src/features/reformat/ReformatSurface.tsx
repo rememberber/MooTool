@@ -1,16 +1,17 @@
 import { html } from '@codemirror/lang-html'
 import { java } from '@codemirror/lang-java'
 import { xml } from '@codemirror/lang-xml'
-import { Copy, FileDown, FolderOpen, History, Paintbrush, Trash2, X } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Copy, FileDown, FolderOpen, Paintbrush, Trash2 } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { CodeEditor } from '../../shared/CodeEditor'
-import { richCodeDocumentLimit } from '../../shared/codeEditorBehavior'
+import { useToast } from '../../shared/ToastProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
-import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
+import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
+import { ConversionPane } from '../../shared/components/ConversionPane'
 import { errorMessage } from '../../shared/errors'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -21,8 +22,7 @@ import { formatCode, reformatSamples, reformatTypes, type ReformatType } from '.
 import { reformatMessages } from './reformatMessages'
 import './reformatWorkspace.css'
 
-const tabs = ['text', 'file'] as const
-type ReformatTab = (typeof tabs)[number]
+type ReformatTab = 'text' | 'file'
 
 const editorLanguages = { nginx: undefined, java: java(), xml: xml(), html: html() }
 const indentSizes = [2, 3, 4, 5, 6]
@@ -46,7 +46,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
   const [fileResult, setFileResult] = useState('')
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
-  const [notice, setNotice] = useState<{ message: string; error?: boolean }>()
+  const toast = useToast()
   const [historyOpen, setHistoryOpen] = useState(false)
   const revision = useRef({ text: 0, file: 0 })
   const formatPending = useRef(false)
@@ -59,12 +59,6 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
   }), [fileName, indent, source, t, tab, type])
   const { reportError } = useToolSessionReport('reformat', session.digest, session.summary)
 
-  useEffect(() => {
-    if (!notice || notice.error) return
-    const timer = window.setTimeout(() => setNotice(undefined), 2600)
-    return () => window.clearTimeout(timer)
-  }, [notice])
-
   useEffect(() => () => {
     revision.current.text += 1
     revision.current.file += 1
@@ -75,7 +69,6 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
     revision.current[mode] += 1
     if (mode === 'text') setText(value)
     else setFileSource(value)
-    setNotice(undefined)
   }
 
   function updateOptions(nextType: ReformatType, nextIndent: number): void {
@@ -84,7 +77,6 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
     revision.current.file += 1
     setType(nextType)
     setIndent(nextIndent)
-    setNotice(undefined)
   }
 
   function restoreRecord(input: string, output: string, metadata: Record<string, unknown>): void {
@@ -103,7 +95,6 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
       setTab('text')
       setText(output || input)
     }
-    setNotice(undefined)
   }
 
   useOperationRestore('reformat', (entry) => restoreRecord(entry.inputText, entry.outputText, parseOperationMetadata(entry)))
@@ -115,13 +106,12 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
     const request = { type, indent, fileName: name, mode: tab }
     formatPending.current = true
     setBusy(true)
-    setNotice(undefined)
     try {
       const formatted = await formatCode(source, type, indent)
       if (revision.current[tab] !== currentRevision) return
       if (tab === 'text') setText(formatted)
       else setFileResult(formatted)
-      setNotice({ message: t('notice.formatted') })
+      toast({ tone: 'success', message: t('notice.formatted') })
       recordOperation(t('action.format'), `${typeLabel(type)} · ${formatted.length}`, 'success', {
         inputText: source, outputText: formatted, metadata: request
       })
@@ -133,7 +123,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
     } catch (cause) {
       if (revision.current[tab] !== currentRevision) return
       const message = errorMessage(cause, 'reformat.format')
-      setNotice({ message, error: true })
+      toast({ tone: 'error', message })
       recordOperation(t('action.format'), `${typeLabel(type)} · ${message}`, 'error', { inputText: source, metadata: request })
     } finally {
       formatPending.current = false
@@ -154,9 +144,8 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
       setFileName(file.name)
       setFileSource(file.content)
       setFileResult('')
-      setNotice(undefined)
     } catch (cause) {
-      if (revision.current.file === currentRevision) setNotice({ message: errorMessage(cause, 'reformat.openFile'), error: true })
+      if (revision.current.file === currentRevision) toast({ tone: 'error', message: errorMessage(cause, 'reformat.openFile') })
     } finally {
       pickPending.current = false
       setPicking(false)
@@ -167,9 +156,9 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
     if (!output) return
     try {
       await clipboardApi.writeText(output)
-      setNotice({ message: t('action.copied') })
+      toast({ tone: 'success', message: t('action.copied') })
     } catch {
-      setNotice({ message: t('notice.copyFailed'), error: true })
+      toast({ tone: 'error', message: t('notice.copyFailed') })
     }
   }
 
@@ -180,9 +169,9 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
     const base = name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 120 - extension.length - 1) || 'formatted'
     try {
       const path = await userFilesApi.exportText(`${base}.${extension}`, output, 'source')
-      if (path) setNotice({ message: t('notice.exported', { path }) })
+      if (path) toast({ tone: 'success', message: t('notice.exported', { path }) })
     } catch (cause) {
-      setNotice({ message: errorMessage(cause, 'reformat.export'), error: true })
+      toast({ tone: 'error', message: errorMessage(cause, 'reformat.export') })
     }
   }
 
@@ -194,44 +183,15 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
       setFileSource('')
       setFileResult('')
     }
-    setNotice(undefined)
-  }
-
-  function navigateTabs(event: KeyboardEvent<HTMLDivElement>): void {
-    if (!['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
-    event.preventDefault()
-    const next = event.key === 'Home' ? 'text' : event.key === 'End' ? 'file' : tab === 'text' ? 'file' : 'text'
-    setTab(next)
-    event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus()
-  }
-
-  function editorLanguage(value: string) {
-    return value.length <= richCodeDocumentLimit ? editorLanguages[type] : undefined
-  }
-
-  function editorClass(value: string): string {
-    return editorLanguage(value) ? 'reformat-editor' : 'reformat-editor reformat-editor--plain'
   }
 
   return (
-    <main className="reformat-workspace" data-tab={tab}>
+    <main className="conversion-workbench reformat-workspace" data-tab={tab}>
       <h1 className="visually-hidden">{t('title')}</h1>
-      <header className="reformat-tabbar">
-        <div className="reformat-tablist" role="tablist" aria-label={t('title')} onKeyDown={navigateTabs}>
-          {tabs.map((item) => <button key={item} type="button" role="tab" id={`${id}-${item}`} data-tab={item}
-            aria-selected={tab === item} aria-controls={`${id}-panel`} tabIndex={tab === item ? 0 : -1} onClick={() => setTab(item)}>
-            {t(`tab.${item}`)}
-          </button>)}
-        </div>
-        <span className="reformat-drag-zone" data-tauri-drag-region aria-hidden="true" />
-        <div className="reformat-tab-actions">
-          {tab === 'file' && <PaneLayoutButton stacked={stacked} onChange={setStacked} />}
-          <button className="toolbar-button" type="button" onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true })
-            setHistoryOpen(true)
-          }}><History size={14} />{t('action.history')}</button>
-        </div>
-      </header>
+      <ConversionToolbar<ReformatTab> label={t('title')} panelId={id} active={tab} onChange={setTab}
+        labels={{ text: t('tab.text'), file: t('tab.file') }}
+        stacked={stacked} onLayoutChange={tab === 'file' ? setStacked : undefined}
+        historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)} />
 
       <div className="reformat-toolbar" role="group" aria-label={t('toolbar.label')}>
         <label><span>{t('type.label')}</span><select value={type} onChange={(event) => {
@@ -251,7 +211,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
         <button className="reformat-icon-button" type="button" aria-label={t('action.clear')} title={t('action.clear')} onClick={clear}><Trash2 size={14} /></button>
       </div>
 
-      <section id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} role="tabpanel" className="reformat-panel">
+      <section id={id} aria-labelledby={`${id}-${tab}`} role="tabpanel" className="reformat-panel">
         {tab === 'text' ? (
           <div className="reformat-text" onKeyDown={(event) => {
             if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== 'f') return
@@ -259,7 +219,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
             void format()
           }}>
             <CodeEditor ariaLabel={t('editor.input')} value={text} onChange={(value) => updateSource('text', value)}
-              className={editorClass(text)} language={editorLanguage(text)} />
+              className="text-code-editor conversion-editor" language={editorLanguages[type]} />
           </div>
         ) : (
           <div className="reformat-file">
@@ -268,24 +228,14 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
               <span title={fileName}>{fileName || t('editor.noFile')}</span>
             </div>
             <ResizableColumns id="reformat-file" stacked={stacked} legacyId="reformat-result" className="reformat-editor-grid" defaultSizes={[1, 1]} minPaneWidths={[260, 260]}>
-              <div className="reformat-pane">
-                <span>{t('editor.original')}</span>
-                <CodeEditor key={fileSession} ariaLabel={t('editor.original')} value={fileSource} onChange={(value) => updateSource('file', value)}
-                  className={editorClass(fileSource)} language={editorLanguage(fileSource)} />
-              </div>
-              <div className="reformat-pane">
-                <span>{t('editor.result')}</span>
-                <CodeEditor ariaLabel={t('editor.result')} value={fileResult} readOnly className={editorClass(fileResult)} language={editorLanguage(fileResult)} />
-              </div>
+              <ConversionPane key={fileSession} label={t('editor.original')} value={fileSource}
+                onChange={(value) => updateSource('file', value)} language={editorLanguages[type]} />
+              <ConversionPane label={t('editor.result')} value={fileResult} language={editorLanguages[type]} />
             </ResizableColumns>
           </div>
         )}
       </section>
 
-      {active && notice && <div className="reformat-notice" data-error={notice.error || undefined}>
-        <span role={notice.error ? 'alert' : 'status'}>{notice.message}</span>
-        <button type="button" className="tool-dialog-icon" aria-label={t('action.dismiss')} onClick={() => setNotice(undefined)}><X size={14} /></button>
-      </div>}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
       {active && historyOpen && <FuncHistoryDialog funcType="reformat" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         const [type, mode, indent, ...name] = (record.extraData ?? '').split('|')

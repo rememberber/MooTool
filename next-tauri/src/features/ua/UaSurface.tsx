@@ -1,9 +1,10 @@
-import { ClipboardPaste, History, Trash2, TriangleAlert, X } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { ClipboardPaste, History, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { CodeEditor } from '../../shared/CodeEditor'
+import { useToast } from '../../shared/ToastProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { errorMessage } from '../../shared/errors'
 import { contentFingerprint } from '../../shared/fingerprint'
@@ -45,6 +46,12 @@ export function UaSurface({ active = true }: { active?: boolean }) {
   }), [error, result, source, t])
   const { reportError } = useToolSessionReport('ua', session.digest, session.summary)
   const recordOperation = useOperationHistory('ua')
+  const toast = useToast()
+  const message = error && ('raw' in error ? error.raw : t(error.key))
+
+  useEffect(() => {
+    if (active && error && message) return toast({ tone: 'error', message })
+  }, [active, error, message, toast])
 
   function replaceSource(value: string, chosenPreset = ''): void {
     sourceRevision.current += 1
@@ -77,8 +84,9 @@ export function UaSurface({ active = true }: { active?: boolean }) {
         extraData: 'UaParse'
       }).catch(() => undefined)
     } catch (cause) {
-      setError(cause instanceof UaToolError ? { key: 'error.empty' } : { raw: errorMessage(cause) })
-      recordOperation(t('action.parse'), errorMessage(cause), 'error', { inputText: source })
+      const reason = cause instanceof UaToolError ? t('error.empty') : errorMessage(cause)
+      setError(cause instanceof UaToolError ? { key: 'error.empty' } : { raw: reason })
+      recordOperation(t('action.parse'), reason, 'error', { inputText: source })
     }
   }
 
@@ -107,7 +115,7 @@ export function UaSurface({ active = true }: { active?: boolean }) {
   ] : []
 
   return (
-    <main className="ua-workbench">
+    <main className="conversion-workbench ua-workbench">
       <h1 className="visually-hidden">{t('title')}</h1>
 
       <ResizableColumns id="ua-parser" className="ua-workspace" defaultSizes={[0.9, 1.1]} minPaneWidths={[300, 300]}>
@@ -124,7 +132,7 @@ export function UaSurface({ active = true }: { active?: boolean }) {
             ariaLabel={t('input.label')}
             value={source}
             onChange={(value) => { if (value !== source) replaceSource(value) }}
-            className="ua-editor"
+            className="text-code-editor conversion-editor ua-editor"
           />
           <div className="ua-actions">
             <select aria-label={t('preset')} value={preset} onChange={(event) => {
@@ -147,11 +155,6 @@ export function UaSurface({ active = true }: { active?: boolean }) {
         </section>
       </ResizableColumns>
 
-      {active && error && <div className="ua-error">
-        <TriangleAlert size={16} aria-hidden="true" />
-        <span role="alert">{'raw' in error ? error.raw : t(error.key)}</span>
-        <button className="ua-history-button" type="button" aria-label={t('action.dismiss')} onClick={() => setError(undefined)}><X size={14} /></button>
-      </div>}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
       {active && historyOpen && (
         <FuncHistoryDialog funcType="uaParse" onClose={() => setHistoryOpen(false)}

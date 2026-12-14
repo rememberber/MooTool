@@ -4,12 +4,13 @@ import { PaneLayoutButton } from './PaneLayoutButton'
 import { ToolTabs } from './ToolTabs'
 
 export function ConversionToolbar<T extends string>({
-  label, labels, active, onChange, stacked, onLayoutChange, historyLabel, onHistory, children
+  label, labels, active, onChange, panelId, stacked, onLayoutChange, historyLabel, onHistory, children
 }: {
   label: string
   labels: Record<T, string>
   active: T
   onChange(value: T): void
+  panelId?: string
   stacked?: boolean
   onLayoutChange?(value: boolean): void
   historyLabel?: string
@@ -18,7 +19,7 @@ export function ConversionToolbar<T extends string>({
 }) {
   return (
     <header className="utility-toolbar conversion-toolbar">
-      <ToolTabs<T> label={label} labels={labels} active={active} onChange={onChange} />
+      <ToolTabs<T> label={label} labels={labels} active={active} onChange={onChange} panelId={panelId} />
       <span className="conversion-toolbar__space" data-tauri-drag-region aria-hidden="true" />
       {(onLayoutChange || onHistory || children) && <div className="conversion-toolbar__actions">
         {onLayoutChange && <span className="conversion-toolbar__layout"><PaneLayoutButton stacked={!!stacked} onChange={onLayoutChange} /></span>}

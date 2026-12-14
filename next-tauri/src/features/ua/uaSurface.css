@@ -1,12 +1,3 @@
-.ua-workbench {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-}
-
 .ua-workspace {
   min-width: 0;
   min-height: 0;
@@ -16,6 +7,7 @@
 }
 
 .ua-input-panel {
+  container: ua-input / inline-size;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -46,15 +38,15 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 0 11px;
+  gap: 9px;
+  padding: 0 10px;
   color: var(--text-body);
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--desktop-control-radius, 9px);
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--app-font-size);
   white-space: nowrap;
 }
 
@@ -63,76 +55,13 @@
   background: var(--control-hover);
 }
 
+.ua-history-button svg {
+  width: 16px;
+  height: 16px;
+}
+
 .ua-input-panel > .ua-editor {
-  --ua-editor-background: #ffffff;
-  --ua-editor-text: #080808;
-  --ua-editor-gutter: #ffffff;
-  --ua-editor-gutter-text: #aeb3c2;
-  --ua-editor-active-gutter: #f5f8fe;
-  --ua-editor-active-text: #767a8a;
-  --ua-editor-active-line: rgb(235 241 253 / 50%);
-  height: auto;
   min-height: 220px;
-  flex: 1;
-  background: var(--ua-editor-background);
-  border: 1px solid var(--border-control);
-  border-radius: 6px;
-}
-
-:root[data-theme='dark'] .ua-input-panel > .ua-editor {
-  --ua-editor-background: #1e1f22;
-  --ua-editor-text: #bcbec4;
-  --ua-editor-gutter: #313335;
-  --ua-editor-gutter-text: #4b5059;
-  --ua-editor-active-gutter: #26282e;
-  --ua-editor-active-text: #a1a3ab;
-  --ua-editor-active-line: rgb(46 49 58 / 50%);
-}
-
-.ua-workbench .ua-editor .cm-editor {
-  color: var(--ua-editor-text);
-  background: var(--ua-editor-background);
-  font-family: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
-  font-size: 13px;
-}
-
-.ua-workbench .ua-editor .cm-scroller {
-  font-family: inherit;
-  line-height: 1.65;
-}
-
-.ua-editor .cm-content {
-  padding: 14px 0;
-}
-
-.ua-editor .cm-line {
-  padding: 0 14px;
-}
-
-.ua-workbench .ua-editor .cm-gutters {
-  color: var(--ua-editor-gutter-text);
-  background: var(--ua-editor-gutter);
-  border-right-color: var(--ua-editor-gutter);
-}
-
-.ua-workbench .ua-editor .cm-lineNumbers .cm-gutterElement {
-  box-sizing: border-box;
-  min-width: 42px;
-  padding: 0 8px 0 4px;
-  text-align: right;
-}
-
-.ua-workbench .ua-editor .cm-foldGutter {
-  display: none;
-}
-
-.ua-workbench .ua-editor .cm-activeLine {
-  background: var(--ua-editor-active-line);
-}
-
-.ua-workbench .ua-editor .cm-activeLineGutter {
-  color: var(--ua-editor-active-text);
-  background: var(--ua-editor-active-gutter);
 }
 
 .ua-actions {
@@ -145,7 +74,7 @@
   gap: 7px;
 }
 
-.ua-actions .tool-dialog-command--primary {
+:root .ua-actions .tool-dialog-command--primary {
   gap: 6px;
   padding-inline: 10px;
   font-weight: 650;
@@ -197,52 +126,20 @@
   overflow-wrap: anywhere;
 }
 
-.ua-error {
-  position: fixed;
-  z-index: 450;
-  right: 22px;
-  bottom: 22px;
-  display: grid;
-  width: min(360px, calc(100vw - 44px));
-  min-height: 48px;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 9px 9px 13px;
-  color: var(--text-body);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 14px 34px var(--shadow);
-  font-size: 14px;
-  line-height: 1.45;
+@container conversion (width <= 1320px) {
+  .ua-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ua-actions :is(select, .tool-dialog-command--primary) { grid-column: 1 / -1; }
 }
 
-.ua-error > svg {
-  color: var(--error-text);
+@container ua-input (width < 440px) {
+  .ua-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ua-actions :is(select, .tool-dialog-command--primary) { grid-column: 1 / -1; }
 }
 
-.ua-error > button {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-}
-
-@media (max-width: 1320px) {
-  .ua-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .ua-actions select,
-  .ua-actions .tool-dialog-command--primary {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 620px) {
+@container conversion (width <= 760px) {
   .ua-workspace.resizable-columns {
     grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: minmax(360px, 1fr) auto;
+    grid-template-rows: minmax(424px, 1fr) auto;
   }
 
   .ua-workspace > .resize-separator {

@@ -16,7 +16,7 @@ export type ToastNotice = {
 }
 
 type Toast = ToastNotice & { id: number }
-type ShowToast = (notice: ToastNotice) => void
+type ShowToast = (notice: ToastNotice) => (() => void) | undefined
 
 const ToastContext = createContext<ShowToast | null>(null)
 const visibleToastLimit = 4
@@ -25,6 +25,10 @@ const defaultDuration = 3_200
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const nextId = useRef(0)
+
+  const dismiss = useCallback((id: number) => {
+    setToasts((current) => current.filter((item) => item.id !== id))
+  }, [])
 
   const show = useCallback<ShowToast>((notice) => {
     if (typeof notice?.message !== 'string' || !notice.message.trim()) return
@@ -41,11 +45,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       }
       return next
     })
-  }, [])
-
-  const dismiss = useCallback((id: number) => {
-    setToasts((current) => current.filter((item) => item.id !== id))
-  }, [])
+    return () => dismiss(toast.id)
+  }, [dismiss])
 
   useLayoutEffect(() => {
     if (!window.__TAURI_INTERNALS__) return

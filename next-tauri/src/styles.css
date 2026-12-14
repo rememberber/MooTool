@@ -6,6 +6,7 @@
     "PingFang SC", "Microsoft YaHei", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
   --accent: #2f6fed;
   --accent-strong: #235ed1;
   --accent-soft: #eaf1ff;

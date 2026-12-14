@@ -8,6 +8,9 @@
   --syntax-function: #00627a;
   --syntax-comment: #8c8c8c;
   --syntax-operator: #080808;
+  --editor-selection: #a6d2ff;
+  --editor-selection-inactive: #b5b7bd;
+  --editor-caret: #000000;
   --editor-matching-bracket: #93d9d9;
   --editor-invalid-bracket: #ff0000;
   --text-code-editor-background: #ffffff;
@@ -31,6 +34,9 @@
   --syntax-function: #56a8f5;
   --syntax-comment: #7a7e85;
   --syntax-operator: #bcbec4;
+  --editor-selection: #214283;
+  --editor-selection-inactive: #4c4f56;
+  --editor-caret: #ced0d6;
   --editor-matching-bracket: #43454a;
   --editor-invalid-bracket: #f75464;
   --text-code-editor-background: #1e1f22;
@@ -99,6 +105,19 @@
 :root .shared-code-editor.text-code-editor .cm-activeLineGutter {
   color: var(--text-code-editor-active-number);
   background: var(--text-code-editor-active-gutter);
+}
+
+.shared-code-editor.text-code-editor :is(.cm-cursor, .cm-dropCursor) {
+  border-left-color: var(--editor-caret);
+}
+
+.shared-code-editor.text-code-editor .cm-selectionBackground {
+  background: var(--editor-selection-inactive) !important;
+}
+
+.shared-code-editor.text-code-editor .cm-focused .cm-selectionBackground,
+.shared-code-editor.text-code-editor .cm-content ::selection {
+  background: var(--editor-selection) !important;
 }
 
 :root .shared-code-editor.text-code-editor .cm-matchingBracket {

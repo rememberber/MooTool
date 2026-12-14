@@ -1,11 +1,12 @@
 import type { KeyboardEvent } from 'react'
 
-export function ToolTabs<T extends string>({ label, labels, active, onChange, className }: {
+export function ToolTabs<T extends string>({ label, labels, active, onChange, className, panelId }: {
   label: string
   labels: Record<T, string>
   active: T
   onChange(value: T): void
   className?: string
+  panelId?: string
 }) {
   const values = Object.keys(labels) as T[]
 
@@ -28,6 +29,7 @@ export function ToolTabs<T extends string>({ label, labels, active, onChange, cl
     <div className={className ?? 'utility-segments'} role="tablist" aria-label={label}>
       {values.map((value, index) => (
         <button key={value} type="button" role="tab" aria-selected={active === value} tabIndex={active === value ? 0 : -1}
+          id={panelId && `${panelId}-${value}`} aria-controls={panelId}
           className={className ? undefined : active === value ? 'utility-segment utility-segment--active' : 'utility-segment'}
           onKeyDown={event => navigate(event, index)} onClick={() => onChange(value)}>{labels[value]}</button>
       ))}
