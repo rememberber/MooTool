@@ -1,6 +1,7 @@
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
+import { productToolCatalog } from './app/toolCatalog'
 import { EscapeHidesWindow } from './app/escapeHidesWindow'
 import { useLocalizedMessages } from './app/localizedMessages'
 import { surfaceMessages } from './app/surfaceMessages'
@@ -17,8 +18,12 @@ import './styles/toolLayouts.css'
 import './styles/textCodeEditor.css'
 import './styles/windowMaterial.css'
 import './styles/glassControls.css'
+import './styles/functionArea.css'
 
 const surface = new URLSearchParams(window.location.search).get('surface')
+const root = document.getElementById('root')!
+if (productToolCatalog.some(tool => tool.id === surface)) root.classList.add('tool-view-shell')
+
 const SettingsSurface = lazy(() => import('./features/settings/SettingsSurface').then(({ SettingsSurface }) => ({ default: SettingsSurface })))
 const EditorLabToolSurface = lazy(async () => {
   const module = await import('./features/editorLab/EditorLabToolSurface')
@@ -114,7 +119,7 @@ function SurfaceFallback() {
   return <div className="workspace-loading" role="status">{t('loading')}</div>
 }
 
-createRoot(document.getElementById('root')!).render(
+createRoot(root).render(
   <StrictMode>
     <SettingsProvider>
       <EscapeHidesWindow />

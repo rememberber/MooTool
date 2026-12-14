@@ -5887,9 +5887,10 @@ main.http-workbench {
   background: #282c33;
 }
 
-:root[data-theme="dark"] input {
-  border-color: #383d46;
-  background: #181b20;
+/* Tool-specific inputs own their background and focus border. */
+:where(:root[data-theme="dark"]) input {
+  border-color: var(--border-control);
+  background: var(--surface);
 }
 
 :root[data-theme="dark"] .home-card--accent {

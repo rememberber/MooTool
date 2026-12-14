@@ -36,7 +36,8 @@ export async function formatRuntimeSource(value: string, runtime: 'java' | 'groo
       printWidth: 100,
       tabWidth: 2,
       semi: false,
-      singleQuote: true
+      singleQuote: true,
+      endOfLine: 'lf'
     })).trimEnd()
   }
   if (runtime === 'java') {
@@ -48,6 +49,5 @@ export async function formatRuntimeSource(value: string, runtime: 'java' | 'groo
     .split(/\r?\n/)
     .map((line) => line.trimEnd())
     .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
     .trimEnd()
 }

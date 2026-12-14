@@ -12,6 +12,7 @@ import type { OperationHistory } from '../../platform/contracts/history'
 import type { RuntimeRunOption } from '../../platform/contracts/settings'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
+import { useToast } from '../../shared/ToastProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import { errorMessage } from '../../shared/errors'
@@ -72,8 +73,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
   const [running, setRunning] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [result, setResult] = useState<CodeRunResult>()
-  const [runError, setRunError] = useState('')
-  const [notice, setNotice] = useState('')
+  const toast = useToast()
   const [dialog, setDialog] = useState<'history' | 'options'>()
   const [pendingRestore, setPendingRestore] = useState<OperationHistory>()
   const activeRun = useRef<string | undefined>(undefined)
@@ -85,8 +85,9 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
   const status = statuses.find((item) => item.id === runtime)
   const availableCount = statuses.filter((item) => item.available).length
   const unavailable = !detecting && status?.available === false
+  const runningLabel = stopping ? t('notice.stopping') : t('output.running', { runtime: runtimeName(runtime) })
   const outputState = running
-    ? { label: t(stopping ? 'notice.stopping' : 'output.running'), tone: 'idle' }
+    ? { label: runningLabel, tone: 'idle' }
     : result?.truncated
       ? { label: t('notice.truncated'), tone: 'error' }
       : result?.timedOut
@@ -95,9 +96,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
           ? { label: t('notice.cancelled'), tone: 'error' }
           : result
             ? { label: t(result.exitCode === 0 ? 'output.success' : 'output.failed'), tone: result.exitCode === 0 ? 'success' : 'error' }
-            : runError
-              ? { label: t('output.failed'), tone: 'error' }
-              : { label: t('output.ready'), tone: 'idle' }
+            : { label: t('output.ready'), tone: 'idle' }
 
   const session = useMemo(() => ({
     digest: JSON.stringify({ runtime, codeHash: contentFingerprint(code), running, exitCode: result?.exitCode }),
@@ -115,10 +114,10 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       && settings.runtime.options[id].workingDirectory === options[id].workingDirectory)) return
     const timer = window.setTimeout(() => {
       void save((current) => ({ ...current, runtime: { ...current.runtime, drafts: codes, options } }))
-        .catch((cause: unknown) => setNotice(errorMessage(cause, 'runtime.save')))
+        .catch((cause: unknown) => toast({ tone: 'error', message: errorMessage(cause, 'runtime.save') }))
     }, 500)
     return () => window.clearTimeout(timer)
-  }, [codes, options, save, settings.runtime.drafts, settings.runtime.options])
+  }, [codes, options, save, settings.runtime.drafts, settings.runtime.options, toast])
 
   useOperationRestore('runtime', setPendingRestore)
   useEffect(() => {
@@ -139,7 +138,6 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       stdout: pendingRestore.outputText.slice(0, separator), stderr: pendingRestore.outputText.slice(separator + outputSeparator.length)
     })
     setResult(undefined)
-    setRunError('')
   }, [pendingRestore, running])
 
   useEffect(() => {
@@ -163,25 +161,28 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
   async function detect() {
     const request = ++detection.current
     setDetecting(true)
-    setNotice('')
     try {
       const loaded = await codeRuntimeApi.detect()
       if (request === detection.current) setStatuses(loaded)
     } catch (cause) {
-      if (request === detection.current) setNotice(errorMessage(cause, 'runtime.detect'))
+      if (request === detection.current) toast({ tone: 'error', message: errorMessage(cause, 'runtime.detect') })
     } finally {
       if (request === detection.current) setDetecting(false)
     }
   }
 
   async function run() {
-    if (activeRun.current || detecting || unavailable || dialog || !code.trim()) return
+    if (activeRun.current || detecting || dialog || !code.trim()) return
+    if (unavailable) {
+      toast({ tone: 'error', message: t('notice.configure', { runtime: runtimeName(runtime) }) })
+      return
+    }
     let args: string[]
     try {
       args = parseRuntimeArguments(option.arguments)
     } catch (cause) {
-      setRunError(cause instanceof RuntimeToolError ? t(`error.${cause.code}`) : errorMessage(cause, 'runtime.arguments'))
-      setResult(undefined)
+      const message = cause instanceof RuntimeToolError ? t(`error.${cause.code}`) : errorMessage(cause, 'runtime.arguments')
+      toast({ tone: 'error', message })
       return
     }
 
@@ -189,7 +190,6 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
     activeRun.current = id
     setRunning(true)
     clearOutput()
-    setNotice('')
     try {
       const completed = await codeRuntimeApi.run({
         requestId: id, runtime, code, timeoutMs: settings.network.requestTimeoutMs,
@@ -209,11 +209,11 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       void localDataApi.saveFuncHistory({
         funcType: `runtime-${runtime}`, summary: `${runtimeName(runtime)} · ${completed.exitCode ?? '-'}`,
         inputText: code, outputText: [completed.stdout, completed.stderr].filter(Boolean).join('\n'), extraData: JSON.stringify(option)
-      }).catch(() => undefined)
+      }).catch((cause: unknown) => toast({ tone: 'error', message: errorMessage(cause, 'runtime.history') }))
     } catch (cause) {
       if (activeRun.current !== id) return
       const message = errorMessage(cause, 'runtime.run')
-      setRunError(message)
+      toast({ tone: 'error', message })
       recordOperation(t('operation.run'), `${runtimeName(runtime)} · ${message}`, 'error', { inputText: code, metadata: { runtime, ...option } })
     } finally {
       if (activeRun.current === id) {
@@ -234,14 +234,13 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
     } catch (cause) {
       if (activeRun.current !== request) return
       setStopping(false)
-      setNotice(errorMessage(cause, 'runtime.stop'))
+      toast({ tone: 'error', message: errorMessage(cause, 'runtime.stop') })
     }
   }
 
   function clearOutput() {
     setOutput({ stdout: '', stderr: '' })
     setResult(undefined)
-    setRunError('')
   }
 
   function selectRuntime(next: CodeRuntimeId): void {
@@ -249,7 +248,6 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
     setPrimaryTab(next === 'groovy' ? 'java' : next)
     if (next === 'groovy' || next === 'java') setJavaMode(next)
     clearOutput()
-    setNotice('')
   }
 
   function selectPrimaryTab(next: PrimaryTab): void {
@@ -274,7 +272,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       const formatted = await formatRuntimeSource(code, runtime)
       setCodes((current) => current[runtime] === code ? { ...current, [runtime]: formatted } : current)
     } catch (cause) {
-      setNotice(errorMessage(cause, 'runtime.format'))
+      toast({ tone: 'error', message: errorMessage(cause, 'runtime.format') })
     }
   }
 
@@ -288,7 +286,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       const path = await open({ directory: true, multiple: false, defaultPath: option.workingDirectory || undefined, title: t('action.chooseDirectory') })
       if (typeof path === 'string') patchOption(runtime, { workingDirectory: path })
     } catch (cause) {
-      setNotice(errorMessage(cause, 'runtime.chooseDirectory'))
+      toast({ tone: 'error', message: errorMessage(cause, 'runtime.chooseDirectory') })
     }
   }
 
@@ -306,27 +304,27 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
             aria-selected={primaryTab === tab} tabIndex={primaryTab === tab ? 0 : -1} onClick={() => selectPrimaryTab(tab)}>{tab === 'java' ? 'Java / Groovy' : runtimeName(tab)}</button>)}
         </div>
         <span className="runtime-drag-zone" data-tauri-drag-region aria-hidden="true" />
-        <span className="runtime-detection" data-available={availableCount > 0} role="status">
+        <span className="runtime-detection status-pill" data-available={availableCount > 0} role="status">
           {detecting ? <LoaderCircle className="spin" size={14} /> : availableCount ? <CheckCircle2 size={14} /> : <CircleAlert size={14} />}
           {detecting ? t('notice.detecting') : t('notice.detected', { count: availableCount })}
         </span>
-        <button className="runtime-control runtime-control--icon" type="button" disabled={running || detecting}
-          aria-label={t('action.detect')} title={t('action.detect')} onClick={() => void detect()}><Settings size={15} /></button>
+        <button className="runtime-detect-button" type="button" disabled={running || detecting}
+          aria-label={t('action.detect')} title={t('action.detect')} onClick={() => void detect()}><Settings size={16} /></button>
       </header>
 
       <div className="runtime-toolbar">
         {primaryTab === 'java' && <div className="utility-segments runtime-java-mode" role="tablist" aria-label={t('mode.java')}
           onKeyDown={(event) => changeTabWithKeyboard(event, javaModes, javaMode, selectRuntime)}>
-          {javaModes.map((mode) => <button key={mode} className={`utility-segment${javaMode === mode ? ' utility-segment--active' : ''}`}
+          {javaModes.map((mode) => <button key={mode} className={`utility-segment segmented__item${javaMode === mode ? ' utility-segment--active segmented__item--active' : ''}`}
             type="button" role="tab" data-runtime-tab={mode} aria-selected={javaMode === mode} tabIndex={javaMode === mode ? 0 : -1}
             disabled={running} onClick={() => selectRuntime(mode)}>{runtimeName(mode)}</button>)}
         </div>}
-        <button className="runtime-control" type="button" disabled={running || !code.trim()} onClick={() => void formatSource()}><WandSparkles size={14} />{t('action.format')}</button>
-        <button className="runtime-control runtime-control--primary" type="button" disabled={running || detecting || unavailable || !code.trim()} onClick={() => void run()}><Play size={14} />{t('action.run')}</button>
-        <button className="runtime-control" type="button" disabled={!running || stopping} onClick={() => void stop()}><Square size={13} />{t('action.stop')}</button>
-        <button className="runtime-control" type="button" onClick={clearOutput}><Eraser size={14} />{t('action.clear')}</button>
-        <button className="runtime-control" type="button" disabled={running} onClick={(event) => openDialog(event, 'history')}><History size={14} />{t('action.history')}</button>
-        <button className="runtime-control" type="button" disabled={running} onClick={(event) => openDialog(event, 'options')}><SlidersHorizontal size={14} />{t('action.options')}</button>
+        <button className="tool-dialog-command" type="button" disabled={running || !code.trim()} onClick={() => void formatSource()}><WandSparkles size={14} />{t('action.format')}</button>
+        <button className="tool-dialog-command tool-dialog-command--primary primary-execution-button" type="button" disabled={running || detecting || unavailable || !code.trim()} onClick={() => void run()}><Play size={14} />{t('action.run')}</button>
+        <button className="tool-dialog-command" type="button" disabled={!running || stopping} onClick={() => void stop()}><Square size={13} />{t('action.stop')}</button>
+        <button className="tool-dialog-command" type="button" onClick={clearOutput}><Eraser size={14} />{t('action.clear')}</button>
+        <button className="tool-dialog-command" type="button" disabled={running} onClick={(event) => openDialog(event, 'history')}><History size={14} />{t('action.history')}</button>
+        <button className="tool-dialog-command" type="button" disabled={running} onClick={(event) => openDialog(event, 'options')}><SlidersHorizontal size={14} />{t('action.options')}</button>
         <PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly />
         <span className="runtime-toolbar-spacer" />
         <code className="runtime-command-path" title={status?.version}>{status?.available ? status.command : unavailable ? t('error.runtimeMissing', { runtime: runtimeName(runtime) }) : ''}</code>
@@ -335,8 +333,8 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       {unavailable && <div className="runtime-missing-banner">
         <CircleAlert size={15} />
         <span>{t('notice.configure', { runtime: runtimeName(runtime) })}</span>
-        <button className="runtime-control" type="button" onClick={() => {
-          void settingsApi.openWindow('runtime').catch((cause: unknown) => setNotice(errorMessage(cause, 'runtime.settings')))
+        <button className="tool-dialog-command" type="button" onClick={() => {
+          void settingsApi.openWindow('runtime').catch((cause: unknown) => toast({ tone: 'error', message: errorMessage(cause, 'runtime.settings') }))
         }}>{t('action.openSettings')}</button>
       </div>}
 
@@ -349,7 +347,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
             void formatSource()
           }}>
             <CodeEditor key={runtime} ariaLabel={t('aria.source')} value={code} onChange={(value) => setCodes((current) => ({ ...current, [runtime]: value }))}
-              language={languages[runtime]} className="runtime-code-editor" lineWrapping={false} />
+              language={languages[runtime]} className="runtime-code-editor text-code-editor" lineWrapping={false} />
           </div>
         </section>
         <section className="runtime-pane runtime-output-pane" aria-label={t('pane.output')}>
@@ -357,34 +355,33 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
           <div className="runtime-output-scroll">
             {output.stdout && <pre className="runtime-stdout">{output.stdout}</pre>}
             {output.stderr && <pre className="runtime-stderr">{output.stderr}</pre>}
-            {runError && <p role="alert" className="runtime-stderr">{runError}</p>}
-            {running && <div className="runtime-running"><LoaderCircle className="spin" size={14} />{t(stopping ? 'notice.stopping' : 'output.running')}</div>}
-            {!running && !output.stdout && !output.stderr && !runError && <p className="runtime-output-empty">{t('output.empty')}</p>}
+            {running && <div className="runtime-running"><LoaderCircle className="spin" size={14} />{runningLabel}</div>}
+            {!running && !output.stdout && !output.stderr && <p className="runtime-output-empty">{t('output.ready')}</p>}
           </div>
           {result && <footer className="runtime-result-footer">
-            <span title={result.command}>{t('output.command')} <code>{result.command}</code></span>
+            <span title={result.command}>{t('output.command')}: <code>{result.command}</code></span>
             <span>{t('output.exit', { code: result.exitCode ?? '-' })}</span>
             <span>{t('output.duration', { duration: result.durationMs })}</span>
           </footer>}
         </section>
       </ResizableColumns>
 
-      {active && (notice || reportError) && <div className="tool-surface-report-error" role="alert">{notice || t('report.error', { error: reportError })}</div>}
+      {active && reportError && <div className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</div>}
       {active && dialog === 'history' && <FuncHistoryDialog funcType={`runtime-${runtime}`} onClose={() => setDialog(undefined)} onApply={(record) => {
         setCodes((current) => ({ ...current, [runtime]: record.outputText || record.inputText }))
       }} />}
-      {active && dialog === 'options' && <ToolDialog width={560} title={`${t('action.options')} · ${runtimeName(runtime)}`}
+      {active && dialog === 'options' && <ToolDialog width={640} title={`${t('action.options')} · ${runtimeName(runtime)}`}
         closeLabel={t('action.close')} onClose={() => setDialog(undefined)} footer={
           <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={() => setDialog(undefined)}>{t('action.close')}</button>
         }>
         <div className="runtime-options-form">
-          <label><span>{t('field.arguments')}</span><input data-dialog-initial-focus value={option.arguments} placeholder="--name 'Moo Tool'"
+          <label><span>{t('field.arguments')}</span><input data-dialog-initial-focus value={option.arguments} placeholder={'--name "Moo Tool"'}
             onChange={(event) => patchOption(runtime, { arguments: event.target.value })} /></label>
           <div>
             <label><span>{t('field.workingDirectory')}</span><input value={option.workingDirectory} placeholder={t('placeholder.workingDirectory')}
               onChange={(event) => patchOption(runtime, { workingDirectory: event.target.value })} /></label>
-            {Boolean(window.__TAURI_INTERNALS__) && <button className="tool-dialog-command" type="button" aria-label={t('action.chooseDirectory')}
-              title={t('action.chooseDirectory')} onClick={() => void chooseWorkingDirectory()}><FolderOpen size={16} /></button>}
+            <button className="icon-button" type="button" disabled={!window.__TAURI_INTERNALS__} aria-label={t('action.chooseDirectory')}
+              title={t('action.chooseDirectory')} onClick={() => void chooseWorkingDirectory()}><FolderOpen size={15} /></button>
           </div>
         </div>
       </ToolDialog>}

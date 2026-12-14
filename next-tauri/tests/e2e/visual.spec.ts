@@ -440,6 +440,16 @@ test('Formatter file visual baseline with original and formatted XML', async ({ 
   await expect(page.locator('#root')).toHaveScreenshot('reformat-file-zh-light.png', visualScreenshotOptions)
 })
 
+test('runtime options visual baseline', async ({ page }) => {
+  await open(page, '/?surface=runtime', 1192, 900)
+  await page.getByRole('tab', { name: 'Node.js' }).click()
+  await page.getByRole('button', { name: '运行参数' }).click()
+  const dialog = page.getByRole('dialog', { name: '运行参数 · Node.js' })
+  await expect(dialog.getByRole('textbox', { name: '程序参数' })).toBeFocused()
+  await expect(dialog).toHaveCSS('width', '640px')
+  await expect(dialog).toHaveScreenshot('runtime-options-zh-light.png', visualScreenshotOptions)
+})
+
 test('regex common patterns visual baseline', async ({ page }) => {
   await open(page, '/?surface=regex', 1192, 920)
   await page.getByRole('tab', { name: '常用正则' }).click()

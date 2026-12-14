@@ -1653,13 +1653,13 @@
 }
 
 :root[data-theme='dark'] .text-diff-workbench {
-  --diff-editor-background: #1e1f22;
+  --diff-editor-background: var(--workspace-editor-background, #1e1f22);
   --diff-editor-text: #bcbec4;
-  --diff-editor-gutter: #313335;
+  --diff-editor-gutter: var(--workspace-editor-background, #313335);
   --diff-editor-line-number: #4b5059;
   --diff-editor-active-number: #a1a3ab;
-  --diff-editor-active-gutter: #26282e;
-  --diff-editor-active-line: rgb(46 49 58 / 50%);
+  --diff-editor-active-gutter: var(--workspace-editor-active-gutter, #26282e);
+  --diff-editor-active-line: var(--workspace-editor-active-line, rgb(46 49 58 / 50%));
 }
 
 :root .text-diff-workbench > .diff-workspace {

@@ -783,13 +783,12 @@ select {
   color: var(--text-faint);
 }
 
-:root .shared-code-editor .cm-activeLine,
-:root .shared-code-editor .cm-activeLineGutter,
-:root .json-editor .cm-activeLine,
-:root .json-editor .cm-activeLineGutter,
-:root .text-diff-editor .cm-activeLine,
-:root .text-diff-editor .cm-activeLineGutter {
-  background: color-mix(in srgb, var(--text) 4%, transparent);
+:root :is(.shared-code-editor, .json-editor, .text-diff-editor) .cm-activeLine {
+  background: var(--workspace-editor-active-line, color-mix(in srgb, var(--text) 4%, transparent));
+}
+
+:root :is(.shared-code-editor, .json-editor, .text-diff-editor) .cm-activeLineGutter {
+  background: var(--workspace-editor-active-gutter, color-mix(in srgb, var(--text) 4%, transparent));
 }
 
 :root .shared-code-editor .cm-editor.cm-focused,

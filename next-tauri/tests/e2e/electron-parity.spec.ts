@@ -3343,6 +3343,32 @@ test('General, Appearance and Data Directory save immediately', async ({ page })
   await expect(settings.getByText('/opt/example/default-data/images', { exact: true })).toBeVisible()
 })
 
+test('dark tool canvases match in the shell, standalone views and HTTP response window', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+    general: { language: 'en-US' },
+    appearance: { theme: 'dark', interfaceStyle: 'modern', windowMaterial: 'solid' }
+  })))
+  const canvas = 'rgb(25, 26, 28)'
+  const checkEditor = async () => {
+    const editor = page.locator('.text-code-editor:visible').first()
+    await expect(editor.locator('.cm-editor')).toHaveCSS('background-color', canvas)
+    await expect(editor.locator('.cm-gutters')).toHaveCSS('background-color', canvas)
+    await expect(editor.locator('.cm-activeLine')).toHaveCSS('background-color', 'rgba(37, 38, 44, 0.5)')
+    await expect(editor.locator('.cm-activeLineGutter').first()).toHaveCSS('background-color', 'rgb(31, 32, 36)')
+  }
+  await page.goto('/')
+  await page.locator('.tool-nav').getByRole('button', { name: 'Code Runner', exact: true }).click()
+  await expect(page.locator('.sidebar')).toHaveCSS('background-color', 'rgb(36, 36, 38)')
+  await expect(page.locator('.runtime-workbench')).toHaveCSS('background-color', canvas)
+  await checkEditor()
+  await page.goto('/?surface=runtime')
+  await checkEditor()
+  await page.goto('/?surface=cron')
+  await expect(page.locator('.cron-fields input').first()).toHaveCSS('background-color', canvas)
+  await page.goto('/?surface=http-response')
+  await expect(page.locator('.http-response-window .cm-editor')).toHaveCSS('background-color', canvas)
+})
+
 test('runtime paths save from the settings page and refresh the open Code Runner', async ({ page }) => {
   await page.addInitScript(() => {
     const key = 'mootool-next-tauri:settings'
@@ -3395,11 +3421,25 @@ test('runtime paths save from the settings page and refresh the open Code Runner
   await expect(run).toBeEnabled()
   await run.click()
   await expect(page.locator('.runtime-stdout')).toHaveText('Node fixture output')
+  await page.getByRole('button', { name: 'Run Options', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Program arguments' }).fill('"unfinished')
+  await page.keyboard.press('Escape')
+  await run.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Runtime arguments contain an unclosed quote' })).toBeVisible()
+  await expect(page.locator('.runtime-stdout')).toHaveText('Node fixture output')
+  await expect(page.locator('.runtime-output-state')).toHaveText('Run completed')
 })
 
 test('Code Runner isolates language drafts and supports paired delimiters and line deletion', async ({ page }) => {
   await page.goto('/?surface=runtime')
   const editor = page.getByRole('textbox', { name: 'Runtime source' })
+  const path = page.locator('.runtime-command-path')
+  await expect(path).toHaveText('Java was not detected')
+  await page.setViewportSize({ width: 1120, height: 800 })
+  await expect(path).toBeHidden()
+  await expect(page.locator('.runtime-missing-banner')).toBeVisible()
+  await page.setViewportSize({ width: 1121, height: 800 })
+  await expect(path).toBeVisible()
   await editor.fill('java draft')
   await page.getByRole('tab', { name: 'Python', exact: true }).click()
   await expect(editor).not.toHaveText('java draft')
@@ -3468,12 +3508,13 @@ test('Code Runner keeps options per runtime and separates streamed output from t
   await source.fill('console.log("fixture")')
   await source.press('Control+Enter')
   const consoleOutput = page.getByRole('region', { name: 'Console output' })
+  await expect(consoleOutput.getByRole('status')).toHaveText('Running Node.js…')
   await expect(consoleOutput.getByText('first output', { exact: true })).toBeVisible()
   await expect(consoleOutput.getByText('first diagnostic', { exact: true })).toBeVisible()
   await expect(node).toBeDisabled()
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(consoleOutput.getByRole('status')).toHaveText('Run stopped')
-  await expect(consoleOutput).toContainText('node main.mjs')
+  await expect(consoleOutput).toContainText('Command: node main.mjs')
   await expect(consoleOutput).toContainText('20 ms')
   const submitted = await page.evaluate(() => JSON.parse(localStorage.getItem('runtime-run-fixture')!))
   expect(submitted).toMatchObject({
@@ -3493,6 +3534,14 @@ test('Code Runner keeps options per runtime and separates streamed output from t
   await page.keyboard.press('Escape')
   await languages.getByRole('tab', { name: 'Java / Groovy' }).click()
   await expect(javaModes.getByRole('tab', { name: 'Groovy' })).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).runtime?.options.node))
+    .toEqual({ arguments: "--name 'Moo Tool'", workingDirectory: '/opt/example/workspace' })
+  await page.reload()
+  await node.click()
+  await expect(source).toHaveText('console.log("fixture")')
+  await options.click()
+  await expect(programArguments).toHaveValue("--name 'Moo Tool'")
+  await expect(dialog.getByRole('textbox', { name: 'Working directory' })).toHaveValue('/opt/example/workspace')
 })
 
 async function openImageBatchFixture(page: Page, mode?: 'fail' | 'pause' | 'svg') {

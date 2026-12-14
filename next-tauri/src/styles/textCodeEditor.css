@@ -39,13 +39,13 @@
   --editor-caret: #ced0d6;
   --editor-matching-bracket: #43454a;
   --editor-invalid-bracket: #f75464;
-  --text-code-editor-background: #1e1f22;
+  --text-code-editor-background: var(--workspace-editor-background, #1e1f22);
   --text-code-editor-text: #bcbec4;
-  --text-code-editor-gutter: #313335;
+  --text-code-editor-gutter: var(--workspace-editor-background, #313335);
   --text-code-editor-line-number: #4b5059;
   --text-code-editor-active-number: #a1a3ab;
-  --text-code-editor-active-gutter: #26282e;
-  --text-code-editor-active-line: rgb(46 49 58 / 50%);
+  --text-code-editor-active-gutter: var(--workspace-editor-active-gutter, #26282e);
+  --text-code-editor-active-line: var(--workspace-editor-active-line, rgb(46 49 58 / 50%));
 }
 
 :root .shared-code-editor.text-code-editor .cm-editor {

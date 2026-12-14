@@ -1,5 +1,4 @@
 .runtime-workbench {
-  --runtime-success: light-dark(#21835a, #73d9aa);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -7,60 +6,49 @@
   min-height: 0;
   overflow: hidden;
   background: var(--surface);
-}
-
-.runtime-tabbar,
-.runtime-toolbar,
-.runtime-missing-banner {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
+  container: runtime / inline-size;
 }
 
 .runtime-tabbar {
-  padding-block: 3px 0;
+  display: grid;
+  grid-template-columns: auto minmax(32px, 1fr) max-content 30px;
+  align-items: end;
+  padding: 7px 9px 0;
+  background: var(--toolbar);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .runtime-tabs {
-  display: flex;
-  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(110px, auto));
 }
 
 .runtime-tabs > button {
   position: relative;
-  min-height: 36px;
-  padding: 0 clamp(10px, 2vw, 24px);
+  height: 35px;
+  padding: 0 16px;
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--text-muted);
   white-space: nowrap;
   font: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
 
 .runtime-tabs > button[aria-selected='true'] {
-  color: var(--text);
-  font-weight: 600;
+  color: var(--text-strong);
 }
 
 .runtime-tabs > button[aria-selected='true']::after {
   position: absolute;
-  right: 10px;
+  right: 12px;
   bottom: 0;
-  left: 10px;
+  left: 12px;
   height: 2px;
-  background: var(--accent);
+  border-radius: 2px;
+  background: var(--accent-strong);
   content: '';
-}
-
-.runtime-drag-zone,
-.runtime-toolbar-spacer,
-.runtime-missing-banner > span {
-  flex: 1 1 auto;
 }
 
 .runtime-drag-zone {
@@ -70,65 +58,103 @@
 .runtime-detection {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-width: 0;
-  margin-right: 4px;
-  color: var(--muted);
-  font-size: 11px;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--error-text);
+  background: var(--error-bg);
 }
 
-.runtime-detection[data-available='true'],
-.runtime-output-state[data-tone='success'] {
-  color: var(--runtime-success);
+.runtime-detection[data-available='true'] {
+  color: var(--success-text);
+  background: var(--success-bg);
+}
+
+.runtime-detect-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.runtime-detect-button:hover:not(:disabled) {
+  background: var(--control-hover);
 }
 
 .runtime-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 47px;
+  padding: 6px 9px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border-soft);
   overflow-x: auto;
 }
 
 .runtime-java-mode {
-  flex: 0 0 auto;
-  margin-right: 3px;
+  flex: none;
 }
 
-.runtime-control {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 11px;
+:root .runtime-java-mode .utility-segment {
+  padding-inline: 11px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root .runtime-toolbar > .tool-dialog-command,
+:root .runtime-missing-banner .tool-dialog-command {
+  flex: none;
+  padding-inline: 10px;
+  font-weight: 600;
   white-space: nowrap;
-  cursor: pointer;
 }
 
-.runtime-control:hover:not(:disabled) {
-  border-color: var(--accent);
+:root .runtime-toolbar > .primary-execution-button {
+  font-weight: 650;
 }
 
-.runtime-control--primary {
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
-  color: var(--accent-contrast, #fff);
+:root .runtime-toolbar > .icon-button {
+  width: 32px;
+  height: 34px;
+  flex: none;
+  box-shadow: none;
 }
 
-.runtime-control--icon {
-  padding: 0 7px;
-  border-color: transparent;
-  background: transparent;
+.runtime-toolbar > button svg,
+.runtime-detect-button svg {
+  width: 16px;
+  height: 16px;
 }
 
-.runtime-control:disabled,
-.runtime-tabs > button:disabled {
-  opacity: 0.45;
+.runtime-detection svg { width: 14px; height: 14px; }
+.runtime-missing-banner svg,
+.runtime-options-form svg { width: 15px; height: 15px; }
+
+.runtime-toolbar button:disabled,
+.runtime-tabs > button:disabled,
+.runtime-detect-button:disabled {
+  opacity: 0.4;
   cursor: default;
+}
+
+.runtime-toolbar-spacer,
+.runtime-missing-banner > span {
+  flex: 1;
+}
+
+.runtime-toolbar > .primary-execution-button:disabled {
+  opacity: 0.42;
 }
 
 .runtime-command-path,
@@ -140,20 +166,24 @@
 }
 
 .runtime-command-path {
-  flex-shrink: 0;
-  max-width: min(25vw, 280px);
-  color: var(--muted);
-  font: 10px var(--font-mono);
-}
-
-.runtime-missing-banner {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+  max-width: 280px;
+  color: var(--text-muted);
   font-size: 11px;
 }
 
+.runtime-missing-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  color: var(--error-text);
+  background: var(--error-bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--error-text) 22%, transparent);
+  font-size: 12px;
+}
+
 .runtime-workbench .runtime-workspace {
-  flex: 1 1 0;
+  flex: 1;
   min-height: 0;
 }
 
@@ -170,116 +200,158 @@
 }
 
 .runtime-output-pane {
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-soft);
 }
 
 .runtime-workspace[data-pane-layout='stacked'] > .runtime-output-pane {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-soft);
   border-left: 0;
 }
 
 .runtime-pane > header,
 .runtime-result-footer {
-  display: flex;
-  flex: 0 0 auto;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 32px;
   padding: 0 10px;
-  background: var(--surface-muted);
-  color: var(--muted);
+  background: var(--toolbar);
+  color: var(--text-muted);
   font-size: 11px;
 }
 
 .runtime-pane > header {
-  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--border-soft);
   font-weight: 600;
 }
 
-.runtime-pane > header span {
+.runtime-code-pane > header span {
   font-weight: 400;
 }
 
-.runtime-output-state[data-tone='error'],
-.runtime-stderr {
-  color: var(--danger);
+.runtime-output-state {
+  max-width: 70%;
+  font-weight: 500;
 }
+
+.runtime-output-state[data-tone='success'] { color: var(--success-text); }
+.runtime-output-state[data-tone='error'],
+.runtime-stderr { color: var(--error-text); }
 
 .runtime-editor-wrap,
 .runtime-output-scroll {
-  flex: 1 1 0;
+  flex: 1;
+}
+
+.runtime-code-editor {
+  --text-code-editor-size: 13px;
+  --text-code-line-height: 1.65;
+  --text-code-padding: 15px;
+  --text-code-inline-padding: 17px;
+}
+
+:root .runtime-code-editor.text-code-editor .cm-content {
+  padding-bottom: 24px;
 }
 
 .runtime-output-scroll {
   min-height: 0;
-  padding: 12px 14px;
+  padding: 15px 17px 24px;
   overflow: auto;
 }
 
 .runtime-output-scroll pre {
-  margin: 0 0 7px;
-  font: 12px/1.6 var(--font-mono);
+  margin: 0 0 12px;
+  font: 500 13px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+.runtime-stdout { color: var(--editor-text); }
 
 .runtime-output-empty {
   display: grid;
   min-height: 100%;
   margin: 0;
   place-items: center;
-  color: var(--subtle);
-  font-size: 11px;
+  color: var(--text-faint);
+  font-size: 12px;
 }
 
 .runtime-running {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 11px;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .runtime-result-footer {
-  justify-content: flex-start;
-  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  min-height: 30px;
+  border-top: 1px solid var(--border-soft);
 }
 
-.runtime-result-footer > span:first-child {
-  flex: 1;
-}
+.runtime-result-footer code { color: var(--text-body); }
 
 .runtime-options-form,
 .runtime-options-form label {
   display: grid;
-  gap: 6px;
+  gap: 7px;
 }
 
 .runtime-options-form {
-  gap: 16px;
+  gap: 18px;
+  font-size: 12px;
+  color: var(--text-body);
 }
 
 .runtime-options-form > div {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
   align-items: end;
   gap: 6px;
 }
 
-.runtime-options-form > div > label {
-  flex: 1;
+.runtime-options-form .icon-button {
+  width: 34px;
+  height: 34px;
+  background: var(--control);
+  color: var(--text-muted);
 }
 
-.runtime-options-form input {
+:root .runtime-options-form input {
   width: 100%;
   min-width: 0;
-  min-height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
+  min-height: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   background: var(--surface);
-  color: var(--text);
+  color: var(--text-body);
+  outline: none;
   font: inherit;
+}
+
+:root .runtime-options-form input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--desktop-control-focus);
+}
+
+@container runtime (width <= 1120px) {
+  .runtime-tabs { grid-template-columns: repeat(3, minmax(90px, auto)); }
+  .runtime-command-path { display: none; }
+}
+
+@container runtime (width < 600px) {
+  .runtime-tabs { grid-template-columns: repeat(3, auto); }
+  .runtime-tabs > button { padding-inline: 6px; }
+  .runtime-detection { padding-inline: 8px; }
 }
 
 @media (max-width: 760px) {
@@ -288,7 +360,7 @@
   }
 
   .runtime-workspace > .runtime-output-pane {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--border-soft);
     border-left: 0;
   }
 }
