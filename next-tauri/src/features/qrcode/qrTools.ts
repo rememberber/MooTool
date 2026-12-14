@@ -108,7 +108,11 @@ export async function recognizeQrDataUrl(dataUrl: string): Promise<string> {
     return new BrowserQRCodeReader(hints).decodeFromCanvas(canvas).getText()
   } catch {
     hints.set(DecodeHintType.PURE_BARCODE, true)
-    return new BrowserQRCodeReader(hints).decodeFromCanvas(canvas).getText()
+    try {
+      return new BrowserQRCodeReader(hints).decodeFromCanvas(canvas).getText()
+    } catch {
+      throw new QrToolError('notFound')
+    }
   }
 }
 

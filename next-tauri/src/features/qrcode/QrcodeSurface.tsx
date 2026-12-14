@@ -1,5 +1,4 @@
 import {
-  CheckCircle2,
   ClipboardPaste,
   Copy,
   Download,
@@ -7,8 +6,7 @@ import {
   History,
   QrCode,
   ScanLine,
-  Trash2,
-  TriangleAlert
+  Trash2
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -23,6 +21,9 @@ import { userFilesApi } from '../../platform/api/userFilesApi'
 import type { FuncHistoryRecord, SaveFuncHistoryInput } from '../../platform/contracts/localData'
 import { OPERATION_HISTORY_LIMIT } from '../../platform/contracts/history'
 import { CodeEditor } from '../../shared/CodeEditor'
+import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
+import { useToast } from '../../shared/ToastProvider'
+import '../../shared/toolDialog.css'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { errorMessage } from '../../shared/errors'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
@@ -44,7 +45,6 @@ import { qrcodeSessionDigest } from './qrcodeSession'
 import './qrcodeSurface.css'
 
 type QrcodeMessageKey = LocalizedMessageKey<typeof qrcodeMessages>
-type Notice = { key: QrcodeMessageKey; values?: MessageValues } | { raw: string }
 type QrTab = 'generate' | 'recognize' | 'history'
 
 export function QrcodeSurface() {
@@ -67,9 +67,7 @@ export function QrcodeSurface() {
   const [historyRevision, setHistoryRevision] = useState(0)
   const hydrated = useRef(false)
   const [decoded, setDecoded] = useState('')
-  const [notice, setNotice] = useState<Notice>({ key: 'notice.ready' })
-  const [failed, setFailed] = useState(false)
-  const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
+  const toast = useToast()
   const session = useMemo(() => ({
     digest: qrcodeSessionDigest(source, decoded, options),
     summary: t('session.summary', {
@@ -77,7 +75,7 @@ export function QrcodeSurface() {
       decode: t(decoded ? 'session.done' : 'session.waitDecode')
     })
   }), [decoded, options, png, source, t])
-  const { sessionId, reportError } = useToolSessionReport('qrcode', session.digest, session.summary)
+  const { reportError } = useToolSessionReport('qrcode', session.digest, session.summary)
   const recordOperation = useOperationHistory('qrcode')
   useOperationRestore('qrcode', (entry) => {
     restoreRecord(entry.inputText, entry.outputText, parseOperationMetadata(entry))
@@ -99,13 +97,10 @@ export function QrcodeSurface() {
     void localDataApi.listFuncHistory('qrCode').then((items) => {
       if (active) setHistory(items)
     }).catch((cause: unknown) => {
-      if (active) {
-        setNotice({ raw: errorMessage(cause) })
-        setFailed(true)
-      }
+      if (active) toast({ tone: 'error', message: errorMessage(cause) })
     })
     return () => { active = false }
-  }, [tab, historyRevision])
+  }, [tab, historyRevision, toast])
 
   async function run(action: () => Promise<void>): Promise<void> {
     if (running.current) return
@@ -140,7 +135,6 @@ export function QrcodeSurface() {
       setLogoDataUrl('')
       setLogoName('')
       setTab('generate')
-      succeed(image ? 'notice.generated' : 'notice.ready')
       return
     }
     setRecognitionFile(undefined)
@@ -148,7 +142,6 @@ export function QrcodeSurface() {
     setRecognitionName(input)
     setDecoded(output)
     setTab('recognize')
-    succeed('notice.decoded')
   }
 
   async function saveHistory(record: Omit<SaveFuncHistoryInput, 'funcType' | 'extraData'>,
@@ -221,7 +214,6 @@ export function QrcodeSurface() {
     return run(async () => {
       setLogoDataUrl(await readQrLogo(file))
       setLogoName(file.name)
-      succeed('notice.logoLoaded', { name: file.name })
     })
   }
 
@@ -236,7 +228,7 @@ export function QrcodeSurface() {
   function decodeClipboard(): Promise<void> {
     return run(async () => {
       const file = await clipboardApi.readImageFile()
-      if (!file) { failMessage('error.clipboardEmpty'); return }
+      if (!file) { toast({ tone: 'error', message: t('error.clipboardEmpty') }); return }
       await recognize(file, t('scan.clipboard'))
     })
   }
@@ -246,7 +238,7 @@ export function QrcodeSurface() {
       await clipboardApi.writeText(decoded)
       succeed('notice.copied')
     } catch {
-      failMessage('error.copy')
+      toast({ tone: 'error', message: t('error.copy') })
     }
   }
 
@@ -255,33 +247,19 @@ export function QrcodeSurface() {
   }
 
   function succeed(key: QrcodeMessageKey, values?: MessageValues): void {
-    setNotice({ key, values })
-    setFailed(false)
-  }
-
-  function failMessage(key: QrcodeMessageKey, values?: MessageValues): void {
-    setNotice({ key, values })
-    setFailed(true)
+    toast({ tone: 'success', message: t(key, values) })
   }
 
   function fail(cause: unknown): void {
-    if (cause instanceof QrToolError) setNotice({ key: `error.${cause.code}`, values: cause.values })
-    else setNotice({ raw: errorMessage(cause) })
-    setFailed(true)
+    const message = cause instanceof QrToolError ? t(`error.${cause.code}`, cause.values) : errorMessage(cause)
+    toast({ tone: 'error', message })
   }
 
   return (
-    <main className="utility-workbench qrcode-workbench">
-      <header className="utility-header">
-        <h1 className="visually-hidden">{t('title')}</h1>
-        <span className="utility-session">{t('session.label')} <code>{sessionId}</code></span>
-      </header>
-
-      <div className="qrcode-tabs" role="tablist" data-tauri-drag-region>
-        {(['generate', 'recognize', 'history'] as const).map((id) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{t(`tab.${id}`)}</button>
-        ))}
-      </div>
+    <main className="conversion-workbench qrcode-workbench">
+      <h1 className="visually-hidden">{t('title')}</h1>
+      <ConversionToolbar<QrTab> label={t('title')} active={tab} onChange={setTab}
+        labels={{ generate: t('tab.generate'), recognize: t('tab.recognize'), history: t('tab.history') }} />
       <input ref={logoPicker} type="file" accept="image/*" hidden aria-label={t('action.chooseLogo')} onChange={(event) => {
         const file = event.currentTarget.files?.[0]
         event.currentTarget.value = ''
@@ -297,7 +275,7 @@ export function QrcodeSurface() {
           <section className="qrcode-input-panel">
             <div className="qrcode-content-editor">
               <span>{t('compose.content')}</span>
-              <CodeEditor ariaLabel={t('compose.content')} value={source} onChange={setSource} className="qrcode-editor" />
+              <CodeEditor ariaLabel={t('compose.content')} value={source} onChange={setSource} className="text-code-editor conversion-editor" />
             </div>
             <div className="qrcode-options">
               <label>
@@ -348,7 +326,7 @@ export function QrcodeSurface() {
           </section>
           <section className="qrcode-result">
             <span>{t('scan.result')}</span>
-            <CodeEditor ariaLabel={t('scan.result')} value={decoded} readOnly className="qrcode-editor" />
+            <CodeEditor ariaLabel={t('scan.result')} value={decoded} readOnly className="text-code-editor conversion-editor" />
             <button className="qrcode-quiet-button" type="button" disabled={!decoded || busy} onClick={() => void copyDecoded()}><Copy size={14} />{t('action.copy')}</button>
           </section>
         </ResizableColumns>
@@ -368,11 +346,6 @@ export function QrcodeSurface() {
         </section>
       )}
 
-      <footer className={failed ? 'utility-status utility-status--error' : 'utility-status'}>
-        <span role="status">{failed ? <TriangleAlert /> : <CheckCircle2 />}{noticeText}</span>
-        <span>{t('footer.capabilities')}</span>
-        <code>{session.summary}</code>
-      </footer>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )

@@ -1,55 +1,3 @@
-.qrcode-tabs {
-  display: flex;
-  min-height: 45px;
-  flex: 0 0 auto;
-  align-items: flex-end;
-  gap: 2px;
-  padding: 7px 10px 0;
-  overflow-x: auto;
-  background: var(--toolbar);
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.qrcode-tabs button {
-  position: relative;
-  height: 37px;
-  padding: 0 14px;
-  color: var(--text-muted);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.qrcode-tabs button:hover {
-  color: var(--text-body);
-  background: var(--control);
-  border-radius: 6px 6px 0 0;
-}
-
-.qrcode-tabs button[aria-selected='true'] {
-  color: var(--text-strong);
-  font-weight: 600;
-}
-
-.qrcode-tabs button[aria-selected='true']::after {
-  position: absolute;
-  right: 12px;
-  bottom: 0;
-  left: 12px;
-  height: 2px;
-  background: var(--accent-strong);
-  content: '';
-}
-
-.qrcode-generate-layout,
-.qrcode-recognize-layout {
-  min-height: 0;
-  flex: 1 1 auto;
-}
-
 .qrcode-input-panel,
 .qrcode-preview-panel,
 .qrcode-recognize-source,
@@ -62,84 +10,27 @@
 .qrcode-input-panel,
 .qrcode-recognize-source {
   border-right: 1px solid var(--border-soft);
+  container: qr-source / inline-size;
+  overflow: auto;
 }
 
 .qrcode-content-editor {
   display: flex;
-  height: min(42%, 230px);
+  height: clamp(100px, 42%, 230px);
   flex-direction: column;
   gap: 7px;
   color: var(--text-muted);
   font-size: 12px;
 }
 
-.qrcode-content-editor > .qrcode-editor,
-.qrcode-result > .qrcode-editor {
-  flex: 1;
-  border: 1px solid var(--border-control);
-  border-radius: 6px;
+.qrcode-workbench .conversion-editor {
+  --text-code-editor-size: 12px;
+  --text-code-line-height: 1.6;
 }
 
-.qrcode-editor {
-  --qrcode-editor-bg: #ffffff;
-  --qrcode-editor-text: #080808;
-  --qrcode-editor-active: rgb(235 241 253 / 50%);
-  --qrcode-editor-gutter: #ffffff;
-  --qrcode-editor-gutter-active: #f5f8fe;
-  --qrcode-editor-gutter-text: #767a8a;
-}
-
-:root[data-theme='dark'] .qrcode-editor {
-  --qrcode-editor-bg: #1e1f22;
-  --qrcode-editor-text: #bcbec4;
-  --qrcode-editor-active: rgb(46 49 58 / 50%);
-  --qrcode-editor-gutter: #313335;
-  --qrcode-editor-gutter-active: #26282e;
-  --qrcode-editor-gutter-text: #a1a3ab;
-}
-
-.qrcode-workbench .qrcode-editor .cm-editor {
-  color: var(--qrcode-editor-text);
-  background: var(--qrcode-editor-bg);
-  font-family: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
-}
-
-.qrcode-editor .cm-scroller {
-  line-height: 1.6;
-}
-
-.qrcode-editor .cm-content {
-  padding: 14px 0;
-}
-
-.qrcode-editor .cm-line {
-  padding: 0 14px;
-}
-
-.qrcode-workbench .qrcode-editor .cm-gutters {
-  color: var(--qrcode-editor-gutter-text);
-  background: var(--qrcode-editor-gutter);
-  border-right-color: var(--qrcode-editor-gutter);
-}
-
-.qrcode-workbench .qrcode-editor .cm-lineNumbers .cm-gutterElement {
-  min-width: 42px;
-  box-sizing: border-box;
-  padding: 0 8px 0 4px;
-  text-align: right;
-}
-
-.qrcode-editor .cm-foldGutter {
-  display: none;
-}
-
-.qrcode-workbench .qrcode-editor .cm-activeLine {
-  background: var(--qrcode-editor-active);
-}
-
-.qrcode-workbench .qrcode-editor .cm-activeLineGutter {
-  background: var(--qrcode-editor-gutter-active);
+.qrcode-workbench .tool-dialog-command--primary {
+  padding-inline: 10px;
+  font-weight: 650;
 }
 
 .qrcode-options {
@@ -160,10 +51,11 @@
 }
 
 .qrcode-options input,
-.qrcode-options select {
+:root .qrcode-workbench .qrcode-options select:not([multiple]) {
   width: 100%;
   min-width: 0;
   height: 32px;
+  min-height: 32px;
   padding: 0 8px;
   color: var(--text-body);
   background: var(--surface);
@@ -226,7 +118,7 @@
 }
 
 .qrcode-preview-actions > button {
-  gap: 8px;
+  gap: 6px;
 }
 
 .qrcode-placeholder {
@@ -375,4 +267,31 @@
   margin: 0;
   place-items: center;
   color: var(--text-muted);
+}
+
+body:has(.qrcode-workbench) .toast-viewport {
+  --toast-bottom-inset: 72px;
+}
+
+@container qr-source (width < 440px) {
+  .qrcode-options {
+    grid-template-columns: minmax(0, 1fr) minmax(132px, 1fr);
+  }
+
+  .qrcode-logo-option {
+    grid-column: 1 / -1;
+  }
+}
+
+@container conversion (width < 761px) {
+  .qrcode-workbench > :is(.qrcode-generate-layout, .qrcode-recognize-layout) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(360px, 1fr) minmax(270px, 1fr);
+  }
+
+  .qrcode-input-panel,
+  .qrcode-recognize-source {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
 }

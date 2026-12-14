@@ -1,7 +1,8 @@
-import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
-import { ArrowLeft, ArrowRight, Copy, FileSearch, History, KeyRound, Play, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
+import { useToast } from '../../shared/ToastProvider'
+import { ArrowLeft, ArrowRight, Copy, FileSearch, KeyRound, Play, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
+import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { fileDigestApi } from '../../platform/api/fileDigestApi'
@@ -40,14 +41,10 @@ import {
 import { cryptoMessages } from './cryptoMessages'
 import './cryptoWorkspace.css'
 
-const tabs = ['symmetric', 'asymmetric', 'digest', 'base', 'random'] as const
-type CryptoTab = typeof tabs[number]
+type CryptoTab = 'symmetric' | 'asymmetric' | 'digest' | 'base' | 'random'
 type PairTab = 'symmetric' | 'asymmetric' | 'base'
 type CryptoPair = { plain: string; cipher: string }
 type RandomKind = 'uuid' | 'digits' | 'string' | 'password'
-type CryptoMessageKey = LocalizedMessageKey<typeof cryptoMessages>
-type CryptoNotice = { key: CryptoMessageKey; values?: MessageValues } | { raw: string }
-
 const digestNames = {
   md5: 'MD5', sha1: 'SHA-1', sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512', sm3: 'SM3'
 } satisfies Record<HashAlgorithm, string>
@@ -112,9 +109,7 @@ export function CryptoSurface() {
   const [baseAlgorithm, setBaseAlgorithm] = useState<BaseAlgorithm>('Base64')
   const [randomLength, setRandomLength] = useState(settings.tools.randomStringLength)
   const [randomValues, setRandomValues] = useState<Record<RandomKind, string>>({ uuid: '', digits: '', string: '', password: '' })
-  const [notice, setNotice] = useState<CryptoNotice>()
-  const [failed, setFailed] = useState(false)
-  const noticeText = notice ? ('raw' in notice ? notice.raw : t(notice.key, notice.values)) : ''
+  const toast = useToast()
   const pair = isPairTab(tab) ? pairs[tab] : undefined
 
   const session = useMemo(() => ({
@@ -140,7 +135,7 @@ export function CryptoSurface() {
     const metadata = parseOperationMetadata(entry)
     const historyTab = metadata.tab
     if (isPairTab(historyTab)) {
-      selectTab(historyTab)
+      setTab(historyTab)
       restorePairAlgorithm(historyTab, metadata.algorithm ?? metadata.baseAlgorithm)
       if (entry.inputText || entry.outputText) {
         const operation = metadata.operation ?? metadata.mode
@@ -155,20 +150,14 @@ export function CryptoSurface() {
     } else if (historyTab === 'aes' || historyTab === 'rsa' || historyTab === 'compatibility') {
       // Older operations can point to retired panels. Open the corresponding visible panel.
       if (historyTab === 'rsa' || metadata.compatibilityAlgorithm === 'sm2') {
-        selectTab('asymmetric')
+        setTab('asymmetric')
         setAsymAlgorithm(historyTab === 'rsa' ? 'RSA' : 'SM2')
       } else {
-        selectTab('symmetric')
+        setTab('symmetric')
         setSymAlgorithm(metadata.compatibilityAlgorithm === 'des' ? 'DES' : metadata.compatibilityAlgorithm === 'sm4' ? 'SM4' : 'AES')
       }
     }
   })
-
-  function selectTab(next: CryptoTab): void {
-    setTab(next)
-    setNotice(undefined)
-    setFailed(false)
-  }
 
   function updatePair(target: PairTab, field: keyof CryptoPair, value: string): void {
     setPairs((current) => ({ ...current, [target]: { ...current[target], [field]: value } }))
@@ -211,7 +200,6 @@ export function CryptoSurface() {
         ? symmetricEncrypt(symAlgorithm, plain, symKey)
         : symmetricDecrypt(symAlgorithm, cipher, symKey, legacyAes)
       savePairResult('symmetric', mode, mode === 'encrypt' ? plain : cipher, result, symAlgorithm, t(`action.${mode}`))
-      succeed(mode === 'encrypt' ? 'notice.symmetricEncrypted' : 'notice.symmetricDecrypted')
     } catch (cause) { fail(cause) }
   }
 
@@ -222,7 +210,7 @@ export function CryptoSurface() {
         const pair = generateAsymmetricKeyPair(asymAlgorithm, rsaBits)
         setPublicKey(pair.publicKey)
         setPrivateKey(pair.privateKey)
-        succeed('notice.keyPairGenerated')
+        toast({ tone: 'success', message: t('notice.keyPairGenerated') })
         recordOperation(t('action.generateKeys'), asymAlgorithm, 'success', { metadata: { tab: 'asymmetric', algorithm: asymAlgorithm, sensitive: true } })
       } catch (cause) { fail(cause) } finally { setAsymBusy(false) }
     }, 0)
@@ -233,8 +221,7 @@ export function CryptoSurface() {
     try {
       if (mode === 'verify') {
         const valid = verifySignature(asymAlgorithm, plain, cipher, publicKey)
-        setNotice({ key: valid ? 'notice.signatureValid' : 'notice.signatureInvalid' })
-        setFailed(!valid)
+        toast({ tone: valid ? 'success' : 'error', message: t(valid ? 'notice.signatureValid' : 'notice.signatureInvalid') })
         recordOperation(t('action.verify'), [asymAlgorithm, valid].join(' · '), valid ? 'success' : 'error', {
           metadata: { tab: 'asymmetric', algorithm: asymAlgorithm, sensitive: true }
         })
@@ -250,7 +237,6 @@ export function CryptoSurface() {
       const result = operations[mode]()
       const reversed = isReverse(mode)
       savePairResult('asymmetric', mode, reversed ? cipher : plain, result, asymAlgorithm, t(`action.${mode}`))
-      succeed(mode === 'sign' ? 'notice.signedContent' : reversed ? 'notice.asymmetricDecrypted' : 'notice.asymmetricEncrypted')
     } catch (cause) { fail(cause) }
   }
 
@@ -259,7 +245,6 @@ export function CryptoSurface() {
     try {
       const result = mode === 'encode' ? encodeBase(baseAlgorithm, plain) : decodeBase(baseAlgorithm, cipher)
       savePairResult('base', mode, mode === 'encode' ? plain : cipher, result, baseAlgorithm, t(`action.${mode}`))
-      succeed(mode === 'encode' ? 'notice.encoded' : 'notice.decoded', { algorithm: baseAlgorithm })
     } catch (cause) { fail(cause) }
   }
 
@@ -269,7 +254,6 @@ export function CryptoSurface() {
       const result = hashText(digestInput, hashAlgorithm)
       setDigestOutput(result)
       setDigestFileName('')
-      succeed('notice.digestDone', { algorithm: digestNames[hashAlgorithm] })
       recordOperation(t('operation.digest'), [digestNames[hashAlgorithm], digestInput.length].join(' · '), 'success', {
         inputText: digestInput, outputText: result, metadata: { tab: 'digest', hashAlgorithm }
       })
@@ -284,7 +268,6 @@ export function CryptoSurface() {
       if (!result || request !== digestRequest.current) return
       setDigestOutput(result.digest)
       setDigestFileName(result.name)
-      succeed('notice.fileDigest', { name: result.name, algorithm: digestNames[hashAlgorithm] })
       recordOperation(t('operation.fileDigest'), [result.name, digestNames[hashAlgorithm], result.digest].join(' · '), 'success', {
         outputText: result.digest, metadata: { tab: 'digest', operation: 'fileDigest', fileName: result.name, hashAlgorithm }
       })
@@ -296,7 +279,7 @@ export function CryptoSurface() {
 
   function restoreDigest(input: string, output: string, fileName: string, algorithm: unknown): void {
     digestRequest.current += 1
-    selectTab('digest')
+    setTab('digest')
     const restoredAlgorithm = (Object.keys(digestNames) as HashAlgorithm[]).find((key) => key === algorithm || digestNames[key] === algorithm)
     if (restoredAlgorithm) setHashAlgorithm(restoredAlgorithm)
     if (!fileName) setDigestInput(input)
@@ -307,7 +290,7 @@ export function CryptoSurface() {
   function persistRandomLength(length: number): void {
     setRandomLength(length)
     if (settingsReady && length !== settings.tools.randomStringLength) {
-      void saveSettings((current) => ({ ...current, tools: { ...current.tools, randomStringLength: length } }))
+      void saveSettings((current) => ({ ...current, tools: { ...current.tools, randomStringLength: length } })).catch(fail)
     }
   }
 
@@ -317,7 +300,6 @@ export function CryptoSurface() {
       const generators = { uuid: randomUuid, digits: randomDigits, string: randomString, password: randomPassword }
       const result = generators[kind](length)
       setRandomValues((current) => ({ ...current, [kind]: result }))
-      succeed(kind === 'uuid' ? 'notice.uuid' : 'notice.random')
       recordOperation(t('operation.random'), [kind, result.length].join(' · '), 'success', {
         outputText: result, metadata: { tab: 'random', randomKind: kind, randomLength: length }
       })
@@ -328,7 +310,7 @@ export function CryptoSurface() {
 
   function restoreRandom(kind: RandomKind | undefined, output: string, length: unknown): void {
     if (!kind) return
-    selectTab('random')
+    setTab('random')
     setRandomValues((current) => ({ ...current, [kind]: output }))
     if (kind !== 'uuid' && typeof length === 'number' && Number.isInteger(length) && length > 0) {
       setRandomLength(clampRandomLength(length))
@@ -338,19 +320,14 @@ export function CryptoSurface() {
   async function copyText(value: string): Promise<void> {
     try {
       await clipboardApi.writeText(value)
-      succeed('action.copied')
+      toast({ tone: 'success', message: t('action.copied') })
     } catch {
-      setNotice({ key: 'error.clipboard' })
-      setFailed(true)
+      toast({ tone: 'error', message: t('error.clipboard') })
     }
   }
 
-  function succeed(key: CryptoMessageKey, values?: MessageValues): void {
-    setNotice({ key, values })
-    setFailed(false)
-  }
-
   function rememberCrypto(summary: string, inputText: string, outputText: string, extraData: string): void {
+    if (!inputText.trim() && !outputText.trim()) return
     void localDataApi.saveFuncHistory({ funcType: 'crypto', summary, inputText, outputText, extraData }).catch(() => undefined)
   }
 
@@ -359,7 +336,7 @@ export function CryptoSurface() {
     const [historyTab, operation] = javaCryptoOperations.get(savedOperation) ?? [savedTab, savedOperation]
     const algorithm = record.summary.trim().split(/\s+/)[0]
     if (isPairTab(historyTab)) {
-      selectTab(historyTab)
+      setTab(historyTab)
       restorePairAlgorithm(historyTab, algorithm)
       restorePair(historyTab, record.inputText, record.outputText, isReverse(operation))
     } else if (historyTab === 'digest') {
@@ -371,8 +348,9 @@ export function CryptoSurface() {
   }
 
   function fail(cause: unknown): void {
-    setNotice(cause instanceof CryptoToolError ? { key: `error.${cause.code}` } : { raw: cause instanceof Error ? cause.message : String(cause) })
-    setFailed(true)
+    const message = cause instanceof CryptoToolError ? t(`error.${cause.code}`)
+      : cause instanceof Error ? cause.message : String(cause)
+    toast({ tone: 'error', message })
   }
 
   function renderPairEditor(target: PairTab, field: keyof CryptoPair, label: string) {
@@ -381,26 +359,15 @@ export function CryptoSurface() {
   }
 
   return (
-    <main className="crypto-workbench">
+    <main className="conversion-workbench crypto-workbench">
       <h1 className="visually-hidden">{t('title')}</h1>
-      <header className="crypto-tabs">
-        <div className="utility-segments" role="tablist">
-          {tabs.map((item) => (
-            <button className={tab === item ? 'utility-segment utility-segment--active' : 'utility-segment'}
-              type="button" role="tab" aria-selected={tab === item} key={item} onClick={() => selectTab(item)}>
-              {t(`tab.${item}`)}
-            </button>
-          ))}
-        </div>
-        <span className="crypto-tabs__drag" data-tauri-drag-region aria-hidden="true" />
-        {isPairTab(tab) && <div className="crypto-tabs__layout"><PaneLayoutButton stacked={stacked} onChange={setStacked} iconOnly /></div>}
-        <button className="toolbar-button" type="button" onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true })
-          setHistoryOpen(true)
-        }}><History size={14} />{t('action.history')}</button>
-      </header>
-      {noticeText && <p className={failed ? 'crypto-notice crypto-notice--error' : 'crypto-notice'}
-        role={failed ? 'alert' : 'status'}>{noticeText}</p>}
+      <ConversionToolbar<CryptoTab> label={t('title')} active={tab} onChange={setTab}
+        labels={{
+          symmetric: t('tab.symmetric'), asymmetric: t('tab.asymmetric'), digest: t('tab.digest'),
+          base: t('tab.base'), random: t('tab.random')
+        }}
+        stacked={stacked} onLayoutChange={isPairTab(tab) ? setStacked : undefined}
+        historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)} />
 
       {(tab === 'symmetric' || tab === 'base') && <section className="crypto-panel">
         <div className="crypto-options">
@@ -414,7 +381,7 @@ export function CryptoSurface() {
               <input value={symKey} spellCheck={false} onChange={(event) => setSymKey(event.target.value)} />
             </label>
             <p className="crypto-hint">{t(symAlgorithm === 'AES' ? 'hint.aesKey' : 'hint.symmetricKey')}</p>
-          </> : <label>{t('field.encoding')}
+          </> : <label>{t('field.compatibilityAlgorithm')}
             <select value={baseAlgorithm} onChange={(event) => setBaseAlgorithm(event.target.value as BaseAlgorithm)}>
               {baseAlgorithms.map((algorithm) => <option key={algorithm}>{algorithm}</option>)}
             </select>
@@ -427,10 +394,10 @@ export function CryptoSurface() {
           className="crypto-editor-grid" defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]}>
           {renderPairEditor(tab, 'plain', t('pane.plainText'))}
           <div className="crypto-actions">
-            <button className="primary-button" type="button" onClick={() => tab === 'symmetric' ? runSymmetric('encrypt') : runBase('encode')}>
+            <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={() => tab === 'symmetric' ? runSymmetric('encrypt') : runBase('encode')}>
               <ArrowRight className="pane-direction-arrow" size={14} />{t(tab === 'symmetric' ? 'action.encrypt' : 'action.encode')}
             </button>
-            <button className="secondary-button" type="button" onClick={() => tab === 'symmetric' ? runSymmetric('decrypt') : runBase('decode')}>
+            <button className="tool-dialog-command" type="button" onClick={() => tab === 'symmetric' ? runSymmetric('decrypt') : runBase('decode')}>
               <ArrowLeft className="pane-direction-arrow" size={14} />{t(tab === 'symmetric' ? 'action.decrypt' : 'action.decode')}
             </button>
           </div>
@@ -445,14 +412,14 @@ export function CryptoSurface() {
               {asymmetricAlgorithms.map((algorithm) => <option key={algorithm}>{algorithm}</option>)}
             </select>
           </label>
-          {asymAlgorithm === 'RSA' && <label>{t('field.keySize')}
+          <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={asymBusy} onClick={generateAsymKeys}>
+            <KeyRound size={14} />{t(asymBusy ? 'action.generating' : 'action.generateKeys')}
+          </button>
+          {asymAlgorithm === 'RSA' && <label className="crypto-options__bits">{t('field.keySize')}
             <select value={rsaBits} disabled={asymBusy} onChange={(event) => setRsaBits(Number(event.target.value))}>
               {[2048, 3072, 4096].map((bits) => <option key={bits} value={bits}>{bits}</option>)}
             </select>
           </label>}
-          <button className="primary-button" type="button" disabled={asymBusy} onClick={generateAsymKeys}>
-            <KeyRound size={14} />{t(asymBusy ? 'action.generating' : 'action.generateKeys')}
-          </button>
         </div>
         <ResizableColumns id="crypto-key-pair" stacked={stacked} className="crypto-key-pair"
           defaultSizes={[1, 1]} minPaneWidths={[260, 260]}>
@@ -466,7 +433,7 @@ export function CryptoSurface() {
         </ResizableColumns>
         <div className="crypto-action-row">
           {(['publicEncrypt', 'privateDecrypt', 'privateEncrypt', 'publicDecrypt', 'sign', 'verify'] as const).map((mode) => (
-            <button className="secondary-button" type="button" key={mode} onClick={() => runAsymmetric(mode)}
+            <button className="tool-dialog-command" type="button" key={mode} onClick={() => runAsymmetric(mode)}
               disabled={(mode === 'privateEncrypt' || mode === 'publicDecrypt') && asymAlgorithm !== 'RSA'}>
               {mode === 'verify' && <ShieldCheck size={14} />}{t(`action.${mode}`)}
             </button>
@@ -476,7 +443,7 @@ export function CryptoSurface() {
 
       {tab === 'digest' && <section className="crypto-panel">
         <div className="crypto-options">
-          <label>{t('field.digest')}
+          <label>{t('field.compatibilityAlgorithm')}
             <select value={hashAlgorithm} onChange={(event) => {
               digestRequest.current += 1
               setHashAlgorithm(event.target.value as HashAlgorithm)
@@ -484,8 +451,8 @@ export function CryptoSurface() {
               {Object.entries(digestNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
-          <button className="primary-button" type="button" onClick={runDigest}><Play size={14} />{t('action.textDigest')}</button>
-          <button className="secondary-button" type="button" onClick={() => void runFileDigest()}><FileSearch size={14} />{t('action.fileDigest')}</button>
+          <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={runDigest}><Play size={14} />{t('action.textDigest')}</button>
+          <button className="tool-dialog-command" type="button" onClick={() => void runFileDigest()}><FileSearch size={14} />{t('action.fileDigest')}</button>
           {digestFileName && <span className="crypto-digest-file" title={digestFileName}>{digestFileName}</span>}
         </div>
         <div className="crypto-digest">
@@ -500,13 +467,13 @@ export function CryptoSurface() {
 
       {tab === 'random' && <section className="random-generator">
         <label className="random-length">{t('field.length')}<input type="number" min={1} max={4096} value={randomLength}
-          onChange={(event) => setRandomLength(Number(event.target.value))} onBlur={() => persistRandomLength(clampRandomLength(randomLength))} /></label>
+          onChange={(event) => setRandomLength(Number(event.target.value))} /></label>
         {(['uuid', 'digits', 'string', 'password'] as const).map((kind) => (
           <section className="random-row" key={kind}>
             <span>{t(`random.${kind}`)}</span>
             <output>{randomValues[kind] || '—'}</output>
             <button className="toolbar-button" type="button" aria-label={t('action.copy')} disabled={!randomValues[kind]} onClick={() => void copyText(randomValues[kind])}><Copy size={14} /></button>
-            <button className="secondary-button" type="button" onClick={() => generateRandomValue(kind)}><RefreshCw size={14} />{t('action.generate')}</button>
+            <button className="tool-dialog-command" type="button" onClick={() => generateRandomValue(kind)}><RefreshCw size={14} />{t('action.generate')}</button>
           </section>
         ))}
       </section>}
@@ -531,10 +498,10 @@ function CryptoEditorPane({ label, value, onChange, onCopy, copyLabel }: {
     <section className="crypto-editor-pane">
       <header>
         <span>{label}</span>
-        {onCopy && <button className="toolbar-button" type="button" aria-label={copyLabel + ' ' + label}
-          disabled={!value} onClick={() => void onCopy(value)}><Copy size={14} /></button>}
+        {onCopy && <button className="crypto-editor-copy" type="button" aria-label={copyLabel + ' ' + label}
+          disabled={!value} onClick={() => void onCopy(value)}><Copy size={13} /></button>}
       </header>
-      <CodeEditor ariaLabel={label} value={value} onChange={onChange} className="crypto-code-editor" lineWrapping />
+      <CodeEditor ariaLabel={label} value={value} onChange={onChange} className="text-code-editor conversion-editor" />
     </section>
   )
 }

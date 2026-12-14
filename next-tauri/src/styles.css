@@ -5945,10 +5945,6 @@ main.http-workbench {
   color: var(--muted);
 }
 
-.qrcode-workbench {
-  grid-template-rows: auto auto minmax(300px, 1fr) auto;
-}
-
 .quick-note-recovery {
   display: flex;
   align-items: center;

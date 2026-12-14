@@ -64,6 +64,8 @@ async function generateQrcodePreview(page: Page): Promise<void> {
   await expect(preview).toBeVisible()
   await preview.evaluate((image: HTMLImageElement) => image.decode())
   await expect(generate).toBeEnabled()
+  await expect(page.getByRole('status').filter({ hasText: /二维码已生成|QR Code generated|QR コードを生成しました/ })).toBeVisible()
+  await page.locator('.toast--success .toast__dismiss').click()
 }
 
 test('main shell and compact navigation remain usable', async ({ page }) => {
@@ -327,7 +329,6 @@ test('Translation word book and history visual baselines', async ({ page }) => {
 test('QR recognition and history visual baselines', async ({ page }) => {
   await open(page, '/?surface=qrcode', 1192, 900)
   await generateQrcodePreview(page)
-  await expect(page.getByRole('status').filter({ hasText: '二维码已生成' })).toBeVisible()
   const png = await page.locator('.qrcode-preview-panel img').getAttribute('src')
   await page.getByRole('tab', { name: '识别', exact: true }).click()
   await page.locator('input[type="file"]').nth(1).setInputFiles({
@@ -336,6 +337,7 @@ test('QR recognition and history visual baselines', async ({ page }) => {
   const recognition = page.locator('.qrcode-recognize-layout')
   await expect(recognition.getByRole('textbox', { name: '识别结果' })).toHaveText('https://github.com/rememberber/MooTool')
   await expect(page.getByRole('status').filter({ hasText: '二维码识别完成' })).toBeVisible()
+  await page.locator('.toast--success .toast__dismiss').click()
   await expect(recognition).toHaveScreenshot('qrcode-recognize-zh-light.png', visualScreenshotOptions)
   await page.getByRole('tab', { name: '历史', exact: true }).click()
   const history = page.locator('.qrcode-history')

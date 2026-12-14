@@ -1073,6 +1073,10 @@
   align-self: stretch;
 }
 
+.conversion-toolbar__layout {
+  display: flex;
+}
+
 .conversion-toolbar__actions {
   display: flex;
   flex: 0 0 auto;
@@ -1283,7 +1287,7 @@
 }
 
 @container conversion (width < 761px) {
-  .conversion-toolbar__actions > .toolbar-button:first-child,
+  .conversion-toolbar__layout,
   .conversion-workbench .resize-separator {
     display: none;
   }
