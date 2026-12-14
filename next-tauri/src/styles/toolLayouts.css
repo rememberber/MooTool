@@ -292,6 +292,12 @@
   border-right: 1px solid var(--border-soft);
 }
 
+:root .quick-note-workbench .quick-note-editor-shell,
+:root .quick-note-workbench .quick-note-sidebar {
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .quick-note-workbench .quick-note-editor {
   position: relative;
   background: var(--workspace);
@@ -319,7 +325,6 @@
   inset-block: 0;
   inset-inline-end: 0;
   width: min(218px, calc(100% - 48px));
-  box-shadow: -12px 0 28px rgb(0 0 0 / 18%);
 }
 
 .quick-note-layout.workspace-panes--stacked > .quick-note-sidebar {
@@ -374,7 +379,7 @@
   gap: 6px;
   width: 100%;
   min-height: 34px;
-  padding-inline-end: 8px;
+  padding: 3px 7px;
   color: var(--text-body);
   background: transparent;
   border: 0;
@@ -384,11 +389,13 @@
   text-align: left;
 }
 
-.quick-note-tree__row:hover {
-  background: var(--navigation-hover, rgb(0 0 0 / 4%));
+.quick-note-tree__row:hover,
+.quick-note-tree__row--selected {
+  color: var(--text-strong);
+  background: var(--control);
 }
 
-.quick-note-tree__row--selected,
+
 .quick-note-tree__row--drop,
 .quick-note-tree--drop {
   color: var(--text-strong);

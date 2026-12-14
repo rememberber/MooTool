@@ -51,7 +51,7 @@
 :root .shared-code-editor.text-code-editor .cm-editor {
   color: var(--text-code-editor-text);
   background: var(--text-code-editor-background);
-  font-family: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--text-code-font-family, "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace);
   font-size: var(--text-code-editor-size, 12px);
 }
 
@@ -61,11 +61,12 @@
 }
 
 :root .shared-code-editor.text-code-editor .cm-content {
-  padding: var(--text-code-padding, 12px) 0;
+  padding: var(--text-code-padding, 12px) 0 var(--text-code-bottom-padding, var(--text-code-padding, 12px));
 }
 
 :root .shared-code-editor.text-code-editor .cm-line {
-  padding: 0 var(--text-code-inline-padding, var(--text-code-padding, 12px));
+  --line-inset: var(--text-code-inline-padding, var(--text-code-padding, 12px));
+  padding: 0 var(--text-code-right-padding, var(--line-inset)) 0 var(--line-inset);
 }
 
 :root .shared-code-editor.text-code-editor .cm-gutters {

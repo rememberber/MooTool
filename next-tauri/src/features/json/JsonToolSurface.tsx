@@ -113,6 +113,7 @@ const jsonHistorySummary: Partial<Record<JsonMessageKey, JsonMessageKey>> = {
 }
 
 const jsonEditorLayout = { id: 'json-two-pane', sizes: [190, 800], minimums: [150, 360] }
+const jsonOverlayLayout = { ...jsonEditorLayout, defaultLeftMaxWidth: 190 }
 const jsonInspectorLayout = { id: 'json-three-pane', legacyId: 'json-workbench', sizes: [190, 520, 280], minimums: [150, 360, 220] }
 
 function JsonIconAction({ label, ...props }: ComponentProps<'button'> & { label: string }) {
@@ -124,7 +125,7 @@ function JsonWorkspace({ inspectorVisible, children: [vault, editor, inspector] 
   children: [ReactElement, ReactElement, ReactElement]
 }) {
   return <WorkspacePanes className="json-workbench__content" layout={inspectorVisible ? jsonInspectorLayout : jsonEditorLayout}
-    compact={{ below: 1100, layout: jsonEditorLayout }} left={vault} editor={editor} right={inspectorVisible ? inspector : undefined} />
+    compact={{ below: 1100, layout: jsonOverlayLayout }} left={vault} editor={editor} right={inspectorVisible ? inspector : undefined} />
 }
 
 interface EditorMetrics {
@@ -1717,7 +1718,7 @@ export function JsonToolSurface() {
               onFind={findJsonAround} onClose={closeJsonFind}
               replace={{ text: replaceText, count: replacedCount, onChange: setReplaceText, onReplace: replaceJson }} />
           )}
-          <div ref={hostRef} className="json-editor" hidden={emptyWorkspace} onKeyDownCapture={(event) => {
+          <div ref={hostRef} className="json-editor shared-code-editor text-code-editor" hidden={emptyWorkspace} onKeyDownCapture={(event) => {
             if (event.nativeEvent.isComposing || !(event.metaKey || event.ctrlKey)) return
             if ((event.shiftKey && event.code === 'KeyF') || (event.metaKey && event.altKey && event.code === 'KeyL')) {
               event.preventDefault()

@@ -1423,7 +1423,7 @@ export function QuickNoteSurface() {
                     onReady={(view) => {
                       editorViewRef.current = view
                       return () => { editorViewRef.current = undefined }
-                    }} className="utility-code-editor"
+                    }} className="utility-code-editor text-code-editor quick-note-code-editor"
                     lineWrapping={draft.lineWrapping} language={editorLanguage} extensions={QUICK_NOTE_EDITOR_EXTENSIONS}
                     searchQuery={findVisible ? find : ''} searchOptions={findOptions} />
                   <NotePreview previewRef={previewRef} value={draft.content} html={previewHtml} onOpenLink={openPreviewLink} />

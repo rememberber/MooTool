@@ -1748,8 +1748,20 @@ test.describe('Vault tree actions', () => {
       await page.setViewportSize({ width: 760, height: 560 })
       await expect(locate).toBeInViewport()
       const rects = await buttons.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON()))
-      expect(rects.every((rect, index) => rect.top === rects[0].top && (index === 0 || rect.left - rects[index - 1].right === 3))).toBe(true)
-      expect(rects.at(-1)!.right).toBeLessThanOrEqual((await sidebar.boundingBox())!.x + (await sidebar.boundingBox())!.width)
+      const bounds = (await sidebar.boundingBox())!
+      expect(rects.at(-1)!.top).toBeGreaterThan(rects[0].top)
+      for (const [index, rect] of rects.entries()) {
+        expect(rect.width).toBe(32)
+        expect(rect.height).toBe(32)
+        expect(rect.right).toBeLessThanOrEqual(bounds.x + bounds.width)
+        if (index === 0) continue
+        const previous = rects[index - 1]
+        if (rect.top === previous.top) expect(rect.left - previous.right).toBe(3)
+        else {
+          expect(rect.left).toBe(rects[0].left)
+          expect(rect.top - previous.bottom).toBe(3)
+        }
+      }
     })
   }
 
@@ -1954,8 +1966,8 @@ test.describe('Quick Note file operations', () => {
     const color = toolbar.getByRole('button', { name: 'Note color' })
     const panel = page.getByRole('menu', { name: 'Note color' })
     const row = page.locator('[data-path="Work/Deep/A.md"]')
-    await expect(toolbar).toHaveCSS('height', '50px')
-    await expect(page.locator('.quick-note-content')).toHaveCSS('height', '822px')
+    await expect(toolbar).toHaveCSS('height', '51px')
+    await expect(page.locator('.quick-note-content')).toHaveCSS('height', '821px')
     expect(await toolbar.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0)
     await expect(toolbar.getByRole('tab')).toHaveCount(3)
     await expect(toolbar.getByRole('tab', { selected: true })).toHaveAccessibleName('Editor')
@@ -1966,9 +1978,13 @@ test.describe('Quick Note file operations', () => {
     await page.keyboard.press('Enter')
     await expect(color).toHaveAttribute('data-color', 'blue')
     await expect(color).toBeFocused()
+    await toolbar.locator('.quick-note-font-select').selectOption('Georgia')
     await toolbar.getByRole('spinbutton', { name: 'Font size' }).fill('18')
     await toolbar.getByRole('combobox', { name: 'Line spacing' }).selectOption('1.4')
-    await expect(page.locator('.quick-note-content .cm-scroller')).toHaveCSS('font-size', '18px')
+    const scroller = page.locator('.quick-note-content .cm-scroller')
+    await expect(scroller).toHaveCSS('font-size', '18px')
+    await expect(scroller).toHaveCSS('font-family', /^Georgia,/)
+    await expect(scroller).toHaveCSS('line-height', '41.58px')
     await expect(row.locator('span').last()).toHaveCSS('color', 'rgb(79, 131, 204)')
     await color.click()
     await expect(panel.getByRole('menuitemradio', { name: 'Blue' })).toBeFocused()
@@ -1979,6 +1995,8 @@ test.describe('Quick Note file operations', () => {
     await expect(color).toHaveAttribute('data-color', 'default')
     await row.click()
     await expect(color).toHaveAttribute('data-color', 'blue')
+    await expect(scroller).toHaveCSS('font-family', /^Georgia,/)
+    await expect(scroller).toHaveCSS('line-height', '41.58px')
     await expect(toolbar.getByRole('spinbutton')).toHaveValue('18')
     await expect(toolbar.getByRole('combobox', { name: 'Line spacing' })).toHaveValue('1.4')
     await page.locator('[data-path="Inbox"]').click()
@@ -6739,6 +6757,19 @@ test.describe('JSON background processing and dialogs', () => {
     })
   })
 
+  test('JSON applies the selected font to the live editor and keeps it after reload', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const scroller = page.locator('.json-editor .cm-scroller')
+    const font = page.locator('.json-toolbar .editor-font-select')
+    await expect(scroller).toHaveCSS('font-family', /^ui-monospace,/)
+    await font.selectOption('Georgia')
+    await expect(scroller).toHaveCSS('font-family', /^Georgia,/)
+    await expect(scroller.locator('.cm-line')).toHaveText('{"item":{"count":3}}')
+    await page.reload()
+    await expect(font).toHaveValue('Georgia')
+    await expect(scroller).toHaveCSS('font-family', /^Georgia,/)
+  })
+
   test('JSON formatting shortcuts use the toolbar format and preserve undo', async ({ page }) => {
     await page.goto('/?surface=json')
     const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
@@ -6752,6 +6783,22 @@ test.describe('JSON background processing and dialogs', () => {
     }
     await editor.press('ControlOrMeta+f')
     await expect(page.locator('.json-find input').first()).toBeFocused()
+  })
+
+  test('JSON overlay limits the default sidebar but keeps a manual resize', async ({ page }) => {
+    await page.setViewportSize({ width: 1080, height: 760 })
+    await page.goto('/?surface=json')
+    const toggle = page.locator('.json-toolbar').getByRole('button', { name: 'More tools' })
+    const vault = page.locator('.json-vault')
+    await toggle.click()
+    await expect(vault).toHaveCSS('width', '190px')
+    const divider = page.locator('.json-workbench__content').getByRole('separator')
+    await divider.press('ArrowRight')
+    await expect.poll(async () => (await vault.boundingBox())!.width).toBeCloseTo(206, 0)
+    await page.locator('.json-inspector input').first().press('Escape')
+    await expect(page.locator('.json-inspector')).toHaveCount(0)
+    await toggle.click()
+    await expect.poll(async () => (await vault.boundingBox())!.width).toBeCloseTo(206, 0)
   })
 
   test('JSON resizes the docked inspector and keeps undo when opening it in a compact window', async ({ page }) => {

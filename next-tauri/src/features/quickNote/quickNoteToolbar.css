@@ -1,7 +1,7 @@
 .quick-note-toolbar {
   display: flex;
   min-width: 0;
-  min-height: 50px;
+  min-height: 51px;
   align-items: center;
   gap: 5px;
   padding: 7px 8px;
@@ -26,11 +26,13 @@
   flex: 1 1 56px;
 }
 
-.quick-note-view-switch {
+:root .quick-note-toolbar .quick-note-view-switch {
   display: flex;
   flex: none;
   gap: 1px;
   padding: 2px;
+  border: 1px solid var(--border-soft);
+  box-shadow: none;
   border-radius: 7px;
   background: var(--control);
 }
@@ -93,8 +95,9 @@
   font-size: var(--tool-control-font-size, 13px);
 }
 
+.quick-note-toolbar select { padding-right: 10px; }
 .quick-note-toolbar .quick-note-syntax { min-width: 102px; }
-.quick-note-toolbar .quick-note-font-select { min-width: 94px; max-width: 148px; }
+.quick-note-toolbar .quick-note-font-select { width: 94px; }
 .quick-note-toolbar .quick-note-font-size { width: 54px; }
 .quick-note-toolbar .quick-note-line-spacing { width: 64px; }
 
@@ -192,13 +195,10 @@
 }
 
 @container note-editor (max-width: 990px) {
-  .quick-note-toolbar { gap: 3px; }
-  .quick-note-toolbar .quick-note-font-select { width: 110px; }
   .quick-note-toolbar__drag-zone { min-width: 12px; }
 }
 
 @container note-editor (max-width: 900px) {
   .quick-note-toolbar .quick-note-icon-button { width: 28px; }
-  .quick-note-toolbar .quick-note-font-select { width: 94px; }
   .quick-note-toolbar { gap: 2px; }
 }

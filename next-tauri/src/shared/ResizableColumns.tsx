@@ -6,6 +6,7 @@ import { normalizePaneSizeList, storedPaneSizes } from '../platform/contracts/se
 export interface PaneLayout {
   id?: string
   legacyId?: string
+  defaultLeftMaxWidth?: number
   sizes: readonly number[]
   minimums: readonly number[]
 }
@@ -64,7 +65,13 @@ export function ResizableColumns({
   const vertical = !single && (stacked || (isWorkspace && width < layout.minimums.reduce((a, b) => a + b, 0)))
   const enabled = !single && !vertical && !!key
   const saved = key ? storedPaneSizes(settings.layout.paneSizes, key, layout.legacyId, count) : null
-  const ratios = preview && preview.id === key ? preview.ratios : saved ?? normalizePaneSizeList(layout.sizes)
+  // Reserve room for the overlay without overriding a user-resized sidebar.
+  const defaults = normalizePaneSizeList(layout.sizes)
+  const limit = overlay?.defaultLeftMaxWidth
+  const initial = limit && count === 2 && width * defaults[0] > limit
+    ? normalizePaneSizeList([limit, width - limit])
+    : defaults
+  const ratios = preview && preview.id === key ? preview.ratios : saved ?? initial
 
   useLayoutEffect(() => {
     if (!isWorkspace || !host.current) return
@@ -127,7 +134,7 @@ export function ResizableColumns({
           role="separator" aria-label={t('layout.resizePanels')} aria-orientation="vertical"
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratios.slice(0, index + 1).reduce((a, b) => a + b, 0) * 100)}
           tabIndex={0}
-          onDoubleClick={() => persist(normalizePaneSizeList(layout.sizes))}
+          onDoubleClick={() => persist(initial)}
           onPointerDown={event => {
             if (event.button !== 0 || drag.current) return
             event.preventDefault()

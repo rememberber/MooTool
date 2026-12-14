@@ -38,15 +38,17 @@ async function open(
   path: string,
   width = 1366,
   height = 820,
-  appearance: { locale: Locale; theme: Theme; fontSize?: number } = { locale: 'zh-CN', theme: 'light' }
+  appearance: { locale: Locale; theme: Theme; fontSize?: number } = { locale: 'zh-CN', theme: 'light' },
+  storage: Record<string, string> = {}
 ) {
-  await page.addInitScript((value) => {
+  await page.addInitScript(({ appearance: value, storage }) => {
     window.localStorage.clear()
+    for (const [key, item] of Object.entries(storage)) window.localStorage.setItem(key, item)
     window.localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
       general: { language: value.locale },
       appearance: { theme: value.theme, fontSize: value.fontSize ?? 13, interfaceStyle: 'modern', unifiedBackground: true }
     }))
-  }, appearance)
+  }, { appearance, storage })
   await page.setViewportSize({ width, height })
   await page.goto(path)
   await page.addStyleTag({ content: stableCss })
@@ -373,16 +375,43 @@ test('JSON resizers and conversion panel are keyboard reachable', async ({ page 
   await expect(more).toBeFocused()
 })
 
-test('JSON visual path picker shows the selected subtree alongside its path', async ({ page }) => {
+async function mockJsonFile(page: Page) {
   await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath: '/fixtures/json',
         files: [{ relativePath: 'sample.json', sizeBytes: 84, modifiedAt: 1 }] });
       vaultApi.read = async relativePath => ({ relativePath, fingerprint: relativePath, modifiedAt: 1,
-        content: JSON.stringify({ name: 'MooTool', tools: [{ name: 'JSON', local: true }, { name: 'PDF', local: true }] }) });
+        content: JSON.stringify({ name: 'MooTool', tools: [{ name: 'JSON', local: true }, { name: 'PDF', local: true }] }, null, 2) });
     ` })
   })
+}
+
+test('JSON file workspace with the inspector open', async ({ page }) => {
+  await mockJsonFile(page)
+  await open(page, '/?surface=json', 1192, 900)
+  await expect(page.locator('.json-editor .cm-content')).toContainText('MooTool')
+  await page.locator('.json-toolbar').getByRole('button', { name: '更多工具' }).click()
+  await expect(page.locator('.json-inspector')).toBeVisible()
+  await expect(page.locator('.json-editor .cm-gutters')).toHaveCSS('width', '62px')
+  await expect(page.locator('#root')).toHaveScreenshot('json-file-inspector-zh-light.png', visualScreenshotOptions)
+})
+
+test('Quick Note file workspace with Markdown headings and lists', async ({ page }) => {
+  await open(page, '/?surface=quick-note', 1192, 900, { locale: 'zh-CN', theme: 'light' }, {
+    'mootool-next-tauri:quick-notes:v1': JSON.stringify([{
+      id: 'Sample.md', relativePath: 'Sample.md', title: 'Sample', syntax: 'text/markdown',
+      content: '# Sample\n\n## Tools\n\n- JSON\n- PDF\n\n**MooTool**',
+      fontName: 'ui-monospace', fontSize: 14, lineSpacing: 1, createdAt: 1, updatedAt: 1
+    }])
+  })
+  await expect(page.locator('.quick-note-content .cm-content')).toContainText('MooTool')
+  await expect(page.locator('.quick-note-content .cm-gutters')).toHaveCSS('width', '58px')
+  await expect(page.locator('#root')).toHaveScreenshot('quick-note-file-zh-light.png', visualScreenshotOptions)
+})
+
+test('JSON visual path picker shows the selected subtree alongside its path', async ({ page }) => {
+  await mockJsonFile(page)
   await open(page, '/?surface=json')
   await page.getByRole('button', { name: '更多工具', exact: true }).click()
   await page.getByRole('button', { name: '可视化选择' }).click()
