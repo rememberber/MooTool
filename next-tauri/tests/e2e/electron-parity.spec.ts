@@ -4595,7 +4595,12 @@ test('PDF confirms splitting, explains both tabs, and exports pages in the chose
   const split = await splitDownload
   expect(split.suggestedFilename()).toBe('report_split.pdf')
   expect(await pageWidths(await split.path())).toEqual([100, 300])
-  await expect(page.getByText('Split complete, 2 pages written')).toBeVisible()
+  const summary = page.locator('.pdf-operation-summary')
+  await expect(summary).toHaveText('Split complete, 2 pages written')
+  await expect(page.locator('.toast--success')).toContainText('Split complete, 2 pages written')
+  await startSplit.click()
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(summary).toHaveText('Split complete, 2 pages written')
   await page.getByRole('button', { name: 'Copy path report_split.pdf' }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('report_split.pdf')
 
@@ -4613,7 +4618,87 @@ test('PDF confirms splitting, explains both tabs, and exports pages in the chose
   const merge = await mergeDownload
   expect(merge.suggestedFilename()).toBe('merge.pdf')
   expect(await pageWidths(await merge.path())).toEqual([400, 500, 300, 100])
-  await expect(page.getByText('Merge complete, 4 pages')).toBeVisible()
+  await expect(summary).toHaveText('Merge complete, 4 pages')
+  await expect(page.locator('.toast--success').filter({ hasText: 'Merge complete, 4 pages' })).toBeVisible()
+})
+
+test('PDF reports each saved file, locks the commit and cancels only selected merge rows', async ({ page }) => {
+  const document = await PDFDocument.create()
+  document.addPage()
+  const buffer = Buffer.from(await document.save())
+  const files = ['one.pdf', 'two.pdf', 'three.pdf'].map(name => ({ name, mimeType: 'application/pdf', buffer }))
+  await page.route('**/src/platform/api/pdfFilesApi.ts*', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const begin = pdfFilesApi.begin
+      pdfFilesApi.begin = async names => {
+        if (names[0] === 'merge.pdf') return null
+        const session = await begin(names)
+        session.finish = async onSaved => {
+          onSaved({ jobId: 'split', phase: 'saving', completed: 1, total: 2, name: names[0] })
+          await new Promise(resolve => window.addEventListener('finish-saving', resolve, { once: true }))
+          return names
+        }
+        return session
+      }
+    ` })
+  })
+  await page.goto('/?surface=pdf')
+  const picker = page.locator('input[type=file]')
+  await picker.setInputFiles(files.slice(0, 2))
+  await expect(page.locator('.pdf-status')).toHaveText(['Ready', 'Ready'])
+  await page.getByRole('button', { name: 'Start split' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
+  const saving = page.getByRole('progressbar', { name: 'Saving PDFs' })
+  await expect(saving).toHaveAttribute('value', '1')
+  await expect(saving).toHaveAttribute('max', '2')
+  await expect(page.locator('.pdf-output-strip--progress')).toContainText('1/2')
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled()
+  await expect(page.getByRole('tab', { name: 'Merge PDF' })).toBeDisabled()
+  await expect(page.locator('.pdf-status')).toHaveText(['Running', 'Running'])
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-saving')))
+  await expect(page.locator('.pdf-status')).toHaveText(['Done', 'Done'])
+  await expect(page.locator('.pdf-output-item')).toHaveCount(2)
+  await page.getByRole('tab', { name: 'Merge PDF' }).click()
+  await picker.setInputFiles(files)
+  await page.getByLabel('Select two.pdf').uncheck()
+  await page.getByRole('button', { name: 'Start merge' }).click()
+  await expect(page.locator('.pdf-status')).toHaveText(['Cancelled', 'Ready', 'Cancelled'])
+  await expect(page.locator('.pdf-operation-summary')).toHaveText('Cancelled')
+  await expect(page.locator('.pdf-output-item')).toHaveCount(0)
+  await expect(page.getByLabel('two.pdf Merge pages')).toBeEditable()
+})
+
+test('PDF keeps a failed range visible until a corrected export succeeds', async ({ page }) => {
+  const document = await PDFDocument.create()
+  document.addPage([100, 300])
+  document.addPage([200, 300])
+  await page.goto('/?surface=pdf')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'sheets.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await document.save())
+  })
+  await page.getByLabel('sheets.pdf Split rule').selectOption('custom')
+  const pages = page.getByLabel('sheets.pdf Output pages')
+  const start = page.getByRole('button', { name: 'Start split' })
+  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true })
+  await pages.fill('3')
+  await start.click()
+  await confirm.click()
+  const summary = page.locator('.pdf-operation-summary')
+  await expect(summary).toHaveAttribute('role', 'alert')
+  await expect(page.locator('.pdf-status')).toHaveText('Error')
+  await expect(page.locator('.toast--error')).toContainText('Page range is outside 1-2')
+  await page.locator('.toast--error .toast__dismiss').click()
+  await expect(summary).toHaveText('Error')
+  await expect(page.locator('.pdf-output-item')).toHaveCount(0)
+  await pages.fill('2')
+  await start.click()
+  const download = page.waitForEvent('download')
+  await confirm.click()
+  const output = await PDFDocument.load(await readFile(await (await download).path()))
+  expect(output.getPages().map(item => item.getWidth())).toEqual([200])
+  await expect(summary).toHaveAttribute('role', 'status')
+  await expect(page.locator('.pdf-status')).toHaveText('Done')
 })
 
 test('PDF export errors stay available for copying and dismissal', async ({ page, context }) => {
@@ -4650,7 +4735,7 @@ test('PDF export errors stay available for copying and dismissal', async ({ page
   await expect(errors.locator('.toast__message')).toHaveText([openMessage, revealMessage])
 
   await output.getByRole('button', { name: 'Copy path report_split.pdf' }).click()
-  const success = page.locator('.toast-viewport').getByRole('status')
+  const success = page.locator('.toast-viewport').getByRole('status').filter({ hasText: 'Output path copied' })
   await expect(success).toContainText('Output path copied')
   await page.clock.fastForward(6_000)
   await expect(success).toHaveCount(0)

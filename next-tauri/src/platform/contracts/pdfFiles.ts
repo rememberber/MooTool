@@ -1,7 +1,15 @@
+export interface PdfSaveProgress {
+  jobId: string
+  phase: 'saving'
+  completed: number
+  total: number
+  name: string
+}
+
 export interface PdfExportSession {
   targetPaths: string[]
   write(fileIndex: number, bytes: Uint8Array, onProgress?: (writtenBytes: number) => void): Promise<void>
-  finish(): Promise<string[]>
+  finish(onSaved?: (progress: PdfSaveProgress) => void): Promise<string[]>
   cancel(): Promise<void>
 }
 

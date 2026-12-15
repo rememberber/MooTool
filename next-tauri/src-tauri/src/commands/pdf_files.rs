@@ -11,12 +11,13 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use tauri::{Manager, ipc::Channel};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     contracts::{error::AppResult, tool_webview::ManagedToolId},
     repositories::settings::SettingsRepository,
+    state::ToolWebviewManager,
 };
 
 const MAX_FILES: usize = 20;
@@ -228,7 +229,8 @@ pub async fn begin_pdf_export(
         validate_pdf_name(name)?;
     }
 
-    let allow_overwrite = split_sources.is_none();
+    let acceptance = app.try_state::<super::native_acceptance::NativeAcceptanceConfig>();
+    let allow_overwrite = split_sources.is_none() && acceptance.is_none();
     let targets = if let Some(paths) = split_sources {
         if paths.len() != names.len() {
             return Err("each split PDF must reference its selected source".into());
@@ -238,10 +240,11 @@ pub async fn begin_pdf_export(
             authorize_source(&manager, path)?;
         }
         split_export_targets(&paths)?
+    } else if names.len() != 1 {
+        return Err("a merge produces a single PDF".into());
+    } else if let Some(config) = acceptance {
+        vec![config.data_root.join("pdf-fixtures/merge.pdf")]
     } else {
-        if names.len() != 1 {
-            return Err("a merge produces a single PDF".into());
-        }
         let mut dialog = app
             .dialog()
             .file()
@@ -358,20 +361,51 @@ pub fn write_pdf_export_chunk(
     Ok(file.written)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfSaveProgress {
+    job_id: String,
+    phase: &'static str,
+    completed: usize,
+    total: usize,
+    name: String,
+}
+
 #[tauri::command]
-pub fn finish_pdf_export(
+pub async fn finish_pdf_export(
     webview: tauri::Webview,
     manager: tauri::State<'_, PdfExportManager>,
     session_id: String,
+    progress: Channel<PdfSaveProgress>,
 ) -> AppResult<Vec<String>> {
+    ensure_pdf_view(webview.label())?;
+    let workspaces = webview.state::<ToolWebviewManager>();
+    let instance = workspaces
+        .instance(ManagedToolId::Pdf)
+        .ok_or("PDF workspace is closed")?;
     let session = take_session(&manager, &session_id, webview.label())?
         .ok_or("PDF export session is unavailable or expired")?;
-    let paths = finish_session(session)?;
-    manager
+    // Once a commit starts it must finish, even if the original WebView closes.
+    let paths = tauri::async_runtime::spawn_blocking(move || {
+        finish_session(session, |completed, total, path| {
+            let _ = progress.send(PdfSaveProgress {
+                job_id: session_id.clone(),
+                phase: "saving",
+                completed,
+                total,
+                name: path.display().to_string(),
+            });
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let mut outputs = manager
         .outputs
         .lock()
-        .map_err(|_| "PDF output manager lock is poisoned")?
-        .insert(webview.label().into(), paths.clone());
+        .map_err(|_| "PDF output manager lock is poisoned")?;
+    if workspaces.instance(ManagedToolId::Pdf) == Some(instance) {
+        outputs.insert(webview.label().into(), paths.clone());
+    }
     Ok(paths)
 }
 
@@ -440,7 +474,10 @@ fn recent_output(manager: &PdfExportManager, owner: &str, path: &str) -> AppResu
     Ok(path)
 }
 
-fn finish_session(mut session: PdfExportSession) -> Result<Vec<String>, String> {
+fn finish_session(
+    mut session: PdfExportSession,
+    mut on_saved: impl FnMut(usize, usize, &Path),
+) -> Result<Vec<String>, String> {
     if session.files.iter().any(|file| file.written == 0) {
         return Err("each PDF export file must contain data".into());
     }
@@ -453,7 +490,8 @@ fn finish_session(mut session: PdfExportSession) -> Result<Vec<String>, String> 
         validate_pdf_header(file.temporary.path())?;
     }
 
-    let mut exported = Vec::with_capacity(session.files.len());
+    let total = session.files.len();
+    let mut exported = Vec::with_capacity(total);
     for file in session.files {
         let target = file.target.clone();
         if let Err(error) = persist_pdf(file.temporary, &target, session.allow_overwrite) {
@@ -462,6 +500,7 @@ fn finish_session(mut session: PdfExportSession) -> Result<Vec<String>, String> 
             }
             return Err(error);
         }
+        on_saved(exported.len() + 1, total, &target);
         exported.push(target);
     }
     Ok(exported
@@ -648,9 +687,49 @@ mod tests {
                 written: 13,
             }],
         };
-        let paths = finish_session(session).unwrap();
+        let paths = finish_session(session, |completed, total, path| {
+            assert_eq!((completed, total), (1, 1));
+            assert_eq!(path, target);
+            assert_eq!(fs::read(path).unwrap(), b"%PDF-1.7\nbody");
+        })
+        .unwrap();
         assert_eq!(paths, vec![target.display().to_string()]);
         assert_eq!(fs::read(target).unwrap(), b"%PDF-1.7\nbody");
+    }
+
+    #[test]
+    fn reports_only_saved_pdfs_and_rolls_back_if_an_output_becomes_occupied() {
+        let directory = tempfile::tempdir().unwrap();
+        let targets = ["first.pdf", "second.pdf"].map(|name| directory.path().join(name));
+        let files = targets
+            .iter()
+            .map(|target| {
+                let mut temporary = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+                temporary.write_all(b"%PDF-1.7\nbody").unwrap();
+                PdfExportFile {
+                    target: target.clone(),
+                    temporary,
+                    written: 13,
+                }
+            })
+            .collect();
+        let session = PdfExportSession {
+            owner: "pdf".into(),
+            created_at: Instant::now(),
+            total_written: 26,
+            allow_overwrite: false,
+            files,
+        };
+        let mut saved = Vec::new();
+        let result = finish_session(session, |completed, total, path| {
+            assert!(path.is_file());
+            saved.push((completed, total, path.to_owned()));
+            fs::write(&targets[1], b"foreign").unwrap();
+        });
+        assert!(result.is_err());
+        assert_eq!(saved, vec![(1, 2, targets[0].clone())]);
+        assert!(!targets[0].exists());
+        assert_eq!(fs::read(&targets[1]).unwrap(), b"foreign");
     }
 
     #[test]

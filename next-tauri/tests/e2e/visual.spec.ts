@@ -1,5 +1,6 @@
 import { mockBatchRename } from './batchRenameFixture'
 import { expect, test, type Page } from '@playwright/test'
+import { PDFDocument } from 'pdf-lib'
 
 type Locale = 'zh-CN' | 'en-US' | 'ja-JP'
 type Theme = 'light' | 'dark'
@@ -190,6 +191,26 @@ for (const surface of productSurfaces) {
       })))).toEqual([])
   })
 }
+
+test('PDF split queue and completed outputs in dark mode', async ({ page }) => {
+  const pdf = await PDFDocument.create({ updateMetadata: false })
+  pdf.addPage([100, 500])
+  pdf.addPage([200, 500])
+  const buffer = Buffer.from(await pdf.save())
+  await open(page, '/?surface=pdf', 1080, 900, { locale: 'en-US', theme: 'dark' })
+  await page.locator('input[type=file]').setInputFiles(['Report.pdf', 'Appendix.pdf'].map(name => ({
+    name, mimeType: 'application/pdf', buffer
+  })))
+  await page.getByLabel('Appendix.pdf Split rule').selectOption('custom')
+  await page.getByLabel('Appendix.pdf Output pages').fill('2')
+  await page.getByRole('button', { name: 'Start split' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.locator('.pdf-output-item')).toHaveCount(2)
+  await expect(page.locator('.pdf-status')).toHaveText(['Done', 'Done'])
+  await page.locator('.toast--success .toast__dismiss').click()
+  await page.mouse.move(0, 0)
+  await expect(page.locator('#root')).toHaveScreenshot('pdf-split-results.png', visualScreenshotOptions)
+})
 
 test('Batch Rename conflict rows and warning in dark mode', async ({ page }) => {
   await mockBatchRename(page)

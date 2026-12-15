@@ -670,7 +670,7 @@ async fn exercise_tool(
     }
     if tool_id == ManagedToolId::Pdf {
         wait_for_session(state.inner(), tool_id).await?;
-        verify_pdf_split(app, state.inner()).await?;
+        verify_pdf_exports(app, state.inner()).await?;
     }
     if tool_id == ManagedToolId::Http {
         wait_for_session(state.inner(), tool_id).await?;
@@ -1261,7 +1261,7 @@ async fn verify_http_response_windows(app: &AppHandle) -> Result<(), String> {
     first.window().close().map_err(|error| error.to_string())
 }
 
-async fn verify_pdf_split(app: &AppHandle, state: &ToolWebviewManager) -> Result<(), String> {
+async fn verify_pdf_exports(app: &AppHandle, state: &ToolWebviewManager) -> Result<(), String> {
     let tool_id = ManagedToolId::Pdf;
     let webview = app
         .get_webview(tool_id.webview_label())
@@ -1269,7 +1269,7 @@ async fn verify_pdf_split(app: &AppHandle, state: &ToolWebviewManager) -> Result
     webview
         .eval("document.querySelector('.pdf-toolbar button').click()")
         .map_err(|error| error.to_string())?;
-    wait_for_pdf_rows(state, "ready").await?;
+    wait_for_pdf_rows(state, "split", "ready").await?;
     let split = "document.querySelector('.pdf-toolbar button.primary-command')";
     let confirm = "document.querySelector('dialog[open] button[type=submit]')";
     webview
@@ -1304,7 +1304,7 @@ async fn verify_pdf_split(app: &AppHandle, state: &ToolWebviewManager) -> Result
     webview
         .eval(format!("{confirm}.click()"))
         .map_err(|error| error.to_string())?;
-    wait_for_pdf_rows(state, "done").await?;
+    wait_for_pdf_rows(state, "split", "done").await?;
     let fixture = app
         .state::<NativeAcceptanceConfig>()
         .data_root
@@ -1320,16 +1320,54 @@ async fn verify_pdf_split(app: &AppHandle, state: &ToolWebviewManager) -> Result
         existing == b"existing output",
         "split replaced the existing PDF output",
     )?;
-    Ok(())
+
+    webview
+        .eval("document.querySelector('#pdf-tab-merge').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            "document.querySelector('#pdf-tab-merge')?.getAttribute('aria-selected') === 'true'",
+        )
+        .await?,
+        "PDF did not switch to the merge queue",
+    )?;
+    webview
+        .eval("document.querySelector('.pdf-toolbar button').click()")
+        .map_err(|error| error.to_string())?;
+    wait_for_pdf_rows(state, "merge", "ready").await?;
+    webview
+        .eval("document.querySelector('.pdf-order button:enabled').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&webview,
+            "document.querySelector('.pdf-file-cell strong')?.title.replaceAll(String.fromCharCode(92), '/').endsWith('/second/Report.PDF')"
+        ).await?,
+        "PDF merge could not reorder two files with the same name",
+    )?;
+    webview
+        .eval("document.querySelector('.pdf-toolbar .primary-command').click()")
+        .map_err(|error| error.to_string())?;
+    wait_for_pdf_rows(state, "merge", "done").await?;
+    require(
+        wait_for_webview_predicate(&webview,
+            "document.querySelectorAll('.pdf-output-item').length === 1 && document.querySelector('.pdf-output-item code')?.title.endsWith('merge.pdf')"
+        ).await?,
+        "PDF merge did not replace the recent split outputs",
+    )
 }
 
-async fn wait_for_pdf_rows(state: &ToolWebviewManager, status: &str) -> Result<(), String> {
+async fn wait_for_pdf_rows(
+    state: &ToolWebviewManager,
+    queue: &str,
+    status: &str,
+) -> Result<(), String> {
     let started_at = Instant::now();
     while started_at.elapsed() < SESSION_TIMEOUT {
         let snapshot = state.snapshot(ManagedToolId::Pdf);
         if let Ok(digest) = serde_json::from_str::<serde_json::Value>(&snapshot.state_digest)
             && digest["busy"] == false
-            && let Some(rows) = digest["split"].as_array()
+            && let Some(rows) = digest[queue].as_array()
             && rows.len() == 2
             && rows.iter().all(|row| row[3] == status)
         {
@@ -1337,7 +1375,9 @@ async fn wait_for_pdf_rows(state: &ToolWebviewManager, status: &str) -> Result<(
         }
         sleep(Duration::from_millis(100)).await;
     }
-    Err(format!("PDF fixtures did not reach status {status}"))
+    Err(format!(
+        "PDF {queue} fixtures did not reach status {status}"
+    ))
 }
 
 async fn wait_for_quick_note_fixture(

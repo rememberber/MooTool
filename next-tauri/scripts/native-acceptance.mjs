@@ -50,11 +50,11 @@ try {
     throw new Error(`10 MiB JSON performance benchmark failed with exit code ${jsonPerformance.status ?? 1}`)
   }
 
-  const pdf = await PDFDocument.create()
-  pdf.addPage()
-  pdf.addPage()
-  const source = await pdf.save()
-  for (const directory of ['first', 'second']) {
+  for (const [directory, width] of [['first', 100], ['second', 300]]) {
+    const pdf = await PDFDocument.create()
+    pdf.addPage([width, 500])
+    pdf.addPage([width + 100, 500])
+    const source = await pdf.save()
     const folder = join(dataRoot, 'pdf-fixtures', directory)
     await mkdir(folder, { recursive: true })
     await writeFile(join(folder, 'Report.PDF'), source)
@@ -108,6 +108,17 @@ try {
   if (outcome.code !== 0 || !report.passed) {
     const failures = Array.isArray(report.failures) ? report.failures.join('\n- ') : 'unknown failure'
     throw new Error(`Native acceptance failed (code ${outcome.code}, signal ${outcome.signal})\n- ${failures}\n${stderr}`)
+  }
+  for (const [name, expected] of [
+    ['first/report_split-2.pdf', [100]],
+    ['second/report_split.pdf', [300]],
+    ['merge.pdf', [300, 400, 100, 200]]
+  ]) {
+    const output = await PDFDocument.load(await readFile(join(dataRoot, 'pdf-fixtures', name)))
+    const widths = output.getPages().map(page => page.getWidth())
+    if (widths.join() !== expected.join()) {
+      throw new Error(`Unexpected PDF pages in ${name}: ${widths.join(', ')}`)
+    }
   }
 
   report.performance.json10Mib = JSON.parse(await readFile(jsonPerformancePath, 'utf8'))

@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core'
-import type { NativePdfSource, PdfFilesApi } from '../contracts/pdfFiles'
+import { Channel, invoke } from '@tauri-apps/api/core'
+import type { NativePdfSource, PdfFilesApi, PdfSaveProgress } from '../contracts/pdfFiles'
 
 interface NativePdfExportPlan { sessionId: string; targetPaths: string[] }
 
@@ -7,7 +7,12 @@ const CHUNK_BYTES = 512 * 1024
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
 
-export function createPdfFilesApi(call: Invoke = invoke): PdfFilesApi {
+interface SaveChannel { onmessage: (progress: PdfSaveProgress) => void }
+
+export function createPdfFilesApi(
+  call: Invoke = invoke,
+  createChannel: () => SaveChannel = () => new Channel<PdfSaveProgress>()
+): PdfFilesApi {
   return {
     chooseSources: () => call<NativePdfSource[]>('choose_pdf_sources'),
     readSource: async (path, signal) => {
@@ -54,11 +59,19 @@ export function createPdfFilesApi(call: Invoke = invoke): PdfFilesApi {
             onProgress?.(offset)
           }
         },
-        finish: async () => {
+        finish: async (onSaved) => {
           if (closed) throw new Error('PDF 导出会话已经结束')
-          const paths = await call<string[]>('finish_pdf_export', { sessionId: plan.sessionId })
-          closed = true
-          return paths
+          const progress = createChannel()
+          progress.onmessage = (event) => {
+            if (event.jobId === plan.sessionId) onSaved?.(event)
+          }
+          try {
+            const paths = await call<string[]>('finish_pdf_export', { sessionId: plan.sessionId, progress })
+            closed = true
+            return paths
+          } finally {
+            progress.onmessage = () => {}
+          }
         },
         cancel: async () => {
           if (closed) return
@@ -73,6 +86,7 @@ export function createPdfFilesApi(call: Invoke = invoke): PdfFilesApi {
 const browserPdfFilesApi: PdfFilesApi = {
   begin: async (names) => {
     let closed = false
+    const jobId = crypto.randomUUID()
     const written = new Map<number, Blob>()
     return {
       targetPaths: names,
@@ -84,7 +98,7 @@ const browserPdfFilesApi: PdfFilesApi = {
         written.set(fileIndex, new Blob([buffer], { type: 'application/pdf' }))
         onProgress?.(bytes.byteLength)
       },
-      finish: async () => {
+      finish: async (onSaved) => {
         if (closed) throw new Error('PDF 导出会话已经结束')
         if (written.size !== names.length) throw new Error('存在尚未写入的 PDF 输出')
         closed = true
@@ -94,6 +108,7 @@ const browserPdfFilesApi: PdfFilesApi = {
           anchor.href = url
           anchor.download = names[index]!
           anchor.click()
+          onSaved?.({ jobId, phase: 'saving', completed: index + 1, total: names.length, name: names[index]! })
           window.setTimeout(() => URL.revokeObjectURL(url), 15_000)
         }
         written.clear()

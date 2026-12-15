@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { PdfSaveProgress } from '../contracts/pdfFiles'
 import { createPdfFilesApi } from './pdfFilesApi'
 
 describe('PDF files API adapter', () => {
@@ -30,14 +31,23 @@ describe('PDF files API adapter', () => {
       .mockResolvedValueOnce({ sessionId: 'pdf-1', targetPaths: ['/tmp/output.pdf'] })
       .mockResolvedValueOnce(512 * 1024)
       .mockResolvedValueOnce(length)
-      .mockResolvedValueOnce(['/tmp/output.pdf'])
-    const api = createPdfFilesApi(invoke)
+      .mockImplementationOnce(async (_, { progress }) => {
+        progress.onmessage({ ...saved, jobId: 'other-job' })
+        progress.onmessage(saved)
+        return ['/tmp/output.pdf']
+      })
+    const saved = { jobId: 'pdf-1', phase: 'saving' as const, completed: 1, total: 1, name: '/tmp/output.pdf' }
+    const channel = { onmessage: vi.fn<(event: PdfSaveProgress) => void>() }
+    const api = createPdfFilesApi(invoke, () => channel)
     const session = await api.begin(['output.pdf'])
     expect(session).not.toBeNull()
 
     const progress = vi.fn()
     await session!.write(0, new Uint8Array(length), progress)
-    await expect(session!.finish()).resolves.toEqual(['/tmp/output.pdf'])
+    const onSaved = vi.fn()
+    await expect(session!.finish(onSaved)).resolves.toEqual(['/tmp/output.pdf'])
+    channel.onmessage(saved)
+    expect(onSaved.mock.calls).toEqual([[saved]])
 
     expect(invoke.mock.calls.map(([command]) => command)).toEqual([
       'begin_pdf_export',

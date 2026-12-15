@@ -1,4 +1,4 @@
-import { CircleHelp, FilePlus2, GripVertical, Merge, Play, Split, Trash2 } from 'lucide-react'
+import { CircleHelp, FilePlus2, Merge, Play, Split, Trash2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
@@ -18,23 +18,24 @@ import './pdfWorkspace.css'
 type Tab = 'split' | 'merge'
 type TaskStatus = 'ready' | 'running' | 'done' | 'error' | 'cancelled'
 type PdfSource = File | NativePdfSource
-interface PdfTask {
+interface TaskFile {
   id: string
   name: string
-  sizeBytes: number
+  size: number
   pageCount: number
   source: PdfSource
   selected: boolean
-  pageRange: string
   status: TaskStatus
 }
-interface SplitTask extends PdfTask { rule: PdfSplitRule; customRule: string }
+interface SplitTask extends TaskFile { pageRange: string; rule: PdfSplitRule; customRule: string }
+interface MergeTask extends TaskFile { pages: string }
+type PdfTask = SplitTask | MergeTask
 type Progress = { phase: 'confirming' | 'choosing' } | {
   phase: 'reading' | 'processing' | 'saving'
   completed: number
   total: number
 }
-type Summary = { kind: 'done' | 'cancelled'; text: string }
+type Summary = { kind: 'done' | 'cancelled' | 'error'; text: string }
 type Translate = ReturnType<typeof useLocalizedMessages<typeof pdfMessages>>['t']
 
 export function PdfSurface() {
@@ -48,7 +49,7 @@ export function PdfSurface() {
   const outputStrip = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState<Tab>('split')
   const [splitTasks, setSplitTasks] = useState<SplitTask[]>([])
-  const [mergeTasks, setMergeTasks] = useState<PdfTask[]>([])
+  const [mergeTasks, setMergeTasks] = useState<MergeTask[]>([])
   const [helpOpen, setHelpOpen] = useState(false)
   const [progress, setProgress] = useState<Progress>()
   const [cancelling, setCancelling] = useState(false)
@@ -90,7 +91,7 @@ export function PdfSurface() {
     const job = new AbortController()
     activeJob.current = job
     setProgress(initial)
-    setSummary(undefined)
+    if (initial.phase !== 'confirming') setSummary(undefined)
     return job.signal
   }
 
@@ -106,6 +107,11 @@ export function PdfSurface() {
       : toProductError(cause).message
     showToast({ tone: 'error', message: t('notice.processingFailed', { message: text }) })
     return text
+  }
+
+  function failJob(cause: unknown) {
+    setSummary({ kind: 'error', text: t('status.error') })
+    return fail(cause)
   }
 
   async function addFiles(pickSources: () => Promise<PdfSource[]>) {
@@ -126,30 +132,37 @@ export function PdfSurface() {
       }
       const total = additions.length
       if (!total) return
-      if ([...currentTasks.map((task) => task.sizeBytes), ...additions.map((file) => file.size)]
+      if ([...currentTasks.map((task) => task.size), ...additions.map((file) => file.size)]
         .reduce((sum, size) => sum + size, 0) > 500 * 1024 * 1024) {
         throw new Error(t('error.queueLimit'))
       }
       setProgress({ phase: 'reading', completed: 0, total })
       processor = new PdfProcessor(signal)
-      const inspected: PdfTask[] = []
+      const inspected: TaskFile[] = []
       for (const [index, file] of additions.entries()) {
         signal.throwIfAborted()
         if (!file.name.toLowerCase().endsWith('.pdf')) throw new Error(t('error.pdfOnly', { file: file.name }))
         if (file.size === 0 || file.size > 200 * 1024 * 1024) throw new Error(t('error.fileLimit', { file: file.name }))
         const pageCount = await processor.request({ kind: 'inspect', bytes: await readSource(file, signal) })
         inspected.push({
-          id: crypto.randomUUID(), name: file.name, sizeBytes: file.size, pageCount, source: file,
-          selected: true, pageRange: `1-${pageCount}`, status: 'ready'
+          id: crypto.randomUUID(), name: file.name, size: file.size, pageCount, source: file,
+          selected: true, status: 'ready'
         })
         setProgress({ phase: 'reading', completed: index + 1, total })
       }
       signal.throwIfAborted()
-      if (tab === 'split') setSplitTasks((current) => [...current, ...inspected.map((task): SplitTask => ({ ...task, rule: 'odd', customRule: '' }))])
-      else setMergeTasks((current) => [...current, ...inspected])
+      if (tab === 'split') {
+        const rows = inspected.map((file): SplitTask => ({
+          ...file, pageRange: `1-${file.pageCount}`, rule: 'odd', customRule: ''
+        }))
+        setSplitTasks((current) => [...current, ...rows])
+      } else {
+        const rows = inspected.map((file) => ({ ...file, pages: `1-${file.pageCount}` }))
+        setMergeTasks((current) => [...current, ...rows])
+      }
     } catch (cause) {
       if (signal.aborted) setSummary({ kind: 'cancelled', text: t('status.cancelled') })
-      else fail(cause)
+      else failJob(cause)
     } finally {
       processor?.close()
       finishJob()
@@ -177,6 +190,10 @@ export function PdfSurface() {
     try {
       if (tab === 'split' && !await dialog.confirm(t('action.confirmSplit'))) return
       signal.throwIfAborted()
+      setSummary(undefined)
+      setOutputs([])
+      setStatus('running')
+      setProgress({ phase: 'choosing' })
       const names = tab === 'split'
         ? selected.map((task) => splitOutputName(task.name))
         : ['merge.pdf']
@@ -186,12 +203,10 @@ export function PdfSurface() {
       session = await pdfFilesApi.begin(names, splitSources)
       signal.throwIfAborted()
       if (!session) {
+        setStatus('cancelled')
         setSummary({ kind: 'cancelled', text: t('status.cancelled') })
         return
       }
-      setOutputs([])
-      setStatus('running')
-
       const total = selected.length
       processor = new PdfProcessor(signal)
       let pageCount = 0
@@ -201,10 +216,9 @@ export function PdfSurface() {
         pageCount += await processor.request({
           kind: 'append',
           bytes: await readSource(task.source, signal),
-          selection: {
-            pageRange: task.pageRange,
-            split: isSplitTask(task) ? { rule: task.rule, customRule: task.customRule } : undefined
-          }
+          selection: isSplitTask(task)
+            ? { pageRange: task.pageRange, split: { rule: task.rule, customRule: task.customRule } }
+            : { pageRange: task.pages }
         })
         if (tab === 'split') {
           const bytes = await processor.request({ kind: 'save' })
@@ -220,19 +234,24 @@ export function PdfSurface() {
       setProgress({ phase: 'saving', completed: 0, total: names.length })
       await yieldToUi()
       signal.throwIfAborted()
-      setOutputs(await session.finish())
+      const paths = await session.finish((progress) => {
+        if (activeJob.current?.signal === signal) setProgress(progress)
+      })
+      setOutputs(paths)
       setStatus('done')
-      setSummary({ kind: 'done', text: t(`notice.${tab}Done`, { pages: pageCount }) })
+      const text = t(`notice.${tab}Done`, { pages: pageCount })
+      setSummary({ kind: 'done', text })
+      showToast({ tone: 'success', message: text })
       recordOperation(operation, t('operation.summary', { count: selected.length, pages: pageCount }), 'success')
     } catch (cause) {
       await session?.cancel().catch(() => undefined)
       if (signal.aborted) {
-        if (session) setStatus('cancelled')
+        setStatus('cancelled')
         setSummary({ kind: 'cancelled', text: t('status.cancelled') })
         recordOperation(operation, t('operation.cancelled'), 'info')
       } else {
         setStatus('error')
-        recordOperation(operation, fail(cause), 'error')
+        recordOperation(operation, failJob(cause), 'error')
       }
     } finally {
       processor?.close()
@@ -246,76 +265,82 @@ export function PdfSurface() {
   }
 
   return (
-    <main className="utility-workbench pdf-workbench">
+    <main className="utility-workbench pdf-workbench" aria-label={t('title')}>
       <h1 className="visually-hidden">{t('title')}</h1>
-      <div className="pdf-tab-strip" data-tauri-drag-region>
-        <div className="pdf-tabs" role="tablist" aria-label={t('title')} onKeyDown={(event) => {
-          if (busy || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-          event.preventDefault()
-          const next = event.key === 'Home' || (event.key !== 'End' && tab === 'merge') ? 'split' : 'merge'
-          setTab(next)
-          const button = next === 'split' ? splitTab : mergeTab
-          button.current?.focus()
-        }}>
-          {(['split', 'merge'] as const).map((mode) => (
-            <button key={mode} id={`pdf-tab-${mode}`} ref={mode === 'split' ? splitTab : mergeTab} type="button" role="tab"
-              aria-selected={tab === mode} aria-controls="pdf-task-panel" tabIndex={tab === mode ? 0 : -1} disabled={busy} onClick={() => setTab(mode)}>
-              {t(`tab.${mode}`)}
-            </button>
-          ))}
+      <div className="pdf-workspace">
+        <div className="pdf-tab-strip" data-tauri-drag-region>
+          <div className="pdf-tabs" role="tablist" aria-label={t('title')} onKeyDown={(event) => {
+            if (busy || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const next = event.key === 'Home' || (event.key !== 'End' && tab === 'merge') ? 'split' : 'merge'
+            setTab(next)
+            const button = next === 'split' ? splitTab : mergeTab
+            button.current?.focus()
+          }}>
+            {(['split', 'merge'] as const).map((mode) => (
+              <button key={mode} id={`pdf-tab-${mode}`} ref={mode === 'split' ? splitTab : mergeTab} type="button" role="tab"
+                aria-selected={tab === mode} aria-controls="pdf-task-panel" tabIndex={tab === mode ? 0 : -1} disabled={busy} onClick={() => setTab(mode)}>
+                {t(`tab.${mode}`)}
+              </button>
+            ))}
+          </div>
+          <button className="pdf-help-button toolbar-button" type="button" aria-label={t('action.help')} onClick={() => setHelpOpen(true)}><CircleHelp size={16} /></button>
         </div>
-        <button className="pdf-help-button toolbar-button" type="button" aria-label={t('action.help')} onClick={() => setHelpOpen(true)}><CircleHelp size={16} /></button>
-      </div>
-      <div className="pdf-toolbar">
-        {!pdfFilesApi.chooseSources && <input ref={input} hidden multiple type="file" accept="application/pdf,.pdf" onChange={(event) => {
-          const files = Array.from(event.currentTarget.files ?? [])
-          event.currentTarget.value = ''
-          if (files.length) void addFiles(async () => files)
-        }} />}
-        <button className="secondary-button" type="button" disabled={busy || currentTasks.length >= 20} onClick={() => {
-          const chooseSources = pdfFilesApi.chooseSources
-          if (chooseSources) void addFiles(chooseSources)
-          else input.current?.click()
-        }}>
-          <FilePlus2 size={14} />{t(tab === 'split' ? 'action.addSplit' : 'action.addMerge')}
-        </button>
-        <button className="primary-command" type="button" disabled={exportButtonBusy} onClick={() => void exportSelected()}>
-          {tab === 'split' ? <Split size={14} /> : <Merge size={14} />}
-          {t(exportButtonBusy ? 'action.processing' : tab === 'split' ? 'action.startSplit' : 'action.startMerge')}
-        </button>
-      </div>
-      {progress && 'completed' in progress && (
-        <div className="pdf-output-strip pdf-output-strip--progress" role="status">
-          <span>{t(`phase.${progress.phase}`)}</span>
-          <progress aria-label={t(`phase.${progress.phase}`)} value={progress.phase === 'saving' ? undefined : progress.completed} max={Math.max(1, progress.total)} />
-          {progress.phase !== 'saving' && <span>{progress.completed}/{progress.total}</span>}
-          <button className="secondary-button" type="button" disabled={cancelling || progress.phase === 'saving'} onClick={cancel}>
-            {t(cancelling ? 'action.cancelling' : 'action.cancel')}
+        <div className="pdf-toolbar">
+          {!pdfFilesApi.chooseSources && <input ref={input} hidden multiple type="file" accept="application/pdf,.pdf" onChange={(event) => {
+            const files = Array.from(event.currentTarget.files ?? [])
+            event.currentTarget.value = ''
+            if (files.length) void addFiles(async () => files)
+          }} />}
+          <button className="secondary-button" type="button" disabled={busy || currentTasks.length >= 20} onClick={() => {
+            const chooseSources = pdfFilesApi.chooseSources
+            if (chooseSources) void addFiles(chooseSources)
+            else input.current?.click()
+          }}>
+            <FilePlus2 size={14} />{t(tab === 'split' ? 'action.addSplit' : 'action.addMerge')}
+          </button>
+          <button className="primary-command" type="button" disabled={exportButtonBusy} onClick={() => void exportSelected()}>
+            {tab === 'split' ? <Split size={14} /> : <Merge size={14} />}
+            {t(exportButtonBusy ? 'action.processing' : tab === 'split' ? 'action.startSplit' : 'action.startMerge')}
           </button>
         </div>
-      )}
-      <div className="pdf-table-wrap" id="pdf-task-panel" role="tabpanel" aria-labelledby={`pdf-tab-${tab}`} inert={busy}>
-        {tab === 'split' ? <SplitTable tasks={splitTasks} setTasks={setSplitTasks} t={t} /> : <MergeTable tasks={mergeTasks} setTasks={setMergeTasks} t={t} />}
-      </div>
-      {summary && <p className={`pdf-operation-summary pdf-status--${summary.kind}`} role="status">{summary.text}</p>}
-      <div className="pdf-output-strip pdf-output-strip--results" ref={outputStrip}>
-        <span>{t('output.title')}</span>
-        {!hasOutputs && <em>—</em>}
-        {outputs.map((path, index) => (
-          <div className="pdf-output-item" key={`${index}:${path}`}>
-            <code title={path}>{path}</code>
-            <div className="pdf-output-item__actions">
-              {pdfFilesApi.actOnOutput && (['open', 'reveal'] as const).map((action) => (
-                <button className="secondary-button" type="button" disabled={busy} key={action} aria-label={`${t(`output.${action}`)} ${path}`} onClick={() => {
-                  void pdfFilesApi.actOnOutput?.(path, action).catch(fail)
-                }}>{t(`output.${action}`)}</button>
-              ))}
-              <button className="secondary-button" type="button" disabled={busy} aria-label={`${t('output.copy')} ${path}`} onClick={() => {
-                void clipboardApi.writeText(path).then(() => showToast({ tone: 'success', message: t('output.copied') })).catch(fail)
-              }}>{t('output.copy')}</button>
-            </div>
+        {progress && progress.phase !== 'confirming' && (
+          <div className="pdf-output-strip pdf-output-strip--progress" role="status">
+            {'completed' in progress ? (
+              <>
+                <span>{t(`phase.${progress.phase}`)}</span>
+                <progress aria-label={t(`phase.${progress.phase}`)} value={progress.completed} max={Math.max(1, progress.total)} />
+                <span>{progress.completed}/{progress.total}</span>
+              </>
+            ) : <span>{t('action.processing')}</span>}
+            <button className="secondary-button" type="button" disabled={cancelling || progress.phase === 'saving'} onClick={cancel}>
+              {t(cancelling ? 'action.cancelling' : 'action.cancel')}
+            </button>
           </div>
-        ))}
+        )}
+        <div className="pdf-table-wrap" id="pdf-task-panel" role="tabpanel" aria-labelledby={`pdf-tab-${tab}`} inert={busy}>
+          {tab === 'split' ? <SplitTable tasks={splitTasks} setTasks={setSplitTasks} t={t} /> : <MergeTable tasks={mergeTasks} setTasks={setMergeTasks} t={t} />}
+        </div>
+        {summary && <p className={`pdf-operation-summary pdf-status--${summary.kind}`} role={summary.kind === 'error' ? 'alert' : 'status'}>{summary.text}</p>}
+        <div className="pdf-output-strip pdf-output-strip--results" ref={outputStrip}>
+          <span>{t('output.title')}</span>
+          {!hasOutputs && <em>—</em>}
+          {outputs.map((path, index) => (
+            <div className="pdf-output-item" key={`${index}:${path}`}>
+              <code title={path}>{path}</code>
+              <div className="pdf-output-item__actions">
+                {pdfFilesApi.actOnOutput && (['open', 'reveal'] as const).map((action) => (
+                  <button className="secondary-button" type="button" disabled={busy} key={action} aria-label={`${t(`output.${action}`)} ${path}`} onClick={() => {
+                    void pdfFilesApi.actOnOutput?.(path, action).catch(fail)
+                  }}>{t(`output.${action}`)}</button>
+                ))}
+                <button className="secondary-button" type="button" disabled={busy} aria-label={`${t('output.copy')} ${path}`} onClick={() => {
+                  void clipboardApi.writeText(path).then(() => showToast({ tone: 'success', message: t('output.copied') })).catch(fail)
+                }}>{t('output.copy')}</button>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
       {helpOpen && <PdfHelp tab={tab} t={t} onClose={() => setHelpOpen(false)} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
@@ -356,7 +381,7 @@ function SplitTable({ tasks, setTasks, t }: { tasks: SplitTask[]; setTasks: Disp
             </td>
             <td><input aria-label={`${task.name} ${t('table.customRange')}`} disabled={task.rule !== 'custom'} value={task.customRule} placeholder="1-5;8;10" onChange={(event) => updateTask(setTasks, task.id, { customRule: event.target.value, status: 'ready' })} /></td>
             <td><Status status={task.status} t={t} /></td>
-            <td><button className="toolbar-button" type="button" aria-label={`${t('action.remove')} ${task.name}`} onClick={() => setTasks((items) => items.filter((item) => item.id !== task.id))}><Trash2 size={14} /></button></td>
+            <td><button className="pdf-remove" type="button" aria-label={`${t('action.remove')} ${task.name}`} onClick={() => setTasks((items) => items.filter((item) => item.id !== task.id))}><Trash2 size={14} /></button></td>
           </tr>
         ))}
       </tbody>
@@ -364,7 +389,7 @@ function SplitTable({ tasks, setTasks, t }: { tasks: SplitTask[]; setTasks: Disp
   )
 }
 
-function MergeTable({ tasks, setTasks, t }: { tasks: PdfTask[]; setTasks: Dispatch<SetStateAction<PdfTask[]>>; t: Translate }) {
+function MergeTable({ tasks, setTasks, t }: { tasks: MergeTask[]; setTasks: Dispatch<SetStateAction<MergeTask[]>>; t: Translate }) {
   function move(index: number, offset: number) {
     setTasks((items) => {
       const next = [...items]
@@ -384,14 +409,13 @@ function MergeTable({ tasks, setTasks, t }: { tasks: PdfTask[]; setTasks: Dispat
             <td><input type="checkbox" aria-label={`${t('table.select')} ${task.name}`} checked={task.selected} onChange={(event) => updateTask(setTasks, task.id, { selected: event.target.checked })} /></td>
             <FileCell task={task} t={t}>
               <span className="pdf-order">
-                <GripVertical size={13} />
                 <button className="toolbar-button" aria-label={`${t('action.moveUp')} ${task.name}`} disabled={index === 0} type="button" onClick={() => move(index, -1)}>↑</button>
                 <button className="toolbar-button" aria-label={`${t('action.moveDown')} ${task.name}`} disabled={index === tasks.length - 1} type="button" onClick={() => move(index, 1)}>↓</button>
               </span>
             </FileCell>
-            <td><input aria-label={`${task.name} ${t('table.mergeRange')}`} value={task.pageRange} onChange={(event) => updateTask(setTasks, task.id, { pageRange: event.target.value, status: 'ready' })} /></td>
+            <td><input aria-label={`${task.name} ${t('table.mergeRange')}`} value={task.pages} onChange={(event) => updateTask(setTasks, task.id, { pages: event.target.value, status: 'ready' })} /></td>
             <td><Status status={task.status} t={t} /></td>
-            <td><button className="toolbar-button" type="button" aria-label={`${t('action.remove')} ${task.name}`} onClick={() => setTasks((items) => items.filter((item) => item.id !== task.id))}><Trash2 size={14} /></button></td>
+            <td><button className="pdf-remove" type="button" aria-label={`${t('action.remove')} ${task.name}`} onClick={() => setTasks((items) => items.filter((item) => item.id !== task.id))}><Trash2 size={14} /></button></td>
           </tr>
         ))}
       </tbody>
@@ -403,7 +427,7 @@ function FileCell({ task, t, children }: { task: PdfTask; t: Translate; children
   return (
     <td>
       <div className="pdf-file-cell">
-        <div><strong title={'path' in task.source ? task.source.path : task.name}>{task.name}</strong><small>{t('pages', { count: task.pageCount })} · {formatBytes(task.sizeBytes)}</small></div>
+        <div><strong title={'path' in task.source ? task.source.path : task.name}>{task.name}</strong><small>{t('pages', { count: task.pageCount })} · {formatBytes(task.size)}</small></div>
         {children}
       </div>
     </td>
@@ -432,7 +456,7 @@ function isSplitTask(task: PdfTask): task is SplitTask {
 }
 
 function taskDigest(task: PdfTask) {
-  return [task.name, task.sizeBytes, task.pageCount, task.status]
+  return [task.name, task.size, task.pageCount, task.status, task.selected, isSplitTask(task) ? task.rule : null]
 }
 
 function yieldToUi(): Promise<void> {
