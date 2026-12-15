@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp, CheckCircle2, Clock3, Copy, Expand, History, TriangleAlert, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Clock3, Copy, Expand, History, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
+import { useToast } from '../../shared/ToastProvider'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -33,11 +34,12 @@ export function TimestampSurface({ active = true }: { active?: boolean }) {
   const [localTime, setLocalTime] = useState(() => formatLocalTime(now, systemZone))
   const [unit, setUnit] = useState<TimestampUnit>('second')
   const [zone, setZone] = useState(systemZone)
-  const [feedback, setFeedback] = useState<Feedback>()
+  const toast = useToast()
+  const dismissFeedback = useRef<(() => void) | undefined>(undefined)
+  const [valid, setValid] = useState(true)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [clockOpen, setClockOpen] = useState(false)
   const zoneOptions = useMemo(() => Array.from(new Set([systemZone, ...commonTimezones, zone])), [systemZone, zone])
-  const valid = feedback?.kind !== 'error'
   const session = useMemo(() => ({
     digest: JSON.stringify({
       timestampLength: timestamp.length,
@@ -58,7 +60,7 @@ export function TimestampSurface({ active = true }: { active?: boolean }) {
     if (restored.unit !== undefined) setUnit(restored.unit)
     if (restored.timestamp !== undefined) setTimestamp(restored.timestamp)
     if (restored.localTime !== undefined) setLocalTime(restored.localTime)
-    setFeedback(undefined)
+    setFeedback()
   }
 
   useOperationRestore('timestamp', (entry) => {
@@ -70,11 +72,13 @@ export function TimestampSurface({ active = true }: { active?: boolean }) {
     return () => window.clearInterval(timer)
   }, [])
 
-  useEffect(() => {
-    if (feedback?.kind !== 'success') return
-    const timer = window.setTimeout(() => setFeedback(undefined), 3200)
-    return () => window.clearTimeout(timer)
-  }, [feedback])
+  function setFeedback(feedback?: Feedback): void {
+    dismissFeedback.current?.()
+    setValid(feedback?.kind !== 'error')
+    dismissFeedback.current = feedback
+      ? toast({ tone: feedback.kind, message: t(feedback.key, feedback.values) })
+      : undefined
+  }
 
   function toLocal(): void {
     try {
@@ -102,7 +106,7 @@ export function TimestampSurface({ active = true }: { active?: boolean }) {
   function selectZone(nextZone: string): void {
     setZone(nextZone)
     setLocalTime(formatLocalTime(now, nextZone))
-    setFeedback(undefined)
+    setFeedback()
   }
 
   async function copy(value: string): Promise<void> {
@@ -202,14 +206,6 @@ export function TimestampSurface({ active = true }: { active?: boolean }) {
         </section>
       </div>
 
-      {active && feedback && (
-        <div className={feedback.kind === 'error' ? 'time-feedback time-feedback--error' : 'time-feedback'}
-          role={feedback.kind === 'error' ? 'alert' : 'status'}>
-          {feedback.kind === 'error' ? <TriangleAlert size={16} /> : <CheckCircle2 size={16} />}
-          <span>{t(feedback.key, feedback.values)}</span>
-          <button className="time-toolbar-button" type="button" aria-label={t('action.closeFeedback')} onClick={() => setFeedback(undefined)}><X size={14} /></button>
-        </div>
-      )}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
       {active && historyOpen && (
         <FuncHistoryDialog

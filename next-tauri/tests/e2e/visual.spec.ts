@@ -246,6 +246,22 @@ test('settings About and Updates visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-about-zh-light.png', visualScreenshotOptions)
 })
 
+test('Calculator compact workspace shows the conversion fields beside the computed result', async ({ page }) => {
+  await open(page, '/?surface=calculator', 760, 640, { locale: 'ja-JP', theme: 'light' })
+  await page.locator('#calculator-hex').fill('A.F')
+  await page.getByRole('button', { name: 'HEX → DEC', exact: true }).click()
+  await expect(page.locator('.calculator-result')).toHaveText('10.9375')
+  await page.mouse.move(0, 0)
+  await expect(page.locator('#root')).toHaveScreenshot('calculator-conversion-ja-compact.png', visualScreenshotOptions)
+})
+
+test('Time Converter narrow workspace keeps the clock actions clear of the zone selector', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2025-06-15T08:30:00Z'))
+  await open(page, '/?surface=timestamp', 620, 680)
+  await expectWorkspaceDragRegion(page)
+  await expect(page.locator('#root')).toHaveScreenshot('timestamp-zh-narrow.png', visualScreenshotOptions)
+})
+
 test('tool history visual baseline', async ({ page }) => {
   await open(page, '/?surface=calculator', 1440, 900)
   await page.evaluate(() => {

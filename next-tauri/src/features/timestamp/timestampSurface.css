@@ -1,4 +1,6 @@
 .time-workbench {
+  container: time-tool / inline-size;
+  background: var(--workspace);
   display: flex;
   width: 100%;
   height: 100%;
@@ -12,6 +14,8 @@
   min-height: 0;
   flex: 1;
   grid-template-columns: minmax(0, 1fr);
+  /* Each band must keep its content height when the workspace scrolls. */
+  grid-auto-rows: max-content;
   align-content: start;
   overflow-y: auto;
   background: var(--surface-elevated);
@@ -99,8 +103,14 @@
   border-radius: var(--desktop-control-radius, 9px);
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
+}
+
+.time-workspace button svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
 }
 
 .time-copy-button {
@@ -149,13 +159,14 @@
 .time-zone-band > select,
 .time-input-row select {
   height: 34px;
-  padding: 0 9px;
+  padding: 0 10px 0 9px;
   color: var(--text-body);
   background: var(--surface);
   border: 1px solid var(--border-control);
   border-radius: 6px;
   font: inherit;
   font-size: 12px;
+  font-weight: 600;
 }
 
 .time-input-row select {
@@ -224,6 +235,7 @@
   outline: none;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 17px;
+  font-weight: 400;
 }
 
 .time-input-row > input:focus {
@@ -263,42 +275,6 @@
 
 .time-convert-button:hover {
   background: var(--control-active);
-}
-
-.time-feedback {
-  position: fixed;
-  z-index: 450;
-  right: 22px;
-  bottom: 22px;
-  display: grid;
-  width: min(360px, calc(100vw - 44px));
-  min-height: 48px;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 9px 9px 13px;
-  color: var(--text-body);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 14px 34px var(--shadow);
-  backdrop-filter: blur(18px);
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.time-feedback > svg {
-  color: var(--success-text);
-}
-
-.time-feedback--error > svg {
-  color: var(--error-text);
-}
-
-.time-feedback > button {
-  width: 28px;
-  height: 28px;
-  padding: 0;
 }
 
 .clock-overlay {
@@ -359,7 +335,7 @@
   font-size: 22px;
 }
 
-@media (max-width: 1320px) {
+@container time-tool (max-width: 1320px) {
   .time-current-band {
     grid-template-columns: auto minmax(32px, 1fr) max-content;
   }
@@ -384,11 +360,27 @@
   }
 }
 
-@media (max-width: 640px) {
+@container time-tool (max-width: 700px) {
   .time-current-band {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: auto minmax(32px, 1fr) minmax(0, max-content);
+  }
+
+  .time-current-band__actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+@container time-tool (width < 604px) {
+  .time-current-band {
+    grid-template-columns: auto minmax(32px, 1fr);
     gap: 10px;
     padding: 14px;
+  }
+
+  .time-current-band__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
   }
 
   .time-current-band__values {
@@ -396,12 +388,14 @@
     gap: 8px;
   }
 
-  .time-current-band__drag-zone {
-    display: none;
+  .time-current-value > .time-current-value__copy {
+    grid-column: 2;
   }
 
-  .time-current-band__actions {
-    flex-wrap: wrap;
+  .time-zone-status {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .time-converter {
@@ -419,7 +413,9 @@
   .time-input-row > .time-copy-button {
     justify-self: end;
   }
+}
 
+@media (max-width: 640px) {
   .clock-overlay > strong {
     font-size: clamp(32px, 12vw, 72px);
   }

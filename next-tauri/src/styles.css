@@ -5216,13 +5216,13 @@ main.http-workbench {
 }
 
 @media (max-width: 760px) {
-  .resizable-columns:where(:not(.translation-editor-grid, .translation-record-layout)) {
+  .resizable-columns:where(:not(.translation-editor-grid, .translation-record-layout, .calculator-layout)) {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-auto-rows: minmax(180px, auto);
     overflow: auto !important;
   }
 
-  .resizable-columns:where(:not(.translation-editor-grid, .translation-record-layout)) > .resize-separator {
+  .resizable-columns:where(:not(.translation-editor-grid, .translation-record-layout, .calculator-layout)) > .resize-separator {
     display: none;
   }
 }

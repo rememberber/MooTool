@@ -68,7 +68,7 @@ export const calculatorMessages = defineMessages({
   'ja-JP': {
     'title': '電卓', 'action.clearHistory': '最近の計算履歴をクリア', 'action.calculate': '計算', 'action.convert': '変換', 'action.history': '履歴',
     'arithmetic.title': '四則演算', 'expression.label': '式', 'base.title': '基数変換',
-    'base.hex': '16 進数', 'base.decimal': '10 進数', 'base.binary': '2 進数',
+    'base.hex': '16進数', 'base.decimal': '10進数', 'base.binary': '2進数',
     'base.hint': '整数と小数に対応（例：A.F → 10.9375）。0x / 0b 接頭辞も使用できます。変換先の基数で有限小数になる値のみ変換できます。',
     'float.title': 'IEEE 754 浮動小数点：HEX → DEC', 'float.format': '浮動小数点形式', 'float.bits32': '32 ビット（単精度）', 'float.bits64': '64 ビット（倍精度）',
     'float.byteOrder': 'バイト順', 'float.bigEndian': 'ビッグエンディアン（上位バイトから）', 'float.littleEndian': 'リトルエンディアン（下位バイトから）',

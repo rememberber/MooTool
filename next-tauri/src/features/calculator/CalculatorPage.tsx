@@ -15,6 +15,7 @@ import {
 import { calculatorMessages } from './calculatorMessages'
 import { normalizeCalculatorDraft, readCalculatorDraft, type CalculatorDraft } from './calculatorDraft'
 import { readStoredToolDraft, writeStoredToolDraft } from '../toolDraft'
+import { useToast } from '../../shared/ToastProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -32,6 +33,7 @@ export function CalculatorPage({ onStateChange }: {
   onStateChange?(state: CalculatorSessionState): void
 }) {
   const { t } = useLocalizedMessages(calculatorMessages)
+  const toast = useToast()
   const recordOperation = useOperationHistory('calculator')
   const [draft, setDraft] = useState(readCalculatorDraft)
   const [draftReady, setDraftReady] = useState(false)
@@ -43,7 +45,11 @@ export function CalculatorPage({ onStateChange }: {
     gcdFirst, gcdSecond, lcmFirst, lcmSecond, permutationN, permutationM, combinationN, combinationM, log
   } = draft
   const floatBitCount = floatBits === '64' ? 64 : 32
-  const errorText = error ? error.code ? t(`error.${error.code}`, error.values) : error.raw || t('error.unknown') : ''
+  useEffect(() => {
+    if (!error) return
+    const message = error.code ? t(`error.${error.code}`, error.values) : error.raw || t('error.unknown')
+    return toast({ tone: 'error', message })
+  }, [error, t, toast])
 
   useOperationRestore('calculator', (entry) => {
     restoreCalculation(entry.action, entry.inputText, entry.outputText, parseOperationMetadata(entry))
@@ -133,7 +139,7 @@ export function CalculatorPage({ onStateChange }: {
                 aria-label={t('expression.label')}
                 value={expression}
                 onChange={(event) => setField('expression', event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') evaluate() }}
+                onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) evaluate() }}
               />
               <button className="primary-command calculator-evaluate-button" type="button" aria-label={t('action.calculate')} onClick={evaluate}>
                 <Equal size={16} />
@@ -165,14 +171,14 @@ export function CalculatorPage({ onStateChange }: {
           <section className="calculator-section calculator-float-panel">
             <h2>{t('float.title')}</h2>
             <div className="calculator-float-options">
-              <label className="utility-select">
+              <label>
                 <span>{t('float.format')}</span>
                 <select aria-label={t('float.format')} value={floatBits} onChange={(event) => setField('floatBits', event.target.value === '64' ? '64' : '32')}>
                   <option value="32">{t('float.bits32')}</option>
                   <option value="64">{t('float.bits64')}</option>
                 </select>
               </label>
-              <label className="utility-select">
+              <label>
                 <span>{t('float.byteOrder')}</span>
                 <select aria-label={t('float.byteOrder')} value={floatByteOrder} onChange={(event) => setField('floatByteOrder', event.target.value === 'little' ? 'little' : 'big')}>
                   <option value="big">{t('float.bigEndian')}</option>
@@ -225,10 +231,7 @@ export function CalculatorPage({ onStateChange }: {
         </div>
 
         <section className="calculator-output-panel">
-          <div>
-            <output className="calculator-result" aria-label={t('result.title')}>{result}</output>
-            {error && <p className="calculator-hint error-message" role="alert">{errorText}</p>}
-          </div>
+          <output className="calculator-result" aria-label={t('result.title')}>{result}</output>
           <div className="calculator-log">
             <div className="calculator-log-heading">
               <h2>{t('history.title')}</h2>
