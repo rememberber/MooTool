@@ -4,13 +4,18 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
     sync::{Mutex, TryLockError},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview};
 use unicode_normalization::UnicodeNormalization;
+use uuid::Uuid;
+
+use crate::{contracts::tool_webview::ManagedToolId, state::ToolWebviewManager};
+
+const STATUS_CHANGED: &str = "mootool://batch-rename-status-changed";
+const JOURNAL_LIMIT: u64 = 2_000_000;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,8 +103,6 @@ struct Journal {
 
 struct Plan {
     owner: u64,
-    #[allow(dead_code)]
-    rows: Vec<RenameRow>,
     moves: Vec<Move>,
 }
 
@@ -121,6 +124,11 @@ impl BatchRenameService {
             selections: HashMap::new(),
             plans: HashMap::new(),
         }
+    }
+
+    fn release(&mut self, owner: u64) {
+        self.selections.remove(&owner);
+        self.plans.retain(|_, plan| plan.owner != owner);
     }
 
     fn select(&mut self, owner: u64, paths: &[String]) -> Result<Vec<RenameFile>, String> {
@@ -157,7 +165,7 @@ impl BatchRenameService {
                 .find(|file| file.path == canonical.to_string_lossy())
                 .cloned()
                 .unwrap_or_else(|| RenameFile {
-                    id: uuid(),
+                    id: Uuid::new_v4().to_string(),
                     path: canonical.to_string_lossy().into_owned(),
                     name: name.clone(),
                 });
@@ -259,7 +267,7 @@ impl BatchRenameService {
                         temporary: Path::new(&file.path)
                             .parent()
                             .unwrap_or(Path::new(""))
-                            .join(format!(".mootool-rename-{}", uuid()))
+                            .join(format!(".mootool-rename-{}", Uuid::new_v4()))
                             .to_string_lossy()
                             .into_owned(),
                         identity,
@@ -303,17 +311,10 @@ impl BatchRenameService {
         let token = if rows.iter().any(|row| row.status == "conflict") || moves.is_empty() {
             None
         } else {
-            Some(uuid())
+            Some(Uuid::new_v4().to_string())
         };
         if let Some(token) = &token {
-            self.plans.insert(
-                token.clone(),
-                Plan {
-                    owner,
-                    rows: rows.clone(),
-                    moves,
-                },
-            );
+            self.plans.insert(token.clone(), Plan { owner, moves });
         }
         Ok(RenamePreview {
             token,
@@ -344,19 +345,13 @@ impl BatchRenameService {
             moves: moves.clone(),
             previous: previous.map(Box::new),
         };
-        self.save_journal(&journal)?;
-        if let Err(error) = self.run(&moves) {
-            self.rollback(&journal)?;
-            if unsupported_io(&error) {
-                return fail("unsupported");
-            }
-            return Err(error.to_string());
-        }
-        self.save_journal(&Journal {
-            version: 1,
-            phase: "done".into(),
-            moves: moves.clone(),
-            previous: None,
+        self.apply_batch(&journal, || {
+            self.save_journal(&Journal {
+                version: 1,
+                phase: "done".into(),
+                moves: moves.clone(),
+                previous: None,
+            })
         })?;
         self.update_selections(&moves);
         Ok(RenameResult {
@@ -396,7 +391,7 @@ impl BatchRenameService {
                 temporary: Path::new(&move_.source)
                     .parent()
                     .unwrap_or(Path::new(""))
-                    .join(format!(".mootool-rename-{}", uuid()))
+                    .join(format!(".mootool-rename-{}", Uuid::new_v4()))
                     .to_string_lossy()
                     .into_owned(),
                 identity: move_.identity.clone(),
@@ -409,12 +404,7 @@ impl BatchRenameService {
             moves: moves.clone(),
             previous: Some(Box::new(journal)),
         };
-        self.save_journal(&pending)?;
-        if let Err(error) = self.run(&moves) {
-            self.rollback(&pending)?;
-            return Err(error.to_string());
-        }
-        self.remove_journal()?;
+        self.apply_batch(&pending, || self.remove_journal())?;
         self.update_selections(&moves);
         Ok(RenameResult {
             changed_count: moves.len(),
@@ -464,6 +454,29 @@ impl BatchRenameService {
             }
         }
         Ok(())
+    }
+
+    // A batch is complete only after the undo record has been committed as well.
+    fn apply_batch(
+        &self,
+        pending: &Journal,
+        commit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.save_journal(pending)?;
+        let result = self
+            .run(&pending.moves)
+            .map_err(|error| {
+                if unsupported_io(&error) {
+                    coded("unsupported")
+                } else {
+                    error.to_string()
+                }
+            })
+            .and_then(|()| commit());
+        if result.is_err() {
+            self.rollback(pending).map_err(|_| coded("recovery"))?;
+        }
+        result
     }
 
     fn run(&self, moves: &[Move]) -> Result<(), std::io::Error> {
@@ -547,29 +560,23 @@ impl BatchRenameService {
     }
 
     fn save_journal(&self, journal: &Journal) -> Result<(), String> {
-        if let Some(parent) = self.journal_path.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let parent = self.journal_path.parent().ok_or_else(|| coded("journal"))?;
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let bytes = serde_json::to_vec(journal).map_err(|_| coded("journal"))?;
+        if bytes.len() as u64 > JOURNAL_LIMIT {
+            return fail("journal");
         }
-        let temporary = format!("{}.{}.tmp", self.journal_path.to_string_lossy(), uuid());
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
+        let mut temporary =
+            tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+        std::io::Write::write_all(&mut temporary, &bytes).map_err(|error| error.to_string())?;
+        temporary
+            .as_file()
+            .sync_all()
             .map_err(|error| error.to_string())?;
-        std::io::Write::write_all(
-            &mut file,
-            serde_json::to_string(journal)
-                .map_err(|error| error.to_string())?
-                .as_bytes(),
-        )
-        .map_err(|error| error.to_string())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600))
-                .map_err(|error| error.to_string())?;
-        }
-        fs::rename(&temporary, &self.journal_path).map_err(|error| error.to_string())
+        temporary
+            .persist(&self.journal_path)
+            .map_err(|error| error.to_string())?;
+        Ok(())
     }
 
     fn remove_journal(&self) -> Result<(), String> {
@@ -586,7 +593,10 @@ impl BatchRenameService {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
         };
-        if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 2_000_000 {
+        if !metadata.is_file()
+            || metadata.file_type().is_symlink()
+            || metadata.len() > JOURNAL_LIMIT
+        {
             return fail("journal");
         }
         let text = fs::read_to_string(&self.journal_path).map_err(|error| error.to_string())?;
@@ -667,53 +677,114 @@ fn validate_journal(value: &Value, previous: bool) -> Result<Journal, String> {
 }
 
 #[tauri::command]
-pub fn select_rename_files(app: AppHandle, paths: Vec<String>) -> Result<Vec<RenameFile>, String> {
-    with_service(&app, |service| service.select(1, &paths))
+pub async fn select_rename_files(
+    caller: Webview,
+    paths: Vec<String>,
+) -> Result<Vec<RenameFile>, String> {
+    with_service(caller, Access::Modify, move |service, owner| {
+        service.select(owner, &paths)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn preview_batch_rename(
-    app: AppHandle,
+pub async fn preview_batch_rename(
+    caller: Webview,
     ids: Value,
     options: Value,
 ) -> Result<RenamePreview, String> {
-    with_service(&app, |service| service.preview(1, &ids, &options))
+    with_service(caller, Access::Modify, move |service, owner| {
+        service.preview(owner, &ids, &options)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn execute_batch_rename(app: AppHandle, token: Value) -> Result<RenameResult, String> {
-    with_service(&app, |service| service.execute(1, &token))
+pub async fn execute_batch_rename(caller: Webview, token: Value) -> Result<RenameResult, String> {
+    change_files(caller, move |service, owner| service.execute(owner, &token)).await
 }
 
 #[tauri::command]
-pub fn undo_batch_rename(app: AppHandle) -> Result<RenameResult, String> {
-    with_service(&app, |service| service.undo(1))
+pub async fn undo_batch_rename(caller: Webview) -> Result<RenameResult, String> {
+    change_files(caller, BatchRenameService::undo).await
 }
 
 #[tauri::command]
-pub fn get_batch_rename_status(app: AppHandle) -> Result<RenameStatus, String> {
-    with_service(&app, |service| service.status())
+pub async fn get_batch_rename_status(caller: Webview) -> Result<RenameStatus, String> {
+    with_service(caller, Access::Status, |service, _| service.status()).await
 }
 
-fn with_service<T>(
-    app: &AppHandle,
-    body: impl FnOnce(&mut BatchRenameService) -> Result<T, String>,
+async fn change_files(
+    caller: Webview,
+    operation: impl FnOnce(&mut BatchRenameService, u64) -> Result<RenameResult, String>
+    + Send
+    + 'static,
+) -> Result<RenameResult, String> {
+    let app = caller.app_handle().clone();
+    let result = with_service(caller, Access::Modify, operation).await?;
+    let _ = app.emit_to(
+        EventTarget::webview(ManagedToolId::BatchRename.webview_label()),
+        STATUS_CHANGED,
+        &result.status,
+    );
+    Ok(result)
+}
+
+enum Access {
+    Status,
+    Modify,
+}
+
+async fn with_service<T: Send + 'static>(
+    caller: Webview,
+    access: Access,
+    body: impl FnOnce(&mut BatchRenameService, u64) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    static SERVICE: Mutex<Option<BatchRenameService>> = Mutex::new(None);
-    let mut guard = match SERVICE.try_lock() {
-        Ok(guard) => guard,
-        Err(TryLockError::WouldBlock) => return fail("busy"),
-        Err(TryLockError::Poisoned(poison)) => poison.into_inner(),
-    };
-    if guard.is_none() {
-        let directory = app
-            .path()
-            .app_data_dir()
-            .map_err(|error| error.to_string())?
-            .join("file-operations");
-        *guard = Some(BatchRenameService::new(directory));
+    let tool = ManagedToolId::BatchRename;
+    if caller.label() != tool.webview_label() {
+        return fail("selection");
     }
-    body(guard.as_mut().expect("batch rename service"))
+    let app = caller.app_handle().clone();
+    let owner = app
+        .state::<ToolWebviewManager>()
+        .instance(tool)
+        .ok_or_else(|| coded("selection"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Mutex<BatchRenameService>>();
+        // A reopened workspace must see the final journal even if the previous
+        // instance was still finishing its batch. Never queue a second mutation.
+        let mut service = match access {
+            Access::Status => state.lock().unwrap_or_else(|poison| poison.into_inner()),
+            Access::Modify => match state.try_lock() {
+                Ok(guard) => guard,
+                Err(TryLockError::WouldBlock) => return fail("busy"),
+                Err(TryLockError::Poisoned(poison)) => poison.into_inner(),
+            },
+        };
+        if app.state::<ToolWebviewManager>().instance(tool) != Some(owner) {
+            return fail("selection");
+        }
+        body(&mut service, owner)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+pub(super) fn release_workspace(app: &AppHandle) {
+    let Some(owner) = app
+        .state::<ToolWebviewManager>()
+        .instance(ManagedToolId::BatchRename)
+    else {
+        return;
+    };
+    let app = app.clone();
+    // Wait for a running batch on a worker, without blocking the window close.
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Mutex<BatchRenameService>>()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .release(owner);
+    });
 }
 
 fn relocate(source: &str, target: &str, expected: &Identity) -> Result<(), std::io::Error> {
@@ -763,7 +834,7 @@ fn file_identity(path: &Path) -> Result<Option<Identity>, String> {
         let modified = metadata
             .modified()
             .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|time| time.as_nanos())
             .unwrap_or(0);
         Ok(Some(Identity {
@@ -1040,41 +1111,6 @@ fn valid_temporary_name(name: &str) -> bool {
             .all(|character| character.is_ascii_hexdigit() || character == '-')
 }
 
-fn uuid() -> String {
-    let mut bytes = [0u8; 16];
-    if let Ok(mut source) = fs::File::open("/dev/urandom") {
-        use std::io::Read;
-        let _ = source.read_exact(&mut bytes);
-    } else {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|time| time.as_nanos())
-            .unwrap_or(0);
-        bytes.copy_from_slice(&nanos.to_le_bytes());
-    }
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        bytes[0],
-        bytes[1],
-        bytes[2],
-        bytes[3],
-        bytes[4],
-        bytes[5],
-        bytes[6],
-        bytes[7],
-        bytes[8],
-        bytes[9],
-        bytes[10],
-        bytes[11],
-        bytes[12],
-        bytes[13],
-        bytes[14],
-        bytes[15]
-    )
-}
-
 fn required_string(value: Option<&Value>) -> Result<String, String> {
     value
         .and_then(Value::as_str)
@@ -1147,6 +1183,101 @@ mod tests {
         assert_ne!(decomposed, composed);
         assert_eq!(rename_name_key(decomposed), rename_name_key(composed));
         assert_eq!(nfc(decomposed), nfc(composed));
+    }
+
+    #[test]
+    fn selections_and_previews_belong_to_the_open_workspace() {
+        let (directory, mut service) = fixture();
+        let original = write_file(directory.path(), "a.txt", "original");
+        let files = service.select(7, std::slice::from_ref(&original)).unwrap();
+        let ids = serde_json::json!([files[0].id]);
+        let rules = options("", "", "new_");
+        assert_eq!(
+            service.preview(8, &ids, &rules).unwrap_err(),
+            coded("selection")
+        );
+        let token = Value::String(service.preview(7, &ids, &rules).unwrap().token.unwrap());
+        assert_eq!(service.execute(8, &token).unwrap_err(), coded("preview"));
+        service.release(7);
+        assert_eq!(service.execute(7, &token).unwrap_err(), coded("preview"));
+        assert_eq!(
+            service.preview(7, &ids, &rules).unwrap_err(),
+            coded("selection")
+        );
+        assert_eq!(fs::read_to_string(original).unwrap(), "original");
+    }
+
+    #[test]
+    fn a_failed_journal_commit_restores_names_and_the_prior_undo() {
+        let (directory, mut service) = fixture();
+        let original = write_file(directory.path(), "a.txt", "original");
+        let files = service.select(1, std::slice::from_ref(&original)).unwrap();
+        let ids = serde_json::json!([files[0].id]);
+        let token = service
+            .preview(1, &ids, &options("", "", "one_"))
+            .unwrap()
+            .token
+            .unwrap();
+        service.execute(1, &Value::String(token)).unwrap();
+        let token = service
+            .preview(1, &ids, &options("", "", "two_"))
+            .unwrap()
+            .token
+            .unwrap();
+        let pending = Journal {
+            version: 1,
+            phase: "pending".into(),
+            moves: service.plans.remove(&token).unwrap().moves,
+            previous: service.read_journal().unwrap().map(Box::new),
+        };
+        let result = service.apply_batch(&pending, || {
+            assert!(directory.path().join("two_one_a.txt").is_file());
+            fail("journal")
+        });
+        assert_eq!(result.unwrap_err(), coded("journal"));
+        assert!(!directory.path().join("two_one_a.txt").exists());
+        assert_eq!(
+            fs::read_to_string(directory.path().join("one_a.txt")).unwrap(),
+            "original"
+        );
+        assert!(!service.status().unwrap().recovery_required);
+        service.release(1);
+        assert!(service.status().unwrap().undo_available);
+        let undo = service.undo(2).unwrap();
+        assert!(undo.files.is_empty());
+        assert_eq!(fs::read_to_string(original).unwrap(), "original");
+    }
+
+    #[test]
+    fn recovery_after_partial_staging_preserves_foreign_targets() {
+        let (directory, mut service) = fixture();
+        let a = write_file(directory.path(), "a.txt", "alpha");
+        let b = write_file(directory.path(), "b.txt", "beta");
+        let files = service.select(1, &[a.clone(), b.clone()]).unwrap();
+        let ids = serde_json::json!([files[0].id, files[1].id]);
+        let token = service
+            .preview(1, &ids, &options("", "", "new_"))
+            .unwrap()
+            .token
+            .unwrap();
+        let pending = Journal {
+            version: 1,
+            phase: "pending".into(),
+            moves: service.plans.remove(&token).unwrap().moves,
+            previous: None,
+        };
+        service.save_journal(&pending).unwrap();
+        let first = &pending.moves[0];
+        relocate(&a, &first.temporary, &first.identity).unwrap();
+        let foreign = write_file(directory.path(), "new_a.txt", "foreign");
+        let mut restarted = BatchRenameService::new(directory.path().join("state"));
+        assert!(restarted.status().unwrap().recovery_required);
+        restarted.undo(2).unwrap();
+        assert_eq!(fs::read_to_string(a).unwrap(), "alpha");
+        assert_eq!(fs::read_to_string(b).unwrap(), "beta");
+        assert_eq!(fs::read_to_string(foreign).unwrap(), "foreign");
+        assert!(!Path::new(&first.temporary).exists());
+        assert!(!restarted.status().unwrap().undo_available);
     }
 
     #[test]

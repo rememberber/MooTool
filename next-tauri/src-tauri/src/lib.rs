@@ -122,6 +122,15 @@ pub fn run() {
             let local_data = repositories::local_data::LocalDataRepository::open(database_path)
                 .map_err(|error| format!("failed to initialize local data: {error}"))?;
             app.manage(local_data);
+            let rename_root = match &native_acceptance {
+                Some(config) => config.data_root.clone(),
+                None => app.path().app_data_dir()?,
+            };
+            app.manage(std::sync::Mutex::new(
+                commands::batch_rename::BatchRenameService::new(
+                    rename_root.join("file-operations"),
+                ),
+            ));
             let window_state_directory = native_acceptance
                 .as_ref()
                 .map(|config| config.data_root.join("config"));

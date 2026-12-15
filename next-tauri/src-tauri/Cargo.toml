@@ -46,6 +46,7 @@ unicode-normalization = "0.1"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1", features = ["v4"] }
 vtracer = "=1.0.0-alpha.3"
 xcap = "0.9.8"
 

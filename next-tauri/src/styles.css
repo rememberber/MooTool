@@ -6435,7 +6435,9 @@ main.http-workbench {
   box-shadow: none;
 }
 
-.batch-rename-workbench {
+.batch-rename-workspace {
+  flex: 1;
+  background: var(--surface-elevated);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -6460,11 +6462,20 @@ main.http-workbench {
   line-height: 1.25;
 }
 .batch-rename-workbench .batch-rename-toolbar > button > svg {
-  width: 14px;
-  height: 14px;
+  stroke-width: 2;
+  width: 16px;
+  height: 16px;
+}
+.batch-rename-workbench .batch-rename-toolbar > .primary-button {
+  padding-inline: 10px;
+  font-weight: 650;
 }
 .batch-rename-workbench .batch-rename-toolbar > .secondary-button:not(:hover) {
-  background: var(--toolbar);
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shadow-soft);
+}
+.batch-rename-workbench .batch-rename-toolbar > .secondary-button:disabled {
+  opacity: 0.45;
 }
 .batch-rename-toolbar__space {
   flex: 1 1 20px;
@@ -6497,6 +6508,11 @@ main.http-workbench {
   background: var(--control);
   color: var(--text-strong);
   font: inherit;
+}
+.batch-rename-rules > label > input:not([type='checkbox']):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .batch-rename-toggles {
   grid-column: 1 / -1;

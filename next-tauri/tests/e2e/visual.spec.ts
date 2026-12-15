@@ -1,3 +1,4 @@
+import { mockBatchRename } from './batchRenameFixture'
 import { expect, test, type Page } from '@playwright/test'
 
 type Locale = 'zh-CN' | 'en-US' | 'ja-JP'
@@ -189,6 +190,17 @@ for (const surface of productSurfaces) {
       })))).toEqual([])
   })
 }
+
+test('Batch Rename conflict rows and warning in dark mode', async ({ page }) => {
+  await mockBatchRename(page)
+  await open(page, '/?surface=batch-rename', 1080, 900, { locale: 'en-US', theme: 'dark' })
+  await page.getByRole('button', { name: 'Select files' }).click()
+  await page.getByLabel('Prefix').fill('new_')
+  await page.getByRole('button', { name: 'Preview rename' }).click()
+  await expect(page.locator('.batch-rename-row--conflict')).toBeVisible()
+  await page.mouse.move(0, 0)
+  await expect(page.locator('#root')).toHaveScreenshot('batch-rename-conflicts.png', visualScreenshotOptions)
+})
 
 test('settings visual baseline', async ({ page }) => {
   await open(page, '/')

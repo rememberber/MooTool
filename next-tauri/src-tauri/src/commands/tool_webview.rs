@@ -703,6 +703,7 @@ pub(crate) fn close_tool_webview_owned(
 
 fn release_tool_session_resources(app: &AppHandle, tool_id: ManagedToolId) {
     match tool_id {
+        ManagedToolId::BatchRename => super::batch_rename::release_workspace(app),
         ManagedToolId::MessageBoard => super::native_desktop::end_message_board_presentation(app),
         ManagedToolId::QuickNote => app
             .state::<super::quick_note_files::QuickNoteWatch>()

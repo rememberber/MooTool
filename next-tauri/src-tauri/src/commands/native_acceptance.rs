@@ -688,6 +688,11 @@ async fn exercise_tool(
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
 
+    let rename = if tool_id == ManagedToolId::BatchRename {
+        Some(prepare_batch_rename(app).await?)
+    } else {
+        None
+    };
     let resized_bounds = ToolWebviewBounds {
         x: initial_bounds.x + 8.0,
         y: initial_bounds.y + 8.0,
@@ -741,6 +746,9 @@ async fn exercise_tool(
         "detach/dock operation count was not 2",
     )?;
 
+    if let Some((directory, token)) = rename {
+        verify_batch_rename(app, directory.path(), token).await?;
+    }
     if tool_id == ManagedToolId::FilePreview {
         verify_file_preview(app).await?;
     }
@@ -775,6 +783,71 @@ async fn exercise_tool(
         detach_dock_duration_ms: detach_dock_started_at.elapsed().as_millis(),
         failure: None,
     })
+}
+
+// Bypass the OS file picker, then keep the real plan alive across detach/dock.
+async fn prepare_batch_rename(app: &AppHandle) -> Result<(tempfile::TempDir, String), String> {
+    let tool = app
+        .get_webview(ManagedToolId::BatchRename.webview_label())
+        .ok_or("Batch Rename WebView is unavailable")?;
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let source = directory.path().join("sample.txt");
+    fs::write(&source, "original").map_err(|error| error.to_string())?;
+    let files = super::batch_rename::select_rename_files(
+        tool.clone(),
+        vec![source.to_string_lossy().into_owned()],
+    )
+    .await?;
+    let preview = super::batch_rename::preview_batch_rename(
+        tool,
+        serde_json::json!([files[0].id]),
+        serde_json::json!({
+            "find": "", "replacement": "", "prefix": "new_", "suffix": "", "caseSensitive": true,
+            "preserveExtension": true, "numbering": false, "start": 1, "width": 3, "separator": "_"
+        }),
+    )
+    .await?;
+    Ok((
+        directory,
+        preview
+            .token
+            .ok_or("Batch Rename preview was not executable")?,
+    ))
+}
+
+async fn verify_batch_rename(
+    app: &AppHandle,
+    directory: &Path,
+    token: String,
+) -> Result<(), String> {
+    let tool = app
+        .get_webview(ManagedToolId::BatchRename.webview_label())
+        .ok_or("Batch Rename WebView is unavailable")?;
+    let original = directory.join("sample.txt");
+    let target = directory.join("new_sample.txt");
+    super::batch_rename::execute_batch_rename(tool.clone(), token.into()).await?;
+    require(
+        !original.exists() && fs::read_to_string(&target).as_deref().ok() == Some("original"),
+        "Batch Rename did not execute the preview after docking",
+    )?;
+    // The status event alone must enable the button, then the UI invokes native undo.
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            "!!document.querySelector('header.batch-rename-toolbar button:last-child:enabled')",
+        )
+        .await?,
+        "Batch Rename did not receive the undo status",
+    )?;
+    tool.eval("document.querySelector('header.batch-rename-toolbar button:last-child').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&tool, "!!document.querySelector('.batch-rename-notice')")
+            .await?
+            && !target.exists()
+            && fs::read_to_string(original).as_deref().ok() == Some("original"),
+        "Batch Rename undo did not restore the original file",
+    )
 }
 
 async fn verify_file_preview(app: &AppHandle) -> Result<(), String> {
