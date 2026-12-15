@@ -2,7 +2,7 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const filePreviewMessages = defineMessages({
   'zh-CN': {
-    'title': '文件预览',
+    'title': '文件快速预览',
     'host.loading': '正在加载文件预览…',
     'action.choose': '选择文件',
     'action.clear': '清空',
@@ -51,7 +51,7 @@ export const filePreviewMessages = defineMessages({
     'image.zoomIn': '放大'
   },
   'en-US': {
-    'title': 'File Preview',
+    'title': 'Quick File Preview',
     'host.loading': 'Loading file preview…',
     'action.choose': 'Choose files',
     'action.clear': 'Clear',
@@ -100,7 +100,7 @@ export const filePreviewMessages = defineMessages({
     'image.zoomIn': 'Zoom in'
   },
   'ja-JP': {
-    'title': 'ファイルプレビュー',
+    'title': 'ファイルクイックプレビュー',
     'host.loading': 'ファイルプレビューを読み込み中…',
     'action.choose': 'ファイルを選択',
     'action.clear': 'クリア',

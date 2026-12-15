@@ -3324,6 +3324,90 @@ test('File Preview accepts mixed drops over the reader and retains the batch at 
   await expect(rendered).toHaveAttribute('data-page', '2')
 })
 
+test('File Preview finds the correct text after Windows line breaks with focus outside the editor', async ({ page }) => {
+  await page.goto('/')
+  const navigation = page.locator('.tool-nav')
+  const preview = navigation.getByRole('button', { name: 'Quick File Preview', exact: true })
+  await preview.click()
+  await page.getByTestId('preview-file-input').setInputFiles({
+    name: 'windows.txt', mimeType: 'text/plain', buffer: Buffer.from('one\r\ntwo\r\nneedle here')
+  })
+  const editor = page.getByRole('textbox', { name: 'File content preview' })
+  await expect(editor).toContainText('needle here')
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await page.keyboard.press('ControlOrMeta+f')
+  const find = page.getByRole('textbox', { name: 'Find', exact: true })
+  await expect(find).toBeFocused()
+  await find.fill('needle')
+  await page.getByRole('button', { name: 'Next occurrence' }).click()
+  await expect(editor).toBeFocused()
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('needle')
+  await page.keyboard.press('Escape')
+  await expect(find).toHaveCount(0)
+
+  await navigation.getByRole('button', { name: 'Calculator', exact: true }).click()
+  await expect(editor).toBeHidden()
+  const unhandled = await page.evaluate(() => window.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true })
+  ))
+  expect(unhandled).toBe(true)
+  await preview.click()
+  await expect(editor).toBeVisible()
+  await expect(find).toHaveCount(0)
+  await editor.press('ControlOrMeta+f')
+  await expect(find).toHaveValue('needle')
+})
+
+test('File Preview retains independent image and PDF zoom, including changes during loading', async ({ page }) => {
+  const pdf = await PDFDocument.create()
+  pdf.addPage([360, 500])
+  pdf.addPage([360, 500])
+  const buffer = Buffer.from(await pdf.save())
+  await page.goto('/?surface=file-preview')
+  await page.getByTestId('preview-file-input').evaluate(async (element: HTMLInputElement, bytes) => {
+    const read = File.prototype.arrayBuffer
+    const gate = new Promise<void>(resolve => window.addEventListener('resume-pdf', () => resolve(), { once: true }))
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === 'two.pdf') await gate
+      return read.call(this)
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = 1600
+    canvas.height = 800
+    const image = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)))
+    const files = new DataTransfer()
+    files.items.add(new File([image], 'wide.png', { type: 'image/png' }))
+    files.items.add(new File([new Uint8Array(bytes)], 'two.pdf', { type: 'application/pdf' }))
+    element.files = files.files
+    element.dispatchEvent(new Event('change', { bubbles: true }))
+  }, Array.from(buffer))
+  const image = page.getByRole('img', { name: 'wide.png' })
+  await expect(page.getByRole('button', { name: 'Fit window' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.file-preview-options')).toContainText('1600 × 800')
+  await page.getByRole('button', { name: '100%', exact: true }).click()
+  await expect(image).toHaveCSS('width', '1600px')
+  await page.getByRole('button', { name: 'Zoom out' }).click()
+  await expect(image).toHaveCSS('width', '1280px')
+  const next = page.getByRole('button', { name: 'Next file' })
+  await next.click()
+  const nextPage = page.getByRole('button', { name: 'Next page' })
+  await expect(nextPage).toBeDisabled()
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-pdf')))
+  const rendered = page.locator('.file-preview-pdf canvas[data-rendered="true"]')
+  await expect(rendered).toHaveAttribute('data-page', '1')
+  await nextPage.click()
+  await expect(rendered).toHaveAttribute('data-page', '2')
+  await page.getByRole('button', { name: 'Previous file' }).click()
+  await expect(image).toHaveCSS('width', '1280px')
+  await next.click()
+  await expect(rendered).toHaveAttribute('data-page', '2')
+  await expect(page.locator('.file-preview-options')).toContainText('125%')
+  await page.getByTestId('preview-file-input').setInputFiles({ name: 'two.pdf', mimeType: 'application/pdf', buffer })
+  await expect(rendered).toHaveAttribute('data-page', '1')
+  await expect(page.locator('.file-preview-options')).toContainText('100%')
+})
+
 test('Batch Rename keeps its control rows aligned and the empty table fills the workspace', async ({ page }) => {
   await page.goto('/?surface=batch-rename')
   const table = page.locator('.batch-rename-table-wrap')

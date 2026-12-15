@@ -192,6 +192,25 @@ for (const surface of productSurfaces) {
   })
 }
 
+test('File Preview JSON reader with the batch and find bar in dark mode', async ({ page }) => {
+  await open(page, '/?surface=file-preview', 1080, 900, { locale: 'en-US', theme: 'dark' })
+  await page.getByTestId('preview-file-input').evaluate((input: HTMLInputElement) => {
+    const files = new DataTransfer()
+    const lastModified = Date.UTC(2025, 5, 15, 8, 30)
+    const settings = { name: 'MooTool', recent: ['report.pdf', 'notes.txt'], preview: { wrap: true, zoom: 1 } }
+    files.items.add(new File([JSON.stringify(settings)], 'settings.json', { lastModified }))
+    files.items.add(new File(['Review the report'], 'notes.txt', { lastModified }))
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Find', exact: true }).fill('report')
+  await expect(page.locator('.cm-foldGutter span:visible').first()).toBeVisible()
+  await expect(page.locator('.cm-searchMatch')).toBeVisible()
+  await page.mouse.move(0, 0)
+  await expect(page.locator('#root')).toHaveScreenshot('file-preview-json-find.png', visualScreenshotOptions)
+})
+
 test('PDF split queue and completed outputs in dark mode', async ({ page }) => {
   const pdf = await PDFDocument.create({ updateMetadata: false })
   pdf.addPage([100, 500])

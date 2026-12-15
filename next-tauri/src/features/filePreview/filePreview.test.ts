@@ -14,6 +14,7 @@ describe('file preview', () => {
     expect(previewLanguage('App.tsx')).toBe('typescript')
     expect(previewLanguage('notes.md')).toBe('markdown')
     expect(previewLanguage('readme.txt')).toBe('text')
+    expect(previewLanguage('notes.constructor')).toBe('text')
   })
 
   it('decodes UTF-8 and UTF-16 BOMs and Chinese legacy text explicitly', () => {

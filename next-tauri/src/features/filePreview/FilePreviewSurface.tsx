@@ -24,7 +24,7 @@ import {
   type TextEncoding
 } from './filePreview'
 import { filePreviewMessages } from './filePreviewMessages'
-import { previewLanguageExtensions } from './previewLanguage'
+import { usePreviewLanguage } from './previewLanguage'
 import './filePreview.css'
 
 const PdfPreview = lazy(() => import('./PdfPreview').then((module) => ({ default: module.PdfPreview })))
@@ -32,7 +32,7 @@ const PdfPreview = lazy(() => import('./PdfPreview').then((module) => ({ default
 type PreviewMessageKey = LocalizedMessageKey<typeof filePreviewMessages>
 type PreviewStateProps = { file: File; initialState?: PreviewViewState; onStateChange: (patch: Partial<PreviewViewState>) => void }
 
-export function FilePreviewSurface() {
+export function FilePreviewSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(filePreviewMessages)
   const [files, setFiles] = useState<File[]>([])
   const [index, setIndex] = useState(0)
@@ -80,6 +80,7 @@ export function FilePreviewSurface() {
     <main
       ref={root}
       className={`utility-workbench file-preview-workbench${dragging ? ' file-preview-workbench--dragging' : ''}`}
+      aria-label={t('title')}
       tabIndex={-1}
       onDragOverCapture={(event) => {
         event.preventDefault()
@@ -100,17 +101,10 @@ export function FilePreviewSurface() {
       }}
     >
       <h1 className="visually-hidden">{t('title')}</h1>
-      <div className="file-preview-toolbar">
-        <button className="toolbar-button" type="button" onClick={() => input.current?.click()}><FolderOpen size={15} />{t('action.choose')}</button>
-        <span className="file-preview-toolbar__drag" data-tauri-drag-region />
-        <span className="file-preview-count">{files.length ? `${index + 1} / ${files.length}` : ''}</span>
-        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.previous')} disabled={index === 0 || !file} onClick={() => setIndex(index - 1)}><ChevronLeft size={16} /></button>
-        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.next')} disabled={index >= files.length - 1} onClick={() => setIndex(index + 1)}><ChevronRight size={16} /></button>
-        <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.clear')} disabled={!files.length} onClick={clearFiles}><Trash2 size={15} /></button>
-      </div>
       <input
         ref={input}
         className="visually-hidden"
+        data-testid="preview-file-input"
         type="file"
         multiple
         tabIndex={-1}
@@ -120,54 +114,66 @@ export function FilePreviewSurface() {
           event.target.value = ''
         }}
       />
-      {notice && <p className="file-preview-notice" role="alert">{t(notice)}</p>}
-      {file && kind ? (
-        <section className="file-preview-workspace">
-          <nav className="file-preview-list" aria-label={t('batch')}>
-            {files.map((item, position) => (
-              <button className={position === index ? 'file-preview-item file-preview-item--active' : 'file-preview-item'}
-                type="button" key={position} aria-current={position === index ? 'true' : undefined}
-                title={item.name} onClick={() => setIndex(position)}>
-                <span>{item.name}</span>
-                <small>{t(`kind.${classifyPreview(item.name, item.type)}`)} · {formatPreviewSize(item.size)}</small>
-              </button>
-            ))}
-          </nav>
-          <div className="file-preview-detail">
-            <header className="file-preview-metadata">
-              <strong title={file.name}>{file.name}</strong>
-              <span>{formatPreviewSize(file.size)} · {file.lastModified ? new Date(file.lastModified).toLocaleString() : '—'}</span>
-            </header>
-            {kind === 'unsupported' ? <p className="file-preview-empty" role="status">{t('unsupported')}</p>
-              : file.size > previewLimits[kind] ? <p className="file-preview-empty" role="status">{t('tooLarge', { limit: formatPreviewSize(previewLimits[kind]) })}</p>
-              : <PreviewPane
-                key={`${batch}:${index}`}
-                workbench={root}
-                file={file}
-                kind={kind}
-                initialState={views.current.states.get(index)}
-                onStateChange={(patch) => {
-                  if (views.current.batch !== batch) return
-                  views.current.states.set(index, { ...views.current.states.get(index), ...patch })
-                }}
-              />}
-          </div>
-        </section>
-      ) : (
-        <button className="file-preview-empty file-preview-drop" type="button" onClick={() => input.current?.click()}>
-          <Files size={38} />
-          <strong>{t('empty')}</strong>
-          <span>{t('hint')}</span>
-        </button>
-      )}
-      <footer className="file-preview-footer">{t('footer')}</footer>
+      <div className="file-preview-shell">
+        <div className="file-preview-toolbar">
+          <button className="toolbar-button" type="button" onClick={() => input.current?.click()}><FolderOpen size={15} />{t('action.choose')}</button>
+          <span className="file-preview-toolbar__drag" data-tauri-drag-region />
+          <span className="file-preview-count">{files.length ? `${index + 1} / ${files.length}` : ''}</span>
+          <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.previous')} disabled={index === 0 || !file} onClick={() => setIndex(index - 1)}><ChevronLeft size={16} /></button>
+          <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.next')} disabled={index >= files.length - 1} onClick={() => setIndex(index + 1)}><ChevronRight size={16} /></button>
+          <button className="toolbar-button file-preview-icon" type="button" aria-label={t('action.clear')} disabled={!files.length} onClick={clearFiles}><Trash2 size={15} /></button>
+        </div>
+        {notice && <p className="file-preview-notice" role="alert">{t(notice)}</p>}
+        {file && kind ? (
+          <section className="file-preview-workspace">
+            <nav className="file-preview-list" aria-label={t('batch')}>
+              {files.map((item, position) => (
+                <button className={position === index ? 'file-preview-item file-preview-item--active' : 'file-preview-item'}
+                  type="button" key={position} aria-current={position === index ? 'true' : undefined}
+                  title={item.name} onClick={() => setIndex(position)}>
+                  <span>{item.name}</span>
+                  <small>{t(`kind.${classifyPreview(item.name, item.type)}`)} · {formatPreviewSize(item.size)}</small>
+                </button>
+              ))}
+            </nav>
+            <div className="file-preview-detail">
+              <header className="file-preview-metadata">
+                <strong title={file.name}>{file.name}</strong>
+                <span>{formatPreviewSize(file.size)} · {file.lastModified ? new Date(file.lastModified).toLocaleString() : '—'}</span>
+              </header>
+              {kind === 'unsupported' ? <p className="file-preview-empty" role="status">{t('unsupported')}</p>
+                : file.size > previewLimits[kind] ? <p className="file-preview-empty" role="status">{t('tooLarge', { limit: formatPreviewSize(previewLimits[kind]) })}</p>
+                : <PreviewPane
+                  key={`${batch}:${index}`}
+                  active={active}
+                  workbench={root}
+                  file={file}
+                  kind={kind}
+                  initialState={views.current.states.get(index)}
+                  onStateChange={(patch) => {
+                    if (views.current.batch !== batch) return
+                    views.current.states.set(index, { ...views.current.states.get(index), ...patch })
+                  }}
+                />}
+            </div>
+          </section>
+        ) : (
+          <button className="file-preview-empty file-preview-drop" type="button" onClick={() => input.current?.click()}>
+            <Files size={38} />
+            <strong>{t('empty')}</strong>
+            <span>{t('hint')}</span>
+          </button>
+        )}
+        <footer className="file-preview-footer">{t('footer')}</footer>
+      </div>
       {dragging && <div className="file-preview-drop-overlay" aria-hidden="true"><Files size={30} />{t('drop')}</div>}
     </main>
   )
 }
 
-function PreviewPane({ kind, workbench, ...props }: PreviewStateProps & {
+function PreviewPane({ kind, workbench, active, ...props }: PreviewStateProps & {
   kind: Exclude<PreviewKind, 'unsupported'>
+  active: boolean
   workbench: RefObject<HTMLElement | null>
 }) {
   const { t } = useLocalizedMessages(filePreviewMessages)
@@ -179,7 +185,7 @@ function PreviewPane({ kind, workbench, ...props }: PreviewStateProps & {
     )
   }
   if (kind === 'image') return <ImagePreview {...props} />
-  return <TextPreview {...props} kind={kind} workbench={workbench} />
+  return <TextPreview {...props} kind={kind} active={active} workbench={workbench} />
 }
 
 function ImagePreview({ file, initialState, onStateChange }: PreviewStateProps) {
@@ -228,8 +234,9 @@ function ImagePreview({ file, initialState, onStateChange }: PreviewStateProps) 
 
 const encodings = ['auto', 'utf-8', 'utf-16le', 'utf-16be', 'gb18030'] as const
 
-function TextPreview({ file, kind, initialState, onStateChange, workbench }: PreviewStateProps & {
+function TextPreview({ file, kind, initialState, onStateChange, workbench, active: toolActive }: PreviewStateProps & {
   kind: 'json' | 'text'
+  active: boolean
   workbench: RefObject<HTMLElement | null>
 }) {
   const { t } = useLocalizedMessages(filePreviewMessages)
@@ -244,7 +251,6 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(() => ({ ...defaultFindReplaceOptions, ...initialState?.findOptions, regex: false }))
   const editor = useRef<EditorView | null>(null)
   const editorView = useRef<CodeEditorViewState | undefined>(initialState?.editor)
-  const editorExtensions = useMemo(() => previewLanguageExtensions(file.name), [file.name])
 
   useEffect(() => {
     let active = true
@@ -269,7 +275,10 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
   const preview = decoded && 'text' in decoded ? decoded : undefined
   const error = decoded && 'error' in decoded ? decoded.error : undefined
   const text = formatted && preview?.json ? preview.json.formatted : preview?.text ?? ''
-  const matchCount = useMemo(() => findOpen ? scanPreviewMatches(text, findQuery, findOptions).count : 0, [findOpen, findOptions, findQuery, text])
+  // CodeMirror counts CRLF as a single line break. Keep the original text for copying.
+  const editorText = useMemo(() => text.replace(/\r\n?/g, '\n'), [text])
+  const editorExtensions = usePreviewLanguage(file.name, editorText.length)
+  const matchCount = useMemo(() => findOpen ? scanPreviewMatches(editorText, findQuery, findOptions).count : 0, [findOpen, findOptions, findQuery, editorText])
 
   function openFind(): void {
     findBar.open()
@@ -299,23 +308,29 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
 
   useEffect(() => {
     const root = workbench.current
-    if (!root) return
-    const onKeyDown = (event: KeyboardEvent) => handleFindShortcut(event)
-    root.addEventListener('keydown', onKeyDown, true)
-    return () => root.removeEventListener('keydown', onKeyDown, true)
-  }, [workbench])
+    if (!root || !toolActive) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target
+      if (target instanceof Element && target !== document.body && !root.contains(target)) return
+      if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return
+      handleFindShortcut(event)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [toolActive, workbench])
 
   function jump(forward: boolean): void {
     const view = editor.current
     if (!preview || !findQuery || !view) return
     const selection = view.state.selection.main
-    const found = scanPreviewMatches(text, findQuery, findOptions, forward ? selection.to : selection.from, forward)
+    const found = scanPreviewMatches(editorText, findQuery, findOptions, forward ? selection.to : selection.from, forward)
     if (!found.match) {
       findBar.notify('noMatches')
       return
     }
     if (found.wrapped) findBar.notify(forward ? 'wrappedStart' : 'wrappedEnd')
     view.dispatch({ selection: { anchor: found.match.start, head: found.match.end }, scrollIntoView: true })
+    if (document.activeElement instanceof HTMLButtonElement) view.focus()
   }
 
   async function copyText(): Promise<void> {
@@ -362,9 +377,9 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench }: Pre
             {preview.encoding.toUpperCase()} · {preview.json?.valid === false ? t('invalidJson') : t('status.readOnly')}
           </div>
           <CodeEditor
-            className="conversion-code-editor"
+            className="text-code-editor"
             ariaLabel={t('text')}
-            value={text}
+            value={editorText}
             readOnly
             lineWrapping={wrap}
             searchQuery={findOpen ? findQuery : ''}

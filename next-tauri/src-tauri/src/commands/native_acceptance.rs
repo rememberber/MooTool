@@ -684,6 +684,10 @@ async fn exercise_tool(
         wait_for_session(state.inner(), tool_id).await?;
         verify_image_pins(app).await?;
     }
+    if tool_id == ManagedToolId::FilePreview {
+        wait_for_session(state.inner(), tool_id).await?;
+        prepare_file_preview(app).await?;
+    }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
@@ -850,33 +854,65 @@ async fn verify_batch_rename(
     )
 }
 
-async fn verify_file_preview(app: &AppHandle) -> Result<(), String> {
+async fn prepare_file_preview(app: &AppHandle) -> Result<(), String> {
     let tool = app
         .get_webview(ManagedToolId::FilePreview.webview_label())
         .ok_or("File Preview WebView is unavailable")?;
+    let fixture = app
+        .state::<NativeAcceptanceConfig>()
+        .data_root
+        .join("pdf-fixtures/first/Report.PDF");
+    let pdf = fs::read(fixture).map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_string(&pdf).map_err(|error| error.to_string())?;
     tool.eval(r#"(() => {
         const root = document.querySelector('.file-preview-workbench');
         const files = new DataTransfer();
         files.items.add(new File(['Native preview needle'], 'preview.txt', { type: 'text/plain' }));
+        files.items.add(new File([new Uint8Array(__PDF_BYTES__)], 'Report.PDF', { type: 'application/pdf' }));
         root.dispatchEvent(new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true }));
-    })()"#).map_err(|error| error.to_string())?;
+    })()"#.replace("__PDF_BYTES__", &bytes)).map_err(|error| error.to_string())?;
     require(wait_for_webview_predicate(&tool, r#"
         document.querySelector('.file-preview-content .cm-content')?.textContent === 'Native preview needle'
     "#).await?, "File Preview did not read the dropped file")?;
-    tool.eval(r#"(() => {
-        const root = document.querySelector('.file-preview-workbench');
-        root.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
-    })()"#).map_err(|error| error.to_string())?;
+    tool.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }))")
+        .map_err(|error| error.to_string())?;
     require(
         wait_for_webview_predicate(
             &tool,
-            r#"
-        document.activeElement === document.querySelector('.file-preview-find input')
-    "#,
+            "document.activeElement === document.querySelector('.file-preview-find input')",
         )
         .await?,
-        "the find shortcut did not focus the input from the workbench",
+        "the window find shortcut did not focus the input",
+    )?;
+    tool.eval("document.querySelector('.file-preview-item:last-child').click()")
+        .map_err(|error| error.to_string())?;
+    wait_for_preview_page(&tool, 1).await?;
+    tool.eval("document.querySelector('.file-preview-options .lucide-chevron-right').closest('button').click()")
+        .map_err(|error| error.to_string())?;
+    wait_for_preview_page(&tool, 2).await
+}
+
+async fn wait_for_preview_page(tool: &tauri::Webview, page: usize) -> Result<(), String> {
+    let predicate = format!(
+        r#"!!document.querySelector('.file-preview-pdf canvas[data-rendered="true"][data-page="{page}"]')"#
+    );
+    require(
+        wait_for_webview_predicate(tool, &predicate).await?,
+        &format!("File Preview did not render PDF page {page}"),
     )
+}
+
+async fn verify_file_preview(app: &AppHandle) -> Result<(), String> {
+    let tool = app
+        .get_webview(ManagedToolId::FilePreview.webview_label())
+        .ok_or("File Preview WebView is unavailable")?;
+    wait_for_preview_page(&tool, 2).await?;
+    tool.eval("document.querySelector('.file-preview-item').click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&tool, r#"
+        document.querySelector('.file-preview-content .cm-content')?.textContent === 'Native preview needle'
+        && !!document.querySelector('.file-preview-find input')
+    "#).await?, "File Preview lost the text or find bar after docking")
 }
 
 async fn verify_color_picker(app: &AppHandle) -> Result<(), String> {

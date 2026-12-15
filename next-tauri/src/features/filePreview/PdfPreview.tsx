@@ -64,7 +64,7 @@ export function PdfPreview({ file, initialPage = 1, initialZoom = 1, onViewChang
       if (active && pdf) {
         const nextPage = Math.max(1, Math.min(initialPage, pdf.numPages))
         setPage(nextPage)
-        report.current?.({ pdfPage: nextPage, pdfZoom: initialZoom })
+        report.current?.({ pdfPage: nextPage })
         setDocument(pdf)
       }
     }).catch((cause: unknown) => {

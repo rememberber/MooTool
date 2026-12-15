@@ -67,7 +67,8 @@ export function scanPreviewMatches(content: string, query: string, options: Find
 }
 
 export function previewLanguage(name: string): PreviewLanguage {
-  return previewLanguages[previewExtension(name) as keyof typeof previewLanguages] ?? 'text'
+  const extension = previewExtension(name)
+  return languages.has(extension) ? previewLanguages[extension as keyof typeof previewLanguages] : 'text'
 }
 
 export function previewExtension(name: string): string {

@@ -10,7 +10,7 @@ export function FilePreviewHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="file-preview" title={t('title')}>
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <FilePreviewSurface />
+        <FilePreviewSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )
