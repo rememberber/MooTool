@@ -1,4 +1,4 @@
-import { Copy, Download, Eye, FileInput, Globe2, Plus, RefreshCw, Save, Search, ServerCog, Trash2 } from 'lucide-react'
+import { Check, Copy, Download, Eye, FileInput, Globe2, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -14,7 +14,8 @@ import type { HostProfile } from '../../platform/contracts/localData'
 import type { SystemHostsFile } from '../../platform/contracts/host'
 import { EditorView } from '@codemirror/view'
 import { CodeEditor } from '../../shared/CodeEditor'
-import { ResizableColumns } from '../../shared/ResizableColumns'
+import { WorkspacePanes } from '../../shared/WorkspacePanes'
+import { useToast } from '../../shared/ToastProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import {
   defaultFindReplaceOptions,
@@ -33,11 +34,11 @@ import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { hostMessages } from './hostMessages'
 import './hostWorkspace.css'
 
-const template = '# MooTool Next Tauri hosts profile\n127.0.0.1 localhost\n::1 localhost\n'
+const template = '# MooTool hosts profile\n127.0.0.1 localhost\n::1 localhost\n'
 type HostMessageKey = LocalizedMessageKey<typeof hostMessages>
-type Notice = { key: HostMessageKey; values?: MessageValues } | { raw: string }
 
-export function HostSurface() {
+export function HostSurface({ active: toolActive = true }: { active?: boolean }) {
+  const toast = useToast()
   const dialog = useDesktopDialog()
   const { t, locale } = useLocalizedMessages(hostMessages)
   const [profiles, setProfiles] = useState<HostProfile[]>([])
@@ -46,10 +47,10 @@ export function HostSurface() {
   const searchVersion = useRef(0)
   const initialLoad = useRef(true)
   const [activeProfile, setActiveProfile] = useState<HostProfile | null>(null)
-  const [name, setName] = useState(() => t('profile.new'))
-  const [content, setContent] = useState(template)
+  const [name, setName] = useState('')
+  const [content, setContent] = useState('')
   const [draftSession, setDraftSession] = useState(0)
-  const [pristineNew, setPristineNew] = useState(true)
+  const [pristineNew, setPristineNew] = useState(false)
   const [system, setSystem] = useState<SystemHostsFile>()
   const [systemOpen, setSystemOpen] = useState(false)
   const [systemError, setSystemError] = useState('')
@@ -71,16 +72,16 @@ export function HostSurface() {
   const [replace, setReplace] = useState('')
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(defaultFindReplaceOptions)
   const [replacedCount, setReplacedCount] = useState(0)
-  const [notice, setNotice] = useState<Notice>()
-  const [failed, setFailed] = useState(false)
+  const [applying, setApplying] = useState(false)
+  const failedRevision = useRef<number | null>(null)
+  const dismissSaveError = useRef<(() => void) | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const revisionRef = useRef(0)
   const editorView = useRef<EditorView | null>(null)
   const pendingSelection = useRef<{ start: number; end: number } | null>(null)
   const active = activeProfile
-  const dirty = !active || active.name !== name || active.content !== content
+  const dirty = active ? active.name !== name || active.content !== content : Boolean(name || content)
   const findMatches = useMemo(() => findVisible ? findAllMatches(content, find, findOptions) : [], [content, find, findOptions, findVisible])
-  const noticeText = notice ? ('raw' in notice ? notice.raw : t(notice.key, notice.values)) : ''
   const session = useMemo(() => ({
     digest: JSON.stringify({ activeId: active?.id ?? null, name, hash: contentFingerprint(content), profiles: profiles.length, systemOpen }),
     summary: t('session.summary', { count: profiles.length, state: t(dirty ? 'session.unsaved' : 'session.saved') })
@@ -124,6 +125,7 @@ export function HostSurface() {
   }, [content])
 
   useEffect(() => {
+    if (!toolActive) return
     const handleFindShortcut = (event: KeyboardEvent) => {
       if (event.isComposing || systemOpen || dnsOpen || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return
       if (event.key === 'Escape' && findVisible) {
@@ -138,10 +140,14 @@ export function HostSurface() {
     }
     window.addEventListener('keydown', handleFindShortcut)
     return () => window.removeEventListener('keydown', handleFindShortcut)
-  }, [content, dnsOpen, findVisible, systemOpen])
+  }, [content, dnsOpen, findVisible, systemOpen, toolActive])
 
   useEffect(() => {
     if (!contextMenu) return
+    if (!toolActive) {
+      setContextMenu(null)
+      return
+    }
     const focusFrame = window.requestAnimationFrame(() => contextMenuRef.current?.querySelector('button')?.focus())
     const close = () => setContextMenu(null)
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
@@ -154,14 +160,14 @@ export function HostSurface() {
       document.removeEventListener('keydown', closeOnEscape)
       window.removeEventListener('blur', close)
     }
-  }, [contextMenu])
+  }, [contextMenu, toolActive])
 
   useEffect(() => {
     if (pristineNew && !active) setName(t('profile.new'))
   }, [active, locale, pristineNew, t])
 
   useEffect(() => {
-    if (active?.id == null || !dirty || !name.trim() || busy) return
+    if (active?.id == null || !dirty || !name.trim() || busy || failedRevision.current === revisionRef.current) return
     const timer = window.setTimeout(() => {
       void persistCurrent(false)
     }, 250)
@@ -206,43 +212,70 @@ export function HostSurface() {
   }
 
   async function save(): Promise<void> {
-    await persistCurrent(true)
+    if (name.trim()) {
+      await persistCurrent(true)
+      return
+    }
+    await promptForName(t('profile.namePrompt'), t('profile.new'), true)
+  }
+
+  async function promptForName(title: string, defaultName: string, announce: boolean): Promise<void> {
+    if (busy) return
+    setBusy(true)
+    try {
+      await dialog.prompt(t('editor.name'), defaultName, {
+        title, confirmLabel: t('action.save'),
+        async submit(value) {
+          const nextName = value.trim()
+          if (!announce && nextName === name) return
+          await writeProfile(nextName, announce)
+        }
+      })
+    } finally { setBusy(false) }
+  }
+
+  async function writeProfile(nextName: string, announce: boolean): Promise<boolean> {
+    const revision = revisionRef.current
+    const saved = await localDataApi.saveHostProfile({ id: active?.id, name: nextName, content })
+    dismissSaveError.current?.()
+    failedRevision.current = null
+    setActiveProfile(saved)
+    // A quick switch back can happen before the debounced list refresh.
+    setProfiles(items => [saved, ...items.filter(item => item.id !== saved.id)])
+    refreshProfiles()
+    const unchanged = revisionRef.current === revision
+    if (unchanged) {
+      setName(saved.name)
+      setContent(saved.content)
+    }
+    if (announce) {
+      succeed(unchanged ? 'notice.saved' : 'notice.savedPending')
+      recordOperation(t('operation.save'), saved.name, 'success')
+    }
+    return unchanged
   }
 
   async function persistCurrent(announce: boolean): Promise<boolean> {
-    if (busy) return false
-    if (!name.trim()) {
-      failMessage('notice.nameRequired')
-      return false
-    }
+    const nextName = name.trim() || active?.name
+    if (busy || !nextName) return false
+    const revision = revisionRef.current
     setBusy(true)
     try {
-      const revision = revisionRef.current
-      const snapshot = { name, content }
-      const saved = await localDataApi.saveHostProfile({ id: active?.id, name: snapshot.name.trim(), content: snapshot.content })
-      setActiveProfile(saved)
-      refreshProfiles()
-      const unchanged = revisionRef.current === revision
-      if (unchanged) {
-        setName(saved.name)
-        setContent(saved.content)
-      }
-      if (announce) {
-        succeed(unchanged ? 'notice.saved' : 'notice.savedPending')
-        recordOperation(t('operation.save'), saved.name, 'success')
-      } else {
-        succeed(unchanged ? 'notice.autoSaved' : 'notice.autoSavedPending')
-      }
-      return unchanged
+      return await writeProfile(nextName, announce)
     } catch (cause) {
-      fail(cause)
+      // Releasing busy must not reschedule the same failed autosave indefinitely.
+      failedRevision.current = revision
+      dismissSaveError.current?.()
+      dismissSaveError.current = fail(cause)
       return false
     } finally { setBusy(false) }
   }
 
   async function remove(profile: HostProfile | null | undefined = active): Promise<void> {
-    if (!profile || busy || !await dialog.confirm(t('confirm.delete', { name: profile.name }), { dangerous: true })) return
+    if (!profile || busy) return
+    setBusy(true)
     try {
+      if (!await dialog.confirm(t('confirm.delete', { name: profile.name }), { dangerous: true, confirmLabel: t('action.delete') })) return
       await localDataApi.deleteHostProfile(profile.id)
       const next = profiles.filter((item) => item.id !== profile.id)
       setProfiles(next)
@@ -250,35 +283,27 @@ export function HostSurface() {
         if (next[0]) {
           setActiveProfile(next[0]); applyDraft(next[0].name, next[0].content, false)
         } else {
-          setActiveProfile(null); applyDraft(t('profile.new'), template, true)
+          setActiveProfile(null); applyDraft('', '', false)
         }
       }
       refreshProfiles()
       succeed('notice.deleted')
-    } catch (cause) { fail(cause) }
-  }
-
-  async function renameProfile(profile: HostProfile): Promise<void> {
-    const useCurrent = profile.id === active?.id
-    const currentName = useCurrent ? name : profile.name
-    const nextName = (await dialog.prompt(t('action.rename'), currentName))?.trim()
-    if (!nextName || nextName === currentName.trim()) return
-    setBusy(true)
-    try {
-      const saved = await localDataApi.saveHostProfile({ id: profile.id, name: nextName, content: useCurrent ? content : profile.content })
-      refreshProfiles()
-      if (useCurrent) {
-        setActiveProfile(saved)
-        setName(saved.name)
-      }
-      succeed('notice.saved')
     } catch (cause) { fail(cause) } finally { setBusy(false) }
   }
 
   async function applySystem(): Promise<void> {
-    if (!system || !content.trim() || busy || !await dialog.confirm(t('confirm.apply', { path: system.path }))) return
-    setBusy(true)
-    try { const updated = await hostApi.writeSystem(content, system.content, active?.id ?? null); setSystem(updated); succeed('notice.systemWritten'); recordOperation(t('operation.writeSystem'), updated.path, 'success') } catch (cause) { fail(cause); recordOperation(t('operation.writeSystem'), cause instanceof Error ? cause.message : String(cause), 'error') } finally { setBusy(false) }
+    if (!system || !content.trim() || busy || applying) return
+    if (!await dialog.confirm(t('confirm.apply', { path: system.path }))) return
+    setApplying(true)
+    try {
+      const updated = await hostApi.writeSystem(content, system.content, active?.id ?? null)
+      setSystem(updated)
+      succeed('notice.systemWritten')
+      recordOperation(t('operation.writeSystem'), updated.path, 'success')
+    } catch (cause) {
+      fail(cause)
+      recordOperation(t('operation.writeSystem'), cause instanceof Error ? cause.message : String(cause), 'error')
+    } finally { setApplying(false) }
   }
 
   async function resolve(): Promise<void> {
@@ -364,7 +389,6 @@ export function HostSurface() {
       if (!result.count) return findBar.notify('noMatches')
       updateContent(result.content)
       setReplacedCount(result.count)
-      succeed('notice.replaced', { count: result.count })
       return
     }
     const result = replaceCurrentMatch(content, find, replace, findOptions, editorSelection())
@@ -372,7 +396,6 @@ export function HostSurface() {
     pendingSelection.current = { start: result.nextFrom, end: result.nextFrom }
     updateContent(result.content)
     setReplacedCount((count) => count + 1)
-    succeed('notice.replaced', { count: 1 })
     const query = find
     const options = findOptions
     window.requestAnimationFrame(() => {
@@ -387,12 +410,16 @@ export function HostSurface() {
     })
   }
 
-  function succeed(key: HostMessageKey, values?: MessageValues) { setNotice({ key, values }); setFailed(false) }
-  function failMessage(key: HostMessageKey, values?: MessageValues) { setNotice({ key, values }); setFailed(true) }
-  function fail(cause: unknown) { setNotice({ raw: cause instanceof Error ? cause.message : String(cause) }); setFailed(true) }
+  function succeed(key: HostMessageKey, values?: MessageValues) {
+    toast({ tone: 'success', message: t(key, values) })
+  }
+  function fail(cause: unknown) {
+    return toast({ tone: 'error', message: cause instanceof Error ? cause.message : String(cause) })
+  }
   function applyDraft(nextName: string, nextContent: string, pristine: boolean) {
     revisionRef.current += 1
     pendingSelection.current = null
+    dismissSaveError.current?.()
     setDraftSession((session) => session + 1)
     setName(nextName)
     setContent(nextContent)
@@ -404,18 +431,18 @@ export function HostSurface() {
   return (
     <main className="host-workbench">
       <h1 className="visually-hidden">{t('title')}</h1>
-      <ResizableColumns id="host-workspace" className="host-layout"
-        defaultSizes={[220, 780]} minPaneWidths={[170, 360]}>
-        <aside className="host-profiles">
+      <WorkspacePanes className="host-layout"
+        layout={{ id: 'host-workspace', sizes: [220, 780], minimums: [170, 360] }}
+        left={<aside className="host-profiles">
           <header data-tauri-drag-region>
             <label className="host-profile-search">
-              <Search size={14} />
-              <input value={query} aria-label={t('search.placeholder')} placeholder={t('search.placeholder')} onChange={(event) => {
+              <Search size={13} />
+              <input value={query} aria-label={t('search.placeholder')} placeholder={t('search.short')} onChange={(event) => {
                 searchVersion.current += 1
                 setQuery(event.target.value)
               }} />
             </label>
-            <button className="toolbar-button host-icon" type="button" aria-label={t('action.newProfile')}
+            <button className="icon-button" type="button" aria-label={t('action.newProfile')}
               disabled={busy} onClick={() => void create()}><Plus size={14} /></button>
             <label className="host-search-content">
               <input type="checkbox" checked={includeContent} onChange={(event) => {
@@ -440,22 +467,22 @@ export function HostSurface() {
             ))}
           </div>
           <footer>
-            <button className="toolbar-button host-icon" type="button" aria-label={t('action.import')} title={t('action.import')}
-              disabled={busy} onClick={() => void importFile()}><FileInput size={14} /></button>
-            <button className="toolbar-button host-icon" type="button" aria-label={t('action.export')} title={t('action.export')}
-              disabled={!content} onClick={() => void exportFile()}><Download size={14} /></button>
-            <button className="toolbar-button host-icon" type="button" aria-label={t('action.delete')} title={t('action.delete')}
-              disabled={!active || busy} onClick={() => void remove()}><Trash2 size={14} /></button>
-          </footer>
-        </aside>
-        <section className="host-editor">
-          <header className="host-editor-toolbar" data-tauri-drag-region>
-            <input className="host-name" aria-label={t('editor.name')} value={name} onChange={(event) => updateName(event.target.value)} />
-            <span className="host-editor-toolbar__drag" data-tauri-drag-region aria-hidden="true" />
-            <button className="toolbar-button host-icon" type="button" aria-label={t('dns.placeholder')} title={t('dns.placeholder')} onClick={(event) => {
+            <button className="icon-button host-dns-button" type="button" aria-label={t('dns.placeholder')} title={t('dns.placeholder')} onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true })
               setDnsOpen(true)
             }}><Globe2 size={14} /></button>
+            <button className="icon-button" type="button" aria-label={t('action.import')} title={t('action.import')}
+              disabled={busy} onClick={() => void importFile()}><FileInput size={14} /></button>
+            <button className="icon-button" type="button" aria-label={t('action.export')} title={t('action.export')}
+              disabled={!content} onClick={() => void exportFile()}><Download size={14} /></button>
+            <button className="icon-button icon-button--danger" type="button" aria-label={t('action.delete')} title={t('action.delete')}
+              disabled={!active || busy} onClick={() => void remove()}><Trash2 size={14} /></button>
+          </footer>
+        </aside>}
+        editor={<section className="host-editor">
+          <header className="host-editor-toolbar" data-tauri-drag-region>
+            <input className="host-name" aria-label={t('editor.name')} placeholder={t('editor.name')} value={name} onChange={(event) => updateName(event.target.value)} />
+            <span className="host-editor-toolbar__drag" data-tauri-drag-region aria-hidden="true" />
             <button className="toolbar-button" type="button" onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true })
               setSystemOpen(true)
@@ -467,8 +494,8 @@ export function HostSurface() {
             <button className="toolbar-button" type="button" disabled={!dirty || busy} onClick={() => void save()}>
               <Save size={14} />{t('action.save')}
             </button>
-            <button className="primary-button" type="button" disabled={!system || !content.trim() || busy} onClick={() => void applySystem()}>
-              <ServerCog size={14} />{t('action.applySystem')}
+            <button className="primary-button" type="button" disabled={!system || !content.trim() || busy || applying} onClick={() => void applySystem()}>
+              <Check size={14} />{t(applying ? 'action.applying' : 'action.applySystem')}
             </button>
           </header>
           {findVisible && (
@@ -480,12 +507,10 @@ export function HostSurface() {
               replace={{ text: replace, count: replacedCount, onChange: setReplace, onReplace: replaceText }} />
           )}
           <CodeEditor key={draftSession} ariaLabel={t('editor.profile')} value={content} onChange={updateContent}
-            onReady={(view) => { editorView.current = view }} className="host-code-editor" lineWrapping={false}
+            onReady={(view) => { editorView.current = view }} className="host-code-editor text-code-editor" placeholder={t('editor.placeholder')}
             searchQuery={findVisible ? find : ''} searchOptions={findOptions} />
-          {noticeText && <p className={failed ? 'host-notice host-notice--error' : 'host-notice'}
-            role={failed ? 'alert' : 'status'}>{noticeText}</p>}
-        </section>
-      </ResizableColumns>
+        </section>}
+      />
       {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
       {systemOpen && <ToolDialog title={t('system.title')} closeLabel={t('action.close')} width={820} onClose={() => setSystemOpen(false)}
         footer={<>
@@ -524,9 +549,9 @@ export function HostSurface() {
         {Boolean(addresses?.length) && <ul className="host-dns-addresses">{addresses?.map((address) => <li key={address}><code>{address}</code></li>)}</ul>}
         {dnsError && <p role="alert" className="host-notice--error">{dnsError}</p>}
       </ToolDialog>}
-      {contextMenu && createPortal(
+      {toolActive && contextMenu && createPortal(
         <div ref={contextMenuRef} className="host-profile-menu" role="menu" aria-label={t('menu.label')} style={{ left: contextMenu.left, top: contextMenu.top }} onPointerDown={(event) => event.stopPropagation()}>
-          <button type="button" role="menuitem" onClick={() => { const profile = contextMenu.profile; setContextMenu(null); void renameProfile(profile) }}>{t('action.rename')}</button>
+          <button type="button" role="menuitem" onClick={() => { setContextMenu(null); void promptForName(t('action.rename'), name, false) }}>{t('action.rename')}</button>
           <button type="button" role="menuitem" onClick={() => { const profile = contextMenu.profile; setContextMenu(null); void exportFile(profile) }}>{t('action.export')}</button>
           <button type="button" role="menuitem" onClick={() => { const profile = contextMenu.profile; setContextMenu(null); void remove(profile) }}>{t('action.delete')}</button>
         </div>,

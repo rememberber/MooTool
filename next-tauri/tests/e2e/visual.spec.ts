@@ -98,6 +98,21 @@ async function expectWorkspaceDragRegion(page: Page) {
   ), { message: 'The tool should expose a draggable gap in the workspace' }).toBe(true)
 }
 
+test('Host profile workspace with find and replace', async ({ page }) => {
+  await open(page, '/?surface=host', 1192, 900, { locale: 'zh-CN', theme: 'light' }, {
+    'mootool-next-tauri:host-profiles:v2': JSON.stringify(['Beta', 'Alpha'].map((name, index) => ({
+      id: index + 1, name, content: '# ' + name + '\n127.0.0.1 localhost\n::1 localhost\n',
+      createTime: '2025-06-15 12:00:00', modifiedTime: '2025-06-15 12:00:00'
+    })))
+  })
+  const editor = page.locator('.host-code-editor .cm-content')
+  await expect(editor).toContainText('# Alpha')
+  await editor.press('ControlOrMeta+f')
+  await page.locator('.host-find-replace input').first().fill('localhost')
+  await expect(editor.locator('.cm-searchMatch')).toHaveCount(2)
+  await expect(page.locator('#root')).toHaveScreenshot('host-profile-find.png', visualScreenshotOptions)
+})
+
 for (const surface of productSurfaces) {
   for (const visual of visualMatrix) {
     test(`${surface} visual baseline · ${visual.key}`, async ({ page }) => {

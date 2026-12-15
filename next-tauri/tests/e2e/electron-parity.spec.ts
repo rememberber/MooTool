@@ -379,6 +379,118 @@ test('imported Java history restores YAML actions, Cron language and the Java re
   await expect(page.getByRole('textbox', { name: 'Regex test text' })).toHaveText('OLD text')
 })
 
+test('Host distinguishes a blank draft from New and names a draft only on save', async ({ page }) => {
+  await page.goto('/?surface=host')
+  const editor = page.getByRole('textbox', { name: 'Host profile', exact: true })
+  const name = page.getByRole('textbox', { name: 'Profile name', exact: true })
+  const toolbar = page.locator('.host-editor-toolbar')
+  const save = toolbar.getByRole('button', { name: 'Save', exact: true })
+  const apply = toolbar.getByRole('button', { name: 'Switch Host' })
+  const list = page.locator('.host-profile-list')
+  await expect(list).toHaveText('No Host profiles')
+  await expect(name).toHaveValue('')
+  await expect(editor.locator('.cm-placeholder')).toHaveText('Enter hosts file content')
+  await expect(save).toBeDisabled()
+  await expect(apply).toBeDisabled()
+  await editor.fill('# Draft')
+  await expect(apply).toBeEnabled()
+  await save.click()
+  const dialog = page.getByRole('dialog', { name: 'Host profile name' })
+  const field = dialog.getByRole('textbox')
+  await expect(field).toHaveValue('Untitled Host')
+  await field.fill('   ')
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(editor).toHaveText('# Draft')
+  await expect(name).toHaveValue('')
+  await save.click()
+  await field.fill('  Local  ')
+  await field.press('Enter')
+  await expect(name).toHaveValue('Local')
+  await expect(list.getByRole('button', { name: /^Local/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(save).toBeDisabled()
+  await page.reload()
+  await expect(editor).toHaveText('# Draft')
+  await page.locator('.host-profiles').getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(name).toHaveValue('')
+  await expect(save).toBeDisabled()
+  await expect(apply).toBeDisabled()
+  await page.getByRole('button', { name: 'New profile' }).click()
+  await expect(name).toHaveValue('Untitled Host')
+  await expect(editor.locator('.cm-line')).toHaveText(['# MooTool hosts profile', '127.0.0.1 localhost', '::1 localhost', ''])
+  await expect(save).toBeEnabled()
+})
+
+test('Host autosaves without resizing the editor and retries failed writes only after user action', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:host-profiles:v2', JSON.stringify([
+      { id: 1, name: 'Local', content: '# Initial', createTime: '', modifiedTime: '' }
+    ]))
+  })
+  await page.route('**/src/platform/api/localDataApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const write = localDataApi.saveHostProfile;
+      let attempts = 0;
+      localDataApi.saveHostProfile = async input => {
+        document.documentElement.dataset.hostWrites = String(++attempts);
+        if (attempts === 1) throw new Error('Profile storage unavailable');
+        return write(input);
+      };
+    ` })
+  })
+  await page.goto('/?surface=host')
+  const editor = page.getByRole('textbox', { name: 'Host profile', exact: true })
+  await expect(editor).toHaveText('# Initial')
+  const bounds = await editor.boundingBox()
+  await editor.fill('# Retry')
+  await expect(page.getByRole('alert')).toContainText('Profile storage unavailable')
+  await page.clock.fastForward(1000)
+  await expect(page.locator('html')).toHaveAttribute('data-host-writes', '1')
+  await expect(editor).toHaveText('# Retry')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-host-writes', '2')
+  await page.clock.fastForward(4000)
+  await editor.fill('# Autosaved')
+  await expect(page.locator('html')).toHaveAttribute('data-host-writes', '3')
+  await expect(page.locator('.toast')).toHaveCount(0)
+  expect(await editor.boundingBox()).toEqual(bounds)
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:host-profiles:v2')!)[0].content)).toBe('# Autosaved')
+})
+
+test('Host keeps the original profile name on switch and retains the editor across narrow layouts', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:host-profiles:v2', JSON.stringify(['Alpha', 'Beta'].map((name, index) => ({
+      id: index + 1, name, content: '# ' + name, createTime: '', modifiedTime: ''
+    }))))
+  })
+  await page.goto('/?surface=host')
+  const editor = page.getByRole('textbox', { name: 'Host profile', exact: true })
+  const name = page.locator('.host-name')
+  const list = page.locator('.host-profile-list')
+  await list.getByRole('button', { name: /^Alpha/ }).click()
+  await name.fill('')
+  await editor.fill('# Changed')
+  await list.getByRole('button', { name: /^Beta/ }).click()
+  await expect(editor).toHaveText('# Beta')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:host-profiles:v2')!)[0].content)).toBe('# Changed')
+  await list.getByRole('button', { name: /^Alpha/ }).click()
+  await expect(name).toHaveValue('Alpha')
+  await expect(editor).toHaveText('# Changed')
+  await editor.evaluate(element => element.setAttribute('data-existing-editor', ''))
+  const separator = page.locator('.host-layout > [role="separator"]')
+  for (const width of [720, 500, 1080]) {
+    await page.setViewportSize({ width, height: 760 })
+    await expect(separator).toHaveCount(width < 530 ? 0 : 1)
+    await expect(editor).toHaveAttribute('data-existing-editor', '')
+    await expect(editor).toHaveText('# Changed')
+  }
+})
+
 test('Host keeps the profile editor open while viewing system hosts and highlights replacements in place', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=host')
@@ -401,7 +513,7 @@ test('Host keeps the profile editor open while viewing system hosts and highligh
   await expect(editor).toBeFocused()
 
   await editor.fill('127.0.0.1 sample.test\n::1 sample.test')
-  await page.getByRole('button', { name: 'Find & replace', exact: true }).click()
+  await page.getByRole('button', { name: 'Find and replace', exact: true }).click()
   await expect(page.locator('.host-code-editor .cm-searchMatch')).toHaveCount(2)
   await page.getByRole('textbox', { name: 'Replace with', exact: true }).fill('renamed.test')
   await page.getByRole('button', { name: 'Replace all', exact: true }).click()
@@ -409,7 +521,7 @@ test('Host keeps the profile editor open while viewing system hosts and highligh
   await page.keyboard.press('Escape')
 
   await editor.evaluate((element) => element.setAttribute('data-original-editor', ''))
-  const opener = page.getByRole('button', { name: 'View system hosts', exact: true })
+  const opener = page.getByRole('button', { name: 'Current system hosts', exact: true })
   await opener.click()
   const system = page.getByRole('dialog', { name: 'System hosts', exact: true })
   const systemContent = system.getByRole('textbox', { name: 'System hosts', exact: true })
@@ -428,6 +540,34 @@ test('Host keeps the profile editor open while viewing system hosts and highligh
   const dns = page.getByRole('dialog', { name: 'Resolve hostname', exact: true })
   await dns.getByRole('button', { name: 'Resolve', exact: true }).click()
   await expect(dns.getByText('127.0.0.1', { exact: true })).toBeVisible()
+})
+
+test('Host renames the right-clicked profile and lets the user correct a duplicate name', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:host-profiles:v2', JSON.stringify(['Alpha', 'Beta'].map((name, index) => ({
+      id: index + 1, name, content: '# ' + name, createTime: '', modifiedTime: ''
+    }))))
+  })
+  await page.goto('/?surface=host')
+  const list = page.locator('.host-profile-list')
+  const editor = page.getByRole('textbox', { name: 'Host profile', exact: true })
+  await expect(editor).toHaveText('# Beta')
+  await list.getByRole('button', { name: /^Alpha/ }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rename' })
+  const field = dialog.getByRole('textbox')
+  await expect(field).toHaveValue('Alpha')
+  await field.fill('Beta')
+  await field.press('Enter')
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await field.fill('Gamma')
+  await field.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(list.getByRole('button', { name: /^Gamma/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(editor).toHaveText('# Alpha')
+  await expect(list.getByRole('button')).toHaveCount(2)
+  await list.getByRole('button', { name: /^Beta/ }).click()
+  await expect(editor).toHaveText('# Beta')
 })
 
 test('Host starts a separate undo history when opening another profile', async ({ page }) => {
