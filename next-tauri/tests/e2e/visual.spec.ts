@@ -192,6 +192,16 @@ for (const surface of productSurfaces) {
   })
 }
 
+test('Text Diff unified patch and stacked editors in a compact workspace', async ({ page }) => {
+  await open(page, '/?surface=text-diff', 1080, 900, { locale: 'en-US', theme: 'dark' })
+  await page.getByRole('combobox', { name: 'Display mode' }).selectOption('unified')
+  await expect(page.locator('.unified-diff .cm-diff-line-added')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Switch to stacked layout' }).click()
+  await expect(page.locator('.diff-editor-grid')).toHaveAttribute('data-pane-layout', 'stacked')
+  await page.mouse.move(0, 0)
+  await expect(page.locator('#root')).toHaveScreenshot('text-diff-unified-stacked.png', visualScreenshotOptions)
+})
+
 test('File Preview JSON reader with the batch and find bar in dark mode', async ({ page }) => {
   await open(page, '/?surface=file-preview', 1080, 900, { locale: 'en-US', theme: 'dark' })
   await page.getByTestId('preview-file-input').evaluate((input: HTMLInputElement) => {

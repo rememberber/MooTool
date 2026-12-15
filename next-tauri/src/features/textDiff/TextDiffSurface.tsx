@@ -7,6 +7,7 @@ import { localDataApi } from '../../platform/api/localDataApi'
 import { DiffCodeEditor, type DiffEditorDecoration, type DiffEditorHandle, type DiffEditorScroll } from '../../shared/DiffCodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { errorMessage } from '../../shared/errors'
+import { useToast } from '../../shared/ToastProvider'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -35,6 +36,7 @@ const emptyResult = compareText('', '', false)
 
 export function TextDiffSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(textDiffMessages)
+  const toast = useToast()
   const recordOperation = useOperationHistory('text-diff')
   const [initialDraft] = useState(readTextDiffDraft)
   const [input, setInput] = useState<TextDiffInput>(() => ({
@@ -51,7 +53,6 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
   const [status, setStatus] = useState<StatusState>({ kind: 'ready' })
   const [historyOpen, setHistoryOpen] = useState(false)
   const [calculating, setCalculating] = useState(false)
-  const [actionError, setActionError] = useState('')
   const leftEditorRef = useRef<DiffEditorHandle>(null)
   const rightEditorRef = useRef<DiffEditorHandle>(null)
   const syncingScroll = useRef(false)
@@ -99,10 +100,9 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
 
   const compareNow = useCallback(async (saveHistory: boolean) => {
     stopComparison()
-    setActionError('')
     const request = latestInput.current
     if (!request.left && !request.right) {
-      if (saveHistory) setStatus({ kind: 'enterText' })
+      setStatus({ kind: 'enterText' })
       setCalculating(false)
       return
     }
@@ -112,26 +112,33 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
     const metadata = { ignoreWhitespace: request.ignoreWhitespace, highlightMode: highlightModeRef.current }
     setCalculating(true)
     try {
-      const next = await runTextDiff(request, controller.signal)
+      // CodeMirror normalizes CRLF in the editor. Preserve the original text in history and drafts.
+      const next = await runTextDiff({
+        left: request.left.replace(/\r\n?/g, '\n'),
+        right: request.right.replace(/\r\n?/g, '\n'),
+        ignoreWhitespace: request.ignoreWhitespace
+      }, controller.signal)
       if (controller.signal.aborted || latestInput.current !== request) return
       setCompleted({ input: request, result: next })
       navigationIndex.current = -1
       setStatus({ kind: 'complete' })
-      if (!saveHistory) return
+      if (!saveHistory || (!request.left.trim() && !request.right.trim())) return
       const summary = t('summary.line', { added: next.added, removed: next.removed, changed: next.changed })
       recordOperation(t('action.compare'), summary, 'success', { inputText: request.left, outputText: request.right, metadata })
       void localDataApi.saveFuncHistory({
         funcType: 'textDiff', summary, inputText: request.left, outputText: request.right, extraData: JSON.stringify(metadata)
       }).catch(() => undefined)
     } catch (error) {
-      if (!controller.signal.aborted) setActionError(errorMessage(error))
+      if (!controller.signal.aborted) {
+        toast({ tone: 'error', message: t('error.processing', { message: errorMessage(error) }) })
+      }
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null
         setCalculating(false)
       }
     }
-  }, [recordOperation, stopComparison, t])
+  }, [recordOperation, stopComparison, t, toast])
 
   useEffect(() => {
     setCalculating(false)
@@ -158,7 +165,6 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
     latestInput.current = next
     setInput(next)
     setCompleted(undefined)
-    setActionError('')
     navigationIndex.current = -1
     setStatus({ kind: next.left || next.right ? 'ready' : 'enterText' })
   }
@@ -207,21 +213,23 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
     try {
       await clipboardApi.writeText(result.unified)
       if (latestInput.current !== input) return
-      setActionError('')
+      toast({ tone: 'success', message: t('action.copied') })
       setStatus({ kind: 'copied' })
     } catch {
-      setActionError(t('error.clipboard'))
+      if (latestInput.current === input) toast({ tone: 'error', message: t('error.clipboard') })
     }
   }
 
   function navigateDifference(step: number): void {
     if (visibleSegments.length === 0) return
-    const nextNavigation = (navigationIndex.current + step + visibleSegments.length) % visibleSegments.length
+    const current = navigationIndex.current < 0 && step < 0 ? 0 : navigationIndex.current
+    const nextNavigation = (current + step + visibleSegments.length) % visibleSegments.length
     const segment = visibleSegments[nextNavigation]
     navigationIndex.current = nextNavigation
     window.requestAnimationFrame(() => {
-      focusSegment(leftEditorRef.current, left, segment.leftStart, segment.leftEnd)
-      focusSegment(rightEditorRef.current, right, segment.rightStart, segment.rightEnd)
+      if (latestInput.current !== input || navigationIndex.current !== nextNavigation) return
+      focusSegment(leftEditorRef.current, result.leftText, segment.leftStart, segment.leftEnd)
+      focusSegment(rightEditorRef.current, result.rightText, segment.rightStart, segment.rightEnd)
     })
     setStatus({ kind: 'navigation', current: nextNavigation + 1, total: visibleSegments.length })
   }
@@ -251,7 +259,7 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
         <DiffCodeEditor
           ref={isLeft ? leftEditorRef : rightEditorRef}
           ariaLabel={label}
-          className="diff-editor"
+          className="text-code-editor diff-editor"
           decorations={isLeft ? leftDecorations : rightDecorations}
           readOnly={false}
           value={value}
@@ -335,7 +343,7 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
               <span>{t('unified.panel')}</span>
               <DiffCodeEditor
                 ariaLabel={t('unified.panel')}
-                className="unified-diff"
+                className="text-code-editor unified-diff"
                 decorations={unifiedDecorations}
                 readOnly
                 value={result.unified}
@@ -344,7 +352,7 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
           )}
         </div>
       </div>
-      {active && (reportError || actionError) && <p className="tool-surface-report-error" role="alert">{actionError || t('report.error', { error: reportError })}</p>}
+      {active && reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
       {active && historyOpen && (
         <FuncHistoryDialog
           funcType="textDiff"

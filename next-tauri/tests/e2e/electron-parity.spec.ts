@@ -6696,6 +6696,73 @@ test('Text Diff sorts each pane, applies paste preferences and remembers them', 
   await expect(right.locator('.cm-line')).toHaveText(['c', 'b', 'a'])
 })
 
+test('Text Diff keeps the same two editors across narrow, stacked and unified layouts', async ({ page }) => {
+  await page.setViewportSize({ width: 1080, height: 760 })
+  await page.goto('/?surface=text-diff')
+  const grid = page.locator('.diff-editor-grid')
+  const left = page.getByRole('textbox', { name: 'Original text', exact: true })
+  const right = page.getByRole('textbox', { name: 'New text', exact: true })
+  const display = page.getByRole('combobox', { name: 'Display mode' })
+  const status = page.locator('.diff-status')
+  await expect(status).toHaveText('Compare complete, 2 difference(s) found')
+  await expect(page.locator('.diff-toolbar')).toHaveCSS('height', '132px')
+  await left.evaluate(element => { element.dataset.original = 'yes' })
+  await display.selectOption('unified')
+  const patch = page.getByRole('textbox', { name: 'Unified diff', exact: true })
+  await expect(patch).toHaveAttribute('contenteditable', 'false')
+  await expect(patch).toHaveCSS('font-size', '12px')
+  await expect(left).toHaveCSS('font-size', '13px')
+  await expect(patch.locator('.cm-diff-line-removed')).toHaveText(['-quiet desktop tools', '-old line'])
+  await expect(patch.locator('.cm-diff-line-added')).toHaveText(['+quiet desktop toolkit', '+new line'])
+  await expect(page.locator('.diff-toolbar')).toHaveCSS('height', '92px')
+  await page.setViewportSize({ width: 720, height: 760 })
+  await expect(grid.getByRole('separator')).toBeVisible()
+  await expect.poll(async () => (await right.boundingBox())!.x - (await left.boundingBox())!.x).toBe(360)
+  await page.getByRole('button', { name: 'Switch to stacked layout' }).click()
+  await expect(grid).toHaveAttribute('data-pane-layout', 'stacked')
+  await expect(grid.getByRole('separator')).toHaveCount(0)
+  await expect.poll(async () => (await right.boundingBox())!.y - (await left.boundingBox())!.y).toBeGreaterThan(140)
+  await page.getByRole('combobox', { name: 'Highlight mode' }).selectOption('lines')
+  await expect(patch.locator('.cm-diff-character-changed')).toHaveCount(0)
+  await expect(patch.locator('.cm-diff-line-removed')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Switch to side-by-side layout' }).click()
+  await display.selectOption('side')
+  await expect(patch).toHaveCount(0)
+  await expect(left).toHaveAttribute('data-original', 'yes')
+  await expect(left.locator('.cm-diff-line-changed')).toHaveCount(2)
+})
+
+test('Text Diff navigates restored CRLF text and copies the unified patch with feedback', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const draft = { left: 'same\r\nold text\r\nlast 1', right: 'same\r\nnew text\r\nlast 2' }
+  await page.addInitScript(value => localStorage.setItem('mootool:text-diff:draft', JSON.stringify(value)), draft)
+  await page.goto('/?surface=text-diff')
+  const left = page.getByRole('textbox', { name: 'Original text', exact: true })
+  const right = page.getByRole('textbox', { name: 'New text', exact: true })
+  await expect(left.locator('.cm-diff-character-changed')).toHaveText(['old', '1'])
+  await expect(right.locator('.cm-diff-character-changed')).toHaveText(['new', '2'])
+  const status = page.locator('.diff-status')
+  await page.getByRole('button', { name: 'Previous difference' }).click()
+  await expect(status).toHaveText('Jump to difference 2/2')
+  await expect(right.locator('.cm-activeLine')).toHaveText('last 2')
+  await page.getByRole('button', { name: 'Next difference' }).click()
+  await expect(status).toHaveText('Jump to difference 1/2')
+  await expect(right.locator('.cm-activeLine')).toHaveText('new text')
+  const copy = page.getByRole('button', { name: 'Copy diff' })
+  await copy.click()
+  await expect(page.locator('.toast--success')).toContainText('Copied to clipboard')
+  await expect(status).toHaveText('Diff copied to clipboard')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    '--- old\n+++ new\n@@ -1,3 +1,3 @@\n same\n-old text\n-last 1\n+new text\n+last 2'
+  )
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Denied') } })
+  await copy.click()
+  await expect(page.locator('.toast--error')).toContainText('Copy failed')
+  await page.getByRole('button', { name: 'Compare', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1') ?? '[]')))
+    .toEqual([expect.objectContaining({ inputText: draft.left, outputText: draft.right })])
+})
+
 test('Text Diff cancels an active comparison and ignores a superseded result', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool:text-diff:draft', JSON.stringify({ left: '', right: '' }))
@@ -6709,13 +6776,14 @@ test('Text Diff cancels an active comparison and ignores a superseded result', a
       terminate.call(this)
     }
   })
-  // Only delay synthetic inputs so the real worker, cancellation and retry all run.
+  // Intercept only the synthetic delay and failure cases. Retries still run the real comparison.
   await page.route(/\/textDiff\.worker\.ts\?worker_file/, async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       const compare = self.onmessage;
       self.onmessage = event => {
         if (event.data.left.startsWith('delayed')) setTimeout(() => compare(event), 1500);
+        else if (event.data.left === 'worker error') self.postMessage({ error: 'Comparison unavailable' });
         else compare(event);
       };
     ` })
@@ -6742,6 +6810,13 @@ test('Text Diff cancels an active comparison and ignores a superseded result', a
   await expect(unified).toHaveText('')
   expect(await history()).toEqual([])
 
+  await left.fill('worker error')
+  await compare.click()
+  await expect(page.locator('.toast--error')).toContainText('Processing failed: Comparison unavailable')
+  await expect(unified).toHaveText('')
+  await expect(cancel).toHaveCount(0)
+  expect(await history()).toEqual([])
+
   await left.fill('delayed obsolete')
   await compare.click()
   await expect(cancel).toBeVisible()
@@ -6759,6 +6834,12 @@ test('Text Diff cancels an active comparison and ignores a superseded result', a
   await page.getByRole('button', { name: 'Clear', exact: true }).click()
   await expect(status).toHaveText('Cleared')
   await expect(unified).toHaveText('')
+  await expect(status).toHaveText('Enter text to compare')
+  await left.fill('   ')
+  await compare.click()
+  await expect(status).toContainText('Compare complete')
+  await expect(unified).toContainText('--- old')
+  expect(await history()).toHaveLength(1)
 })
 
 test('Text Diff restores comparison options from both history entry points and accepts legacy records', async ({ page }) => {

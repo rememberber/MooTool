@@ -756,6 +756,9 @@ async fn exercise_tool(
     if tool_id == ManagedToolId::FilePreview {
         verify_file_preview(app).await?;
     }
+    if tool_id == ManagedToolId::TextDiff {
+        verify_text_diff_layout(app).await?;
+    }
 
     #[cfg(target_os = "macos")]
     if tool_id == ManagedToolId::MessageBoard {
@@ -2047,7 +2050,8 @@ async fn verify_electron_tool_history_import(
     let fixture = import_fixture_directory(app)?;
     let database_dir = fixture.path().join("database");
     fs::create_dir(&database_dir).map_err(|error| error.to_string())?;
-    let output = "restored from the Electron history";
+    let input = "same\r\nold text\r\nend";
+    let output = "same\r\nnew text\r\nend";
     {
         let source = rusqlite::Connection::open(database_dir.join("MooToolNext.db"))
             .map_err(|error| error.to_string())?;
@@ -2058,8 +2062,8 @@ async fn verify_electron_tool_history_import(
         ).map_err(|error| error.to_string())?;
         source.execute(
             r#"INSERT INTO t_func_history VALUES
-                (1, 'textDiff', 'Imported comparison', 'left text', ?1, '{"ignoreWhitespace":false,"highlightMode":"lines"}', '2025-06-07 12:00:00')"#,
-            [output],
+                (1, 'textDiff', 'Imported comparison', ?1, ?2, '{"ignoreWhitespace":false,"highlightMode":"lines"}', '2025-06-07 12:00:00')"#,
+            [input, output],
         ).map_err(|error| error.to_string())?;
     }
 
@@ -2092,7 +2096,25 @@ async fn verify_electron_tool_history_import(
         .await?,
         "Text Diff history did not refresh after import",
     )?;
-    wait_for_text_diff_fixture(state, output, false).await
+    wait_for_text_diff_fixture(state, output, false).await?;
+    webview.eval(r#"(() => {
+        const mode = document.querySelector('.diff-toolbar option[value="unified"]').closest('select');
+        mode.value = 'unified';
+        mode.dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('.diff-toolbar__options button').click();
+    })()"#).map_err(|error| error.to_string())?;
+    verify_text_diff_layout(app).await
+}
+
+async fn verify_text_diff_layout(app: &AppHandle) -> Result<(), String> {
+    let webview = app
+        .get_webview(ManagedToolId::TextDiff.webview_label())
+        .ok_or("Text Diff WebView is unavailable")?;
+    require(wait_for_webview_predicate(&webview, r#"
+        document.querySelector('.diff-editor-grid[data-pane-layout="stacked"] .cm-diff-line-changed')?.textContent === 'old text'
+        && document.querySelector('.unified-diff .cm-diff-line-removed')?.textContent === '-old text'
+        && document.querySelector('.unified-diff .cm-diff-line-added')?.textContent === '+new text'
+    "#).await?, "Text Diff lost the stacked editors or unified patch for the imported comparison")
 }
 
 async fn verify_electron_cron_favorites_import(
