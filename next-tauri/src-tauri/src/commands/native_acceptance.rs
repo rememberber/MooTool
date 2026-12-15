@@ -688,6 +688,10 @@ async fn exercise_tool(
         wait_for_session(state.inner(), tool_id).await?;
         prepare_file_preview(app).await?;
     }
+    if tool_id == ManagedToolId::Variables {
+        wait_for_session(state.inner(), tool_id).await?;
+        prepare_variables(app).await?;
+    }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
@@ -758,6 +762,10 @@ async fn exercise_tool(
     }
     if tool_id == ManagedToolId::TextDiff {
         verify_text_diff_layout(app).await?;
+    }
+
+    if tool_id == ManagedToolId::Variables {
+        verify_runtime_properties(app).await?;
     }
 
     #[cfg(target_os = "macos")]
@@ -855,6 +863,47 @@ async fn verify_batch_rename(
             && fs::read_to_string(original).as_deref().ok() == Some("original"),
         "Batch Rename undo did not restore the original file",
     )
+}
+
+async fn prepare_variables(app: &AppHandle) -> Result<(), String> {
+    let tool = app
+        .get_webview(ManagedToolId::Variables.webview_label())
+        .ok_or("Variables WebView is unavailable")?;
+    // Exercise the editor with a non-sensitive test value. Never save host environment changes.
+    tool.eval(
+        r#"(() => {
+        const key = [...document.querySelectorAll('.variables-data-table code')]
+            .find(item => item.textContent === 'MOOTOOL_NATIVE_ACCEPTANCE_CYCLES');
+        key?.closest('tr').querySelector('[data-variable-edit]').click();
+    })()"#,
+    )
+    .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&tool, r#"
+        document.querySelector('.variables-edit-form input[readonly]')?.value === 'MOOTOOL_NATIVE_ACCEPTANCE_CYCLES'
+        && document.querySelector('.variables-edit-form select')?.value === 'user'
+    "#).await?, "Variables could not open a current-process entry for a user override")?;
+    tool.eval("document.querySelector('.tool-dialog__close').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&tool, "!document.querySelector('.variables-edit-form')")
+            .await?,
+        "Variables editor did not close",
+    )?;
+    tool.eval(r#"document.querySelector('[data-tab="runtime"]').click()"#)
+        .map_err(|error| error.to_string())?;
+    verify_runtime_properties(app).await
+}
+
+async fn verify_runtime_properties(app: &AppHandle) -> Result<(), String> {
+    let tool = app
+        .get_webview(ManagedToolId::Variables.webview_label())
+        .ok_or("Variables WebView is unavailable")?;
+    require(wait_for_webview_predicate(&tool, r#"
+        !!document.querySelector('[data-tab="runtime"][aria-selected="true"]')
+        && !document.querySelector('[data-variable-edit]')
+        && [...document.querySelectorAll('.variables-data-table code')].some(item =>
+            item.textContent === 'process.platform' && item.closest('td').nextElementSibling.textContent.length > 0)
+    "#).await?, "Variables runtime properties were missing or editable")
 }
 
 async fn prepare_file_preview(app: &AppHandle) -> Result<(), String> {

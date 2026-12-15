@@ -196,7 +196,13 @@ pub fn export_diagnostics_bundle<R: Runtime>(
 
 #[tauri::command]
 pub fn get_environment_variables(reveal_sensitive: bool) -> Vec<EnvironmentVariable> {
-    let mut variables = std::env::vars()
+    let mut variables = std::env::vars_os()
+        .filter_map(|(name, value)| {
+            Some((
+                name.into_string().ok()?,
+                value.to_string_lossy().into_owned(),
+            ))
+        })
         .map(|(name, value)| {
             let sensitive = is_sensitive_name(&name);
             EnvironmentVariable {
@@ -237,123 +243,6 @@ pub fn read_runtime_process() -> RuntimeProcessInfo {
     }
 }
 
-#[tauri::command]
-pub fn read_persistent_environment(scope: String) -> Result<String, String> {
-    let path = persistent_environment_path(&scope)?;
-    match fs::read_to_string(&path) {
-        Ok(content) => Ok(content),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(error.to_string()),
-    }
-}
-
-#[tauri::command]
-pub fn write_persistent_environment(scope: String, content: String) -> Result<(), String> {
-    if content.len() > 1024 * 1024 || content.contains('\0') {
-        return Err("environment file is invalid".into());
-    }
-    let path = persistent_environment_path(&scope)?;
-    let previous = fs::read_to_string(&path).unwrap_or_default();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    let mode = if scope == "user" { 0o600 } else { 0o644 };
-    write_environment_file(&path, &content, mode)?;
-    if scope == "user" {
-        ensure_user_environment_profile(&path)?;
-        sync_user_launch_environment(&previous, &content);
-    }
-    Ok(())
-}
-
-fn write_environment_file(path: &Path, content: &str, mode: u32) -> Result<(), String> {
-    match fs::write(path, content.as_bytes()) {
-        Ok(()) => set_environment_mode(path, mode),
-        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-            write_environment_elevated(path, content, mode)
-        }
-        Err(error) => Err(error.to_string()),
-    }
-}
-
-fn set_environment_mode(path: &Path, mode: u32) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))
-            .map_err(|error| error.to_string())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, mode);
-        Ok(())
-    }
-}
-
-fn write_environment_elevated(path: &Path, content: &str, mode: u32) -> Result<(), String> {
-    let temporary = std::env::temp_dir().join(format!(
-        "mootool-environment-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_millis()
-    ));
-    fs::write(&temporary, content.as_bytes()).map_err(|error| error.to_string())?;
-    let copy = format!(
-        "/bin/cp {} {} && /bin/chmod {:o} {}",
-        shell_quote(&temporary.to_string_lossy()),
-        shell_quote(&path.to_string_lossy()),
-        mode,
-        shell_quote(&path.to_string_lossy())
-    );
-    let result = if cfg!(target_os = "macos") {
-        std::process::Command::new("/usr/bin/osascript")
-            .args([
-                "-e",
-                &format!(
-                    "do shell script {} with administrator privileges",
-                    apple_script_string(&copy)
-                ),
-            ])
-            .status()
-            .map_err(|error| error.to_string())
-            .and_then(|status| {
-                if status.success() {
-                    Ok(())
-                } else {
-                    Err(format!("administrator approval failed ({status})"))
-                }
-            })
-    } else {
-        Err("writing the system environment requires administrator permission".into())
-    };
-    let _ = fs::remove_file(temporary);
-    result
-}
-
-fn sync_user_launch_environment(previous: &str, next: &str) {
-    if !cfg!(target_os = "macos") {
-        return;
-    }
-    let before = environment_assignments(previous);
-    let after = environment_assignments(next);
-    for key in before.keys() {
-        if !after.contains_key(key) {
-            let _ = std::process::Command::new("/bin/launchctl")
-                .args(["unsetenv", key])
-                .status();
-        }
-    }
-    for (key, value) in &after {
-        if before.get(key) != Some(value) {
-            let _ = std::process::Command::new("/bin/launchctl")
-                .args(["setenv", key, value])
-                .status();
-        }
-    }
-}
-
 fn interface_address(value: &str) -> String {
     value.split('/').next().unwrap_or(value).to_string()
 }
@@ -380,89 +269,6 @@ fn electron_arch(arch: &str) -> String {
         other => other,
     }
     .to_string()
-}
-
-fn environment_assignments(content: &str) -> std::collections::BTreeMap<String, String> {
-    let mut values = std::collections::BTreeMap::new();
-    for line in content.split(['\n', '\r']) {
-        let Some((key, value)) = environment_assignment(line) else {
-            continue;
-        };
-        values.insert(key, value);
-    }
-    values
-}
-
-fn environment_assignment(line: &str) -> Option<(String, String)> {
-    let trimmed = line.trim().strip_prefix("export ").unwrap_or(line.trim());
-    let (key, value) = trimmed.split_once('=')?;
-    let key = key.trim();
-    let mut characters = key.chars();
-    let first = characters.next()?;
-    if !(first.is_ascii_alphabetic() || first == '_')
-        || !characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
-    {
-        return None;
-    }
-    Some((key.to_string(), unquote_environment_value(value.trim())))
-}
-
-fn unquote_environment_value(value: &str) -> String {
-    if value.len() >= 2 && value.starts_with('\'') && value.ends_with('\'') {
-        return value[1..value.len() - 1].replace("'\\''", "'");
-    }
-    if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
-        return value[1..value.len() - 1]
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\");
-    }
-    value.to_string()
-}
-
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
-
-fn apple_script_string(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-fn persistent_environment_path(scope: &str) -> Result<PathBuf, String> {
-    let home = std::env::var("HOME").map_err(|_| "home directory is unavailable".to_string())?;
-    match scope {
-        "user" => Ok(PathBuf::from(home).join(".MooTool").join("environment")),
-        "system" if cfg!(target_os = "macos") => Ok(PathBuf::from("/etc/zshenv")),
-        "system" => Ok(PathBuf::from("/etc/environment")),
-        _ => Err("environment scope must be user or system".into()),
-    }
-}
-
-fn ensure_user_environment_profile(environment_path: &Path) -> Result<(), String> {
-    let home = std::env::var("HOME").map_err(|_| "home directory is unavailable".to_string())?;
-    let profile_name = if cfg!(target_os = "macos") {
-        ".zshenv"
-    } else {
-        ".profile"
-    };
-    let profile = PathBuf::from(home).join(profile_name);
-    let current = match fs::read_to_string(&profile) {
-        Ok(content) => content,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.to_string()),
-    };
-    const MARKER: &str = "# >>> MooTool environment >>>";
-    if current.contains(MARKER) {
-        return Ok(());
-    }
-    let separator = if current.is_empty() || current.ends_with('\n') {
-        ""
-    } else {
-        "\n"
-    };
-    let quoted = environment_path.to_string_lossy().replace('\'', "'\\''");
-    let block =
-        format!("{MARKER}\n[ -f '{quoted}' ] && . '{quoted}'\n# <<< MooTool environment <<<\n");
-    fs::write(&profile, format!("{current}{separator}{block}")).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -58,6 +58,7 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = "5.4.1"
+winreg = "0.55"
 webview2-com = "=0.38.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]

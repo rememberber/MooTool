@@ -3030,6 +3030,7 @@ dependencies = [
  "vtracer",
  "webkit2gtk",
  "webview2-com",
+ "winreg 0.55.0",
  "xcap",
 ]
 

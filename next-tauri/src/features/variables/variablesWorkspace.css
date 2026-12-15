@@ -1,3 +1,10 @@
+.variables-workbench {
+  height: 100%;
+  min-height: 0;
+  background: var(--workspace);
+  -webkit-font-smoothing: antialiased;
+}
+
 .variables-workspace {
   display: flex;
   width: 100%;
@@ -6,7 +13,6 @@
   min-height: 0;
   flex-direction: column;
   background: var(--surface-elevated);
-  -webkit-font-smoothing: antialiased;
 }
 
 .variables-header {
@@ -23,6 +29,8 @@
   display: flex;
   flex: 1;
   align-items: flex-end;
+  overflow-x: auto;
+  min-width: 76px;
   gap: 2px;
   min-height: 45px;
   padding: 7px 10px 0;
@@ -35,13 +43,13 @@
   color: var(--text-muted);
   background: transparent;
   border: 0;
-  border-radius: 6px 6px 0 0;
   cursor: pointer;
   font-size: 13px;
   white-space: nowrap;
 }
 
 .variables-tablist button:hover {
+  border-radius: 6px 6px 0 0;
   color: var(--text-body);
   background: var(--control);
 }
@@ -74,6 +82,7 @@
 }
 
 .variables-scope select {
+  field-sizing: content;
   height: 34px;
   padding-inline: 8px 10px;
   font-weight: 600;
@@ -82,19 +91,24 @@
 .variables-search {
   display: flex;
   width: min(260px, 38%);
-  min-width: 80px;
+  min-width: 0;
   height: 34px;
   align-items: center;
   gap: 6px;
   padding: 0 8px;
   color: var(--text-muted);
   background: var(--surface);
-  border: 1px solid var(--desktop-control-border, var(--border-control));
+  border: 1px solid var(--border-control);
   border-radius: var(--desktop-control-radius, 9px);
   box-shadow: var(--desktop-control-shadow);
 }
 
+.variables-search:hover {
+  border-color: var(--desktop-control-border-hover);
+}
+
 .variables-search:focus-within {
+  color: var(--text-strong);
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--desktop-control-focus);
 }
@@ -109,7 +123,8 @@
   min-width: 0;
   height: 30px;
   padding: 0;
-  color: var(--text-body);
+  color: var(--editor-text);
+  font-family: inherit;
   background: transparent;
   border: 0;
   outline: 0;
@@ -138,8 +153,16 @@
   border-radius: var(--desktop-control-radius, 9px);
   cursor: pointer;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
+}
+
+.variables-toolbar-button {
+  border-radius: 7px;
+}
+
+.variables-workspace svg {
+  stroke-width: 2;
 }
 
 .variables-toolbar-button:hover:not(:disabled) {
@@ -160,6 +183,7 @@
 .variables-row-actions button {
   width: 34px;
   flex: 0 0 34px;
+  box-shadow: 0 1px 2px var(--shadow-soft);
   padding: 0;
   color: var(--text-muted);
   background: var(--control);
@@ -236,26 +260,10 @@
   font-size: 11px;
 }
 
-.variables-notice {
-  position: fixed;
-  z-index: 450;
-  right: 22px;
-  bottom: 46px;
-  display: flex;
-  max-width: min(420px, calc(100vw - 44px));
-  align-items: center;
-  gap: 10px;
-  padding: 7px 9px 7px 12px;
-  color: var(--text-body);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  box-shadow: 0 14px 34px var(--shadow);
-  font-size: 13px;
-  overflow-wrap: anywhere;
+.variables-workbench .tool-dialog-command:disabled {
+  opacity: 0.45;
 }
 
-.variables-notice[data-failed='true'],
 .variables-edit-error {
   color: var(--error-text);
 }
@@ -280,15 +288,33 @@
   padding: 0 10px;
   color: var(--text-body);
   background: var(--surface);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--desktop-control-border);
   border-radius: var(--desktop-control-radius, 9px);
+  font-family: inherit;
+  font-size: 12px;
+  box-shadow: var(--desktop-control-shadow);
+}
+
+.tool-dialog .variables-edit-form :is(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--desktop-control-focus);
 }
 
 .tool-dialog .variables-edit-form textarea {
   min-height: 120px;
   padding: 9px 10px;
   resize: vertical;
-  font: 11px/1.5 var(--font-mono, monospace);
+  font-weight: 500;
+  background: #fff;
+  color: #080808;
+  border-color: var(--border-control);
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] .tool-dialog .variables-edit-form textarea {
+  background: #1e1f22;
+  color: #bcbec4;
 }
 
 .variables-edit-form p,
@@ -303,7 +329,7 @@
   font-size: 10px;
 }
 
-@media (max-width: 880px) {
+@media (max-width: 680px) {
   .variables-header {
     flex-wrap: wrap;
     gap: 4px 10px;

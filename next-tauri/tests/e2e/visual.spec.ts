@@ -192,6 +192,23 @@ for (const surface of productSurfaces) {
   })
 }
 
+test('Environment Variables persistent scope and process editor', async ({ page }) => {
+  await open(page, '/?surface=variables', 1080, 760, { locale: 'en-US', theme: 'dark' }, {
+    'mootool-next-tauri:environment-user': 'EDITOR=nano\nJAVA_HOME=/opt/java/21\nLANG=en_US.UTF-8\nPATH=/usr/local/bin:/usr/bin:/bin'
+  })
+  const scope = page.getByRole('combobox', { name: 'Scope', exact: true })
+  await scope.selectOption('user')
+  await expect(page.getByText('JAVA_HOME', { exact: true })).toBeVisible()
+  await scope.blur()
+  await expect(page.locator('#root')).toHaveScreenshot('variables-user-dark.png', visualScreenshotOptions)
+  await scope.selectOption('process')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Add Environment Variable' })
+  await expect(editor.getByRole('combobox', { name: 'Save to' })).toHaveValue('user')
+  await page.mouse.move(0, 0)
+  await expect(page).toHaveScreenshot('variables-add-dark.png', visualScreenshotOptions)
+})
+
 test('Text Diff unified patch and stacked editors in a compact workspace', async ({ page }) => {
   await open(page, '/?surface=text-diff', 1080, 900, { locale: 'en-US', theme: 'dark' })
   await page.getByRole('combobox', { name: 'Display mode' }).selectOption('unified')

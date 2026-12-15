@@ -6893,6 +6893,7 @@ test('Text Diff restores comparison options from both history entry points and a
 test('Environment Variables keeps saved values in the process view after refreshing', async ({ page }) => {
   const userKey = 'mootool-next-tauri:environment-user'
   await page.addInitScript(() => {
+    if (localStorage.getItem('mootool-next-tauri:environment-user') !== null) return
     localStorage.setItem('mootool-next-tauri:environment-user', "# Keep this comment\nexport DEMO='user before'\n")
     localStorage.setItem('mootool-next-tauri:environment-system', 'DEMO="system fallback"\n')
   })
@@ -6942,12 +6943,20 @@ test('Environment Variables keeps saved values in the process view after refresh
   await page.keyboard.press('Escape')
   await expect(remove).toBeFocused()
   await remove.click()
+  await page.evaluate(() => localStorage.setItem('mootool-next-tauri:environment-system', 'DEMO="updated fallback"'))
+  await confirmation.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(variable).toHaveCount(0)
+  await expect(page.locator('.toast--success').filter({ hasText: 'Environment variable deleted' })).toBeVisible()
+  await scope.selectOption('process')
+  await expect(variable).toContainText('updated fallback')
+  await page.reload()
+  await expect(variable).toContainText('updated fallback')
+  await scope.selectOption('system')
+  await variable.getByRole('button', { name: 'Delete' }).click()
   await confirmation.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(variable).toHaveCount(0)
   await scope.selectOption('process')
-  await refresh.click()
-  await expect(refresh).toBeEnabled()
-  await expect(variable).toContainText('system fallback')
+  await expect(variable).toHaveCount(0)
 })
 
 test('Environment Variables exposes runtime properties, filtered rows and the full export', async ({ page, context }) => {
@@ -6995,6 +7004,32 @@ test('Environment Variables exposes runtime properties, filtered rows and the fu
   await search.clear()
   await expect(page.getByRole('tabpanel', { name: 'Electron Runtime Properties' }).getByText('process.platform', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
+})
+
+test('Environment Variables saves a process entry to the selected scope and reloads both sources', async ({ page }) => {
+  await page.goto('/?surface=variables')
+  const scope = page.getByRole('combobox', { name: 'Scope', exact: true })
+  const search = page.getByRole('textbox', { name: 'Search' })
+  await search.fill('TAURI_PREVIEW')
+  const row = page.getByRole('row').filter({ hasText: 'TAURI_PREVIEW' })
+  await row.getByRole('button', { name: 'Edit' }).click()
+  const editor = page.getByRole('dialog', { name: 'Edit Environment Variable' })
+  const destination = editor.getByRole('combobox', { name: 'Save to' })
+  await expect(destination).toHaveValue('user')
+  await destination.selectOption('system')
+  await editor.getByRole('textbox', { name: 'Value' }).fill('system change')
+  await page.evaluate(() => localStorage.setItem('mootool-next-tauri:environment-user', 'TAURI_PREVIEW="user wins"'))
+  await editor.getByRole('button', { name: 'Save' }).click()
+  await expect(page.locator('.toast--success')).toContainText('Environment variable updated')
+  await expect(row).toContainText('user wins')
+  await scope.selectOption('system')
+  await expect(row).toContainText('system change')
+  await scope.selectOption('user')
+  await expect(row).toContainText('user wins')
+  await expect(search).toHaveValue('TAURI_PREVIEW')
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Denied') } })
+  await row.getByRole('button', { name: 'Copy' }).click()
+  await expect(page.locator('.toast--error')).toContainText('Copy failed')
 })
 
 test('Message Board initializes the unsaved default in the configured language', async ({ page }) => {

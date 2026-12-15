@@ -47,6 +47,8 @@ for (const outcome of ['success', 'failure'] as const) {
   test(`variables reports a settled initial ${outcome}, not a pending empty list`, async ({ page }) => {
     // Longer than the native harness's 1-second stability window: a slow request
     // must not let the empty initial render masquerade as a ready session.
+    const exportButton = page.locator('.variables-header-actions button').last()
+    await expect(exportButton).toBeDisabled()
     await page.clock.runFor(2_500)
     expect(await page.evaluate(() => window.variablesReadinessTest.reports)).toEqual([])
     await page.evaluate(value => {
@@ -64,6 +66,6 @@ for (const outcome of ['success', 'failure'] as const) {
     }
     expect(new Set(reports.map(report => report.sessionId)).size).toBe(1)
     if (outcome === 'success') await expect(page.getByText('TEST_VISIBLE', { exact: true })).toBeVisible()
-    else await expect(page.getByText('fixture diagnostics unavailable', { exact: true })).toBeVisible()
+    else await expect(page.getByText(/fixture diagnostics unavailable$/)).toBeVisible()
   })
 }

@@ -49,6 +49,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(commands::environment::EnvironmentSession::default())
         .manage(commands::external_files::ExternalFiles::default())
         .manage(commands::desktop::DesktopLifecycle::default())
         .manage(commands::desktop::TrayMenuState::default())
@@ -161,8 +162,8 @@ pub fn run() {
             commands::batch_rename::get_batch_rename_status,
             commands::diagnostics::get_environment_variables,
             commands::diagnostics::read_runtime_process,
-            commands::diagnostics::read_persistent_environment,
-            commands::diagnostics::write_persistent_environment,
+            commands::environment::read_persistent_environment,
+            commands::environment::update_environment_variable,
             commands::diagnostics::get_system_snapshot,
             commands::diagnostics::report_frontend_error,
             commands::diagnostics::export_diagnostics_bundle,

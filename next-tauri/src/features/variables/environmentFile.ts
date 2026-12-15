@@ -38,12 +38,30 @@ export function updateEnvironmentContent(content: string, key: string, value: st
   return result.length ? `${result.join('\n')}\n` : ''
 }
 
-export function formatEnvironment(snapshot: {
+export interface EnvironmentSnapshot {
   user: EnvironmentEntry[]
   system: EnvironmentEntry[]
   environment: EnvironmentEntry[]
   runtime: EnvironmentEntry[]
-}): string {
+}
+
+export function mergeProcessEntries(
+  inherited: EnvironmentEntry[], user: EnvironmentEntry[], system: EnvironmentEntry[],
+  modifiedKeys: string[], windows: boolean
+): EnvironmentEntry[] {
+  const identity = (key: string) => windows ? key.toLowerCase() : key
+  const entries = new Map(inherited.map(entry => [identity(entry.key), entry]))
+  const effective = new Map([...system, ...user].map(entry => [identity(entry.key), entry]))
+  for (const key of modifiedKeys) {
+    const id = identity(key)
+    const entry = effective.get(id)
+    if (entry) entries.set(id, entry)
+    else entries.delete(id)
+  }
+  return [...entries.values()].sort(compareEntries)
+}
+
+export function formatEnvironment(snapshot: EnvironmentSnapshot): string {
   return [
     '------------Persistent user environment---------------',
     ...snapshot.user.map((entry) => `${entry.key}=${entry.value}`),
