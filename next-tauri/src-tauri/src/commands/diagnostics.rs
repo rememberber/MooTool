@@ -467,9 +467,15 @@ fn ensure_user_environment_profile(environment_path: &Path) -> Result<(), String
 
 #[tauri::command]
 pub async fn get_system_snapshot() -> AppResult<SystemSnapshot> {
-    tauri::async_runtime::spawn_blocking(collect_system_snapshot)
-        .await
-        .map_err(|error| format!("failed to collect system information: {error}").into())
+    // Additional device details belong to the interactive view, not exported diagnostics.
+    let (snapshot, details) = tokio::join!(
+        tauri::async_runtime::spawn_blocking(collect_system_snapshot),
+        super::hardware_details::collect()
+    );
+    let mut snapshot =
+        snapshot.map_err(|error| format!("failed to collect system information: {error}"))?;
+    details.apply(&mut snapshot);
+    Ok(snapshot)
 }
 
 fn disk_kind_name(kind: sysinfo::DiskKind) -> String {
@@ -495,6 +501,8 @@ fn collect_system_snapshot() -> SystemSnapshot {
             mount_point: disk.mount_point().to_string_lossy().into_owned(),
             file_system: disk.file_system().to_string_lossy().into_owned(),
             kind: disk_kind_name(disk.kind()),
+            device: None,
+            used_bytes: None,
             total_bytes: disk.total_space(),
             available_bytes: disk.available_space(),
             removable: disk.is_removable(),
@@ -582,6 +590,7 @@ fn collect_system_snapshot() -> SystemSnapshot {
             .unwrap_or_default(),
         total_swap_bytes: system.total_swap(),
         used_swap_bytes: system.used_swap(),
+        hardware: None,
         disks,
         network_interfaces,
     }

@@ -1,30 +1,27 @@
 import { ClipboardCopy, MoonStar, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
+import { useLocalizedMessages } from '../../app/localizedMessages'
 import { diagnosticsApi } from '../../platform/api/diagnosticsApi'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { nativeDesktopApi } from '../../platform/api/nativeDesktopApi'
 import type { SystemSnapshot } from '../../platform/contracts/diagnostics'
+import { useToast } from '../../shared/ToastProvider'
 import { toProductError } from '../../shared/errors'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { formatHardwareBytes, formatHardwareUptime, hardwareGroups, hardwarePlainText, hardwareTabs, type HardwareTab, type HardwareText } from './systemInfo'
 import { systemMessages } from './systemMessages'
 import './systemWorkspace.css'
 
-type SystemMessageKey = LocalizedMessageKey<typeof systemMessages>
-type SystemNotice = { key: SystemMessageKey } | { raw: string }
-
 export function SystemSurface() {
   const { t } = useLocalizedMessages(systemMessages)
   const [snapshot, setSnapshot] = useState<SystemSnapshot>()
-  const [notice, setNotice] = useState<SystemNotice>()
+  const toast = useToast()
+  const dismissRefreshError = useRef<(() => void) | undefined>(undefined)
   const [busy, setBusy] = useState(true)
   const [tab, setTab] = useState<HardwareTab>('system')
   const [sleepPrevention, setSleepPrevention] = useState<boolean>()
   const [sleepBusy, setSleepBusy] = useState(false)
   const refreshInProgress = useRef(false)
-  const noticeText = notice && ('raw' in notice ? notice.raw : t(notice.key))
-  const failed = notice && 'raw' in notice
   const { reportError } = useToolSessionReport('system', JSON.stringify({
     collectedAt: snapshot?.collectedAt, os: snapshot?.osName, arch: snapshot?.architecture,
     cores: snapshot?.logicalCores, totalMemory: snapshot?.totalMemoryBytes
@@ -39,22 +36,15 @@ export function SystemSurface() {
       .catch(() => setSleepPrevention(false))
   }, [])
 
-  useEffect(() => {
-    if (!notice || 'raw' in notice) return
-    const timeout = window.setTimeout(() => setNotice(undefined), 2600)
-    return () => window.clearTimeout(timeout)
-  }, [notice])
-
   async function refresh(): Promise<void> {
     if (refreshInProgress.current) return
     refreshInProgress.current = true
     setBusy(true)
-    setNotice(undefined)
+    dismissRefreshError.current?.()
     try {
       setSnapshot(await diagnosticsApi.system())
-      setNotice({ key: 'notice.refreshed' })
     } catch (cause) {
-      setNotice({ raw: toProductError(cause).message })
+      dismissRefreshError.current = toast({ tone: 'error', message: toProductError(cause).message })
     } finally {
       refreshInProgress.current = false
       setBusy(false)
@@ -66,9 +56,9 @@ export function SystemSurface() {
     try {
       const status = await nativeDesktopApi.setDisplaySleepPrevention('system-tool', !sleepPrevention)
       setSleepPrevention(status.owned)
-      setNotice({ key: status.owned ? 'notice.sleepPrevented' : 'notice.sleepRestored' })
+      toast({ tone: 'success', message: t(status.owned ? 'notice.sleepPrevented' : 'notice.sleepRestored') })
     } catch (cause) {
-      setNotice({ raw: toProductError(cause).message })
+      toast({ tone: 'error', message: toProductError(cause).message })
     } finally {
       setSleepBusy(false)
     }
@@ -99,9 +89,9 @@ export function SystemSurface() {
     if (!groups.length) return
     try {
       await clipboardApi.writeText(hardwarePlainText(groups))
-      setNotice({ key: 'notice.copied' })
+      toast({ tone: 'success', message: t('notice.copied') })
     } catch (cause) {
-      setNotice({ raw: toProductError(cause).message })
+      toast({ tone: 'error', message: toProductError(cause).message })
     }
   }
 
@@ -144,12 +134,11 @@ export function SystemSurface() {
             <time dateTime={collectedAt} title={t('snapshot.collectedAt')}>{collectedTime.toLocaleTimeString()}</time>
           )}
           <button className="icon-ghost system-action" type="button" disabled={!groups.length} aria-label={t('action.copy')}
-            title={t('action.copy')} onClick={() => void copySnapshot()}><ClipboardCopy size={14} /></button>
+            title={t('action.copy')} onClick={() => void copySnapshot()}><ClipboardCopy size={16} /></button>
           <button className="icon-ghost system-action" type="button" disabled={busy} aria-label={t('action.refresh')}
-            title={t('action.refresh')} onClick={() => void refresh()}><RefreshCw size={14} className={busy ? 'spin' : undefined} /></button>
+            title={t('action.refresh')} onClick={() => void refresh()}><RefreshCw size={16} className={busy ? 'spin' : undefined} /></button>
         </div>
       </header>
-      {failed && <p className="system-error" role="alert">{noticeText}</p>}
       <section className="hardware-groups" id="hardware-panel" role="tabpanel" aria-labelledby={`hardware-tab-${tab}`} aria-busy={busy}>
         {groups.length === 0 ? <p className="system-empty">{t(busy && !snapshot ? 'notice.loading' : 'empty')}</p> : groups.map((group, index) => (
           <section key={`${group.title}-${index}`} className="hardware-group">
@@ -158,9 +147,6 @@ export function SystemSurface() {
           </section>
         ))}
       </section>
-      <div className={!notice || failed || notice.key === 'notice.refreshed' ? 'visually-hidden' : 'system-toast'} role="status">
-        {!failed && noticeText}
-      </div>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )

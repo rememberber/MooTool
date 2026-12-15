@@ -8,6 +8,7 @@ pub mod diagnostics;
 pub mod external_files;
 pub mod file_digest;
 pub mod global_shortcut;
+mod hardware_details;
 pub mod hardware_identity;
 pub mod history;
 pub mod http;

@@ -98,6 +98,28 @@ async function expectWorkspaceDragRegion(page: Page) {
   ), { message: 'The tool should expose a draggable gap in the workspace' }).toBe(true)
 }
 
+test('System Information shows physical storage before mounted volumes', async ({ page }) => {
+  await page.route('**/src/platform/api/diagnosticsApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const system = diagnosticsApi.system;
+      diagnosticsApi.system = async () => ({
+        ...await system(), collectedAt: '2025-06-15T08:30:00.000Z',
+        hardware: { cpuFamily: '', cpuModel: '', baseFrequencyMhz: null, maxFrequencyMhz: null,
+          physicalDisks: [{ device: '/dev/disk0', kind: 'SSD', interface: 'NVMe', vendor: 'Demo',
+            model: 'Demo SSD', serial: 'AB****CD', capacityBytes: 2 ** 40 }] },
+        disks: [{ name: 'Demo', device: '/dev/disk3s1', mountPoint: '/', fileSystem: 'apfs',
+          totalBytes: 2 ** 40, usedBytes: 128 * 2 ** 30, availableBytes: 384 * 2 ** 30 }]
+      });
+    ` })
+  })
+  await open(page, '/?surface=system', 1440, 900, { locale: 'zh-CN', theme: 'dark' })
+  await page.getByRole('tab', { name: '存储' }).click()
+  await page.mouse.move(0, 0)
+  await expect(page.locator('.hardware-group h2')).toHaveText(['Demo SSD', '/'])
+  await expect(page.locator('#root')).toHaveScreenshot('system-storage-dark.png', visualScreenshotOptions)
+})
+
 test('Host profile workspace with find and replace', async ({ page }) => {
   await open(page, '/?surface=host', 1192, 900, { locale: 'zh-CN', theme: 'light' }, {
     'mootool-next-tauri:host-profiles:v2': JSON.stringify(['Beta', 'Alpha'].map((name, index) => ({

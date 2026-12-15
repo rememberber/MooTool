@@ -32,11 +32,33 @@ export interface SystemSnapshot {
   cpuFrequencyMhz: number
   totalSwapBytes: number
   usedSwapBytes: number
+  hardware?: HardwareDetails
   disks: SystemDisk[]
   networkInterfaces: SystemNetworkInterface[]
 }
 
+export interface HardwareDetails {
+  cpuFamily: string
+  cpuModel: string
+  baseFrequencyMhz: number | null
+  maxFrequencyMhz: number | null
+  physicalDisks: PhysicalDisk[]
+}
+
+export interface PhysicalDisk {
+  device: string
+  kind: string
+  interface: string
+  vendor: string
+  model: string
+  /** Masked before crossing the native bridge. */
+  serial: string
+  capacityBytes: number
+}
+
 export interface SystemDisk {
+  device?: string
+  usedBytes?: number
   name: string
   mountPoint: string
   fileSystem: string

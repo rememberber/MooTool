@@ -38,8 +38,32 @@ pub struct SystemSnapshot {
     pub cpu_frequency_mhz: u64,
     pub total_swap_bytes: u64,
     pub used_swap_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hardware: Option<HardwareDetails>,
     pub disks: Vec<SystemDisk>,
     pub network_interfaces: Vec<SystemNetworkInterface>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareDetails {
+    pub cpu_family: String,
+    pub cpu_model: String,
+    pub base_frequency_mhz: Option<u64>,
+    pub max_frequency_mhz: Option<u64>,
+    pub physical_disks: Vec<PhysicalDisk>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhysicalDisk {
+    pub device: String,
+    pub kind: String,
+    pub interface: String,
+    pub vendor: String,
+    pub model: String,
+    pub serial: String,
+    pub capacity_bytes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -48,6 +72,10 @@ pub struct SystemDisk {
     pub name: String,
     pub mount_point: String,
     pub file_system: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub used_bytes: Option<u64>,
     pub kind: String,
     pub total_bytes: u64,
     pub available_bytes: u64,

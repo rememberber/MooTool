@@ -1,8 +1,3 @@
-:root .system-workbench {
-  position: relative;
-  background: var(--surface-elevated);
-}
-
 .system-toolbar {
   display: flex;
   flex-shrink: 0;
@@ -94,6 +89,8 @@
 
 .hardware-groups {
   min-height: 0;
+  flex: 1;
+  background: var(--surface-elevated);
   padding: 8px 18px 18px;
   overflow: auto;
 }
@@ -147,32 +144,12 @@
 }
 
 .system-empty {
+  display: grid;
+  min-height: 280px;
+  place-items: center;
   margin: 0;
-  padding: 22px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   text-align: center;
-}
-
-.system-error {
-  margin: 0;
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--border-soft);
-  color: var(--error-text);
-  overflow-wrap: anywhere;
-}
-
-.system-toast {
-  position: absolute;
-  z-index: 2;
-  right: 18px;
-  bottom: 18px;
-  max-width: calc(100% - 36px);
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: 0 3px 14px var(--shadow-soft);
-  color: var(--text-body);
 }
 
 @media (max-width: 1120px) {

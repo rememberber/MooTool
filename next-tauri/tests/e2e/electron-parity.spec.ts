@@ -6772,6 +6772,12 @@ test('System Information refreshes its collection time and copies the active tab
         return {
           ...await system(), platform: 'darwin', distribution: 'macOS 26.1',
           collectedAt: reads === 1 ? '2026-12-02T06:23:45Z' : '2026-12-02T06:24:00Z',
+          cpuBrand: 'Intel(R) Core(TM) i7 CPU @ 2.40GHz', cpuVendor: 'GenuineIntel',
+          hardware: { cpuFamily: '6', cpuModel: '142', baseFrequencyMhz: 2400, maxFrequencyMhz: 4200,
+            physicalDisks: [{ device: '/dev/disk0', kind: 'SSD', interface: 'NVMe', vendor: 'Demo',
+              model: 'Demo SSD', serial: 'AB****CD', capacityBytes: 2 ** 40 }] },
+          disks: [{ name: 'Demo', device: '/dev/disk3s1', mountPoint: '/', fileSystem: 'apfs',
+            totalBytes: 2 ** 40, usedBytes: 128 * 2 ** 30, availableBytes: 384 * 2 ** 30 }],
           networkInterfaces: [{ name: 'en0', kind: 'wireless', status: 'up',
             speedMbps: reads === 1 ? 867 : 1200, mtu: 1500, addresses: ['192.0.2.5', '2001:db8::1'],
             macAddress: '02:00:00:00:00:01', receivedBytes: 1536, transmittedBytes: 512 }]
@@ -6790,7 +6796,21 @@ test('System Information refreshes its collection time and copies the active tab
   await page.setViewportSize({ width: 1080, height: 900 })
   await expect.poll(() => grid.evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(' ').length)).toBe(1)
 
-  await page.getByRole('tab', { name: 'System', exact: true }).press('End')
+  await page.getByRole('tab', { name: 'Processor' }).click()
+  await expect(panel).toContainText('Core™ i7')
+  await expect(panel).toContainText('4.2 GHz')
+  const storage = page.getByRole('tab', { name: 'Storage' })
+  await storage.click()
+  await expect(panel.getByRole('heading')).toHaveText(['Demo SSD', '/'])
+  await page.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe([
+    '========== Demo SSD ==========', 'Device: /dev/disk0', 'Type: SSD', 'Interface: NVMe', 'Vendor: Demo',
+    'Model: Demo SSD', 'Serial: AB****CD', 'Capacity: 1.00 TB', '',
+    '========== / ==========', 'Filesystem: /dev/disk3s1', 'Type: apfs', 'Total: 1.00 TB',
+    'Used: 128.00 GB', 'Available: 384.00 GB', 'Usage: 25.0%', ''
+  ].join('\n'))
+
+  await storage.press('End')
   const network = page.getByRole('tab', { name: 'Network' })
   await expect(network).toBeFocused()
   await expect(panel).toContainText('867 Mbps')
@@ -6805,10 +6825,14 @@ test('System Information refreshes its collection time and copies the active tab
   await expect(network).toHaveAttribute('aria-selected', 'true')
   await expect(panel).toContainText('1200 Mbps')
   await expect(timestamp).toHaveAttribute('datetime', '2026-12-02T06:24:00Z')
+  const bounds = await panel.boundingBox()
   await refresh.click()
-  await expect(page.getByRole('alert')).toHaveText('Snapshot unavailable')
+  await expect(page.getByRole('alert')).toContainText('Snapshot unavailable')
+  expect(await panel.boundingBox()).toEqual(bounds)
   await expect(panel).toContainText('1200 Mbps')
   await expect(timestamp).toHaveAttribute('datetime', '2026-12-02T06:24:00Z')
+  await refresh.click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('Network settings save proxy details on blur and clamp timeouts immediately', async ({ page }) => {

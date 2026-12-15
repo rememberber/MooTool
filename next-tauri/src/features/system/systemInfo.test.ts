@@ -52,6 +52,41 @@ describe('hardware sections', () => {
     expect(network?.items.find((entry) => entry.label === 'IPv6')?.value).toBe('fe80::1')
   })
 
+  it('separates the processor manufacturer, brand and native model fields', () => {
+    const groups = hardwareGroups({
+      ...snapshot,
+      cpuBrand: 'Intel(R) Core(TM) i7 CPU @ 2.40GHz',
+      cpuVendor: 'GenuineIntel',
+      hardware: { cpuFamily: '6', cpuModel: '142', baseFrequencyMhz: 2400, maxFrequencyMhz: 4200, physicalDisks: [] }
+    }, 'cpu', text)
+    expect(groups[0].items.map(({ value }) => value)).toEqual([
+      'Intel', 'Core™ i7', 'GenuineIntel', '6', '142', '8', '8', '-', '-', '2.4 GHz', '4.2 GHz', '12.5%'
+    ])
+    expect(hardwareGroups(snapshot, 'cpu', text)[0].items.slice(0, 2).map(item => item.value)).toEqual(['Apple', 'M'])
+  })
+
+  it('orders physical devices before filesystems and uses the space available to each volume', () => {
+    const groups = hardwareGroups({
+      ...snapshot,
+      hardware: {
+        cpuFamily: '', cpuModel: '', baseFrequencyMhz: null, maxFrequencyMhz: null,
+        physicalDisks: [{
+          device: '/dev/disk0', kind: 'SSD', interface: 'NVMe', vendor: 'Demo', model: 'Demo SSD',
+          serial: 'AB****CD', capacityBytes: 1000
+        }]
+      },
+      disks: [{ ...snapshot.disks[0], device: '/dev/disk3s1', usedBytes: 50 }]
+    }, 'storage', text)
+    expect(hardwarePlainText(groups)).toBe([
+      '========== Demo SSD ==========', '设备: /dev/disk0', '类型: SSD', '接口: NVMe', '供应商: Demo',
+      '型号: Demo SSD', '序列号: AB****CD', '容量: 1000 B', '',
+      '========== / ==========', '文件系统: /dev/disk3s1', '类型: apfs', '总计: 500 B', '已用: 50 B',
+      '可用: 200 B', '使用率: 20.0%', ''
+    ].join('\n'))
+    const legacy = hardwareGroups(snapshot, 'storage', text)[0]
+    expect(legacy.items.map(({ value }) => value)).toEqual(['disk0', 'apfs', '500 B', '300 B', '200 B', '60.0%'])
+  })
+
   it('shows Electron hardware rows only when the snapshot has a value', () => {
     const detailed: SystemSnapshot = {
       ...snapshot,
@@ -73,7 +108,7 @@ describe('hardware sections', () => {
     expect(cpu).toContain('性能核心=6')
     expect(cpu).toContain('能效核心=2')
     expect(hardwareGroups(detailed, 'memory', text)[0]?.items.find((entry) => entry.label === '活跃')?.value).toBe('250 B')
-    expect(hardwareGroups(detailed, 'storage', text)[0]?.items.find((entry) => entry.label === '类型')?.value).toBe('SSD')
+    expect(hardwareGroups(detailed, 'storage', text)[0]?.items.find((entry) => entry.label === '类型')?.value).toBe('apfs')
     expect(hardwareGroups(detailed, 'network', text)[0]?.items.find((entry) => entry.label === 'MTU')?.value).toBe('1500')
   })
 })

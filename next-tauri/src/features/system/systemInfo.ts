@@ -82,20 +82,22 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
     }]
   }
   if (tab === 'cpu') {
+    const { hardware } = snapshot
+    const { manufacturer, brand } = processorBrand(snapshot.cpuBrand, snapshot.cpuVendor)
     return [{
       title: text.processor,
       items: [
-        item(text.cpuManufacturer, ''),
-        item(text.brand, snapshot.cpuBrand),
+        item(text.cpuManufacturer, manufacturer),
+        item(text.brand, brand),
         item(text.vendor, snapshot.cpuVendor),
-        item(text.family, ''),
-        item(text.cpuModel, ''),
+        item(text.family, hardware?.cpuFamily),
+        item(text.cpuModel, hardware?.cpuModel),
         item(text.physicalCores, String(snapshot.physicalCores)),
         item(text.logicalCores, String(snapshot.logicalCores)),
         item(text.performanceCores, snapshot.performanceCores == null ? '' : String(snapshot.performanceCores)),
         item(text.efficiencyCores, snapshot.efficiencyCores == null ? '' : String(snapshot.efficiencyCores)),
-        item(text.baseSpeed, ghz(snapshot.cpuFrequencyMhz)),
-        item(text.maximumSpeed, ''),
+        item(text.baseSpeed, ghz(hardware?.baseFrequencyMhz || snapshot.cpuFrequencyMhz)),
+        item(text.maximumSpeed, ghz(hardware?.maxFrequencyMhz ?? 0)),
         item(text.currentLoad, `${snapshot.cpuUsagePercent.toFixed(1)}%`)
       ]
     }]
@@ -117,17 +119,34 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
     }]
   }
   if (tab === 'storage') {
-    return snapshot.disks.map((disk) => ({
-      title: disk.mountPoint || disk.name,
+    const devices = (snapshot.hardware?.physicalDisks ?? []).map((disk) => ({
+      title: disk.model || disk.device || 'Disk',
       items: [
-        item(text.filesystem, disk.fileSystem),
+        item(text.device, disk.device),
         item(text.diskType, disk.kind),
-        item(text.total, text.bytes(disk.totalBytes)),
-        item(text.used, text.bytes(Math.max(0, disk.totalBytes - disk.availableBytes))),
-        item(text.available, text.bytes(disk.availableBytes)),
-        item(text.usage, disk.totalBytes ? `${(Math.max(0, disk.totalBytes - disk.availableBytes) * 100 / disk.totalBytes).toFixed(1)}%` : '')
+        item(text.interfaceName, disk.interface),
+        item(text.vendor, disk.vendor),
+        item(text.model, disk.model),
+        item(text.serial, disk.serial),
+        item(text.capacity, text.bytes(disk.capacityBytes))
       ]
     }))
+    const volumes = snapshot.disks.map((disk) => {
+      const used = disk.usedBytes ?? Math.max(0, disk.totalBytes - disk.availableBytes)
+      const usable = disk.usedBytes == null ? disk.totalBytes : used + disk.availableBytes
+      return {
+        title: disk.mountPoint || disk.name,
+        items: [
+          item(text.filesystem, disk.device || disk.name),
+          item(text.diskType, disk.fileSystem),
+          item(text.total, text.bytes(disk.totalBytes)),
+          item(text.used, text.bytes(used)),
+          item(text.available, text.bytes(disk.availableBytes)),
+          item(text.usage, usable ? `${(used * 100 / usable).toFixed(1)}%` : '')
+        ]
+      }
+    })
+    return [...devices, ...volumes]
   }
   return snapshot.networkInterfaces.map((entry) => ({
     title: entry.name,
@@ -176,6 +195,17 @@ export function formatHardwareUptime(seconds: number): string {
 function item(label: string, value: string | undefined): HardwareItem {
   const text = value?.trim() ?? ''
   return { label, value: text && text !== 'undefined' ? text : '-' }
+}
+
+function processorBrand(raw: string, vendor?: string) {
+  const label = raw.split('@')[0].replaceAll('(R)', '®').replaceAll('(TM)', '™')
+    .replace(/\bCPU\b/g, '').replace(/\s+/g, ' ').trim()
+  const names = ['Apple', 'Intel', 'AMD', 'Hygon', 'QEMU', 'VMware', 'SiFive', 'Qualcomm']
+  const manufacturer = names.find(name => label.toLowerCase().startsWith(name.toLowerCase()))
+    ?? names.find(name => vendor?.toLowerCase().includes(name.toLowerCase()))
+  const brand = manufacturer && label.toLowerCase().startsWith(manufacturer.toLowerCase())
+    ? label.slice(manufacturer.length).replace(/^[®™\s]+/, '') : label
+  return { manufacturer: manufacturer || vendor, brand: brand || label }
 }
 
 function ghz(mhz: number): string {
