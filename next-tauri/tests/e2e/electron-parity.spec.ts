@@ -3510,6 +3510,89 @@ test('Settings open in the workspace and returning restores the selected tool', 
   await expect(settings.getByRole('heading', { name: 'Tool Defaults' })).toBeVisible()
 })
 
+test('settings controls follow the interface style and retain theme and accent after reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1080, height: 720 })
+  await page.goto('/')
+  const settings = page.locator('.settings-page')
+  const openAppearance = async () => {
+    await page.locator('.sidebar-settings-button').click()
+    await settings.getByRole('button', { name: 'Appearance', exact: true }).click()
+  }
+  await openAppearance()
+  await expect(settings.locator('.settings-page__header')).toHaveAttribute('data-tauri-drag-region')
+  await expect(settings.getByRole('button', { name: 'Back to workspace' })).not.toHaveAttribute('data-tauri-drag-region')
+  const style = settings.getByRole('combobox', { name: 'Interface style' })
+  const toggle = settings.getByRole('switch', { name: 'Unified workspace background' })
+  for (const [id, width] of [['modern', 38], ['quiet', 38], ['hero', 40], ['claude', 40], ['smartisan', 40], ['miui-v5', 42]] as const) {
+    await style.selectOption(id)
+    await expect(page.locator('html')).toHaveAttribute('data-interface-style', id)
+    await expect(toggle).toHaveCSS('width', `${width}px`)
+    expect(await settings.locator('.settings-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  }
+  const dark = settings.getByRole('button', { name: 'Dark', exact: true })
+  const purple = settings.getByRole('button', { name: 'Accent purple' })
+  await dark.click()
+  await purple.click()
+  await settings.getByText('Theme', { exact: true }).click()
+  await settings.getByText('Accent', { exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(purple).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await openAppearance()
+  await expect(style).toHaveValue('miui-v5')
+  await expect(dark).toHaveAttribute('aria-pressed', 'true')
+  await expect(purple).toHaveAttribute('aria-pressed', 'true')
+  await settings.getByRole('button', { name: 'Back to workspace' }).click()
+  await expect(settings).toHaveCount(0)
+})
+
+test('settings rows keep controls reachable when the navigation pane is widened', async ({ page }) => {
+  await page.setViewportSize({ width: 1080, height: 720 })
+  await page.goto('/')
+  await page.locator('.sidebar-settings-button').click()
+  const settings = page.locator('.settings-page')
+  await movePaneDivider(page, settings.getByRole('separator'), 400)
+  await expect(settings.locator('.settings-content')).toHaveCSS('width', '420px')
+  for (const name of ['General', 'Appearance', 'Layout & Habits', 'Editor', 'Network', 'Vault', 'Tool Defaults', 'Shortcuts']) {
+    await settings.locator('.settings-nav').getByRole('button', { name, exact: true }).click()
+    const rows = settings.locator('.setting-row:visible')
+    await expect(rows.first()).toBeVisible()
+    expect(await rows.evaluateAll(elements => elements
+      .filter(el => el.scrollWidth > el.clientWidth || el.querySelector('.setting-row__control')!.scrollWidth > el.clientWidth)
+      .map(el => el.querySelector('.setting-row__label')?.textContent)), name).toEqual([])
+  }
+})
+
+test('global shortcut settings validate combinations and restore the saved switch state', async ({ page }) => {
+  await page.goto('/')
+  const openShortcuts = async () => {
+    await page.locator('.sidebar-settings-button').click()
+    await page.locator('.settings-nav').getByRole('button', { name: 'Shortcuts' }).click()
+  }
+  await openShortcuts()
+  const panel = page.locator('.global-shortcut-settings')
+  const toggle = panel.getByRole('switch', { name: 'Enable global command palette shortcut' })
+  const input = panel.getByRole('textbox', { name: 'Global shortcut combination' })
+  const original = await input.inputValue()
+  await input.fill('Ctrl+K')
+  await expect(panel.getByRole('alert')).toContainText('conflicts')
+  await expect(toggle).toBeDisabled()
+  await input.fill('Ctrl+Alt+M')
+  await toggle.focus()
+  await toggle.press('Space')
+  await expect(toggle).toBeChecked()
+  await page.reload()
+  await openShortcuts()
+  await expect(toggle).toBeChecked()
+  await expect(input).toHaveValue('Ctrl+Alt+M')
+  await input.fill('Shift')
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await panel.getByRole('button', { name: 'Restore default combination' }).click()
+  await expect(input).toHaveValue(original)
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+})
+
 test('window material persists the preference separately from the running window', async ({ page }) => {
   await page.setViewportSize({ width: 1080, height: 720 })
   const openAppearance = async () => {

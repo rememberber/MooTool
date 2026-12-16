@@ -9,6 +9,7 @@ import {
   validateGlobalShortcut,
   type GlobalShortcutStatus
 } from '../../platform/contracts/shortcuts'
+import { SettingRow, Toggle } from './SettingsControls'
 import { useI18n } from '../../app/i18n'
 import { useSettings } from './SettingsProvider'
 
@@ -122,19 +123,16 @@ export function GlobalShortcutSettings() {
 
   return (
     <div className="global-shortcut-settings">
-      <label className="settings-row">
-        <span>{t('settings.globalShortcut.enable')}</span>
-        <input
-          type="checkbox"
-          role="switch"
-          aria-label={t('settings.globalShortcut.enable')}
+      <SettingRow label={t('settings.globalShortcut.enable')}>
+        <Toggle
+          label={t('settings.globalShortcut.enable')}
           checked={settings.shortcuts.globalSearchEnabled}
           disabled={busy || (!settings.shortcuts.globalSearchEnabled && validation.state !== 'registered')}
           onChange={() => void toggle()}
         />
-      </label>
+      </SettingRow>
       <p className="global-shortcut-settings__hint">{t('settings.globalShortcut.description')}</p>
-      <label className="global-shortcut-settings__combination" htmlFor={inputId}>{t('settings.globalShortcut.combination')}</label>
+      <label htmlFor={inputId}>{t('settings.globalShortcut.combination')}</label>
       <input
         id={inputId}
         value={draft}
@@ -159,7 +157,7 @@ export function GlobalShortcutSettings() {
       )}
       <div className="global-shortcut-settings__actions">
         <button
-          className="primary-button"
+          className="settings-command"
           type="button"
           disabled={busy || validation.state !== 'registered' || validation.accelerator === savedAccelerator}
           onClick={() => void persist(draft)}
@@ -167,7 +165,7 @@ export function GlobalShortcutSettings() {
           {t('settings.globalShortcut.save')}
         </button>
         <button
-          className="secondary-button"
+          className="settings-command settings-command--quiet"
           type="button"
           disabled={busy}
           onClick={() => void persist(defaultAppSettings().shortcuts.globalSearch)}
@@ -175,7 +173,7 @@ export function GlobalShortcutSettings() {
           {t('settings.globalShortcut.reset')}
         </button>
         {status?.state === 'unavailable' && (
-          <button className="secondary-button" type="button" disabled={busy} onClick={() => void retry()}>
+          <button className="settings-command settings-command--quiet" type="button" disabled={busy} onClick={() => void retry()}>
             {t('settings.globalShortcut.retry')}
           </button>
         )}

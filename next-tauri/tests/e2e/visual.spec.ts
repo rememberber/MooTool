@@ -284,6 +284,18 @@ test('settings appearance visual baseline', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('settings-appearance-en-dark.png', visualScreenshotOptions)
 })
 
+test('settings shortcuts Smartisan visual baseline', async ({ page }) => {
+  await open(page, '/', 1080, 820, { locale: 'en-US', theme: 'dark' })
+  await page.locator('.sidebar-settings-button').click()
+  await page.locator('.settings-nav').getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('combobox', { name: 'Interface style' }).selectOption('smartisan')
+  await expect(page.locator('html')).toHaveAttribute('data-interface-style', 'smartisan')
+  await page.locator('.settings-nav').getByRole('button', { name: 'Shortcuts' }).click()
+  await expect(page.locator('.global-shortcut-settings').getByRole('status')).toContainText('Global shortcut is disabled')
+  await page.mouse.move(0, 0)
+  await expect(page.locator('.settings-page')).toHaveScreenshot('settings-shortcuts-smartisan-en-dark.png', visualScreenshotOptions)
+})
+
 test('settings layout visual baseline', async ({ page }) => {
   await open(page, '/', 1440, 900)
   await page.locator('.sidebar-settings-button').click()

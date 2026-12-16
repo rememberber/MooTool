@@ -817,29 +817,6 @@ select {
   border-bottom-color: var(--border-soft);
 }
 
-:root .settings-segmented {
-  padding: 3px;
-  background: var(--control);
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
-}
-
-:root .settings-segmented button {
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-:root .settings-segmented button.settings-segmented--active {
-  background: var(--surface);
-  color: var(--text-strong);
-  box-shadow: var(--desktop-control-shadow-hover);
-  font-weight: 600;
-}
-
 :root .home-page {
   height: 100%;
   width: 100%;

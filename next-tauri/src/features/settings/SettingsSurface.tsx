@@ -1,6 +1,5 @@
 import {
   ArrowLeft,
-  Check,
   Code2,
   Command,
   Database,
@@ -47,6 +46,8 @@ import { supportedTranslationDefaults, supportsTranslationLanguage, translationL
 import { errorMessage } from '../../shared/errors'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
+import { accentPresets } from './appearance'
+import { SettingRow, Toggle } from './SettingsControls'
 import { GlobalShortcutSettings } from './GlobalShortcutSettings'
 import { useSettings } from './SettingsProvider'
 import { AboutSettings } from './AboutSettings'
@@ -355,11 +356,11 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
 
   return (
     <section className="settings-page" aria-labelledby="settings-title">
-      <header className="settings-page__header">
+      <header className="settings-page__header" data-tauri-drag-region>
         <button ref={backButton} className="icon-ghost" type="button" aria-label={t('settings.back')} disabled={credentialSaving !== null} onClick={() => void handleClose()}>
           <ArrowLeft size={17} />
         </button>
-        <h1 id="settings-title">{t('settings.title')}</h1>
+        <h1 id="settings-title" data-tauri-drag-region>{t('settings.title')}</h1>
       </header>
 
       <ResizableColumns id="settings-page" className="settings-layout" defaultSizes={[220, 780]} minPaneWidths={[180, 420]}>
@@ -392,6 +393,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
               <SettingsSection active={activeCategory === 'general'} title={t('settings.group.application')}>
                 <SettingRow label={t('settings.language')}>
                   <select
+                    aria-label={t('settings.language')}
                     value={settings.general.language}
                     onChange={(event) => {
                       const language = event.target.value as AppLanguage
@@ -418,7 +420,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                     />
                   </SettingRow>
                 ))}
-                <SettingRow label={t('settings.closeBehavior')}>
+                <SettingRow label={t('settings.closeBehavior')} grouped>
                   <Segmented
                     value={settings.general.closeBehavior}
                     options={[
@@ -459,7 +461,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                     <option value="miui-v5">{t('settings.interfaceStyle.miuiV5')}</option>
                   </select>
                 </SettingRow>
-                <SettingRow label={t('settings.theme')}>
+                <SettingRow label={t('settings.theme')} grouped>
                   <Segmented
                     value={settings.appearance.theme}
                     options={[
@@ -470,11 +472,10 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                     onChange={(theme) => commit((current) => updateAppearance(current, { theme: theme as ThemePreference }))}
                   />
                 </SettingRow>
-                <div className="settings-row setting-row window-material-row">
-                  <label htmlFor="window-material">{t('settings.windowMaterial')}</label>
-                  <div>
+                <SettingRow label={t('settings.windowMaterial')}>
+                  <div className="window-material-row">
                     <select
-                      id="window-material"
+                      aria-label={t('settings.windowMaterial')}
                       value={settings.appearance.windowMaterial}
                       onChange={(event) => {
                         const windowMaterial = event.target.value as WindowMaterial
@@ -494,25 +495,21 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                       {materialStatus.pendingRestart && <strong>{t('settings.windowMaterial.pending')}</strong>}
                     </div>}
                   </div>
-                </div>
-                <SettingRow label={t('settings.accent')}>
-                  <div className="accent-options">
-                    {(['blue', 'yellow', 'coral', 'green', 'red', 'purple', 'indigo', 'teal', 'orange'] as AccentColor[]).map((accent) => (
+                </SettingRow>
+                <SettingRow label={t('settings.accent')} grouped>
+                  <div className="color-swatches">
+                    {(['yellow', 'coral', 'blue', 'green', 'red', 'purple', 'indigo', 'teal', 'orange'] as AccentColor[]).map((accent) => (
                       <button
                         key={accent}
-                        className={`accent-swatch accent-swatch--${accent}`}
+                        className={settings.appearance.accentColor === accent ? 'color-swatch color-swatch--active' : 'color-swatch'}
                         type="button"
-                        aria-label={accent}
+                        style={{ '--swatch-color': accentPresets[accent].value } as React.CSSProperties}
+                        aria-label={`${t('settings.accent')} ${accent}`}
                         aria-pressed={settings.appearance.accentColor === accent}
                         onClick={() => commit((current) => updateAppearance(current, { accentColor: accent }))}
-                      >
-                        {settings.appearance.accentColor === accent && <Check />}
-                      </button>
+                      />
                     ))}
                   </div>
-                </SettingRow>
-                <SettingRow label={t('settings.interfaceFont')}>
-                  <FontSelect ariaLabel={t('settings.interfaceFont')} value={settings.appearance.fontFamily} labels={{ 'system-ui': t('settings.interfaceFontSystem'), 'ui-monospace': t('settings.interfaceFontMono') }} onChange={(fontFamily) => commit((current) => updateAppearance(current, { fontFamily }))} />
                 </SettingRow>
                 <RangeSetting
                   label={t('settings.interfaceFontSize')}
@@ -528,10 +525,13 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                     onChange={() => commit((current) => updateAppearance(current, { unifiedBackground: !current.appearance.unifiedBackground }))}
                   />
                 </SettingRow>
+                <SettingRow label={t('settings.interfaceFont')}>
+                  <FontSelect ariaLabel={t('settings.interfaceFont')} value={settings.appearance.fontFamily} labels={{ 'system-ui': t('settings.interfaceFontSystem'), 'ui-monospace': t('settings.interfaceFontMono') }} onChange={(fontFamily) => commit((current) => updateAppearance(current, { fontFamily }))} />
+                </SettingRow>
               </SettingsSection>
 
               <SettingsSection active={activeCategory === 'layout'} title={t('settings.group.navigation')}>
-                <SettingRow label={t('settings.navigationStyle')}>
+                <SettingRow label={t('settings.navigationStyle')} grouped>
                   <Segmented
                     value={settings.layout.navigationStyle}
                     options={[
@@ -609,7 +609,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
 
               <SettingsSection active={activeCategory === 'editor'} title={t('settings.group.editor')}>
                 <SettingRow label={t('settings.sqlDialect')}>
-                  <select value={settings.editor.sqlDialect} onChange={(event) => {
+                  <select aria-label={t('settings.sqlDialect')} value={settings.editor.sqlDialect} onChange={(event) => {
                     const sqlDialect = event.target.value
                     void commit((current) => updateEditor(current, { sqlDialect }))
                   }}>
@@ -755,7 +755,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                   onChange={(qrCodeSize) => commitTools({ qrCodeSize })}
                 />
                 <SettingRow label={t('settings.qrErrorCorrection')}>
-                  <select value={settings.tools.qrErrorCorrection} onChange={(event) => commitTools({ qrErrorCorrection: event.target.value as AppSettings['tools']['qrErrorCorrection'] })}>
+                  <select aria-label={t('settings.qrErrorCorrection')} value={settings.tools.qrErrorCorrection} onChange={(event) => commitTools({ qrErrorCorrection: event.target.value as AppSettings['tools']['qrErrorCorrection'] })}>
                     {['L', 'M', 'Q', 'H'].map((level) => <option key={level}>{level}</option>)}
                   </select>
                 </SettingRow>
@@ -777,7 +777,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                   onCommit={(exportDirectory) => commitTools({ exportDirectory })}
                 />
                 <SettingRow label={t('settings.translationProvider')}>
-                  <select value={translationProvider} onChange={(event) => commitTools({ translationProvider: event.target.value as AppSettings['tools']['translationProvider'] })}>
+                  <select aria-label={t('settings.translationProvider')} value={translationProvider} onChange={(event) => commitTools({ translationProvider: event.target.value as AppSettings['tools']['translationProvider'] })}>
                     <option value="google">Google</option>
                     <option value="bing">Bing</option>
                     <option value="deepl">DeepL</option>
@@ -800,7 +800,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                   ['translationTargetLang', false]
                 ] as const).map(([key, source]) => (
                   <SettingRow key={key} label={t(`settings.${key}`)}>
-                    <select value={translationDefaults[key]} onChange={(event) => commitTools({ [key]: event.target.value })}>
+                    <select aria-label={t(`settings.${key}`)} value={translationDefaults[key]} onChange={(event) => commitTools({ [key]: event.target.value })}>
                       {translationLanguageCodes.map((code) => (source || code !== 'auto') && (
                         <option key={code} value={code} disabled={!supportsTranslationLanguage(translationProvider, code, source)}>
                           {translationLanguageLabel(code, locale)}
@@ -884,13 +884,14 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                 </SettingRow>
               </SettingsSection>
 
-        <SettingsSection active={activeCategory === 'shortcuts'}>
-          <h3 className="settings-subsection">{t('settings.group.shortcuts')}</h3>
-          <SettingRow label={t('settings.shortcut.search')}><kbd>{formatShortcut(settings.shortcuts.search)}</kbd></SettingRow>
-          <SettingRow label={t('settings.shortcut.settings')}><kbd>{formatShortcut(settings.shortcuts.settings)}</kbd></SettingRow>
-          <h3 className="settings-subsection">{t('settings.globalShortcut.title')}</h3>
-          <GlobalShortcutSettings />
-        </SettingsSection>
+              <SettingsSection active={activeCategory === 'shortcuts'} title={t('settings.group.shortcuts')}>
+                <SettingRow label={t('settings.shortcut.search')}><kbd>{formatShortcut(settings.shortcuts.search)}</kbd></SettingRow>
+                <SettingRow label={t('settings.shortcut.settings')}><kbd>{formatShortcut(settings.shortcuts.settings)}</kbd></SettingRow>
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'shortcuts'} title={t('settings.globalShortcut.title')}>
+                <GlobalShortcutSettings />
+              </SettingsSection>
 
               <SettingsSection active={activeCategory === 'data'} className="settings-group--data" title={t('settings.group.storage')}>
                 <SettingsTextField
@@ -999,26 +1000,9 @@ function SettingsSection({ active, className, title, action, children }: {
   )
 }
 
-function Toggle({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
-  return (
-    <button className="settings-toggle" type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onChange}>
-      <span />
-    </button>
-  )
-}
-
 function formatShortcut(value: string): string {
   const command = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl'
   return value.replace('CommandOrControl', command)
-}
-
-function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <label className="settings-row setting-row">
-      <span>{label}{hint && <small className="settings-row__hint">{hint}</small>}</span>
-      {children}
-    </label>
-  )
 }
 
 interface SettingsTextInputProps {
@@ -1128,11 +1112,11 @@ function SettingsSecretField({ label, value, stored, busy, disabled, storedLabel
             if (event.key === 'Enter' && value) onSave(value)
           }}
         />
-        <button className="secondary-button" type="button" disabled={busy || disabled || !value} onClick={() => onSave(value)}>
+        <button className="settings-command" type="button" disabled={busy || disabled || !value} onClick={() => onSave(value)}>
           {saveLabel}
         </button>
         {stored && (
-          <button className="secondary-button settings-secret-control__clear" type="button" disabled={busy} onClick={() => onSave('')}>
+          <button className="settings-command settings-command--quiet" type="button" disabled={busy} onClick={() => onSave('')}>
             {clearLabel}
           </button>
         )}
@@ -1182,11 +1166,11 @@ function Segmented({ value, options, onChange }: {
   onChange(value: string): void
 }) {
   return (
-    <div className="settings-segmented">
+    <div className="segmented">
       {options.map(([option, label]) => (
         <button
           key={option}
-          className={value === option ? 'settings-segmented--active' : ''}
+          className={value === option ? 'segmented__item segmented__item--active' : 'segmented__item'}
           type="button"
           aria-pressed={value === option}
           onClick={() => onChange(option)}
