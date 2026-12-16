@@ -2,6 +2,7 @@ import { mockBatchRename } from './batchRenameFixture'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
+import { defaultAppSettings } from '../../src/platform/contracts/settings'
 
 const layouts = [
   { tool: 'config', layout: '.config-layout', panes: 3 },
@@ -1455,6 +1456,85 @@ test('sidebar keeps labels below 1320px and exposes its entire toolbar above the
   await expect(page.getByRole('dialog')).toBeVisible()
 })
 
+test('editor tooltips follow hover and keyboard focus without shifting the toolbar', async ({ page }) => {
+  await page.goto('/?surface=json')
+  const bar = page.locator('.json-toolbar')
+  const wrap = bar.getByRole('button', { name: /soft wrap/ })
+  const copy = bar.getByRole('button', { name: 'Copy', exact: true })
+  const more = bar.getByRole('button', { name: 'More tools' })
+  const tip = page.getByRole('tooltip')
+  await expect(wrap).toBeVisible()
+  const bounds = await wrap.boundingBox()
+  await wrap.hover()
+  await expect(tip).toHaveCount(0)
+  await expect(tip).toHaveText((await wrap.getAttribute('aria-label'))!)
+  await expect(wrap).not.toHaveAttribute('title')
+  expect(await wrap.boundingBox()).toEqual(bounds)
+  await wrap.click()
+  await expect(tip).toHaveCount(0)
+  await wrap.focus()
+  await page.keyboard.press('Tab')
+  await expect(copy).toBeFocused()
+  await expect(tip).toHaveText('Copy')
+  await expect(copy).toHaveAttribute('aria-describedby', (await tip.getAttribute('id'))!)
+  await more.hover()
+  await expect(tip).toHaveText('More tools')
+  await expect(tip).toBeInViewport({ ratio: 1 })
+  await expect(copy).not.toHaveAttribute('aria-describedby')
+  await page.keyboard.press('Escape')
+  await expect(tip).toHaveCount(0)
+  await expect(copy).toBeFocused()
+})
+
+test('managed tool controls keep the latest placement and dismiss the close menu without closing the tool', async ({ page }) => {
+  const settings = defaultAppSettings()
+  settings.general.language = 'en-US'
+  await page.addInitScript((settings) => {
+    let eventId = 0
+    Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', { value: { unregisterListener() {} } })
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'tool-encode' } },
+      transformCallback: () => ++eventId,
+      invoke: async (command: string) => {
+        if (command === 'get_settings') return settings
+        if (command === 'plugin:event|listen') return ++eventId
+        if (command === 'get_tool_webview_snapshot') {
+          await new Promise(resolve => window.addEventListener('release-snapshot', resolve, { once: true }))
+          return { placement: 'docked' }
+        }
+        if (command === 'toggle_own_tool_webview') return { placement: 'detached' }
+        if (command === 'close_own_tool_webview') document.documentElement.dataset.toolClosed = 'true'
+      }
+    } })
+  }, settings)
+  await page.goto('/?surface=encode')
+  const toggle = page.locator('.tool-window-toggle')
+  await expect(toggle).toHaveAccessibleName('Open in a separate window')
+  await page.mouse.move(1439, 450)
+  await toggle.hover()
+  const tip = page.getByRole('tooltip')
+  await expect(tip).toHaveText('Open in a separate window')
+  const bounds = (await tip.boundingBox())!
+  expect(bounds.x + bounds.width).toBeLessThan((await toggle.boundingBox())!.x)
+  await toggle.click()
+  await expect(toggle).toHaveAccessibleName('Return to workspace')
+  await page.evaluate(() => window.dispatchEvent(new Event('release-snapshot')))
+  await page.mouse.move(1439, 450)
+  await toggle.hover()
+  await expect(tip).toHaveText('Return to workspace')
+  await toggle.click({ button: 'right' })
+  await expect(page.getByRole('menuitem')).toBeFocused()
+  await expect(tip).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(toggle).toBeFocused()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await toggle.click({ button: 'right' })
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.mouse.click(400, 200)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(page.locator('html')).not.toHaveAttribute('data-tool-closed')
+})
+
 test('sidebar density and icon-only mode work independently with custom groups and keyboard tooltips', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
@@ -2159,6 +2239,13 @@ test.describe('Quick Note file operations', () => {
     await expect(bar.locator('.find-replace-bar__row')).toHaveCount(2)
     await page.setViewportSize({ width: 600, height: 700 })
     expect(await bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+    const next = bar.getByRole('button', { name: 'Next occurrence' })
+    await expect(next).toBeDisabled()
+    await next.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Next occurrence')
+    await expect(find).toBeFocused()
+    await find.hover()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
     await find.fill('cat')
     await expect(bar.getByText('Found: 4')).toBeVisible()
     await bar.getByRole('checkbox', { name: 'Whole word' }).check()
@@ -3143,7 +3230,10 @@ test.describe('Quick Note Git workspace', () => {
 
   test('keeps the selected commit while switching files and ignores a late diff result', async ({ page }) => {
     await page.goto('/?surface=quick-note')
-    await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+    const sync = page.getByRole('button', { name: 'Git sync (1)', exact: true })
+    await sync.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Git sync (1)')
+    await sync.click()
     const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
     await git.getByRole('tab', { name: 'Commit history' }).click()
     const latest = git.getByRole('button', { name: /Edited note/ })
@@ -3158,7 +3248,12 @@ test.describe('Quick Note Git workspace', () => {
     await expect(git.getByRole('alert')).toHaveCount(0)
     await expect(files.locator('option:checked')).toHaveText('R old.json → data.json')
     await expect(git.locator('.git-diff-editor .cm-content')).toHaveText(['{"count": 1}', '{"count": 2}'])
-    await git.getByRole('button', { name: 'Switch to stacked layout' }).click()
+    const layout = git.getByRole('button', { name: 'Switch to stacked layout' })
+    await layout.hover()
+    await expect(git.getByRole('tooltip')).toHaveText('Switch to stacked layout')
+    await expect(git.getByRole('tooltip')).toBeInViewport({ ratio: 1 })
+    await layout.click()
+    await expect(git.getByRole('tooltip')).toHaveCount(0)
     await expect(git.locator('.git-diff__comparison')).toHaveAttribute('data-pane-layout', 'stacked')
     await files.selectOption('logo.png')
     await expect(git.getByText(/unavailable for binary files/)).toBeVisible()
@@ -3174,7 +3269,7 @@ test.describe('Quick Note Git workspace', () => {
     await page.setViewportSize({ width: 760, height: 560 })
     await page.addInitScript(() => sessionStorage.setItem('test-long-git-diff', 'true'))
     await page.goto('/?surface=quick-note')
-    await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+    await page.getByRole('button', { name: 'Git sync (1)', exact: true }).click()
     const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
     await git.getByRole('button', { name: /sample\.md/ }).click()
     const panes = git.locator('.git-diff-editor .cm-scroller')
@@ -3193,7 +3288,7 @@ test.describe('Quick Note Git workspace', () => {
 
   test('persists a configured remote to Vault settings and disables removal when origin is empty', async ({ page }) => {
     await page.goto('/?surface=quick-note')
-    await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+    await page.getByRole('button', { name: 'Git sync (1)', exact: true }).click()
     const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
     const remote = git.getByRole('textbox', { name: 'Remote repository' })
     const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).vault?.gitRemote)
@@ -3222,7 +3317,7 @@ test.describe('Quick Note Git workspace', () => {
     await editor.fill('Initial pending edit')
     await expect(page.locator('html')).toHaveAttribute('data-quick-note-save-pending', 'true')
     await editor.fill('Latest draft')
-    const opener = page.getByRole('button', { name: 'Git sync', exact: true })
+    const opener = page.getByRole('button', { name: 'Git sync (1)', exact: true })
     await opener.click()
     const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
     await expect(git).toBeVisible()
@@ -3248,7 +3343,7 @@ test.describe('Quick Note Git workspace', () => {
     await expect(editor).toHaveText('Original note')
     await page.evaluate(() => localStorage.setItem('quick-note-fail-save', 'true'))
     await editor.fill('Unsaved note')
-    await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+    await page.getByRole('button', { name: 'Git sync (1)', exact: true }).click()
     const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
     const alert = git.getByRole('alert')
     await expect(alert).toContainText('The current note could not be saved')

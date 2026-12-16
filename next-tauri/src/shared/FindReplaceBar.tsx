@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../app/localizedMessages'
+import { Tooltip } from './components/Tooltip'
 import { useToast } from './ToastProvider'
 import type { FindReplaceOptions } from './findReplace'
 import { findReplaceMessages } from './findReplaceMessages'
@@ -77,10 +78,14 @@ export function FindReplaceBar({
           }} />
         <button type="button" disabled={!enabled} onClick={() => onFind(true)}>{t('find')}</button>
         <div className="find-replace-bar__controls">
-          <button type="button" className="toolbar-button toolbar-button--icon" title={t('previous')} aria-label={t('previous')}
-            disabled={!enabled} onClick={() => onFind(false)}><ChevronUp size={14} /></button>
-          <button type="button" className="toolbar-button toolbar-button--icon" title={t('next')} aria-label={t('next')}
-            disabled={!enabled} onClick={() => onFind(true)}><ChevronDown size={14} /></button>
+          <Tooltip content={t('previous')}>
+            <button type="button" className="toolbar-button toolbar-button--icon" aria-label={t('previous')}
+              disabled={!enabled} onClick={() => onFind(false)}><ChevronUp size={14} /></button>
+          </Tooltip>
+          <Tooltip content={t('next')}>
+            <button type="button" className="toolbar-button toolbar-button--icon" aria-label={t('next')}
+              disabled={!enabled} onClick={() => onFind(true)}><ChevronDown size={14} /></button>
+          </Tooltip>
           <span>{t('found', { count: matchCount })}</span>
           {(['matchCase', 'wholeWord', 'regex'] as const).map((key) => (
             key !== 'regex' || allowRegex ? (
@@ -92,8 +97,10 @@ export function FindReplaceBar({
             ) : null
           ))}
         </div>
-        <button type="button" className="toolbar-button toolbar-button--icon" title={t('close')} aria-label={t('close')}
-          onClick={onClose}><X size={14} /></button>
+        <Tooltip content={t('close')}>
+          <button type="button" className="toolbar-button toolbar-button--icon" aria-label={t('close')}
+            onClick={onClose}><X size={14} /></button>
+        </Tooltip>
       </div>
       {replace && (
         <div className="find-replace-bar__row">

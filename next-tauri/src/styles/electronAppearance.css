@@ -274,7 +274,7 @@ select {
   width: 100%;
 }
 
-.sidebar-tooltip {
+.tooltip {
   position: fixed;
   z-index: 500;
   padding: 6px 8px;
@@ -287,10 +287,14 @@ select {
   line-height: 1.35;
   text-align: center;
   overflow-wrap: anywhere;
-  animation: sidebar-tooltip-in 120ms ease-out;
+  animation: tooltip-in 120ms ease-out;
 }
 
-@keyframes sidebar-tooltip-in {
+dialog > .tooltip {
+  position: absolute;
+}
+
+@keyframes tooltip-in {
   from { opacity: 0; }
 }
 

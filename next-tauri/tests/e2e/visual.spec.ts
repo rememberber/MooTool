@@ -579,7 +579,7 @@ test('Vault Git working changes visual baseline', async ({ page }) => {
     ` })
   })
   await open(page, '/?surface=quick-note', 1080, 820, { locale: 'en-US', theme: 'dark' })
-  await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+  await page.getByRole('button', { name: 'Git sync (3)', exact: true }).click()
   const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
   await git.getByRole('button', { name: /Release.md/ }).click()
   await expect(git.locator('.git-diff-editor').last()).toContainText('Publish')
@@ -599,6 +599,15 @@ test('Quick Note file workspace with Markdown headings and lists', async ({ page
   await expect(page.locator('.quick-note-content .cm-content')).toContainText('MooTool')
   await expect(page.locator('.quick-note-content .cm-gutters')).toHaveCSS('width', '58px')
   await expect(page.locator('#root')).toHaveScreenshot('quick-note-file-zh-light.png', visualScreenshotOptions)
+})
+
+test('JSON toolbar tooltip stays inside the compact window', async ({ page }) => {
+  await open(page, '/?surface=json', 1080, 820, { locale: 'en-US', theme: 'dark' })
+  await page.locator('.json-toolbar').getByRole('button', { name: 'More tools' }).hover()
+  await expect(page.getByRole('tooltip')).toHaveText('More tools')
+  await expect(page).toHaveScreenshot('json-toolbar-tooltip-en-dark.png', {
+    ...visualScreenshotOptions, clip: { x: 760, y: 0, width: 320, height: 96 }
+  })
 })
 
 test('JSON visual path picker shows the selected subtree alongside its path', async ({ page }) => {

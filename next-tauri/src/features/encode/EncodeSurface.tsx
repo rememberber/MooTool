@@ -1,3 +1,4 @@
+import { Tooltip } from '../../shared/components/Tooltip'
 import { ArrowLeft, ArrowRight, Clipboard, Copy, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
@@ -162,10 +163,12 @@ export function EncodeSurface() {
       <ConversionToolbar<EncodeTab> label={t('aria.types')} active={tab} onChange={activateTab}
         labels={{ unicode: t('tab.unicode'), url: t('tab.url'), hex: t('tab.hex'), ascii: t('tab.ascii') }}
         stacked={stacked} onLayoutChange={setStacked} historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)}>
-        <button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('action.clear')} title={t('action.clear')}
-          onClick={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })}>
-          <Trash2 size={14} />
-        </button>
+        <Tooltip content={t('action.clear')}>
+          <button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('action.clear')}
+            onClick={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })}>
+            <Trash2 size={14} />
+          </button>
+        </Tooltip>
       </ConversionToolbar>
 
       <ResizableColumns id="encode-panes" stacked={stacked} className="encode-layout conversion-layout" defaultSizes={[1, 0.32, 1]} minPaneWidths={[240, 120, 240]}>

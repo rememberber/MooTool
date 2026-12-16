@@ -1,3 +1,4 @@
+import { Tooltip } from '../../shared/components/Tooltip'
 import { java } from '@codemirror/lang-java'
 import { javascript } from '@codemirror/lang-javascript'
 import { python } from '@codemirror/lang-python'
@@ -308,8 +309,10 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
           {detecting ? <LoaderCircle className="spin" size={14} /> : availableCount ? <CheckCircle2 size={14} /> : <CircleAlert size={14} />}
           {detecting ? t('notice.detecting') : t('notice.detected', { count: availableCount })}
         </span>
-        <button className="runtime-detect-button" type="button" disabled={running || detecting}
-          aria-label={t('action.detect')} title={t('action.detect')} onClick={() => void detect()}><Settings size={16} /></button>
+        <Tooltip content={t('action.detect')} side="bottom">
+          <button className="runtime-detect-button" type="button" disabled={running || detecting}
+            aria-label={t('action.detect')} onClick={() => void detect()}><Settings size={16} /></button>
+        </Tooltip>
       </header>
 
       <div className="runtime-toolbar">

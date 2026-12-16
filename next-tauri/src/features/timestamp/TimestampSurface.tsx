@@ -1,3 +1,4 @@
+import { Tooltip } from '../../shared/components/Tooltip'
 import { ArrowDown, ArrowUp, Clock3, Copy, Expand, History, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -274,5 +275,7 @@ function TimeValue({ label, value, onCopy }: { label: string; value: string; onC
 function TimeCopyButton({ onCopy }: { onCopy(): void }) {
   const { t } = useLocalizedMessages(timestampMessages)
   const label = t('action.copy')
-  return <button className="time-copy-button" type="button" aria-label={label} title={label} onClick={onCopy}><Copy size={14} /></button>
+  return <Tooltip content={label}>
+    <button className="time-copy-button" type="button" aria-label={label} onClick={onCopy}><Copy size={14} /></button>
+  </Tooltip>
 }

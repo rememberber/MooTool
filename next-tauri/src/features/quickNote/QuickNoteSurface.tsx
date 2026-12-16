@@ -1276,7 +1276,7 @@ export function QuickNoteSurface() {
               <option value="name">{t('search.sort.name')}</option>
             </select>
           </div>
-          <VaultTreeActions className="quick-note-tree-actions"
+          <VaultTreeActions className="quick-note-tree-actions" tooltipSide="bottom"
             create={{ label: t('search.new'), onClick: openCreateNote }}
             folder={{ label: t('folder.create'), onClick: openCreateFolder }}
             save={{ label: t('action.save'), active: dirty, disabled: !activeNote || busy || Boolean(diskConflict), onClick: () => void persistDraft(true) }}

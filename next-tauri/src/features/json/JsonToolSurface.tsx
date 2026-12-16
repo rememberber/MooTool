@@ -1,3 +1,4 @@
+import { Tooltip } from '../../shared/components/Tooltip'
 import { readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
 import { useExternalFileImport } from '../../platform/api/externalFilesApi'
 import { history, isolateHistory } from '@codemirror/commands'
@@ -111,7 +112,9 @@ const jsonOverlayLayout = { ...jsonEditorLayout, defaultLeftMaxWidth: 190 }
 const jsonInspectorLayout = { id: 'json-three-pane', legacyId: 'json-workbench', sizes: [190, 520, 280], minimums: [150, 360, 220] }
 
 function JsonIconAction({ label, ...props }: ComponentProps<'button'> & { label: string }) {
-  return <button type="button" className="toolbar-button toolbar-button--icon" aria-label={label} title={label} {...props} />
+  return <Tooltip content={label}>
+    <button type="button" className="toolbar-button toolbar-button--icon" aria-label={label} {...props} />
+  </Tooltip>
 }
 
 function JsonWorkspace({ inspectorVisible, children: [vault, editor, inspector] }: {

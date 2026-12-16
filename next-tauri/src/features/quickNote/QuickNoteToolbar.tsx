@@ -1,3 +1,4 @@
+import { Tooltip } from '../../shared/components/Tooltip'
 import { Check, ChevronDown, Ellipsis, type LucideIcon } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
@@ -25,8 +26,10 @@ export function NoteToolbarButton({ label, icon: Icon, disabled, pressed, contro
   onClick: () => void
   ref?: Ref<HTMLButtonElement>
 }) {
-  return <button ref={ref} className="quick-note-icon-button" type="button" title={label} aria-label={label}
-    aria-pressed={pressed} aria-controls={controls} disabled={disabled} onClick={onClick}><Icon size={16} /></button>
+  return <Tooltip content={label} side="bottom">
+    <button ref={ref} className="quick-note-icon-button" type="button" aria-label={label}
+      aria-pressed={pressed} aria-controls={controls} disabled={disabled} onClick={onClick}><Icon size={16} /></button>
+  </Tooltip>
 }
 
 export function NoteColorPicker({ value, disabled, onChange }: {
@@ -100,11 +103,13 @@ export function NoteToolbarPopup({ label, color, disabled, children }: {
   }, [open, role])
 
   return <>
-    <button ref={trigger} className={color ? 'quick-note-color-trigger' : 'quick-note-icon-button'} type="button"
-      aria-label={label} title={label} aria-haspopup={role} aria-expanded={open} aria-controls={open ? id : undefined}
-      data-color={color} disabled={disabled} onClick={() => setOpen((value) => !value)}>
-      {color ? <><span style={{ background: noteColors[color] }} /><ChevronDown size={12} /></> : <Ellipsis size={16} />}
-    </button>
+    <Tooltip content={label}>
+      <button ref={trigger} className={color ? 'quick-note-color-trigger' : 'quick-note-icon-button'} type="button"
+        aria-label={label} aria-haspopup={role} aria-expanded={open} aria-controls={open ? id : undefined}
+        data-color={color} disabled={disabled} onClick={() => setOpen((value) => !value)}>
+        {color ? <><span style={{ background: noteColors[color] }} /><ChevronDown size={12} /></> : <Ellipsis size={16} />}
+      </button>
+    </Tooltip>
     {open && createPortal(
       <div id={id} ref={panel} className={color ? 'quick-note-color-menu' : 'quick-note-more'} role={role} aria-label={label}
         onKeyDown={(event) => {
