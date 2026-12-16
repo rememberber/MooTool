@@ -13,7 +13,7 @@ import {
   Star,
   Settings
 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import brandLogo from '../assets/brand/mootool-logo.png'
 import { CalculatorHost } from '../features/calculator/CalculatorHost'
 import { ColorHost } from '../features/color/ColorHost'
@@ -59,7 +59,7 @@ import { historyApi } from '../platform/api/historyApi'
 import { shellToolWindows } from '../platform/api/toolWindowApi'
 import { toolWebviewApis } from '../platform/api/toolWebviewApi'
 import { desktopApi, OPEN_COMMAND_PALETTE_EVENT } from '../platform/api/desktopApi'
-import { checkProductUpdate, downloadProductUpdate, useProductUpdateReady } from '../features/settings/productUpdates'
+import { checkProductUpdate, downloadProductUpdate, requestProductUpdateCheck, useProductUpdateReady } from '../features/settings/productUpdates'
 import { OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
 import type { DesktopCloseDecision, DesktopCloseRequest } from '../platform/contracts/desktop'
 import { OPERATION_HISTORY_LIMIT, type OperationHistory } from '../platform/contracts/history'
@@ -234,7 +234,7 @@ export function App() {
         await reportProductError(toProductError(cause), 'application.update.scheduled-check')
       }
     }
-    const startupTimer = window.setTimeout(() => void check(), 10_000)
+    const startupTimer = window.setTimeout(() => void check(), 2_500)
     const interval = window.setInterval(() => void check(), 60 * 60 * 1_000)
     return () => {
       cancelled = true
@@ -261,11 +261,21 @@ export function App() {
     return () => window.removeEventListener('keydown', cancelPendingOverlay)
   }, [commandPaletteOpen, customGroupsOpen, toolWindows.overlayReady])
 
+  const handleSettingsRequest = useEffectEvent((category?: string) => {
+    setCommandPaletteOpen(false)
+    if (category === 'check-updates') {
+      openSettings('about')
+      void requestProductUpdateCheck(settings.general.autoDownloadUpdates)
+    } else {
+      openSettings(category)
+    }
+  })
+
   useEffect(() => {
-    const handleOpenSettings = (event: Event) => openSettings((event as CustomEvent<string | undefined>).detail)
+    const handleOpenSettings = (event: Event) => handleSettingsRequest((event as CustomEvent<string | undefined>).detail)
     window.addEventListener(OPEN_SETTINGS_EVENT, handleOpenSettings)
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handleOpenSettings)
-  }, [openSettings])
+  }, [])
 
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return
@@ -301,7 +311,9 @@ export function App() {
       const stopTool = await listen<string>('mootool://open-tool', (event) => {
         if (isToolId(event.payload)) openToolRef.current(event.payload)
       })
-      const stopSettings = await listen<string | null>(OPEN_SETTINGS_EVENT, (event) => openSettings(event.payload ?? undefined))
+      const stopSettings = await listen<string | null>(OPEN_SETTINGS_EVENT, (event) => {
+        if (!disposed) handleSettingsRequest(event.payload ?? undefined)
+      })
       const stopNotice = await listen<ToastNotice>('mootool://tray-notice', ({ payload }) => {
         if (!disposed) notify(payload)
       })
@@ -319,7 +331,7 @@ export function App() {
       disposed = true
       stops.forEach((stop) => stop())
     }
-  }, [notify, openSettings, reportShellError])
+  }, [notify, reportShellError])
 
   useEffect(() => {
     let unlisten: (() => void) | undefined

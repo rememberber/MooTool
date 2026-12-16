@@ -39,6 +39,15 @@ export function useProductUpdateReady(): boolean {
   return useSyncExternalStore(subscribe, () => state.result?.downloadReady === true)
 }
 
+export async function requestProductUpdateCheck(autoDownload: boolean): Promise<void> {
+  try {
+    const next = await checkProductUpdate()
+    if (next?.status === 'available' && next.downloadFileName && !next.downloadReady && autoDownload) {
+      await downloadProductUpdate()
+    }
+  } catch { /* The shared update state displays the error. */ }
+}
+
 export async function checkProductUpdate(): Promise<ProductUpdateCheck | undefined> {
   if (state.phase !== 'idle' && state.phase !== 'ready') return undefined
   const previousPhase = state.phase

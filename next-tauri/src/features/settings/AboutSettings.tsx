@@ -8,10 +8,10 @@ import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { useSettings } from './SettingsProvider'
 import {
   cancelProductUpdate,
-  checkProductUpdate,
   downloadProductUpdate,
   installProductUpdate,
   openProductUpdatePage,
+  requestProductUpdateCheck,
   useProductUpdate
 } from './productUpdates'
 import { renderReleaseNotes } from './releaseNotes'
@@ -35,15 +35,6 @@ export function AboutSettings({ disabled }: { disabled: boolean }) {
     return () => { active = false }
   }, [])
 
-  async function check(): Promise<void> {
-    try {
-      const next = await checkProductUpdate()
-      if (next?.status === 'available' && !next.downloadReady && settings.general.autoDownloadUpdates) {
-        await downloadProductUpdate()
-      }
-    } catch { /* The shared update state displays the error. */ }
-  }
-
   async function install(): Promise<void> {
     if (phase === 'installed' || await dialog.confirm(t('settings.updateConfirm', { version: result?.latestVersion ?? '' }))) {
       await installProductUpdate(result?.latestVersion)
@@ -65,7 +56,8 @@ export function AboutSettings({ disabled }: { disabled: boolean }) {
         </div>
       </div>
       <div className="settings-about-actions">
-        <button className="secondary-button" type="button" disabled={busy || phase === 'installed'} onClick={() => void check()}>
+        <button className="secondary-button" type="button" disabled={busy || phase === 'installed'}
+          onClick={() => void requestProductUpdateCheck(settings.general.autoDownloadUpdates)}>
           <RefreshCw size={14} className={checking ? 'spin' : undefined} />
           {t(checking ? 'settings.updateChecking' : 'settings.updateCheck')}
         </button>

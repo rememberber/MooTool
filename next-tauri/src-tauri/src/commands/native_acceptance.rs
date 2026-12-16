@@ -938,9 +938,17 @@ async fn verify_runtime_properties(app: &AppHandle) -> Result<(), String> {
 }
 
 async fn prepare_file_preview(app: &AppHandle) -> Result<(), String> {
+    // Closing a detached window can leave the main window occluded. PDF.js
+    // needs a drawing frame from a visible WebView to finish each page.
+    super::desktop::show_main_window(app)?;
     let tool = app
         .get_webview(ManagedToolId::FilePreview.webview_label())
         .ok_or("File Preview WebView is unavailable")?;
+    tool.set_focus().map_err(|error| error.to_string())?;
+    tool.eval(
+        "requestAnimationFrame(() => { document.documentElement.dataset.previewFrame = 'ready' })",
+    )
+    .map_err(|error| error.to_string())?;
     let fixture = app
         .state::<NativeAcceptanceConfig>()
         .data_root
@@ -979,10 +987,22 @@ async fn wait_for_preview_page(tool: &tauri::Webview, page: usize) -> Result<(),
     let predicate = format!(
         r#"!!document.querySelector('.file-preview-pdf canvas[data-rendered="true"][data-page="{page}"]')"#
     );
-    require(
-        wait_for_webview_predicate(tool, &predicate).await?,
-        &format!("File Preview did not render PDF page {page}"),
+    if wait_for_webview_predicate(tool, &predicate).await? {
+        return Ok(());
+    }
+    let status = evaluate_webview(
+        tool,
+        r#"({
+            status: document.querySelector('.file-preview-content [role=status]')?.textContent,
+            page: document.querySelector('.file-preview-pdf canvas')?.dataset.page,
+            frame: document.documentElement.dataset.previewFrame === 'ready',
+            visibility: document.visibilityState
+        })"#,
     )
+    .await?;
+    Err(format!(
+        "File Preview did not render PDF page {page}: {status:?}"
+    ))
 }
 
 async fn verify_file_preview(app: &AppHandle) -> Result<(), String> {
@@ -2901,6 +2921,7 @@ fn matches_window_size(actual: PhysicalSize<u32>, expected: PhysicalSize<u32>) -
 }
 
 async fn verify_workspace_restore(app: &AppHandle, shell: &tauri::Webview) -> Result<(), String> {
+    super::desktop::focus_main_shell(app)?;
     shell
         .eval(r#"
           document.documentElement.dataset.beforeWorkspaceReload = 'true';
@@ -2947,6 +2968,11 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
         wait_for_webview_predicate(&tool, &format!("Boolean({expression})")).await?,
         "calculator expression was unavailable for shortcut acceptance",
     )?;
+    let tool_focus = if cfg!(target_os = "linux") {
+        "true"
+    } else {
+        "document.hasFocus()"
+    };
     tool.set_focus().map_err(|error| error.to_string())?;
     tool.eval(format!(r#"
         {expression}.focus();
@@ -2964,19 +2990,25 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
         "the command palette took focus before the docked tool was hidden",
     )?;
     shell.eval(escape).map_err(|error| error.to_string())?;
-    let tool_focus = if cfg!(target_os = "linux") {
-        "true"
-    } else {
-        "document.hasFocus()"
-    };
-    require(
-        wait_for_webview_predicate(
+    if !wait_for_webview_predicate(
+        &tool,
+        &format!("{tool_focus} && document.activeElement === {expression}"),
+    )
+    .await?
+    {
+        let focus = evaluate_webview(
             &tool,
-            &format!("{tool_focus} && document.activeElement === {expression}"),
+            r#"({
+                focused: document.hasFocus(), visibility: document.visibilityState,
+                tag: document.activeElement?.tagName, id: document.activeElement?.id
+            })"#,
         )
-        .await?,
-        "dismissing the command palette did not restore the docked editor focus",
-    )?;
+        .await?;
+        let visible = state.snapshot(tool_id).visible;
+        return Err(format!(
+            "dismissing the command palette did not restore the docked editor focus (visible={visible}, {focus:?})"
+        ));
+    }
     tokio::time::timeout(SESSION_TIMEOUT, async {
         while !state.snapshot(tool_id).visible {
             sleep(Duration::from_millis(25)).await;

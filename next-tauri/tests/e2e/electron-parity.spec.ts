@@ -1,4 +1,5 @@
 import { mockBatchRename } from './batchRenameFixture'
+import { materialPreferences } from './materialPreferences'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
@@ -3778,6 +3779,7 @@ test('global shortcut settings validate combinations and restore the saved switc
 })
 
 test('window material persists the preference separately from the running window', async ({ page }) => {
+  await materialPreferences(page)
   await page.setViewportSize({ width: 1080, height: 720 })
   const openAppearance = async () => {
     await page.locator('.sidebar-settings-button').click()
@@ -3806,6 +3808,7 @@ test('window material persists the preference separately from the running window
 })
 
 test('window material responds to contrast changes without changing the saved selection', async ({ page }) => {
+  const setPreferences = await materialPreferences(page)
   await page.route('**/src/platform/api/windowMaterialApi.ts', route => route.fulfill({
     contentType: 'application/javascript',
     body: `export async function getWindowMaterialStatus() {
@@ -3817,7 +3820,7 @@ test('window material responds to contrast changes without changing the saved se
   await expect(root).toHaveAttribute('data-window-material', 'liquid-glass')
   await expect(page.locator('.app-shell')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(page.locator('.sidebar')).toHaveCSS('background-image', /linear-gradient/)
-  await page.emulateMedia({ colorScheme: 'dark' })
+  await setPreferences('dark')
   await expect(root).toHaveAttribute('data-theme', 'dark')
   for (const layer of ['html', 'body', '#root', '.app-shell']) {
     await expect(page.locator(layer)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
@@ -3827,14 +3830,16 @@ test('window material responds to contrast changes without changing the saved se
   await page.locator('.settings-nav').getByRole('button', { name: 'Appearance' }).click()
   const status = page.locator('.window-material-status')
   await expect(status).toContainText('Current material: Liquid Glass')
-  await page.emulateMedia({ contrast: 'more' })
-  await expect(root).toHaveAttribute('data-window-material', 'solid')
-  await expect(root).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(status).toContainText('accessibility preferences')
-  await expect(page.getByRole('combobox', { name: 'Window material' })).toHaveValue('auto')
-  await page.emulateMedia({ contrast: 'no-preference' })
-  await expect(root).toHaveAttribute('data-window-material', 'liquid-glass')
-  await expect(status).not.toContainText('Restart the app')
+  for (const preference of ['contrast', 'reduce'] as const) {
+    await setPreferences('dark', preference)
+    await expect(root).toHaveAttribute('data-window-material', 'solid')
+    await expect(root).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(status).toContainText('accessibility preferences')
+    await expect(page.getByRole('combobox', { name: 'Window material' })).toHaveValue('auto')
+    await setPreferences('dark')
+    await expect(root).toHaveAttribute('data-window-material', 'liquid-glass')
+    await expect(status).not.toContainText('Restart the app')
+  }
 })
 
 test('home page opens the Electron project and contributor destinations', async ({ page }) => {
@@ -4855,6 +4860,61 @@ test('About formats release notes and keeps download, cancellation and installat
   await settings.getByRole('button', { name: 'Install and Restart', exact: true }).click()
   await page.getByRole('dialog', { name: 'Confirm action' }).getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('test-update-relaunched'))).toBe('true')
+})
+
+test('The update menu opens About and replaces a ready update when no newer installer matches', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US', autoDownloadUpdates: true }
+    }))
+    window.open = (url) => {
+      sessionStorage.setItem('release-url', String(url))
+      return null
+    }
+  })
+  await page.route('**/src/platform/api/updateApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      let checks = 0;
+      productUpdateApi.check = async () => {
+        const ready = checks++ === 0;
+        sessionStorage.setItem('update-checks', String(checks));
+        const version = ready ? '0.2.0' : '0.3.0';
+        return {
+          status: 'available', currentVersion: '0.1.0', latestVersion: version,
+          releaseNotes: 'Changes in ' + version, publishedAt: null,
+          releaseUrl: 'https://github.com/rememberber/MooTool/releases/tag/next-tauri-v' + version,
+          downloadFileName: ready ? 'MooTool_0.2.0.app.tar.gz' : null, downloadReady: ready
+        };
+      };
+      productUpdateApi.download = async () => sessionStorage.setItem('download-started', 'true');
+    ` })
+  })
+  await page.goto('/')
+  const sidebar = page.locator('.sidebar')
+  await expect(sidebar.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
+  const menu = (detail: string) => page.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent('mootool://open-settings', { detail }))
+  }, detail)
+  const settings = page.locator('.settings-page')
+  await menu('about')
+  const check = settings.getByRole('button', { name: 'Check for Updates', exact: true })
+  await expect(check).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('update-checks'))).toBeNull()
+  await menu('appearance')
+  await expect(settings.getByRole('combobox', { name: 'Window material' })).toBeVisible()
+  await menu('check-updates')
+  await expect(sidebar.getByRole('button', { name: /^Install and Restart/ })).toBeVisible()
+  await expect(check).toBeVisible()
+  await check.click()
+  await expect(settings.getByText('No installer matches this device yet. Check the release page.')).toBeVisible()
+  await expect(settings.locator('.settings-update-result__notes')).toHaveText('Changes in 0.3.0')
+  await expect(page.getByRole('button', { name: /^(Download Update|Install and Restart)/ })).toHaveCount(0)
+  expect(await page.evaluate(() => sessionStorage.getItem('download-started'))).toBeNull()
+  expect(await page.evaluate(() => sessionStorage.getItem('update-checks'))).toBe('2')
+  await settings.getByRole('button', { name: 'Open Releases', exact: true }).click()
+  expect(await page.evaluate(() => sessionStorage.getItem('release-url')))
+    .toBe('https://github.com/rememberber/MooTool/releases/tag/next-tauri-v0.3.0')
 })
 
 test('Sidebar keeps downloaded updates available and restores the tool after viewing release notes', async ({ page }) => {

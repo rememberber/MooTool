@@ -1,4 +1,5 @@
 import { mockBatchRename } from './batchRenameFixture'
+import { materialPreferences } from './materialPreferences'
 import { expect, test, type Page } from '@playwright/test'
 import { PDFDocument } from 'pdf-lib'
 
@@ -32,6 +33,7 @@ const stableCss = `
 `
 
 test.beforeEach(async ({ page }) => {
+  await materialPreferences(page)
   await page.clock.install({ time: new Date('2025-06-15T08:30:00.000Z') })
 })
 

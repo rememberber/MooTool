@@ -38,6 +38,7 @@ const OPEN_TOOL_EVENT: &str = "mootool://open-tool";
 const MENU_SHOW: &str = "mootool-show";
 const MENU_SEARCH: &str = "mootool-search";
 const MENU_SETTINGS: &str = "mootool-settings";
+const SETTINGS_MENU_PREFIX: &str = "mootool-settings:";
 const MENU_HIDE: &str = "mootool-hide-to-tray";
 const MENU_QUIT: &str = "mootool-quit";
 const MENU_COLOR: &str = "mootool-tray-color";
@@ -97,6 +98,29 @@ struct CloseRequestPayload {
 
 #[derive(Clone, Copy)]
 struct MenuLabels {
+    file: &'static str,
+    about: &'static str,
+    check_updates: &'static str,
+    backup: &'static str,
+    shortcuts: &'static str,
+    view: &'static str,
+    appearance: &'static str,
+    layout: &'static str,
+    tools: &'static str,
+    runtime: &'static str,
+    tool_defaults: &'static str,
+    undo: &'static str,
+    redo: &'static str,
+    cut: &'static str,
+    copy: &'static str,
+    paste: &'static str,
+    select_all: &'static str,
+    fullscreen: &'static str,
+    minimize: &'static str,
+    zoom: &'static str,
+    bring_all_to_front: &'static str,
+    hide_others: &'static str,
+    show_all: &'static str,
     show: &'static str,
     search: &'static str,
     settings: &'static str,
@@ -118,8 +142,31 @@ struct MenuLabels {
 fn menu_labels(language: AppLanguage) -> MenuLabels {
     match language {
         AppLanguage::SimplifiedChinese => MenuLabels {
+            file: "文件",
+            about: "关于 MooTool",
+            check_updates: "检查更新…",
+            backup: "同步与备份…",
+            shortcuts: "快捷键…",
+            view: "显示",
+            appearance: "外观…",
+            layout: "布局与习惯…",
+            tools: "工具",
+            runtime: "运行环境…",
+            tool_defaults: "工具默认值…",
+            undo: "撤销",
+            redo: "重做",
+            cut: "剪切",
+            copy: "复制",
+            paste: "粘贴",
+            select_all: "全选",
+            fullscreen: "进入全屏幕",
+            minimize: "最小化",
+            zoom: "缩放",
+            bring_all_to_front: "前置全部窗口",
+            hide_others: "隐藏其他",
+            show_all: "全部显示",
             show: "显示 MooTool",
-            search: "搜索工具…",
+            search: "搜索工具",
             settings: "设置…",
             hide: "隐藏到托盘",
             quit: "退出 MooTool Next Tauri",
@@ -136,8 +183,31 @@ fn menu_labels(language: AppLanguage) -> MenuLabels {
             tray_host_failed: "Host 切换失败",
         },
         AppLanguage::English => MenuLabels {
+            file: "File",
+            about: "About MooTool",
+            check_updates: "Check for Updates…",
+            backup: "Sync and Backup…",
+            shortcuts: "Keyboard Shortcuts…",
+            view: "View",
+            appearance: "Appearance…",
+            layout: "Layout and Behavior…",
+            tools: "Tools",
+            runtime: "Runtimes…",
+            tool_defaults: "Tool Defaults…",
+            undo: "Undo",
+            redo: "Redo",
+            cut: "Cut",
+            copy: "Copy",
+            paste: "Paste",
+            select_all: "Select All",
+            fullscreen: "Enter Full Screen",
+            minimize: "Minimize",
+            zoom: "Zoom",
+            bring_all_to_front: "Bring All to Front",
+            hide_others: "Hide Others",
+            show_all: "Show All",
             show: "Show MooTool",
-            search: "Search Tools…",
+            search: "Search Tools",
             settings: "Settings…",
             hide: "Hide to Tray",
             quit: "Quit MooTool Next Tauri",
@@ -154,8 +224,31 @@ fn menu_labels(language: AppLanguage) -> MenuLabels {
             tray_host_failed: "Host switch failed",
         },
         AppLanguage::Japanese => MenuLabels {
+            file: "ファイル",
+            about: "MooTool について",
+            check_updates: "アップデートを確認…",
+            backup: "同期とバックアップ…",
+            shortcuts: "キーボードショートカット…",
+            view: "表示",
+            appearance: "外観…",
+            layout: "レイアウトと操作…",
+            tools: "ツール",
+            runtime: "実行環境…",
+            tool_defaults: "ツールのデフォルト…",
+            undo: "取り消す",
+            redo: "やり直す",
+            cut: "カット",
+            copy: "コピー",
+            paste: "ペースト",
+            select_all: "すべてを選択",
+            fullscreen: "フルスクリーンにする",
+            minimize: "しまう",
+            zoom: "拡大／縮小",
+            bring_all_to_front: "すべてを手前に移動",
+            hide_others: "ほかを隠す",
+            show_all: "すべてを表示",
             show: "MooTool を表示",
-            search: "ツールを検索…",
+            search: "ツールを検索",
             settings: "設定…",
             hide: "トレイへ隠す",
             quit: "MooTool Next Tauri を終了",
@@ -565,29 +658,66 @@ fn build_application_menu_for(
         settings_value.general.tray_enabled,
         Some("CmdOrCtrl+Shift+H"),
     )?;
-    let application = SubmenuBuilder::new(app, "MooTool")
-        .item(&show)
-        .item(&search)
-        .item(&settings)
-        .item(&hide)
-        .separator()
-        .item(&quit)
-        .build()?;
+    let link = |category: &str| format!("{SETTINGS_MENU_PREFIX}{category}");
+    let application = if cfg!(target_os = "macos") {
+        SubmenuBuilder::new(app, "MooTool")
+            .text(link("about"), labels.about)
+            .text(link("check-updates"), labels.check_updates)
+            .separator()
+            .item(&settings)
+            .text(link("data"), labels.backup)
+            .text(link("shortcuts"), labels.shortcuts)
+            .separator()
+            .item(&hide)
+            .hide_others_with_text(labels.hide_others)
+            .show_all_with_text(labels.show_all)
+    } else {
+        SubmenuBuilder::new(app, labels.file)
+            .item(&settings)
+            .text(link("data"), labels.backup)
+            .text(link("shortcuts"), labels.shortcuts)
+            .text(link("check-updates"), labels.check_updates)
+            .separator()
+            .item(&hide)
+    }
+    .separator()
+    .item(&quit)
+    .build()?;
     let edit = SubmenuBuilder::new(app, labels.edit)
-        .undo()
-        .redo()
+        .undo_with_text(labels.undo)
+        .redo_with_text(labels.redo)
         .separator()
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
+        .cut_with_text(labels.cut)
+        .copy_with_text(labels.copy)
+        .paste_with_text(labels.paste)
+        .select_all_with_text(labels.select_all)
+        .separator()
+        .item(&search)
+        .build()?;
+    let view = SubmenuBuilder::new(app, labels.view)
+        .fullscreen_with_text(labels.fullscreen)
+        .separator()
+        .text(link("appearance"), labels.appearance)
+        .text(link("layout"), labels.layout)
         .build()?;
     let window = SubmenuBuilder::new(app, labels.window)
-        .minimize()
-        .maximize()
-        .fullscreen()
+        .minimize_with_text(labels.minimize)
+        .maximize_with_text(labels.zoom)
+        .separator()
+        .item(&show);
+    let window = if cfg!(target_os = "macos") {
+        window.bring_all_to_front_with_text(labels.bring_all_to_front)
+    } else {
+        window
+    }
+    .build()?;
+    let tools = SubmenuBuilder::new(app, labels.tools)
+        .text(MENU_SEARCH, labels.search)
+        .separator()
+        .text(link("runtime"), labels.runtime)
+        .text(link("tools"), labels.tool_defaults)
         .build()?;
-    Menu::with_items(app, &[&application, &edit, &window])
+    Menu::with_items(app, &[&application, &edit, &view, &window, &tools])
 }
 
 pub fn setup(
@@ -646,7 +776,10 @@ pub(super) fn emit_open_tool(app: &AppHandle, tool_id: &str) -> Result<(), Strin
 
 pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref().to_string();
-    let result = if let Some(action_id) = id.strip_prefix(TRAY_COMMAND_PREFIX) {
+    let result = if let Some(category) = id.strip_prefix(SETTINGS_MENU_PREFIX) {
+        super::settings::open_settings_window(app.clone(), Some(category.to_owned()))
+            .map_err(|error| error.to_string())
+    } else if let Some(action_id) = id.strip_prefix(TRAY_COMMAND_PREFIX) {
         let action_id = action_id.to_string();
         show_main_window(app).and_then(|_| {
             if TRAY_ACTION_IDS.contains(&action_id.as_str()) {
