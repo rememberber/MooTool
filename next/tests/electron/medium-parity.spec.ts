@@ -6,6 +6,47 @@ import { createServer } from 'node:http'
 
 const launch = (directory: string) => electron.launch({ args: ['.', `--user-data-dir=${directory}`], cwd: process.cwd(), env: { ...process.env, NODE_ENV: 'test', MOOTOOL_TOOL_VIEWS: '0' } })
 
+test('resumes editing the calculator expression at the previous selection after window activation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mootool-calculator-focus-'))
+  const app = await launch(directory)
+  try {
+    const page = await app.firstWindow()
+    await page.locator('.tool-button').filter({ hasText: '计算器' }).click()
+    const expression = page.locator('#calculator-expression')
+    await expression.fill('12+34')
+
+    const reactivate = (start: number, end = start) => expression.evaluate(async (input: HTMLInputElement, range) => {
+      input.setSelectionRange(range.start, range.end, 'backward')
+      window.dispatchEvent(new FocusEvent('blur'))
+      // Simulate Chromium dropping DOM focus and resetting the selection while away.
+      input.blur()
+      input.setSelectionRange(0, 0)
+      window.dispatchEvent(new FocusEvent('focus'))
+      await new Promise(requestAnimationFrame)
+      return { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection }
+    }, { start, end })
+
+    expect(await reactivate(5)).toMatchObject({ start: 5, end: 5 })
+    await expect(expression).toBeFocused()
+    await page.keyboard.insertText('*2')
+    await expect(expression).toHaveValue('12+34*2')
+    expect(await reactivate(2)).toMatchObject({ start: 2, end: 2 })
+    await page.keyboard.insertText('0')
+    await expect(expression).toHaveValue('120+34*2')
+    expect(await reactivate(4, 6)).toEqual({ start: 4, end: 6, direction: 'backward' })
+    await page.keyboard.insertText('5')
+    await expect(expression).toHaveValue('120+5*2')
+
+    await page.locator('#calculator-hex').focus()
+    await page.evaluate(async () => {
+      window.dispatchEvent(new FocusEvent('blur'))
+      window.dispatchEvent(new FocusEvent('focus'))
+      await new Promise(requestAnimationFrame)
+    })
+    await expect(page.locator('#calculator-hex')).toBeFocused()
+  } finally { await app.close(); await rm(directory, { recursive: true, force: true }) }
+})
+
 test('calculator drafts survive a real restart and migrated regex drafts hydrate', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'mootool-drafts-'))
   let app = await launch(directory)

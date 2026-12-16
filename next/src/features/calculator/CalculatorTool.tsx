@@ -1,12 +1,56 @@
-import { useToolDraft } from '@/shared/hooks/useToolDraft'
 import { ArrowDown, ArrowUp, Equal, History } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
+import { useToolActivity } from '@/shared/components/ToolActivity'
 import { ToolPageHeader, WorkspaceDragZone } from '@/shared/components/ToolPage'
+import { useFocusOnWindowActivate } from '@/shared/hooks/useFocusOnWindowActivate'
 import { useToolActions } from '@/shared/hooks/useToolActions'
+import { useToolDraft } from '@/shared/hooks/useToolDraft'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import { combination, convertBase, evaluateExpression, gcd, hexFloatToDecimal, lcm, permutation } from './calculatorTools'
+
+type ExpressionSelection = Pick<HTMLInputElement, 'value' | 'selectionStart' | 'selectionEnd' | 'selectionDirection'>
+
+function useExpressionInput(enabled: boolean) {
+  const ref = useRef<HTMLInputElement>(null)
+  const selection = useRef<ExpressionSelection | null>(null)
+
+  useEffect(() => {
+    const input = ref.current
+    if (!enabled || !input) return
+    const remember = () => {
+      const { value, selectionStart, selectionEnd, selectionDirection } = input
+      selection.current = document.activeElement === input
+        ? { value, selectionStart, selectionEnd, selectionDirection }
+        : null
+    }
+    // A click or keystroke before the activation frame takes precedence.
+    const cancel = () => { selection.current = null }
+    window.addEventListener('blur', remember)
+    input.addEventListener('pointerdown', cancel)
+    input.addEventListener('keydown', cancel)
+    return () => {
+      cancel()
+      window.removeEventListener('blur', remember)
+      input.removeEventListener('pointerdown', cancel)
+      input.removeEventListener('keydown', cancel)
+    }
+  }, [enabled])
+
+  useFocusOnWindowActivate(() => {
+    if (!document.hasFocus()) return
+    const input = ref.current
+    const saved = selection.current
+    selection.current = null
+    if (!input || !saved || input.value !== saved.value) return
+    if (document.activeElement !== document.body && document.activeElement !== input) return
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(saved.selectionStart, saved.selectionEnd, saved.selectionDirection ?? undefined)
+  }, enabled)
+
+  return ref
+}
 
 export function CalculatorTool() {
   const { t } = useI18n()
@@ -47,6 +91,8 @@ export function CalculatorTool() {
   const setCombinationM = (value: React.SetStateAction<typeof draft.combinationM>) => setField('combinationM', value)
   const setLog = (value: React.SetStateAction<typeof draft.log>) => setField('log', value)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const toolActive = useToolActivity()
+  const expressionRef = useExpressionInput(toolActive && !historyOpen)
   const floatBits = draft.floatBits === '64' ? 64 : 32
   const floatByteOrder = draft.floatByteOrder === 'little' ? 'little' : 'big'
 
@@ -78,7 +124,7 @@ export function CalculatorTool() {
                 <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('common.action.history')}</button>
               </div>
               <div className="calculator-expression-row">
-                <input id="calculator-expression" aria-label={t('calculator.expression')} value={expression} onChange={(event) => setExpression(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') evaluate() }} />
+                <input ref={expressionRef} id="calculator-expression" aria-label={t('calculator.expression')} value={expression} onChange={(event) => setExpression(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') evaluate() }} />
                 <button className="primary-command calculator-evaluate-button" type="button" aria-label={t('calculator.calculate')} onClick={evaluate}><Equal size={16} /></button>
               </div>
             </section>
