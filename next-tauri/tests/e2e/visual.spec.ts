@@ -560,6 +560,34 @@ test('JSON file workspace with the inspector open', async ({ page }) => {
   await expect(page.locator('#root')).toHaveScreenshot('json-file-inspector-zh-light.png', visualScreenshotOptions)
 })
 
+test('Vault Git working changes visual baseline', async ({ page }) => {
+  await page.route('**/src/platform/api/quickNoteGitApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      quickNoteGitApi.status = async () => ({
+        ...emptyStatus(), available: true, repository: true, branch: 'main', ahead: 2, behind: 1,
+        remote: 'https://example.invalid/notes.git',
+        changes: ['Work/Release.md', 'Inbox.md', 'Archive/Changelog.md'].map((path, i) => ({
+          path, status: [' M', '??', ' D'][i], conflict: false
+        }))
+      });
+      quickNoteGitApi.diff = async ({ path }) => ({ files: [{
+        path, status: ' M', preview: 'text',
+        before: ['# Release notes', '', 'Version 1.0', '', '- Review notes', '- Export draft'].join('\\n'),
+        after: ['# Release notes', '', 'Version 1.1', '', '- Review notes', '- Export PDF', '- Publish'].join('\\n')
+      }] });
+    ` })
+  })
+  await open(page, '/?surface=quick-note', 1080, 820, { locale: 'en-US', theme: 'dark' })
+  await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+  const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
+  await git.getByRole('button', { name: /Release.md/ }).click()
+  await expect(git.locator('.git-diff-editor').last()).toContainText('Publish')
+  await expect(git.getByRole('button', { name: 'Commit all changes' })).toBeInViewport({ ratio: 1 })
+  await page.mouse.move(0, 0)
+  await expect(git).toHaveScreenshot('vault-git-changes-en-dark.png', visualScreenshotOptions)
+})
+
 test('Quick Note file workspace with Markdown headings and lists', async ({ page }) => {
   await open(page, '/?surface=quick-note', 1192, 900, { locale: 'zh-CN', theme: 'light' }, {
     'mootool-next-tauri:quick-notes:v1': JSON.stringify([{

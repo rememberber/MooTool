@@ -1,0 +1,487 @@
+.git-panel {
+  container-type: inline-size;
+  display: flex;
+  min-height: 520px;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.git-panel__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.git-panel__status > div,
+.git-panel__actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.git-panel__status strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.git-panel__status span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.git-panel :where(.git-tab, .git-list-item) {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+.git-panel svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+
+.git-panel__status > div:first-child svg {
+  width: 15px;
+  height: 15px;
+}
+
+.git-panel__actions button,
+.git-remote-row button,
+.git-commit-row button,
+.git-change-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: var(--desktop-control-height);
+  padding: 0 9px;
+  color: var(--text-body);
+  background: var(--desktop-control-bg);
+  border: 1px solid var(--desktop-control-border);
+  border-radius: var(--desktop-control-radius);
+  box-shadow: var(--desktop-control-shadow);
+  font-size: var(--desktop-font-size-control);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.git-panel__actions button:hover:not(:disabled),
+.git-remote-row button:hover:not(:disabled),
+.git-commit-row button:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--desktop-button-hover);
+  border-color: var(--desktop-control-border-hover);
+  box-shadow: var(--desktop-control-shadow-hover);
+}
+
+.git-panel__actions .git-danger-button,
+.git-change-actions button:first-child {
+  color: var(--error-text);
+  background: var(--desktop-danger-bg, var(--error-bg));
+  border-color: var(--desktop-danger-border, var(--border-control));
+  box-shadow: none;
+}
+
+.git-panel__actions .git-danger-button:hover:not(:disabled),
+.git-change-actions button:first-child:hover:not(:disabled) {
+  color: var(--error-text);
+  background: color-mix(in srgb, var(--error-bg) 94%, var(--surface));
+  border-color: color-mix(in srgb, var(--error-text) 30%, var(--border-control));
+}
+
+.git-panel button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.git-panel__empty {
+  display: grid;
+  flex: 1;
+  min-height: 420px;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.git-remote-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.git-remote-row input,
+.git-commit-row input {
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  color: var(--text-body);
+  background: var(--workspace);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  outline: none;
+  font: inherit;
+}
+
+.git-remote-row input:focus,
+.git-commit-row input:focus {
+  border-color: var(--accent);
+}
+
+.git-workspace {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(360px, 1.15fr);
+  min-height: 430px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.git-browser {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--border-soft);
+}
+
+.git-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 5px;
+  background: var(--toolbar);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.git-tab {
+  height: 30px;
+  color: var(--text-muted);
+  background: transparent;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.git-tab[aria-selected='true'] {
+  color: var(--text-strong);
+  background: var(--control);
+}
+
+.git-list {
+  flex: 1;
+  min-height: 0;
+  max-height: 318px;
+  padding: 5px;
+  overflow-y: auto;
+}
+
+.git-list-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  color: var(--text-body);
+  background: transparent;
+  border-radius: 5px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.git-list-item:hover,
+.git-list-item[aria-pressed='true'] {
+  background: var(--control);
+}
+
+.git-list-item code {
+  color: var(--accent-strong);
+  font-size: 10px;
+}
+
+.git-list-item span,
+.git-list-item strong,
+.git-list-item small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-list-item strong,
+.git-list-item small {
+  display: block;
+}
+
+.git-list-item small {
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-size: 9px;
+}
+
+.git-list-item em {
+  color: var(--error-text);
+  font-size: 9px;
+  font-style: normal;
+}
+
+.git-list-empty {
+  display: grid;
+  min-height: 250px;
+  place-items: center;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.git-change-actions {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 41px;
+  padding: 6px 8px;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.git-change-actions button {
+  padding: 0 8px;
+}
+
+.git-change-actions button:hover:not(:disabled) {
+  background: var(--control);
+}
+
+.git-commit-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.git-commit-row label {
+  grid-column: 1 / -1;
+  color: var(--text-faint);
+  font-size: 9px;
+}
+
+.git-diff {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.git-diff__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 41px;
+  padding: 6px 8px 6px 12px;
+  background: var(--toolbar);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.git-diff__header h3 {
+  flex-shrink: 0;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.git-diff__header select {
+  min-width: 0;
+  max-width: 72%;
+  height: 28px;
+  padding: 0 7px;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 5px;
+  outline: none;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 9px;
+}
+
+.git-diff__header select:focus {
+  border-color: var(--accent);
+}
+
+.git-diff__header code {
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-diff__comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 1;
+  min-height: 0;
+  max-height: 388px;
+}
+
+.git-diff__pane {
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.git-diff__pane:first-child {
+  border-right: 1px solid var(--border-soft);
+}
+
+.git-diff__pane > span {
+  min-height: 28px;
+  padding: 7px 9px;
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.git-diff-editor {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  font-size: 10px;
+  --text-code-line-height: 1.5;
+  --text-code-editor-size: 10px;
+  --text-code-padding: 8px;
+  --text-code-inline-padding: 10px;
+  --text-code-bottom-padding: 18px;
+}
+
+.git-diff-editor:focus-within {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.git-diff__empty {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  max-height: 388px;
+  padding: 12px;
+  place-items: center;
+  color: var(--text-faint);
+  background: var(--workspace);
+  font-size: 11px;
+  text-align: center;
+}
+
+.git-panel__notice {
+  margin: 0;
+  max-height: 80px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.git-panel [role='alert'] {
+  color: var(--error-text);
+}
+
+.git-diff__header .icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+:root .git-diff__header .icon-button {
+  box-shadow: none;
+  color: var(--text-body);
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+
+:root .git-diff__header .icon-button:hover {
+  background: var(--control-hover);
+}
+
+@media (max-height: 800px) {
+  .git-panel {
+    min-height: 0;
+    gap: 8px;
+  }
+
+  .git-panel__empty {
+    min-height: min(280px, 42vh);
+  }
+
+  .git-workspace {
+    min-height: 0;
+  }
+
+  .git-list {
+    min-height: 64px;
+    max-height: clamp(66px, 82vh - 394px, 280px);
+  }
+
+  .git-list-empty {
+    min-height: 60px;
+  }
+
+  .git-diff__comparison,
+  .git-diff__empty {
+    height: clamp(164px, 82vh - 282px, 388px);
+    max-height: clamp(164px, 82vh - 282px, 388px);
+  }
+}
+
+@container (max-width: 641px) {
+  .git-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .git-browser {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .git-list,
+  .git-list-empty {
+    min-height: 64px;
+    max-height: 116px;
+  }
+
+  .git-diff {
+    min-height: 300px;
+  }
+}
+
+@container (max-width: 420px) {
+  .git-remote-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .git-remote-row label {
+    grid-column: 1 / -1;
+  }
+}

@@ -6,6 +6,14 @@
  * dialogs stay in the tool DOM, so keep their original window palette. */
 :root[data-theme='dark'] {
   --window-surface: var(--surface);
+  --window-workspace: var(--workspace);
+  --window-toolbar: var(--toolbar);
+  --window-desktop-control-border: var(--desktop-control-border);
+  --window-desktop-control-border-hover: var(--desktop-control-border-hover);
+  --window-desktop-button-hover: var(--desktop-button-hover);
+  --window-desktop-button-pressed: var(--desktop-button-pressed);
+  --window-desktop-danger-bg: var(--desktop-danger-bg);
+  --window-desktop-danger-border: var(--desktop-danger-border);
   --window-miui-raised-bottom: var(--miui-raised-bottom);
   --window-miui-raised-top: var(--miui-raised-top);
   --window-smartisan-raised-bottom: var(--smartisan-raised-bottom);
@@ -21,6 +29,17 @@
 
 :root[data-theme='dark'] .tool-dialog {
   --surface: var(--window-surface);
+  --workspace: var(--window-workspace);
+  --toolbar: var(--window-toolbar);
+  --desktop-control-border: var(--window-desktop-control-border);
+  --desktop-control-border-hover: var(--window-desktop-control-border-hover);
+  --desktop-button-hover: var(--window-desktop-button-hover);
+  --desktop-button-pressed: var(--window-desktop-button-pressed);
+  --desktop-danger-bg: var(--window-desktop-danger-bg);
+  --desktop-danger-border: var(--window-desktop-danger-border);
+  --workspace-editor-background: initial;
+  --workspace-editor-active-gutter: initial;
+  --workspace-editor-active-line: initial;
   --miui-raised-bottom: var(--window-miui-raised-bottom);
   --miui-raised-top: var(--window-miui-raised-top);
   --smartisan-raised-bottom: var(--window-smartisan-raised-bottom);

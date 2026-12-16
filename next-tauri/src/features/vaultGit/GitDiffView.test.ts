@@ -2,7 +2,9 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { SettingsProvider } from '../settings/SettingsProvider'
-import { GitDiffView } from './QuickNoteGitPanel'
+import { validateMessageCatalog } from '../../app/localizedMessages'
+import { vaultGitMessages } from './vaultGitMessages'
+import { GitDiffView } from './GitDiffView'
 
 const labels = {
   title: 'Diff',
@@ -15,6 +17,10 @@ const labels = {
 }
 
 describe('GitDiffView', () => {
+  it('keeps the shared Git panel labels aligned across locales', () => {
+    expect(validateMessageCatalog(vaultGitMessages)).toEqual([])
+  })
+
   it('labels the before and after editors with the git status', () => {
     const html = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(GitDiffView, {
       files: [{ path: 'Work/note.md', status: ' M', before: 'alpha\nkeep', after: 'beta\nkeep', preview: 'text' }],

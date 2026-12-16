@@ -3081,15 +3081,33 @@ test.describe('Quick Note Git workspace', () => {
       await route.fulfill({ response, body: `${await response.text()}
         const noteKey = 'mootool-next-tauri:quick-notes:v1';
         const changes = () => [{ path: 'sample.md', status: ' M', conflict: false }];
+        let remote = 'file:///fixture/notes.git';
         quickNoteGitApi.status = async () => ({
-          ...emptyStatus(), available: true, repository: true, branch: 'main',
-          remote: 'file:///fixture/notes.git', changes: changes()
+          ...emptyStatus(), available: true, repository: true, branch: 'main', remote, changes: changes()
         });
-        quickNoteGitApi.diff = async () => ({
-          files: [{ path: 'sample.md', status: ' M', before: 'Original note',
-            after: 'Latest draft', preview: 'text' }]
-        });
-        quickNoteGitApi.action = async ({ action }) => {
+        quickNoteGitApi.history = async () => ['Edited note', 'Initial commit'].map((message, index) => ({
+          hash: 'abc123' + index, shortHash: 'abc123' + index, author: 'MooTool', date: '2025-06-15T08:30:00Z', message
+        }));
+        quickNoteGitApi.diff = async ({ commit }) => {
+          if (sessionStorage.getItem('test-long-git-diff')) {
+            const before = Array.from({ length: 150 }, (_, i) => 'Line ' + i).join('\\n');
+            return { files: [{ path: 'sample.md', status: ' M', before, after: before.replace('Line 1', 'New line'), preview: 'text' }] };
+          }
+          if (commit === 'abc1231') {
+            await new Promise(resolve => window.addEventListener('release-older-diff', resolve, { once: true }));
+            throw new Error('Older diff failed');
+          }
+          return { files: [
+            { path: 'sample.md', status: ' M', before: 'Original note', after: 'Latest draft', preview: 'text' },
+            ...(commit ? [
+              { path: 'data.json', originalPath: 'old.json', status: 'R', before: '{"count": 1}', after: '{"count": 2}', preview: 'text' },
+              { path: 'logo.png', status: 'A', before: '', after: '', preview: 'binary' },
+              { path: 'huge.txt', status: 'A', before: '', after: '', preview: 'too-large' }
+            ] : [])
+          ] };
+        };
+        quickNoteGitApi.action = async ({ action, remote: nextRemote }) => {
+          if (action === 'configure-remote') remote = nextRemote;
           const notes = JSON.parse(localStorage.getItem(noteKey));
           const log = JSON.parse(localStorage.getItem('quick-note-git-actions') || '[]');
           localStorage.setItem('quick-note-git-actions', JSON.stringify([...log, { action, content: notes[0].content }]));
@@ -3123,6 +3141,77 @@ test.describe('Quick Note Git workspace', () => {
     })
   })
 
+  test('keeps the selected commit while switching files and ignores a late diff result', async ({ page }) => {
+    await page.goto('/?surface=quick-note')
+    await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+    const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
+    await git.getByRole('tab', { name: 'Commit history' }).click()
+    const latest = git.getByRole('button', { name: /Edited note/ })
+    await git.getByRole('button', { name: /Initial commit/ }).click()
+    await expect(git.getByText('Loading Git details…')).toBeVisible()
+    await latest.click()
+    const files = git.getByRole('combobox', { name: 'Changed file' })
+    await expect(files).toHaveValue('sample.md')
+    await files.selectOption('data.json')
+    await page.evaluate(() => window.dispatchEvent(new Event('release-older-diff')))
+    await expect(latest).toHaveAttribute('aria-pressed', 'true')
+    await expect(git.getByRole('alert')).toHaveCount(0)
+    await expect(files.locator('option:checked')).toHaveText('R old.json → data.json')
+    await expect(git.locator('.git-diff-editor .cm-content')).toHaveText(['{"count": 1}', '{"count": 2}'])
+    await git.getByRole('button', { name: 'Switch to stacked layout' }).click()
+    await expect(git.locator('.git-diff__comparison')).toHaveAttribute('data-pane-layout', 'stacked')
+    await files.selectOption('logo.png')
+    await expect(git.getByText(/unavailable for binary files/)).toBeVisible()
+    await files.selectOption('huge.txt')
+    await expect(git.getByText('This file is too large to preview')).toBeVisible()
+    await expect(latest).toHaveAttribute('aria-pressed', 'true')
+    await git.getByRole('tab', { name: /Working changes/ }).click()
+    await expect(files).toHaveCount(0)
+    await expect(git.getByText('Select a change or commit to inspect its diff')).toBeVisible()
+  })
+
+  test('scrolls a long comparison together and keeps the commit controls in reach in a small window', async ({ page }) => {
+    await page.setViewportSize({ width: 760, height: 560 })
+    await page.addInitScript(() => sessionStorage.setItem('test-long-git-diff', 'true'))
+    await page.goto('/?surface=quick-note')
+    await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+    const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
+    await git.getByRole('button', { name: /sample\.md/ }).click()
+    const panes = git.locator('.git-diff-editor .cm-scroller')
+    await expect(panes).toHaveCount(2)
+    await expect(git.getByRole('button', { name: 'Commit all changes' })).toBeInViewport({ ratio: 1 })
+    await panes.first().evaluate(el => { el.scrollTop = 300 })
+    await expect.poll(() => panes.last().evaluate(el => el.scrollTop)).toBe(300)
+    await git.getByRole('button', { name: 'Switch to stacked layout' }).click()
+    await expect(git.locator('.git-diff__comparison')).toHaveAttribute('data-pane-layout', 'stacked')
+    await panes.last().evaluate(el => { el.scrollTop = 540 })
+    await expect.poll(() => panes.first().evaluate(el => el.scrollTop)).toBe(540)
+    await page.setViewportSize({ width: 540, height: 640 })
+    await expect.poll(() => git.locator('.git-workspace').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await expect.poll(() => git.locator('.git-diff').evaluate(el => el.getBoundingClientRect().top >= el.previousElementSibling!.getBoundingClientRect().bottom)).toBe(true)
+  })
+
+  test('persists a configured remote to Vault settings and disables removal when origin is empty', async ({ page }) => {
+    await page.goto('/?surface=quick-note')
+    await page.getByRole('button', { name: 'Git sync', exact: true }).click()
+    const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
+    const remote = git.getByRole('textbox', { name: 'Remote repository' })
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).vault?.gitRemote)
+    await expect(remote).toHaveValue('file:///fixture/notes.git')
+    await remote.fill('  file:///fixture/new.git  ')
+    await git.getByRole('button', { name: 'Save remote URL' }).click()
+    await expect(remote).toHaveValue('file:///fixture/new.git')
+    await expect.poll(saved).toBe('file:///fixture/new.git')
+    await remote.fill('')
+    const remove = git.getByRole('button', { name: 'Remove remote' })
+    await remove.click()
+    await expect(remove).toBeDisabled()
+    await expect.poll(saved).toBe('')
+    await git.getByRole('button', { name: 'Refresh' }).click()
+    await expect(remote).toHaveValue('')
+    await expect(git.getByRole('button', { name: 'Pull', exact: true })).toBeDisabled()
+  })
+
   test('waits for autosave and commits the latest editor content before reloading a pull', async ({ page }) => {
     await page.goto('/?surface=quick-note')
     const editor = page.getByRole('textbox', { name: 'Quick Note Markdown content' })
@@ -3138,7 +3227,7 @@ test.describe('Quick Note Git workspace', () => {
     const git = page.getByRole('dialog', { name: 'Quick Note Vault Git' })
     await expect(git).toBeVisible()
     await page.evaluate(() => window.dispatchEvent(new Event('release-note-save')))
-    await git.getByRole('button', { name: 'Commit', exact: true }).click()
+    await git.getByRole('button', { name: 'Commit all changes', exact: true }).click()
     await expect(git.getByRole('status')).toHaveText('Git action completed')
     await git.getByRole('button', { name: 'Pull', exact: true }).click()
     await expect(git.getByRole('status')).toHaveText('Pulled fixture')
@@ -3170,7 +3259,7 @@ test.describe('Quick Note Git workspace', () => {
     await page.evaluate(() => localStorage.removeItem('quick-note-fail-save'))
     await git.getByRole('button', { name: 'Refresh', exact: true }).click()
     await git.getByRole('button', { name: /sample\.md/ }).click()
-    const discard = git.getByRole('button', { name: 'Discard', exact: true })
+    const discard = git.getByRole('button', { name: 'Discard change', exact: true })
     await discard.click()
     const confirmation = git.getByRole('dialog', { name: 'Discard', exact: true })
     await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused()

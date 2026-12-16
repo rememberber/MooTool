@@ -1,7 +1,7 @@
 import type { Extension } from '@codemirror/state'
 import type { QuickNote } from '../../platform/contracts/localData'
 import { compareText, type DiffRow, type InlineSegment } from '../textDiff/textDiff'
-import { quickNoteLanguage } from './quickNoteLanguage'
+import { quickNoteLanguage } from '../quickNote/quickNoteLanguage'
 import type { DiffEditorDecoration } from '../../shared/DiffCodeEditor'
 
 const syntaxByExtension: Record<string, QuickNote['syntax']> = {

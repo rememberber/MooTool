@@ -23,12 +23,10 @@ export interface VaultTrashResult {
   recoveryPath: string
 }
 
-export interface VaultGitStatus {
+export interface VaultGitRepositoryStatus {
   available: boolean
   repository: boolean
   branch: string
-  dirty: boolean
-  changedFiles: number
   ahead: number
   behind: number
   remote: string
@@ -38,11 +36,24 @@ export interface VaultGitStatus {
   changes: VaultGitChange[]
 }
 
+export interface VaultGitStatus extends VaultGitRepositoryStatus {
+  dirty: boolean
+  changedFiles: number
+}
+
 export interface VaultGitChange {
   path: string
   originalPath?: string
   status: string
   conflict: boolean
+}
+
+export interface VaultGitHistoryEntry {
+  hash: string
+  shortHash: string
+  author: string
+  date: string | number
+  message: string
 }
 
 export interface VaultGitCommit {

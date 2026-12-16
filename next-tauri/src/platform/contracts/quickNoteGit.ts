@@ -1,29 +1,16 @@
-export interface QuickNoteGitChange {
-  path: string
-  originalPath?: string
-  status: string
-  conflict: boolean
-}
+import type { VaultGitDiffFile, VaultGitHistoryEntry } from './vault'
 
-export interface QuickNoteGitStatus {
-  available: boolean
-  repository: boolean
-  branch: string
-  remote: string
-  ahead: number
-  behind: number
-  changes: QuickNoteGitChange[]
-  conflicts: number
-  merging: boolean
-  operation: 'none' | 'merge' | 'rebase'
-}
+export type {
+  VaultGitChange as QuickNoteGitChange,
+  VaultGitDiffFile as QuickNoteGitDiffFile,
+  VaultGitDiffResult as QuickNoteGitDiffResult,
+  VaultGitRepositoryStatus as QuickNoteGitStatus
+} from './vault'
 
-export interface QuickNoteGitCommit {
-  hash: string
-  shortHash: string
-  author: string
+export type QuickNoteGitDiffPreview = VaultGitDiffFile['preview']
+
+export interface QuickNoteGitCommit extends VaultGitHistoryEntry {
   date: string
-  message: string
 }
 
 export type QuickNoteGitAction = 'init' | 'configure-remote' | 'commit' | 'fetch' | 'pull' | 'push' | 'discard' | 'abort-merge' | 'resolve-conflict' | 'continue-operation' | 'automatic-checkpoint'
@@ -31,19 +18,4 @@ export type QuickNoteGitAction = 'init' | 'configure-remote' | 'commit' | 'fetch
 export interface QuickNoteGitActionResult {
   success: boolean
   message: string
-}
-
-export type QuickNoteGitDiffPreview = 'text' | 'binary' | 'too-large'
-
-export interface QuickNoteGitDiffFile {
-  path: string
-  originalPath?: string
-  status: string
-  before: string
-  after: string
-  preview: QuickNoteGitDiffPreview
-}
-
-export interface QuickNoteGitDiffResult {
-  files: QuickNoteGitDiffFile[]
 }

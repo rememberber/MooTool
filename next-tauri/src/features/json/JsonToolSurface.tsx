@@ -8,8 +8,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  CloudDownload,
-  CloudUpload,
   Copy,
   Download,
   Eraser,
@@ -17,10 +15,7 @@ import {
   FilePlus2,
   FolderOpen,
   History,
-  GitBranch,
-  GitCommitHorizontal,
   ListTree,
-  LoaderCircle,
   Minimize2,
   MoreHorizontal,
   Move,
@@ -29,7 +24,6 @@ import {
   Save,
   Search,
   Sparkles,
-  Undo2,
   Unplug,
   WrapText,
   X,
@@ -46,7 +40,6 @@ import { vaultApi } from '../../platform/api/vaultApi'
 import type {
   VaultDocument,
   VaultGitDetails,
-  VaultGitDiffResult,
   VaultGitOperation,
   VaultSnapshot
 } from '../../platform/contracts/vault'
@@ -74,7 +67,8 @@ import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { useToast } from '../../shared/ToastProvider'
 import { canMoveVaultEntry, readDraggedVaultEntry, renamedVaultPath, uniqueDuplicatePath, vaultDragDestination, vaultDragKindType, vaultDragPathType } from './jsonVaultActions'
-import { GitDiffView } from '../quickNote/QuickNoteGitPanel'
+import { useVaultGitPreview } from '../vaultGit/useVaultGitPreview'
+import { VaultGitPanel } from '../vaultGit/VaultGitPanel'
 import { WorkspacePanes } from '../../shared/WorkspacePanes'
 import { toolWebviewApis } from '../../platform/api/toolWebviewApi'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
@@ -217,10 +211,7 @@ export function JsonToolSurface() {
   const gitOpener = useRef<HTMLButtonElement | null>(null)
   const [gitNotice, setGitNotice] = useState<{ text: string; failed: boolean }>()
   const [gitDetails, setGitDetails] = useState<VaultGitDetails>({ diff: '', commits: [] })
-  const [gitDiff, setGitDiff] = useState<VaultGitDiffResult>({ files: [] })
-  const [gitDiffPath, setGitDiffPath] = useState('')
-  const [gitTab, setGitTab] = useState<'changes' | 'history'>('changes')
-  const [gitSelected, setGitSelected] = useState('')
+  const gitPreview = useVaultGitPreview(vaultApi.gitDiff)
   const [gitRemoteDraft, setGitRemoteDraft] = useState(settings.vault.gitRemote)
   const [gitCommitMessage, setGitCommitMessage] = useState(t('git.defaultMessage'))
   const [vaultMenu, setVaultMenu] = useState<{ entry: VaultSelection; paths: string[]; left: number; top: number } | null>(null)
@@ -1404,12 +1395,6 @@ export function JsonToolSurface() {
     setNotice({ raw: text })
   }
 
-  function clearGitDiff(): void {
-    setGitSelected('')
-    setGitDiff({ files: [] })
-    setGitDiffPath('')
-  }
-
   async function refreshAfterGit(root: string, discardedPath?: string): Promise<VaultSnapshot> {
     const document = vaultDocumentRef.current
     const text = metricsRef.current.content
@@ -1456,7 +1441,7 @@ export function JsonToolSurface() {
       if (snapshot.rootPath === root && vaultSnapshotRef.current?.rootPath === root) {
         const details = snapshot.git.repository ? await vaultApi.gitDetails() : { diff: '', commits: [] }
         if (vaultSnapshotRef.current?.rootPath !== root) return
-        if (workingTreeChanged || (result.success && operation === 'commit')) clearGitDiff()
+        if (workingTreeChanged || (result.success && operation === 'commit')) gitPreview.clear()
         setGitRemoteDraft(snapshot.git.remote || settings.vault.gitRemote)
         setGitDetails(details)
         const text = (result.success ? result.stdout.trim() : result.stderr.trim() || result.stdout.trim())
@@ -1479,11 +1464,8 @@ export function JsonToolSurface() {
 
   async function loadGitDetails(open = true): Promise<void> {
     if (!vault?.rootPath) return
-    if (open) {
-      setGitDetailsOpen(true)
-      setGitTab('changes')
-      clearGitDiff()
-    }
+    if (open) setGitDetailsOpen(true)
+    gitPreview.clear()
     setGitDetailsBusy(true)
     setGitNotice(undefined)
     try {
@@ -1493,26 +1475,6 @@ export function JsonToolSurface() {
     } catch (cause) {
       reportGitError(cause, 'json.vault.git.details')
     } finally { setGitDetailsBusy(false) }
-  }
-
-  async function showGitDiff(input: { path?: string; commit?: string }, selected: string): Promise<void> {
-    setGitSelected(selected)
-    setGitDiffPath(selected)
-    setGitDiff({ files: [] })
-    setGitDetailsBusy(true)
-    setGitNotice(undefined)
-    try {
-      setGitDiff(await vaultApi.gitDiff(input))
-    } catch (cause) {
-      reportGitError(cause, 'json.vault.git.diff')
-    } finally {
-      setGitDetailsBusy(false)
-    }
-  }
-
-  function selectGitTab(next: 'changes' | 'history'): void {
-    setGitTab(next)
-    clearGitDiff()
   }
 
   async function saveGitRemote(): Promise<void> {
@@ -1537,7 +1499,6 @@ export function JsonToolSurface() {
     }
   }
 
-  const selectedGitChange = vault?.git.changes.find((change) => change.path === gitSelected)
   const gitBusy = gitRunning || gitDetailsBusy
   const closeGit = () => { if (!gitRunning) setGitDetailsOpen(false) }
 
@@ -1825,95 +1786,38 @@ export function JsonToolSurface() {
         </aside>
       </JsonWorkspace>
 
-      {gitDetailsOpen && vault && <ToolDialog title={t('git.details')} closeLabel={t('git.close')} width={920} onClose={closeGit}
+      {gitDetailsOpen && vault && <ToolDialog title={t('git.details')} closeLabel={t('git.close')} width={900} onClose={closeGit}
         returnFocusTo={gitOpener.current ?? undefined}
         footer={<button className="tool-dialog-command" type="button" disabled={gitRunning} onClick={closeGit}>{t('git.close')}</button>}>
-        <section className="quick-note-git quick-note-git--modal json-vault-git-panel" aria-busy={gitBusy}>
-        <header className="quick-note-git__status">
-          <div>
-            <GitBranch size={15} />
-            <strong>{vault.git.repository ? t('git.branch', { branch: vault.git.branch || 'HEAD' }) : t('git.noRepo')}</strong>
-            {vault.git.repository && <span>{t('git.sync', { ahead: String(vault.git.ahead), behind: String(vault.git.behind) })}</span>}
-          </div>
-          <div>
-            <button type="button" disabled={gitBusy} onClick={() => void loadGitDetails(false)}><RefreshCw size={13} />{t('git.refresh')}</button>
-            {!vault.git.repository && <button type="button" disabled={gitBusy || vault.git.available === false} onClick={() => void runGit('init')}><GitBranch size={13} />{t('git.init')}</button>}
-            {vault.git.repository && <button type="button" disabled={gitBusy || !vault.git.remote} onClick={() => void runGit('fetch')}><CloudDownload size={13} />{t('git.fetch')}</button>}
-            {vault.git.repository && <button type="button" disabled={gitBusy || vault.git.merging || !vault.git.remote} onClick={() => void runGit('pull')}>{t('git.pull')}</button>}
-            {vault.git.repository && <button type="button" disabled={gitBusy || vault.git.merging || !vault.git.remote} onClick={() => void runGit('push')}><CloudUpload size={13} />{t('git.push')}</button>}
-            {vault.git.repository && (vault.git.merging || vault.git.conflicts > 0) && <button type="button" disabled={gitBusy} onClick={() => { void dialog.confirm(t('git.confirmAbort'), { dangerous: true }).then((confirmed) => { if (confirmed) void runGit('abortMerge') }) }}>{t('git.abortMerge')}</button>}
-            {vault.git.repository && vault.git.merging && vault.git.conflicts === 0 && <button type="button" disabled={gitBusy} onClick={() => void runGit('continueOperation')}>{t('git.continueOperation')}</button>}
-            {gitRequestId && <button type="button" onClick={() => void cancelGit()}><LoaderCircle className="spin" size={13} />{t('git.cancelAction')}</button>}
-          </div>
-        </header>
-        {gitNotice && <p className="quick-note-git__notice" role={gitNotice.failed ? 'alert' : 'status'}>{gitNotice.text}</p>}
-        {vault.git.available === false ? <div className="quick-note-git__empty">{t('git.unavailable')}</div> : (
-          <>
-            <div className="quick-note-git__remote">
-              <label htmlFor="json-git-remote">{t('git.remote')}</label>
-              <input id="json-git-remote" value={gitRemoteDraft} disabled={gitBusy} placeholder={t('git.remotePlaceholder')} onChange={(event) => setGitRemoteDraft(event.target.value)} />
-              <button type="button" disabled={gitBusy || !vault.git.repository || (!gitRemoteDraft.trim() && !vault.git.remote)} onClick={() => void saveGitRemote()}>{gitRemoteDraft.trim() ? t('git.saveRemote') : t('git.removeRemote')}</button>
-            </div>
-            <div className="quick-note-git__workspace">
-              <div>
-                <div className="quick-note-git__tabs" role="tablist">
-                  <button className={gitTab === 'changes' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" role="tab" aria-selected={gitTab === 'changes'} disabled={gitBusy} onClick={() => selectGitTab('changes')}>{t('git.changes')} {vault.git.changes.length}</button>
-                  <button className={gitTab === 'history' ? 'utility-segment utility-segment--active' : 'utility-segment'} type="button" role="tab" aria-selected={gitTab === 'history'} disabled={gitBusy} onClick={() => selectGitTab('history')}>{t('git.history')}</button>
-                </div>
-                <div className="quick-note-git__list">
-                  {gitTab === 'changes' ? (
-                    vault.git.changes.length ? vault.git.changes.map((change) => (
-                      <button className={gitSelected === change.path ? 'quick-note-git__item quick-note-git__item--selected' : 'quick-note-git__item'} type="button" key={`${change.status}-${change.path}`} disabled={gitBusy} onClick={() => void showGitDiff({ path: change.path }, change.path)}>
-                        <code>{change.status}</code><span>{change.path}</span>{change.conflict && <em>{t('git.conflict')}</em>}
-                      </button>
-                    )) : <div className="quick-note-git__empty">{t('git.emptyChanges')}</div>
-                  ) : (
-                    gitDetails.commits.length ? gitDetails.commits.map((commit) => (
-                      <button className={gitSelected === commit.hash ? 'quick-note-git__item quick-note-git__item--selected' : 'quick-note-git__item'} type="button" key={commit.hash} disabled={gitBusy} onClick={() => void showGitDiff({ commit: commit.hash }, commit.hash)}>
-                        <code>{commit.hash.slice(0, 7)}</code><span><strong>{commit.subject}</strong><small>{commit.author} · {new Date(commit.timestamp * 1000).toLocaleString(locale)}</small></span>
-                      </button>
-                    )) : <div className="quick-note-git__empty">{t('git.emptyHistory')}</div>
-                  )}
-                </div>
-                {vault.git.repository && gitTab === 'changes' && selectedGitChange && (
-                  <div className="quick-note-git__change-actions">
-                    <button type="button" disabled={gitBusy} onClick={() => {
-                      const path = selectedGitChange.path
-                      const discardsDraft = vaultDirty && vaultDocument?.relativePath === path
-                      void dialog.confirm(t(discardsDraft ? 'git.confirmDiscardDraft' : 'git.confirmDiscard', { path }), { dangerous: true })
-                        .then((confirmed) => { if (confirmed) void runGit('discard', { path }) })
-                    }}><Undo2 size={13} />{t('git.discard')}</button>
-                    {selectedGitChange.conflict && <>
-                      <button type="button" disabled={gitBusy} onClick={() => void runGit('resolveConflict', { path: selectedGitChange.path, strategy: 'ours' })}>{t('git.useOurs')}</button>
-                      <button type="button" disabled={gitBusy} onClick={() => void runGit('resolveConflict', { path: selectedGitChange.path, strategy: 'theirs' })}>{t('git.useTheirs')}</button>
-                    </>}
-                  </div>
-                )}
-                {vault.git.repository && gitTab === 'changes' && (
-                  <div className="quick-note-git__commit">
-                    <input aria-label={t('git.commitMessage')} value={gitCommitMessage} disabled={gitBusy} onChange={(event) => setGitCommitMessage(event.target.value)} />
-                    <button type="button" disabled={gitBusy || vault.git.merging || vault.git.conflicts > 0 || vault.git.changes.length === 0 || !gitCommitMessage.trim()} onClick={() => void runGit('commit', { message: gitCommitMessage })}><GitCommitHorizontal size={13} />{t('git.commit')}</button>
-                  </div>
-                )}
-              </div>
-              <GitDiffView
-                files={gitDiff.files}
-                selectedPath={gitDiffPath}
-                onSelectPath={setGitDiffPath}
-                labels={{
-                  title: gitDetailsBusy ? t('git.loading') : t('git.diff'),
-                  before: t('git.diffBefore'),
-                  after: t('git.diffAfter'),
-                  empty: t('git.noDiff'),
-                  binary: t('git.diffBinary'),
-                  tooLarge: t('git.diffTooLarge'),
-                  file: t('git.diffFile')
-                }}
-              />
-            </div>
-          </>
-        )}
-        </section>
+        <VaultGitPanel
+          status={vault.git}
+          history={gitDetails.commits.map(commit => ({
+            hash: commit.hash, shortHash: commit.hash.slice(0, 7), message: commit.subject,
+            author: commit.author, date: commit.timestamp * 1000
+          }))}
+          busy={gitBusy}
+          preview={gitPreview}
+          notice={gitNotice}
+          remote={gitRemoteDraft}
+          message={gitCommitMessage}
+          onRemote={setGitRemoteDraft}
+          onMessage={setGitCommitMessage}
+          onRefresh={() => void loadGitDetails(false)}
+          onSaveRemote={saveGitRemote}
+          onCancel={gitRequestId ? cancelGit : undefined}
+          onAction={runGit}
+          onAbort={async () => {
+            if (await dialog.confirm(t('git.confirmAbort'), { dangerous: true })) void runGit('abortMerge')
+          }}
+          onDiscard={async path => {
+            const discardsDraft = vaultDirty && vaultDocument?.relativePath === path
+            if (await dialog.confirm(t(discardsDraft ? 'git.confirmDiscardDraft' : 'git.confirmDiscard', { path }), { dangerous: true })) {
+              void runGit('discard', { path })
+            }
+          }}
+          onResolve={(path, strategy) => void runGit('resolveConflict', { path, strategy })}
+          onCommit={() => void runGit('commit', { message: gitCommitMessage })}
+        />
       </ToolDialog>}
 
       {vaultMenu && createPortal(
