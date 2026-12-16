@@ -2620,6 +2620,66 @@
               "size": 7343437
             }
           ]
+        },
+        {
+          "version": "0.1.0-rc.5",
+          "title": "MooTool Next Tauri 0.1.0-rc.5",
+          "notes": "## 中文\n\nMooTool Next Tauri 是独立安装、独立存储和独立更新的桌面预发布版，不会覆盖 MooTool Java 或 MooTool Next Electron。\n\n- 新增文件预览和批量重命名，共 27 个工具。支持预览重命名冲突和撤销。\n- 对齐工作台、设置、调色板、文本对比和编辑器布局。改进窗口拖动、分离与收回，修复工具事件重复注销问题。\n- JSON 和随手记支持在 Git 面板中查看工作区变更、提交历史和文件差异。操作历史支持恢复更多工具的草稿。\n- 更新检查按产品和版本通道筛选，合并跨版本说明。新客户端会校验更新包签名、大小和 SHA-512，Linux 会区分 DEB 与 AppImage。\n\n更新包使用 Tauri 专属密钥签名。macOS 安装包采用临时签名，未经 Apple 公证。Windows 安装包未使用 Authenticode 签名。首次打开时系统可能提示安全警告。\n\n## English\n\nThis preview installs, stores data and updates independently of MooTool Java and MooTool Next Electron.\n\n- File Preview and Batch Rename bring the tool count to 27. Preview naming conflicts and undo renames.\n- Updated workspace, settings, color, text diff and editor layouts. Improved window dragging, docking and event cleanup.\n- Browse Git changes, history and diffs in JSON and Quick Note. Restore more drafts from tool history.\n- Update checks now select the product and channel, combine release notes and verify package signatures, size and SHA-512. Linux distinguishes DEB and AppImage updates.\n\nUpdater packages use the dedicated Tauri signing key. macOS builds are ad-hoc signed without Apple notarization. Windows builds have no Authenticode signature. System warnings may appear on first launch.\n\n## 日本語\n\nMooTool Java、MooTool Next Electron とは別にインストールし、データを保存、更新するプレビュー版です。\n\n- ファイルプレビューと一括リネームを追加し、全 27 ツールになりました。名前の競合の確認と取り消しに対応しました。\n- 設定、カラーパレット、テキスト比較、エディターの配置と、ウィンドウの移動や再ドッキングを改善しました。\n- JSON とクイックメモで Git の変更、履歴、差分を表示できます。履歴から復元できる下書きも増えました。\n- 更新対象を製品とリリース種別で選び、複数バージョンの変更点をまとめて表示します。署名、サイズ、SHA-512 を検証し、Linux では DEB と AppImage を区別します。\n\n更新用パッケージは専用鍵で署名しています。macOS 版はアドホック署名で Apple の公証はなく、Windows 版には Authenticode 署名がありません。初回起動時に警告が表示される場合があります。",
+          "prerelease": true,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-tauri-v0.1.0-rc.5",
+          "updaterManifestUrl": "https://github.com/rememberber/MooTool/releases/download/next-tauri-updater/latest.json",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-0.1.0-rc.5-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v0.1.0-rc.5/MooTool-Next-Tauri-0.1.0-rc.5-mac-arm64.dmg",
+              "sha512": "L2WqhX/qROz3yDHDnPv9fkZby0fMnQShOTFPynaqvFdimQPLhlYQFC9IymlLWY0cJ+NDwps5tHgyh9BJeB1qdw==",
+              "size": 17651375
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-0.1.0-rc.5-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v0.1.0-rc.5/MooTool-Next-Tauri-0.1.0-rc.5-mac-x64.dmg",
+              "sha512": "A31e/RZsHloBEjLT1b7/Uz5C1XpwneR1RSbSvnRbRjppX48punko+mwHg6XrRAZVlt335qKchNNxsU+GhEi7qw==",
+              "size": 18397524
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-0.1.0-rc.5-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v0.1.0-rc.5/MooTool-Next-Tauri-0.1.0-rc.5-linux-x64.AppImage",
+              "sha512": "K8+tJhQF+llaQx53bHKuyMYrjXu3t4GQL4gRkD9qvJqy6hMKUhChOvUXQzthm0ugXDJ4o4VBu+Nh+4sNNYvo3g==",
+              "size": 100477432
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-0.1.0-rc.5-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v0.1.0-rc.5/MooTool-Next-Tauri-0.1.0-rc.5-linux-x64.deb",
+              "sha512": "6fVAYeoPelwFoJQT4yqCAKOtcG/lRsw+MbIakLch2qn/U18+xY8qL/f43DQ2wJH0Y03uQi+2cA+h66nOqxDYnw==",
+              "size": 25833830
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-0.1.0-rc.5-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v0.1.0-rc.5/MooTool-Next-Tauri-0.1.0-rc.5-win-x64-setup.exe",
+              "sha512": "G+tepl8ig1fu7V/Wj2SssYRApaOZv9YaO54PM21pZGx7NNTSUVr9L/udXKzpDoGoCvzQZdzw5bqqpqJ0pN4e0w==",
+              "size": 18335734
+            }
+          ]
         }
       ]
     },
