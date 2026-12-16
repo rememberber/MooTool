@@ -236,28 +236,30 @@ jobs:
           test -n "${appimage}" && test -s "${appimage}.sig" && test -n "${deb}"
           dpkg-deb --info "${deb}" >/dev/null
           package_name=''
-          app_pid=''
           cleanup() {
-            if test -n "${app_pid}" && kill -0 "${app_pid}" 2>/dev/null; then kill "${app_pid}" || true; fi
             if test -n "${package_name}"; then sudo apt-get remove -y "${package_name}" >/dev/null 2>&1 || true; fi
           }
           trap cleanup EXIT
 
           chmod +x "${appimage}"
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "${appimage}" >"${RUNNER_TEMP}/mootool-next-tauri-appimage-launch.log" 2>&1 &
-          app_pid=$!
-          sleep 8
-          kill -0 "${app_pid}"
-          kill "${app_pid}"
-          wait "${app_pid}" || true
-          app_pid=''
+          # Stop the whole smoke-test process group. Killing xvfb-run alone leaves
+          # the single-instance AppImage running when the installed DEB starts.
+          launch_log="${RUNNER_TEMP}/mootool-next-tauri-appimage-launch.log"
+          launch_status=0
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout -k 5s 8s dbus-run-session -- xvfb-run -a "${appimage}" \
+            >"${launch_log}" 2>&1 || launch_status=$?
+          if [[ "$launch_status" != 124 ]]; then
+            cat "$launch_log"
+            echo "AppImage did not stay running for 8 seconds (status $launch_status)" >&2
+            exit 1
+          fi
 
           package_name="$(dpkg-deb --field "${deb}" Package)"
           test -n "${package_name}"
           sudo apt-get install -y "$(realpath "${deb}")"
           installed_executable="$(dpkg-query -L "${package_name}" | awk '/^\/usr\/bin\/[^/]+$/ { print; exit }')"
           test -n "${installed_executable}" && test -x "${installed_executable}"
-          xvfb-run -a node scripts/native-ocr-acceptance.mjs --executable="${installed_executable}"
+          dbus-run-session -- xvfb-run -a node scripts/native-ocr-acceptance.mjs --executable="${installed_executable}"
 
           sudo apt-get remove -y "${package_name}"
           package_status="$(dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null || true)"
