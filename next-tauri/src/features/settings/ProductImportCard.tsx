@@ -175,7 +175,7 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
           {result.preview.items.customGroups > 0 && <span>{t('settings.importGroupsResult', {
             imported: result.imported.customGroups, skipped: result.skipped.customGroups
           })}</span>}
-          {(['vaultFiles', 'vaultFolders', 'httpRequests', 'httpHistory', 'toolHistory', 'toolFavoriteFolders', 'toolFavorites'] as const).filter((key) => result.preview.items[key] > 0).map((key) => (
+          {(['vaultFiles', 'vaultFolders', 'httpRequests', 'httpHistory', 'toolHistory', 'toolDrafts', 'toolFavoriteFolders', 'toolFavorites'] as const).filter((key) => result.preview.items[key] > 0).map((key) => (
             <span key={key}>{t('settings.importCategoryResult', {
               category: t(`settings.importCount.${key}`), imported: result.imported[key], skipped: result.skipped[key]
             })}</span>
@@ -202,6 +202,7 @@ function warningText(warning: string, t: ReturnType<typeof useI18n>['t']): strin
     secretsSkipped: 'settings.importWarningSecrets',
     workspacePreferences: 'settings.importWarningWorkspace',
     httpContents: 'settings.importWarningHttpContents',
+    invalidToolDraft: 'settings.importWarningInvalidToolDraft',
     missingDataOnly: 'settings.importWarningMissingDataOnly',
     sourceRemainsReadOnly: 'settings.importWarningReadOnly',
     databaseNotFound: 'settings.importWarningDatabase',

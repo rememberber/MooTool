@@ -36,7 +36,7 @@ use crate::{
         vault::VaultChangedEvent,
     },
     repositories::{
-        local_data::{LocalDataRepository, ProductImportRecords, database_import},
+        local_data::{LocalDataRepository, ProductImportRecords, database_import, tool_draft},
         settings::SettingsRepository,
         vault::{VAULT_CHANGED_EVENT, VaultRepository},
     },
@@ -765,6 +765,9 @@ fn scan_resolved_source(
     } else {
         ProductImportRecords::default()
     };
+    if let Some(connection) = records.database.source_connection() {
+        records.tool_drafts = tool_draft::scan(connection, source_product, &java_settings)?;
+    }
     if source_product == ProductImportSource::Java
         && !exclude_database_json
         && let Some(connection) = records.database.source_connection()
@@ -816,16 +819,18 @@ fn scan_resolved_source(
         repair_http,
         repair_notes,
         repair_history,
+        repair_drafts,
         repair_favorites,
         repair_vault,
         repair_java_json,
         repair_conversions,
     ) = match status {
-        ProductImportStatus::New => (false, false, false, false, false, false, false),
+        ProductImportStatus::New => (false, false, false, false, false, false, false, false),
         ProductImportStatus::Imported {
             http,
             quick_note_files,
             tool_history,
+            tool_drafts,
             tool_favorites,
             json_vault: vault_imported,
             java_database_json,
@@ -834,6 +839,7 @@ fn scan_resolved_source(
             has_http && !http,
             has_notes && !quick_note_files,
             has_history && !tool_history,
+            !records.tool_drafts.is_empty() && !tool_drafts,
             has_favorites && !tool_favorites,
             json_vault.has_files() && !vault_imported,
             !json_vault.database_documents.is_empty() && !java_database_json,
@@ -843,6 +849,7 @@ fn scan_resolved_source(
     let repair = repair_http
         || repair_notes
         || repair_history
+        || repair_drafts
         || repair_favorites
         || repair_vault
         || repair_java_json
@@ -857,6 +864,11 @@ fn scan_resolved_source(
         );
         records = ProductImportRecords {
             database: records.database,
+            tool_drafts: if repair_drafts {
+                records.tool_drafts
+            } else {
+                Vec::new()
+            },
             quick_notes: if repair_notes {
                 records.quick_notes
             } else {
@@ -901,6 +913,13 @@ fn scan_resolved_source(
     }
     if !settings_found {
         warnings.push("settingsNotFound".into());
+    }
+    if records
+        .tool_drafts
+        .iter()
+        .any(|draft| draft.value.is_none())
+    {
+        warnings.push("invalidToolDraft".into());
     }
     if records.database.has_http() {
         warnings.push("httpContents".into());
@@ -2297,6 +2316,177 @@ mod tests {
     use super::*;
 
     #[test]
+    fn imports_electron_drafts_without_replacing_local_work_or_copying_unrelated_keys() {
+        let source = tempfile::tempdir().unwrap();
+        let path = source.path().join("MooToolNext.db");
+        Connection::open(&path).unwrap().execute_batch(r#"
+            CREATE TABLE t_tool_draft(kind TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO t_tool_draft VALUES
+                ('regex', '{"pattern":"abc","source":"abcabc","engine":"javascript","options":{"global":false}}'),
+                ('calculator', '{"expression":"4+5"}'),
+                ('other', '{"unknown":true}');
+        "#).unwrap();
+        let before = fs::read(&path).unwrap();
+        let target = LocalDataRepository::open_in_memory().unwrap();
+        target
+            .save_tool_draft("calculator", r#"{"expression":"3+6"}"#)
+            .unwrap();
+        let scan = || {
+            scan_resolved_source(
+                source.path(),
+                &target,
+                ProductImportSource::NextElectron,
+                None,
+                &[],
+            )
+            .unwrap()
+        };
+        let fresh = scan();
+        assert_eq!(fresh.preview.total_items, 2);
+        assert_eq!(fresh.preview.items.tool_drafts, 2);
+        let (imported, skipped) = target
+            .import_product_records(
+                "next-electron",
+                "test",
+                &fresh.preview.fingerprint,
+                fresh.records,
+                500,
+                1000,
+            )
+            .unwrap();
+        assert_eq!((imported.tool_drafts, skipped.tool_drafts), (1, 1));
+        let regex = target.get_tool_draft("regex").unwrap().unwrap();
+        let regex: Value = serde_json::from_str(&regex).unwrap();
+        assert_eq!(regex["engine"], "javascript");
+        assert_eq!(regex["options"]["global"], false);
+        assert_eq!(
+            target.get_tool_draft("calculator").unwrap().unwrap(),
+            r#"{"expression":"3+6"}"#
+        );
+        assert!(scan().preview.already_imported);
+        assert_eq!(fs::read(path).unwrap(), before);
+    }
+
+    #[test]
+    fn skips_invalid_and_oversized_drafts_without_reviving_older_content() {
+        let source = tempfile::tempdir().unwrap();
+        Connection::open(source.path().join("MooTool.db"))
+            .unwrap()
+            .execute_batch(
+                "
+            CREATE TABLE t_func_content(id INTEGER PRIMARY KEY, func TEXT, content TEXT);
+            INSERT INTO t_func_content VALUES (1,'Regex','stale'),(2,'regex',hex(zeroblob(524289))),
+                (3,'Calculator','saved');
+        ",
+            )
+            .unwrap();
+        let target = LocalDataRepository::open_in_memory().unwrap();
+        let pending =
+            scan_resolved_source(source.path(), &target, ProductImportSource::Java, None, &[])
+                .unwrap();
+        assert!(
+            pending
+                .preview
+                .warnings
+                .iter()
+                .any(|warning| warning == "invalidToolDraft")
+        );
+        let (imported, skipped) = target
+            .import_product_records(
+                "java",
+                "test",
+                &pending.preview.fingerprint,
+                pending.records,
+                500,
+                1000,
+            )
+            .unwrap();
+        assert_eq!((imported.tool_drafts, skipped.tool_drafts), (1, 1));
+        assert_eq!(target.get_tool_draft("regex").unwrap(), None);
+        assert!(target.get_tool_draft("calculator").unwrap().is_some());
+        let malformed = Connection::open_in_memory().unwrap();
+        malformed
+            .execute_batch(
+                "CREATE TABLE t_tool_draft (kind TEXT, value TEXT);
+            INSERT INTO t_tool_draft VALUES ('regex', 'invalid'), ('calculator', '[]');",
+            )
+            .unwrap();
+        let drafts = tool_draft::scan(
+            &malformed,
+            ProductImportSource::NextElectron,
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(drafts.len(), 2);
+        assert!(drafts.iter().all(|draft| draft.value.is_none()));
+    }
+
+    #[test]
+    fn supplements_older_java_imports_with_latest_drafts_and_expression_settings_once() {
+        let source = tempfile::tempdir().unwrap();
+        fs::create_dir(source.path().join("config")).unwrap();
+        fs::write(source.path().join("config/config.setting"),
+            "[func.regex]\nregexText = (moo)([0-9]+)\n[func.calculator]\ncalculatorInputExpress = 9*9\n").unwrap();
+        let path = source.path().join("MooTool.db");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "
+            CREATE TABLE t_func_content(id INTEGER PRIMARY KEY, func TEXT, content TEXT);
+            INSERT INTO t_func_content VALUES (1,'Regex','old'),(2,'regex','moo22'),
+                (3,'Calculator','9 * 9 = 81'),(4,'Other','ignored');
+        ",
+            )
+            .unwrap();
+        let before = fs::read(&path).unwrap();
+        let target_dir = tempfile::tempdir().unwrap();
+        let target_path = target_dir.path().join("local.sqlite");
+        let target = LocalDataRepository::open(target_path.clone()).unwrap();
+        let scan = || {
+            scan_resolved_source(source.path(), &target, ProductImportSource::Java, None, &[])
+                .unwrap()
+        };
+        let fingerprint = scan().preview.fingerprint;
+        let conn = Connection::open(&target_path).unwrap();
+        conn.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'java', 'old', 1000, '{"javaToolHistory":true,"toolHistory":4}')"#,
+            [&fingerprint],
+        ).unwrap();
+        let pending = scan();
+        assert!(!pending.preview.already_imported);
+        assert_eq!(pending.preview.total_items, 2);
+        assert_eq!(pending.preview.items.tool_drafts, 2);
+        let (imported, skipped) = target
+            .import_product_records("java", "old", &fingerprint, pending.records, 500, 2000)
+            .unwrap();
+        assert_eq!((imported.tool_drafts, skipped.total()), (2, 0));
+        let read = |kind| {
+            serde_json::from_str::<Value>(&target.get_tool_draft(kind).unwrap().unwrap()).unwrap()
+        };
+        assert_eq!(
+            read("regex"),
+            serde_json::json!({"source":"moo22","pattern":"(moo)([0-9]+)","engine":"java"})
+        );
+        assert_eq!(
+            read("calculator"),
+            serde_json::json!({"expression":"9*9","log":["9 * 9 = 81"]})
+        );
+        let report: String = conn
+            .query_row(
+                "SELECT report_json FROM product_import_runs WHERE fingerprint=?1",
+                [&fingerprint],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let report: Value = serde_json::from_str(&report).unwrap();
+        assert_eq!(report["toolDrafts"], 2);
+        assert_eq!(report["toolHistory"], 4);
+        assert!(scan().preview.already_imported);
+        assert_eq!(fs::read(path).unwrap(), before);
+    }
+
+    #[test]
     fn supplements_previously_imported_java_history_with_restorable_tool_records() {
         let source = tempfile::tempdir().unwrap();
         let database_path = source.path().join("MooTool.db");
@@ -3112,6 +3302,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_drafts: false,
             }
         );
         let replay = "b".repeat(64);
@@ -3276,6 +3467,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_drafts: false,
             }
         );
         assert_eq!(fs::read(source_path).unwrap(), before);
@@ -3368,6 +3560,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_drafts: false,
             }
         );
         let records = ProductImportRecords {
@@ -3404,6 +3597,7 @@ mod tests {
                     json_vault: false,
                     java_database_json: false,
                     java_conversion_history: false,
+                    tool_drafts: false,
                 }
             )
         );
@@ -3557,6 +3751,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_drafts: false,
             }
         );
 
@@ -3613,6 +3808,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_drafts: false,
             }
         );
         let quick_notes: i64 = conn.query_row(

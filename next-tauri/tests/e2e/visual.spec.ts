@@ -392,6 +392,25 @@ test('tool history visual baseline', async ({ page }) => {
   await expect(history).toHaveScreenshot('func-history-zh-light.png', visualScreenshotOptions)
 })
 
+test('tool history compact dark filter and clear confirmation', async ({ page }) => {
+  await open(page, '/?surface=calculator', 620, 640, { locale: 'en-US', theme: 'dark' }, {
+    'mootool.func-history.v1': JSON.stringify([
+      { id: 2, funcType: 'calculator', summary: 'Expression', inputText: '8 * 7', outputText: '56', extraData: null, createTime: '2025-06-15 16:30:00' },
+      { id: 1, funcType: 'calculator', summary: 'Hexadecimal', inputText: '255', outputText: 'ff', extraData: null, createTime: '2025-06-15 16:29:00' }
+    ])
+  })
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await history.getByRole('textbox').fill('expression')
+  await expect(history.locator('article')).toHaveCount(1)
+  await expect(history).toHaveScreenshot('func-history-en-dark-compact.png', visualScreenshotOptions)
+  await history.getByRole('button', { name: 'Clear all', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: 'Confirm action', exact: true })
+  await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.mouse.move(0, 0)
+  await expect(confirmation).toHaveScreenshot('func-history-clear-en-dark-compact.png', visualScreenshotOptions)
+})
+
 test('expression favorites visual baseline', async ({ page }) => {
   await open(page, '/?surface=regex', 1440, 900)
   await page.evaluate(() => {

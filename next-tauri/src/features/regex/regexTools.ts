@@ -68,11 +68,10 @@ export function normalizeRegexDraft(value: unknown): RegexDraft {
   }
   if (!value || typeof value !== 'object') return fallback
   const record = value as Record<string, unknown>
-  if (typeof record.pattern !== 'string' || typeof record.source !== 'string') return fallback
   const options = record.options && typeof record.options === 'object' ? record.options as Partial<RegexOptions> : {}
   return {
-    pattern: record.pattern,
-    source: record.source,
+    pattern: typeof record.pattern === 'string' ? record.pattern : fallback.pattern,
+    source: typeof record.source === 'string' ? record.source : fallback.source,
     replacement: typeof record.replacement === 'string' ? record.replacement : fallback.replacement,
     engine: record.engine === 'javascript' ? 'javascript' : 'java',
     options: {

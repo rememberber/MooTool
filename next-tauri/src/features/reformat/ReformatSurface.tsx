@@ -237,10 +237,10 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
       </section>
 
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {active && historyOpen && <FuncHistoryDialog funcType="reformat" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={active && historyOpen} funcType="reformat" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         const [type, mode, indent, ...name] = (record.extraData ?? '').split('|')
         restoreRecord(record.inputText, record.outputText, { type, mode, indent, fileName: name.join('|') })
-      }} />}
+      }} />
     </main>
   )
 }

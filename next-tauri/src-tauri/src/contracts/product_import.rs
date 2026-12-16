@@ -27,6 +27,7 @@ pub struct ProductImportCounts {
     pub translation_history: usize,
     pub operation_history: usize,
     pub tool_history: usize,
+    pub tool_drafts: usize,
     pub tool_favorite_folders: usize,
     pub tool_favorites: usize,
     pub http_requests: usize,
@@ -48,6 +49,7 @@ impl ProductImportCounts {
             + self.translation_history
             + self.operation_history
             + self.tool_history
+            + self.tool_drafts
             + self.tool_favorite_folders
             + self.tool_favorites
             + self.http_requests
@@ -103,6 +105,7 @@ pub enum ProductImportStatus {
         http: bool,
         quick_note_files: bool,
         tool_history: bool,
+        tool_drafts: bool,
         tool_favorites: bool,
         json_vault: bool,
         java_database_json: bool,

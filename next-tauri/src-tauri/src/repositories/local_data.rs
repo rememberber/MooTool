@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backu
 pub(crate) mod database_import;
 mod favorite_import;
 mod http_import;
+pub(crate) mod tool_draft;
 
 use crate::contracts::{
     backup::{DATABASE_SCHEMA_VERSION, QuickNoteBackup},
@@ -43,6 +44,7 @@ pub struct ProductImportRecords {
     pub translation_history: Vec<TranslationHistory>,
     pub operation_history: Vec<OperationHistory>,
     pub database: database_import::DatabaseImportSource,
+    pub(crate) tool_drafts: Vec<tool_draft::Draft>,
     pub repair_from: Option<String>,
     pub quick_note_files: QuickNoteBackup,
     pub vault_files: usize,
@@ -67,6 +69,7 @@ impl ProductImportRecords {
             http_requests: self.database.http.request_count,
             http_history: self.database.http.history_count,
             tool_history: self.database.tool_history_count(),
+            tool_drafts: self.tool_drafts.len(),
             tool_favorite_folders: self.database.favorites.folder_count(),
             tool_favorites: self.database.favorites.favorite_count(),
             vault_files: self.vault_files + self.java_database_json_files,
@@ -607,20 +610,13 @@ impl LocalDataRepository {
     }
 
     pub fn get_tool_draft(&self, kind: &str) -> Result<Option<String>, String> {
-        validate_tool_draft_kind(kind)?;
-        self.lock()?
-            .query_row(
-                "SELECT value FROM t_tool_draft WHERE kind = ?1",
-                [kind],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(database_error)
+        let connection = self.lock()?;
+        tool_draft::read(&connection, kind)
     }
 
     pub fn save_tool_draft(&self, kind: &str, value: &str) -> Result<(), String> {
-        validate_tool_draft_kind(kind)?;
-        if value.len() > 1_048_576 || serde_json::from_str::<serde_json::Value>(value).is_err() {
+        let kind = tool_draft::validate_kind(kind)?;
+        if !tool_draft::valid(value) {
             return Err("Invalid draft".into());
         }
         self.lock()?
@@ -1710,6 +1706,7 @@ impl LocalDataRepository {
             || imported.quick_note_attachments > 0;
         let java_conversions = records.database.java_conversion_history_count();
         let repairs_history = expected.tool_history > java_conversions;
+        let repairs_drafts = expected.tool_drafts > 0;
         let repairs_conversions = java_conversions > 0;
         let repairs_favorites = expected.tool_favorite_folders > 0 || expected.tool_favorites > 0;
         let repairs_vault = records.vault_files > 0 || records.vault_folders > 0;
@@ -1722,13 +1719,14 @@ impl LocalDataRepository {
                     .images
                     .iter()
                     .all(|image| image.mime_type == "image/bmp");
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_favorites, json_vault, java_database_json, java_conversion_history }
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_drafts, tool_favorites, json_vault, java_database_json, java_conversion_history }
                 if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
                     && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
+                    && (!repairs_drafts || !tool_drafts)
                     && (!repairs_vault || !json_vault)
                     && (!repairs_java_database_json || !java_database_json)
                     && (!repairs_conversions || !java_conversion_history)
-                    && (repairs_http || repairs_notes || repairs_history || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions || repairs_bmp));
+                    && (repairs_http || repairs_notes || repairs_history || repairs_drafts || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions || repairs_bmp));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1736,6 +1734,15 @@ impl LocalDataRepository {
             return Err("this product source snapshot was already imported".into());
         }
 
+        for draft in records.tool_drafts {
+            let Some(value) = draft.value else { continue };
+            imported.tool_drafts += transaction
+                .execute(
+                    "INSERT OR IGNORE INTO t_tool_draft (kind, value) VALUES (?1, ?2)",
+                    params![draft.kind, value],
+                )
+                .map_err(database_error)?;
+        }
         let imported_conversions = records.database.merge(&transaction, &mut imported)?;
         for note in records.quick_notes {
             imported.quick_notes += transaction
@@ -1867,6 +1874,9 @@ impl LocalDataRepository {
                 updated["quickNoteFolders"] = report["quickNoteFolders"].take();
                 updated["quickNoteAttachments"] = report["quickNoteAttachments"].take();
             }
+            if repairs_drafts {
+                updated["toolDrafts"] = report["toolDrafts"].take();
+            }
             if repairs_history || repairs_conversions {
                 let previous_conversions = updated["javaConversionHistory"]
                     .as_u64()
@@ -1968,6 +1978,7 @@ impl LocalDataRepository {
                 .operation_history
                 .saturating_sub(imported.operation_history),
             tool_history: expected.tool_history.saturating_sub(imported.tool_history),
+            tool_drafts: expected.tool_drafts.saturating_sub(imported.tool_drafts),
             tool_favorite_folders: expected
                 .tool_favorite_folders
                 .saturating_sub(imported.tool_favorite_folders),
@@ -2528,7 +2539,8 @@ fn product_import_status(
                      ELSE json_type(report_json, '$.toolFavoriteFolders') IS NOT NULL END,
                 json_type(report_json, '$.vaultFolders') IS NOT NULL,
                 COALESCE(json_extract(report_json, '$.javaDatabaseJsonFiles') > 0, 0),
-                json_type(report_json, '$.javaConversionHistory') IS NOT NULL
+                json_type(report_json, '$.javaConversionHistory') IS NOT NULL,
+                json_type(report_json, '$.toolDrafts') IS NOT NULL
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
             |row| {
@@ -2540,6 +2552,7 @@ fn product_import_status(
                     json_vault: row.get(4)?,
                     java_database_json: row.get(5)?,
                     java_conversion_history: row.get(6)?,
+                    tool_drafts: row.get(7)?,
                 })
             },
         )
@@ -3023,14 +3036,6 @@ fn preview_history_text(value: &str, max_chars: usize) -> String {
     }
 }
 
-fn validate_tool_draft_kind(kind: &str) -> Result<(), String> {
-    if kind == "regex" || kind == "calculator" {
-        Ok(())
-    } else {
-        Err("Invalid draft kind".into())
-    }
-}
-
 fn validate_tool_id(value: &str) -> Result<(), String> {
     if value.is_empty()
         || value.len() > 64
@@ -3304,6 +3309,33 @@ mod tests {
         assert!(messages[0].pinned);
         assert!(repository.delete_message("one").expect("delete"));
         assert!(repository.list_messages().expect("list").is_empty());
+    }
+
+    #[test]
+    fn recovers_legacy_workspace_history_only_when_no_current_draft_exists() {
+        let repository = LocalDataRepository::open_in_memory().unwrap();
+        repository.lock().unwrap().execute_batch(r#"
+            INSERT INTO t_func_history (func_type, summary, input_text, output_text, extra_data, create_time) VALUES
+            ('Regex','old','older','','{"migratedFrom":"t_func_content"}','2025-01-01 10:00:00'),
+            ('REGEX','latest','test text','','{"migratedFrom":"t_func_content"}','2025-01-01 10:00:00'),
+            ('regex','regular','regex history','','{}','2026-01-01 10:00:00'),
+            ('Calculator','log','3*3=9','','{"migratedFrom":"t_func_content"}','2025-01-01 10:00:00');
+        "#).unwrap();
+        assert_eq!(
+            repository.get_tool_draft("regex").unwrap().unwrap(),
+            r#"{"source":"test text"}"#
+        );
+        assert_eq!(
+            repository.get_tool_draft("calculator").unwrap().unwrap(),
+            r#"{"log":["3*3=9"]}"#
+        );
+        repository
+            .save_tool_draft("regex", r#"{"pattern":"local"}"#)
+            .unwrap();
+        assert_eq!(
+            repository.get_tool_draft("regex").unwrap().unwrap(),
+            r#"{"pattern":"local"}"#
+        );
     }
 
     #[test]
@@ -3854,6 +3886,7 @@ mod tests {
                 json_vault: true,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_drafts: true,
             }
         );
         assert_eq!(repository.list_notes().expect("notes").len(), 1);

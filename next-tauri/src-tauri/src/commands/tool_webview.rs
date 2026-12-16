@@ -254,6 +254,7 @@ pub(crate) fn open_tool_webview_owned(
         ManagedToolId::Calculator
             | ManagedToolId::Json
             | ManagedToolId::QuickNote
+            | ManagedToolId::Regex
             | ManagedToolId::TextDiff
     ) && app
         .try_state::<super::native_acceptance::NativeAcceptanceConfig>()

@@ -10,7 +10,10 @@
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
   border-radius: 13px;
-  box-shadow: 0 24px 64px rgb(0 0 0 / 18%), 0 2px 8px rgb(0 0 0 / 8%);
+  box-shadow:
+    0 24px 64px rgb(0 0 0 / 20%),
+    0 2px 8px rgb(0 0 0 / 8%),
+    inset 0 1px 0 color-mix(in srgb, var(--surface) 80%, transparent);
   backdrop-filter: blur(22px) saturate(1.08);
 }
 
@@ -184,5 +187,17 @@
   .tool-dialog {
     --tool-dialog-gutter: 32px;
     max-height: calc(100vh - 32px);
+  }
+
+  .tool-dialog__header {
+    padding: 20px 50px 7px 20px;
+  }
+
+  .tool-dialog__body {
+    padding: 9px 20px 20px;
+  }
+
+  .tool-dialog__footer {
+    padding: 0 20px 20px;
   }
 }

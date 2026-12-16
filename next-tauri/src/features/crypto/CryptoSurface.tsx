@@ -479,10 +479,9 @@ export function CryptoSurface() {
       </section>}
 
       {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
-      {historyOpen && <FuncHistoryDialog funcType="crypto" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="crypto" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         applyCryptoHistory(record)
-        setHistoryOpen(false)
-      }} />}
+      }} />
     </main>
   )
 }

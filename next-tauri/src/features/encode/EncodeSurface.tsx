@@ -226,7 +226,7 @@ export function EncodeSurface() {
 
       <span className="visually-hidden" role="status">{noticeText}</span>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {historyOpen && <FuncHistoryDialog funcType="encode" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="encode" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         try {
           restoreConversion(record.inputText, record.outputText, JSON.parse(record.extraData ?? '{}'))
         } catch {
@@ -234,8 +234,7 @@ export function EncodeSurface() {
           if (metadata) restoreConversion(record.inputText, record.outputText, metadata)
           else updatePair({ right: record.outputText })
         }
-        setHistoryOpen(false)
-      }} />}
+      }} />
     </main>
   )
 }

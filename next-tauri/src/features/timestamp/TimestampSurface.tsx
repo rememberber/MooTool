@@ -207,13 +207,11 @@ export function TimestampSurface({ active = true }: { active?: boolean }) {
       </div>
 
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {active && historyOpen && (
-        <FuncHistoryDialog
-          funcType="timeConvert"
-          onClose={() => setHistoryOpen(false)}
-          onApply={(record) => applyConversion(record.inputText, record.outputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))}
-        />
-      )}
+      <FuncHistoryDialog open={active && historyOpen}
+        funcType="timeConvert"
+        onClose={() => setHistoryOpen(false)}
+        onApply={(record) => applyConversion(record.inputText, record.outputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))}
+      />
       {active && clockOpen && <ClockOverlay now={now} zone={zone} onClose={() => setClockOpen(false)} />}
     </main>
   )

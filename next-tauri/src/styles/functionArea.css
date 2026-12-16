@@ -6,6 +6,14 @@
  * dialogs stay in the tool DOM, so keep their original window palette. */
 :root[data-theme='dark'] {
   --window-surface: var(--surface);
+  --window-miui-raised-bottom: var(--miui-raised-bottom);
+  --window-miui-raised-top: var(--miui-raised-top);
+  --window-smartisan-raised-bottom: var(--smartisan-raised-bottom);
+  --window-smartisan-raised-top: var(--smartisan-raised-top);
+  --window-control-active: var(--control-active);
+  --window-border-soft: var(--border-soft);
+  --window-surface-soft: var(--surface-soft);
+  --window-surface-elevated: var(--surface-elevated);
   --window-control: var(--control);
   --window-border: var(--border);
   --window-border-control: var(--border-control);
@@ -13,6 +21,14 @@
 
 :root[data-theme='dark'] .tool-dialog {
   --surface: var(--window-surface);
+  --miui-raised-bottom: var(--window-miui-raised-bottom);
+  --miui-raised-top: var(--window-miui-raised-top);
+  --smartisan-raised-bottom: var(--window-smartisan-raised-bottom);
+  --smartisan-raised-top: var(--window-smartisan-raised-top);
+  --control-active: var(--window-control-active);
+  --border-soft: var(--window-border-soft);
+  --surface-soft: var(--window-surface-soft);
+  --surface-elevated: var(--window-surface-elevated);
   --control: var(--window-control);
   --border: var(--window-border);
   --border-control: var(--window-border-control);

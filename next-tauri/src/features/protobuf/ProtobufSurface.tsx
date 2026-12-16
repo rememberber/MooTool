@@ -361,10 +361,9 @@ export function ProtobufSurface() {
         <Copy size={14} />{t('action.copy')}
       </button>
       {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
-      {historyOpen && <FuncHistoryDialog funcType="protobuf" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="protobuf" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         applyProtobufHistory(record)
-        setHistoryOpen(false)
-      }} />}
+      }} />
     </main>
   )
 }

@@ -251,11 +251,10 @@ export function ColorSurface() {
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
       <ColorFavoritesDialog color={primary} mode={favoriteMode} onClose={() => setFavoriteMode(null)}
         onSaved={() => showNotice(t('favorite.saved'))} onApply={(value) => selectColor(value, false, t('history.favorites'))} />
-      {historyOpen && <FuncHistoryDialog funcType="colorBoard" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="colorBoard" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         const color = (record.outputText || record.inputText).match(/#[0-9a-f]{6}/i)?.[0]
         if (color) selectColor(color, false, record.summary)
-        setHistoryOpen(false)
-      }} />}
+      }} />
     </main>
   )
 }

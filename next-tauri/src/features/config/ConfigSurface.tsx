@@ -246,10 +246,9 @@ export function ConfigSurface() {
       )}
 
       {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
-      {historyOpen && <FuncHistoryDialog funcType="ymlProperties" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="ymlProperties" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         restore(readAction(record.extraData) ?? 'toYaml', record.inputText, record.outputText)
-        setHistoryOpen(false)
-      }} />}
+      }} />
     </main>
   )
 }

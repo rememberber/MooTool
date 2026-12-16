@@ -211,7 +211,7 @@
 :root[data-interface-style='modern'] .icon-ghost,
 :root[data-interface-style='modern'] .icon-button,
 :root[data-interface-style='modern'] .settings-command,
-:root[data-interface-style='modern'] .dialog-button,
+:root[data-interface-style='modern'] :is(.dialog-button, .tool-dialog-command),
 :root[data-interface-style='modern'] .panel-command,
 :root[data-interface-style='modern'] .primary-command,
 :root[data-interface-style='modern'] textarea,
@@ -225,7 +225,7 @@
 
 :root[data-interface-style='modern'] .icon-button,
 :root[data-interface-style='modern'] .settings-command,
-:root[data-interface-style='modern'] .dialog-button,
+:root[data-interface-style='modern'] :is(.dialog-button, .tool-dialog-command),
 :root[data-interface-style='modern'] .panel-command {
   box-shadow: 0 1px 2px var(--shadow-soft);
 }
@@ -240,7 +240,7 @@
   box-shadow: 0 2px 8px var(--shadow-soft);
 }
 
-:root[data-interface-style='modern'] .dialog {
+:root[data-interface-style='modern'] :is(.dialog, .tool-dialog) {
   border-radius: 13px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
 }
@@ -474,7 +474,7 @@
 :root[data-interface-style='hero'] .icon-button,
 :root[data-interface-style='hero'] .icon-ghost,
 :root[data-interface-style='hero'] .settings-command,
-:root[data-interface-style='hero'] .dialog-button,
+:root[data-interface-style='hero'] :is(.dialog-button, .tool-dialog-command),
 :root[data-interface-style='hero'] .panel-command,
 :root[data-interface-style='hero'] .io-action-button,
 :root[data-interface-style='hero'] .primary-command,
@@ -491,7 +491,7 @@
 }
 
 :root[data-interface-style='hero'] .primary-command,
-:root[data-interface-style='hero'] .dialog-button--primary,
+:root[data-interface-style='hero'] :is(.dialog-button--primary, .tool-dialog-command--primary),
 :root[data-interface-style='hero'] .primary-execution-button {
   color: var(--accent-contrast);
   background: var(--accent-strong);
@@ -574,13 +574,14 @@
   transform: translateX(16px);
 }
 
+:root[data-interface-style='hero'] .tool-dialog::backdrop,
 :root[data-interface-style='hero'] .dialog-backdrop,
 :root[data-interface-style='hero'] .command-palette-backdrop {
   background: rgba(9, 9, 11, 0.46);
   backdrop-filter: blur(4px);
 }
 
-:root[data-interface-style='hero'] .dialog,
+:root[data-interface-style='hero'] :is(.dialog, .tool-dialog),
 :root[data-interface-style='hero'] .command-palette,
 :root[data-interface-style='hero'] .toast,
 :root[data-interface-style='hero'] .sidebar-update-notes {
@@ -847,7 +848,7 @@
 :root[data-interface-style='smartisan'] .toolbar-button,
 :root[data-interface-style='smartisan'] .icon-button,
 :root[data-interface-style='smartisan'] .settings-command,
-:root[data-interface-style='smartisan'] .dialog-button,
+:root[data-interface-style='smartisan'] :is(.dialog-button, .tool-dialog-command),
 :root[data-interface-style='smartisan'] .panel-command,
 :root[data-interface-style='smartisan'] .io-action-button,
 :root[data-interface-style='smartisan'] .primary-command,
@@ -865,7 +866,7 @@
 :root[data-interface-style='smartisan'][data-theme='dark'] .toolbar-button,
 :root[data-interface-style='smartisan'][data-theme='dark'] .icon-button,
 :root[data-interface-style='smartisan'][data-theme='dark'] .settings-command,
-:root[data-interface-style='smartisan'][data-theme='dark'] .dialog-button,
+:root[data-interface-style='smartisan'][data-theme='dark'] :is(.dialog-button, .tool-dialog-command),
 :root[data-interface-style='smartisan'][data-theme='dark'] .panel-command,
 :root[data-interface-style='smartisan'][data-theme='dark'] .io-action-button,
 :root[data-interface-style='smartisan'][data-theme='dark'] .primary-command,
@@ -876,7 +877,7 @@
 :root[data-interface-style='smartisan'] .toolbar-button:hover:not(:disabled),
 :root[data-interface-style='smartisan'] .icon-button:hover:not(:disabled),
 :root[data-interface-style='smartisan'] .settings-command:hover:not(:disabled),
-:root[data-interface-style='smartisan'] .dialog-button:hover:not(:disabled),
+:root[data-interface-style='smartisan'] :is(.dialog-button, .tool-dialog-command):hover:not(:disabled),
 :root[data-interface-style='smartisan'] .panel-command:hover:not(:disabled),
 :root[data-interface-style='smartisan'] .io-action-button:hover:not(:disabled) {
   color: var(--text-strong);
@@ -887,7 +888,7 @@
 :root[data-interface-style='smartisan'] .toolbar-button:active:not(:disabled),
 :root[data-interface-style='smartisan'] .icon-button:active:not(:disabled),
 :root[data-interface-style='smartisan'] .settings-command:active:not(:disabled),
-:root[data-interface-style='smartisan'] .dialog-button:active:not(:disabled),
+:root[data-interface-style='smartisan'] :is(.dialog-button, .tool-dialog-command):active:not(:disabled),
 :root[data-interface-style='smartisan'] .panel-command:active:not(:disabled),
 :root[data-interface-style='smartisan'] .io-action-button:active:not(:disabled) {
   background: linear-gradient(to bottom, var(--smartisan-raised-bottom), var(--smartisan-raised-top));
@@ -897,7 +898,7 @@
 
 :root[data-interface-style='smartisan'] .toolbar-button--primary,
 :root[data-interface-style='smartisan'] .primary-command,
-:root[data-interface-style='smartisan'] .dialog-button--primary,
+:root[data-interface-style='smartisan'] :is(.dialog-button--primary, .tool-dialog-command--primary),
 :root[data-interface-style='smartisan'] .primary-execution-button {
   color: var(--accent-contrast);
   background: linear-gradient(
@@ -1014,13 +1015,14 @@
   transform: translateX(16px);
 }
 
+:root[data-interface-style='smartisan'] .tool-dialog::backdrop,
 :root[data-interface-style='smartisan'] .dialog-backdrop,
 :root[data-interface-style='smartisan'] .command-palette-backdrop {
   background: rgba(35, 31, 27, 0.42);
   backdrop-filter: blur(2px);
 }
 
-:root[data-interface-style='smartisan'] .dialog,
+:root[data-interface-style='smartisan'] :is(.dialog, .tool-dialog),
 :root[data-interface-style='smartisan'] .command-palette,
 :root[data-interface-style='smartisan'] .toast,
 :root[data-interface-style='smartisan'] .sidebar-update-notes {
@@ -1295,7 +1297,7 @@
 :root[data-interface-style='miui-v5'] .toolbar-button,
 :root[data-interface-style='miui-v5'] .icon-button,
 :root[data-interface-style='miui-v5'] .settings-command,
-:root[data-interface-style='miui-v5'] .dialog-button,
+:root[data-interface-style='miui-v5'] :is(.dialog-button, .tool-dialog-command),
 :root[data-interface-style='miui-v5'] .panel-command,
 :root[data-interface-style='miui-v5'] .io-action-button,
 :root[data-interface-style='miui-v5'] .primary-command,
@@ -1313,7 +1315,7 @@
 :root[data-interface-style='miui-v5'] .toolbar-button:hover:not(:disabled),
 :root[data-interface-style='miui-v5'] .icon-button:hover:not(:disabled),
 :root[data-interface-style='miui-v5'] .settings-command:hover:not(:disabled),
-:root[data-interface-style='miui-v5'] .dialog-button:hover:not(:disabled),
+:root[data-interface-style='miui-v5'] :is(.dialog-button, .tool-dialog-command):hover:not(:disabled),
 :root[data-interface-style='miui-v5'] .panel-command:hover:not(:disabled),
 :root[data-interface-style='miui-v5'] .io-action-button:hover:not(:disabled) {
   color: var(--text-strong);
@@ -1324,7 +1326,7 @@
 :root[data-interface-style='miui-v5'] .toolbar-button:active:not(:disabled),
 :root[data-interface-style='miui-v5'] .icon-button:active:not(:disabled),
 :root[data-interface-style='miui-v5'] .settings-command:active:not(:disabled),
-:root[data-interface-style='miui-v5'] .dialog-button:active:not(:disabled),
+:root[data-interface-style='miui-v5'] :is(.dialog-button, .tool-dialog-command):active:not(:disabled),
 :root[data-interface-style='miui-v5'] .panel-command:active:not(:disabled),
 :root[data-interface-style='miui-v5'] .io-action-button:active:not(:disabled) {
   background: var(--miui-inset);
@@ -1333,7 +1335,7 @@
 
 :root[data-interface-style='miui-v5'] .toolbar-button--primary,
 :root[data-interface-style='miui-v5'] .primary-command,
-:root[data-interface-style='miui-v5'] .dialog-button--primary,
+:root[data-interface-style='miui-v5'] :is(.dialog-button--primary, .tool-dialog-command--primary),
 :root[data-interface-style='miui-v5'] .primary-execution-button {
   color: #ffffff;
   background: linear-gradient(
@@ -1450,13 +1452,14 @@
   accent-color: var(--miui-orange);
 }
 
+:root[data-interface-style='miui-v5'] .tool-dialog::backdrop,
 :root[data-interface-style='miui-v5'] .dialog-backdrop,
 :root[data-interface-style='miui-v5'] .command-palette-backdrop {
   background: rgba(0, 0, 0, 0.38);
   backdrop-filter: blur(2px);
 }
 
-:root[data-interface-style='miui-v5'] .dialog,
+:root[data-interface-style='miui-v5'] :is(.dialog, .tool-dialog),
 :root[data-interface-style='miui-v5'] .command-palette,
 :root[data-interface-style='miui-v5'] .toast,
 :root[data-interface-style='miui-v5'] .sidebar-update-notes {
@@ -1712,7 +1715,7 @@
 :root[data-interface-style='claude'] .toolbar-button,
 :root[data-interface-style='claude'] .icon-button,
 :root[data-interface-style='claude'] .settings-command,
-:root[data-interface-style='claude'] .dialog-button,
+:root[data-interface-style='claude'] :is(.dialog-button, .tool-dialog-command),
 :root[data-interface-style='claude'] .panel-command,
 :root[data-interface-style='claude'] .io-action-button,
 :root[data-interface-style='claude'] .primary-command,
@@ -1727,7 +1730,7 @@
 }
 
 :root[data-interface-style='claude'] .primary-command,
-:root[data-interface-style='claude'] .dialog-button--primary,
+:root[data-interface-style='claude'] :is(.dialog-button--primary, .tool-dialog-command--primary),
 :root[data-interface-style='claude'] .primary-execution-button {
   color: #ffffff;
   background: var(--claude-accent);
@@ -1736,7 +1739,7 @@
 }
 
 :root[data-interface-style='claude'] .primary-command:hover:not(:disabled),
-:root[data-interface-style='claude'] .dialog-button--primary:hover:not(:disabled),
+:root[data-interface-style='claude'] :is(.dialog-button--primary, .tool-dialog-command--primary):hover:not(:disabled),
 :root[data-interface-style='claude'] .primary-execution-button:hover:not(:disabled) {
   color: #ffffff;
   background: var(--claude-accent-strong);
@@ -1830,13 +1833,14 @@
   accent-color: var(--claude-accent);
 }
 
+:root[data-interface-style='claude'] .tool-dialog::backdrop,
 :root[data-interface-style='claude'] .dialog-backdrop,
 :root[data-interface-style='claude'] .command-palette-backdrop {
   background: rgba(45, 37, 32, 0.34);
   backdrop-filter: blur(3px);
 }
 
-:root[data-interface-style='claude'] .dialog,
+:root[data-interface-style='claude'] :is(.dialog, .tool-dialog),
 :root[data-interface-style='claude'] .command-palette,
 :root[data-interface-style='claude'] .toast,
 :root[data-interface-style='claude'] .sidebar-update-notes {

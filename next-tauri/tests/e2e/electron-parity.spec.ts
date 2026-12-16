@@ -1673,16 +1673,16 @@ test('Electron import previews and reports restored files, history and favorites
         sourceProduct: 'nextElectron', sourceDirectory: source, fingerprint,
         databaseFound: true, settingsFound: true, alreadyImported: false,
         items: { settings: 1, customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
-          quickNoteAttachments: 2, toolHistory: 3, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
-        totalItems: 23, warnings: ['workspacePreferences', 'httpContents']
+          quickNoteAttachments: 2, toolHistory: 3, toolDrafts: 2, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
+        totalItems: 25, warnings: ['workspacePreferences', 'httpContents', 'invalidToolDraft']
       };
       productImportApi.chooseSourceDirectory = async () => source;
       productImportApi.preview = async () => preview;
       productImportApi.run = async (product, directory, expectedFingerprint) => {
         if (product !== 'nextElectron' || directory !== source || expectedFingerprint !== fingerprint) throw Error('Wrong import source');
         return { preview, imported: { settings: 1, customGroups: 1, httpRequests: 2, httpHistory: 1, quickNotes: 1, quickNoteFolders: 1,
-          quickNoteAttachments: 2, toolHistory: 2, toolFavoriteFolders: 1, toolFavorites: 2, vaultFiles: 2, vaultFolders: 1 },
-          skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2, toolHistory: 1, toolFavoriteFolders: 1, toolFavorites: 1,
+          quickNoteAttachments: 2, toolHistory: 2, toolDrafts: 1, toolFavoriteFolders: 1, toolFavorites: 2, vaultFiles: 2, vaultFolders: 1 },
+          skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2, toolHistory: 1, toolDrafts: 1, toolFavoriteFolders: 1, toolFavorites: 1,
             vaultFiles: 0, vaultFolders: 0 },
           backupPath: '/fixtures/backup', reportPath: '/fixtures/report.json', importedVaultPath: '/fixtures/json-vault/Imported Next Electron',
           importedQuickNotePath: '/fixtures/quick-notes/Imported Next Electron' };
@@ -1700,6 +1700,7 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview.getByText('HTTP request history', { exact: false }).locator('strong')).toHaveText('3')
   await expect(preview.getByText('Quick Note folders', { exact: false }).locator('strong')).toHaveText('1')
   await expect(preview.getByText('Quick Note attachments', { exact: false }).locator('strong')).toHaveText('2')
+  await expect(preview.getByText('Tool drafts', { exact: false }).locator('strong')).toHaveText('2')
   await expect(preview.getByText('Tool history', { exact: false }).locator('strong')).toHaveText('3')
   await expect(preview.getByText('Tool favorite folders', { exact: false }).locator('strong')).toHaveText('2')
   await expect(preview.getByText('Tool favorites', { exact: false }).locator('strong')).toHaveText('3')
@@ -1707,14 +1708,16 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview.getByText('JSON Vault folders', { exact: false }).locator('strong')).toHaveText('1')
   await expect(preview).toContainText('pane widths, editor preferences and file tree settings')
   await expect(preview).toContainText('including headers, cookies, and bodies')
+  await expect(preview).toContainText('Some tool drafts are invalid or exceed 1 MiB and will be skipped.')
   await preview.getByRole('button', { name: 'Back up and import' }).click()
   const confirmation = page.getByRole('dialog')
-  await expect(confirmation).toContainText('Import 23 items from MooTool Next Electron?')
+  await expect(confirmation).toContainText('Import 25 items from MooTool Next Electron?')
   await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.locator('.settings-import-result')).toContainText('Groups imported 1 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('HTTP favorites imported 2 · skipped 0')
   await expect(page.locator('.settings-import-result')).toContainText('HTTP request history imported 1 · skipped 2')
   await expect(page.locator('.settings-import-result')).toContainText('/fixtures/quick-notes/Imported Next Electron')
+  await expect(page.locator('.settings-import-result')).toContainText('Tool drafts imported 1 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('Tool history imported 2 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('Tool favorite folders imported 1 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('Tool favorites imported 2 · skipped 1')
@@ -5435,6 +5438,49 @@ test('Calculator keeps results and errors in view while using lower sections in 
   await expect(alert).toHaveCount(0)
 })
 
+test('Imported tool drafts recover partial workspaces and respect existing local edits', async ({ page }) => {
+  await page.route('**/src/platform/api/localDataApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      localDataApi.getToolDraft = async kind => JSON.stringify(kind === 'regex'
+        ? { source: 'moo44 and moo88', engine: 'javascript' }
+        : { expression: '6 * 7', log: ['Previous Java result'] })
+    ` })
+  })
+  await page.goto('/?surface=regex')
+  await expect(page.locator('#regex-pattern')).toHaveValue('(moo)(\\d+)')
+  await expect(page.getByRole('textbox', { name: 'Regex test text' })).toHaveText('moo44 and moo88')
+  await expect(page.locator('.regex-match-list button')).toHaveCount(2)
+  await page.evaluate(() => localStorage.setItem('mootool.calculator.draft', '{broken'))
+  await page.goto('/?surface=calculator')
+  const expression = page.locator('#calculator-expression')
+  await expect(expression).toHaveValue('6 * 7')
+  await expect(page.locator('.calculator-log-entries')).toHaveText('Previous Java result')
+  await expression.fill('8 + 9')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.calculator.draft')!).expression)).toBe('8 + 9')
+  await page.reload()
+  await expect(expression).toHaveValue('8 + 9')
+  await expect(page.locator('.calculator-log-entries')).toHaveText('Previous Java result')
+})
+
+test('Tool history follows the interface style and keeps compact dialog controls visible', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 490 })
+  await page.goto('/?surface=calculator')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await expect(history.locator('.tool-dialog__body')).toHaveCSS('padding', '9px 20px 20px')
+  for (const [style, radius, blur] of [
+    ['hero', '16px', '4px'], ['smartisan', '10px', '2px'], ['miui-v5', '5px', '2px'],
+    ['claude', '14px', '3px'], ['quiet', '13px', '7px'], ['modern', '13px', '7px']
+  ]) {
+    await page.evaluate(value => { document.documentElement.dataset.interfaceStyle = value }, style)
+    await expect(history).toHaveCSS('border-radius', radius)
+    await expect.poll(() => history.evaluate(element => getComputedStyle(element, '::backdrop').backdropFilter)).toBe(`blur(${blur})`)
+    await expect(history.getByRole('button', { name: 'Close', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(history.getByRole('textbox')).toBeFocused()
+  }
+})
+
 test('Tool history keeps the latest search and applies, copies, deletes and clears records', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.addInitScript(() => {
@@ -5494,6 +5540,10 @@ test('Tool history keeps the latest search and applies, copies, deletes and clea
   await expect(opener).toBeFocused()
 
   await opener.click()
+  await expect(search).toHaveValue('Beta')
+  await expect(history.locator('article')).toHaveCount(1)
+  await expect(history.getByText('Beta calculation')).toBeVisible()
+  await search.clear()
   await expect(history.locator('article')).toHaveCount(3)
   const gamma = history.locator('article').filter({ hasText: 'Gamma calculation' })
   await gamma.getByRole('button', { name: 'Delete record' }).click()

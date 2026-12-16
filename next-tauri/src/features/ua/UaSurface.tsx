@@ -156,10 +156,8 @@ export function UaSurface({ active = true }: { active?: boolean }) {
       </ResizableColumns>
 
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {active && historyOpen && (
-        <FuncHistoryDialog funcType="uaParse" onClose={() => setHistoryOpen(false)}
-          onApply={(record) => applyRecord(record.inputText, record.outputText)} />
-      )}
+      <FuncHistoryDialog open={active && historyOpen} funcType="uaParse" onClose={() => setHistoryOpen(false)}
+        onApply={(record) => applyRecord(record.inputText, record.outputText)} />
     </main>
   )
 }

@@ -248,9 +248,9 @@ export function CalculatorPage({ onStateChange }: {
         </section>
       </ResizableColumns>
       </div>
-      {historyOpen && <FuncHistoryDialog funcType="calculator" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="calculator" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         restoreCalculation(record.summary, record.inputText, record.outputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))
-      }} />}
+      }} />
     </section>
   )
 }

@@ -33,6 +33,12 @@ describe('regex tools', () => {
     expect(matchRegex('(?=🐮)', '🐮🐮', options).map((match) => match.index)).toEqual([0, 2])
   })
 
+  it('merges migrated source-only drafts and partial expression settings with defaults', () => {
+    const defaults = normalizeRegexDraft(null)
+    expect(normalizeRegexDraft({ source: 'from history' })).toEqual({ ...defaults, source: 'from history' })
+    expect(normalizeRegexDraft({ pattern: 'saved', source: 12 })).toEqual({ ...defaults, pattern: 'saved' })
+  })
+
   it('reads a missing engine as Java and keeps an explicit JavaScript draft', () => {
     expect(normalizeRegexDraft(null).engine).toBe('java')
     expect(normalizeRegexDraft(null).options.unicode).toBe(false)

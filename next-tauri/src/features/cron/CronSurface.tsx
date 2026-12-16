@@ -255,13 +255,12 @@ export function CronSurface() {
       </section>
 
       <ManagedFavoritesDialog open={favoritesOpen} kind="cron" currentValue={expression} onClose={() => setFavoritesOpen(false)} onApply={updateExpression} />
-      {historyOpen && <FuncHistoryDialog funcType="cron" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="cron" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         restoreExpression(record.inputText, {
           descriptionLanguage: record.extraData,
           ...parseOperationMetadata({ metadataJson: record.extraData ?? '{}' })
         })
-        setHistoryOpen(false)
-      }} />}
+      }} />
       {examplesOpen && <ToolDialog title={t('action.examples')} closeLabel={t('action.close')} onClose={() => setExamplesOpen(false)}>
         <div className="cron-example-list">
           {commonCronExpressions.map((value, index) => (

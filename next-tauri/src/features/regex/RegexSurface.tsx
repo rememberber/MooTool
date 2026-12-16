@@ -406,10 +406,9 @@ export function RegexSurface() {
         setPattern(nextPattern)
         setTab('test')
       }} />
-      {historyOpen && <FuncHistoryDialog funcType="regex" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="regex" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         restoreTest(record.inputText, record.outputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))
-        setHistoryOpen(false)
-      }} />}
+      }} />
       {replaceOpen && <ToolDialog title={t('action.replace')} closeLabel={t('action.close')} onClose={() => setReplaceOpen(false)} footer={
         <button className="primary-button" type="button" disabled={busy || !matches.length || replacementPreview === undefined} onClick={() => {
           if (replacementPreview === undefined) return

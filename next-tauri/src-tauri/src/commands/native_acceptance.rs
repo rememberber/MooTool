@@ -612,6 +612,20 @@ async fn exercise_tool(
         )
         .map_err(|error| error.to_string())?;
     }
+    if tool_id == ManagedToolId::Regex {
+        let fixture = import_fixture_directory(app)?;
+        rusqlite::Connection::open(fixture.path().join("MooToolNext.db"))
+            .and_then(|source| source.execute_batch(r#"
+                CREATE TABLE t_tool_draft (kind TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO t_tool_draft VALUES ('regex', '{"pattern":"saved[0-9]","source":"saved2 saved5","engine":"javascript"}');
+            "#))
+            .map_err(|error| error.to_string())?;
+        let result = import_electron_fixture(app, fixture.path(), |items| items.tool_drafts == 1)?;
+        require(
+            result.imported.tool_drafts == 1,
+            "Regex draft was not imported",
+        )?;
+    }
     eprintln!("[native-acceptance] {}: open", tool_id.as_str());
     open_tool_webview_owned(app, state.inner(), tool_id, initial_bounds)
         .map_err(|error| error.to_string())?;
@@ -725,6 +739,23 @@ async fn exercise_tool(
         "detach did not move the WebView to a native window",
     )?;
     if tool_id == ManagedToolId::Regex {
+        let tool = app
+            .get_webview(tool_id.webview_label())
+            .ok_or("Regex WebView is unavailable")?;
+        require(
+            wait_for_webview_predicate(
+                &tool,
+                r#"
+            document.querySelector('#regex-pattern')?.value === 'saved[0-9]'
+            && document.querySelector('.regex-source .cm-content')?.textContent === 'saved2 saved5'
+        "#,
+            )
+            .await?,
+            "Detached Regex did not restore the imported expression and source",
+        )?;
+        require(wait_for_webview_predicate(&tool, r#"
+            [...document.querySelectorAll('.regex-match-list button strong')].map(node => node.textContent).join(',') === 'saved2,saved5'
+        "#).await?, "Detached Regex did not match the imported Electron draft")?;
         let window = app
             .get_window("tool-detached-regex")
             .ok_or("detached window is unavailable")?;

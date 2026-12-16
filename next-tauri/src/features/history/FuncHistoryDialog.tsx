@@ -12,14 +12,24 @@ import './funcHistoryDialog.css'
 
 type Feedback = { kind: 'copied' } | { kind: 'error'; message: string }
 
-export function FuncHistoryDialog({ funcType, onClose, onApply }: {
+type HistoryProps = {
   funcType: string
   onClose: () => void
   onApply: (record: FuncHistoryRecord) => void
+}
+
+// Keep the filter with its tool while releasing records and import listeners on close.
+export function FuncHistoryDialog({ open, ...props }: HistoryProps & { open: boolean }) {
+  const [query, setQuery] = useState('')
+  return open ? <HistoryWindow {...props} query={query} setQuery={setQuery} /> : null
+}
+
+function HistoryWindow({ funcType, onClose, onApply, query, setQuery }: HistoryProps & {
+  query: string
+  setQuery: (value: string) => void
 }) {
   const { locale, t } = useLocalizedMessages(funcHistoryMessages)
   const [records, setRecords] = useState<FuncHistoryRecord[]>([])
-  const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
   const importRevision = useProductImportRevision()
   const [loading, setLoading] = useState(true)

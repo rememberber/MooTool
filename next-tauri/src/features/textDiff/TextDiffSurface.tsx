@@ -353,13 +353,11 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
         </div>
       </div>
       {active && reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
-      {active && historyOpen && (
-        <FuncHistoryDialog
-          funcType="textDiff"
-          onClose={() => setHistoryOpen(false)}
-          onApply={(record) => restoreRecord(record.inputText, record.outputText, record.extraData ?? '')}
-        />
-      )}
+      <FuncHistoryDialog open={active && historyOpen}
+        funcType="textDiff"
+        onClose={() => setHistoryOpen(false)}
+        onApply={(record) => restoreRecord(record.inputText, record.outputText, record.extraData ?? '')}
+      />
     </main>
   )
 }

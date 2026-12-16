@@ -367,9 +367,9 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       </ResizableColumns>
 
       {active && reportError && <div className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</div>}
-      {active && dialog === 'history' && <FuncHistoryDialog funcType={`runtime-${runtime}`} onClose={() => setDialog(undefined)} onApply={(record) => {
+      <FuncHistoryDialog key={runtime} open={active && dialog === 'history'} funcType={`runtime-${runtime}`} onClose={() => setDialog(undefined)} onApply={(record) => {
         setCodes((current) => ({ ...current, [runtime]: record.outputText || record.inputText }))
-      }} />}
+      }} />
       {active && dialog === 'options' && <ToolDialog width={640} title={`${t('action.options')} · ${runtimeName(runtime)}`}
         closeLabel={t('action.close')} onClose={() => setDialog(undefined)} footer={
           <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={() => setDialog(undefined)}>{t('action.close')}</button>

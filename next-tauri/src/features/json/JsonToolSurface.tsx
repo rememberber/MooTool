@@ -1975,10 +1975,9 @@ export function JsonToolSurface() {
           {conversionError && <p className="json-dialog-error" role="alert">{conversionError}</p>}
         </ToolDialog>
       )}
-      {historyOpen && <FuncHistoryDialog funcType="json" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={historyOpen} funcType="json" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         replaceDocument(record.outputText || record.inputText, { key: 'notice.ready' })
-        setHistoryOpen(false)
-      }} />}
+      }} />
     </main>
   )
 }

@@ -11,7 +11,10 @@ export async function readStoredToolDraft(kind: ToolDraftKind): Promise<string |
   if (local !== null) return local
   try {
     const stored = await localDataApi.getToolDraft(kind)
-    if (!stored) return null
+    // A local edit made while the database was loading must win.
+    const current = readLocalToolDraft(kind)
+    if (current !== null) return current
+    if (!stored || !isDraft(stored)) return null
     try {
       window.localStorage.setItem(toolDraftKey(kind), stored)
     } catch {
@@ -34,8 +37,18 @@ export function writeStoredToolDraft(kind: ToolDraftKind, value: string): void {
 
 function readLocalToolDraft(kind: ToolDraftKind): string | null {
   try {
-    return window.localStorage.getItem(toolDraftKey(kind))
+    const value = window.localStorage.getItem(toolDraftKey(kind))
+    return value !== null && isDraft(value) ? value : null
   } catch {
     return null
+  }
+}
+
+function isDraft(raw: string): boolean {
+  try {
+    const value: unknown = JSON.parse(raw)
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+  } catch {
+    return false
   }
 }
