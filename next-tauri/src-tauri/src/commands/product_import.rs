@@ -3620,7 +3620,9 @@ mod tests {
         fs::write(&file, content).unwrap();
         let sources = [SourceFile {
             source: file.clone(),
-            relative: PathBuf::from("json-vault/Project/draft.JSON"),
+            relative: PathBuf::from("json-vault")
+                .join("Project")
+                .join("draft.JSON"),
         }];
         let product = ProductImportSource::NextElectron;
         let previous = fingerprint_with_folders(

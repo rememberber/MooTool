@@ -2986,7 +2986,7 @@ dependencies = [
 
 [[package]]
 name = "mootool-next-tauri"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "arboard",
  "base64 0.23.0",
