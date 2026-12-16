@@ -53,6 +53,12 @@ const targetRules = [
       { packageType: 'rpm', suffix: 'linux-x64.rpm', optional: true, match: (name) => name.endsWith('.rpm') }
     ],
     updater: { suffix: 'linux-x64.AppImage', match: (name) => name.endsWith('.AppImage') }
+  },
+  {
+    artifact: 'linux-x86_64',
+    updateKey: 'linux-x86_64-deb',
+    installers: [],
+    updater: { suffix: 'linux-x64.deb', match: (name) => name.endsWith('.deb') }
   }
 ]
 
@@ -101,7 +107,9 @@ export async function prepareReleaseAssets({ artifactsDirectory, outputDirectory
     await writeFile(join(outputDirectory, `${updaterName}.sig`), `${signature}\n`, { mode: 0o644 })
     updatePlatforms[rule.updateKey] = {
       signature,
-      url: releaseAssetUrl(tag, updaterName)
+      url: releaseAssetUrl(tag, updaterName),
+      size: (await stat(updaterDestination)).size,
+      sha512: await fileSha512(updaterDestination)
     }
   }
 
@@ -118,7 +126,7 @@ export async function prepareReleaseAssets({ artifactsDirectory, outputDirectory
     version,
     title: `${PRODUCT_NAME} ${version}`,
     notes,
-    prerelease: true,
+    prerelease: parseVersion(version).prerelease.length > 0,
     releaseUrl,
     updaterManifestUrl: UPDATE_MANIFEST_URL,
     assets: releaseAssets
@@ -157,34 +165,64 @@ export async function updateProductManifest({ manifestPath, releasePath }) {
   return release
 }
 
-export async function validatePromotion({ latestPath, releasePath, tag }) {
+export async function validatePromotion({ latestPath, releasePath, tag, currentPath, assetsDirectory }) {
   const latest = JSON.parse(await readFile(latestPath, 'utf8'))
   const release = JSON.parse(await readFile(releasePath, 'utf8'))
   validateVersionAndTag(String(latest?.version ?? ''), tag)
   validateRegistryRelease(release)
   if (release.version !== latest.version) throw new Error('Updater and registry release versions differ')
+  if (latest.notes !== release.notes || !Number.isFinite(Date.parse(latest.pub_date))) {
+    throw new Error('Updater release notes or publication date are inconsistent')
+  }
+  if (currentPath) {
+    const current = JSON.parse(await readFile(currentPath, 'utf8'))
+    if (compareVersions(latest.version, current.version) < 0) {
+      throw new Error(`Refusing to downgrade the published channel from ${current.version} to ${latest.version}`)
+    }
+  }
   const expectedKeys = targetRules.map((rule) => rule.updateKey).sort()
   const actualKeys = isRecord(latest.platforms) ? Object.keys(latest.platforms).sort() : []
   if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys)) {
     throw new Error(`Updater platforms are incomplete: ${actualKeys.join(', ')}`)
   }
-  for (const [target, platform] of Object.entries(latest.platforms)) {
+  for (const { updateKey: target, updater } of targetRules) {
+    const platform = latest.platforms[target]
     if (!isRecord(platform)) throw new Error(`Invalid updater platform: ${target}`)
     validateSignature(String(platform.signature ?? ''), latestPath)
-    const prefix = `https://github.com/${REPOSITORY}/releases/download/${tag}/MooTool-Next-Tauri-${latest.version}-`
-    if (typeof platform.url !== 'string' || !platform.url.startsWith(prefix)) {
-      throw new Error(`Updater target ${target} does not use the independent version release`)
+    const fileName = releaseFileName(latest.version, updater.suffix)
+    if (platform.url !== releaseAssetUrl(tag, fileName) || !isSha512(platform.sha512)
+      || !Number.isSafeInteger(platform.size) || platform.size <= 0) {
+      throw new Error(`Invalid updater asset for ${target}`)
     }
+    const installer = release.assets.find(asset => asset.url === platform.url)
+    if (installer && (installer.size !== platform.size || installer.sha512 !== platform.sha512)) {
+      throw new Error(`Installer and updater disagree for ${target}`)
+    }
+    if (assetsDirectory) {
+      await verifyFile(join(assetsDirectory, fileName), platform)
+      if ((await readFile(join(assetsDirectory, fileName + '.sig'), 'utf8')).trim() !== platform.signature) {
+        throw new Error(`Signature mismatch for ${target}`)
+      }
+    }
+  }
+  if (assetsDirectory) {
+    for (const asset of release.assets) await verifyFile(join(assetsDirectory, asset.fileName), asset)
   }
   if (latest.release_url !== release.releaseUrl) throw new Error('Updater release URL is inconsistent')
   return { latest, release }
+}
+
+async function verifyFile(path, metadata) {
+  if ((await stat(path)).size !== metadata.size || await fileSha512(path) !== metadata.sha512) {
+    throw new Error(`Size or SHA-512 mismatch for ${basename(path)}`)
+  }
 }
 
 function validateRegistryRelease(release) {
   if (!isRecord(release) || !SEMVER.test(String(release.version ?? ''))) throw new Error('Invalid Tauri release version')
   if (release.title !== `${PRODUCT_NAME} ${release.version}`) throw new Error('Invalid Tauri release title')
   if (typeof release.notes !== 'string' || !release.notes.trim()) throw new Error('Invalid Tauri release notes')
-  if (release.prerelease !== true) throw new Error('Tauri registry releases must remain prereleases')
+  if (release.prerelease !== (parseVersion(release.version).prerelease.length > 0)) throw new Error('Incorrect prerelease flag')
   if (release.releaseUrl !== `https://github.com/${REPOSITORY}/releases/tag/next-tauri-v${release.version}`) {
     throw new Error('Invalid Tauri release URL')
   }
@@ -234,7 +272,9 @@ function isSha512(value) {
 }
 
 function validateVersionAndTag(version, tag) {
-  if (!SEMVER.test(version)) throw new Error(`Invalid semantic version: ${version}`)
+  if (!SEMVER.test(version) || parseVersion(version).prerelease.some(part => /^0\d+$/.test(part))) {
+    throw new Error(`Invalid semantic version: ${version}`)
+  }
   const expected = `next-tauri-v${version}`
   if (tag !== expected) throw new Error(`Tauri release tag must be ${expected}, got ${tag}`)
 }
@@ -246,7 +286,7 @@ async function readReleaseNotes(notesPath, version) {
     throw new Error(`Release notes must start with "# ${PRODUCT_NAME} ${version}"`)
   }
   const notes = body.join('\n').trim()
-  if (!notes || notes.length > 64 * 1024) throw new Error('Release notes are empty or too large')
+  if (!notes || Buffer.byteLength(notes) > 64 * 1024) throw new Error('Release notes are empty or too large')
   return notes
 }
 
@@ -378,7 +418,9 @@ async function main(argv) {
     await validatePromotion({
       latestPath: required(options, 'latest'),
       releasePath: required(options, 'release'),
-      tag: required(options, 'tag')
+      tag: required(options, 'tag'),
+      currentPath: options.current,
+      assetsDirectory: options.assets
     })
     return
   }

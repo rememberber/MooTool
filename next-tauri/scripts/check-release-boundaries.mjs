@@ -1,4 +1,4 @@
-import { access, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
 const packageJson = JSON.parse(await readFile(new URL('package.json', root), 'utf8'))
@@ -63,13 +63,27 @@ if (!promotionWorkflow.includes("types:\n      - published")) violations.push('u
 if (!promotionWorkflow.includes('next-tauri-updater') || !promotionWorkflow.includes('update-registry')) {
   violations.push('promotion workflow must publish the isolated channel and root registry node')
 }
-if (!promotionWorkflow.includes('--latest=false')) violations.push('updater channel release must not claim repository Latest')
+if (!workflow.includes('--draft=false') || !workflow.includes('uses: ./.github/workflows/next-tauri-promote-update.yml')
+    || !promotionWorkflow.includes('workflow_call:') || !promotionWorkflow.includes('workflow_dispatch:')) {
+  violations.push('tag releases must publish automatically and support retrying promotion')
+}
+if (!workflow.includes('.deb.sig') || !workflow.includes('minisign -Vm') ||
+    !promotionWorkflow.includes('--current current.json --assets promotion') ||
+    promotionWorkflow.indexOf('update-registry') > promotionWorkflow.indexOf('gh release upload')) {
+  violations.push('validate signed packages and prevent downgrade before publishing the channel')
+}
+if (promotionWorkflow.includes('gh release create') || promotionWorkflow.includes('gh release edit')) {
+  violations.push('promotion must only upload metadata to the existing channel')
+}
 const tauriProduct = productManifest.products?.['next-tauri']
 if (tauriProduct?.displayName !== 'MooTool Next Tauri') violations.push('root manifest next-tauri product identity is invalid')
 if (tauriProduct?.updaterManifestUrl !== updaterManifestUrl) violations.push('root manifest next-tauri updater channel is invalid')
 
 try {
-  await access(new URL(`release-notes/${packageJson.version}.md`, root))
+  const notes = await readFile(new URL(`release-notes/${packageJson.version}.md`, root), 'utf8')
+  if (notes.split(/\r?\n/)[0] !== `# MooTool Next Tauri ${packageJson.version}`) violations.push('release notes heading does not match version')
+  const lock = JSON.parse(await readFile(new URL('package-lock.json', root), 'utf8'))
+  if (lock.version !== packageJson.version || lock.packages[''].version !== packageJson.version) violations.push('package-lock.json version mismatch')
 } catch {
   violations.push(`release-notes/${packageJson.version}.md is missing`)
 }

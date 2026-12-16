@@ -4,7 +4,7 @@ MooTool 采用“同一仓库、多个独立产品线”的发布方式。本文
 
 ## 1. 基本原则
 
-1. Java、Electron 及未来的 Tauri、原生 macOS 实现是不同产品线，各自维护版本号和发布节奏。
+1. Java、Electron、Tauri 和原生 macOS 实现是不同产品线，各自维护版本号和发布节奏。
 2. 产品版本遵循语义化版本，例如 `1.0.0`、`1.1.0`、`2.0.0-beta.1`；不同产品可以同时拥有相同版本号。
 3. Git tag 在整个仓库内必须唯一，因此除历史 Java 产品线外，tag 必须带稳定的产品 ID 前缀。
 4. 产品线由 tag、Release、安装包名称、应用 ID 和更新清单共同隔离，不依赖长期分叉的产品分支。
@@ -16,7 +16,7 @@ MooTool 采用“同一仓库、多个独立产品线”的发布方式。本文
 | --- | --- | --- | --- | --- |
 | `java` | MooTool Java | `pom.xml`、`UiConsts.APP_VERSION`、`version_summary.json` | `v{version}` | `MooTool Java 1.7.10` |
 | `next-electron` | MooTool Next Electron | `next/package.json` | `next-electron-v{version}` | `MooTool Next Electron 1.0.0` |
-| `next-tauri` | MooTool Next Tauri | 启用产品时确定 | `next-tauri-v{version}` | `MooTool Next Tauri 1.0.0` |
+| `next-tauri` | MooTool Next Tauri | `next-tauri/package.json`、Cargo.toml、tauri.conf.json | `next-tauri-v{version}` | `MooTool Next Tauri 1.0.0` |
 | `next-macos-native` | MooTool Next macOS Native | `next-macos-native/VERSION` | `next-macos-native-v{version}` | `MooTool Next macOS Native 1.0.0` |
 
 示例：
@@ -87,6 +87,7 @@ Java 的历史更新协议没有预发布通道，因此 Java 发布工具只接
 | --- | --- | --- |
 | `.github/workflows/build-installers.yml` | `v*` | MooTool Java |
 | `.github/workflows/next-build-installers.yml` | `next-electron-v*` | MooTool Next Electron |
+| `.github/workflows/next-tauri-release.yml` | `next-tauri-v*` | MooTool Next Tauri，自动发布并调用[更新通道工作流](next-tauri/doc/release-runbook.md)，不占全局 Latest |
 | `.github/workflows/next-macos-native-build.yml` | `next-macos-native-v*` | MooTool Next macOS Native（Universal DMG Pre-release，`make_latest: false`） |
 
 每条发布流水线至少应完成以下校验：
@@ -107,7 +108,7 @@ Java 的历史更新协议没有预发布通道，因此 Java 发布工具只接
 - 未来产品必须在 `update-manifest.json` 使用自己的产品 ID，不得读取或写入其他产品节点。
 - 各客户端只能比较自身产品节点中的版本，不能用 GitHub 仓库的全局 `Latest` 判断更新。
 - 应用 ID、产品名和用户数据目录也应按产品隔离，保证不同实现可以同时安装。
-- Electron 稳定版客户端忽略 `prerelease` 版本；beta/rc 客户端可以继续接收后续预发布版本，并在正式版发布后升级到正式版。
+- Electron 和 Tauri 稳定版客户端忽略 `prerelease` 版本；beta/rc 客户端可以继续接收后续预发布版本，并在正式版发布后升级到正式版。
 - Java 使用 `versionIndex` 判断版本先后及汇总中间版本说明，不使用字符串比较版本号。
 
 Electron 的清单格式、资产选择和自动下载细节见 [`next/doc/update-products-and-assets.md`](next/doc/update-products-and-assets.md)。

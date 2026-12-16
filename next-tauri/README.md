@@ -58,13 +58,13 @@ Host、HTTP 和代码运行已作为原生能力批次交付：Host 提供 SQLit
 
 工作台现已提供统一操作历史，并按设置上限在 SQLite 中自动裁剪；用户可创建、重命名、排序和删除 Tauri 自有工具分组。设置窗口可创建包含数据库、设置、图片库和 JSON Vault 的完整备份，也可从同产品备份恢复。Java/Electron 数据仅在用户明确选择来源目录并确认后只读扫描；导入前自动备份当前 Tauri 数据，在事务中写入独立数据库，跳过凭据并生成迁移报告，不修改来源产品。
 
-独立 CI/发布流水线覆盖 macOS x64/arm64、Windows x64、Linux x64，使用 `next-tauri-v*` 标签和 Draft Pre-release，不修改 Java/Electron 发布。
+独立 CI/发布流水线覆盖 macOS x64/arm64、Windows x64、Linux x64，推送 `next-tauri-v*` 标签后自动校验、签名、发布并更新独立通道。预发布标记由版本号决定，仓库 Latest 仍由 Electron 管理。详见[发布手册](doc/release-runbook.md)。
 
 桌面生命周期由 Rust Core 统一管理：主窗口几何和最大化状态写入 Tauri 独立配置文件；原生应用菜单与系统托盘支持显示主窗口、打开设置、隐藏到托盘和退出；关闭主窗口可选择每次询问、隐藏到托盘或直接退出。登录启动使用 Tauri 自有启动项并以隐藏模式进入托盘，不读取或覆盖 Java/Electron 的窗口与启动设置。
 
 可失败的 Tauri Command 统一返回带错误码和重试语义的结构化错误，前端会归一化并去重上报。Rust Core 按日写入 Tauri 独立日志目录中的 JSON 日志并保留 14 天；设置窗口可以导出经过主机名、凭据和用户目录脱敏的诊断快照、窗口状态及受大小限制的日志，不会读取其他产品的数据或日志。
 
-“设置 → 关于与更新”只读取根清单中的 `products.next-tauri`，再进入 Tauri 专属静态更新通道；不会读取 Electron 更新节点。更新下载提供进度与取消，安装包必须先通过 Tauri updater 签名验证。发布流水线为 macOS x64/arm64、Windows x64、Linux x64 生成独立安装包、更新产物、签名和 `latest.json`，人工发布 Pre-release 后才提升稳定通道并只激活根清单的 Tauri 节点。
+“设置 → 关于与更新”从根清单的 `products.next-tauri` 选取当前通道的最新版本，汇总跨版本说明，再读取该版本发布页的 `latest.json`。后台下载支持取消，客户端检查专属签名、字节数与 SHA-512 后才允许安装。Linux 区分 DEB 和 AppImage。
 
 设置基础设施由 Rust Core 独立实现：版本化 Schema、原子保存、损坏文件保留恢复、单实例设置窗口，以及主题、强调色、密度、三语言和编辑器默认值的跨 WebView 实时同步。设置写入 Tauri 应用 ID 对应的独立目录，不读取 Java/Electron 配置。
 

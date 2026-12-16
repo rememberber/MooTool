@@ -11,11 +11,11 @@
 
 采用两层清单：
 
-1. 根 `update-manifest.json` 只负责产品发现。Tauri 客户端固定读取 `products.next-tauri`，验证产品名、状态和专属更新 URL；不解析其他产品节点。
-2. `next-tauri-updater` Release 中的 `latest.json` 是 Tauri Updater 的稳定静态清单，包含版本、发布日期、发行说明、Release URL，以及 macOS x64/arm64、Windows x64、Linux x64 的下载 URL 与 updater 签名。
-3. `next-tauri-v{version}` 首先生成 Draft Pre-release。只有人工发布后，`next-tauri-promote-update.yml` 才验证所有公开资产 URL、提升 `latest.json`，随后只更新根清单的 `products.next-tauri`。
-4. 提升脚本拒绝把稳定通道指向低于现有最高版本的 Release；相同版本允许幂等重试。
-5. Tauri Release 和 updater 通道始终使用 `--latest=false`，不竞争仓库级 `Latest`。
+1. Tauri 客户端固定读取根清单的 `products.next-tauri`，验证名称、状态和专属更新地址。按语义版本筛选比当前版本新的记录并汇总说明。稳定版跳过预发布，预发布版也可升级至稳定版。
+2. 从选定标签的 `latest.json` 读取平台、架构和包型对应的签名、大小和 SHA-512。下载后校验三项才可安装。Linux DEB 使用 `linux-x86_64-deb`，AppImage 使用 `linux-x86_64`。同时维护 `next-tauri-updater/latest.json` 供早期客户端使用。
+3. 推送 `next-tauri-v{version}` 后先验证四个平台的产物和签名，在草稿中上传全部文件，自动公开该版本并直接调用提升工作流。人工发布事件和手动重试复用同一流程。
+4. 提升前校验线上版本、文件大小、摘要、签名文件及公开下载地址。禁止降低更新通道版本，允许重试同一版本。先验证兼容通道已更新，再提交根清单。
+5. Tauri Release 始终使用 `--latest=false`，兼容通道只上传清单，不更改仓库全局 Latest。
 
 ## 结果
 

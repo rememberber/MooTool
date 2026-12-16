@@ -33,6 +33,7 @@ describe('Tauri release asset preparation', () => {
       'darwin-aarch64',
       'darwin-x86_64',
       'linux-x86_64',
+      'linux-x86_64-deb',
       'windows-x86_64'
     ])
     expect(result.updaterManifest.platforms['windows-x86_64'].url).toContain('next-tauri-v1.2.3')
@@ -59,11 +60,43 @@ describe('Tauri release asset preparation', () => {
     })
 
     expect(result.registryRelease.assets).toHaveLength(5)
+    expect(result.registryRelease.prerelease).toBe(false)
+    expect(result.updaterManifest.platforms['linux-x86_64-deb'].url).toMatch(/linux-x64\.deb$/)
+    expect(result.updaterManifest.platforms['linux-x86_64'].url).toMatch(/linux-x64\.AppImage$/)
     await expect(validatePromotion({
       latestPath: join(output, 'latest.json'),
       releasePath: join(output, 'next-tauri-release.json'),
       tag: 'next-tauri-v1.2.3'
     })).resolves.toMatchObject({ release: { version: '1.2.3' } })
+  })
+
+  it('checks the live channel, release assets and target identity before promotion', async () => {
+    const root = await temporaryRoot()
+    const artifactsDirectory = join(root, 'artifacts')
+    const outputDirectory = join(root, 'output')
+    const notesPath = join(root, 'notes.md')
+    await createArtifacts(artifactsDirectory)
+    const version = '1.0.0-rc.10'
+    const tag = `next-tauri-v${version}`
+    await writeFile(notesPath, `# MooTool Next Tauri ${version}\n\nPreview`)
+    const result = await prepareReleaseAssets({ artifactsDirectory, outputDirectory, version, tag, notesPath })
+    expect(result.registryRelease.prerelease).toBe(true)
+    const options = {
+      tag, assetsDirectory: outputDirectory, latestPath: join(outputDirectory, 'latest.json'),
+      releasePath: join(outputDirectory, 'next-tauri-release.json'), currentPath: join(root, 'current.json')
+    }
+    await writeFile(options.currentPath, JSON.stringify({ version: '1.0.0' }))
+    await expect(validatePromotion(options)).rejects.toThrow('downgrade')
+    await writeFile(options.currentPath, JSON.stringify({ version: '1.0.0-rc.9' }))
+    await expect(validatePromotion(options)).resolves.toMatchObject({ release: { version } })
+    const { platforms } = result.updaterManifest
+    await writeFile(options.latestPath, JSON.stringify({
+      ...result.updaterManifest, platforms: { ...platforms, 'darwin-aarch64': platforms['darwin-x86_64'] }
+    }))
+    await expect(validatePromotion(options)).rejects.toThrow('Invalid updater asset')
+    await writeFile(options.latestPath, JSON.stringify(result.updaterManifest))
+    await writeFile(join(outputDirectory, `MooTool-Next-Tauri-${version}-linux-x64.deb`), 'modified')
+    await expect(validatePromotion(options)).rejects.toThrow('SHA-512 mismatch')
   })
 
   it('updates only products.next-tauri and preserves other product nodes', async () => {
@@ -158,7 +191,7 @@ function registryRelease(version: string, assets = registryAssets(version)): Rec
     version,
     title: `MooTool Next Tauri ${version}`,
     notes: 'Tauri only',
-    prerelease: true,
+    prerelease: version.includes('-'),
     releaseUrl: `https://github.com/rememberber/MooTool/releases/tag/next-tauri-v${version}`,
     updaterManifestUrl: UPDATE_MANIFEST_URL,
     assets
@@ -228,6 +261,7 @@ async function createArtifacts(
         ? files.find((file) => file.endsWith('-setup.exe'))
         : files.find((file) => file.endsWith('.AppImage'))
     if (!(options.omitLinuxSignature && target === 'linux-x86_64')) {
+      if (target === 'linux-x86_64') await writeFile(join(directory, 'MooTool_Next_Tauri.deb.sig'), signature)
       await writeFile(join(directory, `${updater}.sig`), `${signature}\n`)
     }
   }

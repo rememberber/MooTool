@@ -15,13 +15,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: next-tauri-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  group: next-tauri-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   prepare:
     name: Validate independent release
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: refs/tags/${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           fetch-depth: 0
       - id: release
         name: Validate tag, versions, and release notes
@@ -48,6 +48,8 @@ jobs:
           package_version="$(node -p "require('./next-tauri/package.json').version")"
           test "${version}" = "${package_version}" || { echo "Tag version ${version} differs from package ${package_version}" >&2; exit 1; }
           test -f "next-tauri/release-notes/${version}.md"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${tag}^{commit}")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
           node next-tauri/scripts/check-release-boundaries.mjs
           printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
           printf 'version=%s\n' "${version}" >> "${GITHUB_OUTPUT}"
@@ -77,17 +79,14 @@ jobs:
     defaults:
       run:
         working-directory: next-tauri
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-      WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
       - name: Require the independent updater signing key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -112,9 +111,15 @@ jobs:
           workspaces: next-tauri/src-tauri
       - run: npm ci
       - run: npm run check
+        env:
+          RUST_TEST_THREADS: '1'
       - name: Import optional Windows Authenticode certificate
         if: runner.os == 'Windows'
-        shell: powershell
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)) {
             Write-Warning 'WINDOWS_CERTIFICATE is not configured; Windows bundles will be unsigned at the operating-system layer.'
@@ -154,7 +159,15 @@ jobs:
             *) echo "Unsupported release runner: ${RUNNER_OS}" >&2; exit 1 ;;
           esac
           npx tauri build --bundles "${bundles}"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            deb="$(find src-tauri/target/release/bundle/deb -name '*.deb' -type f -print -quit)"
+            test -n "$deb"
+            if [[ ! -s "$deb.sig" ]]; then npx tauri signer sign "$deb"; fi
+            test -s "$deb.sig"
+          fi
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
@@ -262,6 +275,7 @@ jobs:
             next-tauri/src-tauri/target/release/bundle/**/*.AppImage
             next-tauri/src-tauri/target/release/bundle/**/*.AppImage.sig
             next-tauri/src-tauri/target/release/bundle/**/*.deb
+            next-tauri/src-tauri/target/release/bundle/**/*.deb.sig
             next-tauri/src-tauri/target/release/bundle/**/*.rpm
             next-tauri/src-tauri/target/release/bundle/**/*.msi
             next-tauri/src-tauri/target/release/bundle/**/*.msi.sig
@@ -270,18 +284,18 @@ jobs:
             next-tauri/reports/release/${{ matrix.target }}.json
           if-no-files-found: error
 
-  draft-release:
-    name: Create independent draft pre-release
+  publish:
+    name: Verify and publish independent release
     needs:
       - prepare
       - build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
       - uses: actions/download-artifact@v4
         with:
           pattern: MooTool-Next-Tauri-*
@@ -295,7 +309,22 @@ jobs:
           --tag '${{ needs.prepare.outputs.tag }}'
           --notes '${{ needs.prepare.outputs.notes }}'
           --pub-date '${{ needs.prepare.outputs.pub_date }}'
-      - name: Create draft without changing repository Latest
+      - name: Verify package hashes and signatures before publication
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          node next-tauri/scripts/prepare-release-assets.mjs validate-promotion \
+            --latest release-assets/latest.json --release release-assets/next-tauri-release.json \
+            --tag "$RELEASE_TAG" --assets release-assets
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          public_key="$(jq -r '.plugins.updater.pubkey' next-tauri/src-tauri/tauri.conf.json | base64 -d | tail -1)"
+          for signature in release-assets/*.sig; do
+            base64 -d "$signature" > "$RUNNER_TEMP/update.minisig"
+            minisign -Vm "${signature%.sig}" -P "$public_key" -x "$RUNNER_TEMP/update.minisig"
+          done
+      - name: Stage assets then publish without changing repository Latest
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
@@ -304,9 +333,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "${RELEASE_TAG}" --json isDraft --jq '.isDraft' > existing-draft 2>/dev/null; then
-            test "$(cat existing-draft)" = 'true' || { echo "Refusing to overwrite published release ${RELEASE_TAG}" >&2; exit 1; }
+          prerelease="$(jq -r '.prerelease' release-assets/next-tauri-release.json)"
+          if gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' > existing-draft 2>/dev/null; then
+            test "$(cat existing-draft)" = 'true' || { echo "Refusing to overwrite published release $RELEASE_TAG" >&2; exit 1; }
           else
-            gh release create "${RELEASE_TAG}" --draft --prerelease --latest=false --title "MooTool Next Tauri ${RELEASE_VERSION}" --notes-file "${RELEASE_NOTES}"
+            gh release create "$RELEASE_TAG" --verify-tag --draft --prerelease="$prerelease" --latest=false --title "MooTool Next Tauri $RELEASE_VERSION" --notes-file "$RELEASE_NOTES"
           fi
-          gh release upload "${RELEASE_TAG}" release-assets/* --clobber
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort > uploaded
+          find release-assets -type f -printf '%f\n' | sort | diff -u uploaded -
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease="$prerelease" --latest=false --notes-file "$RELEASE_NOTES"
+
+  # A release published by GITHUB_TOKEN does not trigger a separate release workflow.
+  promote:
+    needs: [prepare, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/next-tauri-promote-update.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}

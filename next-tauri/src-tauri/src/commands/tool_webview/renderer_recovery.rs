@@ -13,7 +13,7 @@ use crate::{
     state::{RendererExitAction, ToolWebviewManager},
 };
 
-use super::{PRODUCT_TOOLS, release_tool_session_resources, require_shell, tool_webview};
+use super::{release_tool_session_resources, require_shell, tool_webview};
 
 const RECOVERY_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -21,7 +21,7 @@ const RECOVERY_TIMEOUT: Duration = Duration::from_secs(15);
 pub fn web_content_terminated(webview: &Webview) {
     let app = webview.app_handle();
     if let Some(tool_id) = ManagedToolId::from_webview_label(webview.label())
-        && PRODUCT_TOOLS.contains(&tool_id)
+        && super::PRODUCT_TOOLS.contains(&tool_id)
         && let Some(instance) = app.state::<ToolWebviewManager>().instance(tool_id)
     {
         queue_renderer_exit(app.clone(), tool_id, instance);

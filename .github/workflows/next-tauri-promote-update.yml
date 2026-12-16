@@ -1,6 +1,17 @@
 name: Promote MooTool Next Tauri Update
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published next-tauri-v* tag to promote or retry
+        required: true
+        type: string
   release:
     types:
       - published
@@ -15,11 +26,11 @@ concurrency:
 jobs:
   promote:
     name: Promote published Tauri release
-    if: startsWith(github.event.release.tag_name, 'next-tauri-v')
-    runs-on: ubuntu-22.04
+    if: startsWith(inputs.tag || github.event.release.tag_name, 'next-tauri-v')
+    runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
       UPDATE_CHANNEL_TAG: next-tauri-updater
       UPDATE_CHANNEL_URL: https://github.com/rememberber/MooTool/releases/download/next-tauri-updater/latest.json
     steps:
@@ -31,55 +42,62 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test '${{ github.event.release.draft }}' = 'false'
-          test '${{ github.event.release.prerelease }}' = 'true'
-      - name: Download and validate promotion metadata
+          [[ "$RELEASE_TAG" =~ ^next-tauri-v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease > release-status.json
+          jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == false' release-status.json
+      - name: Verify public downloads before changing either update feed
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p promotion
-          gh release download "${RELEASE_TAG}" --pattern latest.json --pattern next-tauri-release.json --dir promotion
+          gh release download "$RELEASE_TAG" --dir promotion
+          gh release download "$UPDATE_CHANNEL_TAG" --pattern latest.json --output current.json
           node next-tauri/scripts/prepare-release-assets.mjs validate-promotion \
-            --latest promotion/latest.json \
-            --release promotion/next-tauri-release.json \
-            --tag "${RELEASE_TAG}"
-      - name: Verify every published installer and updater URL
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            jq -r '.platforms[].url' promotion/latest.json
-            jq -r '.assets[].url' promotion/next-tauri-release.json
-          } | sort -u | while IFS= read -r asset_url; do
-            curl --fail --head --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 90 "${asset_url}"
+            --latest promotion/latest.json --release promotion/next-tauri-release.json \
+            --tag "$RELEASE_TAG" --current current.json --assets promotion
+          test "$(jq -r .isPrerelease release-status.json)" = "$(jq -r .prerelease promotion/next-tauri-release.json)"
+          for asset in promotion/*; do
+            curl --fail --silent --show-error --head --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 90 \
+              "https://github.com/rememberber/MooTool/releases/download/$RELEASE_TAG/${asset##*/}" >/dev/null
           done
-      - name: Publish the isolated stable updater channel
+          node next-tauri/scripts/prepare-release-assets.mjs update-registry \
+            --manifest update-manifest.json --release promotion/next-tauri-release.json
+      - name: Refresh only Tauri download links in localized READMEs
+        shell: bash
+        run: |
+          node <<'JS'
+          const fs = require('node:fs')
+          const { version, prerelease } = require('./promotion/next-tauri-release.json')
+          const labels = [
+            ['README.md', 'Release candidate', 'Stable release'],
+            ['README_zh_CN.md', '候选预发布版', '稳定版'],
+            ['README_ja.md', 'リリース候補版', '安定版']
+          ]
+          for (const [file, preview, stable] of labels) {
+            const next = fs.readFileSync(file, 'utf8').replace(/^.*\/releases\/tag\/next-tauri-v([\w.-]+).*$/gm,
+              (line, previous) => line.replaceAll(previous, version)
+                .replace(prerelease ? stable : preview, prerelease ? preview : stable)
+                .replace(prerelease ? stable.toLowerCase() : preview.toLowerCase(), (prerelease ? preview : stable).toLowerCase()))
+            fs.writeFileSync(file, next)
+          }
+          JS
+      - name: Publish the isolated updater channel
         shell: bash
         run: |
           set -euo pipefail
-          if ! gh release view "${UPDATE_CHANNEL_TAG}" >/dev/null 2>&1; then
-            gh release create "${UPDATE_CHANNEL_TAG}" \
-              --prerelease \
-              --latest=false \
-              --title 'MooTool Next Tauri Update Channel' \
-              --notes 'Machine-readable signed update metadata for the independent MooTool Next Tauri product line.'
+          if ! cmp -s promotion/latest.json current.json; then
+            gh release upload "$UPDATE_CHANNEL_TAG" promotion/latest.json --clobber
           fi
-          gh release upload "${UPDATE_CHANNEL_TAG}" promotion/latest.json --clobber
-          curl --fail --location --retry 6 --retry-all-errors --connect-timeout 15 --max-time 90 \
-            "${UPDATE_CHANNEL_URL}?run=${GITHUB_RUN_ID}" --output promotion/published-latest.json
-          node -e "const fs=require('fs');const expected=JSON.parse(fs.readFileSync('promotion/latest.json'));const actual=JSON.parse(fs.readFileSync('promotion/published-latest.json'));if(JSON.stringify(expected)!==JSON.stringify(actual))throw new Error('Published updater channel does not match the promoted release')"
-      - name: Activate only products.next-tauri in the root registry
-        run: >-
-          node next-tauri/scripts/prepare-release-assets.mjs update-registry
-          --manifest update-manifest.json
-          --release promotion/next-tauri-release.json
+          curl --fail --silent --show-error --location --retry 6 --retry-all-errors --connect-timeout 15 --max-time 90 \
+            "${UPDATE_CHANNEL_URL}?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --output published-latest.json
+          cmp promotion/latest.json published-latest.json
       - name: Commit and push the Tauri registry node
         shell: bash
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add update-manifest.json
+          git add update-manifest.json README.md README_zh_CN.md README_ja.md
           if git diff --staged --quiet; then
             echo 'products.next-tauri is already up to date'
             exit 0

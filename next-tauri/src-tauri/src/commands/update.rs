@@ -4,10 +4,13 @@ use std::{
     time::Duration,
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use reqwest::{Client, Url, redirect::Policy};
+use semver::Version;
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha512};
 use tauri::{AppHandle, ipc::Channel};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -89,6 +92,7 @@ impl ProductUpdateManager {
                     current.version == next.version
                         && current.download_url == next.download_url
                         && current.signature == next.signature
+                        && current.raw_json["platforms"] == next.raw_json["platforms"]
                 });
         if !same_download {
             state.prepared = None;
@@ -112,12 +116,88 @@ struct ProductRegistry {
     status: String,
     #[serde(rename = "updaterManifestUrl")]
     updater_manifest_url: Option<String>,
+    #[serde(default)]
+    releases: Vec<RegistryRelease>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RegistryRelease {
+    version: String,
+    prerelease: bool,
+    notes: String,
 }
 
 #[derive(Debug)]
 enum ProductFeed {
     Inactive,
-    Active(Url),
+    Active(Vec<RegistryRelease>),
+}
+
+fn select_release(current: &Version, releases: Vec<RegistryRelease>) -> Option<(Version, String)> {
+    let mut eligible: Vec<_> = releases
+        .into_iter()
+        .filter_map(|release| {
+            let version = Version::parse(&release.version).ok()?;
+            if release.prerelease == version.pre.is_empty()
+                || (current.pre.is_empty() && release.prerelease)
+                || !version.cmp_precedence(current).is_gt()
+            {
+                return None;
+            }
+            Some((version, release.notes))
+        })
+        .collect();
+    eligible.sort_by(|a, b| b.0.cmp_precedence(&a.0));
+    let (target, _) = eligible.first()?;
+    let notes = if eligible.len() == 1 {
+        eligible[0].1.clone()
+    } else {
+        eligible
+            .iter()
+            .map(|(version, notes)| format!("## {version}\n\n{notes}"))
+            .collect::<Vec<_>>()
+            .join("\n\n---\n\n")
+    };
+    Some((target.clone(), limit_release_notes(&notes)))
+}
+
+fn package_metadata<'a>(version: &str, url: &Url, raw: &'a Value) -> AppResult<&'a Value> {
+    let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => ("darwin-aarch64", "mac-arm64.app.tar.gz"),
+        ("macos", "x86_64") => ("darwin-x86_64", "mac-x64.app.tar.gz"),
+        ("windows", "x86_64") => ("windows-x86_64", "win-x64-setup.exe"),
+        ("linux", "x86_64") if url.path().ends_with(".deb") => {
+            ("linux-x86_64-deb", "linux-x64.deb")
+        }
+        ("linux", "x86_64") => ("linux-x86_64", "linux-x64.AppImage"),
+        _ => return Err(update_error("Unsupported update platform")),
+    };
+    let expected = format!(
+        "{RELEASES_URL}/download/next-tauri-v{version}/MooTool-Next-Tauri-{version}-{}",
+        target.1
+    );
+    let metadata = &raw["platforms"][target.0];
+    if url.as_str() != expected
+        || metadata["url"] != expected
+        || metadata["size"].as_u64().unwrap_or_default() == 0
+        || metadata["sha512"]
+            .as_str()
+            .is_none_or(|hash| hash.len() != 88)
+    {
+        return Err(update_error(
+            "Unexpected Tauri update asset or integrity metadata",
+        ));
+    }
+    Ok(metadata)
+}
+
+fn verify_download(metadata: &Value, bytes: &[u8]) -> AppResult<()> {
+    if metadata["size"].as_u64() != Some(bytes.len() as u64)
+        || metadata["sha512"] != STANDARD.encode(Sha512::digest(bytes))
+    {
+        return Err(update_error("Update size or SHA-512 mismatch"));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -128,11 +208,20 @@ pub async fn check_for_product_update(
     let _checking = manager.begin(UpdateOperation::Checking)?;
     let current_version = app.package_info().version.to_string();
     let feed = fetch_product_feed().await?;
-    let ProductFeed::Active(endpoint) = feed else {
+    let ProductFeed::Active(releases) = feed else {
         manager.replace_pending(None)?;
         return Ok(ProductUpdateCheck::inactive(current_version));
     };
 
+    let Some((target, notes)) = select_release(&app.package_info().version, releases) else {
+        manager.replace_pending(None)?;
+        return Ok(ProductUpdateCheck::up_to_date(current_version));
+    };
+    // Pin the selected release. A newer RC may already be on the legacy rolling feed.
+    let endpoint = Url::parse(&format!(
+        "{RELEASES_URL}/download/next-tauri-v{target}/latest.json"
+    ))
+    .map_err(update_error)?;
     let updater = app
         .updater_builder()
         .endpoints(vec![endpoint])
@@ -146,11 +235,17 @@ pub async fn check_for_product_update(
         return Ok(ProductUpdateCheck::up_to_date(current_version));
     };
 
+    if update.version != target.to_string() {
+        return Err(update_error(
+            "Updater version does not match the product registry",
+        ));
+    }
+    package_metadata(&update.version, &update.download_url, &update.raw_json)?;
     let mut result = ProductUpdateCheck {
         status: ProductUpdateStatus::Available,
         current_version,
         latest_version: Some(update.version.clone()),
-        release_notes: update.body.as_deref().map(limit_release_notes),
+        release_notes: Some(notes),
         published_at: update_publication_date(update.date)?,
         release_url: Some(update_release_url(&update)),
         download_file_name: update
@@ -223,6 +318,8 @@ async fn download_signed_package(
         }
         result = download => result.map_err(update_error)?,
     };
+    let metadata = package_metadata(&update.version, &update.download_url, &update.raw_json)?;
+    verify_download(metadata, &bytes)?;
     manager.lock()?.prepared = Some(bytes.into());
     send_event(on_event, ProductUpdateEvent::Ready);
     Ok(())
@@ -413,14 +510,7 @@ fn product_feed_from_registry(mut registry: UpdateRegistry) -> AppResult<Product
             false,
         ));
     }
-    let endpoint = Url::parse(&endpoint).map_err(|error| {
-        AppError::new(
-            "update_manifest_invalid",
-            format!("The next-tauri updater manifest URL is invalid: {error}"),
-            false,
-        )
-    })?;
-    Ok(ProductFeed::Active(endpoint))
+    Ok(ProductFeed::Active(product.releases))
 }
 
 async fn read_limited(response: reqwest::Response, limit: usize) -> AppResult<Vec<u8>> {
@@ -519,6 +609,43 @@ mod tests {
     }
 
     #[test]
+    fn selects_only_newer_versions_in_channel_and_collects_skipped_notes() {
+        let releases = || {
+            ["1.0.1", "1.0.0", "1.0.2-rc.9", "1.0.2-rc.10", "0.9.9"]
+                .into_iter()
+                .map(|v| RegistryRelease {
+                    version: v.into(),
+                    prerelease: v.contains('-'),
+                    notes: format!("changes for {v}"),
+                })
+                .collect()
+        };
+        let (target, notes) = select_release(&Version::new(1, 0, 0), releases()).unwrap();
+        assert_eq!(target, Version::new(1, 0, 1));
+        assert_eq!(notes, "changes for 1.0.1");
+        assert!(select_release(&target, releases()).is_none());
+        let current = Version::parse("1.0.0-rc.1").unwrap();
+        let (target, notes) = select_release(&current, releases()).unwrap();
+        assert_eq!(target.to_string(), "1.0.2-rc.10");
+        assert!(notes.starts_with("## 1.0.2-rc.10"));
+        assert!(notes.contains("changes for 1.0.2-rc.9"));
+        assert!(notes.ends_with("changes for 1.0.0"));
+        assert!(!notes.contains("0.9.9"));
+    }
+
+    #[test]
+    fn download_requires_matching_length_and_digest() {
+        let bytes = b"signed installer";
+        let metadata = serde_json::json!({
+            "size": bytes.len(),
+            "sha512": STANDARD.encode(Sha512::digest(bytes))
+        });
+        assert!(verify_download(&metadata, bytes).is_ok());
+        assert!(verify_download(&metadata, b"signed installe").is_err());
+        assert!(verify_download(&metadata, b"signed installeR").is_err());
+    }
+
+    #[test]
     fn check_download_and_install_operations_do_not_overlap() {
         let manager = ProductUpdateManager::default();
         let check = manager.begin(UpdateOperation::Checking).unwrap();
@@ -545,7 +672,7 @@ mod tests {
     fn active_product_accepts_only_the_tauri_channel_endpoint() {
         let feed = product_feed_from_registry(registry("active", Some(UPDATE_MANIFEST_URL)))
             .expect("active feed");
-        assert!(matches!(feed, ProductFeed::Active(url) if url.as_str() == UPDATE_MANIFEST_URL));
+        assert!(matches!(feed, ProductFeed::Active(releases) if releases.is_empty()));
         let error = product_feed_from_registry(registry(
             "active",
             Some("https://example.invalid/electron.json"),

@@ -8,8 +8,8 @@ export function prepareReleaseAssets(options: {
   notesPath: string
   publishedAt?: string
 }): Promise<{
-  updaterManifest: { version: string; platforms: Record<string, { signature: string; url: string }> }
-  registryRelease: { assets: Array<{ url: string }> }
+  updaterManifest: { version: string; platforms: Record<string, { signature: string; url: string; sha512: string; size: number }> }
+  registryRelease: { prerelease: boolean; assets: Array<{ url: string }> }
 }>
 export function updateProductManifest(options: { manifestPath: string; releasePath: string }): Promise<unknown>
-export function validatePromotion(options: { latestPath: string; releasePath: string; tag: string }): Promise<unknown>
+export function validatePromotion(options: { latestPath: string; releasePath: string; tag: string; assetsDirectory?: string; currentPath?: string }): Promise<unknown>
