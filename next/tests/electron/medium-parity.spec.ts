@@ -182,6 +182,7 @@ test('SVG worker reports per-file failures, supports cancellation and compressio
     await page.getByRole('button', { name: '开始处理', exact: true }).click()
     const progress = page.getByRole('dialog', { name: '图片处理进度' })
     await expect(progress).toContainText('成功 2，失败 0')
-    await expect(progress.getByRole('button', { name: '关闭', exact: true })).toBeEnabled()
+    await expect(progress).toContainText('处理完成')
+    await expect(progress.locator('.dialog__footer')).toHaveCount(0)
   } finally { await app.close(); await rm(directory, { recursive: true, force: true }) }
 })

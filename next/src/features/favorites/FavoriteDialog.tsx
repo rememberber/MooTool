@@ -35,7 +35,7 @@ export function FavoriteDialog({ kind, open, currentValue, onClose, onApply }: {
   }
 
   return (
-    <Dialog title={t('favorite.title')} open={open} width={620} onClose={onClose} footer={<button className="dialog-button" type="button" onClick={onClose}>{t('common.close')}</button>}>
+    <Dialog title={t('favorite.title')} open={open} width={620} onClose={onClose}>
       <div className="favorite-create">
         <input value={name} aria-label={t('common.name')} placeholder={t('favorite.namePlaceholder')} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void save() }} />
         <button className="dialog-button dialog-button--primary" type="button" disabled={!name.trim() || !currentValue.trim()} onClick={() => { void save() }}><Star size={14} />{t('favorite.add')}</button>

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Clock3, Copy, Expand, History, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleX, Clock3, Copy, Expand, History } from 'lucide-react'
 import { useEffect, useMemo, useReducer } from 'react'
 import { createPortal } from 'react-dom'
 import { useToolActivity } from '@/shared/components/ToolActivity'
@@ -194,7 +194,7 @@ function ClockOverlay({ now, zone, onClose }: { now: number; zone: string; onClo
   if (!toolActive) return null
   return createPortal(
     <div className="clock-overlay">
-      <button type="button" aria-label={t('time.clock.close')} onClick={onClose}><X size={18} /></button>
+      <button type="button" aria-label={t('time.clock.close')} onClick={onClose}><CircleX size={20} /></button>
       <span>{zone}</span>
       <strong>{time}</strong>
       <time>{date}</time>

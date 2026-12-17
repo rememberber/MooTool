@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Info, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleX, Info } from 'lucide-react'
 import {
   createContext,
   use,
@@ -122,7 +122,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 aria-label={t('common.toast.dismiss')}
                 onClick={() => dismiss(toast.id)}
               >
-                <X size={15} />
+                <CircleX size={16} />
               </button>
               </div>
             </div>

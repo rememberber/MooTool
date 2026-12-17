@@ -46,8 +46,9 @@ async function processResize() {
   await resizeDialog().getByRole('button', { name: '开始处理', exact: true }).click()
   const progress = page.getByRole('dialog', { name: '图片处理进度' })
   await expect(progress).toContainText('失败 0')
-  await expect(progress.getByRole('button', { name: '关闭', exact: true })).toBeEnabled()
-  await progress.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(progress).toContainText('处理完成')
+  await expect(progress.locator('.dialog__footer')).toHaveCount(0)
+  await progress.getByRole('button', { name: '关闭 图片处理进度', exact: true }).click()
 }
 async function pixels(name: string) {
   return page.evaluate(async name => {

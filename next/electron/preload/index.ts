@@ -8,6 +8,7 @@ import type { RegexInput, RegexResult } from '../../src/shared/contracts/regex'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   AppNavigationEvent,
+  MessageDialogOptions,
   AppPaths,
   ExternalPageId,
   RuntimeStatus,
@@ -67,6 +68,9 @@ contextBridge.exposeInMainWorld('mootool', {
   onGlobalShortcutStatusChange: (callback: (status: GlobalShortcutStatus) => void) => subscribe('shortcuts:global-status-changed', callback),
   updateSettings: (patch: SettingsPatch): Promise<AppSettings> => ipcRenderer.invoke('settings:update', patch),
   openSettings: (category?: string): Promise<void> => ipcRenderer.invoke('settings:open', category),
+  getMessageDialog: (): Promise<MessageDialogOptions> => ipcRenderer.invoke('message-dialog:get'),
+  showMessageDialog: (height: number): void => ipcRenderer.send('message-dialog:ready', height),
+  respondToMessageDialog: (confirm: boolean): void => ipcRenderer.send('message-dialog:respond', confirm),
   dismissWindow: (): Promise<void> => ipcRenderer.invoke('window:dismiss'),
   getSecretStatus: (key: SecretKey): Promise<SecretStatus> => ipcRenderer.invoke('secret:status', key),
   setSecret: (key: SecretKey, value: string): Promise<SecretStatus> => ipcRenderer.invoke('secret:set', key, value),

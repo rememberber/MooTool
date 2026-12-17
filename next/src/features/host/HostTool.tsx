@@ -344,7 +344,7 @@ export function HostTool() {
           <input autoFocus value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && renameValue.trim()) void submitRenameProfile() }} />
         </label>
       </Dialog>
-      <Dialog title={t('host.current')} open={systemDialogOpen} width={820} onClose={() => setSystemDialogOpen(false)} footer={<><button className="dialog-button" type="button" disabled={!systemHosts} onClick={() => { if (systemHosts) void actions.copy(systemHosts.content) }}><CopyIcon />{t('common.action.copy')}</button><button className="dialog-button" type="button" onClick={() => setSystemDialogOpen(false)}>{t('common.close')}</button></>}><div className="system-hosts-meta"><code>{systemHosts?.path}</code><span>{systemHosts?.writable ? t('host.writable') : t('host.requiresPrivilege')}</span></div><textarea className="system-hosts-view" readOnly value={systemHosts?.content ?? ''} /></Dialog>
+      <Dialog title={t('host.current')} open={systemDialogOpen} width={820} onClose={() => setSystemDialogOpen(false)} footer={<button className="dialog-button" type="button" disabled={!systemHosts} onClick={() => { if (systemHosts) void actions.copy(systemHosts.content) }}><CopyIcon />{t('common.action.copy')}</button>}><div className="system-hosts-meta"><code>{systemHosts?.path}</code><span>{systemHosts?.writable ? t('host.writable') : t('host.requiresPrivilege')}</span></div><textarea className="system-hosts-view" readOnly value={systemHosts?.content ?? ''} /></Dialog>
     </section>
   )
 }

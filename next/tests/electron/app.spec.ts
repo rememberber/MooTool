@@ -547,6 +547,10 @@ test('formats JSON and completes history and Vault workflows', async () => {
     const panelRect = actions.closest('.vault-panel')!.getBoundingClientRect()
     return actionsRect.left >= panelRect.left && actionsRect.right <= panelRect.right
   })).toBe(true)
+  if (!await mainPage.locator('.json-layout .inspector-panel').isVisible()) {
+    await mainPage.locator('.editor-toolbar').getByRole('button', { name: '更多工具', exact: true }).click()
+  }
+  await expect(mainPage.locator('.json-layout .inspector-panel')).toBeVisible()
   const initialVaultWidth = await jsonVault.evaluate((element) => element.getBoundingClientRect().width)
   const firstDivider = mainPage.locator('.json-layout .pane-resizer').first()
   await expect.poll(() => firstDivider.evaluate((element) => getComputedStyle(element, '::after').opacity)).toBe('0')
@@ -628,15 +632,16 @@ test('formats JSON and completes history and Vault workflows', async () => {
   await mainPage.getByRole('button', { name: '历史', exact: true }).click()
   await expect(mainPage.getByRole('dialog', { name: '历史记录' })).toBeVisible()
   await expect(mainPage.locator('.history-item')).toHaveCount(1)
-  await mainPage.locator('.dialog__footer').getByRole('button', { name: '关闭' }).click()
+  await expect(mainPage.getByRole('dialog').getByRole('button', { name: '关闭', exact: true })).toHaveCount(0)
+  await mainPage.getByRole('button', { name: '关闭 历史记录', exact: true }).click()
 
   await mainPage.getByRole('button', { name: '新建片段' }).click()
   await mainPage.getByLabel('文件名或相对路径').fill('e2e-sample')
   await mainPage.getByRole('button', { name: '创建', exact: true }).click()
-  const vaultNode = mainPage.locator('.vault-node').filter({ hasText: 'e2e-sample.json' })
+  const vaultNode = mainPage.locator('.vault-node[data-path="e2e-sample.json"]')
   await expect(vaultNode).toBeVisible()
   await expect(vaultNode).toHaveCSS('font-size', '13px')
-  await expect.poll(() => vaultNode.locator('svg').evaluate((icon) => icon.getBoundingClientRect().width)).toBe(16)
+  await expect(vaultNode).toHaveAccessibleName('e2e-sample')
 
   await editor.fill('{"saved":true}')
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe('{"saved":true}')
@@ -657,7 +662,7 @@ test('formats JSON and completes history and Vault workflows', async () => {
   const deleteVaultDialog = mainPage.getByRole('dialog', { name: '确认操作' })
   await expect(deleteVaultDialog).toContainText('确定删除')
   await deleteVaultDialog.getByRole('button', { name: '删除', exact: true }).click()
-  await expect(mainPage.locator('.vault-node').filter({ hasText: 'e2e-sample.json' })).toHaveCount(0)
+  await expect(vaultNode).toHaveCount(0)
 })
 
 test('resizes the JSON more-tools pane with collapsed navigation at a compact window width', async () => {
@@ -783,11 +788,12 @@ test('initializes the JSON Vault Git repository and commits a snippet', async ()
   await mainPage.getByRole('button', { name: '打开 Git 面板' }).click()
   const gitDialog = mainPage.getByRole('dialog', { name: 'JSON Vault Git' })
   await expect(gitDialog).toBeVisible()
+  await expect(gitDialog.locator('.dialog__footer')).toHaveCount(0)
   const initButton = gitDialog.getByRole('button', { name: '初始化 Git' })
   await expect(initButton).toBeVisible()
   await initButton.click()
   await expect(gitDialog.getByText(/^分支 /)).toBeVisible()
-  await gitDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await gitDialog.getByRole('button', { name: '关闭 JSON Vault Git', exact: true }).click()
 
   await mainPage.getByRole('button', { name: '新建片段' }).click()
   await mainPage.getByLabel('文件名或相对路径').fill('git-sample')
@@ -802,7 +808,7 @@ test('initializes the JSON Vault Git repository and commits a snippet', async ()
   await gitDialog.getByRole('button', { name: '提交全部变更' }).click()
   await gitDialog.getByRole('tab', { name: '提交历史' }).click()
   await expect(gitDialog.locator('.git-list-item').filter({ hasText: 'MooTool JSON checkpoint' }).first()).toBeVisible()
-  await gitDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await gitDialog.getByRole('button', { name: '关闭 JSON Vault Git', exact: true }).click()
 })
 
 test('opens settings as a workspace page and synchronizes appearance changes', async () => {
@@ -1016,7 +1022,7 @@ test('runs P3 regex, Cron and text Diff workflows with persistent favorites', as
   await mainPage.getByRole('button', { name: '收藏夹' }).click()
   const regexFavorites = mainPage.getByRole('dialog', { name: '收藏夹' })
   await regexFavorites.getByLabel('名称').fill('E2E regex')
-  await regexFavorites.getByRole('button', { name: '收藏当前内容' }).click()
+  await regexFavorites.getByRole('button', { name: '保存', exact: true }).click()
   await expect(regexFavorites.locator('.favorite-item')).toContainText('E2E regex')
   await regexFavorites.getByRole('button', { name: '关闭' }).click()
 
@@ -1027,7 +1033,7 @@ test('runs P3 regex, Cron and text Diff workflows with persistent favorites', as
   await mainPage.getByRole('button', { name: '收藏夹' }).click()
   const cronFavorites = mainPage.getByRole('dialog', { name: '收藏夹' })
   await cronFavorites.getByLabel('名称').fill('E2E hourly')
-  await cronFavorites.getByRole('button', { name: '收藏当前内容' }).click()
+  await cronFavorites.getByRole('button', { name: '保存', exact: true }).click()
   await expect(cronFavorites.locator('.favorite-item')).toContainText('E2E hourly')
   await cronFavorites.getByRole('button', { name: '关闭' }).click()
 
@@ -1329,7 +1335,7 @@ test('runs P5 HTTP requests and persists the request collection', async () => {
     const historyDialog = mainPage.getByRole('dialog', { name: '请求历史' })
     await expect(historyDialog).toBeVisible()
     await expect(historyDialog.locator('.http-history-list article')).not.toHaveCount(0)
-    await historyDialog.getByRole('button', { name: '关闭', exact: true }).click()
+    await historyDialog.getByRole('button', { name: '关闭 HTTP 请求历史', exact: true }).click()
     await mainPage.getByRole('button', { name: '切换为上下布局', exact: true }).click()
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
@@ -1570,6 +1576,7 @@ test('runs P6 Quick Note Vault, Markdown preview and Git workflows', async () =>
   await mainPage.getByRole('button', { name: 'Git 同步' }).click()
   const gitDialog = mainPage.getByRole('dialog', { name: '随手记 Vault Git' })
   await expect(gitDialog).toBeVisible()
+  await expect(gitDialog.locator('.dialog__footer')).toHaveCount(0)
   const initButton = gitDialog.getByRole('button', { name: '初始化 Git' })
   if (await initButton.isVisible()) await initButton.click()
   await expect(gitDialog.getByText(/^分支 /)).toBeVisible()
@@ -1894,7 +1901,7 @@ test('runs and stops P6 Node.js code with persistent history', async () => {
   await mainPage.getByRole('button', { name: '运行历史' }).click()
   const historyDialog = mainPage.getByRole('dialog', { name: '历史记录' })
   await expect(historyDialog.locator('.history-item')).not.toHaveCount(0)
-  await historyDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await historyDialog.getByRole('button', { name: '关闭 历史记录', exact: true }).click()
 
   await editor.fill('setInterval(() => console.log("tick"), 50)')
   await mainPage.getByRole('button', { name: '运行', exact: true }).click()

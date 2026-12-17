@@ -1,4 +1,4 @@
-import { Minus, Plus, X } from 'lucide-react'
+import { CircleX, Minus, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { pinnedImageToolbarHeight, type PinnedImage } from '@/shared/contracts/images'
 import { useI18n } from '@/shared/i18n/I18nProvider'
@@ -27,7 +27,7 @@ export function PinnedImageWindow() {
         <span title={image?.name}>{image?.name}</span>
         <button type="button" aria-label={t('image.zoomOut')} title={t('image.zoomOut')} onClick={() => { void window.mootool.zoomPinnedImage(-1) }}><Minus size={14} /></button>
         <button type="button" aria-label={t('image.zoomIn')} title={t('image.zoomIn')} onClick={() => { void window.mootool.zoomPinnedImage(1) }}><Plus size={14} /></button>
-        <button className="pinned-image-window__close" type="button" aria-label={t('common.close')} title={t('common.close')} onClick={() => { void window.mootool.closePinnedImage() }}><X size={15} /></button>
+        <button className="pinned-image-window__close" type="button" aria-label={t('common.close')} title={t('common.close')} onClick={() => { void window.mootool.closePinnedImage() }}><CircleX size={16} /></button>
       </header>
       <div className="pinned-image-window__preview" onWheel={event => {
         if (event.deltaY !== 0) void window.mootool.zoomPinnedImage(event.deltaY < 0 ? 1 : -1)

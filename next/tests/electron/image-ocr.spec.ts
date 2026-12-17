@@ -102,7 +102,7 @@ test('cancels pending work and ignores late results after cancellation and closi
   await app.evaluate(() => (globalThis as typeof globalThis & { __lateOcr?: () => void }).__lateOcr?.())
   await expect(editor()).toHaveValue('当前识别结果')
   await dialog().getByRole('button', { name: '重新识别', exact: true }).click()
-  await dialog().getByRole('button', { name: '关闭', exact: true }).click()
+  await dialog().getByRole('button', { name: '关闭 识别文字', exact: true }).click()
   await expect(dialog()).toHaveCount(0)
   await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { __ocrCancelled?: number }).__ocrCancelled)).toBe(2)
   await app.evaluate(() => (globalThis as typeof globalThis & { __lateOcr?: () => void }).__lateOcr?.())

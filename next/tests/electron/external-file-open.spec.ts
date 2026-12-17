@@ -35,10 +35,10 @@ for (const nativeViews of ['0', '1']) test('OS file opening imports copies and p
       await expect.poll(() => app.context().pages().some(item => new URL(item.url() || 'about:blank').searchParams.get('toolId') === id)).toBe(true)
       return app.context().pages().find(item => new URL(item.url() || 'about:blank').searchParams.get('toolId') === id)!
     }
-    const open = async (path: string, response: number, secondInstance = false) => {
+    const open = async (path: string, response: number | null, secondInstance = false) => {
       await app.evaluate(({ app }, input) => {
         const state = globalThis as typeof globalThis & { fileOpenResponses: number[] }
-        state.fileOpenResponses.push(input.response)
+        if (input.response !== null) state.fileOpenResponses.push(input.response)
         if (!input.secondInstance) app.emit('open-file', { preventDefault() {} }, input.path)
       }, { path, response, secondInstance })
       if (secondInstance) {
@@ -79,9 +79,16 @@ for (const nativeViews of ['0', '1']) test('OS file opening imports copies and p
     await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { fileOpenResponses: number[] }).fileOpenResponses.length)).toBe(0)
     expect(await page.evaluate(() => window.mootool.listQuickNotes())).toEqual(before)
 
-    // Failures do not block the next document; errors also use native dialogs.
-    await open(join(root, 'missing.json'), 2)
-    await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { fileOpenResponses: number[] }).fileOpenResponses.length)).toBe(0)
+    // The queue resumes after dismissing the error, including over native tool views.
+    const errorWindow = app.waitForEvent('window')
+    await open(join(root, 'missing.json'), null)
+    const errorPage = await errorWindow
+    const errorDialog = errorPage.getByRole('dialog', { name: '用 MooTool 打开文件' })
+    await expect(errorDialog).toContainText('missing.json')
+    await expect(errorDialog.locator('.dialog__footer')).toHaveCount(0)
+    const window = await app.browserWindow(errorPage)
+    await window.evaluate(window => window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }))
+    await expect.poll(() => errorPage.isClosed()).toBe(true)
     await open(source, 0)
     await expect(notes.getByLabel('笔记内容', { exact: true })).toHaveText(payload)
     const importedPath = await notes.locator('.quick-note-tree [aria-selected="true"]').getAttribute('data-path')

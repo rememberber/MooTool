@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify'
 import {
   Check,
   ChevronDown,
+  CircleX,
   Columns2,
   Eye,
   FilePenLine,
@@ -24,8 +25,7 @@ import {
   Trash2,
   UnfoldVertical,
   WandSparkles,
-  WrapText,
-  X
+  WrapText
 } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -1269,7 +1269,7 @@ export function QuickNoteTool() {
 
           {state.quickReplaceOpen && (
             <aside className="quick-replace-panel">
-              <header><strong>{t('quickNote.quickReplace')}</strong><button className="icon-ghost" type="button" aria-label={t('common.close')} onClick={() => update({ quickReplaceOpen: false })}><X size={14} /></button></header>
+              <header><strong>{t('quickNote.quickReplace')}</strong><button className="icon-ghost" type="button" aria-label={t('common.close')} onClick={() => update({ quickReplaceOpen: false })}><CircleX size={16} /></button></header>
               <div className="quick-replace-actions">
                 {quickReplaceActionIds.map((action) => <button type="button" key={action} disabled={!state.note} onClick={() => applyQuickReplace(action)}>{t(`quickNote.quick.${action}` as MessageKey)}</button>)}
               </div>
@@ -1389,7 +1389,7 @@ function DocumentInfoDialog({ open, note, stats, onClose }: { open: boolean; not
     [t('quickNote.characters'), String(stats.characters)]
   ] : []
   return (
-    <Dialog title={t('quickNote.info')} open={open} onClose={onClose} footer={<button className="dialog-button" type="button" onClick={onClose}>{t('common.close')}</button>}>
+    <Dialog title={t('quickNote.info')} open={open} onClose={onClose}>
       <dl className="quick-note-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </Dialog>
   )

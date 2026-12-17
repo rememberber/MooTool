@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleX } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Tooltip } from '@/shared/components/Tooltip'
 import { useI18n } from '@/shared/i18n/I18nProvider'
@@ -127,7 +127,7 @@ export function FindReplaceBar({
         </div>
         <Tooltip content={t('common.close')}>
           <button className="icon-ghost find-replace-bar__close" type="button" aria-label={t('common.close')} onClick={onClose}>
-            <X size={14} />
+            <CircleX size={16} />
           </button>
         </Tooltip>
       </div>

@@ -309,7 +309,6 @@ export function RuntimeTool() {
         title={`${t('runtime.options')} · ${runtimeDisplayName(runtime)}`}
         open={state.optionsOpen}
         onClose={() => update({ optionsOpen: false })}
-        footer={<button className="dialog-button dialog-button--primary" type="button" onClick={() => update({ optionsOpen: false })}>{t('common.close')}</button>}
       >
         <div className="runtime-options-form">
           <label>
