@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { CircleX } from 'lucide-react'
 import { createContext, useContext, useEffectEvent, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useToolActivity } from './ToolActivity'
@@ -68,7 +68,8 @@ export function Dialog({ title, open, onClose, children, footer, width = 640, di
       const preferred = items.find(element => element.hasAttribute('data-dialog-initial-focus'))
         ?? (root.contains(document.activeElement) ? document.activeElement as HTMLElement : null)
         ?? items.find(element => element.closest('.dialog__body') && element.matches('input, select, textarea, [contenteditable="true"]'))
-        ?? items.find(element => element.closest('.dialog__footer')) ?? dialog
+        ?? items.find(element => element.closest('.dialog__footer'))
+        ?? items.find(element => element.matches('.dialog__close')) ?? dialog
       preferred.focus({ preventScroll: true })
     }
     focusInitial()
@@ -114,7 +115,7 @@ export function Dialog({ title, open, onClose, children, footer, width = 640, di
         <section ref={dialogRef} className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ width }}>
           <header className="dialog__header">
             <h2 id={titleId}>{title}</h2>
-            <button className="icon-ghost dialog__close" type="button" aria-label={`${t('common.close')} ${title}`} onClick={onClose}><X size={16} /></button>
+            <button className="icon-ghost dialog__close" type="button" aria-label={`${t('common.close')} ${title}`} onClick={onClose}><CircleX size={20} /></button>
           </header>
           <div className="dialog__body">{children}</div>
           {footer && <footer className="dialog__footer">{footer}</footer>}

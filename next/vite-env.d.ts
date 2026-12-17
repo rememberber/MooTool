@@ -7,7 +7,7 @@ import type { OcrStatus, OcrRequest, OcrResult } from './src/shared/contracts/oc
 import type { ComponentState } from './src/shared/contracts/optionalComponent'
 import type { RegexInput, RegexResult } from './src/shared/contracts/regex'
 
-import type { AppNavigationEvent, AppPaths, ExternalPageId, RuntimeStatus, ToolId, ToolWindowSnapshot, ToolWindowStatus, ToolWorkspaceBounds, WorkspaceState } from './src/shared/contracts/app'
+import type { AppNavigationEvent, MessageDialogOptions, AppPaths, ExternalPageId, RuntimeStatus, ToolId, ToolWindowSnapshot, ToolWindowStatus, ToolWorkspaceBounds, WorkspaceState } from './src/shared/contracts/app'
 import type { AppSettings, SecretKey, SecretStatus, SettingsPatch } from './src/shared/contracts/settings'
 import type { FuncHistoryRecord, HistoryQuery, SaveFuncHistoryInput } from './src/shared/contracts/history'
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from './src/shared/contracts/files'
@@ -60,6 +60,9 @@ declare global {
       onGlobalShortcutStatusChange: (callback: (status: GlobalShortcutStatus) => void) => () => void
       updateSettings: (patch: SettingsPatch) => Promise<AppSettings>
       openSettings: (category?: string) => Promise<void>
+      getMessageDialog: () => Promise<MessageDialogOptions>
+      showMessageDialog: (height: number) => void
+      respondToMessageDialog: (confirm: boolean) => void
       dismissWindow: () => Promise<void>
       getSecretStatus: (key: SecretKey) => Promise<SecretStatus>
       setSecret: (key: SecretKey, value: string) => Promise<SecretStatus>

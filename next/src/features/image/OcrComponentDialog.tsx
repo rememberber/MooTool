@@ -25,7 +25,7 @@ export function OcrComponentDialog({ initial, onClose }: { initial: ComponentSta
     catch { setRequestError(true); setState(value => ({ ...value, status: 'error' })) }
   }
   return <Dialog title={t('image.ocr.component.title')} open onClose={onClose} width={480} footer={<>
-    <button className="dialog-button" type="button" onClick={onClose}>{t(ready ? 'image.ocr.component.later' : 'common.close')}</button>
+    {ready && <button className="dialog-button" type="button" onClick={onClose}>{t('image.ocr.component.later')}</button>}
     <button className="dialog-button dialog-button--primary" type="button" disabled={downloading} onClick={() => {
       if (ready) void window.mootool.restartForOcrComponent().catch(() => setRequestError(true))
       else void download()

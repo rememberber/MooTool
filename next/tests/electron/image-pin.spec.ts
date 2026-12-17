@@ -1,5 +1,4 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import type { MessageBoxOptions } from 'electron'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -123,44 +122,39 @@ test('saves and pins a confirmed screenshot and discards a cancelled selection',
 })
 
 test('restores the workbench after capture source errors and offers macOS permission recovery', async () => {
-  const failures = await app.evaluate(async ({ BrowserWindow, desktopCapturer, dialog, shell, systemPreferences }) => {
-    const workbench = BrowserWindow.getAllWindows()[0]
-    let lastDialog: MessageBoxOptions | undefined
-    let wasVisibleAtDialog = false
-    const openedSettings: string[] = []
-    dialog.showMessageBox = async (windowOrOptions, options?: MessageBoxOptions) => {
-      lastDialog = options ?? windowOrOptions as MessageBoxOptions
-      wasVisibleAtDialog = workbench.isVisible()
-      return { response: 0, checkboxChecked: false }
-    }
-    shell.openExternal = async url => { openedSettings.push(url) }
+  await app.evaluate(({ desktopCapturer, shell }) => {
+    const state = globalThis as typeof globalThis & { openedSettings: string[] }
+    state.openedSettings = []
+    shell.openExternal = async url => { state.openedSettings.push(url) }
     desktopCapturer.getSources = async () => { throw new Error('Failed to get sources.') }
-
-    const results = []
-    const mac = process.platform === 'darwin'
-    for (const permission of mac ? ['granted', 'denied'] as const : ['granted'] as const) {
-      if (mac) systemPreferences.getMediaAccessStatus = () => permission
-      lastDialog = undefined
-      wasVisibleAtDialog = false
-      await workbench.webContents.executeJavaScript('window.mootool.captureAndPinScreen()')
-      results.push({ dialog: lastDialog, wasVisibleAtDialog, openedSettings: [...openedSettings] })
+  })
+  const openedSettings = () => app.evaluate(() => (globalThis as typeof globalThis & { openedSettings: string[] }).openedSettings)
+  const workbench = await app.browserWindow(main)
+  for (const denied of process.platform === 'darwin' ? [false, true] : [false]) {
+    if (process.platform === 'darwin') await app.evaluate(({ systemPreferences }, denied) => {
+      systemPreferences.getMediaAccessStatus = () => denied ? 'denied' : 'granted'
+    }, denied)
+    const pendingWindow = app.waitForEvent('window')
+    const capture = main.evaluate(() => window.mootool.captureAndPinScreen())
+    const message = await pendingWindow
+    const dialog = message.getByRole('dialog', { name: '截图' })
+    await expect(dialog).toBeVisible()
+    expect(await workbench.evaluate(window => window.isVisible())).toBe(true)
+    const close = dialog.getByRole('button', { name: '关闭 截图', exact: true })
+    await expect(close.locator('svg circle')).toBeVisible()
+    await expect.poll(() => dialog.locator('.dialog__body').evaluate(body => body.scrollHeight <= body.clientHeight)).toBe(true)
+    await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toHaveCount(0)
+    if (denied) {
+      await expect(dialog).toContainText('MooTool 需要录屏权限')
+      await dialog.getByRole('button', { name: '打开系统设置' }).click()
+    } else {
+      await expect(dialog).toContainText('无法读取屏幕画面，请稍后重试。')
+      await close.click()
     }
-    return results
-  })
-
-  expect(failures[0]).toMatchObject({
-    dialog: { message: '无法读取屏幕画面，请稍后重试。', buttons: ['关闭'] },
-    wasVisibleAtDialog: true,
-    openedSettings: []
-  })
-  if (process.platform === 'darwin') {
-    expect(failures[1]).toMatchObject({
-      dialog: { message: 'MooTool 需要录屏权限', buttons: ['打开系统设置', '关闭'] },
-      wasVisibleAtDialog: true,
-      openedSettings: [expect.stringMatching(/^x-apple\.systempreferences:.*\?Privacy_ScreenCapture$/)]
-    })
+    await capture
+    expect(await openedSettings()).toEqual(denied ? [expect.stringMatching(/^x-apple\.systempreferences:.*\?Privacy_ScreenCapture$/)] : [])
   }
-  expect(app.windows()).toEqual([main])
+  await expect.poll(() => app.windows().length).toBe(1)
   await expect(main.locator('.image-list-item')).toHaveCount(2)
   await expect(main.getByRole('button', { name: '截图', exact: true })).toBeEnabled()
 })

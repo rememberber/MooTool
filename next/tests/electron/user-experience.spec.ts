@@ -25,7 +25,10 @@ test('dialogs trap focus, protect forms from backdrop clicks and restore the ope
   await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeFocused()
   const last = dialog.getByRole('button', { name: '创建', exact: true })
   await last.focus(); await page.keyboard.press('Tab')
-  await expect(dialog.getByRole('button', { name: '关闭 新建片段', exact: true })).toBeFocused()
+  const close = dialog.getByRole('button', { name: '关闭 新建片段', exact: true })
+  await expect(close).toBeFocused()
+  await expect(close.locator('svg circle')).toBeVisible()
+  await expect(close).toHaveText('')
   await page.keyboard.press('Shift+Tab'); await expect(last).toBeFocused()
   expect(await page.locator('.app-shell').evaluate(element => Boolean(element.closest('[inert]')))).toBe(true)
   await page.locator('.dialog-backdrop').click({ position: { x: 4, y: 4 } })
@@ -37,6 +40,21 @@ test('dialogs trap focus, protect forms from backdrop clicks and restore the ope
   await expect(page.getByRole('dialog').getByRole('button', { name: '取消', exact: true })).toBeFocused()
   await page.keyboard.press('Enter'); await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.json-editor')).toBeVisible()
+})
+
+test('help dialogs use only the circled header close button and return focus to Help', async () => {
+  await page.locator('.tool-button').filter({ hasText: 'PDF' }).click()
+  const help = page.getByRole('button', { name: '帮助', exact: true })
+  await help.click()
+  const dialog = page.getByRole('dialog', { name: 'PDF 拆分说明' })
+  const close = dialog.getByRole('button', { name: '关闭 PDF 拆分说明', exact: true })
+  await expect(dialog.getByRole('button')).toHaveCount(1)
+  await expect(dialog.locator('.dialog__footer')).toHaveCount(0)
+  await expect(close.locator('svg circle')).toBeVisible()
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(help).toBeFocused()
 })
 
 test('errors persist through elapsed time and routine notifications and can be copied and dismissed', async () => {

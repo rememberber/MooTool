@@ -148,7 +148,6 @@ export function VaultGitDialog({ open, onClose, onVaultChange, beforeWorkingTree
       open={open}
       width={920}
       onClose={onClose}
-      footer={<button className="dialog-button" type="button" onClick={onClose}>{t('common.close')}</button>}
     >
       <div className="git-panel">
         <header className="git-panel__status">

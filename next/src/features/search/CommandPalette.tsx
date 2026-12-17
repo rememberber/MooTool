@@ -1,4 +1,4 @@
-import { ArrowLeft, Copy, FileInput, Save, Search, Star, WandSparkles, X } from 'lucide-react'
+import { ArrowLeft, CircleX, Copy, FileInput, Save, Search, Star, WandSparkles } from 'lucide-react'
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useAppStore } from '@/app/appStore'
@@ -301,7 +301,7 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
               setQuery(event.target.value)
               setSelectedIndex(0)
             }} />}
-          <button className="icon-ghost" type="button" aria-label={t('app.search.close')} onClick={() => setOpen(false)}><X size={16} /></button>
+          <button className="icon-ghost command-palette__close" type="button" aria-label={t('app.search.close')} onClick={() => setOpen(false)}><CircleX size={20} /></button>
         </div>
         {preview ? <div className="command-palette__preview">
           <TextCodeEditor className="command-palette__code" readOnly value={preview.text} ariaLabel={t('app.command.preview')} language={commandOutputFormat(preview.actionId)} />

@@ -1,4 +1,4 @@
-import { ListTree, Sparkles, X } from 'lucide-react'
+import { CircleX, ListTree, Sparkles } from 'lucide-react'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import type { JsonFormatOptions, JsonStatus } from './jsonTools'
 
@@ -34,7 +34,7 @@ export function JsonInspector(props: JsonInspectorProps) {
       <section className="inspector-section">
         <header className="json-inspector-format-header">
           <h2>{t('json.panel.format')}</h2>
-          <button type="button" aria-label={t('common.close')} title={t('common.close')} onClick={props.onClose}><X size={14} /></button>
+          <button type="button" aria-label={t('common.close')} title={t('common.close')} onClick={props.onClose}><CircleX size={16} /></button>
         </header>
         <label className="option-row option-row--select">
           <span>{t('json.format.indent')}</span>

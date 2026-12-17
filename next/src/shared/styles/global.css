@@ -4537,7 +4537,7 @@ select:not([multiple]) {
   padding: 0;
   color: #b8b8bd;
   background: #242427;
-  border-radius: 6px;
+  border-radius: 50%;
   cursor: pointer;
 }
 
@@ -4623,8 +4623,11 @@ select:not([multiple]) {
   width: 28px;
   height: 28px;
   padding: 0;
-  color: var(--text-soft);
-  border-radius: 8px;
+  color: var(--text-muted);
+}
+
+:root[data-interface-style] .icon-ghost:is(.dialog__close, .command-palette__close) {
+  border-radius: 50%;
 }
 
 .dialog__body {
@@ -12438,6 +12441,28 @@ textarea:focus {
   font-size: 13px;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+
+:root[data-window='message-dialog'] .dialog-backdrop {
+  padding: 0;
+  background: var(--surface);
+  animation: none;
+}
+
+:root[data-window='message-dialog'] .dialog {
+  max-height: 100vh;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+
+.message-dialog__detail {
+  margin: 8px 0 0;
+  color: var(--text-body);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .desktop-dialog__field {

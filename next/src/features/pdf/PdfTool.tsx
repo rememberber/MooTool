@@ -142,7 +142,7 @@ export function PdfTool() {
           </div>
         </div>)}</div>
       </div>
-      <Dialog title={tab === 'split' ? t('pdf.helpSplitTitle') : t('pdf.helpMergeTitle')} open={helpOpen} width={620} onClose={() => setHelpOpen(false)} footer={<button className="dialog-button" type="button" onClick={() => setHelpOpen(false)}>{t('common.close')}</button>}><div className="pdf-help">{(tab === 'split' ? ['pdf.help.split1', 'pdf.help.split2', 'pdf.help.split3', 'pdf.help.split4'] : ['pdf.help.merge1', 'pdf.help.merge2', 'pdf.help.merge3']).map((key) => <p key={key}>{t(key as 'pdf.help.split1')}</p>)}</div></Dialog>
+      <Dialog title={tab === 'split' ? t('pdf.helpSplitTitle') : t('pdf.helpMergeTitle')} open={helpOpen} width={620} onClose={() => setHelpOpen(false)}><div className="pdf-help">{(tab === 'split' ? ['pdf.help.split1', 'pdf.help.split2', 'pdf.help.split3', 'pdf.help.split4'] : ['pdf.help.merge1', 'pdf.help.merge2', 'pdf.help.merge3']).map((key) => <p key={key}>{t(key as 'pdf.help.split1')}</p>)}</div></Dialog>
     </section>
   )
 }

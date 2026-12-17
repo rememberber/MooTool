@@ -51,6 +51,13 @@ export const defaultWorkspaceState: WorkspaceState = {
   recentToolIds: []
 }
 
+export type MessageDialogOptions = {
+  title: string
+  message: string
+  detail?: string
+  action?: string
+}
+
 export type AppNavigationEvent = 'focus-search' | {
   type: 'run-command-action'
   actionId: CommandActionId

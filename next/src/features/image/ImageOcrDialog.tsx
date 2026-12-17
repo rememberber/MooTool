@@ -82,7 +82,6 @@ export function ImageOcrDialog({ source, status, onClose }: { source: OcrSource;
   const languageLabel = (language: OcrLanguage) => t(status?.engine === 'pp-ocrv6-small' && language === 'auto' ? 'image.ocr.language.multilingual' : `image.ocr.language.${language}`)
   const unavailable = status && !status.available ? t(`image.ocr.unavailable.${status.reason ?? 'component'}`) : ''
   return <Dialog title={t('image.ocr.title')} open onClose={onClose} width={840} footer={<>
-    <button className="dialog-button" type="button" onClick={onClose}>{t('common.close')}</button>
     <button className="dialog-button" type="button" disabled={working || actionBusy || !text.trim()} onClick={() => void save()}><Download size={14} />{t('image.ocr.save')}</button>
     <button className="dialog-button" type="button" disabled={working || actionBusy || !text.trim()} onClick={() => void copy()}><ClipboardCopy size={14} />{t('image.ocr.copy')}</button>
     <button className="dialog-button dialog-button--primary" type="button" disabled={actionBusy || cancelling || !status?.available} onClick={() => { if (working) void cancel(); else void recognize() }}>

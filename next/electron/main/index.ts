@@ -1,4 +1,5 @@
 import { windowChromeOptions, trackWindowChrome } from './windowChrome'
+import { showMessageDialog } from './messageDialog'
 import { GlobalCommandShortcut } from './globalCommandShortcut'
 import { createInitialSettings } from './initialSettings'
 import { ExternalFileOpenQueue, externalFilesFromArgv, readExternalTextFile, type ExternalFileTarget } from './externalFileOpen'
@@ -2049,19 +2050,13 @@ async function showScreenCaptureSourceError(mode: ScreenOverlayMode, owner: Base
   if (error.cause) console.warn('Unable to get screen capture sources:', error.cause, { permission })
 
   const text = messages[store.get('settings').general.language]
-  const options = {
-    type: 'warning' as const,
+  const openSettings = await showMessageDialog(owner, {
     title: text[mode === 'capture' ? 'image.screenshot' : 'color.picker'],
     message: text[needsPermission ? 'image.capturePermissionRequired' : error.messageKey],
     detail: needsPermission ? text['image.capturePermissionHelp'] : undefined,
-    buttons: needsPermission ? [text['image.captureOpenSettings'], text['common.close']] : [text['common.close']],
-    cancelId: needsPermission ? 1 : 0,
-    noLink: true
-  }
-  const { response } = await (owner && !owner.isDestroyed() && owner.isVisible()
-    ? dialog.showMessageBox(owner, options)
-    : dialog.showMessageBox(options))
-  if (!needsPermission || response !== 0 || isQuitting) return
+    action: needsPermission ? text['image.captureOpenSettings'] : undefined
+  })
+  if (!needsPermission || !openSettings || isQuitting) return
 
   const pane = Number.parseInt(process.getSystemVersion(), 10) >= 13
     ? 'com.apple.settings.PrivacySecurity.extension'
@@ -2370,10 +2365,7 @@ async function reportExternalFileError(path: string, error: unknown): Promise<vo
   const key = error instanceof Error ? error.message : ''
   const reason = key === 'fileOpen.unsupported' || key === 'fileOpen.tooLarge' || key === 'fileOpen.encoding'
     ? text[key] : text['fileOpen.unreadable']
-  await dialog.showMessageBox(showMainWindow(), {
-    type: 'error', title: text['fileOpen.title'], message: reason,
-    detail: path, buttons: [text['common.close']]
-  })
+  await showMessageDialog(showMainWindow(), { title: text['fileOpen.title'], message: reason, detail: path })
 }
 
 function broadcast(channel: string, payload: unknown): void {
@@ -2783,10 +2775,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     onRecoveryFailed: (toolId, owner) => {
       const language = store.get('settings').general.language
       const text = messages[language]
-      const options = { type: 'error' as const, message: text['toolWindow.crashed'],
-        detail: text['toolWindow.recoveryDetail'], buttons: [text['toolWindow.reload'], text['common.close']], cancelId: 1 }
-      void (owner && !owner.isDestroyed() ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options))
-        .then(result => { if (result.response === 0 && !isQuitting) toolWindowManager.reload(toolId) })
+      void showMessageDialog(owner, {
+        title: text['toolWindow.crashed'], message: text['toolWindow.recoveryDetail'], action: text['toolWindow.reload']
+      })
+        .then(reload => { if (reload && !isQuitting) toolWindowManager.reload(toolId) })
         .catch(() => undefined)
     },
     preloadPath: join(__dirname, '../preload/index.js'),

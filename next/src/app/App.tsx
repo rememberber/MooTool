@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { SettingsProvider, useSettings } from '@/features/settings/SettingsProvider'
 import { ToastProvider, useToast } from '@/shared/feedback/ToastProvider'
+import { MessageDialogWindow } from '@/shared/feedback/MessageDialogWindow'
 import { DesktopDialogProvider } from '@/shared/feedback/DesktopDialogProvider'
 import { I18nProvider, useI18n } from '@/shared/i18n/I18nProvider'
 import { useSystemTheme } from '@/shared/theme/useSystemTheme'
@@ -28,7 +29,9 @@ function ThemedApp() {
   const windowType = params.get('window')
   const isScreenOverlay = windowType === 'capture' || windowType === 'color-picker'
   const { settings, ready } = useSettings()
-  useEscapeToDismissWindow(ready && !isScreenOverlay && windowType !== 'pinned-image' && settings.general.escapeHidesWindow)
+  useEscapeToDismissWindow(ready && !isScreenOverlay && windowType !== 'pinned-image' && windowType !== 'message-dialog' && settings.general.escapeHidesWindow)
+
+  if (windowType === 'message-dialog') return ready ? <MessageDialogWindow /> : null
 
   if (windowType === 'pinned-image') {
     return <Suspense fallback={null}><PinnedImageWindow /></Suspense>

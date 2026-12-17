@@ -364,7 +364,16 @@ export function ImageTool() {
           <main className="image-canvas-panel" onDoubleClick={() => { if (current) void window.mootool.openImageAsset(current.name) }}><div ref={canvasRef} className={fit ? 'image-canvas image-canvas--fit' : 'image-canvas'}>{current ? <img src={current.dataUrl} alt={current.name} style={{ width: `${current.width * effectiveZoom}px`, height: `${current.height * effectiveZoom}px` }} /> : <div className="image-placeholder"><FileImage size={48} /><span>{t('image.emptyPreview')}</span></div>}</div><div className="image-zoom-toolbar" onDoubleClick={(event) => event.stopPropagation()}><button className="icon-button" type="button" aria-label={t('image.zoomIn')} disabled={!current} onClick={() => changeZoom(1.1)}><Plus size={14} /></button><button className="icon-button" type="button" aria-label={t('image.zoomOut')} disabled={!current} onClick={() => changeZoom(1 / 1.1)}><Minus size={14} /></button><button className="icon-button image-actual-size-button" type="button" aria-label={t('image.original')} aria-pressed={!fit && Math.abs(zoom - 1) < 0.001} title={t('image.original')} disabled={!current} onClick={showOriginalSize}>1:1</button><button className="icon-button" type="button" aria-label={t('image.fit')} aria-pressed={fit} title={t('image.fit')} disabled={!current} onClick={() => setFit(true)}><Maximize2 size={14} /></button><span>{current ? `${current.width} × ${current.height} · ${formatBytes(current.size)} · ${fit ? `${t('image.fit')} · ` : ''}${Math.round(effectiveZoom * 100)}%` : ''}</span></div></main>
         </ResizableColumns>
       </div>
-      <Dialog title={t('image.batch.title')} open={batchOpen} onClose={() => { if (busy) cancelBatch(); else setBatchOpen(false) }} footer={<button className="dialog-button" disabled={busy && cancelling} onClick={() => { if (busy) cancelBatch(); else setBatchOpen(false) }}>{busy ? cancelling ? t('image.batch.cancelling') : t('common.cancel') : t('common.close')}</button>}>
+      <Dialog
+        title={t('image.batch.title')}
+        open={batchOpen}
+        onClose={() => { if (busy) cancelBatch(); else setBatchOpen(false) }}
+        footer={busy && (
+          <button className="dialog-button" type="button" disabled={cancelling} onClick={cancelBatch}>
+            {t(cancelling ? 'image.batch.cancelling' : 'common.cancel')}
+          </button>
+        )}
+      >
         {batch && <div className="image-batch-progress" role="status">
           {batchOutputPath && <p>{batchOutputPath}</p>}
           <progress max={batch.total || 1} value={batch.completed} />

@@ -55,12 +55,9 @@ export function HistoryDialog({ funcType, open, onClose, onApply, onApplyRecord 
       width={760}
       onClose={onClose}
       footer={(
-        <>
-          <button className="dialog-button dialog-button--danger" type="button" disabled={records.length === 0} onClick={() => { void clearAll() }}>
-            <Trash2 size={14} />{t('history.clearAll')}
-          </button>
-          <button className="dialog-button" type="button" onClick={onClose}>{t('common.close')}</button>
-        </>
+        <button className="dialog-button dialog-button--danger" type="button" disabled={records.length === 0} onClick={() => { void clearAll() }}>
+          <Trash2 size={14} />{t('history.clearAll')}
+        </button>
       )}
     >
       <div className="history-search">
