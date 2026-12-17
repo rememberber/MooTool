@@ -23,7 +23,7 @@ import { JsonInspector } from './JsonInspector'
 import { JsonToolbar } from './JsonToolbar'
 import { JsonToolDialogs, type InputConversion, type OutputDialogState } from './JsonToolDialogs'
 import { JsonVaultPanel, type JsonVaultPanelHandle } from './JsonVaultPanel'
-import { formatJsonAdvanced, type JsonFormatOptions } from './jsonTools'
+import { DuplicateJsonKeyError, formatJsonAdvanced, type JsonFormatOptions } from './jsonTools'
 import { useJsonValidation } from './useJsonValidation'
 import { runTextTask, isTaskCancelled } from '@/shared/workers/runTextTask'
 import type { JsonOperation } from '@/shared/workers/textTask'
@@ -199,7 +199,8 @@ export function JsonTool() {
   function formatPastedDocument(content: string): string {
     try {
       return formatJsonAdvanced(content, t, state.formatOptions)
-    } catch {
+    } catch (error) {
+      if (error instanceof DuplicateJsonKeyError) toast.error(error.message)
       return content
     }
   }

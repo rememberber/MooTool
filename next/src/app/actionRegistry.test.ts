@@ -46,10 +46,17 @@ describe('command actions', () => {
   })
 
   it('handles UTF-8 Base64, form URL escapes, milliseconds and line deduplication', async () => {
+    expect(await executeAction(searchActions('url decode 🚀%20test', t)[0], vi.fn(), context)).toBe('🚀 test')
     expect(await executeAction(searchActions('base64 decode 5L2g5aW9\n', t)[0], vi.fn(), context)).toBe('你好')
     expect(await executeAction(searchActions('url decode %E4%BD%A0%E5%A5%BD+world', t)[0], vi.fn(), context)).toBe('你好 world')
     expect(await executeAction(searchActions('时间戳 1728000000000', t)[0], vi.fn(), context)).toBe('2024-10-04 08:00:00 (Asia/Shanghai)')
     expect(await executeAction(searchActions('按行去重 a\r\na\r\nb', t)[0], vi.fn(), context)).toBe('a\nb')
+  })
+
+  it('preserves literal numbers in both JSON command previews', async () => {
+    const input = '{"id":12345678901234567890,"price":1.234567890123456789}'
+    const formatted = await executeAction(searchActions('json ' + input, t)[0], vi.fn(), context)
+    expect(await executeAction(searchActions('json minify', t)[0], async () => formatted, context)).toBe(input)
   })
 
   it('takes a rich clipboard snapshot only for explicit rich actions and preserves plain fallbacks', async () => {

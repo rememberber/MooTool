@@ -14,6 +14,57 @@ test.afterEach(async () => { await app?.close(); await rm(directory, { recursive
 async function openJson() { await page.locator('.tool-button').filter({ hasText: 'JSON' }).click(); await page.locator('.json-editor .cm-content').waitFor() }
 async function visible() { return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()) }
 
+test('JSON toolbar preserves precision and rejects duplicate keys without overwriting the snippet', async () => {
+  await openJson()
+  const editor = page.locator('.json-editor .cm-content')
+  const toolbar = page.locator('.editor-toolbar')
+  const saved = () => page.evaluate(async () => (await window.mootool.readJsonVaultFile('snippet.json')).content)
+  const input = '{"id":12345678901234567890,"amount":1.234567890123456789}'
+  const formatted = '{\n  "id": 12345678901234567890,\n  "amount": 1.234567890123456789\n}'
+  await editor.fill(input)
+  await toolbar.getByRole('button', { name: '格式化', exact: true }).click()
+  await expect.poll(saved).toBe(formatted)
+  await toolbar.getByRole('button', { name: '压缩', exact: true }).click()
+  await expect.poll(saved).toBe(input)
+
+  const duplicate = '{"id":1,"id":2}'
+  await editor.fill(duplicate)
+  for (const name of ['格式化', '压缩']) {
+    await toolbar.getByRole('button', { name, exact: true }).click()
+    const error = page.locator('.toast--error')
+    await expect(error).toContainText('$.id')
+    await expect(editor).toHaveText(duplicate)
+    await expect.poll(saved).toBe(duplicate)
+    await error.getByRole('button', { name: '关闭通知' }).click()
+  }
+})
+
+test('encoding tabs retain drafts when cleared independently and use the selected ASCII base', async () => {
+  await page.locator('.tool-button').filter({ hasText: '编码解码' }).click()
+  const panes = page.locator('.io-workspace .cm-content')
+  await panes.first().fill('我的草稿')
+  await panes.last().fill('待还原')
+  await page.getByRole('tab', { name: 'URL 转码' }).click()
+  await panes.last().fill('🚀%20test')
+  await page.getByRole('button', { name: 'URL 解码' }).click()
+  await expect(panes.first()).toHaveText('🚀 test')
+  await page.getByRole('button', { name: '清空', exact: true }).click()
+  await expect(panes.first()).toHaveText('')
+  await expect(panes.last()).toHaveText('')
+  await page.getByRole('tab', { name: 'Native / Unicode' }).click()
+  await expect(panes.first()).toHaveText('我的草稿')
+  await expect(panes.last()).toHaveText('待还原')
+
+  await page.getByRole('tab', { name: 'Native / ASCII' }).click()
+  await page.getByRole('combobox', { name: 'ASCII' }).selectOption('hex')
+  await panes.first().fill('ABC')
+  await page.getByRole('button', { name: '转为 ASCII' }).click()
+  await expect(panes.last()).toHaveText('41 42 43')
+  await panes.first().fill('')
+  await page.getByRole('button', { name: '还原文本' }).click()
+  await expect(panes.first()).toHaveText('ABC')
+})
+
 test('dialogs trap focus, protect forms from backdrop clicks and restore the opener', async () => {
   await openJson()
   const opener = page.getByRole('button', { name: '新建片段', exact: true })

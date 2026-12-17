@@ -48,6 +48,27 @@ describe('jsonTools', () => {
     expect(compressJson(formatJson(input, t), t)).toBe(input)
   })
 
+  it('preserves numeric literals, escaped strings and property order, including numeric keys', () => {
+    const input = '{"10":[12345678901234567890,1.234567890123456789,-0,1.00e+400,{},[]],"2":"\\u0031 \\""}'
+    expect(compressJson(formatJson(input, t), t)).toBe(input)
+    expect(formatJson('  -12345678901234567890  ', t)).toBe('-12345678901234567890')
+    expect(() => compressJson('{"x":1,}', t)).toThrow()
+    expect(() => formatJson('/*comment*/ {}', t)).toThrow()
+  })
+
+  it('rejects duplicate keys by default, even when their spelling uses different escapes', () => {
+    const input = '{"items":[{"a.b":1,"a\\u002eb":2}]}'
+    for (const transform of [formatJson, compressJson]) {
+      expect(() => transform(input, t)).toThrow('duplicates $.items[0]["a.b"]')
+    }
+  })
+
+  it('keeps every occurrence and exact numeric token when sorting with duplicate checks disabled', () => {
+    const input = '{"z":[{"b":-0,"a":1.00}],"id":12345678901234567890,"id":2}'
+    expect(formatJsonAdvanced(input, t, { spaces: 0, sortKeys: true, ignoreCase: false, checkDuplicateKeys: false }))
+      .toBe('{"id":12345678901234567890,"id":2,"z":[{"a":1.00,"b":-0}]}')
+  })
+
   it('escapes and restores JSON strings', () => {
     const input = 'line one\nline two'
     expect(unescapeJsonString(escapeJsonString(input), t)).toBe(input)
