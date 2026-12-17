@@ -81,14 +81,17 @@ test('JSON paste applies the current custom format in a single undoable edit', a
     }, value)
   }
 
-  await paste('{"z":2,"a":1}')
-  await expect.poll(() => editor.innerText()).toBe('{\n    "a": 1,\n    "z": 2\n}')
+  await paste('{"z":12345678901234567890,"a":1.234567890123456789}')
+  const formatted = '{\n    "a": 1.234567890123456789,\n    "z": 12345678901234567890\n}'
+  await expect.poll(() => editor.innerText()).toBe(formatted)
+  await expect.poll(() => page.evaluate(async () => (await window.mootool.readJsonVaultFile('paste.json')).content)).toBe(formatted)
   await editor.press('ControlOrMeta+z')
   await expect(editor).toHaveText(original)
 
   const duplicateKeys = '{"name":1,"Name":2}'
   await paste(duplicateKeys)
   await expect(editor).toHaveText(duplicateKeys)
+  await expect(page.locator('.toast--error')).toContainText('$.Name')
   await paste('{"unfinished":')
   await expect(editor).toHaveText('{"unfinished":')
   await expect(page.locator('.json-statusbar--error')).toBeVisible()

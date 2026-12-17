@@ -57,7 +57,7 @@ export function EncodeTool() {
         ]} active={tab} onChange={setTab} windowDrag actions={
           <>
             <PaneLayoutButton stacked={stacked} onChange={setStacked} />
-            <ToolHeaderButtons onHistory={() => setHistoryOpen(true)} onClear={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })} />
+            <ToolHeaderButtons onHistory={() => setHistoryOpen(true)} onClear={() => setPair({ left: '', right: '' })} />
           </>
         } />
         <ResizableColumns
@@ -104,7 +104,7 @@ function runConversion(tab: EncodeTab, direction: 'forward' | 'reverse', value: 
   if (tab === 'unicode') return direction === 'forward' ? toUnicode(value) : fromUnicode(value)
   if (tab === 'url') return direction === 'forward' ? urlEncode(value, charset) : urlDecode(value, charset)
   if (tab === 'hex') return direction === 'forward' ? textToHex(value) : hexToText(value)
-  return direction === 'forward' ? textToAscii(value, asciiFormat) : asciiToText(value)
+  return direction === 'forward' ? textToAscii(value, asciiFormat) : asciiToText(value, asciiFormat)
 }
 
 function getTabLabels(tab: EncodeTab, t: ReturnType<typeof useI18n>['t']): { left: string; right: string; forward: string; reverse: string } {
