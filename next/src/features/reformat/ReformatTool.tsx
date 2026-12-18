@@ -1,3 +1,4 @@
+import { SendToolText } from '@/shared/components/SendToolText'
 import { Copy, FileDown, FolderOpen, History, Paintbrush, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
@@ -98,6 +99,7 @@ export function ReformatTool() {
       <div className="local-tool-shell reformat-workspace">
         <ToolTabs tabs={[{ id: 'text', label: t('reformat.tab.text') }, { id: 'file', label: t('reformat.tab.file') }]} active={tab} onChange={setTab} windowDrag actions={
           <>
+            <SendToolText source="reformat" value={tab === 'text' ? text : fileResult} />
             {tab === 'file' && <PaneLayoutButton stacked={stacked} onChange={setStacked} />}
             <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('common.action.history')}</button>
           </>

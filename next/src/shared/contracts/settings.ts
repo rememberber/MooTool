@@ -51,6 +51,7 @@ export type AppSettings = {
     hideNavigationTitles: boolean
     navigationStyle: NavigationStyle
     customGroups: CustomToolGroup[]
+    favoriteToolIds: ToolId[]
     hiddenNavigationToolIds: ToolId[]
     paneSizes: Record<string, number[]>
   }
@@ -152,6 +153,7 @@ export const defaultAppSettings: AppSettings = {
     hideNavigationTitles: false,
     navigationStyle: 'classic',
     customGroups: [],
+    favoriteToolIds: [],
     hiddenNavigationToolIds: [],
     paneSizes: {}
   },
@@ -280,6 +282,7 @@ export function normalizeSettings(value: AppSettings): AppSettings {
         ? value.layout.navigationStyle
         : defaultAppSettings.layout.navigationStyle,
       customGroups: normalizeCustomGroups(value.layout.customGroups),
+      favoriteToolIds: normalizeNavigationToolIds(value.layout.favoriteToolIds),
       hiddenNavigationToolIds: normalizeNavigationToolIds(value.layout.hiddenNavigationToolIds),
       paneSizes: normalizePaneSizes(value.layout.paneSizes)
     },

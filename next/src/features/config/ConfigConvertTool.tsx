@@ -60,14 +60,14 @@ export function ConfigConvertTool() {
         } />
         {tab === 'convert' ? (
           <ResizableColumns className="io-workspace" columns={3} defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]} storageKey="config-convert" stacked={stacked}>
-            <TextPane label={t('config.properties')} value={properties} onChange={setProperties} />
+            <TextPane source="ymlProperties" label={t('config.properties')} value={properties} onChange={setProperties} />
             <div className="io-actions">
               <button className="io-action-button" type="button" onClick={() => convert('toYaml')}><ArrowRight className="pane-direction-arrow" size={15} />{t('config.toYaml')}</button>
               <button className="io-action-button" type="button" onClick={() => convert('toProperties')}><ArrowLeft className="pane-direction-arrow" size={15} />{t('config.toProperties')}</button>
             </div>
-            <TextPane label={t('config.yaml')} value={yaml} onChange={setYaml} />
+            <TextPane source="ymlProperties" label={t('config.yaml')} value={yaml} onChange={setYaml} />
           </ResizableColumns>
-        ) : <ResizableColumns className="yaml-validate-layout" columns={3} defaultSizes={[1, 0.32, 0.6]} minPaneWidths={[240, 110, 220]} storageKey="config-validate"><TextPane label={t('config.yaml')} value={validateSource} onChange={setValidateSource} /><div className="validate-actions"><button className="primary-command" type="button" onClick={validate}>{t('config.validate')}</button><button className="panel-command" type="button" onClick={format}><WandSparkles size={14} />{t('config.format')}</button></div><output className={valid === false ? 'validation-output validation-output--error' : 'validation-output'}>{validation || t('config.validate')}</output></ResizableColumns>}
+        ) : <ResizableColumns className="yaml-validate-layout" columns={3} defaultSizes={[1, 0.32, 0.6]} minPaneWidths={[240, 110, 220]} storageKey="config-validate"><TextPane source="ymlProperties" label={t('config.yaml')} value={validateSource} onChange={setValidateSource} /><div className="validate-actions"><button className="primary-command" type="button" onClick={validate}>{t('config.validate')}</button><button className="panel-command" type="button" onClick={format}><WandSparkles size={14} />{t('config.format')}</button></div><output className={valid === false ? 'validation-output validation-output--error' : 'validation-output'}>{validation || t('config.validate')}</output></ResizableColumns>}
       </div>
       <HistoryDialog funcType="ymlProperties" open={historyOpen} onClose={() => setHistoryOpen(false)} onApply={(value) => setYaml(value)} onApplyRecord={(record) => { if (record.extraData === 'toProperties') { setYaml(record.inputText); setProperties(record.outputText); setTab('convert') } else if (record.extraData === 'validate' || record.extraData === 'format') { setValidateSource(record.inputText); setValidation(record.outputText); setTab('validate') } else { setProperties(record.inputText); setYaml(record.outputText); setTab('convert') } }} />
     </section>

@@ -1,3 +1,4 @@
+import { SendToolText } from '@/shared/components/SendToolText'
 import { ArrowLeft, ArrowRight, Copy, FileSearch, KeyRound, Play, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useLayoutEffect, useState } from 'react'
 import { useToolNavigation } from '@/shared/components/ToolActivity'
@@ -299,9 +300,9 @@ function BasePanel(props: { stacked: boolean; algorithm: BaseAlgorithm; setAlgor
     <div className="crypto-panel">
       <div className="p4-toolbar"><label className="compact-field"><span>{props.t('crypto.algorithm')}</span><select value={props.algorithm} onChange={(event) => props.setAlgorithm(event.target.value as BaseAlgorithm)}>{baseAlgorithms.map((value) => <option key={value}>{value}</option>)}</select></label></div>
       <ResizableColumns className="crypto-io-grid" columns={3} defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]} storageKey="crypto-base" stacked={props.stacked}>
-        <CryptoTextArea label={props.t('crypto.plainText')} value={props.plain} onChange={props.setPlain} onCopy={() => props.copy(props.plain)} />
+        <CryptoTextArea send label={props.t('crypto.plainText')} value={props.plain} onChange={props.setPlain} onCopy={() => props.copy(props.plain)} />
         <div className="vertical-actions"><button className="primary-command" type="button" onClick={props.encode}><ArrowRight className="pane-direction-arrow" size={14} />{props.t('crypto.encode')}</button><button className="dialog-button" type="button" onClick={props.decode}><ArrowLeft className="pane-direction-arrow" size={14} />{props.t('crypto.decode')}</button></div>
-        <CryptoTextArea label={props.algorithm} value={props.cipher} onChange={props.setCipher} onCopy={() => props.copy(props.cipher)} />
+        <CryptoTextArea send label={props.algorithm} value={props.cipher} onChange={props.setCipher} onCopy={() => props.copy(props.cipher)} />
       </ResizableColumns>
     </div>
   )
@@ -317,6 +318,14 @@ function RandomPanel(props: { length: number; setLength: (value: number) => void
   return <div className="random-generator"><label className="random-length"><span>{props.t('crypto.length')}</span><input type="number" min={1} max={4096} value={props.length} onChange={(event) => props.setLength(Number(event.target.value))} /></label>{rows.map((row) => <section className="random-row" key={row.id}><span>{row.label}</span><output>{row.value || '—'}</output><button className="toolbar-button toolbar-button--icon" type="button" aria-label={props.t('common.action.copy')} disabled={!row.value} onClick={() => { void props.copy(row.value) }}><Copy size={14} /></button><button className="dialog-button" type="button" onClick={() => props.generate(row.id)}><RefreshCw size={14} />{props.t('crypto.generate')}</button></section>)}</div>
 }
 
-function CryptoTextArea({ label, value, onChange, onCopy }: { label: string; value: string; onChange: (value: string) => void; onCopy?: () => void }) {
-  return <div className="crypto-textarea"><span>{label}{onCopy && <button type="button" aria-label={`Copy ${label}`} onClick={onCopy}><Copy size={13} /></button>}</span><TextCodeEditor ariaLabel={label} value={value} onChange={onChange} /></div>
+function CryptoTextArea({ label, value, onChange, onCopy, send }: { send?: boolean; label: string; value: string; onChange: (value: string) => void; onCopy?: () => void }) {
+  return (
+    <div className="crypto-textarea">
+      <span>{label}<span>
+        {send && <SendToolText source="crypto" label={label} value={value} />}
+        {onCopy && <button type="button" aria-label={`Copy ${label}`} onClick={onCopy}><Copy size={13} /></button>}
+      </span></span>
+      <TextCodeEditor ariaLabel={label} value={value} onChange={onChange} />
+    </div>
+  )
 }

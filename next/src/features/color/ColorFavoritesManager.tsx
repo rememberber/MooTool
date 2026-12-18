@@ -2,7 +2,8 @@ import { MoreHorizontal, Check } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useToolActivity } from '@/shared/components/ToolActivity'
 import { Dialog, DialogPortal } from '@/shared/components/Dialog'
-import type { FavoriteFolderRecord, FavoriteRecord } from '@/shared/contracts/favorites'
+import type { FavoriteRecord } from '@/shared/contracts/favorites'
+import { useFavoriteList } from '@/features/favorites/useFavoriteList'
 import { useDesktopDialog } from '@/shared/feedback/DesktopDialogProvider'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import { formatColor, parseColor } from './colorTools'
@@ -14,10 +15,7 @@ export function ColorFavoritesManager({ open, currentValue, onClose, onApply }: 
   const toolActive = useToolActivity()
   const dialog = useDesktopDialog()
   const words = language === 'zh-CN' ? ['编辑颜色', '上移', '下移', '选择', '完成', '全选', '点击色块应用颜色 · 右键管理', '备注'] : language === 'ja-JP' ? ['色を編集', '上へ', '下へ', '選択', '完了', 'すべて選択', 'クリックで適用・右クリックで管理', 'メモ'] : ['Edit color', 'Move up', 'Move down', 'Select', 'Done', 'Select all', 'Click to apply · Right-click to manage', 'Notes']
-  const [folders, setFolders] = useState<FavoriteFolderRecord[]>([])
-  const [folderId, setFolderId] = useState<number>()
-  const [records, setRecords] = useState<FavoriteRecord[]>([])
-  const [selected, setSelected] = useState<number[]>([])
+  const { folders, folderId, load, records, selected, setSelected, query, filtering, search } = useFavoriteList('color')
   const [selecting, setSelecting] = useState(false)
   const [editing, setEditing] = useState<{ id?: number; name: string; value: string; description: string } | null>(null)
   const [error, setError] = useState('')
@@ -27,16 +25,9 @@ export function ColorFavoritesManager({ open, currentValue, onClose, onApply }: 
   async function run(action: () => Promise<unknown>) {
     try { setError(''); await action() } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)) }
   }
-  async function load(preferred = folderId) {
-    const next = await window.mootool.listFavoriteFolders('color')
-    const id = next.some(folder => folder.id === preferred) ? preferred : next[0]?.id
-    setFolders(next); setFolderId(id)
-    const items = await window.mootool.listFavorites('color', id)
-    setRecords(items)
-    setSelected(current => current.filter(value => items.some(item => item.id === value)))
-  }
+
   useEffect(() => {
-    if (open) { setSelecting(false); setSelected([]); setMenu(null); setEditing(null); void run(() => load()) }
+    if (open) { setSelecting(false); search(''); anchor.current = undefined; setMenu(null); setEditing(null); void run(() => load()) }
   }, [open])
   useLayoutEffect(() => {
     const element = menuRef.current
@@ -101,23 +92,24 @@ export function ColorFavoritesManager({ open, currentValue, onClose, onApply }: 
   }
   const editRecord = menu?.ids.length === 1 ? records.find(item => item.id === menu.ids[0]) : undefined
   return <>
-    <Dialog title={t('color.favorites')} open={open} width={760} onClose={() => { if (menu) setMenu(null); else onClose() }} footer={<span className="color-collection-hint">{words[6]}</span>}>
+    <Dialog title={t('color.favorites')} open={open} width={760} onClose={() => { if (menu) setMenu(null); else onClose() }} footer={<span className="color-collection-hint">{filtering ? t('favorite.sortHint') : words[6]}</span>}>
       <div className="color-collection-toolbar">
         <select aria-label={t('favorite.folder')} value={folderId ?? ''} onChange={event => { setSelected([]); anchor.current = undefined; void run(() => load(Number(event.target.value))) }}>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.title}</option>)}</select>
         <details className="color-collection-folder-menu"><summary aria-label={t('favorite.folder')}><MoreHorizontal size={16} /></summary><div>{(['create', 'rename', 'delete'] as const).map((action, i) => <button type="button" key={action} onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); void run(() => folderAction(action)) }}>{t((['favorite.newFolder', 'favorite.renameFolder', 'favorite.deleteFolder'] as const)[i])}</button>)}</div></details>
-        <span className="color-collection-spacer" />
+        <input className="favorite-search" type="search" aria-label={t('favorite.search')} placeholder={t('favorite.search')}
+          value={query} onChange={event => { anchor.current = undefined; setMenu(null); search(event.target.value) }} />
         <button className="dialog-button" onClick={() => { setSelecting(!selecting); setSelected([]) }}>{selecting ? words[4] : words[3]}</button>
         <button className="dialog-button" onClick={() => setEditing({ name: `Color-${currentValue}`, value: currentValue, description: '' })}>{t('color.favorite')}</button>
       </div>
       {selecting && <div className="color-collection-selection">
         <button className="toolbar-button" onClick={() => setSelected(records.map(item => item.id))}>{words[5]}</button><span>{selected.length} / {records.length}</span>
         <span className="color-collection-spacer" />
-        {([-1, 1] as const).map((direction, i) => <button className="toolbar-button" key={direction} disabled={!selected.length || selected.includes(records[direction === -1 ? 0 : records.length - 1]?.id)} onClick={() => void run(() => move(selected, direction))}>{words[i + 1]}</button>)}
+        {([-1, 1] as const).map((direction, i) => <button className="toolbar-button" key={direction} title={filtering ? t('favorite.sortHint') : undefined} disabled={filtering || !selected.length || selected.includes(records[direction === -1 ? 0 : records.length - 1]?.id)} onClick={() => void run(() => move(selected, direction))}>{words[i + 1]}</button>)}
         <button className="toolbar-button" disabled={!selected.length} onClick={() => void run(() => remove(selected))}>{t('common.action.delete')}</button>
       </div>}
       {error && !editing && <p role="alert" className="result-status--error">{error}</p>}
       <div className="color-collection-grid">
-        {!records.length && <p className="history-empty">{t('favorite.empty')}</p>}
+        {!records.length && <p className="history-empty">{t(filtering ? 'favorite.noMatches' : 'favorite.empty')}</p>}
         {records.map(record => <article className={`color-collection-card${selected.includes(record.id) ? ' color-collection-card--selected' : ''}`} key={record.id} onContextMenu={event => { event.preventDefault(); openMenu(record, event.clientX, event.clientY) }}>
           <button className="color-collection-apply" aria-label={`${record.name} ${record.value}`} aria-pressed={selecting ? selected.includes(record.id) : undefined} onClick={event => choose(record, event)}>
             <span className="color-collection-swatch" style={{ backgroundColor: previewColor(record.value) }} />
@@ -129,11 +121,11 @@ export function ColorFavoritesManager({ open, currentValue, onClose, onApply }: 
       </div>
       {menu && open && toolActive && <DialogPortal><div ref={menuRef} className="quick-note-tree-menu color-collection-context-menu" role="menu" style={{ left: menu.left, top: menu.top }}>
         <button role="menuitem" disabled={!editRecord} onClick={() => { if (editRecord) setEditing(editRecord); setMenu(null) }}>{words[0]}</button>
-        {([-1, 1] as const).map((direction, i) => <button role="menuitem" key={direction} disabled={menu.ids.includes(records[direction === -1 ? 0 : records.length - 1]?.id)} onClick={() => void run(() => move(menu.ids, direction))}>{words[i + 1]}</button>)}
+        {([-1, 1] as const).map((direction, i) => <button role="menuitem" key={direction} title={filtering ? t('favorite.sortHint') : undefined} disabled={filtering || menu.ids.includes(records[direction === -1 ? 0 : records.length - 1]?.id)} onClick={() => void run(() => move(menu.ids, direction))}>{words[i + 1]}</button>)}
         <button role="menuitem" onClick={() => void run(() => remove(menu.ids))}>{t('common.action.delete')}</button>
       </div></DialogPortal>}
     </Dialog>
-    <Dialog title={words[0]} open={open && editing !== null} width={440} onClose={() => setEditing(null)} footer={<><button className="dialog-button" onClick={() => setEditing(null)}>{t('common.cancel')}</button><button className="dialog-button dialog-button--primary" disabled={!editing?.name.trim() || !editing.value.trim() || !folderId} onClick={() => void run(async () => { if (!editing) return; const value = formatColor(parseColor(editing.value), 'HEX_UPPER'); await window.mootool.saveFavorite({ ...editing, value, kind: 'color', folderId }); setEditing(null); await load() })}>{t('common.save')}</button></>}>
+    <Dialog title={words[0]} open={open && editing !== null} width={440} onClose={() => setEditing(null)} footer={<><button className="dialog-button" onClick={() => setEditing(null)}>{t('common.cancel')}</button><button className="dialog-button dialog-button--primary" disabled={!editing?.name.trim() || !editing.value.trim() || !folderId} onClick={() => void run(async () => { if (!editing) return; const value = formatColor(parseColor(editing.value), 'HEX_UPPER'); await window.mootool.saveFavorite({ ...editing, value, kind: 'color', folderId }); setEditing(null); search(''); await load() })}>{t('common.save')}</button></>}>
       {editing && <><div className="color-favorite-preview"><span style={{ background: previewColor(editing.value) }} /><strong>{editing.value}</strong></div>
         <label className="color-favorite-field"><span>{t('common.name')}</span><input aria-label={t('common.name')} value={editing.name} onChange={event => setEditing({ ...editing, name: event.target.value })} /></label>
         <label className="color-favorite-field"><span>HEX / RGB</span><input aria-label="HEX / RGB" value={editing.value} onChange={event => setEditing({ ...editing, value: event.target.value })} /></label>

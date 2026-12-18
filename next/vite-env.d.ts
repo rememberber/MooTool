@@ -2,7 +2,7 @@
 import type { WindowMaterialStatus } from './src/shared/contracts/windowMaterial'
 import type { GlobalShortcutStatus } from './src/shared/contracts/shortcuts'
 import type { RenameFile, RenameOptions, RenamePreview, RenameResult, RenameStatus } from './src/shared/contracts/batchRename'
-import type { ClipboardTextSnapshot, CommandResultImport, ImportCommandResultInput, CommandActionId, CommandPaletteOperation, CommandPaletteState } from './src/shared/contracts/commandPalette'
+import type { ClipboardTextSnapshot, CommandResultImport, ImportCommandResultInput, SendToolTextInput, CommandActionId, CommandPaletteOperation, CommandPaletteState } from './src/shared/contracts/commandPalette'
 import type { OcrStatus, OcrRequest, OcrResult } from './src/shared/contracts/ocr'
 import type { ComponentState } from './src/shared/contracts/optionalComponent'
 import type { RegexInput, RegexResult } from './src/shared/contracts/regex'
@@ -70,6 +70,7 @@ declare global {
       readyForFileOpen: () => Promise<void>
       getWorkspaceState: () => Promise<WorkspaceState>
       getCommandPaletteState: () => Promise<CommandPaletteState>
+      sendToolText: (input: SendToolTextInput) => Promise<void>
       importCommandResult: (input: ImportCommandResultInput) => Promise<CommandResultImport>
       onCommandResultImport: (callback: (result: CommandResultImport) => void) => () => void
       readCommandClipboard: () => Promise<ClipboardTextSnapshot>

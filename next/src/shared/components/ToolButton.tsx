@@ -1,4 +1,4 @@
-import { PanelTopClose, PanelTopOpen, type LucideIcon } from 'lucide-react'
+import { PanelTopClose, PanelTopOpen, Star, type LucideIcon } from 'lucide-react'
 import { Tooltip } from './Tooltip'
 
 type ToolButtonProps = {
@@ -7,6 +7,9 @@ type ToolButtonProps = {
   active?: boolean
   detached?: boolean
   tooltip?: string
+  favorite?: boolean
+  favoriteLabel?: string
+  onFavorite?: () => void
   windowActionLabel?: string
   onClick?: () => void
   onWindowAction?: () => void
@@ -18,6 +21,9 @@ export function ToolButton({
   active = false,
   detached = false,
   tooltip,
+  favorite,
+  favoriteLabel,
+  onFavorite,
   windowActionLabel,
   onClick,
   onWindowAction
@@ -39,6 +45,12 @@ export function ToolButton({
   return (
     <div className={showWindowAction ? 'tool-button-row tool-button-row--window-action' : 'tool-button-row'}>
       {tooltip ? <Tooltip content={tooltip} side="right" contain="sidebar">{button}</Tooltip> : button}
+      {onFavorite && (
+        <button type="button" className="tool-button__window-action tool-button__favorite"
+          aria-label={favoriteLabel} title={favoriteLabel} aria-pressed={favorite} onClick={onFavorite}>
+          <Star size={14} fill={favorite ? 'currentColor' : 'none'} />
+        </button>
+      )}
       {showWindowAction && (
         <button
           className={detached ? 'tool-button__window-action tool-button__window-action--detached' : 'tool-button__window-action'}
