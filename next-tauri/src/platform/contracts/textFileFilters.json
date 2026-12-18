@@ -1,0 +1,9 @@
+{
+  "text": { "name": "Text", "extensions": ["txt", "text", "log"] },
+  "json": { "name": "JSON", "extensions": ["json"] },
+  "xml": { "name": "XML", "extensions": ["xml"] },
+  "markdown": { "name": "Markdown", "extensions": ["md"] },
+  "html": { "name": "HTML", "extensions": ["html", "htm"] },
+  "source": { "name": "Source files", "extensions": ["java", "xml", "html", "htm", "conf", "nginx", "txt", "text", "log"] },
+  "note": { "name": "Quick Note", "extensions": ["txt", "text", "log", "md", "markdown", "json", "jsonc", "java", "js", "jsx", "mjs", "cjs", "ts", "tsx", "py", "html", "htm", "xml", "yaml", "yml", "sql", "hosts", "conf", "svg"] }
+}

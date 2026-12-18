@@ -1,15 +1,14 @@
-use std::{fs, io::Read, path::Path};
+use std::{collections::HashMap, fs, io::Read, path::Path, sync::LazyLock};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use tauri_plugin_dialog::DialogExt;
 
+use super::external_files::MAX_TEXT_BYTES;
 use super::file_digest::{Md5, Sha1, Sm3, StreamingDigest};
 use crate::{contracts::error::AppResult, repositories::settings::SettingsRepository};
 
-const MAX_TEXT_BYTES: u64 = 5 * 1024 * 1024;
-const MAX_SOURCE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_BINARY_BYTES: usize = 20 * 1024 * 1024;
 
 #[derive(Serialize)]
@@ -31,6 +30,7 @@ pub struct UserFileDigest {
 #[tauri::command]
 pub async fn digest_user_file(
     app: tauri::AppHandle,
+    caller: tauri::Webview,
     algorithm: String,
 ) -> AppResult<Option<UserFileDigest>> {
     if !matches!(
@@ -39,7 +39,11 @@ pub async fn digest_user_file(
     ) {
         return Err("file digest supports MD5, SHA-1, SHA-256, SHA-384, SHA-512, or SM3".into());
     }
-    let selection = app.dialog().file().blocking_pick_file();
+    let selection = app
+        .dialog()
+        .file()
+        .set_parent(&caller.window())
+        .blocking_pick_file();
     let Some(selection) = selection else {
         return Ok(None);
     };
@@ -97,54 +101,38 @@ pub(super) fn digest_path(path: &Path, algorithm: &str) -> Result<String, String
     })
 }
 
-struct TextPick {
-    name: &'static str,
-    extensions: &'static [&'static str],
-    limit: u64,
-    limit_message: &'static str,
-    follow_symlinks: bool,
+#[derive(Deserialize)]
+struct TextFilter<'a> {
+    name: &'a str,
+    #[serde(borrow)]
+    extensions: Vec<&'a str>,
 }
 
-fn text_pick(kind: Option<&str>) -> TextPick {
-    if kind == Some("source") {
-        TextPick {
-            name: "Source files",
-            extensions: &[
-                "java", "xml", "html", "htm", "conf", "nginx", "txt", "text", "log",
-            ],
-            limit: MAX_SOURCE_BYTES,
-            limit_message: "File exceeds 20 MB limit",
-            follow_symlinks: true,
-        }
-    } else if kind == Some("json") {
-        TextPick {
-            name: "JSON files",
-            extensions: &["json"],
-            limit: MAX_SOURCE_BYTES,
-            limit_message: "File exceeds 20 MB limit",
-            follow_symlinks: false,
-        }
-    } else {
-        TextPick {
-            name: "Text files",
-            extensions: &["txt", "hosts", "conf", "md", "json", "yaml", "yml", "svg"],
-            limit: MAX_TEXT_BYTES,
-            limit_message: "selected text file must be a regular UTF-8 file up to 5 MiB",
-            follow_symlinks: false,
-        }
-    }
+fn text_filter(kind: &str) -> Result<&'static TextFilter<'static>, String> {
+    static FILTERS: LazyLock<HashMap<String, TextFilter<'static>>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../src/platform/contracts/textFileFilters.json"
+        ))
+        .expect("invalid bundled text file filters")
+    });
+    FILTERS
+        .get(kind)
+        .ok_or_else(|| "Unsupported text file type".into())
 }
 
 #[tauri::command]
 pub async fn pick_text_file(
     app: tauri::AppHandle,
+    caller: tauri::Webview,
     kind: Option<String>,
 ) -> AppResult<Option<UserTextFile>> {
-    let pick = text_pick(kind.as_deref());
+    let kind = kind.as_deref().unwrap_or("text");
+    let pick = text_filter(kind)?;
     let selection = app
         .dialog()
         .file()
-        .add_filter(pick.name, pick.extensions)
+        .set_parent(&caller.window())
+        .add_filter(pick.name, &pick.extensions)
         .blocking_pick_file();
     let Some(selection) = selection else {
         return Ok(None);
@@ -152,28 +140,7 @@ pub async fn pick_text_file(
     let path = selection
         .into_path()
         .map_err(|_| "selected text file is not a local filesystem path")?;
-    let metadata = if pick.follow_symlinks {
-        fs::metadata(&path)
-    } else {
-        fs::symlink_metadata(&path)
-    }
-    .map_err(|error| format!("failed to inspect selected text file: {error}"))?;
-    if !metadata.is_file()
-        || (!pick.follow_symlinks && metadata.file_type().is_symlink())
-        || metadata.len() > pick.limit
-    {
-        return Err(if metadata.len() > pick.limit {
-            pick.limit_message.into()
-        } else {
-            "selected text file must be a regular UTF-8 file up to 5 MiB".into()
-        });
-    }
-    let content = if kind.as_deref() == Some("source") {
-        read_source_text(&path)?
-    } else {
-        fs::read_to_string(&path)
-            .map_err(|error| format!("failed to read selected UTF-8 text file: {error}"))?
-    };
+    let content = read_picked_text(&path, kind)?;
     let name = path
         .file_name()
         .and_then(|value| value.to_str())
@@ -185,34 +152,44 @@ pub async fn pick_text_file(
     }))
 }
 
-fn read_source_text(path: &Path) -> Result<String, String> {
-    let mut bytes = Vec::new();
-    fs::File::open(path)
-        .and_then(|file| file.take(MAX_SOURCE_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|error| format!("failed to read selected source file: {error}"))?;
-    if bytes.len() as u64 > MAX_SOURCE_BYTES {
-        return Err("File exceeds 20 MB limit".into());
+fn read_picked_text(path: &Path, kind: &str) -> Result<String, String> {
+    let bytes =
+        super::external_files::read_bytes(path, kind == "source").map_err(text_read_error)?;
+    if kind == "note" {
+        return super::external_files::decode_source(&bytes).map_err(text_read_error);
     }
+    // Match Electron's UTF-8 text picker, including an initial BOM and replacement characters.
     Ok(String::from_utf8(bytes)
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
+fn text_read_error(error: super::external_files::SourceError) -> String {
+    use super::external_files::SourceError;
+    match error {
+        SourceError::Unreadable => "Failed to read the selected text file",
+        SourceError::TooLarge => "File exceeds 20 MB limit",
+        SourceError::Encoding => "Invalid text file",
+    }
+    .into()
 }
 
 #[tauri::command]
 pub async fn export_text_file(
     app: tauri::AppHandle,
+    caller: tauri::Webview,
     settings: tauri::State<'_, SettingsRepository>,
     default_name: String,
     content: String,
     kind: Option<String>,
 ) -> AppResult<Option<String>> {
     validate_default_name(&default_name)?;
-    let source = kind.as_deref() == Some("source");
-    validate_text_export(&content, source)?;
-    let filter = text_pick(kind.as_deref());
+    validate_text_export(&content)?;
+    let filter = text_filter(kind.as_deref().unwrap_or("text"))?;
     let mut dialog = app
         .dialog()
         .file()
-        .add_filter(filter.name, filter.extensions)
+        .set_parent(&caller.window())
+        .add_filter(filter.name, &filter.extensions)
         .set_file_name(&default_name);
     if let Some(directory) = super::settings::configured_export_directory(&settings) {
         dialog = dialog.set_directory(directory);
@@ -230,15 +207,12 @@ pub async fn export_text_file(
     Ok(Some(path.display().to_string()))
 }
 
-fn validate_text_export(content: &str, source: bool) -> Result<(), String> {
-    if source {
-        if content.len() as u64 > MAX_SOURCE_BYTES
-            && content.encode_utf16().count() as u64 > MAX_SOURCE_BYTES
-        {
-            return Err("Invalid text file".into());
-        }
-    } else if content.len() as u64 > MAX_TEXT_BYTES {
-        return Err("exported text cannot exceed 5 MiB".into());
+fn validate_text_export(content: &str) -> Result<(), String> {
+    // SaveTextFileInput checks JavaScript string length, not the number of bytes written.
+    if content.len() as u64 > MAX_TEXT_BYTES
+        && content.encode_utf16().count() as u64 > MAX_TEXT_BYTES
+    {
+        return Err("Invalid text file".into());
     }
     Ok(())
 }
@@ -246,6 +220,7 @@ fn validate_text_export(content: &str, source: bool) -> Result<(), String> {
 #[tauri::command]
 pub async fn export_binary_data_url(
     app: tauri::AppHandle,
+    caller: tauri::Webview,
     settings: tauri::State<'_, SettingsRepository>,
     default_name: String,
     data_url: String,
@@ -273,6 +248,7 @@ pub async fn export_binary_data_url(
     let mut dialog = app
         .dialog()
         .file()
+        .set_parent(&caller.window())
         .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
         .set_file_name(&default_name);
     if let Some(directory) = super::settings::configured_export_directory(&settings) {
@@ -329,12 +305,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn opens_reformat_sources_with_the_electron_limit() {
-        let source = text_pick(Some("source"));
-        assert_eq!(source.limit, 20 * 1024 * 1024);
-        assert_eq!(source.limit_message, "File exceeds 20 MB limit");
-        assert!(source.extensions.contains(&"nginx"));
-        assert_eq!(text_pick(None).limit, 5 * 1024 * 1024);
+    fn matches_electron_file_types_and_rejects_unknown_filters() {
+        assert_eq!(text_filter("json").unwrap().extensions, ["json"]);
+        assert_eq!(text_filter("html").unwrap().extensions, ["html", "htm"]);
+        assert_eq!(
+            text_filter("text").unwrap().extensions,
+            ["txt", "text", "log"]
+        );
+        assert_eq!(text_filter("markdown").unwrap().extensions, ["md"]);
+        assert_eq!(text_filter("xml").unwrap().extensions, ["xml"]);
+        assert!(text_filter("source").unwrap().extensions.contains(&"nginx"));
+        assert!(text_filter("note").unwrap().extensions.contains(&"ts"));
+        assert!(text_filter("all").is_err());
     }
 
     #[test]
@@ -350,15 +332,28 @@ mod tests {
         let path = directory.path().join("example.conf");
         fs::write(&path, b"\xef\xbb\xbf# invalid \xff byte").expect("source fixture");
         assert_eq!(
-            read_source_text(&path).unwrap(),
+            read_picked_text(&path, "source").unwrap(),
             "\u{feff}# invalid \u{fffd} byte"
         );
-        assert!(validate_text_export(&"x".repeat(MAX_TEXT_BYTES as usize + 1), true).is_ok());
-        assert!(validate_text_export(&"x".repeat(MAX_TEXT_BYTES as usize + 1), false).is_err());
-        let unicode_source = "界".repeat(MAX_SOURCE_BYTES as usize / 2);
-        assert!(unicode_source.len() as u64 > MAX_SOURCE_BYTES);
-        assert!(validate_text_export(&unicode_source, true).is_ok());
-        assert!(validate_text_export(&"x".repeat(MAX_SOURCE_BYTES as usize + 1), true).is_err());
+        assert!(read_picked_text(&path, "note").is_err());
+        fs::write(&path, [0xfe, 0xff, 0x4e, 0x2d]).unwrap();
+        assert_eq!(read_picked_text(&path, "note").unwrap(), "中");
+        let large = "x".repeat(5 * 1024 * 1024 + 1);
+        fs::write(&path, &large).unwrap();
+        assert_eq!(read_picked_text(&path, "json").unwrap(), large);
+        assert!(validate_text_export(&large).is_ok());
+        let unicode = "界".repeat(MAX_TEXT_BYTES as usize / 2);
+        assert!(unicode.len() as u64 > MAX_TEXT_BYTES);
+        assert!(validate_text_export(&unicode).is_ok());
+        assert!(validate_text_export(&"x".repeat(MAX_TEXT_BYTES as usize + 1)).is_err());
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_TEXT_BYTES + 1)
+            .unwrap();
+        assert_eq!(
+            read_picked_text(&path, "json").unwrap_err(),
+            "File exceeds 20 MB limit"
+        );
     }
 
     #[test]

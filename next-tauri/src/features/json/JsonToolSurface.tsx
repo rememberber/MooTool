@@ -154,7 +154,7 @@ export function JsonToolSurface() {
   const historyCompartment = useRef(new Compartment())
   const readOnlyCompartment = useRef(new Compartment())
   const hostRef = useRef<HTMLDivElement>(null)
-  const importedPath = useRef<string | undefined>(undefined)
+  const importedRoot = useRef<string | undefined>(undefined)
   const editorRef = useRef<EditorView | undefined>(undefined)
   const sessionId = useRef(crypto.randomUUID())
   const revision = useRef(0)
@@ -321,16 +321,19 @@ export function JsonToolSurface() {
     }
   }, [vault?.rootPath, vaultDocument?.relativePath])
 
-  useExternalFileImport('json', async (path) => {
-    importedPath.current = path
-    vaultOpenRequest.current += 1
+  useExternalFileImport('json', settingsReady, async ({ rootDirectory, relativePath: path }) => {
+    importedRoot.current = rootDirectory
     try {
-      await refreshVault(false)
+      const snapshot = await refreshVault(false)
+      if (snapshot.rootPath !== rootDirectory || vaultSnapshotRef.current?.rootPath !== rootDirectory) {
+        rememberVaultSelection('json', rootDirectory, path)
+        return
+      }
       setVaultQuery('')
       await openVaultDocument(path)
       recordJsonVaultActivity('Import external file')
     } finally {
-      importedPath.current = undefined
+      importedRoot.current = undefined
     }
   }, (cause) => setNotice({ raw: errorMessage(cause, 'json.vault.import') }))
 
@@ -809,13 +812,19 @@ export function JsonToolSurface() {
   async function importContent(asSnippet = emptyWorkspace): Promise<void> {
     const root = vaultSnapshotRef.current?.rootPath
     try {
-      const file = await userFilesApi.pickText(asSnippet ? 'json' : undefined)
+      const document = vaultDocumentRef.current?.relativePath
+      const before = metricsRef.current.content
+      const file = await userFilesApi.pickText('json')
       if (!file) return
-      let content = file.content
+      if (root !== vaultSnapshotRef.current?.rootPath || document !== vaultDocumentRef.current?.relativePath
+        || before !== metricsRef.current.content) {
+        showToast({ tone: 'error', message: t('notice.importChanged') })
+        return
+      }
+      const content = file.content
       if (asSnippet && root) {
         if (!await createVaultDocument({ name: file.name, content }, root)) return
       } else {
-        if (file.name.toLocaleLowerCase().endsWith('.xml')) content = await calculate({ kind: 'fromXml', input: content })
         replaceDocument(content, { key: 'notice.imported', values: { name: file.name } })
       }
       showToast({ tone: 'success', message: t('notice.imported', { name: file.name }) })
@@ -833,7 +842,7 @@ export function JsonToolSurface() {
 
   async function exportContent(): Promise<void> {
     try {
-      const path = await userFilesApi.exportText(vaultDocument?.relativePath.split('/').at(-1) ?? 'mootool.json', metrics.content)
+      const path = await userFilesApi.exportText('mootool.json', metrics.content, 'json')
       if (!path) return
       setNotice({ key: 'notice.exported', values: { path } })
       showToast({ tone: 'success', message: t('notice.exported', { path }) })
@@ -919,7 +928,7 @@ export function JsonToolSurface() {
     }
     if (openWorkspaceRequested.current) {
       openWorkspaceRequested.current = false
-      if (!vaultDocumentRef.current && snapshot.rootPath && !detachedVaultDraft.current && !importedPath.current) {
+      if (!vaultDocumentRef.current && snapshot.rootPath && !detachedVaultDraft.current && importedRoot.current !== snapshot.rootPath) {
         await openVaultWorkspace(snapshot, snapshot.rootPath)
         return vaultSnapshotRef.current ?? snapshot
       }
@@ -955,7 +964,7 @@ export function JsonToolSurface() {
   async function openVaultWorkspace(snapshot: VaultSnapshot, root: string): Promise<void> {
     const request = ++vaultOpenRequest.current
     const current = () => request === vaultOpenRequest.current && root === vaultSnapshotRef.current?.rootPath
-      && !vaultDocumentRef.current && !detachedVaultDraft.current && !importedPath.current
+      && !vaultDocumentRef.current && !detachedVaultDraft.current && importedRoot.current !== root
     const previous = readVaultSelection('json', root)
     const path = snapshot.files.find((entry) => entry.relativePath === previous)?.relativePath
       ?? selectVaultRows(snapshot.files, snapshot.directories, '', false, new Set(), 'name')
@@ -1020,7 +1029,12 @@ export function JsonToolSurface() {
     cancelCalculation()
     if (detachedVaultDraft.current) {
       if (!await dialog.confirm(t('confirm.openDirty'), { dangerous: true })) return restoreSelection()
-    } else if ((vaultDirty || pendingWrite.current) && !await saveVaultDocument()) return restoreSelection()
+    } else {
+      // An external import can wait for a Vault refresh while the current document is edited.
+      const opened = vaultDocumentRef.current
+      const dirty = opened && before !== editorText(opened.content)
+      if ((dirty || pendingWrite.current) && !await saveVaultDocument()) return restoreSelection()
+    }
     if (!current()) return restoreSelection()
     setVaultBusy(true)
     try {

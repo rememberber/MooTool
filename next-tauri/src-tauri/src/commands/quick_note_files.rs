@@ -116,7 +116,7 @@ pub(super) fn open_vault_with_migration(
     open_vault_for_settings(app, sqlite, &settings)
 }
 
-fn open_vault_for_settings(
+pub(super) fn open_vault_for_settings(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
     settings: &AppSettings,
@@ -233,17 +233,20 @@ fn read_expected_note(
     Ok(file)
 }
 
+pub(super) fn workspace_key(settings: &AppSettings) -> String {
+    let configured = settings.vault.quick_note_path.trim();
+    if configured.is_empty() {
+        format!("{}/quick-notes", settings.data.directory.trim())
+    } else {
+        configured.to_string()
+    }
+}
+
 fn check_workspace(settings: &AppSettings, expected: Option<&str>) -> Result<(), String> {
     let Some(expected) = expected else {
         return Ok(());
     };
-    let configured = settings.vault.quick_note_path.trim();
-    let workspace = if configured.is_empty() {
-        format!("{}/quick-notes", settings.data.directory.trim())
-    } else {
-        configured.to_string()
-    };
-    if expected != workspace {
+    if expected != workspace_key(settings) {
         return Err("Quick Note workspace changed before the note could be saved".into());
     }
     Ok(())

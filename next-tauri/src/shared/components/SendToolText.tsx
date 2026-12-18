@@ -36,7 +36,7 @@ export function SendToolText({ source, value, label }: { source: ToolTextSource;
       const { content } = snapshot
       const noteTitle = toolTitle(productToolCatalog.find(tool => tool.id === source)!)
       await importWorkspaceText(kind === 'json' ? { kind, content }
-        : { kind, title: noteTitle, content, syntax: 'text/plain' }, settings.editor, 'tool')
+        : { kind, title: noteTitle, content, syntax: 'text/plain' }, settings, 'tool')
       setSnapshot(null)
     } catch {
       setFailed(true)

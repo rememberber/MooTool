@@ -1,3 +1,9 @@
+import type { AppSettings } from '../platform/contracts/settings'
+
+export function quickNoteWorkspaceKey(settings: AppSettings): string {
+  return settings.vault.quickNotePath.trim() || `${settings.data.directory.trim()}/quick-notes`
+}
+
 type VaultKind = 'json' | 'quickNote'
 
 function selectionKey(kind: VaultKind, root: string): string {

@@ -1,33 +1,34 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { UserFilesApi, UserTextFile } from '../contracts/userFiles'
+import { acceptedTextFiles, defaultTextFileName, textFileLimit, type TextFileKind, type UserFilesApi, type UserTextFile } from '../contracts/userFiles'
+
+export async function readTextFile(file: File, kind: TextFileKind): Promise<UserTextFile> {
+  if (file.size > textFileLimit) throw new Error('File exceeds 20 MB limit')
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  if (bytes.length > textFileLimit) throw new Error('File exceeds 20 MB limit')
+  // Electron's file picker uses readFile(..., 'utf8'). Note imports use the stricter OS-open decoder.
+  const note = kind === 'note'
+  const encoding = note && bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
+    : note && bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8'
+  const content = new TextDecoder(encoding, { fatal: note, ignoreBOM: !note }).decode(bytes)
+  if (note && content.includes('\0')) throw new Error('Invalid text file')
+  if (note && encoding !== 'utf-8' && new TextEncoder().encode(content).length > textFileLimit) throw new Error('File exceeds 20 MB limit')
+  return { name: file.name, path: file.name, content }
+}
 
 const browserApi: UserFilesApi = {
-  pickText: (kind) => new Promise((resolve, reject) => {
+  pickText: (kind = 'text') => new Promise((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
-    const source = kind === 'source'
-    const json = kind === 'json'
-    input.accept = json ? '.json' : source
-      ? '.java,.xml,.html,.htm,.conf,.nginx,.txt,.text,.log'
-      : 'text/*,.txt,.hosts,.conf,.md,.json,.yaml,.yml,.svg'
+    input.accept = acceptedTextFiles(kind)
     input.oncancel = () => resolve(null)
     input.onchange = () => {
       const file = input.files?.[0]
       if (!file) { resolve(null); return }
-      if (source || json) {
-        if (file.size > 20 * 1024 * 1024) { reject(new Error('File exceeds 20 MB limit')); return }
-      } else if (file.size > 5 * 1024 * 1024) { reject(new Error('文本文件不能超过 5 MiB')); return }
-      const read = source || json
-        ? file.arrayBuffer().then((buffer) => new TextDecoder('utf-8', { ignoreBOM: true, fatal: json }).decode(buffer))
-        : file.text()
-      void read
-        .then((content) => resolve({ name: file.name, path: file.name, content }))
-        .catch(reject)
+      void readTextFile(file, kind).then(resolve, reject)
     }
     input.click()
   }),
-  exportText: async (defaultName, content, kind) => {
-    if (kind === 'source' && content.length > 20 * 1024 * 1024) throw new Error('Invalid text file')
+  exportText: async (defaultName, content) => {
     const anchor = document.createElement('a')
     anchor.href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
     anchor.download = defaultName
@@ -44,10 +45,18 @@ const browserApi: UserFilesApi = {
   }
 }
 
-export const userFilesApi: UserFilesApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__
+const files: UserFilesApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__
   ? {
       pickText: (kind) => invoke<UserTextFile | null>('pick_text_file', kind ? { kind } : {}),
       exportText: (defaultName, content, kind) => invoke<string | null>('export_text_file', { defaultName, content, kind }),
       exportDataUrl: (defaultName, dataUrl) => invoke<string | null>('export_binary_data_url', { defaultName, dataUrl })
     }
   : browserApi
+
+export const userFilesApi: UserFilesApi = {
+  ...files,
+  exportText: async (defaultName, content, kind = 'text') => {
+    if (content.length > textFileLimit) throw new Error('Invalid text file')
+    return files.exportText(defaultTextFileName(defaultName, kind), content, kind)
+  }
+}

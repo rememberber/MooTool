@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-const MAX_BYTES: usize = 20 * 1024 * 1024;
+pub(super) const MAX_TEXT_BYTES: u64 = 20 * 1024 * 1024;
 const IMPORTED_EVENT: &str = "mootool://external-file-imported";
 
 #[derive(Default)]
@@ -31,7 +31,24 @@ struct Queue {
     ready: bool,
     active: Option<PathBuf>,
     pending: VecDeque<PathBuf>,
-    imported: HashMap<&'static str, String>,
+    imported: HashMap<&'static str, Vec<ImportedFile>>,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedFile {
+    root_directory: String,
+    relative_path: String,
+}
+
+impl Queue {
+    fn publish(&mut self, label: &'static str, file: ImportedFile) {
+        self.imported.entry(label).or_default().push(file);
+    }
+
+    fn take(&mut self, label: &str) -> Vec<ImportedFile> {
+        self.imported.remove(label).unwrap_or_default()
+    }
 }
 
 pub fn enqueue_args(app: &AppHandle, args: impl IntoIterator<Item = OsString>, cwd: &Path) {
@@ -87,7 +104,7 @@ pub fn external_files_ready(caller: Webview, app: AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn take_external_file_import(caller: Webview, app: AppHandle) -> AppResult<Option<String>> {
+pub fn take_external_file_import(caller: Webview, app: AppHandle) -> AppResult<Vec<ImportedFile>> {
     let label = caller.label();
     if label != ManagedToolId::Json.webview_label()
         && label != ManagedToolId::QuickNote.webview_label()
@@ -99,8 +116,7 @@ pub fn take_external_file_import(caller: Webview, app: AppHandle) -> AppResult<O
         .0
         .lock()
         .map_err(|_| "External file queue is unavailable")?
-        .imported
-        .remove(label))
+        .take(label))
 }
 
 #[derive(serde::Deserialize)]
@@ -192,10 +208,7 @@ pub(crate) fn import_command_result_owned(
             validate_command_result_length(&content)?;
             serde_json::from_str::<serde::de::IgnoredAny>(&content)
                 .map_err(|_| "Command result is not valid JSON")?;
-            let path = app
-                .state::<VaultRepository>()
-                .import_document("snippet", &content)?;
-            (ManagedToolId::Json, path)
+            (ManagedToolId::Json, import_json(app, "snippet", &content)?)
         }
         CommandResultImport::QuickNote {
             title,
@@ -209,25 +222,52 @@ pub(crate) fn import_command_result_owned(
             ) {
                 return Err("Invalid command result note format".into());
             }
-            let editor = app.state::<SettingsRepository>().snapshot().editor;
-            let vault = super::quick_note_files::open_vault_with_migration(
-                app,
-                &app.state::<LocalDataRepository>(),
-            )?;
-            let note = vault.create_with_content(NewQuickNote {
-                title: &title,
-                parent: "",
-                content: &content,
-                syntax: &syntax,
-                font_name: &editor.quick_note_font_name,
-                font_size: editor.quick_note_font_size.into(),
-                line_wrap: editor.soft_wrap,
-            })?;
-            (ManagedToolId::QuickNote, note.relative_path)
+            (
+                ManagedToolId::QuickNote,
+                import_note(app, &title, &content, &syntax)?,
+            )
         }
     };
     publish_imported_file(app, tool, path)?;
     Ok(())
+}
+
+fn import_json(app: &AppHandle, name: &str, content: &str) -> Result<ImportedFile, String> {
+    let (root, relative_path) = app
+        .state::<VaultRepository>()
+        .import_document(name, content)?;
+    Ok(ImportedFile {
+        root_directory: root.to_string_lossy().into_owned(),
+        relative_path,
+    })
+}
+
+fn import_note(
+    app: &AppHandle,
+    title: &str,
+    content: &str,
+    syntax: &str,
+) -> Result<ImportedFile, String> {
+    let settings = app.state::<SettingsRepository>().snapshot();
+    let editor = &settings.editor;
+    let vault = super::quick_note_files::open_vault_for_settings(
+        app,
+        &app.state::<LocalDataRepository>(),
+        &settings,
+    )?;
+    let note = vault.create_with_content(NewQuickNote {
+        title,
+        parent: "",
+        content,
+        syntax,
+        font_name: &editor.quick_note_font_name,
+        font_size: editor.quick_note_font_size.into(),
+        line_wrap: editor.soft_wrap,
+    })?;
+    Ok(ImportedFile {
+        root_directory: super::quick_note_files::workspace_key(&settings),
+        relative_path: note.relative_path,
+    })
 }
 
 fn validate_command_result_length(content: &str) -> Result<(), String> {
@@ -237,14 +277,17 @@ fn validate_command_result_length(content: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn publish_imported_file(app: &AppHandle, tool: ManagedToolId, path: String) -> Result<(), String> {
+fn publish_imported_file(
+    app: &AppHandle,
+    tool: ManagedToolId,
+    file: ImportedFile,
+) -> Result<(), String> {
     let label = tool.webview_label();
     app.state::<ExternalFiles>()
         .0
         .lock()
         .map_err(|_| "External file queue is unavailable")?
-        .imported
-        .insert(label, path);
+        .publish(label, file);
     let _ = app.emit_to(EventTarget::webview(label), IMPORTED_EVENT, ());
     Ok(())
 }
@@ -301,7 +344,12 @@ fn process_file(app: &AppHandle, path: &Path) {
         };
         let chosen = app
             .dialog()
-            .message(format!("{}\n\n{}", labels.detail, path.display()))
+            .message(format!(
+                "{}\n\n{}\n\n{}",
+                path.file_name().unwrap_or_default().to_string_lossy(),
+                labels.detail,
+                path.display()
+            ))
             .title(labels.title)
             .parent(&main)
             .buttons(MessageDialogButtons::YesNoCancelCustom(
@@ -320,26 +368,24 @@ fn process_file(app: &AppHandle, path: &Path) {
 
         let name = source_name(path);
         let (tool, imported) = if json {
-            let relative = app
-                .state::<VaultRepository>()
-                .import_document(if name.is_empty() { "snippet" } else { &name }, &source)?;
-            (ManagedToolId::Json, relative)
+            (
+                ManagedToolId::Json,
+                import_json(
+                    app,
+                    if name.is_empty() { "snippet" } else { &name },
+                    &source,
+                )?,
+            )
         } else {
-            let editor = &settings.editor;
-            let vault = super::quick_note_files::open_vault_with_migration(
-                app,
-                &app.state::<LocalDataRepository>(),
-            )?;
-            let note = vault.create_with_content(NewQuickNote {
-                title: if name.is_empty() { "Note" } else { &name },
-                parent: "",
-                content: &source,
-                syntax,
-                font_name: &editor.quick_note_font_name,
-                font_size: editor.quick_note_font_size.into(),
-                line_wrap: editor.soft_wrap,
-            })?;
-            (ManagedToolId::QuickNote, note.relative_path)
+            (
+                ManagedToolId::QuickNote,
+                import_note(
+                    app,
+                    if name.is_empty() { "Note" } else { &name },
+                    &source,
+                    syntax,
+                )?,
+            )
         };
         let label = tool.webview_label();
         publish_imported_file(app, tool, imported)?;
@@ -358,7 +404,7 @@ fn process_file(app: &AppHandle, path: &Path) {
         let dialog = app
             .dialog()
             .message(format!("{}\n\n{error}", path.display()))
-            .title(labels.failed)
+            .title(labels.title)
             .kind(MessageDialogKind::Error);
         if let Some(main) = app.get_webview_window("main") {
             dialog.parent(&main).blocking_show();
@@ -404,18 +450,27 @@ fn syntax_for(path: &Path) -> Option<&'static str> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum SourceError {
+pub(super) enum SourceError {
     Unreadable,
     TooLarge,
     Encoding,
 }
 
 fn read_source(path: &Path) -> Result<String, SourceError> {
-    let metadata = fs::metadata(path).map_err(|_| SourceError::Unreadable)?;
+    decode_source(&read_bytes(path, true)?)
+}
+
+pub(super) fn read_bytes(path: &Path, follow_symlinks: bool) -> Result<Vec<u8>, SourceError> {
+    let metadata = if follow_symlinks {
+        fs::metadata(path)
+    } else {
+        fs::symlink_metadata(path)
+    }
+    .map_err(|_| SourceError::Unreadable)?;
     if !metadata.is_file() {
         return Err(SourceError::Unreadable);
     }
-    if metadata.len() > MAX_BYTES as u64 {
+    if metadata.len() > MAX_TEXT_BYTES {
         return Err(SourceError::TooLarge);
     }
     let file = File::open(path).map_err(|_| SourceError::Unreadable)?;
@@ -427,16 +482,16 @@ fn read_source(path: &Path) -> Result<String, SourceError> {
         return Err(SourceError::Unreadable);
     }
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES as u64 + 1)
+    file.take(MAX_TEXT_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| SourceError::Unreadable)?;
-    if bytes.len() > MAX_BYTES {
+    if bytes.len() > MAX_TEXT_BYTES as usize {
         return Err(SourceError::TooLarge);
     }
-    decode_source(&bytes)
+    Ok(bytes)
 }
 
-fn decode_source(bytes: &[u8]) -> Result<String, SourceError> {
+pub(super) fn decode_source(bytes: &[u8]) -> Result<String, SourceError> {
     let (encoding, skip) = encoding_rs::Encoding::for_bom(bytes).unwrap_or((encoding_rs::UTF_8, 0));
     let value = encoding
         .decode_without_bom_handling_and_without_replacement(&bytes[skip..])
@@ -444,7 +499,7 @@ fn decode_source(bytes: &[u8]) -> Result<String, SourceError> {
     if value.contains('\0') {
         return Err(SourceError::Encoding);
     }
-    if value.len() > MAX_BYTES {
+    if value.len() > MAX_TEXT_BYTES as usize {
         return Err(SourceError::TooLarge);
     }
     Ok(value.into_owned())
@@ -456,7 +511,6 @@ struct Labels {
     json: &'static str,
     note: &'static str,
     cancel: &'static str,
-    failed: &'static str,
     unreadable: &'static str,
     too_large: &'static str,
     encoding: &'static str,
@@ -466,37 +520,34 @@ impl Labels {
     fn for_language(language: AppLanguage) -> Self {
         match language {
             AppLanguage::SimplifiedChinese => Self {
-                title: "打开文件",
-                detail: "选择将文件副本导入的位置。原文件将保留。",
-                json: "JSON 工作台",
-                note: "随手记",
+                title: "用 MooTool 打开文件",
+                detail: "选择添加到随手记或 JSON 工作台。将创建独立副本，同名文件会自动编号，原文件不会被修改。",
+                json: "添加到 JSON 工作台",
+                note: "添加到随手记",
                 cancel: "取消",
-                failed: "无法导入文件",
-                unreadable: "无法读取文件",
-                too_large: "文件超过 20 MiB",
-                encoding: "文件必须是 UTF-8 或带 BOM 的 UTF-16 文本",
+                unreadable: "无法读取或导入文件，请检查文件是否存在及访问权限后重试。",
+                too_large: "文件超过 20 MB，无法导入。",
+                encoding: "无法读取此文本文件，请使用 UTF-8 或带 BOM 的 UTF-16 编码，并确认文件不含二进制内容。",
             },
             AppLanguage::English => Self {
-                title: "Open file",
-                detail: "Choose where to import a copy. The original file is kept.",
-                json: "JSON Workbench",
-                note: "Quick Note",
+                title: "Open file with MooTool",
+                detail: "Add a copy to Quick Notes or the JSON workspace. Duplicate names are numbered automatically. The source file stays unchanged.",
+                json: "Add to JSON workspace",
+                note: "Add to Quick Notes",
                 cancel: "Cancel",
-                failed: "Could not import file",
-                unreadable: "The file could not be read",
-                too_large: "The file exceeds 20 MiB",
-                encoding: "The file must be UTF-8 or UTF-16 text with a BOM",
+                unreadable: "Could not read or import the file. Check that it exists and that you have access, then try again.",
+                too_large: "The file exceeds the 20 MB import limit.",
+                encoding: "Cannot decode this text file. Use UTF-8 or UTF-16 with a BOM and check for binary content.",
             },
             AppLanguage::Japanese => Self {
-                title: "ファイルを開く",
-                detail: "ファイルのコピーの取り込み先を選択してください。元のファイルは保持されます。",
-                json: "JSON ワークベンチ",
-                note: "クイックノート",
+                title: "MooTool でファイルを開く",
+                detail: "クイックノートまたは JSON ワークスペースにコピーを追加します。同名のファイルには連番が付きます。元のファイルは変更しません。",
+                json: "JSON ワークスペースに追加",
+                note: "クイックノートに追加",
                 cancel: "キャンセル",
-                failed: "ファイルを取り込めませんでした",
-                unreadable: "ファイルを読み込めません",
-                too_large: "ファイルが 20 MiB を超えています",
-                encoding: "ファイルは UTF-8 または BOM 付き UTF-16 である必要があります",
+                unreadable: "ファイルを読み取り、またはインポートできません。ファイルの存在とアクセス権を確認して再試行してください。",
+                too_large: "ファイルがインポート上限の 20 MB を超えています。",
+                encoding: "テキストを読み取れません。UTF-8 または BOM 付き UTF-16 を使用し、バイナリを含まないことを確認してください。",
             },
         }
     }
@@ -507,6 +558,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn delivers_all_imports_in_order_per_tool_and_preserves_the_root() {
+        let mut queue = Queue::default();
+        let file = |root: &str| ImportedFile {
+            root_directory: root.to_owned(),
+            relative_path: "same.json".into(),
+        };
+        queue.publish("json", file("/one"));
+        queue.publish("note", file("/notes"));
+        queue.publish("json", file("/two"));
+        assert_eq!(queue.take("json"), [file("/one"), file("/two")]);
+        assert!(queue.take("json").is_empty());
+        assert_eq!(
+            serde_json::to_value(queue.take("note")).unwrap(),
+            serde_json::json!([{"rootDirectory":"/notes", "relativePath":"same.json"}])
+        );
+    }
+
+    #[test]
     fn accepts_regular_text_files_and_rejects_directories_and_oversized_files() {
         let directory = tempfile::tempdir().expect("test directory");
         let source = directory.path().join("file.txt");
@@ -515,7 +584,7 @@ mod tests {
         assert_eq!(read_source(directory.path()), Err(SourceError::Unreadable));
         File::create(&source)
             .expect("create sparse file")
-            .set_len(MAX_BYTES as u64 + 1)
+            .set_len(MAX_TEXT_BYTES + 1)
             .expect("set length");
         assert_eq!(read_source(&source), Err(SourceError::TooLarge));
     }

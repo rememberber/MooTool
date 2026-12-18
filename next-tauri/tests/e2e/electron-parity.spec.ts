@@ -2192,6 +2192,50 @@ test.describe('Quick Note file operations', () => {
     await page.locator('[data-path="Work/Deep/A.md"]').click()
   })
 
+  test('checks the active note before importing UTF-16 text', async ({ page }) => {
+    const editor = page.locator('.quick-note-content .cm-content')
+    const choose = async () => {
+      await page.getByRole('button', { name: 'More actions' }).click()
+      const picker = page.waitForEvent('filechooser')
+      await page.getByRole('dialog', { name: 'More actions' }).getByRole('button', { name: 'Import', exact: true }).click()
+      return picker
+    }
+    const file = { name: 'sample.md', mimeType: 'text/markdown', buffer: Buffer.from('\ufeff# 你好', 'utf16le') }
+    const pending = await choose()
+    expect(await pending.element().getAttribute('accept')).toContain('.md')
+    await page.locator('[data-path="Work/Deep/B.md"]').click()
+    await expect(editor).toHaveText('Body 1')
+    await pending.setFiles(file)
+    await expect(page.getByText(/The note changed while choosing a file/)).toBeVisible()
+    await expect(editor).toHaveText('Body 1')
+    await (await choose()).setFiles(file)
+    await expect(editor).toHaveText('# 你好')
+  })
+
+  test('routes queued note imports to their own workspace without losing edits', async ({ page }) => {
+    const editor = page.locator('.quick-note-content .cm-content')
+    await expect(editor).toHaveText('Body 0')
+    await page.evaluate(async path => {
+      const { queuePreviewFileImport } = await import(path)
+      queuePreviewFileImport('quick-note', { rootDirectory: '/other', relativePath: 'Work/Deep/B.md' })
+    }, '/src/platform/api/externalFilesApi.ts')
+    await expect.poll(() => page.evaluate(() => localStorage.getItem(
+      'mootool-next-tauri:vault-selection:' + JSON.stringify(['quickNote', '/other'])
+    ))).toBe('Work/Deep/B.md')
+    await expect(editor).toHaveText('Body 0')
+    await editor.click()
+    await page.keyboard.press('End')
+    await page.keyboard.insertText(' saved')
+    await page.evaluate(async path => {
+      const { queuePreviewFileImport } = await import(path)
+      queuePreviewFileImport('quick-note', { rootDirectory: '/quick-notes', relativePath: 'Inbox/Report.md' })
+      queuePreviewFileImport('quick-note', { rootDirectory: '/quick-notes', relativePath: 'Work/Deep/B.md' })
+    }, '/src/platform/api/externalFilesApi.ts')
+    await expect(editor).toHaveText('Body 1')
+    await page.locator('[data-path="Work/Deep/A.md"]').click()
+    await expect(editor).toHaveText('Body 0 saved')
+  })
+
   test('uses a single toolbar and saves the selected swatch and editor settings with the note', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     const toolbar = page.locator('.quick-note-toolbar')
@@ -8236,7 +8280,9 @@ test('JSON keeps an imported draft when connecting the first Vault and cancellin
   const chooser = page.waitForEvent('filechooser')
   await toolbar.getByRole('button', { name: 'Import', exact: true }).click()
   const draft = '{"draft":9007199254740993}'
-  await (await chooser).setFiles({ name: 'draft.json', mimeType: 'application/json', buffer: Buffer.from(draft) })
+  const picker = await chooser
+  expect(await picker.element().getAttribute('accept')).toBe('.json')
+  await picker.setFiles({ name: 'draft.json', mimeType: 'application/json', buffer: Buffer.from(draft) })
   await expect(editor).toHaveText(draft)
   await toolbar.getByRole('button', { name: 'More tools' }).click()
   await expect(page.getByRole('button', { name: 'JSON to XML' })).toBeVisible()
@@ -8257,6 +8303,20 @@ test('JSON keeps an imported draft when connecting the first Vault and cancellin
   await expect(editor).toHaveText('{"saved":true}')
   await page.locator('[data-path="draft.json"]').click()
   await expect(editor).toHaveText(draft)
+  const download = page.waitForEvent('download')
+  await toolbar.getByRole('button', { name: 'Export', exact: true }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('mootool.json')
+  expect(await readFile(await file.path(), 'utf8')).toBe(draft)
+  const nextImport = page.waitForEvent('filechooser')
+  await toolbar.getByRole('button', { name: 'Import', exact: true }).click()
+  const nextPicker = await nextImport
+  expect(await nextPicker.element().getAttribute('accept')).toBe('.json')
+  await page.locator('[data-path="existing.json"]').click()
+  await expect(editor).toHaveText('{"saved":true}')
+  await nextPicker.setFiles({ name: 'late.json', mimeType: 'application/json', buffer: Buffer.from('{}') })
+  await expect(page.getByText(/The document changed while choosing a file/)).toBeVisible()
+  await expect(editor).toHaveText('{"saved":true}')
 })
 
 test('JSON autosave serializes edits, blocks a failed switch and retries with the latest fingerprint', async ({ page }) => {
@@ -8266,8 +8326,14 @@ test('JSON autosave serializes edits, blocks a failed switch and retries with th
       const rootPath = '/fixtures/idle';
       const files = new Map([['first.json', '{}'], ['second.json', '{"other":1}']]);
       const writes = [];
-      vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath,
-        files: [...files.keys()].map(relativePath => ({ relativePath, sizeBytes: 12, modifiedAt: 1 })) });
+      vaultApi.snapshot = async () => {
+        if (sessionStorage.getItem('delay-snapshot')) {
+          sessionStorage.removeItem('delay-snapshot');
+          await new Promise(resolve => window.addEventListener('release-snapshot', resolve, { once: true }));
+        }
+        return { ...browserSnapshot, rootPath,
+          files: [...files.keys()].map(relativePath => ({ relativePath, sizeBytes: 12, modifiedAt: 1 })) };
+      };
       vaultApi.read = async relativePath => ({ relativePath, content: files.get(relativePath), fingerprint: files.get(relativePath), modifiedAt: 1 });
       vaultApi.save = async ({ relativePath, content, expectedFingerprint, rootDirectory }) => {
         writes.push([relativePath, content, expectedFingerprint]);
@@ -8321,6 +8387,17 @@ test('JSON autosave serializes edits, blocks a failed switch and retries with th
   expect((await writes()).at(-1)).toEqual(['first.json', '{"version":4}', '{"unfinished":'])
   await page.locator('[data-path="first.json"]').click()
   await expect(editor).toHaveText('{"version":4}')
+
+  await page.evaluate(async path => {
+    const { queuePreviewFileImport } = await import(path)
+    sessionStorage.setItem('delay-snapshot', 'true')
+    queuePreviewFileImport('json', { rootDirectory: '/fixtures/idle', relativePath: 'second.json' })
+  }, '/src/platform/api/externalFilesApi.ts')
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('delay-snapshot'))).toBeNull()
+  await editor.fill('{"version":5}')
+  await page.evaluate(() => window.dispatchEvent(new Event('release-snapshot')))
+  await expect(editor).toHaveText('{"other":1}')
+  expect((await writes()).at(-1)).toEqual(['first.json', '{"version":5}', '{"version":4}'])
 })
 
 test('JSON workspace initializes an empty Vault and restores the current document across switches and deletion', async ({ page }) => {
@@ -8377,6 +8454,15 @@ test('JSON workspace initializes an empty Vault and restores the current documen
   await switchVault.click()
   await expect(activeRow).toHaveAttribute('data-path', 'z-selected.json')
   await expect(editor).toHaveText('{"previous":true}')
+  await page.evaluate(async path => {
+    const { queuePreviewFileImport } = await import(path)
+    queuePreviewFileImport('json', { rootDirectory: '/other', relativePath: 'a-root.json' })
+    queuePreviewFileImport('json', { rootDirectory: '/populated-vault', relativePath: 'z-selected.json' })
+  }, '/src/platform/api/externalFilesApi.ts')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem(
+    'mootool-next-tauri:vault-selection:' + JSON.stringify(['json', '/other'])
+  ))).toBe('a-root.json')
+  await expect(activeRow).toHaveAttribute('data-path', 'z-selected.json')
   await activeRow.click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Delete snippet', exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: 'Confirm action' })

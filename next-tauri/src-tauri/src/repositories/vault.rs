@@ -157,8 +157,10 @@ impl VaultRepository {
         save_document_at(root, request)
     }
 
-    pub fn import_document(&self, name: &str, content: &str) -> Result<String, String> {
-        import_document_at(&self.root()?, name, content)
+    pub fn import_document(&self, name: &str, content: &str) -> Result<(PathBuf, String), String> {
+        let root = self.root()?;
+        let path = import_document_at(&root, name, content)?;
+        Ok((root, path))
     }
 
     fn edit_workspace<T>(

@@ -1,4 +1,4 @@
-import { readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
+import { quickNoteWorkspaceKey, readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
 import { useExternalFileImport } from '../../platform/api/externalFilesApi'
 import {
   Bold,
@@ -178,7 +178,7 @@ export function QuickNoteSurface() {
   const saveInFlight = useRef<{ revision: number; promise: Promise<string | false> } | undefined>(undefined)
   const findIndexRef = useRef(0)
   const activeNote = diskConflict?.id === activeId ? diskConflict : notes.find((note) => note.id === activeId)
-  const workspace = settings.vault.quickNotePath.trim() || `${settings.data.directory.trim()}/quick-notes`
+  const workspace = quickNoteWorkspaceKey(settings)
   const workspaceLoaded = loadedWorkspace.current === workspace
   const editorSnapshot = useRef({ activeNote, diskConflict, draft, dirty, gitOpen, mutating, workspace })
   editorSnapshot.current = { activeNote, diskConflict, draft, dirty, gitOpen, mutating, workspace }
@@ -233,11 +233,18 @@ export function QuickNoteSurface() {
   const { reportError } = useToolSessionReport('quick-note', session.digest, session.summary)
   const recordOperation = useOperationHistory('quick-note')
 
-  useExternalFileImport('quick-note', async (path) => {
-    recordQuickNoteActivity('Import external file')
+  useExternalFileImport('quick-note', settingsReady, async ({ rootDirectory, relativePath: path }) => {
+    const current = () => {
+      if (editorSnapshot.current.workspace === rootDirectory) return true
+      rememberVaultSelection('quickNote', rootDirectory, path)
+      return false
+    }
+    if (!current()) return
     const [loaded, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
+    if (!current()) return
     const imported = loaded.find((note) => note.relativePath === path)
     if (!imported) return
+    recordQuickNoteActivity('Import external file')
     setNotes(loaded)
     setFolders(loadedFolders)
     setQuery('')
@@ -450,7 +457,9 @@ export function QuickNoteSurface() {
   }
 
   async function saveBeforeSwitch(): Promise<boolean> {
-    if (!dirty || !activeNote) return true
+    const snapshot = editorSnapshot.current
+    if (snapshot.workspace !== workspace) return false
+    if (!snapshot.dirty || !snapshot.activeNote) return true
     const saved = await persistDraft(false)
     if (editorSnapshot.current.workspace !== workspace) return false
     if (saved && !editorSnapshot.current.dirty) return true
@@ -719,10 +728,13 @@ export function QuickNoteSurface() {
   }
 
   async function importNote(): Promise<void> {
-    if (dirty && activeNote && !await persistDraft(false)) return
+    if (!await saveBeforeSwitch()) return
+    const revision = revisionRef.current
+    const current = () => editorSnapshot.current.workspace === workspace && revision === revisionRef.current
     try {
-      const file = await userFilesApi.pickText()
+      const file = await userFilesApi.pickText('note')
       if (!file) return
+      if (!current()) return failMessage('notice.importChanged')
       const now = Date.now()
       const folderPath = folderFilter === '*' ? '' : folderFilter
       const saved = await localDataApi.saveNote({
@@ -744,8 +756,9 @@ export function QuickNoteSurface() {
         createdAt: now,
         updatedAt: now
       }, workspace)
+      if (editorSnapshot.current.workspace !== workspace) return
       setNotes((items) => sortNotes([saved, ...items.filter((note) => note.id !== saved.id)]))
-      applyNote(saved)
+      if (current()) applyNote(saved)
       recordQuickNoteActivity('Create Quick Note')
       succeed('notice.imported', { file: file.name })
     } catch (cause) { fail(cause) }

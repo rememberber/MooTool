@@ -247,7 +247,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
       await importWorkspaceText(tool === 'json'
         ? { kind: tool, content: preview.text }
         : { kind: tool, title: preview.title, content: preview.text, syntax: commandNoteSyntax(preview.actionId) },
-      settings.editor, 'command', () => revision.current === request)
+      settings, 'command', () => revision.current === request)
       if (revision.current !== request) return
       onOpenImportedTool(tool)
       closePalette()
@@ -267,7 +267,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     const request = beginRequest()
     if (request === undefined) return
     try {
-      const path = await userFilesApi.exportText(`clipboard.${commandFileExtensions[fileFormat]}`, preview.text)
+      const path = await userFilesApi.exportText(`clipboard.${commandFileExtensions[fileFormat]}`, preview.text, fileFormat)
       if (path && revision.current === request) setSaved(path)
     } catch {
       if (revision.current === request) setError(t('saveFailed'))
