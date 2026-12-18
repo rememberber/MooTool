@@ -1,11 +1,9 @@
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { App } from './app/App'
 import { productToolCatalog } from './app/toolCatalog'
 import { EscapeHidesWindow } from './app/escapeHidesWindow'
 import { useLocalizedMessages } from './app/localizedMessages'
 import { surfaceMessages } from './app/surfaceMessages'
-import { CalculatorToolSurface } from './features/calculator/CalculatorToolSurface'
 import { SettingsProvider } from './features/settings/SettingsProvider'
 import { ToolProbePage } from './features/webviewLab/ToolProbePage'
 import { ManagedToolWindowControls } from './features/toolWebview/ManagedToolWindowControls'
@@ -24,6 +22,9 @@ const surface = new URLSearchParams(window.location.search).get('surface')
 const root = document.getElementById('root')!
 if (productToolCatalog.some(tool => tool.id === surface)) root.classList.add('tool-view-shell')
 
+// Tool WebViews share this entry point, but only the main window needs the workspace.
+const App = lazy(() => import('./app/App').then(({ App }) => ({ default: App })))
+const CalculatorToolSurface = lazy(() => import('./features/calculator/CalculatorToolSurface').then(({ CalculatorToolSurface }) => ({ default: CalculatorToolSurface })))
 const SettingsSurface = lazy(() => import('./features/settings/SettingsSurface').then(({ SettingsSurface }) => ({ default: SettingsSurface })))
 const EditorLabToolSurface = lazy(async () => {
   const module = await import('./features/editorLab/EditorLabToolSurface')
@@ -133,7 +134,7 @@ createRoot(root).render(
         : surface === 'pinned-image'
         ? <Suspense fallback={null}><PinnedImageWindow /></Suspense>
         : surface === 'calculator'
-        ? <CalculatorToolSurface />
+        ? <Suspense fallback={<SurfaceFallback />}><CalculatorToolSurface /></Suspense>
         : surface === 'editor-lab'
           ? (
               <Suspense fallback={<SurfaceFallback />}>
@@ -266,7 +267,7 @@ createRoot(root).render(
         : surface === 'batch-rename' ? <Suspense fallback={<SurfaceFallback />}><BatchRenameSurface /></Suspense>
         : surface === 'tool-probe'
           ? <ToolProbePage />
-          : <App />}
+          : <Suspense fallback={<SurfaceFallback />}><App /></Suspense>}
       </DesktopDialogProvider>
       </ToastProvider>
     </SettingsProvider>

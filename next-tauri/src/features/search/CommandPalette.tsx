@@ -1,8 +1,5 @@
-import { html } from '@codemirror/lang-html'
-import { json } from '@codemirror/lang-json'
-import { markdown } from '@codemirror/lang-markdown'
 import { ArrowLeft, Copy, FileInput, History, Save, Search, Star, WandSparkles, X } from 'lucide-react'
-import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { homeTool, navigationToolCatalog, type ToolId } from '../../app/toolCatalog'
 import { useI18n } from '../../app/i18n'
@@ -12,7 +9,6 @@ import { importCommandResult, queuePreviewFileImport, type ImportedFileTool } fr
 import { localDataApi } from '../../platform/api/localDataApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { vaultApi } from '../../platform/api/vaultApi'
-import { CodeEditor } from '../../shared/CodeEditor'
 import { useSettings } from '../settings/SettingsProvider'
 import { commandActions, runCommandAction, searchCommandActions, type CommandAction, type CommandActionMatch } from './commandActions'
 import { commandPaletteMessages } from './commandPaletteMessages'
@@ -49,7 +45,7 @@ type Result =
   | { kind: 'tool'; id: ToolId; label: string; detail: string; section?: 'tools' }
   | { kind: 'action'; match: CommandActionMatch; label: string; detail: string; section?: CommandSection }
 
-const previewLanguages = { text: undefined, json: json(), html: html(), markdown: markdown() }
+const CommandPreview = lazy(() => import('./CommandPreview'))
 
 export function CommandPalette({ open, focusReady, actionRequest = null, onClose, onOpenTool, onOpenImportedTool, onOpenHistory }: CommandPaletteProps) {
   const { t: shell, toolTitle, groupTitle } = useI18n()
@@ -367,8 +363,9 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
         </div>
         {preview ? (
           <div className="command-palette__preview">
-            <CodeEditor className="command-palette__code" ariaLabel={t('preview')} readOnly value={preview.text}
-              language={previewLanguages[commandOutputFormat(preview.actionId)]} />
+            <Suspense fallback={<div className="command-palette__code" aria-busy="true" />}>
+              <CommandPreview ariaLabel={t('preview')} value={preview.text} format={commandOutputFormat(preview.actionId)} />
+            </Suspense>
             <div className="command-palette__preview-actions">
               <span role="status" title={saved}>{copied ? t('copied') : saved ? t('saved') : ''}</span>
               <button ref={copyRef} className="tool-dialog-command" type="button" aria-disabled={busy} onClick={() => void copyResult()}><Copy />{t('copy')}</button>

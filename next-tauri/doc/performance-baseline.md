@@ -12,6 +12,8 @@
 - 通过正式流式摘要实现计算 100 MiB 文件的 SHA-256。
 - `npm run release:rehearse` 构建 `.app` 与 DMG，记录未压缩应用和安装包字节数；随后从只读挂载的 DMG 启动应用并观察 8 秒。
 
+**macOS 内存口径**：原生验收按父进程 ID 追踪应用的后代进程。由系统启动、父进程 ID 为 1 的 WebKit WebContent、GPU 和 Networking 进程不在统计范围内。下表的 macOS 进程树数据只能反映宿主及其直接和间接子进程，不能据此估算整个应用或每个工具的内存开销。复测启动内存时，应分别记录首页与恢复上次工具两种场景，固定窗口尺寸、缩放和采样时间，并核对随应用启动和退出的 WebKit 进程，排除其他应用的同名进程。
+
 原始报告：[`reports/performance/local.json`](../reports/performance/local.json) 和 [`reports/release-rehearsal/local.json`](../reports/release-rehearsal/local.json)。
 
 ## 首个基线结果

@@ -1,9 +1,5 @@
-import { textToBase64, base64ToText, urlDecode, urlEncode } from '../encode/encodeTools'
 import type { CommandClipboard, CommandClipboardKind } from '../../platform/api/clipboardApi'
-import { formatJson } from '../json/jsonTools'
 import { runQuickReplace } from '../quickNote/quickReplace'
-import { randomUuid } from '../crypto/electronCrypto'
-import { timestampToLocal } from '../timestamp/timeTools'
 import { clipboardHtmlToMarkdown, clipboardTableToJson } from './clipboardTransforms'
 import { commandActionSearch } from './commandPaletteMessages'
 import { commandActionIds, type CommandActionId } from './commandPaletteState'
@@ -64,20 +60,27 @@ export async function runCommandAction(match: CommandActionMatch, readClipboard:
   if (input.length > 100_000 || html.length > 100_000) throw new Error('tooLarge')
   if (action.input === 'html' && !input.trim()) throw new Error('noHtml')
   if (action.input !== 'none' && !input.trim() && !html.trim()) throw new Error('emptyInput')
-  const output = execute(action.id, input, html, zone)
+  const output = await execute(action.id, input, html, zone)
   if (action.id === 'html-markdown' && !output.trim()) throw new Error('emptyInput')
   return output
 }
 
-function execute(id: CommandActionId, input: string, html: string, zone: string): string {
-  if (id === 'uuid') return randomUuid()
-  if (id === 'timestamp') return `${timestampToLocal(input, 'second', zone).localTime} (${zone})`
-  if (id === 'json-format') return formatJson(input, { indent: 2, sortKeys: false, checkDuplicateKeys: true })
-  if (id === 'json-minify') return formatJson(input, { indent: 0, sortKeys: false, checkDuplicateKeys: true })
-  if (id === 'base64-encode') return textToBase64(input)
-  if (id === 'base64-decode') return base64ToText(input)
-  if (id === 'url-encode') return urlEncode(input, 'utf-8')
-  if (id === 'url-decode') {
+// The tray needs the action catalog at startup, but only a running action needs its libraries.
+async function execute(id: CommandActionId, input: string, html: string, zone: string): Promise<string> {
+  if (id === 'uuid') return globalThis.crypto.randomUUID()
+  if (id === 'timestamp') {
+    const { timestampToLocal } = await import('../timestamp/timeTools')
+    return `${timestampToLocal(input, 'second', zone).localTime} (${zone})`
+  }
+  if (id === 'json-format' || id === 'json-minify') {
+    const { formatJson } = await import('../json/jsonTools')
+    return formatJson(input, { indent: id === 'json-format' ? 2 : 0, sortKeys: false, checkDuplicateKeys: true })
+  }
+  if (id === 'base64-encode' || id === 'base64-decode' || id === 'url-encode' || id === 'url-decode') {
+    const { textToBase64, base64ToText, urlDecode, urlEncode } = await import('../encode/encodeTools')
+    if (id === 'base64-encode') return textToBase64(input)
+    if (id === 'base64-decode') return base64ToText(input)
+    if (id === 'url-encode') return urlEncode(input, 'utf-8')
     if (/%(?![\da-fA-F]{2})/.test(input)) throw new Error('invalidUrl')
     return urlDecode(input, 'utf-8')
   }
