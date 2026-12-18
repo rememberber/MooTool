@@ -7,7 +7,7 @@ import type { OcrStatus, OcrRequest, OcrResult } from './src/shared/contracts/oc
 import type { ComponentState } from './src/shared/contracts/optionalComponent'
 import type { RegexInput, RegexResult } from './src/shared/contracts/regex'
 
-import type { AppNavigationEvent, MessageDialogOptions, AppPaths, ExternalPageId, RuntimeStatus, ToolId, ToolWindowSnapshot, ToolWindowStatus, ToolWorkspaceBounds, WorkspaceState } from './src/shared/contracts/app'
+import type { AppNavigationEvent, MessageDialogOptions, AppPaths, ExternalPageId, RuntimeStatus, ToolDestination, ToolId, ToolWindowSnapshot, ToolWindowStatus, ToolWorkspaceBounds, WorkspaceState } from './src/shared/contracts/app'
 import type { AppSettings, SecretKey, SecretStatus, SettingsPatch } from './src/shared/contracts/settings'
 import type { FuncHistoryRecord, HistoryQuery, SaveFuncHistoryInput } from './src/shared/contracts/history'
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from './src/shared/contracts/files'
@@ -78,7 +78,7 @@ declare global {
       onCommandPaletteStateChange: (callback: (state: CommandPaletteState) => void) => () => void
       setWorkspaceState: (state: WorkspaceState) => Promise<WorkspaceState>
       getToolWindowSnapshot: () => Promise<ToolWindowSnapshot>
-      activateToolView: (toolId: ToolId) => Promise<ToolWindowSnapshot>
+      activateToolView: (toolId: ToolId, destination?: ToolDestination) => Promise<ToolWindowSnapshot>
       setToolWorkspaceBounds: (bounds: ToolWorkspaceBounds) => Promise<ToolWindowSnapshot>
       getToolWindowState: (toolId: Exclude<ToolId, 'mootool'>) => Promise<ToolWindowStatus>
       detachToolWindow: (toolId: Exclude<ToolId, 'mootool'>) => Promise<ToolWindowStatus>

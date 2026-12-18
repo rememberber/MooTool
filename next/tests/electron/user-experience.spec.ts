@@ -14,6 +14,98 @@ test.afterEach(async () => { await app?.close(); await rm(directory, { recursive
 async function openJson() { await page.locator('.tool-button').filter({ hasText: 'JSON' }).click(); await page.locator('.json-editor .cm-content').waitFor() }
 async function visible() { return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()) }
 
+async function openFromSearch(query: string, toolId: string) {
+  await page.getByRole('button', { name: '搜索', exact: true }).click()
+  const input = page.locator('.command-palette__search input')
+  await expect(input).toBeFocused()
+  await input.fill(query)
+  await expect(page.locator('.command-result[aria-selected="true"]')).toHaveAttribute('data-command-id', toolId)
+  await input.press('Enter')
+  await expect(page.locator('.command-palette')).toHaveCount(0)
+}
+
+test('search reveals the active sidebar item and reopens the requested conversion tab', async () => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1080, 720))
+  await openFromSearch('计算器', 'calculator')
+  await expect(page.locator('.tool-button--active')).toBeInViewport({ ratio: 1 })
+  await openFromSearch('url', 'encode')
+  const url = page.getByRole('tab', { name: 'URL 转码' })
+  await expect(url).toHaveAttribute('aria-selected', 'true')
+  await page.locator('.io-workspace .cm-content').first().fill('draft')
+  await page.getByRole('tab', { name: 'Native / ASCII' }).click()
+  await openFromSearch('url', 'encode')
+  await expect(url).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.io-workspace .cm-content').first()).toHaveText('draft')
+  const gap = await page.locator('.io-workspace').evaluate(el => {
+    const [left, right] = el.querySelectorAll('.text-pane')
+    return Math.abs(left.getBoundingClientRect().left - el.getBoundingClientRect().left
+      - (el.getBoundingClientRect().right - right.getBoundingClientRect().right))
+  })
+  expect(gap).toBeLessThan(2)
+})
+
+test('native tool search selects the requested algorithm on first load and in a detached window', async () => {
+  const algorithm = () => app.evaluate(({ webContents }) => {
+    const tool = webContents.getAllWebContents().find(item => item.getURL().includes('toolId=crypto'))
+    return tool?.executeJavaScript('document.querySelector(".crypto-panel .compact-field select")?.value')
+  })
+  await openFromSearch('base64', 'crypto')
+  await expect.poll(algorithm).toBe('Base64')
+  await openFromSearch('md5', 'crypto')
+  await expect.poll(algorithm).toBe('MD5')
+  await page.evaluate(() => window.mootool.detachToolWindow('crypto'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus())
+  await openFromSearch('sha256', 'crypto')
+  await expect.poll(algorithm).toBe('SHA-256')
+  await expect.poll(() => page.evaluate(() => window.mootool.getToolWindowState('crypto'))).toMatchObject({ detached: true })
+})
+
+test('compact workspace keeps toolbars and Vault menus inside their panes', async () => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1080, 720))
+  const fits = async (selector: string) => {
+    const toolbar = page.locator(selector)
+    await expect(toolbar).toBeVisible()
+    await expect.poll(() => toolbar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  await openJson()
+  await page.locator('.vault-more-menu summary').click()
+  await expect(page.locator('.vault-more-menu > div')).toBeInViewport({ ratio: 1 })
+  expect(await page.locator('.vault-panel__options').evaluate(el => {
+    const label = el.querySelector('label')!
+    const sort = el.querySelector('select')!.getBoundingClientRect()
+    return label.getBoundingClientRect().bottom <= sort.top || label.getBoundingClientRect().left + label.scrollWidth <= sort.left
+  })).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.vault-more-menu summary')).toBeFocused()
+  await fits('.editor-toolbar')
+  const divider = page.locator('.json-layout > .pane-resizer').first()
+  const bounds = (await divider.boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width / 2, 260)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + 420, 260)
+  await page.mouse.up()
+  await expect.poll(() => page.locator('.editor-toolbar').evaluate(el => el.clientWidth)).toBeLessThan(400)
+  await fits('.editor-toolbar')
+  await expect(page.locator('.editor-toolbar button').last()).toBeInViewport({ ratio: 1 })
+  await page.locator('.tool-button').filter({ hasText: '随手记' }).click()
+  const more = page.locator('.quick-note-more summary')
+  await more.click()
+  await expect(page.getByLabel('字号', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await fits('.quick-note-toolbar')
+  await page.getByRole('button', { name: '快速替换', exact: true }).click()
+  await expect(page.locator('.quick-replace-panel')).toBeVisible()
+  await fits('.quick-note-toolbar')
+  await openFromSearch('ocr', 'image')
+  for (const language of ['zh-CN', 'en-US', 'ja-JP']) {
+    await page.locator('.language-menu select').selectOption(language)
+    await expect(page.locator('.language-menu select')).toHaveValue(language)
+    await fits('.image-main-toolbar')
+    await expect(page.locator('.image-main-toolbar button').last()).toBeInViewport({ ratio: 1 })
+  }
+})
+
 test('JSON toolbar preserves precision and rejects duplicate keys without overwriting the snippet', async () => {
   await openJson()
   const editor = page.locator('.json-editor .cm-content')

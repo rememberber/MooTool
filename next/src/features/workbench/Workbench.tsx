@@ -7,7 +7,7 @@ import { BrandIcon } from '@/shared/components/BrandIcon'
 import { ToolButton } from '@/shared/components/ToolButton'
 import { Tooltip } from '@/shared/components/Tooltip'
 import { ToolActivityProvider } from '@/shared/components/ToolActivity'
-import type { ToolWindowSnapshot } from '@/shared/contracts/app'
+import type { ToolDestination, ToolNavigation, ToolWindowSnapshot } from '@/shared/contracts/app'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import { LegacyMigrationHintDialog } from '@/features/settings/LegacyMigrationHintDialog'
 import { useSettings } from '@/features/settings/SettingsProvider'
@@ -35,6 +35,9 @@ export function Workbench() {
   const [toolWindows, setToolWindows] = useState<ToolWindowSnapshot>({ enabled: window.mootool.toolWindowsEnabled, activeToolId: 'mootool', tools: [] })
   const [mountedToolIds, setMountedToolIds] = useState<ToolId[]>([])
   const workspaceRef = useRef<HTMLElement>(null)
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  const pendingDestination = useRef<ToolDestination | undefined>(undefined)
+  const [inlineNavigation, setInlineNavigation] = useState<(ToolNavigation & { toolId: ToolId }) | null>(null)
   const activeTool = toolById.get(activeToolId) ?? toolById.get('mootool')!
   const activeToolWindow = activeTool.id === 'mootool' ? undefined : toolWindows.tools.find((item) => item.toolId === activeTool.id)
   const renderedToolIds = mountedToolIds.includes(activeTool.id) ? mountedToolIds : [...mountedToolIds, activeTool.id]
@@ -103,8 +106,23 @@ export function Workbench() {
 
   useEffect(() => {
     if (!hydrated || !toolWindows.enabled) return
-    void window.mootool.activateToolView(workspaceOverlayOpen ? 'mootool' : activeTool.id).then(setToolWindows)
+    const destination = workspaceOverlayOpen ? undefined : pendingDestination.current
+    if (!workspaceOverlayOpen) pendingDestination.current = undefined
+    void window.mootool.activateToolView(workspaceOverlayOpen ? 'mootool' : activeTool.id, destination).then(setToolWindows)
   }, [activeTool.id, hydrated, toolWindows.enabled, workspaceOverlayOpen])
+
+  useLayoutEffect(() => {
+    const sidebar = sidebarRef.current
+    if (!sidebar || searchOpen || settingsPageOpen) return
+    const selected = sidebar.querySelectorAll<HTMLElement>('.tool-button[aria-current="page"]')
+    const bounds = sidebar.getBoundingClientRect()
+    // A tool can also appear in a custom group. Leave an already visible copy in place.
+    if ([...selected].some(button => {
+      const rect = button.getBoundingClientRect()
+      return rect.top >= bounds.top && rect.bottom <= bounds.bottom
+    })) return
+    selected[0]?.scrollIntoView({ block: 'nearest' })
+  }, [activeTool.id, searchOpen, settingsPageOpen, hydrated])
 
   useLayoutEffect(() => {
     if (toolWindows.enabled) return
@@ -177,7 +195,7 @@ export function Workbench() {
           </Tooltip>
         </div>
 
-        <div className="sidebar-scroll">
+        <div className="sidebar-scroll" ref={sidebarRef}>
           <nav className="tool-nav" aria-label={t('app.nav.tools')}>
             <ToolButton
               icon={toolById.get('mootool')!.icon}
@@ -310,7 +328,7 @@ export function Workbench() {
           const active = toolId === activeTool.id
           if (!definition) return null
           return (
-            <ToolActivityProvider active={active} key={toolId}>
+            <ToolActivityProvider active={active} key={toolId} navigation={inlineNavigation?.toolId === toolId ? inlineNavigation : undefined}>
               <div className="workspace-tool-session" hidden={!active || settingsPageOpen}>
                 <Suspense fallback={active ? <div className="workspace-loading">{t('common.loading')}</div> : null}>
                   {ToolComponent ? <ToolComponent /> : null}
@@ -357,7 +375,9 @@ export function Workbench() {
         )}
       </section>
 
-      <CommandPalette focusReady={workspaceOverlayReady} onOpenTool={(toolId) => {
+      <CommandPalette focusReady={workspaceOverlayReady} onOpenTool={(toolId, destination) => {
+        if (toolWindows.enabled) pendingDestination.current = destination
+        else if (destination) setInlineNavigation(previous => ({ toolId, destination, sequence: (previous?.sequence ?? 0) + 1 }))
         setSettingsCategory(null)
         openTool(toolId)
       }} />

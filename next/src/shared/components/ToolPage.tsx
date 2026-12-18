@@ -60,7 +60,7 @@ export function ToolHeaderButtons({ onHistory, onClear, onCopy, copyLabel }: {
   const { t } = useI18n()
   return (
     <>
-      {onHistory && <button className="toolbar-button" type="button" onClick={onHistory}><History size={14} />{t('common.action.history')}</button>}
+      {onHistory && <button className="toolbar-button" type="button" aria-label={t('common.action.history')} title={t('common.action.history')} onClick={onHistory}><History size={14} /><span>{t('common.action.history')}</span></button>}
       {onCopy && <Tooltip content={copyLabel ?? t('common.action.copy')}><button className="toolbar-button toolbar-button--icon" type="button" aria-label={copyLabel ?? t('common.action.copy')} onClick={onCopy}><Copy size={14} /></button></Tooltip>}
       {onClear && <Tooltip content={t('common.action.clear')}><button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.action.clear')} onClick={onClear}><Trash2 size={14} /></button></Tooltip>}
     </>
@@ -79,11 +79,12 @@ export function PaneLayoutButton({ stacked, onChange, iconOnly = false }: {
     <button
       className={iconOnly ? 'toolbar-button toolbar-button--icon' : 'toolbar-button'}
       type="button"
-      aria-label={iconOnly ? label : undefined}
+      aria-label={label}
+      title={iconOnly ? undefined : label}
       onClick={() => onChange(!stacked)}
     >
       <Icon size={14} aria-hidden="true" />
-      {!iconOnly && label}
+      {!iconOnly && <span>{label}</span>}
     </button>
   )
   return iconOnly ? <Tooltip content={label}>{button}</Tooltip> : button

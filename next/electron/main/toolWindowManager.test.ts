@@ -30,6 +30,18 @@ function fixture() {
 }
 
 describe('workspace keyboard focus', () => {
+  it('delivers destinations through initial load and only increments on explicit navigation', () => {
+    const { manager, views } = fixture()
+    manager.activate('crypto', 'Base64')
+    views[0].webContents.emit('did-finish-load')
+    expect(manager.getStatus('crypto').navigation).toEqual({ destination: 'Base64', sequence: 1 })
+    manager.activate('mootool')
+    manager.activate('crypto')
+    expect(manager.getStatus('crypto').navigation?.sequence).toBe(1)
+    manager.activate('crypto', 'Base64')
+    expect(manager.getStatus('crypto').navigation?.sequence).toBe(2)
+  })
+
   it('hands keyboard focus to the shell after removing a docked tool', () => {
     const { manager, main, views } = fixture()
     manager.activate('calculator'); views[0].webContents.emit('did-finish-load')

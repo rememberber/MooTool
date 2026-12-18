@@ -31,6 +31,7 @@ import type { VaultGitAction } from '@/shared/contracts/vaultGit'
 import { useToast } from '@/shared/feedback/ToastProvider'
 import { useDesktopDialog } from '@/shared/feedback/DesktopDialogProvider'
 import { useI18n } from '@/shared/i18n/I18nProvider'
+import { useDetailsMenu } from '@/shared/hooks/useDetailsMenu'
 import { useVaultWorkspace } from '@/shared/hooks/useVaultWorkspace'
 import {
   collectDirectoryPaths,
@@ -113,7 +114,7 @@ export function JsonVaultPanel({ content, onOpen, onDirtyChange, ref }: JsonVaul
   const [query, setQuery] = useState(jsonVaultSessionState.query)
   const [includeContent, setIncludeContent] = useState(jsonVaultSessionState.includeContent)
   const contextMenuRef = useRef<HTMLDivElement>(null)
-  const moreMenuRef = useRef<HTMLDetailsElement>(null)
+  const moreMenuRef = useDetailsMenu()
   const treeRef = useRef<HTMLDivElement>(null)
   const [locatePath, setLocatePath] = useState('')
   const [sort, setSort] = useState<'name' | 'modified'>(jsonVaultSessionState.sort)
@@ -327,34 +328,6 @@ export function JsonVaultPanel({ content, onOpen, onDirtyChange, ref }: JsonVaul
       window.removeEventListener('blur', close)
     }
   }, [contextMenu, toolActive])
-
-  useEffect(() => {
-    const menu = moreMenuRef.current
-    if (!menu) return
-    const close = () => { menu.open = false }
-    if (!toolActive) {
-      close()
-      return
-    }
-    const closeOutside = (event: Event) => {
-      if (event.target instanceof Node && !menu.contains(event.target)) close()
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !menu.open) return
-      close()
-      menu.querySelector('summary')?.focus()
-    }
-    document.addEventListener('pointerdown', closeOutside, true)
-    document.addEventListener('focusin', closeOutside, true)
-    document.addEventListener('keydown', closeOnEscape, true)
-    window.addEventListener('blur', close)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside, true)
-      document.removeEventListener('focusin', closeOutside, true)
-      document.removeEventListener('keydown', closeOnEscape, true)
-      window.removeEventListener('blur', close)
-    }
-  }, [toolActive])
 
   async function openFile(path: string): Promise<void> {
     if (dirty && path !== selectedPath && !await saveSelected(false)) return

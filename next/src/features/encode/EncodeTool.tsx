@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
+import { useToolNavigation } from '@/shared/components/ToolActivity'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
 import { PaneLayoutButton, TextPane, ToolHeaderButtons, ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
@@ -28,6 +29,11 @@ export function EncodeTool() {
   const [stacked, setStacked] = useState(false)
   const labels = useMemo(() => getTabLabels(tab, t), [tab, t])
   const pair = pairs[tab]
+  const navigation = useToolNavigation()
+  const destination = navigation?.destination
+  useLayoutEffect(() => {
+    if (destination === 'unicode' || destination === 'url' || destination === 'hex' || destination === 'ascii') setTab(destination)
+  }, [destination, navigation?.sequence])
 
   function setPair(patch: Partial<Pair>): void {
     setPairs((current) => ({ ...current, [tab]: { ...current[tab], ...patch } }))
@@ -48,7 +54,7 @@ export function EncodeTool() {
   return (
     <section className="tool-page p3-tool">
       <ToolPageHeader title={t('encode.title')} />
-      <div className="local-tool-shell">
+      <div className="local-tool-shell encode-workspace">
         <ToolTabs tabs={[
           { id: 'unicode', label: t('encode.tab.unicode') },
           { id: 'url', label: t('encode.tab.url') },
@@ -64,7 +70,7 @@ export function EncodeTool() {
           className="io-workspace"
           columns={3}
           defaultSizes={[1, 0.32, 1]}
-          minPaneWidths={[240, 120, 240]}
+          minPaneWidths={[240, 156, 240]}
           stacked={stacked}
           storageKey="encode-panes"
         >

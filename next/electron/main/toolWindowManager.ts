@@ -6,6 +6,8 @@ import {
 } from 'electron'
 import type {
   ToolId,
+  ToolDestination,
+  ToolNavigation,
   ToolWindowSnapshot,
   ToolWindowStatus,
   ToolWorkspaceBounds,
@@ -20,6 +22,7 @@ type ToolViewHost = 'none' | 'main' | 'detached'
 
 type ToolViewRecord = {
   toolId: DetachableToolId
+  navigation?: ToolNavigation
   view: WebContentsView
   host: ToolViewHost
   window: BaseWindow | null
@@ -61,11 +64,15 @@ export class ToolWindowManager {
 
   constructor(private readonly options: ToolWindowManagerOptions) {}
 
-  activate(toolId: ToolId): ToolWindowSnapshot {
+  activate(toolId: ToolId, destination?: ToolDestination): ToolWindowSnapshot {
     this.activeToolId = toolId
     if (this.options.enabled && toolId !== 'mootool') {
       const record = this.getOrCreate(toolId)
       if (record.failed) this.reload(toolId)
+      if (destination) {
+        record.navigation = { destination, sequence: (record.navigation?.sequence ?? 0) + 1 }
+        if (record.window) this.focus(toolId)
+      }
     }
     this.syncMainHost()
     this.focusActiveView()
@@ -404,6 +411,7 @@ export class ToolWindowManager {
   private status(record: ToolViewRecord): ToolWindowStatus {
     return {
       toolId: record.toolId,
+      navigation: record.navigation,
       detached: Boolean(record.window && !record.window.isDestroyed()),
       ready: record.ready,
       ...(record.failed ? { failed: true } : {})

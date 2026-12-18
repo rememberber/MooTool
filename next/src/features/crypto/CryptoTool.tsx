@@ -1,9 +1,10 @@
-import { ArrowLeft, ArrowRight, Copy, FileSearch, History, KeyRound, Play, RefreshCw, ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, ArrowRight, Copy, FileSearch, KeyRound, Play, RefreshCw, ShieldCheck } from 'lucide-react'
+import { useLayoutEffect, useState } from 'react'
+import { useToolNavigation } from '@/shared/components/ToolActivity'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
-import { PaneLayoutButton, ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
+import { PaneLayoutButton, ToolHeaderButtons, ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
 import { TextCodeEditor } from '@/shared/components/TextCodeEditor'
 import type { FuncHistoryRecord } from '@/shared/contracts/history'
 import { useToolActions } from '@/shared/hooks/useToolActions'
@@ -72,6 +73,15 @@ export function CryptoTool() {
   const [digits, setDigits] = useState('')
   const [randomText, setRandomText] = useState('')
   const [password, setPassword] = useState('')
+
+  const navigation = useToolNavigation()
+  const destination = navigation?.destination
+  useLayoutEffect(() => {
+    const base = baseAlgorithms.find(algorithm => algorithm === destination)
+    const digest = digestAlgorithms.find(algorithm => algorithm === destination)
+    if (base) { setTab('base'); setBaseAlgorithm(base) }
+    if (digest) { setTab('digest'); setDigestAlgorithm(digest) }
+  }, [destination, navigation?.sequence])
 
   function runSafely(operation: () => void): void {
     try { operation() } catch (error) { actions.reportError(error) }
@@ -234,7 +244,7 @@ export function CryptoTool() {
         ]} active={tab} onChange={setTab} windowDrag actions={
           <>
             {(tab === 'symmetric' || tab === 'asymmetric' || tab === 'base') && <PaneLayoutButton stacked={stacked} onChange={setStacked} />}
-            <button className="toolbar-button" type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{t('common.action.history')}</button>
+            <ToolHeaderButtons onHistory={() => setHistoryOpen(true)} />
           </>
         } />
         {tab === 'symmetric' && <SymmetricPanel stacked={stacked} legacyAes={legacyAes} setLegacyAes={setLegacyAes} algorithm={symAlgorithm} setAlgorithm={setSymAlgorithm} keyValue={symKey} setKeyValue={setSymKey} plain={symPlain} setPlain={setSymPlain} cipher={symCipher} setCipher={setSymCipher} encrypt={encryptSymmetric} decrypt={decryptSymmetric} copy={actions.copy} t={t} />}

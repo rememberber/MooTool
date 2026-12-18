@@ -7,6 +7,10 @@
   margin-left: 82px;
 }
 
+:root:not([data-fullscreen='true']) .tool-view-shell--detached.tool-view-shell--macos .quick-note-layout--tree-closed .quick-note-toolbar {
+  padding-left: 90px;
+}
+
 :root:not([data-fullscreen='true']) .tool-view-shell--detached.tool-view-shell--macos .vault-panel__search {
   padding-left: 82px;
 }
