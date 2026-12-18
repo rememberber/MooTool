@@ -1,9 +1,11 @@
-import { history } from '@codemirror/commands'
+import { history, isolateHistory } from '@codemirror/commands'
 import { Annotation, Compartment, EditorState, Transaction, type Extension } from '@codemirror/state'
 import { EditorView, placeholder as editorPlaceholder } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
 import { clampCodeEditorSelection, readCodeEditorViewState, type CodeEditorViewState } from './codeEditorViewState'
-import { codeEditorBehavior, codeEditorLanguage, richCodeDocumentLimit } from './codeEditorBehavior'
+import { codeEditorBehavior, richCodeDocumentLimit } from './codeEditorBehavior'
+import { configureEditorLanguage } from './codeEditorGrammars'
+import type { TextCodeEditorLanguage } from './codeEditorLanguage'
 import { codeEditorSearchHighlight } from './codeEditorSearchHighlight'
 import { defaultFindReplaceOptions, type FindReplaceOptions } from './findReplace'
 
@@ -31,7 +33,7 @@ interface CodeEditorProps {
   onReady?(view: EditorView): void | (() => void)
   onScroll?(state: Pick<CodeEditorViewState, 'scrollTop' | 'scrollLeft'>): void
   extensions?: Extension[]
-  language?: Extension
+  language?: TextCodeEditorLanguage
   className?: string
   readOnly?: boolean
   lineWrapping?: boolean
@@ -49,7 +51,7 @@ export function CodeEditor({
   onReady,
   onScroll,
   extensions = [],
-  language,
+  language = 'text',
   className = '',
   readOnly = false,
   lineWrapping = true,
@@ -151,7 +153,8 @@ export function CodeEditor({
   }, [placeholder])
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: languageCompartment.current.reconfigure(codeEditorLanguage(language, richLanguage)) })
+    const view = viewRef.current
+    if (view) return configureEditorLanguage(view, languageCompartment.current, language, richLanguage)
   }, [language, richLanguage])
 
   useEffect(() => {
@@ -159,7 +162,8 @@ export function CodeEditor({
     if (!view || localValueRef.current === value) return
     localValueRef.current = value
     view.dispatch({
-      annotations: [externalValue.of(true), Transaction.addToHistory.of(!view.state.readOnly)],
+      // Keep formatting and other whole-document actions separate from adjacent typing.
+      annotations: [externalValue.of(true), Transaction.addToHistory.of(!view.state.readOnly), isolateHistory.of('full')],
       changes: { from: 0, to: view.state.doc.length, insert: value },
       selection: { anchor: Math.min(view.state.selection.main.head, value.length) }
     })

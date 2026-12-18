@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleX } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../app/localizedMessages'
 import { Tooltip } from './components/Tooltip'
@@ -75,6 +75,7 @@ export function FindReplaceBar({
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
             event.preventDefault()
             if (enabled) onFind(!event.shiftKey)
+            event.currentTarget.focus()
           }} />
         <button type="button" disabled={!enabled} onClick={() => onFind(true)}>{t('find')}</button>
         <div className="find-replace-bar__controls">
@@ -99,7 +100,7 @@ export function FindReplaceBar({
         </div>
         <Tooltip content={t('close')}>
           <button type="button" className="toolbar-button toolbar-button--icon" aria-label={t('close')}
-            onClick={onClose}><X size={14} /></button>
+            onClick={onClose}><CircleX size={16} /></button>
         </Tooltip>
       </div>
       {replace && (

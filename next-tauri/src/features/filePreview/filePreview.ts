@@ -1,3 +1,4 @@
+import { codeFileExtensions, codeFileLanguage } from '../../shared/codeEditorLanguage'
 import { applyEdits, format, parse, type ParseError } from 'jsonc-parser'
 import type { CodeEditorViewState } from '../../shared/codeEditorViewState'
 import { buildSearchRegExp, defaultFindReplaceOptions, type FindMatch, type FindReplaceOptions } from '../../shared/findReplace'
@@ -20,31 +21,7 @@ export type PreviewViewState = {
 export const previewBatchLimit = 100
 export const previewLimits = { text: 2 * 1024 ** 2, json: 2 * 1024 ** 2, image: 32 * 1024 ** 2, pdf: 50 * 1024 ** 2, unsupported: 0 }
 
-const previewLanguages = {
-  json: 'json',
-  jsonc: 'json',
-  md: 'markdown',
-  markdown: 'markdown',
-  java: 'java',
-  js: 'javascript',
-  jsx: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  ts: 'typescript',
-  tsx: 'typescript',
-  py: 'python',
-  xml: 'xml',
-  html: 'html',
-  htm: 'html',
-  yml: 'yaml',
-  yaml: 'yaml',
-  sql: 'sql'
-} as const
-
-export type PreviewLanguage = (typeof previewLanguages)[keyof typeof previewLanguages] | 'text'
-
-const languages = new Set<string>(Object.keys(previewLanguages))
-const textExtensions = new Set(['txt', 'log', 'csv', 'tsv', 'ini', 'conf', 'config', 'properties', 'toml', 'sh', 'bat', 'ps1', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'css', 'scss', 'svg', 'vue', 'svelte', 'proto', 'gradle', ...languages])
+const textExtensions = new Set(['txt', 'log', 'csv', 'tsv', 'ini', 'conf', 'config', 'properties', 'toml', 'sh', 'bat', 'ps1', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'css', 'scss', 'svg', 'vue', 'svelte', 'proto', 'gradle', ...codeFileExtensions])
 
 export function scanPreviewMatches(content: string, query: string, options: FindReplaceOptions, from = 0, forward = true): { count: number; match: FindMatch | null; wrapped: boolean } {
   const expression = buildSearchRegExp(query, { ...defaultFindReplaceOptions, ...options, regex: false })
@@ -66,10 +43,7 @@ export function scanPreviewMatches(content: string, query: string, options: Find
   return { count, match: direct ?? (forward ? first : last), wrapped: count > 0 && direct === null }
 }
 
-export function previewLanguage(name: string): PreviewLanguage {
-  const extension = previewExtension(name)
-  return languages.has(extension) ? previewLanguages[extension as keyof typeof previewLanguages] : 'text'
-}
+export { codeFileLanguage as previewLanguage }
 
 export function previewExtension(name: string): string {
   return name.toLowerCase().split('.').at(-1) ?? ''

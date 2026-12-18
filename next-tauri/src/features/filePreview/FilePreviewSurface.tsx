@@ -16,6 +16,7 @@ import {
   jsonPreview,
   PreviewError,
   previewBatchLimit,
+  previewLanguage,
   previewLimits,
   readPreviewBytes,
   scanPreviewMatches,
@@ -24,7 +25,6 @@ import {
   type TextEncoding
 } from './filePreview'
 import { filePreviewMessages } from './filePreviewMessages'
-import { usePreviewLanguage } from './previewLanguage'
 import './filePreview.css'
 
 const PdfPreview = lazy(() => import('./PdfPreview').then((module) => ({ default: module.PdfPreview })))
@@ -277,7 +277,6 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench, activ
   const text = formatted && preview?.json ? preview.json.formatted : preview?.text ?? ''
   // CodeMirror counts CRLF as a single line break. Keep the original text for copying.
   const editorText = useMemo(() => text.replace(/\r\n?/g, '\n'), [text])
-  const editorExtensions = usePreviewLanguage(file.name, editorText.length)
   const matchCount = useMemo(() => findOpen ? scanPreviewMatches(editorText, findQuery, findOptions).count : 0, [findOpen, findOptions, findQuery, editorText])
 
   function openFind(): void {
@@ -386,7 +385,7 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench, activ
             searchOptions={findOptions}
             initialViewState={editorView.current}
             onViewStateChange={(state) => { editorView.current = state; onStateChange({ editor: state }) }}
-            language={editorExtensions}
+            language={previewLanguage(file.name)}
             onReady={(view) => { editor.current = view }}
           />
         </>

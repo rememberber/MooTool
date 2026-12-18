@@ -13,7 +13,6 @@ import { useMemo, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
-import { json } from '@codemirror/lang-json'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { contentFingerprint } from '../../shared/fingerprint'
@@ -38,7 +37,6 @@ type ProtobufMessageKey = LocalizedMessageKey<typeof protobufMessages>
 type ProtobufTab = 'json' | 'wire' | 'convert'
 type BinaryConversion = 'hexToBase64' | 'base64ToHex'
 
-const jsonLanguage = json()
 
 const defaultSchema = 'syntax = "proto3";\n\nmessage Person {\n  string name = 1;\n  int32 age = 2;\n}'
 
@@ -316,7 +314,7 @@ export function ProtobufSurface() {
         </section>
 
         <section className="protobuf-convert" data-pane-layout={stacked ? 'stacked' : undefined}>
-          <ConversionPane label="JSON" ariaLabel={t('aria.json')} language={jsonLanguage} value={jsonInput} onChange={setJsonInput}
+          <ConversionPane label="JSON" ariaLabel={t('aria.json')} language="json" value={jsonInput} onChange={setJsonInput}
             actions={<SendToolText source="protobuf" value={jsonInput} label="JSON" />} />
           <div className="protobuf-actions">
             <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={encode}>

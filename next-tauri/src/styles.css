@@ -2061,7 +2061,13 @@ input:focus {
   gap: 4px;
 }
 
+.find-replace-bar__controls label {
+  cursor: pointer;
+  user-select: none;
+}
+
 .find-replace-bar__controls input {
+  flex: 0 0 15px;
   width: 15px;
   height: 15px;
   accent-color: var(--accent);
@@ -2090,11 +2096,17 @@ input:focus {
 .find-replace-bar .toolbar-button--icon {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
+  color: var(--text-muted);
   border: 0;
+  border-radius: 8px;
   background: transparent;
+}
+
+.find-replace-bar .toolbar-button--icon:hover:not(:disabled) {
+  color: var(--text-strong);
 }
 
 .find-replace-bar button:hover:not(:disabled) {

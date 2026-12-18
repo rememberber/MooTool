@@ -1,7 +1,4 @@
 import { Tooltip } from '../../shared/components/Tooltip'
-import { java } from '@codemirror/lang-java'
-import { javascript } from '@codemirror/lang-javascript'
-import { python } from '@codemirror/lang-python'
 import { CheckCircle2, CircleAlert, Eraser, FolderOpen, History, LoaderCircle, Play, Settings, SlidersHorizontal, Square, WandSparkles } from 'lucide-react'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
@@ -32,8 +29,7 @@ const primaryTabs = ['java', 'python', 'node'] as const
 const javaModes = ['java', 'groovy'] as const
 type PrimaryTab = (typeof primaryTabs)[number]
 type JavaMode = (typeof javaModes)[number]
-const javaLanguage = java()
-const languages = { java: javaLanguage, groovy: javaLanguage, python: python(), node: javascript() }
+const languages = { java: 'java', groovy: 'java', python: 'python', node: 'javascript' } as const
 const outputSeparator = '\n\u0000stderr\u0000\n'
 const samples: Record<CodeRuntimeId, string> = {
   java: `public class Main {

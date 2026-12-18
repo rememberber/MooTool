@@ -2248,6 +2248,8 @@ test.describe('Quick Note file operations', () => {
     expect(await bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
     const next = bar.getByRole('button', { name: 'Next occurrence' })
     await expect(next).toBeDisabled()
+    await expect(next).toHaveCSS('width', '30px')
+    await expect(bar.locator('.lucide-circle-x')).toBeVisible()
     await next.hover()
     await expect(page.getByRole('tooltip')).toHaveText('Next occurrence')
     await expect(find).toBeFocused()
@@ -2278,6 +2280,28 @@ test.describe('Quick Note file operations', () => {
     await page.keyboard.press('Escape')
     await expect(bar).toHaveCount(0)
     await expect(editor).toBeFocused()
+  })
+
+  test('switches grammars in place and undoes a Java format in a single step', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const syntax = page.locator('.quick-note-syntax')
+    const editor = page.locator('.quick-note-content .cm-content')
+    const source = 'class Demo{int x=1;}'
+    await editor.fill(source)
+    await syntax.selectOption('text/java')
+    await expect(editor).toHaveAttribute('data-language', 'java')
+    const format = page.locator('.quick-note-toolbar').getByRole('button', { name: 'Format', exact: true })
+    await format.click()
+    await expect(editor.locator('.cm-line')).toHaveText(['class Demo {', '', 'int x = 1;', '}'])
+    await syntax.selectOption('text/plain')
+    await expect(page.locator('.quick-note-content .cm-foldGutter')).toHaveCount(0)
+    await editor.press('ControlOrMeta+z')
+    await expect(editor).toHaveText(source)
+    await syntax.selectOption('text/java')
+    await editor.fill('class {')
+    await format.click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(editor).toHaveText('class {')
   })
 
   test('undo after switching notes never restores text from the previous file', async ({ page }) => {

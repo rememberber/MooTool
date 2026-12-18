@@ -51,6 +51,7 @@ import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'
 import { isQuickNoteImageFile, quickNoteAttachmentApi } from '../../platform/api/quickNoteAttachmentApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { normalizeNoteSyntax, sameQuickNote, type QuickNote, type QuickNoteAttachment, type QuickNoteFolder } from '../../platform/contracts/localData'
+import { codeFileLanguage, resolveTextCodeEditorLanguage } from '../../shared/codeEditorLanguage'
 import { CodeEditor } from '../../shared/CodeEditor'
 import type { CodeEditorViewState } from '../../shared/codeEditorViewState'
 import { FontSelect } from '../../shared/components/FontSelect'
@@ -68,7 +69,6 @@ import { useOperationRestore } from '../history/operationRestore'
 import { useSettings } from '../settings/SettingsProvider'
 import { recordQuickNoteActivity, setQuickNoteEditorDirty } from '../settings/vaultCheckpoints'
 import { formatNoteContent, prefixSelectedLines } from './quickNoteEditing'
-import { quickNoteLanguage } from './quickNoteLanguage'
 import { renderQuickNoteMarkdown, sanitizeQuickNotePreview } from './quickNoteMarkdown'
 import { quickReplaceActionIds, runQuickReplace, type QuickReplaceActionId } from './quickReplace'
 import { quickNoteMessages } from './quickNoteMessages'
@@ -186,7 +186,7 @@ export function QuickNoteSurface() {
     ? activeNote.relativePath || (activeNote.folderPath ? `${activeNote.folderPath}/${activeNote.id}` : activeNote.id)
     : folderFilter === '*' ? '' : folderFilter
   const isMarkdown = Boolean(activeNote) && draft.syntax === 'text/markdown'
-  const editorLanguage = useMemo(() => quickNoteLanguage(draft.syntax), [draft.syntax])
+  const editorLanguage = resolveTextCodeEditorLanguage(draft.syntax)
   const outlineVisible = isMarkdown && outlineOpen
   const previewVisible = Boolean(activeNote) && viewMode !== 'editor'
   const markdown = useMemo(
@@ -739,7 +739,7 @@ export function QuickNoteSurface() {
         lineSpacing: 1.2,
         relativePath: '',
         lineWrapping: settings.editor.softWrap,
-        syntax: inferSyntax(file.name),
+        syntax: normalizeNoteSyntax(codeFileLanguage(file.name)),
         pinned: false,
         createdAt: now,
         updatedAt: now
@@ -1087,9 +1087,12 @@ export function QuickNoteSurface() {
 
   async function formatCurrent(): Promise<void> {
     if (!draft.content.trim() || busy) return
+    const revision = revisionRef.current
     setBusy(true)
     try {
-      patchDraft({ content: await formatNoteContent(draft.content, draft.syntax, settings.editor.sqlDialect) })
+      const content = await formatNoteContent(draft.content, draft.syntax, settings.editor.sqlDialect)
+      if (revision !== revisionRef.current) return
+      patchDraft({ content })
       succeed('notice.formatted')
     } catch (cause) { fail(cause) } finally { setBusy(false) }
   }
@@ -1587,20 +1590,6 @@ const NOTE_SYNTAX: Array<[QuickNote['syntax'], string]> = [
   ['text/yaml', 'YAML'],
   ['text/sql', 'SQL']
 ]
-
-function inferSyntax(name: string): QuickNote['syntax'] {
-  if (/\.json$/i.test(name)) return 'application/json'
-  if (/\.java$/i.test(name)) return 'text/java'
-  if (/\.js$/i.test(name)) return 'text/javascript'
-  if (/\.ts$/i.test(name)) return 'text/typescript'
-  if (/\.py$/i.test(name)) return 'text/python'
-  if (/\.html?$/i.test(name)) return 'text/html'
-  if (/\.xml$/i.test(name)) return 'text/xml'
-  if (/\.ya?ml$/i.test(name)) return 'text/yaml'
-  if (/\.sql$/i.test(name)) return 'text/sql'
-  if (/\.md$/i.test(name)) return 'text/markdown'
-  return 'text/plain'
-}
 
 export function transformNoteText(value: string, operation: string): string {
   if (operation === 'uppercase') return value.toLocaleUpperCase()

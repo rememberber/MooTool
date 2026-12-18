@@ -1,7 +1,4 @@
 import { SendToolText } from '../../shared/components/SendToolText'
-import { html } from '@codemirror/lang-html'
-import { java } from '@codemirror/lang-java'
-import { xml } from '@codemirror/lang-xml'
 import { Copy, FileDown, FolderOpen, Paintbrush, Trash2 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
@@ -25,7 +22,7 @@ import './reformatWorkspace.css'
 
 type ReformatTab = 'text' | 'file'
 
-const editorLanguages = { nginx: undefined, java: java(), xml: xml(), html: html() }
+const editorLanguages = { nginx: 'text', java: 'java', xml: 'xml', html: 'html' } as const
 const indentSizes = [2, 3, 4, 5, 6]
 
 function typeLabel(type: ReformatType): string {

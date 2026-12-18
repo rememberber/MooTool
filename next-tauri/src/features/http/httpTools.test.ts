@@ -35,6 +35,8 @@ describe('HTTP curl tools', () => {
     await expect(formatHttpBody('<root><name>MooTool</name></root>', 'application/xml')).resolves.toContain('<name>MooTool</name>')
     await expect(formatHttpBody('<main><p>MooTool</p></main>', 'text/html')).resolves.toContain('<p>MooTool</p>')
     await expect(formatHttpBody('const value=1', 'application/javascript')).resolves.toContain('const value = 1')
+    await expect(formatHttpBody('const val:number=1', 'application/typescript; charset=UTF-8')).resolves.toBe('const val: number = 1;')
+    await expect(formatHttpBody('a: [1,2]', 'application/x-yaml')).resolves.toBe('a: [1, 2]')
     await expect(formatHttpBody('hello   \nworld  ', 'text/plain')).resolves.toBe('hello\nworld')
   })
 

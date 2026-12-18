@@ -1,4 +1,3 @@
-import { json } from '@codemirror/lang-json'
 import { EditorView } from '@codemirror/view'
 import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
@@ -12,7 +11,6 @@ import { ToolTabs } from '../../shared/components/ToolTabs'
 import { httpMessages } from './httpMessages'
 import { httpResponsePaneText, type HttpResponsePane } from './httpTools'
 
-const jsonLanguage = json()
 
 export function HttpResponseWindow() {
   const { t } = useLocalizedMessages(httpMessages)
@@ -23,7 +21,7 @@ export function HttpResponseWindow() {
   const editor = useRef<EditorView | undefined>(undefined)
   const text = httpResponsePaneText(snapshot ?? undefined, pane, t('response.binary'))
   const paneLabel = { body: t('tab.responseBody'), headers: t('tab.responseHeaders'), cookies: t('tab.responseCookies') }
-  const language = pane === 'body' && text.length <= 1_000_000 && /^\s*[[{]/.test(text) ? jsonLanguage : undefined
+  const language = pane === 'body' && /^\s*[[{]/.test(text) ? 'json' : undefined
 
   useEffect(() => {
     document.title = 'HTTP Response'

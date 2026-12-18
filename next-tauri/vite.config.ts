@@ -35,6 +35,8 @@ export default defineConfig({
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react'
           if (id.includes('/node_modules/lucide-react/')) return 'vendor-icons'
           if (id.includes('/node_modules/@tauri-apps/')) return 'vendor-tauri'
+          // Let Vite split grammars at the shared editor's dynamic imports.
+          if (/node_modules\/(?:@codemirror\/lang-|@lezer\/(?!(?:common|highlight|lr)\/))/.test(id)) return
           if (/node_modules\/(?:@codemirror|@lezer|crelt|style-mod|w3c-keyname)\//.test(id)) return 'vendor-editor'
         }
       }

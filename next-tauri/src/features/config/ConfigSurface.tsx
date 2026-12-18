@@ -1,5 +1,4 @@
 import { SendToolText } from '../../shared/components/SendToolText'
-import { yaml as yamlLanguage } from '@codemirror/lang-yaml'
 import { ArrowLeft, ArrowRight, Copy, Trash2, WandSparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
@@ -23,7 +22,6 @@ type ConfigAction = Conversion | 'validate' | 'format'
 type ConfigTab = 'convert' | 'validate'
 type Validation = ReturnType<typeof validateYaml>
 
-const yamlSyntax = yamlLanguage()
 const actionLabels = {
   toYaml: 'action.toYaml',
   toProperties: 'action.toProperties',
@@ -264,7 +262,7 @@ function ConfigPane({ label, value, onChange, onCopy, onClear }: {
   const { t } = useLocalizedMessages(configMessages)
   return (
     <ConversionPane label={label} ariaLabel={t('editor.label', { type: label })} value={value} onChange={onChange}
-      language={label === 'YAML' ? yamlSyntax : undefined} actions={
+      language={label === 'YAML' ? 'yaml' : undefined} actions={
         <>
           <SendToolText source="config" value={value} label={label} />
           {onClear && <button className="utility-copy" type="button" aria-label={t('action.clear')} title={t('action.clear')}

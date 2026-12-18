@@ -1,12 +1,12 @@
-import type { Extension } from '@codemirror/state'
 import type { ReactNode } from 'react'
 import { CodeEditor } from '../CodeEditor'
+import type { TextCodeEditorLanguage } from '../codeEditorLanguage'
 
 export function ConversionPane({ label, ariaLabel = label, value, language, onChange, actions }: {
   label: string
   ariaLabel?: string
   value: string
-  language?: Extension
+  language?: TextCodeEditorLanguage
   onChange?(value: string): void
   actions?: ReactNode
 }) {

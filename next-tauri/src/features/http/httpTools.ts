@@ -1,5 +1,7 @@
 import type { HttpCookieEntry, HttpEntry, HttpRequestSpec, HttpResponseData, SavedHttpRequest } from '../../platform/contracts/http'
 
+export { formatCodeEditorContent as formatHttpBody } from '../../shared/codeEditorFormatting'
+
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS'
 export type HttpResponsePane = 'body' | 'headers' | 'cookies'
 
@@ -141,52 +143,6 @@ export function buildCurl(request: HttpRequestSpec): string {
   if (cookieValue) parts.push('-b', shellQuote(cookieValue))
   if (request.body) parts.push('--data-raw', shellQuote(request.body))
   return parts.join(' ')
-}
-
-export async function formatHttpBody(content: string, bodyType: string): Promise<string> {
-  if (!content.trim()) return ''
-  const language = httpBodyLanguage(bodyType)
-  if (language === 'json') return JSON.stringify(JSON.parse(content), null, 2)
-  if (language === 'xml') {
-    return formatWithPlugin(content, 'xml', () => import('@prettier/plugin-xml'), { xmlWhitespaceSensitivity: 'preserve' })
-  }
-  if (language === 'html') return formatWithPlugin(content, 'html', () => import('prettier/plugins/html'))
-  if (language === 'javascript') {
-    return formatWithPlugin(content, 'babel', () => import('prettier/plugins/babel'), {}, true)
-  }
-  return content.split(/\r?\n/).map((line) => line.trimEnd()).join('\n').trimEnd()
-}
-
-export function httpBodyLanguage(bodyType: string): 'json' | 'xml' | 'html' | 'javascript' | 'text' {
-  const normalized = bodyType.split(';', 1)[0].trim().toLowerCase()
-  if (normalized === 'json' || normalized === 'application/json' || normalized.endsWith('+json')) return 'json'
-  if (normalized === 'xml' || normalized === 'text/xml' || normalized === 'application/xml' || normalized.endsWith('+xml')) return 'xml'
-  if (normalized === 'html' || normalized === 'text/html') return 'html'
-  if (['javascript', 'js', 'text/javascript', 'application/javascript'].includes(normalized)) return 'javascript'
-  return 'text'
-}
-
-async function formatWithPlugin(
-  content: string,
-  parser: string,
-  loadPlugin: () => Promise<{ default: import('prettier').Plugin }>,
-  parserOptions: Record<string, unknown> = {},
-  needsEstree = false
-): Promise<string> {
-  const [{ format }, parserPlugin, estreePlugin] = await Promise.all([
-    import('prettier/standalone'),
-    loadPlugin(),
-    needsEstree ? import('prettier/plugins/estree') : Promise.resolve(null)
-  ])
-  return (await format(content, {
-    parser,
-    plugins: [parserPlugin.default, ...(estreePlugin ? [estreePlugin.default] : [])],
-    printWidth: 100,
-    tabWidth: 2,
-    useTabs: false,
-    endOfLine: 'lf',
-    ...parserOptions
-  })).trimEnd()
 }
 
 export function entry(name = '', value = ''): HttpEntry {

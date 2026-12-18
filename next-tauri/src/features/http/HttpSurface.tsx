@@ -17,10 +17,6 @@ import {
   X
 } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
-import { html } from '@codemirror/lang-html'
-import { javascript } from '@codemirror/lang-javascript'
-import { json } from '@codemirror/lang-json'
-import { xml } from '@codemirror/lang-xml'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
@@ -35,6 +31,7 @@ import type {
   HttpResponseData,
   SavedHttpRequest
 } from '../../platform/contracts/http'
+import { resolveTextCodeEditorLanguage } from '../../shared/codeEditorLanguage'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { useToast } from '../../shared/ToastProvider'
@@ -49,14 +46,12 @@ import { useOperationRestore } from '../history/operationRestore'
 import { CurlImportDialog, HttpHistoryDialog, SaveRequestDialog } from './HttpDialogs'
 import { ToolTabs } from '../../shared/components/ToolTabs'
 import { httpMessages } from './httpMessages'
-import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, httpBodyLanguage, httpResponsePaneText, HttpToolError, parseCurl, recordToResponse, type HttpMethod, type HttpResponsePane } from './httpTools'
+import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, httpResponsePaneText, HttpToolError, parseCurl, recordToResponse, type HttpMethod, type HttpResponsePane } from './httpTools'
 
 type RequestTab = 'params' | 'headers' | 'cookies' | 'body'
 type HttpMessageKey = LocalizedMessageKey<typeof httpMessages>
 type HttpNotice = { key: HttpMessageKey; values?: MessageValues } | { raw: string }
-const editorLanguages = { json: json(), xml: xml(), html: html(), javascript: javascript(), text: undefined }
 const bodyTypes = ['application/json', 'text/plain', 'application/xml', 'text/xml', 'text/html', 'application/javascript']
-const richCodeDocumentLimit = 1_000_000
 
 class HttpLocalizedError extends Error {
   constructor(readonly key: HttpMessageKey, readonly values?: MessageValues) {
@@ -144,13 +139,11 @@ export function HttpSurface() {
     () => (findVisible && findQuery ? findAllMatches(responseOutput, findQuery, findOptions) : []),
     [findOptions, findQuery, findVisible, responseOutput]
   )
-  const requestLanguage = request.body.length <= richCodeDocumentLimit ? editorLanguages[httpBodyLanguage(request.bodyType)] : undefined
+  const requestLanguage = resolveTextCodeEditorLanguage(request.bodyType)
   const responseStart = responseOutput.trimStart()[0]
-  const responseKind = httpBodyLanguage(response?.contentType ?? '')
-  const responseLanguageHint = responseKind !== 'text' ? responseKind
-    : responseStart === '{' || responseStart === '[' ? 'json' : responseStart === '<' ? 'xml' : 'text'
-  const responseLanguage = responseTab === 'body' && responseOutput.length <= richCodeDocumentLimit
-    ? editorLanguages[responseLanguageHint] : undefined
+  const responseLanguage = responseTab !== 'body' ? 'text'
+    : responseStart === '{' || responseStart === '[' ? 'json'
+      : responseStart === '<' ? 'xml' : resolveTextCodeEditorLanguage(response?.contentType)
 
   useEffect(() => {
     const handleFindShortcut = (event: KeyboardEvent) => {

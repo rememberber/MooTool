@@ -25,8 +25,10 @@ describe('git diff decorations', () => {
   })
 
   it('selects the note grammar from the file extension', () => {
-    expect(gitDiffLanguage('Work/API ideas.md')).toHaveLength(1)
-    expect(gitDiffLanguage('schema.json')).toHaveLength(1)
-    expect(gitDiffLanguage('notes.txt')).toEqual([])
+    expect(gitDiffLanguage('Work/API ideas.md')).toBe('markdown')
+    expect(gitDiffLanguage('schema.json')).toBe('json')
+    expect(gitDiffLanguage('src/App.TSX')).toBe('typescript')
+    expect(gitDiffLanguage('scripts/example.mjs')).toBe('javascript')
+    expect(gitDiffLanguage('notes.txt')).toBe('text')
   })
 })

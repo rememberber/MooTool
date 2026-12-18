@@ -1,33 +1,7 @@
-import type { Extension } from '@codemirror/state'
-import type { QuickNote } from '../../platform/contracts/localData'
 import { compareText, type DiffRow, type InlineSegment } from '../textDiff/textDiff'
-import { quickNoteLanguage } from '../quickNote/quickNoteLanguage'
 import type { DiffEditorDecoration } from '../../shared/DiffCodeEditor'
 
-const syntaxByExtension: Record<string, QuickNote['syntax']> = {
-  md: 'text/markdown',
-  markdown: 'text/markdown',
-  json: 'application/json',
-  java: 'text/java',
-  js: 'text/javascript',
-  mjs: 'text/javascript',
-  cjs: 'text/javascript',
-  ts: 'text/typescript',
-  tsx: 'text/typescript',
-  py: 'text/python',
-  html: 'text/html',
-  htm: 'text/html',
-  xml: 'text/xml',
-  yaml: 'text/yaml',
-  yml: 'text/yaml',
-  sql: 'text/sql',
-  txt: 'text/plain'
-}
-
-export function gitDiffLanguage(path: string): Extension[] {
-  const extension = path.split(/[/\\]/).pop()?.split('.').pop()?.toLowerCase() ?? ''
-  return quickNoteLanguage(syntaxByExtension[extension] ?? 'text/plain')
-}
+export { codeFileLanguage as gitDiffLanguage } from '../../shared/codeEditorLanguage'
 
 export function gitDiffDecorations(before: string, after: string): { left: DiffEditorDecoration[]; right: DiffEditorDecoration[] } {
   const rows = compareText(before, after, { ignoreCase: false, ignoreWhitespace: false }).rows

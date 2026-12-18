@@ -1,7 +1,8 @@
-import { StateEffect, StateField, type Extension } from '@codemirror/state'
+import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { CodeEditor } from './CodeEditor'
+import type { TextCodeEditorLanguage } from './codeEditorLanguage'
 import { transformPastedDocument } from './transformPastedDocument'
 
 export type DiffEditorDecoration = {
@@ -52,7 +53,7 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
   value: string
   ariaLabel: string
   decorations: readonly DiffEditorDecoration[]
-  extensions?: Extension[]
+  language?: TextCodeEditorLanguage
   className?: string
   lineWrapping?: boolean
   readOnly?: boolean
@@ -63,7 +64,7 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
   value,
   ariaLabel,
   decorations,
-  extensions,
+  language,
   className = 'git-diff-editor',
   lineWrapping = false,
   readOnly = true,
@@ -100,7 +101,7 @@ export const DiffCodeEditor = forwardRef<DiffEditorHandle, {
 
   return (
     <CodeEditor value={value} ariaLabel={ariaLabel} className={className} readOnly={readOnly}
-      language={extensions} lineWrapping={lineWrapping} onChange={onChange} onScroll={onScroll}
+      language={language} lineWrapping={lineWrapping} onChange={onChange} onScroll={onScroll}
       extensions={[externalDecorations, transformPastedDocument(() => preparePasteRef.current)]}
       onReady={(view) => {
         viewRef.current = view

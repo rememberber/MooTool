@@ -2,7 +2,6 @@ import { Tooltip } from '../../shared/components/Tooltip'
 import { readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
 import { useExternalFileImport } from '../../platform/api/externalFilesApi'
 import { history, isolateHistory } from '@codemirror/commands'
-import { json } from '@codemirror/lang-json'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import {
@@ -44,7 +43,8 @@ import type {
   VaultGitOperation,
   VaultSnapshot
 } from '../../platform/contracts/vault'
-import { codeEditorBehavior, codeEditorLanguage, richCodeDocumentLimit } from '../../shared/codeEditorBehavior'
+import { configureEditorLanguage } from '../../shared/codeEditorGrammars'
+import { codeEditorBehavior, richCodeDocumentLimit } from '../../shared/codeEditorBehavior'
 import { codeEditorSearchHighlight } from '../../shared/codeEditorSearchHighlight'
 import { transformPastedDocument } from '../../shared/transformPastedDocument'
 import { errorMessage } from '../../shared/errors'
@@ -453,9 +453,8 @@ export function JsonToolSurface() {
 
   const richLanguage = metrics.content.length <= richCodeDocumentLimit
   useEffect(() => {
-    editorRef.current?.dispatch({
-      effects: languageCompartment.current.reconfigure(codeEditorLanguage(json(), richLanguage))
-    })
+    const view = editorRef.current
+    if (view) return configureEditorLanguage(view, languageCompartment.current, 'json', richLanguage)
   }, [richLanguage])
 
   useEffect(() => {

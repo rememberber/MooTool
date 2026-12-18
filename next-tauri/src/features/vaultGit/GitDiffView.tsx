@@ -51,7 +51,7 @@ export function GitDiffView({ files, selectedPath, onSelectPath, error, labels }
               ref={leftEditorRef}
               ariaLabel={labels.before}
               decorations={decorations.left}
-              extensions={language}
+              language={language}
               key={file.path}
               value={file.before}
               onScroll={(scroll) => syncEditorScroll(scroll, rightEditorRef.current)}
@@ -64,7 +64,7 @@ export function GitDiffView({ files, selectedPath, onSelectPath, error, labels }
               ref={rightEditorRef}
               ariaLabel={labels.after}
               decorations={decorations.right}
-              extensions={language}
+              language={language}
               key={file.path}
               value={file.after}
               onScroll={(scroll) => syncEditorScroll(scroll, leftEditorRef.current)}
