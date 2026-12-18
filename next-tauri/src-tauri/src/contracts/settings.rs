@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 12;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 13;
 pub(crate) const MAX_PANE_LAYOUTS: usize = 64;
 pub const MAX_CUSTOM_GROUPS: usize = 32;
 pub const MAX_CUSTOM_GROUP_NAME: usize = 64;
@@ -214,6 +214,7 @@ pub struct LayoutSettings {
     pub custom_groups: Vec<CustomToolGroup>,
     pub pane_sizes: BTreeMap<String, Vec<f64>>,
     pub show_recent: bool,
+    pub favorite_tool_ids: Vec<String>,
     pub hidden_navigation_tool_ids: Vec<String>,
 }
 
@@ -229,6 +230,7 @@ struct LayoutSettingsFile {
     #[serde(default, deserialize_with = "deserialize_pane_sizes")]
     pane_sizes: BTreeMap<String, Vec<f64>>,
     show_recent: bool,
+    favorite_tool_ids: Vec<String>,
     hidden_navigation_tool_ids: Option<Vec<String>>,
     hidden_tools: Option<Vec<String>>,
 }
@@ -244,6 +246,7 @@ impl Default for LayoutSettingsFile {
             custom_groups: Vec::new(),
             pane_sizes: BTreeMap::new(),
             show_recent: false,
+            favorite_tool_ids: Vec::new(),
             hidden_navigation_tool_ids: None,
             hidden_tools: None,
         }
@@ -267,6 +270,7 @@ impl<'de> Deserialize<'de> for LayoutSettings {
             custom_groups: file.custom_groups,
             pane_sizes: file.pane_sizes,
             show_recent: file.show_recent,
+            favorite_tool_ids: file.favorite_tool_ids,
             hidden_navigation_tool_ids: file
                 .hidden_navigation_tool_ids
                 .or(file.hidden_tools)
@@ -285,6 +289,7 @@ impl Default for LayoutSettings {
             custom_groups: Vec::new(),
             pane_sizes: BTreeMap::new(),
             show_recent: false,
+            favorite_tool_ids: Vec::new(),
             hidden_navigation_tool_ids: Vec::new(),
         }
     }
@@ -709,7 +714,8 @@ impl Default for ShortcutSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ToolSettings {
-    pub favorites: Vec<String>,
+    #[serde(rename = "favorites", skip_serializing)]
+    legacy_favorites: Vec<String>,
     pub recent: Vec<String>,
     pub qr_code_size: u16,
     pub qr_error_correction: String,
@@ -723,7 +729,7 @@ pub struct ToolSettings {
 impl Default for ToolSettings {
     fn default() -> Self {
         Self {
-            favorites: Vec::new(),
+            legacy_favorites: Vec::new(),
             recent: Vec::new(),
             qr_code_size: 300,
             qr_error_correction: "M".into(),
@@ -789,6 +795,17 @@ pub(crate) fn sql_dialect_valid(value: &str) -> bool {
 }
 
 impl AppSettings {
+    pub(crate) fn migrate_favorites(&mut self) {
+        let legacy = std::mem::take(&mut self.tools.legacy_favorites);
+        if self.layout.favorite_tool_ids.is_empty() {
+            self.layout.favorite_tool_ids = legacy;
+        }
+        let mut seen = HashSet::new();
+        self.layout
+            .favorite_tool_ids
+            .retain(|id| PRODUCT_TOOL_IDS.contains(&id.as_str()) && seen.insert(id.clone()));
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != SETTINGS_SCHEMA_VERSION {
             return Err(format!(
@@ -933,7 +950,15 @@ impl AppSettings {
             return Err("runtime environment overrides are invalid".into());
         }
         validate_runtime_persistence(&self.runtime)?;
-        validate_tool_ids("favorites", &self.tools.favorites, 50)?;
+        let mut seen = HashSet::new();
+        if self
+            .layout
+            .favorite_tool_ids
+            .iter()
+            .any(|id| !PRODUCT_TOOL_IDS.contains(&id.as_str()) || !seen.insert(id))
+        {
+            return Err("favorites contains an unknown or duplicate tool".into());
+        }
         validate_tool_ids("recent", &self.tools.recent, 20)?;
         validate_tool_defaults(&self.tools)?;
         Ok(())

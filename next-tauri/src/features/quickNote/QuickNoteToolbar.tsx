@@ -71,11 +71,16 @@ export function NoteToolbarPopup({ label, color, disabled, children }: {
     const button = trigger.current
     const popup = panel.current
     if (!open || !button || !popup) return
+    const editor = button.closest('.quick-note-editor-shell')
     const position = () => {
+      const bounds = editor?.getBoundingClientRect()
+      const start = Math.max(0, bounds?.left ?? 0)
+      const end = Math.min(window.innerWidth, bounds?.right ?? window.innerWidth)
+      popup.style.maxWidth = Math.max(0, end - start - 16) + 'px'
       const rect = button.getBoundingClientRect()
       const { width, height } = popup.getBoundingClientRect()
       const left = role === 'menu' ? rect.left : rect.right - width
-      popup.style.left = Math.max(8, Math.min(left, window.innerWidth - width - 8)) + 'px'
+      popup.style.left = Math.max(start + 8, Math.min(left, end - width - 8)) + 'px'
       popup.style.top = Math.max(8, rect.bottom + height + 14 <= window.innerHeight ? rect.bottom + 6 : rect.top - height - 6) + 'px'
     }
     const outside = (event: Event) => {
@@ -87,6 +92,13 @@ export function NoteToolbarPopup({ label, color, disabled, children }: {
     popup.querySelector<HTMLElement>('[aria-checked="true"],input:enabled,button:enabled:not([role="menuitemradio"])')?.focus({ preventScroll: true })
     const observer = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) dismiss() })
     observer.observe(button)
+    let frame = 0
+    const resize = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(position)
+    })
+    if (editor) resize.observe(editor)
+    resize.observe(popup)
     document.addEventListener('pointerdown', outside, true)
     document.addEventListener('focusin', outside)
     window.addEventListener('blur', dismiss)
@@ -94,6 +106,8 @@ export function NoteToolbarPopup({ label, color, disabled, children }: {
     window.addEventListener('scroll', position, true)
     return () => {
       observer.disconnect()
+      resize.disconnect()
+      cancelAnimationFrame(frame)
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside)
       window.removeEventListener('blur', dismiss)

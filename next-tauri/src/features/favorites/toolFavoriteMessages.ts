@@ -2,6 +2,10 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const toolFavoriteMessages = defineMessages({
   'zh-CN': {
+    'favorite.search': '搜索名称、内容或备注',
+    'favorite.noMatches': '没有匹配的收藏',
+    'favorite.sortHint': '清空搜索后可调整顺序',
+    'favorite.deleteConfirm': '确定删除「{name}」？',
     'label': '业务收藏', 'empty': '选择收藏配置', 'save': '收藏当前配置', 'delete': '删除收藏',
     'prompt.name': '收藏名称', 'confirm.delete': '删除收藏“{name}”？', 'error.payload': '收藏数据无法读取',
     'dialog.title': '收藏夹', 'dialog.folder': '收藏夹', 'dialog.newFolder': '新建收藏夹', 'dialog.renameFolder': '重命名收藏夹', 'dialog.deleteFolder': '删除收藏夹',
@@ -12,6 +16,10 @@ export const toolFavoriteMessages = defineMessages({
     'dialog.deleteExpressionFolderConfirm': '确定删除收藏夹“{name}”及其中的所有收藏吗？'
   },
   'en-US': {
+    'favorite.search': 'Search names, values or notes',
+    'favorite.noMatches': 'No matching favorites',
+    'favorite.sortHint': 'Clear the search to reorder items',
+    'favorite.deleteConfirm': 'Delete “{name}”?',
     'label': 'Presets', 'empty': 'Choose a saved preset', 'save': 'Save current preset', 'delete': 'Delete preset',
     'prompt.name': 'Preset name', 'confirm.delete': 'Delete preset “{name}”?', 'error.payload': 'The saved preset cannot be read',
     'dialog.title': 'Favorites', 'dialog.folder': 'Folder', 'dialog.newFolder': 'New folder', 'dialog.renameFolder': 'Rename folder', 'dialog.deleteFolder': 'Delete folder',
@@ -22,6 +30,10 @@ export const toolFavoriteMessages = defineMessages({
     'dialog.deleteExpressionFolderConfirm': 'Delete “{name}” and all favorites in it?'
   },
   'ja-JP': {
+    'favorite.search': '名前・内容・メモを検索',
+    'favorite.noMatches': '一致するお気に入りはありません',
+    'favorite.sortHint': '並べ替えるには検索をクリアしてください',
+    'favorite.deleteConfirm': '「{name}」を削除しますか？',
     'label': 'プリセット', 'empty': '保存済みプリセットを選択', 'save': '現在の設定を保存', 'delete': 'プリセットを削除',
     'prompt.name': 'プリセット名', 'confirm.delete': 'プリセット「{name}」を削除しますか？', 'error.payload': '保存済みプリセットを読み込めません',
     'dialog.title': 'お気に入り', 'dialog.folder': 'フォルダ', 'dialog.newFolder': '新規フォルダ', 'dialog.renameFolder': 'フォルダ名を変更', 'dialog.deleteFolder': 'フォルダを削除',

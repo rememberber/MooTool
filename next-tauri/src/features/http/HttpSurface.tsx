@@ -1,3 +1,4 @@
+import { SendToolText } from '../../shared/components/SendToolText'
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import {
   Braces,
@@ -427,6 +428,7 @@ export function HttpSurface() {
                     onClick={() => void openHttpResponseWindow(response).catch(fail)}><ExternalLink /></button>
                   <button type="button" aria-label={t('action.find')} title={t('action.find')}
                     onClick={findVisible ? closeFind : openFind}><Search /></button>
+                  <SendToolText source="http" value={responseOutput} />
                   <button type="button" aria-label={t('action.copyResponse')} title={t('action.copyResponse')}
                     onClick={() => void clipboardApi.writeText(responseOutput).catch(fail)}><Copy /></button>
                 </div>

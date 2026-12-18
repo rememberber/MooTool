@@ -1,14 +1,12 @@
-import { ArrowLeft, Copy, FileInput, History, Save, Search, Star, WandSparkles, X } from 'lucide-react'
+import { ArrowLeft, Copy, FileInput, History, Save, Search, Star, WandSparkles, CircleX } from 'lucide-react'
 import { Fragment, lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { homeTool, navigationToolCatalog, type ToolId } from '../../app/toolCatalog'
+import { homeTool, navigationToolCatalog, productToolCatalog, searchTools, type ToolDestination, type ToolId } from '../../app/toolCatalog'
 import { useI18n } from '../../app/i18n'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { clipboardApi, readCommandClipboard } from '../../platform/api/clipboardApi'
-import { importCommandResult, queuePreviewFileImport, type ImportedFileTool } from '../../platform/api/externalFilesApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { importWorkspaceText, type ImportedFileTool } from '../../platform/api/externalFilesApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
-import { vaultApi } from '../../platform/api/vaultApi'
 import { useSettings } from '../settings/SettingsProvider'
 import { commandActions, runCommandAction, searchCommandActions, type CommandAction, type CommandActionMatch } from './commandActions'
 import { commandPaletteMessages } from './commandPaletteMessages'
@@ -21,7 +19,6 @@ import {
   orderedCommandActions,
   saveCommandPaletteState,
   syncTrayQuickActions,
-  uniqueSnippetPath,
   updateCommandPaletteState,
   type CommandActionId,
   type CommandFileFormat,
@@ -35,28 +32,31 @@ interface CommandPaletteProps {
   focusReady: boolean
   actionRequest?: { actionId: CommandActionId; sequence: number } | null
   onClose(): void
-  onOpenTool(toolId: ToolId): void
+  onToggleFavorite(toolId: ToolId): void
+  onOpenTool(toolId: ToolId, destination?: ToolDestination): void
   onOpenImportedTool(toolId: ImportedFileTool): void
   onOpenHistory(): void
 }
 
 type PaletteMessageKey = LocalizedMessageKey<typeof commandPaletteMessages>
 type Result =
-  | { kind: 'tool'; id: ToolId; label: string; detail: string; section?: 'tools' }
+  | { kind: 'tool'; id: ToolId; label: string; detail: string; destination?: ToolDestination; section?: 'tools' | 'favorites' }
   | { kind: 'action'; match: CommandActionMatch; label: string; detail: string; section?: CommandSection }
 
 const CommandPreview = lazy(() => import('./CommandPreview'))
 
-export function CommandPalette({ open, focusReady, actionRequest = null, onClose, onOpenTool, onOpenImportedTool, onOpenHistory }: CommandPaletteProps) {
+export function CommandPalette({ open, focusReady, actionRequest = null, onClose, onToggleFavorite, onOpenTool, onOpenImportedTool, onOpenHistory }: CommandPaletteProps) {
   const { t: shell, toolTitle, groupTitle } = useI18n()
   const { t } = useLocalizedMessages(commandPaletteMessages)
   const { settings } = useSettings()
+  const favorites = settings.layout.favoriteToolIds
+  const mod = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl+'
   const inputRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const copyRef = useRef<HTMLButtonElement>(null)
   const revision = useRef(0)
   const running = useRef(false)
-  const requestedSelection = useRef<CommandActionId | undefined>(undefined)
+  const requestedSelection = useRef<string | undefined>(undefined)
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [preferences, setPreferences] = useState<CommandPaletteState>(loadCommandPaletteState)
@@ -71,17 +71,28 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
   const runRequestedAction = useEffectEvent((action: CommandAction) => { void chooseAction({ action }, true) })
 
   const results = useMemo(() => {
-    const tools = matchingTools(query, toolTitle, groupTitle)
+    if (!open) return []
+    const tools = searchTools(query, toolTitle).map(({ id, label, destination, group }): Extract<Result, { kind: 'tool' }> => ({
+      kind: 'tool', id, label, destination,
+      detail: destination ? (id === 'encode' ? destination.toUpperCase() : destination) : group ? groupTitle(group) : ''
+    }))
     const actions = searchCommandActions(query, (action) => t(action.titleKey))
     if (!query.trim()) {
+      const ordered = orderedCommandActions(preferences).map(item => actionResult(commandActions.find(action => action.id === item.actionId)!, t, item.section))
+      const favoriteTools = favorites.flatMap(id => {
+        const tool = tools.find(item => item.id === id)
+        return tool ? [{ ...tool, section: 'favorites' as const }] : []
+      })
       return [
-        ...orderedCommandActions(preferences).map((item) => actionResult(commandActions.find((action) => action.id === item.actionId)!, t, item.section)),
-        ...tools.map((tool) => ({ ...tool, section: 'tools' as const }))
+        ...ordered.filter(item => item.section === 'pinned'),
+        ...favoriteTools,
+        ...ordered.filter(item => item.section !== 'pinned'),
+        ...tools.filter(tool => !favorites.includes(tool.id)).map(tool => ({ ...tool, section: 'tools' as const }))
       ]
     }
     if (actions.some((match) => match.argument !== undefined)) return actions.map((match) => actionResult(match.action, t, undefined, match.argument))
     return [...tools, ...actions.map((match) => actionResult(match.action, t))]
-  }, [groupTitle, preferences, query, t, toolTitle])
+  }, [favorites, groupTitle, open, preferences, query, t, toolTitle])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -109,7 +120,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
 
   useLayoutEffect(() => {
     if (!requestedSelection.current) return
-    const index = results.findIndex((item) => item.kind === 'action' && item.match.action.id === requestedSelection.current)
+    const index = results.findIndex((item) => resultId(item) === requestedSelection.current)
     if (index >= 0) {
       setSelectedIndex(index)
       requestedSelection.current = undefined
@@ -136,12 +147,14 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
 
   const selected = results[selectedIndex]
   const selectedActionId = preview?.actionId ?? (selected?.kind === 'action' ? selected.match.action.id : null)
+  const selectedTool = !preview && selected?.kind === 'tool' && productToolCatalog.some(tool => tool.id === selected.id) ? selected : null
+  const favorite = !!selectedTool && favorites.includes(selectedTool.id)
   const pinned = selectedActionId !== null && preferences.pinnedActionIds.includes(selectedActionId)
 
   function applyPreference(operation: CommandPaletteOperation): void {
     requestedSelection.current = operation.type === 'clear-recent'
-      ? selectedActionId ?? undefined
-      : operation.actionId
+      ? selected && resultId(selected)
+      : actionResultId(operation.actionId)
     try {
       const next = updateCommandPaletteState(loadCommandPaletteState(), operation)
       saveCommandPaletteState(next)
@@ -156,9 +169,16 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     }
   }
 
-  function chooseTool(toolId: ToolId): void {
-    onOpenTool(toolId)
-    closePalette()
+  function pinSelected(): void {
+    if (busy) return
+    if (selectedTool) {
+      requestedSelection.current = resultId(selectedTool)
+      onToggleFavorite(selectedTool.id)
+    } else if (selectedActionId) {
+      applyPreference({ type: 'pin', actionId: selectedActionId, pinned: !pinned })
+    }
+    const control = preview ? copyRef.current : inputRef.current
+    control?.focus({ preventScroll: true })
   }
 
   function invalidate(): void {
@@ -205,7 +225,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     const request = beginRequest(replace)
     if (request === undefined) return
     if (replace) {
-      requestedSelection.current = match.action.id
+      requestedSelection.current = actionResultId(match.action.id)
       setQuery(match.action.aliases[0])
       setPreview(null)
     }
@@ -227,35 +247,11 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     const request = beginRequest()
     if (request === undefined) return
     try {
-      if (preview.text.length > 1_000_000) throw new Error('importFailed')
       const tool = commandImportTarget(preview.actionId)
-      const syntax = commandNoteSyntax(preview.actionId)
-      if (window.__TAURI_INTERNALS__) {
-        await importCommandResult(tool === 'json'
-          ? { kind: tool, content: preview.text }
-          : { kind: tool, title: preview.title, content: preview.text, syntax })
-      } else if (tool === 'json') {
-        JSON.parse(preview.text)
-        const snapshot = await vaultApi.snapshot()
-        if (revision.current !== request) return
-        if (!snapshot.rootPath) throw new Error('importFailed')
-        const saved = await vaultApi.save({
-          relativePath: uniqueSnippetPath(snapshot.files.map((file) => file.relativePath)),
-          content: preview.text,
-          expectedFingerprint: null
-        })
-        if (revision.current === request) queuePreviewFileImport(tool, saved.relativePath)
-      } else {
-        const created = await localDataApi.createNote({
-          title: preview.title,
-          parentPath: '',
-          fontName: settings.editor.quickNoteFontName,
-          fontSize: settings.editor.quickNoteFontSize,
-          lineWrap: settings.editor.softWrap
-        })
-        const saved = await localDataApi.saveNote({ ...created, content: preview.text, syntax })
-        if (revision.current === request) queuePreviewFileImport(tool, saved.relativePath)
-      }
+      await importWorkspaceText(tool === 'json'
+        ? { kind: tool, content: preview.text }
+        : { kind: tool, title: preview.title, content: preview.text, syntax: commandNoteSyntax(preview.actionId) },
+      settings.editor, 'command', () => revision.current === request)
       if (revision.current !== request) return
       onOpenImportedTool(tool)
       closePalette()
@@ -299,13 +295,22 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
   }
 
   function choose(result: Result): void {
-    if (result.kind === 'tool') chooseTool(result.id)
-    else void chooseAction(result.match)
+    if (result.kind === 'tool') {
+      onOpenTool(result.id, result.destination)
+      closePalette()
+    } else void chooseAction(result.match)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>): void {
     if (event.nativeEvent.isComposing) return
-    if (event.key === 'Escape') {
+    const shortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
+    if (shortcut && event.key.toLowerCase() === 'd' && (selectedTool || selectedActionId)) {
+      event.preventDefault()
+      if (!event.repeat) pinSelected()
+    } else if (shortcut && preview && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
+      event.preventDefault()
+      if (!event.repeat) void (event.key === 'Enter' ? importResult() : saveResult())
+    } else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
       if (preview) back()
@@ -359,7 +364,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
             />
           )}
           {!preview && <button className="icon-ghost" type="button" aria-label={shell('shell.history')} title={shell('shell.history')} onClick={() => { invalidate(); onOpenHistory() }}><History /></button>}
-          <button className="icon-ghost" type="button" aria-label={t('close')} onClick={closePalette}><X /></button>
+          <button className="icon-ghost" type="button" aria-label={t('close')} onClick={closePalette}><CircleX /></button>
         </div>
         {preview ? (
           <div className="command-palette__preview">
@@ -387,7 +392,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
               const Icon = result.kind === 'tool' ? toolIcon(result.id) : WandSparkles
               return (
                 <Fragment key={resultId(result)}>
-                  {result.section && result.section !== results[index - 1]?.section && <div className="command-palette__section" role="presentation">{t(`section.${result.section}`)}</div>}
+                  {result.section && result.section !== results[index - 1]?.section && <div className="command-palette__section" role="presentation">{result.section === 'favorites' ? shell('shell.favorites') : t(`section.${result.section}`)}</div>}
                   <button
                     id={resultId(result)}
                     className={index === selectedIndex ? 'command-result command-result--selected' : 'command-result'}
@@ -402,16 +407,20 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
                   >
                     <Icon aria-hidden="true" />
                     <span className="command-result__label"><span>{result.label}</span><small>{result.detail}</small></span>
-                    <small>{result.kind === 'action' && preferences.pinnedActionIds.includes(result.match.action.id) ? <Star aria-label={t('pinned')} /> : t(result.kind === 'action' ? 'action' : 'tool')}</small>
+                    <small>{(result.kind === 'action' ? preferences.pinnedActionIds.includes(result.match.action.id) : favorites.includes(result.id)) ? <Star aria-label={t('pinned')} /> : t(result.kind === 'action' ? 'action' : 'tool')}</small>
                   </button>
                 </Fragment>
               )
             })}
           </div>
         )}
-        {(selectedActionId || preferences.recentActionIds.length > 0) && (
+        {(selectedTool || selectedActionId || preferences.recentActionIds.length > 0) && (
           <div className="command-palette__preferences">
-            {selectedActionId && <button className="tool-dialog-command" type="button" aria-pressed={pinned} disabled={busy} onClick={() => applyPreference({ type: 'pin', actionId: selectedActionId, pinned: !pinned })}><Star />{t(pinned ? 'unpin' : 'pin')}</button>}
+            {(selectedTool || selectedActionId) && <button className="tool-dialog-command" type="button" aria-pressed={favorite || pinned} disabled={busy} onClick={pinSelected}>
+              <Star fill={favorite || pinned ? 'currentColor' : 'none'} />
+              {selectedTool ? shell(favorite ? 'shell.unfavoriteTool' : 'shell.favoriteTool', { tool: selectedTool.label }) : t(pinned ? 'unpin' : 'pin')}
+              <kbd>{mod}D</kbd>
+            </button>}
             {preferences.recentActionIds.length > 0 && <button className="tool-dialog-command" type="button" onClick={() => {
               applyPreference({ type: 'clear-recent' })
               const next = preview ? copyRef.current : inputRef.current
@@ -421,26 +430,11 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
         )}
         {error && <p className="command-palette__error" role="alert">{error}</p>}
         {preferenceError && <p className="command-palette__error" role="alert">{preferenceError}</p>}
-        <footer className="command-palette__hint" role="status">{busy ? t('busy') : t(preview ? 'previewHint' : 'hint')}</footer>
+        <footer className="command-palette__hint" role="status">{busy ? t('busy') : t(preview ? 'previewHint' : 'hint', { mod })}</footer>
       </section>
     </div>,
     document.body
   )
-}
-
-function matchingTools(query: string, toolTitle: (tool: (typeof navigationToolCatalog)[number]) => string, groupTitle: (group: (typeof navigationToolCatalog)[number]['group']) => string): Array<Extract<Result, { kind: 'tool' }>> {
-  const normalized = query.trim().toLocaleLowerCase()
-  const tools = [
-    { id: homeTool.id, label: 'MooTool', detail: '', keywords: ['home', 'mootool'] },
-    ...navigationToolCatalog.map((tool) => ({
-      id: tool.id,
-      label: toolTitle(tool),
-      detail: groupTitle(tool.group),
-      keywords: tool.keywords
-    }))
-  ]
-  return tools.filter((tool) => !normalized || [tool.id, tool.label, ...tool.keywords].some((value) => value.toLocaleLowerCase().includes(normalized)))
-    .map((tool) => ({ kind: 'tool', id: tool.id, label: tool.label, detail: tool.detail }))
 }
 
 function actionResult(action: CommandAction, t: (key: PaletteMessageKey) => string, section?: CommandSection, argument?: string): Extract<Result, { kind: 'action' }> {
@@ -453,20 +447,29 @@ function actionResult(action: CommandAction, t: (key: PaletteMessageKey) => stri
   }
 }
 
+function actionResultId(id: CommandActionId): string {
+  return `command-result-action-${id}`
+}
+
 function resultId(result: Result): string {
-  return result.kind === 'tool' ? `command-result-${result.id}` : `command-result-action-${result.match.action.id}`
+  return result.kind === 'tool' ? `command-result-${result.id}` : actionResultId(result.match.action.id)
 }
 
 function toolIcon(id: ToolId) {
   return id === homeTool.id ? homeTool.icon : navigationToolCatalog.find((tool) => tool.id === id)?.icon ?? WandSparkles
 }
 
-function actionError(cause: unknown, t: (key: PaletteMessageKey) => string): string {
+function actionError(cause: unknown, t: (key: PaletteMessageKey, values?: Record<string, string>) => string): string {
   if (!(cause instanceof Error)) return String(cause)
   const known = cause.message.startsWith('app.command.') ? cause.message.slice('app.command.'.length) : cause.message
   const keys: PaletteMessageKey[] = ['tooLarge', 'noHtml', 'emptyInput', 'clipboardFailed', 'copyFailed', 'invalidBase64', 'invalidUrl', 'invalidJson', 'invalidTimestamp', 'invalidTable', 'tableHeaders', 'tableLimit', 'unsupportedTable', 'complexHtml']
   if (keys.includes(known as PaletteMessageKey)) return t(known as PaletteMessageKey)
-  if (cause.name === 'JsonToolError') return t('invalidJson')
+  if (cause.name === 'JsonToolError') {
+    if ('code' in cause && cause.code === 'duplicateKeys' && 'values' in cause) {
+      return t('duplicateKeys', cause.values as { paths: string })
+    }
+    return t('invalidJson')
+  }
   if (cause.name === 'TimeToolError') return t('invalidTimestamp')
   if (cause.name === 'EncodeToolError') return t('invalidBase64')
   return cause.message

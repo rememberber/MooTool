@@ -35,14 +35,17 @@ function renderStartupError(cause: unknown): void {
 }
 
 const startupPlaceholder = document.getElementById('root')?.firstElementChild
-window.addEventListener('error', (event) => renderStartupError(event.error ?? event.message))
-window.addEventListener('unhandledrejection', (event) => {
-  // A failed background task must not replace the mounted workspace and its drafts.
+function handleWindowError(cause: unknown): void {
+  // Runtime errors (including WebKit resize notifications) must not destroy
+  // an already mounted workspace and its unsaved drafts.
   if (startupPlaceholder?.isConnected || !document.getElementById('root')?.hasChildNodes()) {
-    renderStartupError(event.reason)
+    renderStartupError(cause)
   } else {
-    void reportError(event.reason, 'application.runtime')
+    void reportError(cause, 'application.runtime')
   }
-})
+}
+
+window.addEventListener('error', event => handleWindowError(event.error ?? event.message))
+window.addEventListener('unhandledrejection', event => handleWindowError(event.reason))
 
 void import('./main').catch(renderStartupError)

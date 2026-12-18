@@ -1,3 +1,4 @@
+import { SendToolText } from '../../shared/components/SendToolText'
 import { html } from '@codemirror/lang-html'
 import { java } from '@codemirror/lang-java'
 import { xml } from '@codemirror/lang-xml'
@@ -206,6 +207,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
           <Paintbrush size={14} />{t(busy ? 'action.formatting' : 'action.format')}
         </button>
         <span className="reformat-toolbar-spacer" />
+        <SendToolText source="reformat" value={output} />
         <button className="reformat-icon-button" type="button" aria-label={t('action.copy')} title={t('action.copy')} disabled={!output} onClick={() => void copy()}><Copy size={14} /></button>
         <button className="reformat-icon-button" type="button" aria-label={t('action.export')} title={t('action.export')} disabled={!output} onClick={() => void exportResult()}><FileDown size={14} /></button>
         <button className="reformat-icon-button" type="button" aria-label={t('action.clear')} title={t('action.clear')} onClick={clear}><Trash2 size={14} /></button>

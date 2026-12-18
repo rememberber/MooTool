@@ -131,7 +131,8 @@ fn preferred_language(locales: impl IntoIterator<Item = impl AsRef<str>>) -> App
 fn migrate_settings(mut settings: AppSettings) -> Result<(AppSettings, bool), String> {
     let migrated = match settings.schema_version {
         SETTINGS_SCHEMA_VERSION => false,
-        0..=11 => {
+        0..=12 => {
+            settings.migrate_favorites();
             settings.schema_version = SETTINGS_SCHEMA_VERSION;
             true
         }
@@ -294,6 +295,24 @@ mod tests {
 
         assert_eq!(reset.revision, 2);
         assert!(reset.editor.soft_wrap);
+    }
+
+    #[test]
+    fn migrates_sidebar_favorites_in_order_and_writes_only_the_layout_field() {
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join(SETTINGS_FILE_NAME);
+        fs::write(&path, r#"{"schemaVersion":12,"tools":{"favorites":["json","home","json","quick-note","editor-lab"]}}"#).unwrap();
+        let repository = SettingsRepository::open(path.clone()).unwrap();
+        assert_eq!(
+            repository.snapshot().layout.favorite_tool_ids,
+            ["json", "quick-note"]
+        );
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(
+            saved["layout"]["favoriteToolIds"],
+            serde_json::json!(["json", "quick-note"])
+        );
+        assert!(saved["tools"].get("favorites").is_none());
     }
 
     #[test]

@@ -55,6 +55,7 @@ function loadBrowserSettings(): AppSettings {
     if (!saved) return defaultAppSettings()
     const parsed = JSON.parse(saved) as Partial<AppSettings>
     const defaults = defaultAppSettings()
+    const { favorites, ...tools } = (parsed.tools ?? {}) as Partial<AppSettings['tools']> & { favorites?: unknown }
     return {
       ...defaults,
       ...parsed,
@@ -75,14 +76,14 @@ function loadBrowserSettings(): AppSettings {
         fontFamily: normalizeInterfaceFontFamily(parsed.appearance?.fontFamily),
         fontSize: parsed.appearance?.fontSize ?? defaults.appearance.fontSize
       },
-      layout: normalizeLayoutSettings(parsed.layout),
+      layout: normalizeLayoutSettings(parsed.layout, favorites),
       editor: normalizeEditorSettings(parsed.editor),
       network: normalizeNetworkSettings(parsed.network),
       runtime: normalizeRuntimeSettings(parsed.runtime),
       data: normalizeDataSettings(parsed.data),
       vault: normalizeVaultSettings(parsed.vault),
       shortcuts: normalizeShortcutSettings(parsed.shortcuts),
-      tools: { ...defaults.tools, ...parsed.tools },
+      tools: { ...defaults.tools, ...tools },
       schemaVersion: SETTINGS_SCHEMA_VERSION
     }
   } catch {
@@ -112,7 +113,7 @@ function subscribeBrowserSettings(listener: SettingsListener): Promise<UnlistenS
   }
   const handleStorage = (event: StorageEvent) => {
     if (event.key === BROWSER_SETTINGS_KEY && event.newValue) {
-      listener(JSON.parse(event.newValue) as AppSettings)
+      listener(loadBrowserSettings())
     }
   }
   window.addEventListener(SETTINGS_CHANGED_EVENT, handleCustomEvent)

@@ -1149,6 +1149,18 @@
   justify-content: center;
 }
 
+@container conversion (width < 900px) {
+  :root .conversion-toolbar > .utility-segments[role='tablist'] .utility-segment { padding-inline: 7px; }
+  .conversion-toolbar .utility-segment--active::after { inset-inline: 6px; }
+}
+
+@container conversion (width < 790px) {
+  :root .conversion-toolbar__actions .toolbar-button { width: 32px; padding: 0; justify-content: center; }
+  .conversion-toolbar__actions .toolbar-button > span { display: none; }
+  :root .utility-toolbar.conversion-toolbar { flex-wrap: wrap; }
+  .conversion-toolbar > .utility-segments { max-width: 100%; flex-wrap: wrap; }
+}
+
 @container conversion (width < 761px) {
   .conversion-toolbar__layout,
   .conversion-workbench .resize-separator {

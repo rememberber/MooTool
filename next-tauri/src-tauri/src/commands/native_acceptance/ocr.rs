@@ -18,8 +18,8 @@ use tauri::{AppHandle, Manager, Webview};
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(380);
 const RECOGNITION_TIMEOUT: Duration = Duration::from_secs(130);
-const CAPTURE_BUTTON: &str = ".image-toolbar button:has(.lucide-scan-text)";
-const RECOGNIZE_BUTTON: &str = ".image-toolbar-spacer + button:has(.lucide-scan-text)";
+const CAPTURE_BUTTON: &str = "[data-image-action=ocr-capture]";
+const RECOGNIZE_BUTTON: &str = "[data-image-action=ocr-image]";
 const PRIMARY_ACTION: &str = "dialog[open] .tool-dialog-command--primary";
 const OCR_EDITOR: &str = "dialog[open] .image-ocr-editor textarea";
 

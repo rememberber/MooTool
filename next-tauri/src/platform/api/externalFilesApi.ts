@@ -1,6 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useEffect, useRef } from 'react'
+import type { AppSettings } from '../contracts/settings'
+import { uniqueSnippetPath } from '../../features/search/commandPaletteState'
+
+export const previewOpenToolEvent = 'mootool-preview-open-tool'
+export const toolTextLimit = 1_000_000
 
 export type ImportedFileTool = 'json' | 'quick-note'
 export type CommandResultImport =
@@ -14,8 +19,46 @@ export function externalFilesReady(): Promise<void> {
   return invoke('external_files_ready')
 }
 
-export function importCommandResult(input: CommandResultImport): Promise<void> {
-  return invoke('import_command_result', { input })
+export async function importWorkspaceText(
+  input: CommandResultImport,
+  editor: AppSettings['editor'],
+  source: 'command' | 'tool',
+  current = () => true
+): Promise<void> {
+  if (input.content.length > toolTextLimit || (source === 'tool' && !input.content.trim())) throw new Error('importFailed')
+  if (window.__TAURI_INTERNALS__) {
+    return invoke(source === 'command' ? 'import_command_result' : 'send_tool_text', { input })
+  }
+
+  let relativePath: string
+  if (input.kind === 'json') {
+    JSON.parse(input.content)
+    const { vaultApi } = await import('./vaultApi')
+    const snapshot = await vaultApi.snapshot()
+    if (!current()) return
+    if (!snapshot.rootPath) throw new Error('importFailed')
+    const saved = await vaultApi.save({
+      relativePath: uniqueSnippetPath(snapshot.files.map(file => file.relativePath)),
+      content: input.content,
+      expectedFingerprint: null
+    })
+    relativePath = saved.relativePath
+  } else {
+    const { localDataApi } = await import('./localDataApi')
+    if (!current()) return
+    const created = await localDataApi.createNote({
+      title: input.title,
+      parentPath: '',
+      fontName: editor.quickNoteFontName,
+      fontSize: editor.quickNoteFontSize,
+      lineWrap: editor.softWrap
+    })
+    const saved = await localDataApi.saveNote({ ...created, content: input.content, syntax: input.syntax })
+    relativePath = saved.relativePath
+  }
+  if (!current()) return
+  queuePreviewFileImport(input.kind, relativePath)
+  if (source === 'tool') window.dispatchEvent(new CustomEvent(previewOpenToolEvent, { detail: input.kind }))
 }
 
 export function queuePreviewFileImport(tool: ImportedFileTool, relativePath: string): void {

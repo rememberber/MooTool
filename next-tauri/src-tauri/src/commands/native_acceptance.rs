@@ -17,9 +17,9 @@ use crate::{
     commands::tool_webview::{
         PRODUCT_TOOLS, close_tool_webview_owned, detach_tool_webview_owned,
         dock_tool_webview_owned, dock_tool_webview_with_visibility, open_tool_webview_owned,
-        queue_tool_operation_restore_owned, renderer_recovery::queue_renderer_exit,
-        set_tool_webview_visible_owned, stress_tool_webview_reparent_owned,
-        update_tool_webview_bounds_owned,
+        queue_tool_destination_owned, queue_tool_operation_restore_owned,
+        renderer_recovery::queue_renderer_exit, set_tool_webview_visible_owned,
+        stress_tool_webview_reparent_owned, update_tool_webview_bounds_owned,
     },
     contracts::tool_webview::{
         ManagedToolId, ToolRendererStatus, ToolWebviewBounds, ToolWebviewPlacement,
@@ -559,6 +559,19 @@ async fn wait_for_renderer_reload(
     .map_err(|_| "the reloaded renderer did not restore the calculator draft".into())
 }
 
+async fn wait_for_crypto_destination(app: &AppHandle, destination: &str) -> Result<(), String> {
+    let tool = app
+        .get_webview(ManagedToolId::Crypto.webview_label())
+        .ok_or("Crypto WebView is unavailable")?;
+    let predicate = format!(
+        "document.querySelector('.crypto-options select')?.selectedOptions[0]?.textContent === '{destination}'"
+    );
+    require(
+        wait_for_webview_predicate(&tool, &predicate).await?,
+        &format!("Crypto did not select {destination}"),
+    )
+}
+
 async fn exercise_tool(
     app: &AppHandle,
     tool_id: ManagedToolId,
@@ -587,6 +600,10 @@ async fn exercise_tool(
             },
         )
         .map_err(|error| error.to_string())?;
+    }
+    if tool_id == ManagedToolId::Crypto {
+        queue_tool_destination_owned(app, tool_id, "Base32".into())
+            .map_err(|error| error.to_string())?;
     }
     if tool_id == ManagedToolId::TextDiff {
         queue_text_diff_fixture(app, "before", "cold restore")?;
@@ -706,6 +723,9 @@ async fn exercise_tool(
         wait_for_session(state.inner(), tool_id).await?;
         prepare_variables(app).await?;
     }
+    if tool_id == ManagedToolId::Crypto {
+        wait_for_crypto_destination(app, "Base32").await?;
+    }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
     let open_duration_ms = open_started_at.elapsed().as_millis();
@@ -769,6 +789,17 @@ async fn exercise_tool(
     }
     sleep(Duration::from_millis(250)).await;
     assert_session_preserved(&initial, &state.snapshot(tool_id), "detach")?;
+    if tool_id == ManagedToolId::Crypto {
+        for destination in ["SHA-512", "Base32"] {
+            queue_tool_destination_owned(app, tool_id, destination.into())
+                .map_err(|error| error.to_string())?;
+            wait_for_crypto_destination(app, destination).await?;
+            require(
+                state.snapshot(tool_id).placement == ToolWebviewPlacement::Detached,
+                "navigation docked a detached tool",
+            )?;
+        }
+    }
 
     eprintln!("[native-acceptance] {}: dock", tool_id.as_str());
     let docked = dock_tool_webview_owned(app, state.inner(), tool_id, initial_bounds)
@@ -1152,11 +1183,29 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
         .ok_or("Image WebView is unavailable")?;
     let repository = app.state::<LocalDataRepository>();
     let before = repository.list_image_assets()?;
-    let capture_button =
-        "document.querySelector('.image-toolbar .lucide-scan-line').closest('button').click()";
+    if !wait_for_webview_predicate(
+        &tool,
+        "!!document.querySelector('button[data-image-action=screenshot]:enabled')",
+    )
+    .await?
+    {
+        let toolbar = evaluate_webview(
+            &tool,
+            "document.querySelector('[data-image-action=screenshot]')?.disabled ?? document.body.innerText.slice(0, 200)",
+        )
+        .await?;
+        return Err(format!("screenshot action unavailable: {toolbar:?}"));
+    }
+    let capture_button = "document.querySelector('[data-image-action=screenshot]').click()";
     tool.eval(capture_button)
         .map_err(|error| error.to_string())?;
-    let overlay = visible_window(app, "screen-capture-").await?;
+    let overlay = match visible_window(app, "screen-capture-").await {
+        Ok(overlay) => overlay,
+        Err(error) => {
+            let message = evaluate_webview(&tool, "document.body.innerText.slice(-300)").await?;
+            return Err(format!("first capture: {error}, {message:?}"));
+        }
+    };
     require(
         app.get_window("main")
             .is_some_and(|window| !window.is_visible().unwrap_or(true)),
@@ -1165,8 +1214,14 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
     overlay.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))")
         .map_err(|error| error.to_string())?;
     wait_until_closed(app, overlay.label()).await?;
-    require(wait_for_webview_predicate(&tool, "!document.querySelector('.image-toolbar .lucide-scan-line').closest('button').disabled").await?,
-        "cancelling a screenshot did not re-enable the image toolbar")?;
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            "!document.querySelector('[data-image-action=screenshot]').disabled",
+        )
+        .await?,
+        "cancelling a screenshot did not re-enable the image toolbar",
+    )?;
     require(
         repository.list_image_assets()? == before,
         "cancelling a screenshot wrote to the gallery",
@@ -1174,7 +1229,9 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
 
     tool.eval(capture_button)
         .map_err(|error| error.to_string())?;
-    let overlay = visible_window(app, "screen-capture-").await?;
+    let overlay = visible_window(app, "screen-capture-")
+        .await
+        .map_err(|error| format!("second capture: {error}"))?;
     overlay.eval("void window.__TAURI_INTERNALS__.invoke('confirm_screen_region', { rect: { x: 1, y: 0, width: 1, height: 2 } })")
         .map_err(|error| error.to_string())?;
     let pin = visible_window(app, "pinned-image-").await?;
@@ -1228,7 +1285,7 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     wait_until_closed(app, pin.label()).await?;
 
-    tool.eval("document.querySelector('.image-toolbar .lucide-pin').closest('button').click()")
+    tool.eval("document.querySelector('[data-image-action=pin]').click()")
         .map_err(|error| error.to_string())?;
     let pin = visible_window(app, "pinned-image-").await?;
     let first_height = pin.inner_size().map_err(|error| error.to_string())?.height;

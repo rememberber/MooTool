@@ -1,3 +1,4 @@
+import { SendToolText } from '../../shared/components/SendToolText'
 import { ConversionPane } from '../../shared/components/ConversionPane'
 import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
 import { useToast } from '../../shared/ToastProvider'
@@ -315,7 +316,8 @@ export function ProtobufSurface() {
         </section>
 
         <section className="protobuf-convert" data-pane-layout={stacked ? 'stacked' : undefined}>
-          <ConversionPane label="JSON" ariaLabel={t('aria.json')} language={jsonLanguage} value={jsonInput} onChange={setJsonInput} />
+          <ConversionPane label="JSON" ariaLabel={t('aria.json')} language={jsonLanguage} value={jsonInput} onChange={setJsonInput}
+            actions={<SendToolText source="protobuf" value={jsonInput} label="JSON" />} />
           <div className="protobuf-actions">
             <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={encode}>
               <ArrowRight className="pane-direction-arrow" size={14} />{t('action.encode')}

@@ -23,10 +23,10 @@ export function ConversionToolbar<T extends string>({
       <span className="conversion-toolbar__space" data-tauri-drag-region aria-hidden="true" />
       {(onLayoutChange || onHistory || children) && <div className="conversion-toolbar__actions">
         {onLayoutChange && <span className="conversion-toolbar__layout"><PaneLayoutButton stacked={!!stacked} onChange={onLayoutChange} /></span>}
-        {onHistory && <button className="toolbar-button" type="button" onClick={(event) => {
+        {onHistory && <button className="toolbar-button" type="button" aria-label={historyLabel} title={historyLabel} onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true })
           onHistory()
-        }}><History size={14} />{historyLabel}</button>}
+        }}><History size={14} /><span>{historyLabel}</span></button>}
         {children}
       </div>}
     </header>

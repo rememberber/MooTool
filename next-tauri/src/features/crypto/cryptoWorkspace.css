@@ -117,6 +117,8 @@
   font-weight: 600;
 }
 
+.crypto-editor-pane .send-tool-text { margin-left: auto; }
+
 .crypto-editor-copy {
   display: inline-flex;
   justify-content: center;

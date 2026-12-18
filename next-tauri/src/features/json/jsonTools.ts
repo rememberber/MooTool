@@ -1,4 +1,5 @@
 import { XMLBuilder, XMLParser } from 'fast-xml-parser'
+import { parseTree, type Node } from 'jsonc-parser'
 import { JSONPath } from 'jsonpath-plus'
 export { contentFingerprint } from '../../shared/fingerprint'
 
@@ -39,20 +40,46 @@ export interface JsonPathEntry {
 }
 
 export function formatJson(input: string, options: JsonFormatOptions): string {
-  if (options.checkDuplicateKeys) {
-    const duplicates = findDuplicateJsonKeys(input, options.ignoreCase)
+  // Validate strictly before using the tolerant syntax tree. Never serialize the
+  // parsed JS values: conversion to Number loses precision and objects lose duplicate keys.
+  parseJson(input)
+  const root = parseTree(input)!
+  if (options.checkDuplicateKeys !== false) {
+    const duplicates = duplicatePaths(root, Boolean(options.ignoreCase))
     if (duplicates.length) throw new JsonToolError('duplicateKeys', { paths: duplicates.join(', ') })
   }
-  return JSON.stringify(
-    options.sortKeys ? sortJsonValue(parseJson(input), Boolean(options.ignoreCase)) : parseJson(input),
-    null,
-    options.indent
-  )
+
+  const indent = ' '.repeat(Math.max(0, Math.min(10, options.indent)))
+  const compare = options.ignoreCase
+    ? (left: string, right: string) => left.localeCompare(right, undefined, { sensitivity: 'base' })
+    : (left: string, right: string) => left.localeCompare(right)
+
+  function render(node: Node, depth: number): string {
+    if (node.type === 'property') {
+      const [key, value] = node.children!
+      return render(key, depth) + (indent ? ': ' : ':') + render(value, depth)
+    }
+    if (!node.children) return input.slice(node.offset, node.offset + node.length)
+
+    const object = node.type === 'object'
+    const [open, close] = object ? ['{', '}'] : ['[', ']']
+    if (!node.children.length) return open + close
+    const children = object && options.sortKeys
+      ? [...node.children].sort((a, b) => compare(a.children![0].value, b.children![0].value))
+      : node.children
+    const items = children.map(child => render(child, depth + 1))
+    if (!indent) return open + items.join(',') + close
+    const newline = '\n' + indent.repeat(depth)
+    const prefix = newline + indent
+    return open + prefix + items.join(',' + prefix) + newline + close
+  }
+
+  return render(root, 0)
 }
 
 export function findDuplicateJsonKeys(input: string, ignoreCase = false): string[] {
   parseJson(input)
-  return new DuplicateKeyParser(input, ignoreCase).parse()
+  return duplicatePaths(parseTree(input)!, ignoreCase)
 }
 
 export function listJsonPaths(input: string): JsonPathEntry[] {
@@ -84,7 +111,7 @@ export function jsonToJavaBean(input: string, rootClassName = 'Root'): string {
 }
 
 export function minifyJson(input: string): string {
-  return JSON.stringify(parseJson(input))
+  return formatJson(input, { indent: 0, sortKeys: false })
 }
 
 export function validateJson(input: string): JsonValidation {
@@ -224,18 +251,30 @@ function parseJson(input: string): unknown {
   return JSON.parse(input)
 }
 
-function sortJsonValue(value: unknown, ignoreCase = false): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => sortJsonValue(item, ignoreCase))
+function duplicatePaths(root: Node, ignoreCase: boolean): string[] {
+  const duplicates: string[] = []
+  function visit(node: Node, path: string): void {
+    if (node.type === 'array') {
+      node.children!.forEach((item, index) => visit(item, `${path}[${index}]`))
+    } else if (node.type === 'object') {
+      const seen = new Set<string>()
+      for (const property of node.children!) {
+        const [name, value] = property.children!
+        const key = name.value as string
+        const normalized = ignoreCase ? key.toLocaleLowerCase() : key
+        const childPath = propertyPath(path, key)
+        if (seen.has(normalized)) duplicates.push(childPath)
+        seen.add(normalized)
+        visit(value, childPath)
+      }
+    }
   }
-  if (!isJsonObject(value)) {
-    return value
-  }
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort((left, right) => left.localeCompare(right, undefined, ignoreCase ? { sensitivity: 'base' } : undefined))
-      .map((key) => [key, sortJsonValue(value[key], ignoreCase)])
-  )
+  visit(root, '$')
+  return duplicates
+}
+
+function propertyPath(path: string, key: string): string {
+  return /^[a-zA-Z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`
 }
 
 function collectJsonPaths(value: unknown, path: string, label: string, depth: number, entries: JsonPathEntry[]): void {
@@ -243,7 +282,7 @@ function collectJsonPaths(value: unknown, path: string, label: string, depth: nu
   if (Array.isArray(value)) {
     value.forEach((item, index) => collectJsonPaths(item, `${path}[${index}]`, `[${index}]`, depth + 1, entries))
   } else if (isJsonObject(value)) {
-    Object.entries(value).forEach(([key, item]) => collectJsonPaths(item, /^[a-zA-Z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`, key, depth + 1, entries))
+    Object.entries(value).forEach(([key, item]) => collectJsonPaths(item, propertyPath(path, key), key, depth + 1, entries))
   }
 }
 
@@ -306,58 +345,6 @@ function toJavaIdentifier(value: string): string {
 
 function singularize(value: string): string {
   return value.endsWith('ies') ? `${value.slice(0, -3)}y` : value.endsWith('s') ? value.slice(0, -1) : value
-}
-
-class DuplicateKeyParser {
-  private index = 0
-  private readonly duplicates: string[] = []
-  constructor(private readonly source: string, private readonly ignoreCase: boolean) {}
-  parse(): string[] { this.parseValue('$'); return this.duplicates }
-  private parseValue(path: string): void {
-    this.skipWhitespace()
-    const token = this.source[this.index]
-    if (token === '{') this.parseObject(path)
-    else if (token === '[') this.parseArray(path)
-    else if (token === '"') this.parseString()
-    else this.parsePrimitive()
-  }
-  private parseObject(path: string): void {
-    this.index += 1; this.skipWhitespace()
-    const keys = new Set<string>()
-    if (this.source[this.index] === '}') { this.index += 1; return }
-    while (this.index < this.source.length) {
-      this.skipWhitespace()
-      const key = this.parseString()
-      const normalized = this.ignoreCase ? key.toLocaleLowerCase() : key
-      const keyPath = /^[a-zA-Z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`
-      if (keys.has(normalized)) this.duplicates.push(keyPath)
-      keys.add(normalized)
-      this.skipWhitespace(); this.index += 1; this.parseValue(keyPath); this.skipWhitespace()
-      if (this.source[this.index++] === '}') return
-    }
-  }
-  private parseArray(path: string): void {
-    this.index += 1; this.skipWhitespace()
-    if (this.source[this.index] === ']') { this.index += 1; return }
-    let itemIndex = 0
-    while (this.index < this.source.length) {
-      this.parseValue(`${path}[${itemIndex++}]`); this.skipWhitespace()
-      if (this.source[this.index++] === ']') return
-    }
-  }
-  private parseString(): string {
-    const start = this.index++
-    let escaped = false
-    while (this.index < this.source.length) {
-      const character = this.source[this.index++]
-      if (escaped) escaped = false
-      else if (character === '\\') escaped = true
-      else if (character === '"') break
-    }
-    return JSON.parse(this.source.slice(start, this.index)) as string
-  }
-  private parsePrimitive(): void { while (this.index < this.source.length && !/[\s,}\]]/.test(this.source[this.index])) this.index += 1 }
-  private skipWhitespace(): void { while (/\s/.test(this.source[this.index] ?? '')) this.index += 1 }
 }
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {

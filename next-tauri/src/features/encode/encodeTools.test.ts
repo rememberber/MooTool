@@ -24,6 +24,8 @@ describe('encoding tools', () => {
     const source = '路径/编码'
     expect(urlDecode(urlEncode(source, 'utf-8'), 'utf-8')).toBe(source)
     expect(urlDecode(urlEncode(source, 'gb2312'), 'gb2312')).toBe(source)
+    expect(urlDecode('🚀%20test', 'utf-8')).toBe('🚀 test')
+    expect(urlDecode('🐮+%D6%D0%CE%C4', 'gb2312')).toBe('🐮 中文')
     expect(urlDecode('%GG', 'utf-8')).toBe('%GG')
   })
 
@@ -46,6 +48,8 @@ describe('encoding tools', () => {
   it('converts decimal and hexadecimal code points', () => {
     expect(textToAscii('A中', 'decimal')).toBe('65 20013')
     expect(textToAscii('A中', 'hex')).toBe('41 4E2D')
+    expect(asciiToText('41 42 43', 'hex')).toBe('ABC')
+    expect(() => asciiToText('41oops', 'hex')).toThrow()
     expect(asciiToText('65 4E2D')).toBe('A中')
     expect(asciiToText(textToAscii('A牛', 'decimal'))).toBe('A牛')
   })

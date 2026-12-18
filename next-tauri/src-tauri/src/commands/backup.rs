@@ -265,6 +265,7 @@ pub fn import_product_backup(
         &source.join("config").join(SETTINGS_FILE_NAME),
         MAX_SETTINGS_BYTES,
     )?;
+    imported_settings.migrate_favorites();
     imported_settings.schema_version = SETTINGS_SCHEMA_VERSION;
     imported_settings.validate()?;
     let source_database = source.join("database").join(DATABASE_FILE_NAME);

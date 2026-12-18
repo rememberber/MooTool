@@ -7,6 +7,7 @@ import type { FavoriteFolder, NamedFavorite } from '../../platform/contracts/loc
 import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
 import { FavoriteActionDialog } from '../favorites/FavoriteActionDialog'
+import { useFavoriteList } from '../favorites/useFavoriteList'
 import { toolFavoriteMessages } from '../favorites/toolFavoriteMessages'
 import { colorMessages } from './colorMessages'
 import { ColorToolError, parseFavoriteColor, parseHexColor, rgbToHex } from './colorTools'
@@ -48,8 +49,7 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
   const { t: foldersText } = useLocalizedMessages(toolFavoriteMessages)
   const [folders, setFolders] = useState<FavoriteFolder[]>([])
   const [folderId, setFolderId] = useState<number>()
-  const [records, setRecords] = useState<NamedFavorite[]>([])
-  const [selection, setSelection] = useState<number[]>([])
+  const { records, replace, query, filtering, search, selected: selection, setSelected: setSelection } = useFavoriteList()
   const [selecting, setSelecting] = useState(false)
   const [editor, setEditor] = useState<{ record?: NamedFavorite }>()
   const [request, setRequest] = useState<Request>()
@@ -70,11 +70,9 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
     const nextFolders = await localDataApi.listFavoriteFolders('color')
     const id = nextFolders.find((item) => item.id === preferred)?.id ?? nextFolders[0]?.id
     const items = id === undefined || mode === 'save' ? [] : await localDataApi.listNamedFavorites('color', id)
-    const ids = new Set(items.map((item) => item.id))
     setFolders(nextFolders)
     setFolderId(id)
-    setRecords(items)
-    setSelection((current) => id === folderId ? current.filter((selectedId) => ids.has(selectedId)) : [])
+    replace(items, id !== folderId)
     if (id !== folderId) anchor.current = undefined
   }
 
@@ -168,10 +166,11 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
 
   function canMove(ids: number[], direction: Direction) {
     const edge = records[direction === -1 ? 0 : records.length - 1]
-    return !busy && ids.length > 0 && edge !== undefined && !ids.includes(edge.id)
+    return !filtering && !busy && ids.length > 0 && edge !== undefined && !ids.includes(edge.id)
   }
 
   function move(ids: number[], direction: Direction) {
+    if (!canMove(ids, direction)) return
     const ordered = records.filter((record) => ids.includes(record.id)).map((record) => record.id)
     if (direction === 1) ordered.reverse()
     void run(() => changeRecords(ordered, (id) => localDataApi.moveNamedFavorite(id, direction)))
@@ -290,7 +289,7 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
             if (editRecord) setEditor({ record: editRecord })
           }}>{t('favorite.edit')}</button>
           {([-1, 1] as const).map((direction) => (
-            <button key={direction} role="menuitem" type="button" disabled={!canMove(menu.ids, direction)}
+            <button key={direction} role="menuitem" type="button" title={filtering ? foldersText('favorite.sortHint') : undefined} disabled={!canMove(menu.ids, direction)}
               onClick={() => { dismissMenu(); move(menu.ids, direction) }}>{t(direction === -1 ? 'favorite.up' : 'favorite.down')}</button>
           ))}
           <button role="menuitem" type="button" onClick={() => {
@@ -314,7 +313,8 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
             const { left, bottom } = trigger.getBoundingClientRect()
             setMenu({ kind: 'folders', trigger, left, top: bottom })
           }}><MoreHorizontal size={16} /></button>
-        <span className="color-collection-spacer" />
+        <input className="favorite-search" type="search" aria-label={foldersText('favorite.search')} placeholder={foldersText('favorite.search')}
+          value={query} disabled={busy} onChange={event => { search(event.currentTarget.value); anchor.current = undefined }} />
         <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => {
           setSelecting(!selecting)
           setSelection([])
@@ -332,7 +332,7 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
         <span>{selection.length} / {records.length}</span>
         <span className="color-collection-spacer" />
         {([-1, 1] as const).map((direction) => (
-          <button className="toolbar-button" type="button" key={direction} disabled={!canMove(selection, direction)}
+          <button className="toolbar-button" type="button" key={direction} title={filtering ? foldersText('favorite.sortHint') : undefined} disabled={!canMove(selection, direction)}
             onClick={() => move(selection, direction)}>{t(direction === -1 ? 'favorite.up' : 'favorite.down')}</button>
         ))}
         <button className="toolbar-button" type="button" disabled={busy || !selection.length} onClick={(event) => {
@@ -342,7 +342,7 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
       </div>}
       {error && !editor && <p className="color-favorite-error" role="alert">{error}</p>}
       <div className="color-collection-grid" aria-busy={busy}>
-        {!records.length && <p className="color-collection-empty">{foldersText('dialog.empty')}</p>}
+        {!records.length && <p className="color-collection-empty">{foldersText(filtering ? 'favorite.noMatches' : 'dialog.empty')}</p>}
         {records.map((record) => {
           const selected = selection.includes(record.id)
           return <article className={selected ? 'color-collection-card color-collection-card--selected' : 'color-collection-card'} key={record.id}

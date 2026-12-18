@@ -781,7 +781,7 @@ export function JsonToolSurface() {
 
   function formatDocument(): void {
     void runTransform(
-      { kind: 'format', input: metrics.content, options: { indent: 2, sortKeys: false, checkDuplicateKeys: false } },
+      { kind: 'format', input: metrics.content, options: { indent: 2, sortKeys: false, checkDuplicateKeys: true } },
       'notice.formatted'
     )
   }
@@ -799,7 +799,7 @@ export function JsonToolSurface() {
     } catch (cause) {
       if (isJsonAbort(cause)) return
       const message = jsonErrorText(cause, t)
-      setTaskError(message)
+      showToast({ tone: 'error', message })
       setNotice({ raw: message })
       recordOperation(t(success), message, 'error', {
         inputText: input, metadata: { indent, sortKeys, ignoreCase, checkDuplicateKeys, wrap, jsonPath, className }

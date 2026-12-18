@@ -27,7 +27,7 @@ import {
 import { Image as TauriImage } from '@tauri-apps/api/image'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readImage as readClipboardImage, writeImage as writeClipboardImage } from '@tauri-apps/plugin-clipboard-manager'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   useLocalizedMessages,
   type LocalizedMessageKey,
@@ -86,7 +86,35 @@ function batchCounts(progress: ImageBatchProgress) {
 
 export function ImageSurface({ active = true }: { active?: boolean }) {
   const dialog = useDesktopDialog()
-  const { t } = useLocalizedMessages(imageMessages)
+  const { t, locale } = useLocalizedMessages(imageMessages)
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current!
+    let frame = 0
+    let lastWidth = 0
+    const fitLabels = () => {
+      const width = toolbar.clientWidth
+      if (!width || width === lastWidth) return
+      lastWidth = width
+      // Measure the translated labels at the actual pane width.
+      for (const mode of ['all', 'secondary', 'primary', 'export', 'icons']) {
+        toolbar.dataset.labels = mode
+        if (toolbar.scrollWidth <= toolbar.clientWidth) break
+      }
+    }
+    // Changing labels can resize the toolbar. Keep that work out of WebKit's
+    // ResizeObserver delivery cycle, including when a tool is reparented.
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fitLabels)
+    })
+    observer.observe(toolbar)
+    fitLabels()
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [locale])
   const fileInput = useRef<HTMLInputElement>(null)
   const [assets, setAssets] = useState<ImageAssetSummary[]>([])
   const [listVisible, setListVisible] = useState(true)
@@ -645,29 +673,30 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
       onDrop={window.__TAURI_INTERNALS__ ? undefined : (event) => { event.preventDefault(); void importFiles([...event.dataTransfer.files]) }}
     >
       <h1 className="visually-hidden">{t('title')}</h1>
-      <div className="image-toolbar">
+      <div className="image-toolbar" ref={toolbarRef}>
         <button type="button" aria-pressed={listVisible} aria-label={t('action.toggleList')} title={t('action.toggleList')} onClick={() => setListVisible((value) => !value)}><List /></button>
-        <button type="button" disabled={busy} title={captureShortcut ? `${t('capture.pinHint')} (${captureShortcut})` : desktop ? t('capture.pinHint') : undefined}
-          onClick={() => void beginCapture()}><ScanLine />{t('action.screenshot')}</button>
-        <button type="button" disabled={busy || !canOpenOcr} title={ocrHint} onClick={(event) => void beginCapture(event.currentTarget)}><ScanText />{t('ocr.capture')}</button>
-        <button type="button" disabled={busy} onClick={() => void importClipboard()}><ClipboardPaste />{t('action.clipboard')}</button>
-        <button type="button" disabled={busy} onClick={() => void selectImages()}><FolderOpen />{t('action.importImages')}</button>
-        <button type="button" disabled={busy} onClick={() => openPanel('base64-import')}><ImageDown />{t('action.importBase64')}</button>
+        <button type="button" data-priority="primary" data-image-action="screenshot" aria-label={t('action.screenshot')} disabled={busy} title={captureShortcut ? `${t('capture.pinHint')} (${captureShortcut})` : desktop ? t('capture.pinHint') : undefined}
+          onClick={() => void beginCapture()}><ScanLine /><span>{t('action.screenshot')}</span></button>
+        <button type="button" data-priority="secondary" data-image-action="ocr-capture" aria-label={t('ocr.capture')} disabled={busy || !canOpenOcr} title={ocrHint} onClick={(event) => void beginCapture(event.currentTarget)}><ScanText /><span>{t('ocr.capture')}</span></button>
+        <button type="button" data-priority="extra" aria-label={t('action.clipboard')} title={t('action.clipboard')} disabled={busy} onClick={() => void importClipboard()}><ClipboardPaste /><span>{t('action.clipboard')}</span></button>
+        <button type="button" data-priority="primary" aria-label={t('action.importImages')} title={t('action.importImages')} disabled={busy} onClick={() => void selectImages()}><FolderOpen /><span>{t('action.importImages')}</span></button>
+        <button type="button" data-priority="extra" aria-label={t('action.importBase64')} title={t('action.importBase64')} disabled={busy} onClick={() => openPanel('base64-import')}><ImageDown /><span>{t('action.importBase64')}</span></button>
         {!desktop && <input ref={fileInput} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,.bmp"
           onChange={(event) => { void importFiles([...event.target.files ?? []]); event.target.value = '' }} />}
-        <button type="button" disabled={!desktop || !processingNames.length || busy || pinning} title={t('pin.hint')}
-          onClick={() => void pinSelectedImages()}><Pin />{t('action.pin')}</button>
         <span className="image-toolbar-spacer" data-tauri-drag-region aria-hidden="true" />
-        <button type="button" disabled={!current || busy || !canOpenOcr} title={ocrHint} onClick={(event) => {
+        <button type="button" data-priority="extra" data-image-action="pin" aria-label={t('action.pin')} disabled={!desktop || !processingNames.length || busy || pinning} title={t('pin.hint')}
+          onClick={() => void pinSelectedImages()}><Pin /><span>{t('action.pin')}</span></button>
+        <button type="button" data-priority="secondary" data-image-action="ocr-image" aria-label={t('ocr.title')} disabled={!current || busy || !canOpenOcr} title={ocrHint} onClick={(event) => {
           if (current && canRecognize(event.currentTarget)) setOcrSession({ source: current, opener: event.currentTarget })
-        }}><ScanText />{t('ocr.title')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('svg')}><Shapes />{t('action.vectorize')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('resize')}><Maximize2 />{t('action.resize')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('compress')}><Minimize2 />{t('action.compress')}</button>
-        <button type="button" disabled={!processingNames.length || busy} onClick={() => openPanel('watermark')}><Type />{t('action.watermark')}</button>
-        <button type="button" disabled={!current || busy} onClick={() => void saveCurrent()}><Save />{t('action.save')}</button>
-        <button type="button" disabled={!current} onClick={() => void copyImage()}><ClipboardCopy />{t('action.copy')}</button>
-        <button type="button" disabled={!current || busy} onClick={() => openPanel('base64-export')}><Upload />{t('action.exportBase64')}</button>
+        }}><ScanText /><span>{t('ocr.title')}</span></button>
+        <button type="button" data-priority="extra" aria-label={t('action.vectorize')} title={t('action.vectorize')} disabled={!processingNames.length || busy} onClick={() => openPanel('svg')}><Shapes /><span>{t('action.vectorize')}</span></button>
+        <button type="button" data-priority="secondary" aria-label={t('action.resize')} title={t('action.resize')} disabled={!processingNames.length || busy} onClick={() => openPanel('resize')}><Maximize2 /><span>{t('action.resize')}</span></button>
+        <button type="button" data-priority="secondary" aria-label={t('action.compress')} title={t('action.compress')} disabled={!processingNames.length || busy} onClick={() => openPanel('compress')}><Minimize2 /><span>{t('action.compress')}</span></button>
+        <button type="button" data-priority="extra" aria-label={t('action.watermark')} title={t('action.watermark')} disabled={!processingNames.length || busy} onClick={() => openPanel('watermark')}><Type /><span>{t('action.watermark')}</span></button>
+        <span className="toolbar-divider" aria-hidden="true" />
+        <button type="button" data-priority="primary" aria-label={t('action.save')} title={t('action.save')} disabled={!current || busy} onClick={() => void saveCurrent()}><Save /><span>{t('action.save')}</span></button>
+        <button type="button" data-priority="primary" aria-label={t('action.copy')} title={t('action.copy')} disabled={!current} onClick={() => void copyImage()}><ClipboardCopy /><span>{t('action.copy')}</span></button>
+        <button type="button" data-priority="extra" aria-label={t('action.exportBase64')} title={t('action.exportBase64')} disabled={!current || busy} onClick={() => openPanel('base64-export')}><Upload /><span>{t('action.exportBase64')}</span></button>
       </div>
       <section className="image-layout">
         {nativeDragActive && <div className="image-drop-overlay"><Upload /><strong>{t('drop.title')}</strong><span>{t('drop.hint')}</span></div>}

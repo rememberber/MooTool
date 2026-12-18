@@ -98,6 +98,7 @@ struct SafeSettingsPatch {
     compact_navigation: Option<bool>,
     show_separators: Option<bool>,
     show_recent: Option<bool>,
+    favorite_tool_ids: Vec<String>,
     hidden_navigation_tool_ids: Option<Vec<String>>,
     custom_groups: Vec<CustomToolGroup>,
     editor_font_size: Option<u8>,
@@ -256,6 +257,7 @@ impl SafeSettingsPatch {
             && self.compact_navigation.is_none()
             && self.show_separators.is_none()
             && self.show_recent.is_none()
+            && self.favorite_tool_ids.is_empty()
             && self.hidden_navigation_tool_ids.is_none()
             && self.editor_font_size.is_none()
             && self.workspace == WorkspacePreferences::default()
@@ -307,6 +309,11 @@ impl SafeSettingsPatch {
         }
         if let Some(value) = self.hidden_navigation_tool_ids.clone() {
             settings.layout.hidden_navigation_tool_ids = value;
+        }
+        for id in &self.favorite_tool_ids {
+            if !settings.layout.favorite_tool_ids.contains(id) {
+                settings.layout.favorite_tool_ids.push(id.clone());
+            }
         }
         self.workspace.apply(settings);
         if let Some(value) = self.editor_font_size {
@@ -1903,6 +1910,9 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         compact_navigation: json_bool(settings, &["layout", "compactNavigation"]),
         show_separators: json_bool(settings, &["layout", "showSeparators"]),
         show_recent: json_bool(settings, &["layout", "showRecent"]),
+        favorite_tool_ids: json_string_array(settings, &["layout", "favoriteToolIds"])
+            .map(map_electron_navigation_tools)
+            .unwrap_or_default(),
         hidden_navigation_tool_ids: json_string_array(
             settings,
             &["layout", "hiddenNavigationToolIds"],
@@ -3899,9 +3909,17 @@ mod tests {
         assert_eq!(electron.theme, Some(ThemePreference::Dark));
 
         let layout = parse_electron_settings(
-            br#"{"settings":{"layout":{"navigationStyle":"card","compactNavigation":true,"showSeparators":true,"hideNavigationTitles":true,"showRecent":false,"hiddenNavigationToolIds":["quickNote","hardware","unknown"]}}}"#,
+            br#"{"settings":{"layout":{"navigationStyle":"card","compactNavigation":true,"showSeparators":true,"hideNavigationTitles":true,"showRecent":false,"favoriteToolIds":["quickNote","mootool","colorBoard","quickNote","unknown"],"hiddenNavigationToolIds":["quickNote","hardware","unknown"]}}}"#,
         )
         .expect("Electron layout settings");
+        let mut settings = AppSettings::default();
+        settings.layout.favorite_tool_ids.push("json".into());
+        layout.apply(&mut settings);
+        layout.apply(&mut settings);
+        assert_eq!(
+            settings.layout.favorite_tool_ids,
+            ["json", "quick-note", "color"]
+        );
         assert_eq!(layout.navigation_style, Some(NavigationStyle::Card));
         assert_eq!(layout.compact_navigation, Some(true));
         assert_eq!(layout.show_separators, Some(true));

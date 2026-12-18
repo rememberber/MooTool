@@ -28,6 +28,16 @@ describe('Tauri JSON tools', () => {
     expect(minifyJson(formatted)).toBe('{"nested":{"a":1,"b":2},"z":1}')
   })
 
+  it('preserves numeric and string tokens, key order and explicitly allowed duplicates', () => {
+    const source = String.raw`{"10":9007199254740993,"2":[0.1234567890123456789,1e400,-0,"\u0041"]}`
+    expect(minifyJson(formatJson(source, { indent: 2, sortKeys: false }))).toBe(source)
+    const duplicates = String.raw`{"x":[{"a":1,"\u0061":2}]}`
+    expect(() => minifyJson(duplicates)).toThrow('JSON_TOOL_duplicateKeys')
+    expect(findDuplicateJsonKeys(duplicates)).toEqual(['$.x[0].a'])
+    expect(formatJson(duplicates, { indent: 0, sortKeys: true, checkDuplicateKeys: false })).toBe(duplicates)
+    expect(() => minifyJson('{"a":1,}')).toThrow()
+  })
+
   it('validates input and reports structural metrics', () => {
     expect(validateJson('').kind).toBe('idle')
     expect(validateJson('{"items":[1,2]}')).toMatchObject({ kind: 'valid', rootType: 'Object' })

@@ -1,7 +1,7 @@
 # MooTool Next Tauri 与 Next Electron 体验对照
 
-> 更新日期：2026-12-14
-> 参照基线：Next Electron 1.3.8（首页 + 27 个正式工具）
+> 更新日期：2026-12-18
+> 参照基线：Next Electron 1.4.1（首页 + 27 个正式工具）
 > 级别定义见 [`independent-product-implementation-plan.md`](./independent-product-implementation-plan.md) §3.2
 
 本文记录 **用户可观察** 的差异与补齐状态，不以 Electron 源码或 IPC 为验收依据。
@@ -36,6 +36,16 @@
 | 窗口材质 | 自动、实色、毛玻璃、Liquid Glass | 设置 → 外观。显示当前材质、回退原因和重启提示，支持从 Electron 导入完整外观偏好 | macOS 使用 AppKit，其他平台使用实色。直接分发限制见 [ADR-010](./adr/010-native-desktop-experience.md) |
 | AI 接入 | MCP 与 Skill | 安装预览、测试、安装、修复、卸载与文档库只读授权 | 使用本机 Node.js 20+，见 [ADR-012](./adr/012-ai-integration-scope.md) |
 | 沉浸式工具壳层类名 | `app-shell--immersive-tool` | 已补齐 | 工具页限制标题栏拖拽区域至侧栏宽度 |
+
+## Electron 1.4.1 对齐
+
+| 范围 | Tauri 行为 |
+| --- | --- |
+| 侧栏与命令面板 | 收藏按添加顺序显示，收起侧栏后保留收藏图标。每个工具在搜索结果中只出现一次。⌘D 或 Ctrl+D 收藏工具或固定命令。结果预览中 Enter 复制，⌘/Ctrl+Enter 导入，⌘/Ctrl+S 另存，Esc 返回搜索。 |
+| 搜索直达 | URL、Unicode、Hex 和 ASCII 打开对应转换。Base64、Base32、MD5、SHA-1/256/384/512 和 SM3 选中对应算法。独立窗口保持分离，首次打开时由 Rust 暂存目标，等工具就绪后读取。 |
+| 收藏数据 | Tauri 设置版本 13 使用 `layout.favoriteToolIds`。升级及恢复旧备份时迁移 `tools.favorites`。导入 Electron 设置时映射工具 ID，保留本地顺序并追加未收藏的工具。正则、Cron、调色板支持按名称、内容和备注筛选，筛选时只操作可见项并停用排序。 |
+| 发送文本 | 编码、加解密、配置转换、HTTP、Protobuf 和格式化工具可向随手记发送副本。合法 JSON 还可以存为新片段。原文保留，空白或超过 100 万个 UTF-16 代码单元的内容不可发送。 |
+| 编辑与布局 | JSON 格式化和压缩保留数字与转义原文，默认遇到重复键时提示路径并保留编辑器内容。编码页签可单独清空。计算器恢复原选区，用户的新操作优先。工具栏和菜单随窗格宽度调整，对话框使用圆圈关闭图标。 |
 
 ## Electron 1.3.8 对齐
 

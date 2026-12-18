@@ -29,6 +29,61 @@ export interface CalculatorSessionState extends CalculatorDraft {
   error: CalculatorErrorState | null
 }
 
+type ExpressionSelection = Pick<HTMLInputElement, 'value' | 'selectionStart' | 'selectionEnd' | 'selectionDirection'>
+
+function useExpressionInput(enabled: boolean) {
+  const ref = useRef<HTMLInputElement>(null)
+  const selection = useRef<ExpressionSelection | null>(null)
+
+  useEffect(() => {
+    const input = ref.current
+    if (!enabled || !input) return
+    const remember = () => {
+      const { value, selectionStart, selectionEnd, selectionDirection } = input
+      selection.current = document.activeElement === input
+        ? { value, selectionStart, selectionEnd, selectionDirection }
+        : null
+    }
+    // A click or keystroke before the activation frame takes precedence.
+    const cancel = () => { selection.current = null }
+    window.addEventListener('blur', remember)
+    input.addEventListener('pointerdown', cancel)
+    input.addEventListener('keydown', cancel)
+    return () => {
+      cancel()
+      window.removeEventListener('blur', remember)
+      input.removeEventListener('pointerdown', cancel)
+      input.removeEventListener('keydown', cancel)
+    }
+  }, [enabled])
+
+  useEffect(() => {
+    if (!enabled) return
+    let frame = 0
+    const restore = () => {
+      if (!document.hasFocus()) return
+      const input = ref.current
+      const saved = selection.current
+      selection.current = null
+      if (!input?.getClientRects().length || !saved || input.value !== saved.value) return
+      if (document.activeElement !== document.body && document.activeElement !== input) return
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(saved.selectionStart, saved.selectionEnd, saved.selectionDirection ?? undefined)
+    }
+    const activate = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(restore)
+    }
+    window.addEventListener('focus', activate)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('focus', activate)
+    }
+  }, [enabled])
+
+  return ref
+}
+
 export function CalculatorPage({ onStateChange }: {
   onStateChange?(state: CalculatorSessionState): void
 }) {
@@ -40,6 +95,7 @@ export function CalculatorPage({ onStateChange }: {
   const draftRevision = useRef(0)
   const [error, setError] = useState<CalculatorErrorState | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const expressionRef = useExpressionInput(!historyOpen)
   const {
     expression, result, decimal, hex, binary, floatHex, floatDecimal, floatBits, floatByteOrder,
     gcdFirst, gcdSecond, lcmFirst, lcmSecond, permutationN, permutationM, combinationN, combinationM, log
@@ -135,7 +191,7 @@ export function CalculatorPage({ onStateChange }: {
             </div>
             <div className="calculator-expression-row">
               <input
-                id="calculator-expression"
+                ref={expressionRef} id="calculator-expression"
                 aria-label={t('expression.label')}
                 value={expression}
                 onChange={(event) => setField('expression', event.target.value)}

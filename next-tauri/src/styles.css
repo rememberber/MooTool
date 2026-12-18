@@ -519,6 +519,8 @@ svg {
   font-weight: var(--desktop-font-weight-medium, 500);
 }
 
+.command-palette__preferences kbd { color: var(--text-muted); font: inherit; font-size: 11px; }
+
 .command-palette__export { display: flex; align-items: center; gap: 8px; }
 .command-palette__export select { width: 78px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-strong); background: var(--surface); }
 .command-palette__preview-actions > [role='status'] { flex: 1 1 100%; min-height: 16px; }
@@ -1840,8 +1842,10 @@ input:focus {
   stroke-width: 2;
 }
 
-@container json-editor (max-width: 670px) {
-  .json-toolbar { gap: 5px; }
+@container json-editor (width < 740px) {
+  .json-toolbar { gap: 3px; flex-wrap: wrap; padding-inline: 6px; }
+  .json-toolbar .toolbar-divider { display: none; }
+  .json-toolbar .editor-font-select { width: 110px; }
 }
 
 @container json-editor (max-width: 610px) {

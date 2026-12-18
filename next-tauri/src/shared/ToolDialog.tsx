@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { CircleX } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import './toolDialog.css'
 
@@ -66,7 +66,7 @@ export function ToolDialog({ title, closeLabel, onClose, onSubmit, footer, overl
       }}>
       <header className="tool-dialog__header">
         <h2 id={titleId}>{title}</h2>
-        <button className="tool-dialog-icon tool-dialog__close" type="button" aria-label={`${closeLabel} ${title}`} onClick={onClose}><X size={16} /></button>
+        <button className="tool-dialog-icon tool-dialog__close" type="button" aria-label={`${closeLabel} ${title}`} onClick={onClose}><CircleX size={18} /></button>
       </header>
       {onSubmit ? <form className="tool-dialog__form" onSubmit={(event) => { event.preventDefault(); onSubmit() }}>{content}</form> : content}
       {overlay}

@@ -1210,7 +1210,7 @@ for (const example of layouts) {
   })
 }
 
-test('a rejected runtime cleanup preserves the mounted editor and reports the error', async ({ page }) => {
+test('runtime errors preserve the mounted editor and are reported', async ({ page }) => {
   await page.route('**/src/platform/api/diagnosticsApi.ts*', async route => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
@@ -1230,6 +1230,11 @@ test('a rejected runtime cleanup preserves the mounted editor and reports the er
     window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {
       promise: Promise.resolve(), reason: new TypeError('listeners[eventId].handlerId')
     }))
+  })
+  await expect(page.locator('html')).toHaveAttribute('data-error-context', 'application.runtime')
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.errorContext
+    window.dispatchEvent(new ErrorEvent('error', { message: 'ResizeObserver loop completed with undelivered notifications.' }))
   })
   await expect(page.locator('html')).toHaveAttribute('data-error-context', 'application.runtime')
   await expect(editor).toHaveText('Unsaved draft')
@@ -2657,7 +2662,7 @@ test('desktop command palette uses the native clipboard bridge for text and rich
   await expect(root).toHaveAttribute('data-native-clipboard-reads', 'text,rich-text,html')
 })
 
-test('command imports select the exact new JSON or note even when another document is open', async ({ page }) => {
+async function mockCommandVault(page: Page) {
   await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
@@ -2673,7 +2678,10 @@ test('command imports select the exact new JSON or note even when another docume
       };
     ` })
   })
+}
 
+test('command imports select the exact new JSON or note even when another document is open', async ({ page }) => {
+  await mockCommandVault(page)
   await page.goto('/')
   const navigation = page.locator('.tool-nav')
   await navigation.getByRole('button', { name: 'JSON', exact: true }).click()
@@ -5023,7 +5031,12 @@ test('PDF confirms splitting, explains both tabs, and exports pages in the chose
   await page.getByRole('button', { name: 'Help', exact: true }).click()
   const help = page.getByRole('dialog', { name: 'PDF merge help' })
   await expect(help).toContainText('Files are merged in list order')
-  await help.getByRole('button', { name: 'Close', exact: true }).click()
+  const close = help.getByRole('button', { name: 'Close PDF merge help' })
+  await expect(help.getByRole('button')).toHaveCount(1)
+  await expect(close.locator('svg circle')).toBeVisible()
+  await expect(close).toBeFocused()
+  await close.press('Enter')
+  await expect(page.getByRole('button', { name: 'Help', exact: true })).toBeFocused()
   await picker.setInputFiles([first, second])
   await page.getByRole('button', { name: 'Move up Appendix.pdf' }).click()
   await page.getByRole('textbox', { name: 'Report.PDF Merge pages' }).fill('3,1')
@@ -5923,6 +5936,22 @@ test('Expression favorites preserve batch order and scope edits to the current f
   const names = favorites.locator('article strong')
   const all = lookUp('Select all')
   await expect(names).toHaveText(['Alpha', 'Beta', 'Gamma', 'Delta'])
+  const filter = favorites.getByRole('searchbox')
+  await all.check()
+  await filter.fill('BET')
+  await expect(names).toHaveText(['Beta'])
+  await expect(all).not.toBeChecked()
+  await all.check()
+  await expect(batch('Move up')).toBeDisabled()
+  await expect(batch('Move down')).toBeDisabled()
+  await batch('Delete').click()
+  await expect(page.getByRole('dialog', { name: 'Confirm action' })).toContainText('Beta')
+  await page.keyboard.press('Escape')
+  await filter.fill('fixture NOTE')
+  await expect(names).toHaveCount(4)
+  await filter.fill('unknown')
+  await expect(names).toHaveCount(0)
+  await filter.clear()
   await all.check()
   await expect(favorites.getByText('4 / 4')).toBeVisible()
   await all.uncheck()
@@ -6147,6 +6176,14 @@ test('Color favorites keep card order, edit colors and remember the selected fol
   const card = (name: string) => manager.getByRole('button', { name: new RegExp(`^${name} #`) })
   const menu = manager.getByRole('menu')
   await expect(folder).toBeFocused()
+  const filter = manager.getByRole('searchbox')
+  await filter.fill('3366')
+  await expect(captions).toHaveText(['Beta'])
+  await card('Beta').click({ button: 'right' })
+  await expect(menu.getByRole('menuitem', { name: 'Move up' })).toBeDisabled()
+  await expect(menu.getByRole('menuitem', { name: 'Move down' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await filter.clear()
   await expect(captions).toHaveText(['Alpha', 'Beta', 'Gamma', 'Delta'])
 
   await manager.getByRole('button', { name: 'Select', exact: true }).click()
@@ -8588,4 +8625,186 @@ test('AI integration previews the selected client, confirms the preview and cont
   await expect(ai.getByRole('button', { name: 'Install in one click' })).toBeDisabled()
   await notes.uncheck()
   await expect(ai.getByText('/vault/notes')).toHaveCount(0)
+})
+
+async function searchWorkspace(page: Page, query: string) {
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
+  const input = page.locator('.command-palette').getByRole('combobox')
+  await input.fill(query)
+  return input
+}
+
+test('palette favorites persist, remain unique and follow the keyboard selection', async ({ page }) => {
+  await page.goto('/')
+  const input = await searchWorkspace(page, 'calculator')
+  await input.press('ControlOrMeta+d')
+  const favorites = page.locator('.nav-group--favorites')
+  await expect(favorites.locator('.nav-button')).toHaveText(['Calculator'])
+  await page.reload()
+  await expect(favorites.locator('.nav-button')).toHaveText(['Calculator'])
+  await expect(page.locator('.tool-group-divider')).toHaveText('All tools')
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect(favorites.getByRole('button', { name: 'Calculator', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await searchWorkspace(page, '')
+  const option = page.locator('.command-palette [data-command-id="calculator"]')
+  await expect(option).toHaveCount(1)
+  await expect(option).toHaveAttribute('aria-selected', 'true')
+  await input.press('ControlOrMeta+d')
+  await expect(favorites).toHaveCount(0)
+  await expect(option).toHaveAttribute('aria-selected', 'true')
+  await input.press('Enter')
+  await expect(page.locator('#calculator-expression')).toBeVisible()
+  await expect(page.locator('.nav-button[aria-current="page"]')).toBeInViewport({ ratio: 1 })
+})
+
+test('palette destinations select algorithms and clearing an encoding tab keeps other drafts', async ({ page }) => {
+  await page.goto('/')
+  const open = async (query: string) => (await searchWorkspace(page, query)).press('Enter')
+  await open('sha 256')
+  const algorithm = page.locator('.crypto-options select')
+  await expect(algorithm).toHaveValue('sha256')
+  await open('base32')
+  await expect(algorithm).toHaveValue('Base32')
+  await open('sha-512')
+  await expect(algorithm).toHaveValue('sha512')
+  await open('url')
+  const source = page.locator('.encode-layout .cm-content').first()
+  await expect(page.getByRole('tab', { name: 'URL', selected: true })).toBeVisible()
+  await source.fill('my draft')
+  await open('ascii')
+  await page.getByRole('button', { name: 'Clear current conversion' }).click()
+  await expect(source).toHaveText('')
+  await page.getByRole('combobox', { name: 'ASCII' }).selectOption('hex')
+  await page.locator('.encode-layout .cm-content').last().fill('41 42 43')
+  await page.getByRole('button', { name: 'To text', exact: true }).click()
+  await expect(source).toHaveText('ABC')
+  await open('url')
+  await expect(source).toHaveText('my draft')
+})
+
+test('palette preview supports pin, save and import shortcuts', async ({ page }) => {
+  await page.goto('/')
+  const input = await searchWorkspace(page, 'base64 decode aGVsbG8=')
+  await input.press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Result preview' })).toHaveText('hello')
+  await page.keyboard.press('ControlOrMeta+d')
+  await expect(page.locator('.command-palette__preferences [aria-pressed]')).toHaveAttribute('aria-pressed', 'true')
+  const download = page.waitForEvent('download')
+  await page.keyboard.press('ControlOrMeta+s')
+  expect((await download).suggestedFilename()).toBe('clipboard.txt')
+  await expect(page.locator('.command-palette__preview-actions [role="status"]')).toHaveText('File saved')
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect(page.locator('.quick-note-content .cm-content')).toHaveText('hello')
+})
+
+test('sending text makes independent copies without changing the source', async ({ page }) => {
+  await mockCommandVault(page)
+  await page.goto('/')
+  await (await searchWorkspace(page, 'url')).press('Enter')
+  const source = page.locator('.encode-layout .cm-content').first()
+  const send = page.locator('.encode-layout .send-tool-text').first()
+  const json = page.getByRole('button', { name: 'Add to JSON workspace' })
+  const content = '{"id":9007199254740993,"amount":1.200}'
+  await source.fill(content)
+  for (const suffix of [2, 3]) {
+    await send.click()
+    await expect(page.locator('.tool-text-preview')).toHaveText(content)
+    await json.click()
+    await expect(page.locator('.json-editor .cm-content')).toHaveText(content)
+    await expect(page.locator(`.json-vault [data-path="snippet (${suffix}).json"]`)).toBeVisible()
+    await (await searchWorkspace(page, 'url')).press('Enter')
+    await expect(source).toHaveText(content)
+  }
+  await source.fill('plain text')
+  await send.click()
+  await expect(json).toBeDisabled()
+  await page.getByRole('button', { name: 'Add to Quick Notes' }).click()
+  await expect(page.locator('.quick-note-content .cm-content')).toHaveText('plain text')
+})
+
+test('compact workspaces keep toolbars inside their own panes', async ({ page }) => {
+  await mockCommandVault(page)
+  await page.setViewportSize({ width: 1080, height: 720 })
+  await page.goto('/')
+  const fits = async (selector: string) => {
+    const toolbar = page.locator(selector)
+    await expect(toolbar).toBeVisible()
+    await expect.poll(() => toolbar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await expect(toolbar.locator('button').last()).toBeInViewport({ ratio: 1 })
+  }
+  await (await searchWorkspace(page, 'json')).press('Enter')
+  const more = page.locator('.json-vault-more summary')
+  await more.click()
+  await expect(page.locator('.json-vault-more > div')).toBeInViewport({ ratio: 1 })
+  expect(await page.locator('.json-vault__list-controls').evaluate(element => {
+    const label = element.querySelector('label')!
+    const sort = element.querySelector('select')!.getBoundingClientRect()
+    const bounds = label.getBoundingClientRect()
+    return bounds.bottom <= sort.top || bounds.left + label.scrollWidth <= sort.left
+  })).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await fits('.json-toolbar')
+  await movePaneDivider(page, page.locator('.json-workbench').getByRole('separator').first(), 400)
+  await fits('.json-toolbar')
+  await (await searchWorkspace(page, 'note')).press('Enter')
+  await fits('.quick-note-toolbar')
+  const actions = page.getByRole('button', { name: 'More actions', exact: true })
+  await actions.click()
+  const panel = page.getByRole('dialog', { name: 'More actions' })
+  await expect(panel.getByRole('spinbutton', { name: 'Font size' })).toBeVisible()
+  await expect(panel).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Escape')
+  await expect(actions).toBeFocused()
+  await page.getByRole('button', { name: 'Quick replace', exact: true }).click()
+  await fits('.quick-note-toolbar')
+  await (await searchWorkspace(page, 'ocr')).press('Enter')
+  await fits('.image-toolbar')
+  await (await searchWorkspace(page, 'base64')).press('Enter')
+  await fits('.crypto-workbench .conversion-toolbar')
+})
+
+test('JSON toolbar keeps exact literals and reports duplicate paths without changing the editor', async ({ page }) => {
+  await mockCommandVault(page)
+  await page.goto('/?surface=json')
+  const editor = page.locator('.json-editor .cm-content')
+  await expect(editor).toHaveText('{"old":true}')
+  const original = '{"id":9007199254740993,"value":1.234567890123456789}'
+  await editor.fill(original)
+  const format = page.locator('[data-json-command="format"]')
+  const minify = page.locator('.json-toolbar').getByRole('button', { name: 'Minify', exact: true })
+  await format.click()
+  await expect(editor).toContainText('"id": 9007199254740993')
+  await minify.click()
+  await expect(editor).toHaveText(original)
+  const duplicate = '{"id":1,"id":2}'
+  await editor.fill(duplicate)
+  for (const action of [format, minify]) {
+    await action.click()
+    const error = page.locator('.toast--error').filter({ hasText: '$.id' })
+    await expect(error).toBeVisible()
+    await expect(editor).toHaveText(duplicate)
+    await error.locator('.toast__dismiss').click()
+  }
+})
+
+test('Calculator restores the selection on activation unless a new input event supersedes it', async ({ page }) => {
+  await page.goto('/?surface=calculator')
+  const input = page.locator('#calculator-expression')
+  await input.fill('12+34')
+  for (const cancel of [false, true]) {
+    const selection = await input.evaluate(async (node: HTMLInputElement, cancel) => {
+      node.focus()
+      node.setSelectionRange(1, 4, 'backward')
+      window.dispatchEvent(new Event('blur'))
+      node.setSelectionRange(0, 0)
+      window.dispatchEvent(new Event('focus'))
+      if (cancel) node.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+      await new Promise(requestAnimationFrame)
+      return [node.selectionStart, node.selectionEnd, node.selectionDirection]
+    }, cancel)
+    expect(selection.slice(0, 2)).toEqual(cancel ? [0, 0] : [1, 4])
+    if (!cancel) expect(selection[2]).toBe('backward')
+  }
 })

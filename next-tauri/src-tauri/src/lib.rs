@@ -54,6 +54,7 @@ pub fn run() {
         .manage(commands::desktop::DesktopLifecycle::default())
         .manage(commands::desktop::TrayMenuState::default())
         .manage(state::ToolWebviewManager::default())
+        .manage(commands::tool_webview::ToolDestinations::default())
         .manage(commands::tool_webview::ToolOperationRestores::default())
         .manage(commands::http::HttpRequestManager::default())
         .manage(commands::http::response_window::HttpResponseWindows::default())
@@ -153,6 +154,7 @@ pub fn run() {
             commands::runtime::get_runtime_info,
             commands::external_files::external_files_ready,
             commands::external_files::take_external_file_import,
+            commands::external_files::send_tool_text,
             commands::external_files::import_command_result,
             commands::clipboard::read_command_clipboard,
             commands::batch_rename::select_rename_files,
@@ -374,6 +376,8 @@ pub fn run() {
             commands::tool_webview::close_tool_webview,
             commands::tool_webview::report_tool_webview_session,
             commands::tool_webview::renderer_recovery::retry_tool_renderer,
+            commands::tool_webview::queue_tool_destination,
+            commands::tool_webview::take_tool_destination,
             commands::tool_webview::queue_tool_operation_restore,
             commands::tool_webview::take_tool_operation_restore
         ])

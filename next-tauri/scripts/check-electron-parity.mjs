@@ -23,6 +23,8 @@ if (!tsSchema || !rsSchema || tsSchema !== rsSchema) {
   violations.push(`settings schema mismatch: TS=${tsSchema ?? '?'} Rust=${rsSchema ?? '?'}`)
 }
 
+if (!tsSettings.includes('favoriteToolIds')) violations.push('TS layout.favoriteToolIds missing')
+if (!rsSettings.includes('favorite_tool_ids')) violations.push('Rust layout.favorite_tool_ids missing')
 if (!tsSettings.includes('navigationStyle')) violations.push('TS layout.navigationStyle missing')
 if (!rsSettings.includes('navigation_style')) violations.push('Rust layout.navigation_style missing')
 if (!rsSettings.includes('compact_navigation')) violations.push('Rust layout.compact_navigation missing')

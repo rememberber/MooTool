@@ -1,4 +1,4 @@
-export const SETTINGS_SCHEMA_VERSION = 12 as const
+export const SETTINGS_SCHEMA_VERSION = 13 as const
 export const MAX_CUSTOM_GROUPS = 32
 export const MAX_CUSTOM_GROUP_NAME = 64
 
@@ -76,6 +76,7 @@ export interface AppSettings {
     customGroups: CustomToolGroup[]
     paneSizes: Record<string, number[]>
     showRecent: boolean
+    favoriteToolIds: string[]
     hiddenNavigationToolIds: string[]
   }
   editor: {
@@ -127,7 +128,6 @@ export interface AppSettings {
     globalSearch: string
   }
   tools: {
-    favorites: string[]
     recent: string[]
     qrCodeSize: number
     qrErrorCorrection: 'L' | 'M' | 'Q' | 'H'
@@ -188,6 +188,7 @@ export function defaultAppSettings(): AppSettings {
       customGroups: [],
       paneSizes: {},
       showRecent: false,
+      favoriteToolIds: [],
       hiddenNavigationToolIds: []
     },
     editor: {
@@ -244,7 +245,6 @@ export function defaultAppSettings(): AppSettings {
       globalSearch: 'CommandOrControl+Shift+Space'
     },
     tools: {
-      favorites: [],
       recent: [],
       qrCodeSize: 300,
       qrErrorCorrection: 'M',
@@ -323,13 +323,15 @@ export function normalizeShortcutSettings(value: unknown): AppSettings['shortcut
   }
 }
 
-export function normalizeLayoutSettings(value: unknown): AppSettings['layout'] {
+function navigationIds(value: unknown): string[] {
+  return Array.isArray(value)
+    ? [...new Set(value.filter((id): id is string => typeof id === 'string' && PRODUCT_TOOL_IDS.has(id)))]
+    : []
+}
+
+export function normalizeLayoutSettings(value: unknown, legacyFavorites?: unknown): AppSettings['layout'] {
   const defaults = defaultAppSettings().layout
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : {}
-  const legacyHidden = record.hiddenNavigationToolIds ?? record.hiddenTools
-  const hiddenNavigationToolIds = Array.isArray(legacyHidden)
-    ? [...new Set(legacyHidden.filter((toolId): toolId is string => typeof toolId === 'string' && PRODUCT_TOOL_IDS.has(toolId)))]
-    : []
   return {
     ...defaults,
     navigationStyle: normalizeNavigationStyle(record.navigationStyle),
@@ -341,7 +343,8 @@ export function normalizeLayoutSettings(value: unknown): AppSettings['layout'] {
     hideNavigationTitles: typeof record.hideNavigationTitles === 'boolean'
       ? record.hideNavigationTitles
       : record.sidebarCompact === true,
-    hiddenNavigationToolIds
+    favoriteToolIds: navigationIds(record.favoriteToolIds ?? legacyFavorites),
+    hiddenNavigationToolIds: navigationIds(record.hiddenNavigationToolIds ?? record.hiddenTools)
   }
 }
 

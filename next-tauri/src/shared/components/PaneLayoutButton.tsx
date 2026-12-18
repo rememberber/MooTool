@@ -12,9 +12,9 @@ export function PaneLayoutButton({ stacked, onChange, iconOnly = false }: {
   const Icon = stacked ? Columns2 : Rows2
   const button = (
     <button type="button" className={iconOnly ? 'toolbar-button icon-button' : 'toolbar-button'}
-      aria-label={label} onClick={() => onChange(!stacked)}>
+      aria-label={label} title={iconOnly ? undefined : label} onClick={() => onChange(!stacked)}>
       <Icon size={14} aria-hidden="true" />
-      {!iconOnly && label}
+      {!iconOnly && <span>{label}</span>}
     </button>
   )
   return iconOnly ? <Tooltip content={label}>{button}</Tooltip> : button

@@ -1,8 +1,10 @@
+import { SendToolText } from '../../shared/components/SendToolText'
 import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
 import { useToast } from '../../shared/ToastProvider'
 import { ArrowLeft, ArrowRight, Copy, FileSearch, KeyRound, Play, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
+import { useToolDestination } from '../../platform/api/toolNavigation'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { fileDigestApi } from '../../platform/api/fileDigestApi'
@@ -130,6 +132,20 @@ export function CryptoSurface() {
   useEffect(() => {
     if (settingsReady) setRandomLength(settings.tools.randomStringLength)
   }, [settings.tools.randomStringLength, settingsReady])
+
+  useToolDestination('crypto', destination => {
+    digestRequest.current += 1
+    if (destination === 'Base32' || destination === 'Base64') {
+      setBaseAlgorithm(destination)
+      setTab('base')
+    } else {
+      const algorithm = (Object.keys(digestNames) as HashAlgorithm[]).find(key => digestNames[key] === destination)
+      if (algorithm) {
+        setHashAlgorithm(algorithm)
+        setTab('digest')
+      }
+    }
+  })
 
   useOperationRestore('crypto', (entry) => {
     const metadata = parseOperationMetadata(entry)
@@ -355,7 +371,7 @@ export function CryptoSurface() {
 
   function renderPairEditor(target: PairTab, field: keyof CryptoPair, label: string) {
     return <CryptoEditorPane label={label} value={pairs[target][field]} onChange={(value) => updatePair(target, field, value)}
-      copyLabel={t('action.copy')} onCopy={copyText} />
+      send={target === 'base'} copyLabel={t('action.copy')} onCopy={copyText} />
   }
 
   return (
@@ -486,7 +502,8 @@ export function CryptoSurface() {
   )
 }
 
-function CryptoEditorPane({ label, value, onChange, onCopy, copyLabel }: {
+function CryptoEditorPane({ label, value, onChange, onCopy, copyLabel, send }: {
+  send?: boolean
   label: string
   value: string
   onChange(value: string): void
@@ -497,6 +514,7 @@ function CryptoEditorPane({ label, value, onChange, onCopy, copyLabel }: {
     <section className="crypto-editor-pane">
       <header>
         <span>{label}</span>
+        {send && <SendToolText source="crypto" label={label} value={value} />}
         {onCopy && <button className="crypto-editor-copy" type="button" aria-label={copyLabel + ' ' + label}
           disabled={!value} onClick={() => void onCopy(value)}><Copy size={13} /></button>}
       </header>

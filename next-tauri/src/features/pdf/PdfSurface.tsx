@@ -284,7 +284,7 @@ export function PdfSurface() {
               </button>
             ))}
           </div>
-          <button className="pdf-help-button toolbar-button" type="button" aria-label={t('action.help')} onClick={() => setHelpOpen(true)}><CircleHelp size={16} /></button>
+          <button className="pdf-help-button toolbar-button" type="button" aria-label={t('action.help')} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setHelpOpen(true) }}><CircleHelp size={16} /></button>
         </div>
         <div className="pdf-toolbar">
           {!pdfFilesApi.chooseSources && <input ref={input} hidden multiple type="file" accept="application/pdf,.pdf" onChange={(event) => {
@@ -354,8 +354,7 @@ function PdfHelp({ tab, t, onClose }: { tab: Tab; t: Translate; onClose: () => v
     ? (['split.1', 'split.2', 'split.3', pdfFilesApi.chooseSources ? 'split.nativeOutput' : 'split.4'] as const)
     : (['merge.1', 'merge.2', 'merge.3'] as const)
   return (
-    <ToolDialog title={title} closeLabel={t('action.close')} width={620} onClose={onClose}
-      footer={<button className="tool-dialog-command" type="button" onClick={onClose}>{t('action.close')}</button>}>
+    <ToolDialog title={title} closeLabel={t('action.close')} width={620} onClose={onClose}>
       <div className="pdf-help">
         {lines.map((line) => <p className="tool-dialog-message" key={line}>{t(`help.${line}`)}</p>)}
       </div>

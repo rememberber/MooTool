@@ -1,4 +1,5 @@
-import { externalFilesReady } from '../platform/api/externalFilesApi'
+import { queueToolDestination } from '../platform/api/toolNavigation'
+import { externalFilesReady, previewOpenToolEvent } from '../platform/api/externalFilesApi'
 import {
   Boxes,
   ChevronDown,
@@ -130,6 +131,7 @@ export function App() {
   const { t: commandLabel } = useLocalizedMessages(commandPaletteMessages)
   const { t: windowLabel } = useLocalizedMessages(toolWebviewMessages)
   const toolWindows = useDetachedToolWindows()
+  const sidebarRef = useRef<HTMLDivElement>(null)
   const workspaceRef = useRef<HTMLElement>(null)
   const [activeTool, setActiveTool] = useState<ToolId | null>(null)
   const [settingsView, setSettingsView] = useState<{ category?: string; focusImport?: boolean; visible: boolean }>()
@@ -201,12 +203,25 @@ export function App() {
   useEffect(() => {
     if (settingsError) notify({ tone: 'error', message: settingsError })
   }, [notify, settingsError])
+  useLayoutEffect(() => {
+    const sidebar = sidebarRef.current
+    if (!sidebar || commandPaletteOpen || settingsOpen || !settingsReady) return
+    const bounds = sidebar.getBoundingClientRect()
+    const selected = sidebar.querySelectorAll<HTMLElement>('.tool-button[aria-current="page"]')
+    // Keep the scroll position if any copy in a custom group or Favorites is visible.
+    if ([...selected].some(button => {
+      const rect = button.getBoundingClientRect()
+      return rect.top >= bounds.top && rect.bottom <= bounds.bottom
+    })) return
+    selected[0]?.scrollIntoView({ block: 'nearest' })
+  }, [activeTool, commandPaletteOpen, settingsOpen, settingsReady])
+
   const hideNavigationTitles = settings.layout.hideNavigationTitles
   const sidebarToggleLabel = hideNavigationTitles ? t('shell.expand') : t('shell.collapse')
   const searchShortcut = displayShortcut(settings.shortcuts.search).replace('Cmd+', '⌘')
   const hiddenNavigationToolIds = new Set(settings.layout.hiddenNavigationToolIds)
   const recent = settings.tools.recent.filter(isToolId)
-  const favorites = settings.tools.favorites
+  const favorites = settings.layout.favoriteToolIds
     .filter(isToolId)
     .map((toolId) => toolCatalog.find((tool) => tool.id === toolId))
     .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool && !tool.engineeringOnly))
@@ -298,7 +313,11 @@ export function App() {
   }, [commandLabel, reportShellError, settings.general.language])
 
   useEffect(() => {
-    if (!window.__TAURI_INTERNALS__) return
+    if (!window.__TAURI_INTERNALS__) {
+      const open = (event: Event) => openToolRef.current((event as CustomEvent<ToolId>).detail)
+      window.addEventListener(previewOpenToolEvent, open)
+      return () => window.removeEventListener(previewOpenToolEvent, open)
+    }
     let disposed = false
     const stops: Array<() => void> = []
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
@@ -444,7 +463,13 @@ export function App() {
       })).catch(reportShellError)
     }
   }
-  openToolRef.current = openTool
+  function openOrFocusTool(toolId: ToolId): void {
+    openTool(toolId)
+    if (toolId !== 'home' && toolId !== 'webview-lab' && toolWindows.detached.has(toolId)) {
+      void shellToolWindows.focus(toolId).catch(reportShellError)
+    }
+  }
+  openToolRef.current = openOrFocusTool
 
   function hideSettings(): void {
     setSettingsView((current) => current?.visible ? { ...current, visible: false } : current)
@@ -478,16 +503,16 @@ export function App() {
   }
 
   function toggleFavorite(toolId: ToolId): void {
-    if (!settingsReady || toolId === 'home') return
+    if (!settingsReady || !productToolCatalog.some(tool => tool.id === toolId)) return
     void save((current) => {
-      const selected = current.tools.favorites.includes(toolId)
+      const selected = current.layout.favoriteToolIds.includes(toolId)
       return {
         ...current,
-        tools: {
-          ...current.tools,
-          favorites: selected
-            ? current.tools.favorites.filter((item) => item !== toolId)
-            : [toolId, ...current.tools.favorites].slice(0, 50)
+        layout: {
+          ...current.layout,
+          favoriteToolIds: selected
+            ? current.layout.favoriteToolIds.filter((item) => item !== toolId)
+            : [...current.layout.favoriteToolIds, toolId]
         }
       }
     }).catch(reportShellError)
@@ -572,7 +597,7 @@ export function App() {
           )}
         </div>
 
-        <div className="sidebar-scroll">
+        <div ref={sidebarRef} className="sidebar-scroll">
         <nav className="tool-nav" aria-label={t('shell.navigation')}>
           <NavButton
             icon={homeTool.icon}
@@ -581,8 +606,8 @@ export function App() {
             compact={hideNavigationTitles}
             onClick={() => openTool('home')}
           />
-          {!hideNavigationTitles && favorites.length > 0 && (
-            <section className="nav-group tool-group nav-group--favorites">
+          {favorites.length > 0 && (
+            <section className="nav-group tool-group nav-group--favorites" aria-label={t('shell.favorites')}>
               <h2><Star />{t('shell.favorites')}</h2>
               {favorites.map((tool) => (
                 <NavButton
@@ -609,7 +634,7 @@ export function App() {
                   label={toolTitle(tool)}
                   active={!settingsOpen && activeTool === tool.id}
                   compact={hideNavigationTitles}
-                  favorite={settings.tools.favorites.includes(tool.id)}
+                  favorite={settings.layout.favoriteToolIds.includes(tool.id)}
                   windowAction={windowAction(tool.id, toolTitle(tool))}
                   onToggleFavorite={() => toggleFavorite(tool.id)}
                   onClick={() => openTool(tool.id)}
@@ -617,7 +642,7 @@ export function App() {
               ))}
             </section>
           ))}
-          {!hideNavigationTitles && visibleCustomGroups.length > 0 && visibleGroups.length > 0 && <div className="tool-group-divider">{t('shell.allTools')}</div>}
+          {!hideNavigationTitles && (favorites.length > 0 || visibleCustomGroups.length > 0) && visibleGroups.length > 0 && <div className="tool-group-divider">{t('shell.allTools')}</div>}
           {visibleGroups.map(({ group, tools }) => (
             <section className="nav-group tool-group" key={group}>
               <h2>{groupTitle(group)}</h2>
@@ -629,9 +654,9 @@ export function App() {
                   active={!settingsOpen && activeTool === tool.id}
                   compact={hideNavigationTitles}
                   planned={!tool.ready}
-                  favorite={settings.tools.favorites.includes(tool.id)}
+                  favorite={settings.layout.favoriteToolIds.includes(tool.id)}
                   windowAction={tool.ready ? windowAction(tool.id, toolTitle(tool)) : undefined}
-                  onToggleFavorite={() => toggleFavorite(tool.id)}
+                  onToggleFavorite={tool.engineeringOnly ? undefined : () => toggleFavorite(tool.id)}
                   onClick={() => openTool(tool.id)}
                 />
               ))}
@@ -733,13 +758,12 @@ export function App() {
           focusReady={toolWindows.overlayReady}
           actionRequest={commandActionRequest}
           onClose={() => setCommandPaletteOpen(false)}
-          onOpenTool={openTool}
-          onOpenImportedTool={(toolId) => {
-            openTool(toolId)
-            if (toolWindows.detached.has(toolId)) {
-              void shellToolWindows.focus(toolId).catch(reportShellError)
-            }
+          onToggleFavorite={toggleFavorite}
+          onOpenTool={(id, destination) => {
+            if (destination) void queueToolDestination(id, destination).catch(reportShellError)
+            openOrFocusTool(id)
           }}
+          onOpenImportedTool={openOrFocusTool}
           onOpenHistory={() => { setCommandPaletteOpen(false); setHistoryOpen(true) }}
         />
         {historyOpen && <HistoryPanel limit={OPERATION_HISTORY_LIMIT} onClose={() => setHistoryOpen(false)} onRestore={restoreOperation} />}
@@ -848,6 +872,7 @@ function NavButton({
           type="button"
           aria-label={t(favorite ? 'shell.unfavoriteTool' : 'shell.favoriteTool', { tool: label })}
           title={t(favorite ? 'shell.unfavorite' : 'shell.favorite')}
+          aria-pressed={favorite}
           onClick={onToggleFavorite}
         >
           <Star />

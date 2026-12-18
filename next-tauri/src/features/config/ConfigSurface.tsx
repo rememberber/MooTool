@@ -1,3 +1,4 @@
+import { SendToolText } from '../../shared/components/SendToolText'
 import { yaml as yamlLanguage } from '@codemirror/lang-yaml'
 import { ArrowLeft, ArrowRight, Copy, Trash2, WandSparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -265,6 +266,7 @@ function ConfigPane({ label, value, onChange, onCopy, onClear }: {
     <ConversionPane label={label} ariaLabel={t('editor.label', { type: label })} value={value} onChange={onChange}
       language={label === 'YAML' ? yamlSyntax : undefined} actions={
         <>
+          <SendToolText source="config" value={value} label={label} />
           {onClear && <button className="utility-copy" type="button" aria-label={t('action.clear')} title={t('action.clear')}
             onClick={onClear}><Trash2 size={14} /></button>}
           <button className="utility-copy" type="button" aria-label={t('action.copyPane', { type: label })}

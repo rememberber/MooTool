@@ -2,12 +2,14 @@
   display: flex;
   min-width: 0;
   min-height: 51px;
+  flex-wrap: wrap;
+  row-gap: 3px;
   align-items: center;
   gap: 5px;
   padding: 7px 8px;
   background: var(--toolbar);
   border-bottom: 1px solid var(--border-soft);
-  overflow-x: auto;
+  overflow-x: hidden;
   scrollbar-width: none;
 }
 
@@ -166,7 +168,7 @@
 }
 
 .quick-note-more label > *,
-.quick-note-more__format select { flex: 1; }
+.quick-note-more__format select { flex: 1; min-width: 0; }
 
 .quick-note-more__commands {
   display: grid;
@@ -202,3 +204,11 @@
   .quick-note-toolbar .quick-note-icon-button { width: 28px; }
   .quick-note-toolbar { gap: 2px; }
 }
+
+@container note-editor (width < 430px) {
+  .quick-note-toolbar { padding-inline: 4px; }
+  .quick-note-toolbar__divider { display: none; }
+}
+
+.quick-note-more__typography > * { min-width: 0; }
+.quick-note-more__format { flex-wrap: wrap; }

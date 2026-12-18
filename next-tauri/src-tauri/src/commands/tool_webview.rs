@@ -29,6 +29,77 @@ const TOOL_WEBVIEW_PLACEMENT_EVENT: &str = "mootool://tool-webview-placement";
 const DETACHED_MIN_WIDTH: f64 = 760.0;
 const DETACHED_MIN_HEIGHT: f64 = 560.0;
 
+// A tool may still be loading when the shell opens it. Keep the latest
+// destination until that tool's own WebView has installed its listener.
+#[derive(Default)]
+pub struct ToolDestinations(Mutex<HashMap<ManagedToolId, String>>);
+
+fn valid_destination(tool_id: ManagedToolId, destination: &str) -> bool {
+    match tool_id {
+        ManagedToolId::Encode => matches!(destination, "url" | "unicode" | "hex" | "ascii"),
+        ManagedToolId::Crypto => matches!(
+            destination,
+            "Base64" | "Base32" | "MD5" | "SHA-1" | "SHA-256" | "SHA-384" | "SHA-512" | "SM3"
+        ),
+        _ => false,
+    }
+}
+
+#[tauri::command]
+pub fn queue_tool_destination(
+    caller: Webview,
+    app: AppHandle,
+    tool_id: ManagedToolId,
+    destination: String,
+) -> AppResult<()> {
+    require_shell(&caller)?;
+    queue_tool_destination_owned(&app, tool_id, destination)
+}
+
+pub(crate) fn queue_tool_destination_owned(
+    app: &AppHandle,
+    tool_id: ManagedToolId,
+    destination: String,
+) -> AppResult<()> {
+    if !valid_destination(tool_id, &destination) {
+        return Err("Invalid tool destination".into());
+    }
+    app.state::<ToolDestinations>()
+        .0
+        .lock()
+        .map_err(|_| "Tool navigation is unavailable")?
+        .insert(tool_id, destination);
+    app.emit_to(
+        EventTarget::webview(tool_id.webview_label()),
+        "mootool://tool-destination",
+        (),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn take_tool_destination(
+    caller: Webview,
+    state: State<'_, ToolDestinations>,
+) -> AppResult<Option<String>> {
+    let tool =
+        ManagedToolId::from_webview_label(caller.label()).ok_or("Expected a tool WebView")?;
+    Ok(state
+        .0
+        .lock()
+        .map_err(|_| "Tool navigation is unavailable")?
+        .remove(&tool))
+}
+
+#[test]
+fn restricts_destinations_to_their_own_tool() {
+    assert!(valid_destination(ManagedToolId::Crypto, "SHA-256"));
+    assert!(valid_destination(ManagedToolId::Encode, "hex"));
+    assert!(!valid_destination(ManagedToolId::Encode, "Base32"));
+    assert!(!valid_destination(ManagedToolId::Json, "hex"));
+}
+
 #[derive(Default)]
 pub struct ToolOperationRestores(Mutex<HashMap<ManagedToolId, OperationHistory>>);
 

@@ -31,7 +31,7 @@ export function convertEncoding(
   if (tab === 'hex') return direction === 'forward' ? textToHex(value) : hexToText(value)
   return direction === 'forward'
     ? textToAscii(value, options.asciiFormat)
-    : asciiToText(value)
+    : asciiToText(value, options.asciiFormat)
 }
 
 export function toUnicode(value: string): string {
@@ -60,18 +60,9 @@ export function urlEncode(value: string, charset: UrlCharset): string {
 }
 
 export function urlDecode(value: string, charset: UrlCharset): string {
-  const bytes: number[] = []
-  const source = value.replace(/\+/g, ' ')
-  for (let index = 0; index < source.length;) {
-    if (source[index] === '%' && /^[\da-fA-F]{2}$/.test(source.slice(index + 1, index + 3))) {
-      bytes.push(Number.parseInt(source.slice(index + 1, index + 3), 16))
-      index += 3
-    } else {
-      bytes.push(...iconv.encode(source[index], charset))
-      index += 1
-    }
-  }
-  return iconv.decode(Buffer.from(bytes), charset)
+  // Only percent-encoded bytes use the selected charset. Literal Unicode is already decoded.
+  return value.replace(/\+/g, ' ').replace(/(?:%[\da-fA-F]{2})+/g, (run) =>
+    iconv.decode(Buffer.from(run.replaceAll('%', ''), 'hex'), charset, { stripBOM: false }))
 }
 
 export function textToBase64(value: string): string {
@@ -112,11 +103,12 @@ export function textToAscii(value: string, format: AsciiFormat): string {
   }).join(' ')
 }
 
-export function asciiToText(value: string): string {
+export function asciiToText(value: string, format: AsciiFormat = 'decimal'): string {
   if (!value.trim()) return ''
   return value.trim().split(/[\s,;]+/).map((part) => {
-    const radix = /^0x/i.test(part) || /[a-f]/i.test(part) ? 16 : 10
+    const radix = format === 'hex' || /^0x/i.test(part) || /[a-f]/i.test(part) ? 16 : 10
     const normalized = part.replace(/^0x/i, '')
+    if (!/^[\da-f]+$/i.test(normalized)) throw new Error(`Invalid code point: ${part}`)
     const codePoint = Number.parseInt(normalized, radix)
     if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) throw new Error(`Invalid code point: ${part}`)
     return String.fromCodePoint(codePoint)

@@ -116,6 +116,59 @@ pub enum CommandResultImport {
     },
 }
 
+fn tool_text_target(
+    source: ManagedToolId,
+    input: &CommandResultImport,
+) -> Result<ManagedToolId, String> {
+    use ManagedToolId::*;
+    if !matches!(
+        source,
+        Encode | Crypto | Reformat | Http | Protobuf | Config
+    ) {
+        return Err("Unsupported tool text source".into());
+    }
+    let (target, content) = match input {
+        CommandResultImport::Json { content } => (Json, content),
+        CommandResultImport::QuickNote {
+            content, syntax, ..
+        } if syntax == "text/plain" => (QuickNote, content),
+        _ => return Err("Expected plain text".into()),
+    };
+    if content.trim().is_empty() {
+        return Err("No text to send".into());
+    }
+    validate_command_result_length(content)?;
+    Ok(target)
+}
+
+#[tauri::command]
+pub async fn send_tool_text(
+    caller: Webview,
+    app: AppHandle,
+    input: CommandResultImport,
+) -> AppResult<()> {
+    let source =
+        ManagedToolId::from_webview_label(caller.label()).ok_or("Expected a tool WebView")?;
+    let target = tool_text_target(source, &input)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        import_command_result_owned(&app, input)?;
+        super::desktop::show_main_window(&app)?;
+        super::desktop::emit_open_tool(&app, target.as_str())?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("Tool text transfer failed: {error}"))?
+}
+
+#[test]
+fn tool_text_checks_source_and_utf16_length() {
+    let input = |content: String| CommandResultImport::Json { content };
+    assert!(tool_text_target(ManagedToolId::Json, &input("{}".into())).is_err());
+    assert!(tool_text_target(ManagedToolId::Encode, &input("  ".into())).is_err());
+    assert!(tool_text_target(ManagedToolId::Http, &input("🐮".repeat(500_000))).is_ok());
+    assert!(tool_text_target(ManagedToolId::Http, &input("🐮".repeat(500_001))).is_err());
+}
+
 #[tauri::command]
 pub async fn import_command_result(
     caller: Webview,

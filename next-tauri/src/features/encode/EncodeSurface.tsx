@@ -1,7 +1,9 @@
+import { SendToolText } from '../../shared/components/SendToolText'
 import { Tooltip } from '../../shared/components/Tooltip'
 import { ArrowLeft, ArrowRight, Clipboard, Copy, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
+import { useToolDestination } from '../../platform/api/toolNavigation'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
 import { ConversionPane } from '../../shared/components/ConversionPane'
@@ -86,6 +88,8 @@ export function EncodeSurface() {
   const { sessionId, reportError } = useToolSessionReport('encode', session.digest, session.summary)
   const recordOperation = useOperationHistory('encode')
 
+  useToolDestination('encode', activateTab)
+
   useOperationRestore('encode', (entry) => {
     restoreConversion(entry.inputText, entry.outputText, parseOperationMetadata(entry))
   })
@@ -165,7 +169,7 @@ export function EncodeSurface() {
         stacked={stacked} onLayoutChange={setStacked} historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)}>
         <Tooltip content={t('action.clear')}>
           <button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('action.clear')}
-            onClick={() => setPairs({ ...initialPairs, [tab]: { left: '', right: '' } })}>
+            onClick={() => updatePair({ left: '', right: '' })}>
             <Trash2 size={14} />
           </button>
         </Tooltip>
@@ -251,11 +255,12 @@ function EditorPane({ label, value, copied, onChange, onCopy }: {
 }) {
   const { t } = useLocalizedMessages(encodeMessages)
   return (
-    <ConversionPane label={label} value={value} onChange={onChange} actions={
+    <ConversionPane label={label} value={value} onChange={onChange} actions={<>
+      <SendToolText source="encode" value={value} label={label} />
       <button className="utility-copy" type="button" onClick={onCopy}>
         {copied ? <Clipboard /> : <Copy />}{copied ? t('action.copied') : t('action.copy')}
       </button>
-    } />
+    </>} />
   )
 }
 

@@ -60,6 +60,9 @@ describe('settings contract', () => {
       hideNavigationTitles: true,
       hiddenNavigationToolIds: ['json']
     })
+    expect(normalizeLayoutSettings({}, ['json', 'home', 'quick-note', 'json', 'editor-lab']).favoriteToolIds).toEqual(['json', 'quick-note'])
+    expect(normalizeLayoutSettings({ favoriteToolIds: [] }, ['json']).favoriteToolIds).toEqual([])
+    expect(defaultAppSettings().tools).not.toHaveProperty('favorites')
     expect(defaultAppSettings().layout.hideNavigationTitles).toBe(false)
     expect(defaultAppSettings().editor.softWrap).toBe(true)
     expect(normalizeShortcutSettings({ globalSearch: 'CommandOrControl+K', settings: 'CommandOrControl+,' })).toEqual({

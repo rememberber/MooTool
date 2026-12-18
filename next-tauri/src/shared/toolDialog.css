@@ -201,3 +201,39 @@
     padding: 0 20px 20px;
   }
 }
+
+.tool-dialog-icon.send-tool-text {
+  width: 24px;
+  height: 22px;
+  flex: none;
+}
+
+.tool-dialog-icon.send-tool-text:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.tool-dialog:has(.tool-text-preview) .tool-dialog__footer { flex-wrap: wrap; }
+
+.tool-text-preview {
+  max-height: 160px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 7px;
+  background: var(--surface-soft);
+  color: var(--text-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.tool-dialog .favorite-search {
+  flex: 1 1 185px;
+  min-width: 0;
+  padding: 7px 10px;
+  font: inherit;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+}
