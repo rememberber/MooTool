@@ -17,6 +17,7 @@ use crate::{
     repositories::{
         local_data::LocalDataRepository,
         quick_note_vault::{QuickNoteFile, QuickNoteMetadata, QuickNoteVault, is_note_file},
+        settings::{SettingsRepository, vault_active_files::VaultKind},
         vault::{VaultWatch, watch_directory},
     },
 };
@@ -336,6 +337,12 @@ pub fn rename_note_entry(
 ) -> Result<QuickNote, String> {
     let vault = open_vault_in_workspace(app, expected_workspace)?;
     let next_path = vault.rename_entry(relative_path, name)?;
+    app.state::<SettingsRepository>().active_files.relocate(
+        VaultKind::QuickNote,
+        vault.root(),
+        relative_path,
+        &next_path,
+    );
     let mapped = note_from_file(vault.read(&next_path)?);
     sqlite.save_note(mapped.clone())?;
     Ok(mapped)
@@ -350,6 +357,12 @@ pub fn move_note_entry(
 ) -> Result<QuickNote, String> {
     let vault = open_vault_in_workspace(app, expected_workspace)?;
     let next_path = vault.move_entry(relative_path, target_directory)?;
+    app.state::<SettingsRepository>().active_files.relocate(
+        VaultKind::QuickNote,
+        vault.root(),
+        relative_path,
+        &next_path,
+    );
     let mapped = note_from_file(vault.read(&next_path)?);
     sqlite.save_note(mapped.clone())?;
     Ok(mapped)
@@ -433,6 +446,12 @@ pub fn rename_folder(
         return Err("invalid note folder rename".into());
     }
     vault.relocate_folder(path, next_path)?;
+    app.state::<SettingsRepository>().active_files.relocate(
+        VaultKind::QuickNote,
+        vault.root(),
+        path,
+        next_path,
+    );
     // Folders added outside MooTool need not have any rows in the legacy index.
     if let Err(error) = sqlite.rename_note_folder(path, next_path, updated_at) {
         tracing::warn!(error.message = %crate::contracts::error::redact_for_log(&error), "could not update the Quick Note folder index");

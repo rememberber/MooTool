@@ -47,6 +47,15 @@ export function useVaultTree<Row>(
   // The active file may be revealed by the expansion update in this same commit.
   useLayoutEffect(() => { selectOnly(activePath) }, [activePath])
 
+  // Restoring a file should reveal it after the ancestors expand, without
+  // moving keyboard focus away from the editor like an explicit Locate action.
+  const activeVisible = Boolean(activePath && visible.includes(activePath))
+  useLayoutEffect(() => {
+    if (!activeVisible) return
+    treeRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(activePath)}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [activePath, activeVisible])
+
   useLayoutEffect(() => {
     const path = pendingFocus.current
     if (!path) return

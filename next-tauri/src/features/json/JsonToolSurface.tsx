@@ -1,5 +1,5 @@
 import { Tooltip } from '../../shared/components/Tooltip'
-import { readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
+import { cacheVaultSelection, loadVaultSelection, relocateCachedSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
 import { useExternalFileImport } from '../../platform/api/externalFilesApi'
 import { history, isolateHistory } from '@codemirror/commands'
 import { Compartment, EditorState } from '@codemirror/state'
@@ -326,7 +326,7 @@ export function JsonToolSurface() {
     try {
       const snapshot = await refreshVault(false)
       if (snapshot.rootPath !== rootDirectory || vaultSnapshotRef.current?.rootPath !== rootDirectory) {
-        rememberVaultSelection('json', rootDirectory, path)
+        cacheVaultSelection('json', rootDirectory, path)
         return
       }
       setVaultQuery('')
@@ -965,11 +965,12 @@ export function JsonToolSurface() {
     const request = ++vaultOpenRequest.current
     const current = () => request === vaultOpenRequest.current && root === vaultSnapshotRef.current?.rootPath
       && !vaultDocumentRef.current && !detachedVaultDraft.current && importedRoot.current !== root
-    const previous = readVaultSelection('json', root)
-    const path = snapshot.files.find((entry) => entry.relativePath === previous)?.relativePath
-      ?? selectVaultRows(snapshot.files, snapshot.directories, '', false, new Set(), 'name')
-        .find((entry) => entry.kind === 'file')?.file.relativePath
     try {
+      const previous = await loadVaultSelection('json', root)
+      if (!current()) return
+      const path = snapshot.files.find((entry) => entry.relativePath === previous)?.relativePath
+        ?? selectVaultRows(snapshot.files, snapshot.directories, '', false, new Set(), 'name')
+          .find((entry) => entry.kind === 'file')?.file.relativePath
       const document = path ? await vaultApi.read(path, root) : await vaultApi.ensureWorkspaceDocument(root)
       if (!document || !current()) return
       activateVaultDocument(document)
@@ -1190,6 +1191,7 @@ export function JsonToolSurface() {
         : null
       return vaultApi.move(entry.path, destination, fingerprint, root)
     }, (path) => {
+      relocateCachedSelection('json', root, entry.path, path)
       if (entry.kind === 'folder') vaultTree.moveFolder(entry.path, path)
       setVaultSelection({ path, kind: entry.kind })
       const opened = vaultDocumentRef.current

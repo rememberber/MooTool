@@ -15,8 +15,10 @@ use tauri_plugin_dialog::{
 use crate::{
     contracts::{error::AppResult, settings::AppLanguage, tool_webview::ManagedToolId},
     repositories::{
-        local_data::LocalDataRepository, quick_note_vault::NewQuickNote,
-        settings::SettingsRepository, vault::VaultRepository,
+        local_data::LocalDataRepository,
+        quick_note_vault::NewQuickNote,
+        settings::{SettingsRepository, vault_active_files::VaultKind},
+        vault::VaultRepository,
     },
 };
 
@@ -236,6 +238,9 @@ fn import_json(app: &AppHandle, name: &str, content: &str) -> Result<ImportedFil
     let (root, relative_path) = app
         .state::<VaultRepository>()
         .import_document(name, content)?;
+    app.state::<SettingsRepository>()
+        .active_files
+        .remember(VaultKind::Json, &root, &relative_path);
     Ok(ImportedFile {
         root_directory: root.to_string_lossy().into_owned(),
         relative_path,
@@ -264,6 +269,11 @@ fn import_note(
         font_size: editor.quick_note_font_size.into(),
         line_wrap: editor.soft_wrap,
     })?;
+    app.state::<SettingsRepository>().active_files.remember(
+        VaultKind::QuickNote,
+        vault.root(),
+        &note.relative_path,
+    );
     Ok(ImportedFile {
         root_directory: super::quick_note_files::workspace_key(&settings),
         relative_path: note.relative_path,

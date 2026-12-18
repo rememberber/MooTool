@@ -176,6 +176,7 @@ pub fn run() {
             commands::update::open_product_update_page,
             commands::update::cancel_product_update,
             commands::update::relaunch_after_product_update,
+            commands::vault::vault_active_file,
             commands::vault::get_vault_snapshot,
             commands::vault::configure_vault,
             commands::vault::disconnect_vault,

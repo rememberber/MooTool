@@ -2535,6 +2535,23 @@ test.describe('Quick Note file operations', () => {
     await expect(editor).toHaveText('Unsaved here')
   })
 
+  test('restores the last file after selecting and renaming its parent folder', async ({ page }) => {
+    const editor = page.locator('.quick-note-content .cm-content')
+    await page.locator('[data-path="Work/Deep/B.md"]').click()
+    await expect(editor).toHaveText('Body 1')
+    const parent = page.locator('[data-path="Work/Deep"]')
+    await parent.click()
+    await parent.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    const field = page.getByRole('dialog').getByRole('textbox')
+    await field.fill('Archive')
+    await field.press('Enter')
+    await expect(page.locator('[data-path="Work/Archive"]')).toHaveAttribute('aria-selected', 'true')
+    await page.reload()
+    await expect(editor).toHaveText('Body 1')
+    await expect(page.locator('[data-path="Work/Archive/B.md"]')).toHaveAttribute('aria-selected', 'true')
+  })
+
   test('keeps the open note when dragging an ancestor and refuses a folder collision', async ({ page }) => {
     const row = (path: string) => page.locator(`[data-path="${path}"]`)
     const editor = page.locator('.quick-note-content .cm-content')
@@ -3031,9 +3048,9 @@ test('Quick Note drops images at the pointer and keeps successful imports if ano
 test('Quick Note restores the last selected file by relative path', async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify(
-      ['First', 'Second'].map((title, index) => ({
+      ['First', ...Array.from({ length: 60 }, (_, index) => 'Middle ' + index), 'Second'].map((title, index) => ({
         id: `${title}.md`, relativePath: `${title}.md`, title, content: `# ${title}`,
-        syntax: 'text/markdown', createdAt: 1, updatedAt: 2 - index
+        syntax: 'text/markdown', createdAt: 1, updatedAt: 62 - index
       }))
     ))
   })
@@ -3044,6 +3061,8 @@ test('Quick Note restores the last selected file by relative path', async ({ pag
   await expect(title).toHaveText('Second')
   await page.reload()
   await expect(title).toHaveText('Second')
+  await expect(title).toBeInViewport()
+  await expect(title).not.toBeFocused()
 })
 
 test('Quick Note opens a starter in an empty Vault and restores the next file after deletion', async ({ page }) => {
@@ -8414,6 +8433,7 @@ test('JSON workspace initializes an empty Vault and restores the current documen
         '/empty-vault': new Map(),
         '/populated-vault': new Map([
           ['a-root.json', '{"root":true}'],
+          ...Array.from({ length: 60 }, (_, index) => ['middle-' + index + '.json', '{}']),
           ['folder/first.json', '{"folder":true}'],
           ['z-selected.json', '{"previous":true}']
         ])
@@ -8453,6 +8473,8 @@ test('JSON workspace initializes an empty Vault and restores the current documen
   await page.locator('.json-vault-more summary').click()
   await switchVault.click()
   await expect(activeRow).toHaveAttribute('data-path', 'z-selected.json')
+  await expect(activeRow).toBeInViewport()
+  await expect(activeRow).not.toBeFocused()
   await expect(editor).toHaveText('{"previous":true}')
   await page.evaluate(async path => {
     const { queuePreviewFileImport } = await import(path)

@@ -1,4 +1,5 @@
 pub mod ai_access;
+pub mod vault_active_files;
 
 use std::{
     fs,
@@ -18,12 +19,14 @@ pub const SETTINGS_FILE_NAME: &str = "mootool-tauri.json";
 pub struct SettingsRepository {
     file_path: PathBuf,
     current: Mutex<AppSettings>,
+    pub(crate) active_files: vault_active_files::ActiveFiles,
 }
 
 impl SettingsRepository {
     pub fn open(file_path: PathBuf) -> Result<Self, String> {
         let settings = load_or_recover(&file_path)?;
         Ok(Self {
+            active_files: vault_active_files::ActiveFiles::open(&file_path),
             file_path,
             current: Mutex::new(settings),
         })

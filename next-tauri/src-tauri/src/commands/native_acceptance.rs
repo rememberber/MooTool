@@ -29,6 +29,7 @@ use crate::{
         local_data::{OperationHistory, QuickNote},
         product_import::{ProductImportCounts, ProductImportResult, ProductImportSource},
     },
+    repositories::settings::vault_active_files::VaultKind,
     repositories::{
         local_data::{LocalDataRepository, ProductImportRecords},
         vault::VaultRepository,
@@ -1907,6 +1908,15 @@ async fn verify_json_move(
         "The JSON tree did not follow the moved snippet",
     )?;
     require(
+        webview
+            .state::<crate::repositories::settings::SettingsRepository>()
+            .active_files
+            .get(VaultKind::Json, &repository.root()?)
+            .as_deref()
+            == Some(path.as_str()),
+        "The JSON workspace did not remember the moved snippet",
+    )?;
+    require(
         repository.read_document(&path)?.content == content
             && !repository.root()?.join("snippet.json").exists(),
         "Moving a snippet changed its content or left the source file behind",
@@ -2012,6 +2022,14 @@ async fn verify_quick_note_workspace_bootstrap(
         .await
         .map_err(|_| "Quick Note did not save the selected color to the file")?;
         verify_quick_note_relocation(&webview, state).await?;
+        require(
+            settings
+                .active_files
+                .get(VaultKind::QuickNote, vault.root())
+                .as_deref()
+                == Some("Inbox/Report.txt"),
+            "The Quick Note workspace did not remember the moved note",
+        )?;
         require(
             vault.read("Inbox/Report.txt")?.metadata.color == "blue",
             "Quick Note lost its color after rename or move",

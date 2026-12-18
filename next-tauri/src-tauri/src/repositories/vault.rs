@@ -386,6 +386,10 @@ fn list_directories(root: &Path) -> Result<Vec<String>, String> {
     Ok(result)
 }
 
+pub(crate) fn check_document(root: &Path, path: &str) -> Result<(), String> {
+    resolve_existing(root, &normalize_relative_json_path(path)?, false).map(|_| ())
+}
+
 fn read_document_at(root: &Path, relative_path: &str) -> Result<VaultDocument, String> {
     let relative = normalize_relative_json_path(relative_path)?;
     let path = resolve_existing(root, &relative, false)?;

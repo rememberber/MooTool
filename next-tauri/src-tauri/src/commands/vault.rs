@@ -14,6 +14,7 @@ use tokio::{process::Command, sync::Notify, time::timeout};
 
 use crate::{
     commands::settings::SETTINGS_CHANGED_EVENT,
+    contracts::tool_webview::ManagedToolId,
     contracts::{
         error::AppResult,
         vault::{
@@ -22,6 +23,7 @@ use crate::{
             VaultGitResult, VaultGitStatus, VaultSaveRequest, VaultSnapshot, VaultTrashResult,
         },
     },
+    repositories::settings::vault_active_files::VaultKind,
     repositories::{settings::SettingsRepository, vault::VaultRepository},
 };
 
@@ -83,6 +85,40 @@ impl VaultGitManager {
             false
         }
     }
+}
+
+// A tool may only access its current workspace. The frontend's default Quick
+// Note key can be logical, so use the resolved storage path for persistence.
+#[tauri::command]
+pub fn vault_active_file(
+    caller: tauri::Webview,
+    app: tauri::AppHandle,
+    root_directory: String,
+    relative_path: Option<String>,
+) -> AppResult<Option<String>> {
+    let (kind, root) = if caller.label() == ManagedToolId::Json.webview_label() {
+        let root = app.state::<VaultRepository>().root()?;
+        if root != Path::new(&root_directory) {
+            return Err("JSON workspace changed".into());
+        }
+        if let Some(path) = &relative_path {
+            crate::repositories::vault::check_document(&root, path)?;
+        }
+        (VaultKind::Json, root)
+    } else if caller.label() == ManagedToolId::QuickNote.webview_label() {
+        let vault = super::quick_note_files::open_vault_in_workspace(&app, &root_directory)?;
+        if let Some(path) = &relative_path {
+            vault.check_document(path)?;
+        }
+        (VaultKind::QuickNote, vault.root().to_path_buf())
+    } else {
+        return Err("This tool cannot access the Vault selection".into());
+    };
+    let settings = app.state::<SettingsRepository>();
+    if let Some(path) = &relative_path {
+        settings.active_files.remember(kind, &root, path);
+    }
+    Ok(settings.active_files.get(kind, &root))
 }
 
 #[tauri::command]
@@ -235,6 +271,7 @@ pub fn create_vault_directory(
 
 #[tauri::command]
 pub fn move_vault_entry(
+    settings: tauri::State<'_, SettingsRepository>,
     repository: tauri::State<'_, VaultRepository>,
     root_directory: String,
     relative_path: String,
@@ -247,6 +284,12 @@ pub fn move_vault_entry(
         &destination_path,
         expected_fingerprint.as_deref(),
     )?;
+    settings.active_files.relocate(
+        VaultKind::Json,
+        Path::new(&root_directory),
+        &relative_path,
+        &path,
+    );
     tracing::info!(vault.entry = %relative_path, vault.destination = %path, "JSON Vault entry moved");
     Ok(path)
 }

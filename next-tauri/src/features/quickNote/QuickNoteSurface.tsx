@@ -1,4 +1,7 @@
-import { quickNoteWorkspaceKey, readVaultSelection, rememberVaultSelection } from '../../shared/vaultWorkspaceSelection'
+import {
+  cacheVaultSelection, loadVaultSelection, quickNoteWorkspaceKey, readVaultSelection,
+  relocateCachedSelection, rememberVaultSelection
+} from '../../shared/vaultWorkspaceSelection'
 import { useExternalFileImport } from '../../platform/api/externalFilesApi'
 import {
   Bold,
@@ -236,7 +239,7 @@ export function QuickNoteSurface() {
   useExternalFileImport('quick-note', settingsReady, async ({ rootDirectory, relativePath: path }) => {
     const current = () => {
       if (editorSnapshot.current.workspace === rootDirectory) return true
-      rememberVaultSelection('quickNote', rootDirectory, path)
+      cacheVaultSelection('quickNote', rootDirectory, path)
       return false
     }
     if (!current()) return
@@ -305,14 +308,16 @@ export function QuickNoteSurface() {
     }
     let cancelled = false
     const current = () => !cancelled && editorSnapshot.current.workspace === workspace
-    void loadWorkspaceNotes(current).then(({ notes: loaded, folders: loadedFolders }) => {
+    void Promise.all([
+      loadWorkspaceNotes(current), loadVaultSelection('quickNote', workspace)
+    ]).then(([{ notes: loaded, folders: loadedFolders }, previous]) => {
       if (!current()) return
       setNotes(loaded)
       setFolders(loadedFolders)
       if (loadedWorkspace.current === workspace) return
       loadedWorkspace.current = workspace
       if (!importedSelection.current) {
-        openWorkspaceNote(loaded, loadedFolders)
+        openWorkspaceNote(loaded, loadedFolders, previous)
       }
       importedSelection.current = false
     }).catch((cause: unknown) => { if (current()) fail(cause) })
@@ -369,10 +374,10 @@ export function QuickNoteSurface() {
   }, [busy, diskRevision, gitOpen, workspace, workspaceLoaded])
 
   useEffect(() => {
-    if (settingsReady && loadedWorkspace.current === workspace && activeNote?.relativePath) {
+    if (settingsReady && workspaceLoaded && activeNote?.relativePath) {
       rememberVaultSelection('quickNote', workspace, activeNote.relativePath)
     }
-  }, [activeNote?.relativePath, settingsReady, workspace])
+  }, [activeNote?.relativePath, settingsReady, workspace, workspaceLoaded])
 
   const attachmentKey = useMemo(() => attachmentPaths(draft.content).join('\n'), [draft.content])
   useEffect(() => {
@@ -448,8 +453,9 @@ export function QuickNoteSurface() {
     return { notes, folders }
   }
 
-  function openWorkspaceNote(loaded: QuickNote[], loadedFolders: QuickNoteFolder[]): void {
-    const previous = readVaultSelection('quickNote', workspace)
+  function openWorkspaceNote(
+    loaded: QuickNote[], loadedFolders: QuickNoteFolder[], previous = readVaultSelection('quickNote', workspace)
+  ): void {
     const next = loaded.find((note) => note.relativePath === previous)
       ?? firstNoteInTree(buildNoteTree(loaded, loadedFolders, '', ''))
     if (next) applyNote(next)
@@ -882,6 +888,7 @@ export function QuickNoteSurface() {
         const saved = moving
           ? await localDataApi.moveNoteEntry(path, value, workspace)
           : await localDataApi.renameNoteEntry(path, name, workspace)
+        relocateCachedSelection('quickNote', workspace, path, saved.relativePath)
         if (editorSnapshot.current.workspace !== workspace) return false
         setNotes((items) => sortNotes([saved, ...items.filter((item) => item.id !== saved.id && item.id !== source.id)]))
         if (editorSnapshot.current.activeNote?.id === source.id) {
@@ -896,6 +903,7 @@ export function QuickNoteSurface() {
         const nextPath = parent ? `${parent}/${leaf}` : leaf
         if (nextPath === node.path) return true
         const loadedFolders = await localDataApi.renameNoteFolder(node.path, nextPath, Date.now(), workspace)
+        relocateCachedSelection('quickNote', workspace, node.path, nextPath)
         if (editorSnapshot.current.workspace !== workspace) return false
         const loadedNotes = await localDataApi.listNotes()
         if (editorSnapshot.current.workspace !== workspace) return false

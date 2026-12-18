@@ -350,6 +350,13 @@ impl QuickNoteVault {
         }
     }
 
+    pub(crate) fn check_document(&self, path: &str) -> Result<(), String> {
+        if !self.resolve(&normalize_note_path(path)?)?.is_file() {
+            return Err("Quick Note file does not exist".into());
+        }
+        Ok(())
+    }
+
     pub fn read(&self, relative_path: &str) -> Result<QuickNoteFile, String> {
         let relative = normalize_note_path(relative_path)?;
         let target = self.resolve(&relative)?;
