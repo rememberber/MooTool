@@ -8613,6 +8613,59 @@ test.describe('JSON Vault Git modal', () => {
   })
 })
 
+test('JSON filters by the current Vault, skips oversized content and recovers only clean documents', async ({ page }) => {
+  await page.route('**/src/platform/api/vaultApi.ts', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const rootPath = '/search-vault';
+      const files = new Map([['a-large.json', ''], ['b.json', '{"needle":true}'], ['c.json', '{"next":true}']]);
+      vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath,
+        files: [...files.keys()].map(relativePath => ({
+          relativePath, sizeBytes: relativePath === 'a-large.json' ? 20971521 : 15, modifiedAt: 1
+        }))
+      });
+      vaultApi.read = async (relativePath, root) => {
+        if (root !== rootPath || relativePath === 'a-large.json') {
+          sessionStorage.setItem('invalid-read', relativePath);
+          throw new Error('Invalid read');
+        }
+        if (!files.has(relativePath)) throw new Error('Missing file');
+        return { relativePath, content: files.get(relativePath), fingerprint: relativePath, modifiedAt: 1 };
+      };
+      vaultApi.subscribe = async callback => {
+        const remove = event => { files.delete(event.detail); callback({ reason: 'filesystem' }); };
+        window.addEventListener('fixture-remove', remove);
+        return () => window.removeEventListener('fixture-remove', remove);
+      };
+      vaultApi.save = async () => { throw new Error('Removed externally') };
+    ` })
+  })
+  await page.goto('/?surface=json')
+  const editor = page.locator('.json-editor .cm-content')
+  const search = page.locator('.json-vault__search input')
+  const active = page.locator('.json-vault__file--active')
+  const remove = (path: string) => page.evaluate(detail => window.dispatchEvent(new CustomEvent('fixture-remove', { detail })), path)
+  await expect(editor).toHaveText('{"needle":true}')
+  await search.fill('large')
+  await page.locator('[data-path="a-large.json"]').click()
+  await expect(page.getByText(/a-large.json exceeds 20 MiB/)).toBeVisible()
+  await expect(editor).toHaveText('{"needle":true}')
+  await search.fill('NEEDLE')
+  await expect(page.locator('[data-path="b.json"]')).toBeVisible()
+  await search.fill('next')
+  await expect(page.locator('[data-path="b.json"]')).toHaveCount(0)
+  await expect(page.locator('[data-path="c.json"]')).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('invalid-read'))).toBeNull()
+  await search.clear()
+  await remove('b.json')
+  await expect(active).toHaveAttribute('data-path', 'c.json')
+  await expect(editor).toHaveText('{"next":true}')
+  await editor.fill('{"draft":1}')
+  await remove('c.json')
+  await expect(page.locator('[data-path="c.json"]')).toHaveCount(0)
+  await expect(editor).toHaveText('{"draft":1}')
+})
+
 test('JSON workspace refreshes a changed Vault path without overwriting unsaved text', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ general: { language: 'en-US' }, vault: { jsonPath: '/old-vault' } }))

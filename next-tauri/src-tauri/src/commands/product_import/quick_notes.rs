@@ -452,7 +452,7 @@ mod tests {
         assert_eq!(vault.read("Local.txt").unwrap().content, "local note");
         assert!(
             vault
-                .directories()
+                .directories(false)
                 .unwrap()
                 .contains(&"Imported Next Electron-2/Team/Empty".into())
         );

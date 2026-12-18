@@ -19,6 +19,7 @@ use crate::{
         quick_note_vault::{QuickNoteFile, QuickNoteMetadata, QuickNoteVault, is_note_file},
         settings::{SettingsRepository, vault_active_files::VaultKind},
         vault::{VaultWatch, watch_directory},
+        vault_filter::VaultFilter,
     },
 };
 
@@ -155,15 +156,10 @@ pub fn list_notes(
     hide_ignored: bool,
 ) -> Result<Vec<QuickNote>, String> {
     let vault = open_vault_with_migration(app, sqlite)?;
-    let patterns = if hide_ignored {
-        gitignore_patterns(vault.root())
-    } else {
-        Vec::new()
-    };
+    let filter = VaultFilter::new(vault.root(), hide_ignored);
     let mut notes = vault
-        .note_files()?
+        .workspace_notes(&filter)?
         .into_iter()
-        .filter(|file| !hide_ignored || !path_ignored(&file.relative_path, false, &patterns))
         .map(note_from_file)
         .collect::<Vec<_>>();
     notes.sort_by_key(|note| std::cmp::Reverse(note.updated_at));
@@ -184,8 +180,9 @@ pub fn save_note(
     let previous = if let Some(expected) = expected_note {
         Some(read_expected_note(&vault, expected)?)
     } else {
+        let filter = VaultFilter::new(vault.root(), settings.vault.hide_gitignored_files);
         vault
-            .note_files()?
+            .workspace_notes(&filter)?
             .into_iter()
             .find(|file| file_matches_note(file, &note.id, &note.relative_path))
     };
@@ -193,23 +190,23 @@ pub fn save_note(
         .as_ref()
         .map(|file| attachment_references(&file.content))
         .unwrap_or_default();
-    let relative = saved_note_path(
-        &note,
-        previous.as_ref().map(|file| file.relative_path.as_str()),
-    );
-    if let Some(previous) = &previous {
-        if previous.relative_path != relative && vault.root().join(&relative).exists() {
-            return Err("An entry with that name already exists".into());
-        }
-        if previous.relative_path != relative {
-            let _ = vault.delete_entry(&previous.relative_path);
-        }
+    let source = previous.as_ref().map(|file| file.relative_path.as_str());
+    let saved = vault.save_from(
+        &QuickNoteFile {
+            relative_path: saved_note_path(&note, source),
+            content: note.content.clone(),
+            metadata: metadata_from_note(&note),
+        },
+        source,
+    )?;
+    if let Some(path) = source.filter(|path| *path != saved.relative_path) {
+        app.state::<SettingsRepository>().active_files.relocate(
+            VaultKind::QuickNote,
+            vault.root(),
+            path,
+            &saved.relative_path,
+        );
     }
-    let saved = vault.save(&QuickNoteFile {
-        relative_path: relative,
-        content: note.content.clone(),
-        metadata: metadata_from_note(&note),
-    })?;
     let mapped = note_from_file(saved);
     let current_attachments = attachment_references(&note.content);
     let removed = previous_attachments
@@ -272,20 +269,12 @@ fn ensure_starter_note(
     let _guard = NOTE_WORKSPACE_STARTER
         .lock()
         .map_err(|_| "Quick Note workspace state poisoned")?;
-    let patterns = if settings.vault.hide_gitignored_files {
-        gitignore_patterns(vault.root())
-    } else {
-        Vec::new()
-    };
-    let files = vault.note_files()?;
-    if !files.is_empty() {
-        // A file may have appeared after the frontend obtained its empty listing.
-        return Ok(files
-            .into_iter()
-            .find(|file| !path_ignored(&file.relative_path, false, &patterns))
-            .map(note_from_file));
+    let filter = VaultFilter::new(vault.root(), settings.vault.hide_gitignored_files);
+    // A file may have appeared after the frontend obtained its empty listing.
+    if let Some(file) = vault.workspace_notes(&filter)?.into_iter().next() {
+        return Ok(Some(note_from_file(file)));
     }
-    if path_ignored("Untitled.txt", false, &patterns) {
+    if !filter.visible("Untitled.txt", false) {
         return Ok(None);
     }
     let editor = &settings.editor;
@@ -403,16 +392,10 @@ fn folders_in_vault(
     vault: &QuickNoteVault,
     hide_ignored: bool,
 ) -> Result<Vec<QuickNoteFolder>, String> {
-    let patterns = if hide_ignored {
-        gitignore_patterns(vault.root())
-    } else {
-        Vec::new()
-    };
     let now = now_millis();
     Ok(vault
-        .directories()?
+        .directories(hide_ignored)?
         .into_iter()
-        .filter(|path| !hide_ignored || !path_ignored(path, true, &patterns))
         .map(|path| QuickNoteFolder {
             path,
             created_at: now,
@@ -797,67 +780,6 @@ pub fn export_quick_note_files(
     Ok(written)
 }
 
-pub fn gitignore_patterns(root: &std::path::Path) -> Vec<String> {
-    fs::read_to_string(root.join(".gitignore"))
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(str::to_string)
-        .collect()
-}
-
-pub fn path_ignored(relative: &str, directory: bool, patterns: &[String]) -> bool {
-    patterns
-        .iter()
-        .any(|pattern| gitignore_match(relative, directory, pattern))
-}
-
-fn gitignore_match(relative: &str, directory: bool, pattern: &str) -> bool {
-    let directory_pattern = pattern.ends_with('/');
-    let pattern = pattern.trim_end_matches('/');
-    if directory_pattern {
-        return relative == pattern || relative.starts_with(&format!("{pattern}/"));
-    }
-    if !pattern.contains('/') {
-        return relative.split('/').any(|part| glob_match(part, pattern));
-    }
-    if directory {
-        return glob_match(relative, pattern)
-            || relative
-                .split('/')
-                .any(|part| glob_match(part, pattern.rsplit('/').next().unwrap_or(pattern)));
-    }
-    glob_match(relative, pattern)
-}
-
-fn glob_match(text: &str, pattern: &str) -> bool {
-    fn rec(text: &[u8], pattern: &[u8]) -> bool {
-        if pattern.is_empty() {
-            return text.is_empty();
-        }
-        if pattern.len() >= 2 && pattern[0] == b'*' && pattern[1] == b'*' {
-            let rest = pattern[2..].strip_prefix(b"/").unwrap_or(&pattern[2..]);
-            return (0..=text.len()).any(|index| rec(&text[index..], rest));
-        }
-        if pattern[0] == b'*' {
-            return (0..=text
-                .iter()
-                .position(|byte| *byte == b'/')
-                .unwrap_or(text.len()))
-                .any(|index| rec(&text[index..], &pattern[1..]));
-        }
-        if text.is_empty() {
-            return false;
-        }
-        if pattern[0] == b'?' || pattern[0] == text[0] {
-            return rec(&text[1..], &pattern[1..]);
-        }
-        false
-    }
-    rec(text.as_bytes(), pattern.as_bytes())
-}
-
 fn parent_folder(relative_path: &str) -> String {
     match relative_path.rsplit_once('/') {
         Some((folder, _)) => folder.to_string(),
@@ -957,8 +879,8 @@ fn sample_note(
 #[cfg(test)]
 mod tests {
     use super::{
-        attachment_references, check_workspace, ensure_starter_note, extension_for_syntax,
-        file_syntax, import_sqlite_notes, note_from_file, path_ignored, read_expected_note,
+        VaultFilter, attachment_references, check_workspace, ensure_starter_note,
+        extension_for_syntax, file_syntax, import_sqlite_notes, note_from_file, read_expected_note,
         remove_unreferenced_attachments, sample_note, saved_note_path,
     };
     use crate::{
@@ -1109,13 +1031,26 @@ mod tests {
     }
 
     #[test]
-    fn hides_gitignored_notes_and_directories() {
-        let patterns = vec!["*.tmp".into(), ".idea/".into(), "secret.md".into()];
-        assert!(path_ignored("notes/draft.tmp", false, &patterns));
-        assert!(path_ignored(".idea", true, &patterns));
-        assert!(path_ignored(".idea/workspace.xml", false, &patterns));
-        assert!(path_ignored("secret.md", false, &patterns));
-        assert!(!path_ignored("Work/API ideas.md", false, &patterns));
+    fn filters_before_decoding_notes_and_prunes_ignored_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(dir.path().to_path_buf()).unwrap();
+        let root = vault.root();
+        std::fs::create_dir_all(root.join("Work/cache")).unwrap();
+        std::fs::write(root.join(".gitignore"), "*.md\n!keep.md\ncache/\n").unwrap();
+        std::fs::write(root.join("Work/cache/keep.md"), [0xff]).unwrap();
+        std::fs::write(root.join("Work/bad.md"), [0xff]).unwrap();
+        std::fs::write(root.join("Work/keep.md"), "visible").unwrap();
+        std::fs::File::create(root.join("large.txt"))
+            .unwrap()
+            .set_len(20 * 1024 * 1024 + 1)
+            .unwrap();
+        let filter = VaultFilter::new(root, true);
+        assert_eq!(vault.directories(true).unwrap(), ["Work"]);
+        let files = vault.workspace_notes(&filter).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].relative_path, "Work/keep.md");
+        assert_eq!(files[0].content, "visible");
+        assert_eq!(vault.directories(false).unwrap(), ["Work", "Work/cache"]);
     }
 
     #[test]

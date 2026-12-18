@@ -1,3 +1,4 @@
+use super::{vault::MAX_DOCUMENT_BYTES, vault_filter::VaultFilter};
 use std::{
     fs,
     io::Write,
@@ -248,14 +249,13 @@ impl QuickNoteVault {
                 }
             }
         }
-        if next_relative != source_relative {
-            fs::rename(&source, self.resolve(&next_relative)?)
-                .map_err(|error| format!("failed to rename note: {error}"))?;
-        }
         if let Some(note) = &mut file {
             note.metadata.title = title.to_string();
             note.relative_path = next_relative.clone();
-            self.save(note)?;
+            self.save_from(note, Some(&source_relative))?;
+        } else if next_relative != source_relative {
+            fs::rename(&source, self.resolve(&next_relative)?)
+                .map_err(|error| format!("failed to rename note: {error}"))?;
         }
         Ok(next_relative)
     }
@@ -383,15 +383,84 @@ impl QuickNoteVault {
     }
 
     pub fn save(&self, file: &QuickNoteFile) -> Result<QuickNoteFile, String> {
+        self.save_from(file, Some(&file.relative_path))
+    }
+
+    // Only a known, unchanged path may replace an existing file. Imports without
+    // a source and moves both have to claim a new destination.
+    pub(crate) fn save_from(
+        &self,
+        file: &QuickNoteFile,
+        previous: Option<&str>,
+    ) -> Result<QuickNoteFile, String> {
         let relative = normalize_note_path(&file.relative_path)?;
+        let source = previous
+            .filter(|path| *path != relative)
+            .map(|path| self.resolve(&normalize_note_path(path)?))
+            .transpose()?;
+        if let Some(path) = &source
+            && !path.symlink_metadata().is_ok_and(|info| info.is_file())
+        {
+            return Err("Invalid Quick Note source".into());
+        }
+
+        let mut parent = self.root.clone();
+        let mut parts = relative.split('/');
+        parts.next_back();
+        for part in parts {
+            parent.push(part);
+            match parent.symlink_metadata() {
+                Ok(info) if info.is_dir() => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    fs::create_dir(&parent)
+                        .map_err(|error| format!("failed to create note parent: {error}"))?;
+                }
+                _ => return Err("Invalid Quick Note parent directory".into()),
+            }
+        }
         let target = self.resolve(&relative)?;
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("failed to create note parent: {error}"))?;
+        let existing = target.symlink_metadata().ok();
+        if existing.as_ref().is_some_and(|info| !info.is_file()) {
+            return Err("Invalid Quick Note target".into());
         }
         let body = serialize_note(&file.metadata, &file.content);
-        fs::write(&target, body).map_err(|error| format!("failed to write note: {error}"))?;
-        self.read(&relative)
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)
+            .map_err(|error| format!("failed to create temporary note: {error}"))?;
+        temporary
+            .write_all(body.as_bytes())
+            .map_err(|error| format!("failed to write note: {error}"))?;
+        let replace = previous.is_some() && source.is_none();
+        if let Some(info) = &existing
+            && replace
+        {
+            let permissions = info.permissions();
+            if permissions.readonly() {
+                return Err("Quick Note file is read-only".into());
+            }
+            temporary
+                .as_file()
+                .set_permissions(permissions)
+                .map_err(|error| format!("failed to preserve note permissions: {error}"))?;
+        }
+        if !replace || existing.is_none() {
+            temporary.persist_noclobber(&target)
+        } else {
+            temporary.persist(&target)
+        }
+        .map_err(|error| {
+            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                "An entry with that name already exists".to_string()
+            } else {
+                format!("failed to save Quick Note: {error}")
+            }
+        })?;
+        let saved = self.read(&relative)?;
+        if let Some(path) = source {
+            fs::remove_file(path).map_err(|error| {
+                format!("saved note but could not remove the original: {error}")
+            })?;
+        }
+        Ok(saved)
     }
 
     #[allow(dead_code)]
@@ -401,7 +470,16 @@ impl QuickNoteVault {
 
     pub fn note_files(&self) -> Result<Vec<QuickNoteFile>, String> {
         let mut files = Vec::new();
-        collect_files(&self.root, &self.root, &mut files)?;
+        collect_files(self, &self.root, None, &mut files)?;
+        Ok(files)
+    }
+
+    pub(crate) fn workspace_notes(
+        &self,
+        filter: &VaultFilter,
+    ) -> Result<Vec<QuickNoteFile>, String> {
+        let mut files = Vec::new();
+        collect_files(self, &self.root, Some(filter), &mut files)?;
         Ok(files)
     }
 
@@ -477,9 +555,10 @@ impl QuickNoteVault {
         Ok(target)
     }
 
-    pub fn directories(&self) -> Result<Vec<String>, String> {
+    pub(crate) fn directories(&self, hide_ignored: bool) -> Result<Vec<String>, String> {
+        let filter = VaultFilter::new(self.root(), hide_ignored);
         let mut paths = Vec::new();
-        collect_directories(&self.root, &self.root, &mut paths)?;
+        collect_directories(&self.root, &self.root, &filter, &mut paths)?;
         paths.sort();
         Ok(paths)
     }
@@ -680,7 +759,7 @@ fn list_directory(root: &Path, directory: &Path) -> Result<Vec<QuickNoteNode>, S
                 kind: "directory",
                 children: list_directory(root, &path)?,
             });
-        } else if is_note_file(&name) {
+        } else if file_type.is_file() && is_note_file(&name) {
             nodes.push(QuickNoteNode {
                 name,
                 relative_path: relative,
@@ -1014,8 +1093,9 @@ fn fallback_metadata(
 }
 
 fn collect_files(
-    root: &Path,
+    vault: &QuickNoteVault,
     directory: &Path,
+    filter: Option<&VaultFilter>,
     files: &mut Vec<QuickNoteFile>,
 ) -> Result<(), String> {
     for entry in
@@ -1026,18 +1106,33 @@ fn collect_files(
         if skipped_vault_entry(&name) {
             continue;
         }
+        let kind = entry
+            .file_type()
+            .map_err(|error| format!("failed to inspect note entry: {error}"))?;
+        if !(kind.is_dir() || kind.is_file() && is_note_file(&name)) {
+            continue;
+        }
         let path = entry.path();
-        if path.is_dir() {
-            collect_files(root, &path, files)?;
-        } else if is_note_file(&name) {
-            let relative = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let vault = QuickNoteVault {
-                root: root.to_path_buf(),
-            };
+        let relative = path
+            .strip_prefix(vault.root())
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if filter.is_some_and(|rules| !rules.visible(&relative, kind.is_dir())) {
+            continue;
+        }
+        if kind.is_dir() {
+            collect_files(vault, &path, filter, files)?;
+        } else {
+            if filter.is_some()
+                && entry
+                    .metadata()
+                    .map_err(|error| format!("failed to inspect note: {error}"))?
+                    .len()
+                    > MAX_DOCUMENT_BYTES
+            {
+                continue;
+            }
             files.push(vault.read(&relative)?);
         }
     }
@@ -1047,6 +1142,7 @@ fn collect_files(
 fn collect_directories(
     root: &Path,
     directory: &Path,
+    filter: &VaultFilter,
     paths: &mut Vec<String>,
 ) -> Result<(), String> {
     for entry in
@@ -1054,17 +1150,25 @@ fn collect_directories(
     {
         let entry = entry.map_err(|error| format!("failed to read note folder: {error}"))?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if skipped_vault_entry(&name) || !entry.path().is_dir() {
+        if skipped_vault_entry(&name)
+            || !entry
+                .file_type()
+                .map_err(|error| format!("failed to inspect note folder: {error}"))?
+                .is_dir()
+        {
             continue;
         }
-        let relative = entry
-            .path()
+        let path = entry.path();
+        let relative = path
             .strip_prefix(root)
-            .unwrap_or(&entry.path())
+            .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        paths.push(relative.clone());
-        collect_directories(root, &entry.path(), paths)?;
+        if !filter.visible(&relative, true) {
+            continue;
+        }
+        paths.push(relative);
+        collect_directories(root, &path, filter, paths)?;
     }
     Ok(())
 }
@@ -1072,6 +1176,44 @@ fn collect_directories(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_skips_linked_files_and_directories_on_unix() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(dir.path().to_owned()).unwrap();
+        fs::write(dir.path().join("real.md"), "content").unwrap();
+        std::os::unix::fs::symlink("real.md", dir.path().join("alias.md")).unwrap();
+        std::os::unix::fs::symlink(".", dir.path().join("loop")).unwrap();
+        assert_eq!(vault.note_files().unwrap().len(), 1);
+        assert!(vault.directories(false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn relocated_save_preserves_the_source_on_collision_or_invalid_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(dir.path().to_owned()).unwrap();
+        fs::write(dir.path().join("old.txt"), "original").unwrap();
+        fs::write(dir.path().join("taken.md"), "existing").unwrap();
+        let mut note = vault.read("old.txt").unwrap();
+        note.content = "updated".into();
+        note.metadata.syntax = "text/markdown".into();
+        for target in ["taken.md", "taken.md/child.md"] {
+            note.relative_path = target.to_owned();
+            assert!(vault.save_from(&note, None).is_err());
+            assert!(vault.save_from(&note, Some("old.txt")).is_err());
+            assert_eq!(vault.read("old.txt").unwrap().content, "original");
+            assert_eq!(vault.read("taken.md").unwrap().content, "existing");
+        }
+        note.relative_path = "work/new.md".into();
+        let saved = vault.save_from(&note, Some("old.txt")).unwrap();
+        assert_eq!(saved.content, "updated");
+        assert!(!dir.path().join("old.txt").exists());
+        assert_eq!(
+            vault.read("work/new.md").unwrap().metadata.syntax,
+            "text/markdown"
+        );
+    }
 
     #[test]
     fn creates_imported_notes_with_syntax_and_collision_suffixes() {
@@ -1346,7 +1488,7 @@ mod tests {
             b"\x89PNG\r\n\x1a\n"
         );
         assert!(vault.note_files().expect("notes").is_empty());
-        assert!(vault.directories().expect("folders").is_empty());
+        assert!(vault.directories(false).expect("folders").is_empty());
         assert!(vault.store_attachment(b"text", ".txt").is_err());
         assert!(vault.read_attachment("../secret.png").is_err());
         assert!(

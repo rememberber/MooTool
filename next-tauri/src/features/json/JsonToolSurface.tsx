@@ -35,6 +35,7 @@ import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } fr
 import { useI18n } from '../../app/i18n'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
+import { textFileLimit } from '../../platform/contracts/userFiles'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { vaultApi } from '../../platform/api/vaultApi'
 import type {
@@ -203,7 +204,9 @@ export function JsonToolSurface() {
   const [vaultQuery, setVaultQuery] = useState('')
   const [vaultIncludeContent, setVaultIncludeContent] = useState(true)
   const [vaultSort, setVaultSort] = useState<VaultListSort>('name')
-  const [contentMatches, setContentMatches] = useState<ReadonlySet<string>>(new Set())
+  const [contentMatches, setContentMatches] = useState<{
+    snapshot: VaultSnapshot; keyword: string; paths: ReadonlySet<string>
+  }>()
   const moreMenuRef = useRef<HTMLDetailsElement>(null)
   const jsonExpandMode = settings.vault.jsonTreeExpandMode === 'collapseAll' ? 'collapseAll' : 'expandAll'
   const vaultSelectionPath = vaultSelection?.path ?? ''
@@ -237,10 +240,13 @@ export function JsonToolSurface() {
   const emptyWorkspace = Boolean(vault?.rootPath && vault.rootPath === readyVaultRoot
     && !vaultDocument && !metrics.content && !detachedVaultDraft.current)
   const noticeText = localizeNotice(notice, t)
-  const vaultFileKey = vault?.files.map((file) => `${file.relativePath}\0${file.modifiedAt}\0${file.sizeBytes}`).join('\n') ?? ''
-  const vaultRows = useMemo(() => vault
-    ? selectVaultRows(vault.files, vault.directories, vaultQuery, vaultIncludeContent, contentMatches, vaultSort) : [],
-  [vault, vaultQuery, vaultIncludeContent, contentMatches, vaultSort])
+  const vaultKeyword = vaultQuery.trim().toLocaleLowerCase()
+  const vaultRows = useMemo(() => {
+    if (!vault) return []
+    const matches = contentMatches?.snapshot === vault && contentMatches.keyword === vaultKeyword
+      ? contentMatches.paths : new Set<string>()
+    return selectVaultRows(vault.files, vault.directories, vaultKeyword, vaultIncludeContent, matches, vaultSort)
+  }, [vault, vaultKeyword, vaultIncludeContent, contentMatches, vaultSort])
   const vaultFolders = useMemo(() => vault ? [...collectVaultFolders(vault.files, vault.directories)] : [], [vault])
   const vaultTree = useVaultTree(vaultFolders, jsonExpandMode, vaultSelectionPath,
     (expanded) => vaultRows.filter((row) => ancestorDirectoryPaths(vaultRowPath(row)).every((parent) => expanded.has(parent))),
@@ -267,28 +273,31 @@ export function JsonToolSurface() {
   }, [vaultDirty, vaultBusy, gitDetailsOpen, vault?.rootPath, readyVaultRoot, vaultDocument, metrics.content, compositionEnds])
 
   useEffect(() => {
-    const keyword = vaultQuery.trim().toLocaleLowerCase()
-    if (!vault || !keyword || !vaultIncludeContent) {
-      setContentMatches(new Set())
+    const root = vault?.rootPath
+    if (!vault || !root || !vaultKeyword || !vaultIncludeContent) {
+      setContentMatches(undefined)
       return
     }
     let cancelled = false
-    const candidates = vault.files.filter((file) => file.sizeBytes <= 20 * 1024 * 1024 && !file.relativePath.toLocaleLowerCase().includes(keyword))
-    void (async () => {
-      const matched = new Set<string>()
-      for (const file of candidates) {
-        if (cancelled) return
+    const timer = window.setTimeout(async () => {
+      const paths = new Set<string>()
+      for (const file of vault.files) {
+        if (cancelled || vaultSnapshotRef.current?.files !== vault.files) return
+        if (file.sizeBytes > textFileLimit || file.relativePath.toLocaleLowerCase().includes(vaultKeyword)) continue
         try {
-          const document = await vaultApi.read(file.relativePath)
-          if (document.content.toLocaleLowerCase().includes(keyword)) matched.add(file.relativePath)
+          const document = await vaultApi.read(file.relativePath, root)
+          if (document.content.toLocaleLowerCase().includes(vaultKeyword)) paths.add(file.relativePath)
         } catch {
-          // A file that cannot be read does not match the content search.
+          // Files may disappear during a search.
         }
       }
-      if (!cancelled) setContentMatches(matched)
-    })()
-    return () => { cancelled = true }
-  }, [vault, vaultFileKey, vaultIncludeContent, vaultQuery])
+      if (!cancelled) setContentMatches({ snapshot: vault, keyword: vaultKeyword, paths })
+    }, 120)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [vault, vaultIncludeContent, vaultKeyword])
   useEffect(() => {
     const menu = moreMenuRef.current
     if (!menu) return
@@ -942,11 +951,24 @@ export function JsonToolSurface() {
       return exists ? selected : undefined
     })
     if (!opened || opened !== vaultDocumentRef.current || !snapshot.rootPath) return snapshot
-    if (!snapshot.files.some((file) => file.relativePath === opened.relativePath)) {
-      if (external) setNotice({ key: 'notice.externalRemoved', values: { path: opened.relativePath } })
+    const previousText = editorText(opened.content)
+    const entry = snapshot.files.find((file) => file.relativePath === opened.relativePath)
+    if (!entry) {
+      if ((external || openWorkspace) && !pendingWrite.current && metricsRef.current.content === previousText
+        && importedRoot.current !== snapshot.rootPath) {
+        clearVaultDocument()
+        setVaultQuery('')
+        replaceDocument('', { key: 'notice.ready' }, 'disk')
+        await openVaultWorkspace(snapshot, snapshot.rootPath)
+        return vaultSnapshotRef.current ?? snapshot
+      }
+      if (external || openWorkspace) setNotice({ key: 'notice.externalRemoved', values: { path: opened.relativePath } })
       return snapshot
     }
-    const previousText = editorText(opened.content)
+    if (entry.sizeBytes > textFileLimit) {
+      setNotice({ key: 'notice.vaultTooLarge', values: { path: opened.relativePath } })
+      return snapshot
+    }
     if (metricsRef.current.content !== previousText) {
       if (external) setNotice({ key: 'notice.externalDirty' })
       return snapshot
@@ -968,8 +990,13 @@ export function JsonToolSurface() {
     try {
       const previous = await loadVaultSelection('json', root)
       if (!current()) return
-      const path = snapshot.files.find((entry) => entry.relativePath === previous)?.relativePath
-        ?? selectVaultRows(snapshot.files, snapshot.directories, '', false, new Set(), 'name')
+      const readable = snapshot.files.filter((file) => file.sizeBytes <= textFileLimit)
+      if (!readable.length && snapshot.files.length) {
+        setNotice({ key: 'notice.vaultTooLarge', values: { path: snapshot.files[0].relativePath } })
+        return
+      }
+      const path = readable.find((entry) => entry.relativePath === previous)?.relativePath
+        ?? selectVaultRows(readable, snapshot.directories, '', false, new Set(), 'name')
           .find((entry) => entry.kind === 'file')?.file.relativePath
       const document = path ? await vaultApi.read(path, root) : await vaultApi.ensureWorkspaceDocument(root)
       if (!document || !current()) return
@@ -1026,6 +1053,11 @@ export function JsonToolSurface() {
       if (request !== vaultOpenRequest.current || !path) return
       vaultTree.selectOnly(path)
       setVaultSelection({ path, kind: 'file' })
+    }
+    const entry = vaultSnapshotRef.current?.files.find((file) => file.relativePath === relativePath)
+    if (entry && entry.sizeBytes > textFileLimit) {
+      showToast({ tone: 'error', message: t('notice.vaultTooLarge', { path: relativePath }) })
+      return restoreSelection()
     }
     cancelCalculation()
     if (detachedVaultDraft.current) {

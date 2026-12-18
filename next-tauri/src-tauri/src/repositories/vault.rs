@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use tauri::Emitter;
 use tempfile::NamedTempFile;
 
+use super::vault_filter::VaultFilter;
 use crate::contracts::vault::{
     VaultChangedEvent, VaultDocument, VaultFileEntry, VaultSaveRequest, VaultTrashResult,
 };
@@ -87,11 +88,11 @@ impl VaultRepository {
     }
 
     pub fn list_files(&self) -> Result<Vec<VaultFileEntry>, String> {
-        list_json_files(&self.root()?)
+        Ok(scan_json(&self.root()?, None)?.files)
     }
 
     pub fn list_directories(&self) -> Result<Vec<String>, String> {
-        list_directories(&self.root()?)
+        Ok(scan_json(&self.root()?, None)?.directories)
     }
 
     pub fn resolve_entry(&self, relative_path: &str) -> Result<PathBuf, String> {
@@ -118,7 +119,7 @@ impl VaultRepository {
     pub(crate) fn ensure_workspace_document(
         &self,
         expected_root: &Path,
-        visible: impl Fn(&str) -> bool,
+        hide_ignored: bool,
     ) -> Result<Option<VaultDocument>, String> {
         let state = self
             .state
@@ -127,11 +128,12 @@ impl VaultRepository {
         let Some(root) = state.root.as_deref().filter(|root| *root == expected_root) else {
             return Ok(None);
         };
-        let files = list_json_files(root)?;
-        if let Some(file) = files.iter().find(|file| visible(&file.relative_path)) {
+        let filter = VaultFilter::new(root, hide_ignored);
+        let listing = scan_json(root, Some(&filter))?;
+        if let Some(file) = listing.files.first() {
             return read_document_at(root, &file.relative_path).map(Some);
         }
-        if !files.is_empty() || !visible("snippet.json") {
+        if listing.filtered_files || !filter.visible("snippet.json", false) {
             return Ok(None);
         }
         let path = import_document_at(root, "snippet", "{}")?;
@@ -301,8 +303,17 @@ fn validate_root(root: &Path) -> Result<PathBuf, String> {
         .map_err(|error| format!("failed to canonicalize JSON Vault root: {error}"))
 }
 
-fn list_json_files(root: &Path) -> Result<Vec<VaultFileEntry>, String> {
-    let mut files = Vec::new();
+#[derive(Default)]
+pub(crate) struct VaultListing {
+    pub(crate) files: Vec<VaultFileEntry>,
+    pub(crate) directories: Vec<String>,
+    filtered_files: bool,
+}
+
+// A snapshot must describe one root even when settings change during the walk.
+// Backup callers omit the UI filter and keep their original size limit.
+pub(crate) fn scan_json(root: &Path, filter: Option<&VaultFilter>) -> Result<VaultListing, String> {
+    let mut listing = VaultListing::default();
     let mut directories = vec![(root.to_path_buf(), 0usize)];
     while let Some((directory, depth)) = directories.pop() {
         if depth > MAX_SCAN_DEPTH {
@@ -326,64 +337,40 @@ fn list_json_files(root: &Path) -> Result<Vec<VaultFileEntry>, String> {
             if metadata.file_type().is_symlink() {
                 continue;
             }
+            let relative_path = relative_text(root, &path)?;
+            if filter.is_some_and(|rules| !rules.visible(&relative_path, metadata.is_dir())) {
+                listing.filtered_files |= metadata.is_file() && has_json_extension(&path);
+                continue;
+            }
             if metadata.is_dir() {
+                listing.directories.push(relative_path);
+                if listing.directories.len() > MAX_VAULT_FILES {
+                    return Err("JSON Vault contains more than 10000 directories".into());
+                }
                 directories.push((path, depth + 1));
                 continue;
             }
             if !metadata.is_file() || !has_json_extension(&path) {
                 continue;
             }
-            if metadata.len() > MAX_DOCUMENT_BYTES {
+            if filter.is_none() && metadata.len() > MAX_DOCUMENT_BYTES {
                 continue;
             }
-            files.push(VaultFileEntry {
-                relative_path: relative_text(root, &path)?,
+            listing.files.push(VaultFileEntry {
+                relative_path,
                 size_bytes: metadata.len(),
                 modified_at: modified_millis(&metadata),
             });
-            if files.len() > MAX_VAULT_FILES {
+            if listing.files.len() > MAX_VAULT_FILES {
                 return Err("JSON Vault contains more than 10000 JSON files".into());
             }
         }
     }
-    files.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
-    Ok(files)
-}
-
-fn list_directories(root: &Path) -> Result<Vec<String>, String> {
-    let mut result = Vec::new();
-    let mut directories = vec![(root.to_path_buf(), 0usize)];
-    while let Some((directory, depth)) = directories.pop() {
-        if depth > MAX_SCAN_DEPTH {
-            return Err("JSON Vault directory nesting exceeds 32 levels".into());
-        }
-        let entries = fs::read_dir(&directory).map_err(|error| {
-            format!(
-                "failed to read JSON Vault directory {}: {error}",
-                directory.display()
-            )
-        })?;
-        for entry in entries {
-            let entry = entry.map_err(|error| format!("failed to inspect JSON Vault: {error}"))?;
-            if entry.file_name() == ".git" {
-                continue;
-            }
-            let path = entry.path();
-            let metadata = path
-                .symlink_metadata()
-                .map_err(|error| format!("failed to inspect JSON Vault path: {error}"))?;
-            if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                continue;
-            }
-            result.push(relative_text(root, &path)?);
-            if result.len() > MAX_VAULT_FILES {
-                return Err("JSON Vault contains more than 10000 directories".into());
-            }
-            directories.push((path, depth + 1));
-        }
-    }
-    result.sort();
-    Ok(result)
+    listing.directories.sort();
+    listing
+        .files
+        .sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+    Ok(listing)
 }
 
 pub(crate) fn check_document(root: &Path, path: &str) -> Result<(), String> {
@@ -787,7 +774,7 @@ mod tests {
                 .map(|_| {
                     scope.spawn(|| {
                         repository
-                            .ensure_workspace_document(&root, |_| true)
+                            .ensure_workspace_document(&root, false)
                             .unwrap()
                             .unwrap()
                     })
@@ -815,7 +802,7 @@ mod tests {
         let stale = previous.path().canonicalize().unwrap();
         assert!(
             repository
-                .ensure_workspace_document(&stale, |_| true)
+                .ensure_workspace_document(&stale, false)
                 .unwrap()
                 .is_none()
         );
@@ -824,15 +811,16 @@ mod tests {
                 .read_workspace_document(&stale, "existing.json")
                 .is_err()
         );
+        fs::write(root.join(".gitignore"), "/existing.json\n").unwrap();
         assert!(
             repository
-                .ensure_workspace_document(&root, |_| false)
+                .ensure_workspace_document(&root, true)
                 .unwrap()
                 .is_none()
         );
         assert!(!root.join("snippet.json").exists());
         let existing = repository
-            .ensure_workspace_document(&root, |_| true)
+            .ensure_workspace_document(&root, false)
             .unwrap()
             .unwrap();
         assert_eq!(existing.relative_path, "existing.json");
@@ -864,6 +852,20 @@ mod tests {
                 .content,
             "{}"
         );
+    }
+
+    #[test]
+    fn oversized_json_is_listed_for_name_search_but_never_read_or_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::File::create(root.join("large.json"))
+            .unwrap()
+            .set_len(MAX_DOCUMENT_BYTES + 1)
+            .unwrap();
+        let listing = scan_json(root, Some(&VaultFilter::new(root, true))).unwrap();
+        assert_eq!(listing.files[0].size_bytes, MAX_DOCUMENT_BYTES + 1);
+        assert!(read_document_at(root, "large.json").is_err());
+        assert!(scan_json(root, None).unwrap().files.is_empty());
     }
 
     #[test]

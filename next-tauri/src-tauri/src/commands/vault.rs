@@ -25,6 +25,7 @@ use crate::{
     },
     repositories::settings::vault_active_files::VaultKind,
     repositories::{settings::SettingsRepository, vault::VaultRepository},
+    repositories::{vault::scan_json, vault_filter::VaultFilter},
 };
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -141,32 +142,19 @@ async fn vault_snapshot(
             git: git_availability().await,
         });
     };
-    let patterns = if hide_ignored {
-        super::quick_note_files::gitignore_patterns(&root)
-    } else {
-        Vec::new()
-    };
+    let scan_root = root.clone();
+    let listing = tauri::async_runtime::spawn_blocking(move || {
+        let filter = VaultFilter::new(&scan_root, hide_ignored);
+        scan_json(&scan_root, Some(&filter))
+    })
+    .await
+    .map_err(|error| format!("Vault listing failed: {error}"))??;
     Ok(VaultSnapshot {
         root_path: Some(root.to_string_lossy().into_owned()),
-        files: repository
-            .list_files()?
-            .into_iter()
-            .filter(|file| visible_vault_path(&file.relative_path, false, &patterns))
-            .collect(),
-        directories: repository
-            .list_directories()?
-            .into_iter()
-            .filter(|path| visible_vault_path(path, true, &patterns))
-            .collect(),
+        files: listing.files,
+        directories: listing.directories,
         git: inspect_git_status(&root).await?,
     })
-}
-
-fn visible_vault_path(relative: &str, directory: bool, patterns: &[String]) -> bool {
-    if relative.split('/').any(|part| part.starts_with('.')) {
-        return false;
-    }
-    !super::quick_note_files::path_ignored(relative, directory, patterns)
 }
 
 #[tauri::command]
@@ -239,13 +227,8 @@ pub fn ensure_vault_workspace_document(
     if repository.configured_root()?.as_deref() != Some(root) {
         return Ok(None);
     }
-    let patterns = if settings.snapshot().vault.hide_gitignored_files {
-        super::quick_note_files::gitignore_patterns(root)
-    } else {
-        Vec::new()
-    };
     Ok(repository
-        .ensure_workspace_document(root, |path| visible_vault_path(path, false, &patterns))?)
+        .ensure_workspace_document(root, settings.snapshot().vault.hide_gitignored_files)?)
 }
 
 #[tauri::command]
@@ -1588,16 +1571,26 @@ mod tests {
 
     #[test]
     fn hides_dot_entries_and_gitignore_matches_from_the_vault_list() {
-        assert!(!visible_vault_path(".idea", true, &[]));
-        assert!(!visible_vault_path(".idea/workspace.json", false, &[]));
-        let patterns = vec!["ignored.json".into(), "secret/".into(), "*.tmp".into()];
-        assert!(!visible_vault_path("ignored.json", false, &patterns));
-        assert!(!visible_vault_path("secret", true, &patterns));
-        assert!(!visible_vault_path("secret/hidden.json", false, &patterns));
-        assert!(!visible_vault_path("notes/draft.tmp", false, &patterns));
-        assert!(visible_vault_path("keep.json", false, &patterns));
-        assert!(visible_vault_path("notes", true, &patterns));
-        assert!(visible_vault_path("ignored.json", false, &[]));
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        for path in [".idea", "nested/secret", "nested/reports"] {
+            std::fs::create_dir_all(root.join(path)).unwrap();
+        }
+        for path in [
+            ".idea/workspace.json",
+            "ignored.json",
+            "nested/secret/keep.json",
+            "nested/reports/keep.json",
+        ] {
+            std::fs::write(root.join(path), "{}").unwrap();
+        }
+        std::fs::write(root.join(".gitignore"), "*.json\n!keep.json\nsecret/\n").unwrap();
+        let listing = scan_json(root, Some(&VaultFilter::new(root, true))).unwrap();
+        assert_eq!(listing.directories, ["nested", "nested/reports"]);
+        assert_eq!(listing.files.len(), 1);
+        assert_eq!(listing.files[0].relative_path, "nested/reports/keep.json");
+        let all = scan_json(root, Some(&VaultFilter::new(root, false))).unwrap();
+        assert_eq!(all.files.len(), 3);
     }
 
     #[test]
