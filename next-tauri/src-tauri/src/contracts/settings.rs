@@ -747,6 +747,8 @@ impl Default for ToolSettings {
 pub struct AppSettings {
     pub schema_version: u32,
     pub revision: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command_palette: Option<super::command_palette::CommandPaletteState>,
     pub general: GeneralSettings,
     pub appearance: AppearanceSettings,
     pub layout: LayoutSettings,
@@ -764,6 +766,7 @@ impl Default for AppSettings {
         Self {
             schema_version: SETTINGS_SCHEMA_VERSION,
             revision: 0,
+            command_palette: None,
             general: GeneralSettings::default(),
             appearance: AppearanceSettings::default(),
             layout: LayoutSettings::default(),

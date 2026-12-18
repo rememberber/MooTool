@@ -46,6 +46,7 @@ pub struct ProductImportRecords {
     pub database: database_import::DatabaseImportSource,
     pub(crate) tool_drafts: Vec<tool_draft::Draft>,
     pub repair_from: Option<String>,
+    pub tool_preferences: bool,
     pub quick_note_files: QuickNoteBackup,
     pub vault_files: usize,
     pub vault_folders: usize,
@@ -1719,14 +1720,15 @@ impl LocalDataRepository {
                     .images
                     .iter()
                     .all(|image| image.mime_type == "image/bmp");
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_drafts, tool_favorites, json_vault, java_database_json, java_conversion_history }
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_drafts, tool_favorites, json_vault, java_database_json, java_conversion_history, tool_preferences }
                 if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
                     && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
                     && (!repairs_drafts || !tool_drafts)
                     && (!repairs_vault || !json_vault)
                     && (!repairs_java_database_json || !java_database_json)
                     && (!repairs_conversions || !java_conversion_history)
-                    && (repairs_http || repairs_notes || repairs_history || repairs_drafts || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions || repairs_bmp));
+                    && (!records.tool_preferences || !tool_preferences)
+                    && (repairs_http || repairs_notes || repairs_history || repairs_drafts || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions || repairs_bmp || records.tool_preferences));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1931,6 +1933,9 @@ impl LocalDataRepository {
             if repairs_conversions {
                 report["javaConversionHistory"] = serde_json::json!(imported_conversions);
             }
+        }
+        if records.tool_preferences {
+            report["toolPreferences"] = serde_json::Value::Bool(true);
         }
         if prior == Some(fingerprint) {
             transaction
@@ -2540,7 +2545,8 @@ fn product_import_status(
                 json_type(report_json, '$.vaultFolders') IS NOT NULL,
                 COALESCE(json_extract(report_json, '$.javaDatabaseJsonFiles') > 0, 0),
                 json_type(report_json, '$.javaConversionHistory') IS NOT NULL,
-                json_type(report_json, '$.toolDrafts') IS NOT NULL
+                json_type(report_json, '$.toolDrafts') IS NOT NULL,
+                COALESCE(json_type(report_json, '$.toolPreferences') = 'true', 0)
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
             |row| {
@@ -2553,6 +2559,7 @@ fn product_import_status(
                     java_database_json: row.get(5)?,
                     java_conversion_history: row.get(6)?,
                     tool_drafts: row.get(7)?,
+                    tool_preferences: row.get(8)?,
                 })
             },
         )
@@ -3886,6 +3893,7 @@ mod tests {
                 json_vault: true,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_preferences: false,
                 tool_drafts: true,
             }
         );

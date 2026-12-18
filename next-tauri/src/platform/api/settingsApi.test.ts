@@ -29,6 +29,14 @@ describe('settings API adapter', () => {
     ])
   })
 
+  it('sends only the requested command operation and any initial legacy IDs', async () => {
+    const invoke = vi.fn().mockResolvedValue(defaultAppSettings())
+    const api = createSettingsApi(invoke, vi.fn())
+    const operation = { type: 'pin', actionId: 'uuid', pinned: true } as const
+    await api.updateCommandPalette(operation)
+    expect(invoke).toHaveBeenCalledWith('update_command_palette', { operation, legacy: undefined })
+  })
+
   it('forwards the Rust synchronization event payload', async () => {
     const settings = { ...defaultAppSettings(), revision: 4 }
     const subscribe = vi.fn(async (_event, handler) => {

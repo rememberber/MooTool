@@ -1,3 +1,5 @@
+import type { CommandPaletteOperation, CommandPaletteState } from './commandPalette'
+
 export const SETTINGS_SCHEMA_VERSION = 13 as const
 export const MAX_CUSTOM_GROUPS = 32
 export const MAX_CUSTOM_GROUP_NAME = 64
@@ -48,6 +50,7 @@ const PRODUCT_TOOL_IDS = new Set([
 export interface AppSettings {
   schemaVersion: typeof SETTINGS_SCHEMA_VERSION
   revision: number
+  commandPalette?: CommandPaletteState
   general: {
     language: AppLanguage
     launchAtLogin: boolean
@@ -145,6 +148,7 @@ export type UnlistenSettings = () => void
 export interface SettingsApi {
   get(): Promise<AppSettings>
   update(settings: AppSettings): Promise<AppSettings>
+  updateCommandPalette(operation: CommandPaletteOperation | { type: 'initialize' }, legacy?: CommandPaletteState): Promise<AppSettings>
   reset(): Promise<AppSettings>
   openWindow(category?: string): Promise<void>
   subscribe(listener: SettingsListener): Promise<UnlistenSettings>

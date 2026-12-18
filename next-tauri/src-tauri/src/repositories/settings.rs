@@ -10,6 +10,7 @@ use std::{
 
 use tempfile::NamedTempFile;
 
+use crate::contracts::command_palette::{CommandPaletteOperation, CommandPaletteState};
 use crate::contracts::settings::{AppLanguage, AppSettings, SETTINGS_SCHEMA_VERSION};
 
 pub const SETTINGS_FILE_NAME: &str = "mootool-tauri.json";
@@ -39,7 +40,15 @@ impl SettingsRepository {
         &self.file_path
     }
 
-    pub fn replace(&self, mut next: AppSettings) -> Result<AppSettings, String> {
+    pub fn replace(&self, next: AppSettings) -> Result<AppSettings, String> {
+        self.persist(next, false)
+    }
+
+    pub(crate) fn restore(&self, next: AppSettings) -> Result<AppSettings, String> {
+        self.persist(next, true)
+    }
+
+    fn persist(&self, mut next: AppSettings, restore_palette: bool) -> Result<AppSettings, String> {
         next.schema_version = SETTINGS_SCHEMA_VERSION;
         next.validate()?;
 
@@ -47,11 +56,41 @@ impl SettingsRepository {
             .current
             .lock()
             .map_err(|_| "settings repository state poisoned".to_string())?;
+        // Ordinary saves can come from another tool with an older snapshot.
+        if !restore_palette {
+            next.command_palette.clone_from(&current.command_palette);
+        }
         next.revision = current.revision.saturating_add(1);
         self.revoke_moved_vaults(&current, &next)?;
         write_atomically(&self.file_path, &next)?;
         *current = next.clone();
         Ok(next)
+    }
+
+    pub fn update_command_palette(
+        &self,
+        operation: CommandPaletteOperation,
+        legacy: Option<CommandPaletteState>,
+    ) -> Result<Option<AppSettings>, String> {
+        let mut current = self
+            .current
+            .lock()
+            .map_err(|_| "settings repository state poisoned")?;
+        let mut state = current
+            .command_palette
+            .clone()
+            .or(legacy)
+            .unwrap_or_default();
+        state.apply(operation)?;
+        if current.command_palette.as_ref() == Some(&state) {
+            return Ok(None);
+        }
+        let mut next = current.clone();
+        next.command_palette = Some(state);
+        next.revision = current.revision.saturating_add(1);
+        write_atomically(&self.file_path, &next)?;
+        *current = next.clone();
+        Ok(Some(next))
     }
 
     pub fn reset(&self) -> Result<AppSettings, String> {
@@ -61,6 +100,7 @@ impl SettingsRepository {
             .lock()
             .map_err(|_| "settings repository state poisoned".to_string())?;
         next.revision = current.revision.saturating_add(1);
+        next.command_palette.clone_from(&current.command_palette);
         ai_access::clear_grants(&self.file_path)?;
         write_atomically(&self.file_path, &next)?;
         *current = next.clone();
@@ -295,6 +335,70 @@ mod tests {
 
         assert_eq!(reset.revision, 2);
         assert!(reset.editor.soft_wrap);
+    }
+
+    #[test]
+    fn command_preferences_keep_ids_only_and_survive_stale_tool_saves() {
+        use crate::contracts::command_palette::{CommandPaletteOperation::*, CommandPaletteState};
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join(SETTINGS_FILE_NAME);
+        let repository = SettingsRepository::open(path.clone()).unwrap();
+        let stale = repository.snapshot();
+        let old = CommandPaletteState::from(serde_json::json!({
+            "pinnedActionIds":["unknown",42,"uuid","uuid","timestamp"],
+            "recentActionIds":["json-format","timestamp","uuid","url-decode","base64-encode","table-json"],
+            "secret":"private-command-input"
+        }));
+        repository
+            .update_command_palette(Initialize, Some(old.clone()))
+            .unwrap();
+        repository
+            .update_command_palette(
+                Record {
+                    action_id: "base64-encode".into(),
+                },
+                None,
+            )
+            .unwrap();
+        let pin =
+            serde_json::from_str(r#"{"type":"pin","actionId":"uuid","pinned":false}"#).unwrap();
+        repository.update_command_palette(pin, None).unwrap();
+        assert!(
+            repository
+                .update_command_palette(
+                    Record {
+                        action_id: "private-command-input".into()
+                    },
+                    None
+                )
+                .is_err()
+        );
+        assert!(
+            repository
+                .update_command_palette(Initialize, Some(old))
+                .unwrap()
+                .is_none()
+        );
+        repository.replace(stale).unwrap();
+        let bytes = fs::read_to_string(&path).unwrap();
+        assert!(!bytes.contains("private-command-input"));
+        let reopened = SettingsRepository::open(path).unwrap();
+        let saved = reopened.snapshot().command_palette.unwrap();
+        assert_eq!(saved.pinned_action_ids, ["timestamp"]);
+        assert_eq!(
+            saved.recent_action_ids,
+            [
+                "base64-encode",
+                "json-format",
+                "timestamp",
+                "uuid",
+                "url-decode"
+            ]
+        );
+        reopened.update_command_palette(ClearRecent, None).unwrap();
+        let cleared = reopened.snapshot().command_palette.unwrap();
+        assert!(cleared.recent_action_ids.is_empty());
+        assert_eq!(cleared.pinned_action_ids, ["timestamp"]);
     }
 
     #[test]

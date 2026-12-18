@@ -1792,7 +1792,8 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview.getByText('Tool favorites', { exact: false }).locator('strong')).toHaveText('3')
   await expect(preview.getByText('JSON Vault files', { exact: false }).locator('strong')).toHaveText('2')
   await expect(preview.getByText('JSON Vault folders', { exact: false }).locator('strong')).toHaveText('1')
-  await expect(preview).toContainText('pane widths, editor preferences and file tree settings')
+  await expect(preview).toContainText('pane, editor, file tree, QR code and random string settings')
+  await expect(preview).toContainText('Favorites, pinned commands and recent items are merged.')
   await expect(preview).toContainText('including headers, cookies, and bodies')
   await expect(preview).toContainText('Some tool drafts are invalid or exceed 1 MiB and will be skipped.')
   await preview.getByRole('button', { name: 'Back up and import' }).click()
@@ -2658,7 +2659,7 @@ test('desktop command palette uses the native clipboard bridge for text and rich
   await page.evaluate(() => { document.documentElement.dataset.clipboardTooLarge = 'true' })
   await input.fill('clipboard html')
   await input.press('Enter')
-  await expect(palette.getByRole('alert')).toHaveText('Content exceeds 100000 characters')
+  await expect(palette.getByRole('alert')).toHaveText('Input cannot exceed 100,000 characters.')
   await expect(root).toHaveAttribute('data-native-clipboard-reads', 'text,rich-text,html')
 })
 
@@ -8633,6 +8634,72 @@ async function searchWorkspace(page: Page, query: string) {
   await input.fill(query)
   return input
 }
+
+test('command preferences migrate once and never store arguments or results', async ({ page }) => {
+  await page.goto('/')
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings') || '{}').commandPalette)
+  await page.evaluate(() => localStorage.setItem('mootool-next-tauri:command-palette', JSON.stringify({
+    pinnedActionIds: ['uuid', 'unknown', 'uuid'], recentActionIds: ['json-format', 'invalid'], content: 'old-secret'
+  })))
+  await page.reload()
+  await expect.poll(stored).toEqual({ pinnedActionIds: ['uuid'], recentActionIds: ['json-format'] })
+  expect(await page.evaluate(() => localStorage.getItem('mootool-next-tauri:command-palette'))).toBeNull()
+  const input = await searchWorkspace(page, 'base64 encode private-command-input')
+  await input.press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Result preview' })).toHaveText('cHJpdmF0ZS1jb21tYW5kLWlucHV0')
+  await page.keyboard.press('ControlOrMeta+d')
+  const pinnedActionIds = ['uuid', 'base64-encode']
+  await expect.poll(stored).toEqual({ pinnedActionIds, recentActionIds: ['base64-encode', 'json-format'] })
+  expect(await page.evaluate(() => localStorage.getItem('mootool-next-tauri:settings'))).not.toMatch(/private-command-input|cHJpdmF0ZS1jb21tYW5kLWlucHV0|old-secret/)
+  await page.reload()
+  await searchWorkspace(page, '')
+  const entries = page.locator('.command-palette [data-command-kind="action"]')
+  await expect(entries).toHaveCount(13)
+  await expect(entries.first()).toHaveAttribute('data-command-id', 'uuid')
+  await expect(entries.nth(1)).toHaveAttribute('data-command-id', 'base64-encode')
+  await page.getByRole('button', { name: 'Clear recent actions' }).click()
+  await expect(input).toBeFocused()
+  for (const [query, message] of [
+    ['base64 decode !!!', 'Enter valid UTF-8 Base64 text.'],
+    ['base64 decode /w==', 'Enter valid UTF-8 Base64 text.'],
+    ['url decode %xy', 'The URL contains an invalid percent escape.']
+  ]) {
+    await input.fill(query)
+    await input.press('Enter')
+    await expect(page.locator('.command-palette [role="alert"]')).toHaveText(message)
+  }
+  await input.fill('file')
+  await expect(entries).toHaveCount(2)
+  expect(await stored()).toEqual({ pinnedActionIds, recentActionIds: [] })
+})
+
+test('sidebar reveals favorite before detach and fits both controls beside long titles', async ({ page }) => {
+  await mockToolWindows(page)
+  await page.goto('/')
+  const row = page.locator('.nav-button-row').filter({ has: page.locator('[data-tool-window-action="file-preview"]') })
+  const button = row.locator('.nav-button')
+  const star = row.locator('.nav-favorite')
+  await button.focus()
+  await expect(star).toHaveCSS('opacity', '1')
+  await page.keyboard.press('Tab')
+  await expect(star).toBeFocused()
+  await expect(star).toHaveAttribute('aria-label', 'Add Quick File Preview to favorites')
+  await page.keyboard.press('Tab')
+  await expect(row.locator('.nav-window-action')).toBeFocused()
+  expect(await row.evaluate(el => {
+    const rect = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+    return rect('.nav-button span').right <= rect('.nav-favorite').left && rect('.nav-favorite').right <= rect('.nav-window-action').left
+  })).toBe(true)
+  await star.click()
+  const pinned = page.locator('.nav-group--favorites .nav-favorite')
+  await expect(pinned).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('.tool-nav').getByRole('button', { name: 'MooTool', exact: true }).focus()
+  await page.mouse.move(500, 300)
+  await expect(pinned).toHaveCSS('opacity', '0')
+  await pinned.focus()
+  await expect(pinned).toHaveCSS('opacity', '1')
+  await expect(pinned).toHaveAttribute('title', 'Remove Quick File Preview from favorites')
+})
 
 test('palette favorites persist, remain unique and follow the keyboard selection', async ({ page }) => {
   await page.goto('/')

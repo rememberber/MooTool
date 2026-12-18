@@ -415,13 +415,18 @@ pub fn import_product_backup(
         } else {
             vault.disconnect()?;
         }
-        settings.replace(imported_settings)?;
+        if imported_settings.command_palette.is_none() {
+            imported_settings
+                .command_palette
+                .clone_from(&previous_settings.command_palette);
+        }
+        settings.restore(imported_settings)?;
         Ok::<_, String>(())
     })();
 
     if let Err(error) = restore_result {
         let _ = local_data.restore_from(&rollback_database);
-        let _ = settings.replace(previous_settings.clone());
+        let _ = settings.restore(previous_settings.clone());
         super::vault::configure_from_settings(&app, &vault, &previous_settings, None);
         if staged_images_installed {
             let _ = fs::remove_dir_all(&current_images);
@@ -743,7 +748,13 @@ mod tests {
         fs::write(directory.path().join(&image.name), b"image").unwrap();
         local.save_image_asset(&image).unwrap();
         let vault = VaultRepository::default();
-        let settings = AppSettings::default();
+        let settings = AppSettings {
+            command_palette: Some(crate::contracts::command_palette::CommandPaletteState {
+                pinned_action_ids: vec!["json-format".into(), "uuid".into()],
+                recent_action_ids: vec!["base64-encode".into()],
+            }),
+            ..Default::default()
+        };
         let source_notes = directory.path().join("source-notes");
         fs::create_dir_all(source_notes.join("work/empty")).unwrap();
         fs::create_dir_all(source_notes.join("attachments")).unwrap();

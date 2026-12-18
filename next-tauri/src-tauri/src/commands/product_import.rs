@@ -15,6 +15,7 @@ use tauri::{Emitter, Manager};
 use crate::{
     contracts::{
         backup::QuickNoteBackup,
+        command_palette::CommandPaletteState,
         error::{AppError, AppResult},
         image::ImageAssetSummary,
         local_data::{
@@ -98,12 +99,62 @@ struct SafeSettingsPatch {
     compact_navigation: Option<bool>,
     show_separators: Option<bool>,
     show_recent: Option<bool>,
-    favorite_tool_ids: Vec<String>,
+    tool_preferences: ToolPreferences,
     hidden_navigation_tool_ids: Option<Vec<String>>,
     custom_groups: Vec<CustomToolGroup>,
     editor_font_size: Option<u8>,
     workspace: WorkspacePreferences,
     vault_auto_commit: Option<bool>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct ToolPreferences {
+    favorite_tool_ids: Vec<String>,
+    command_palette: CommandPaletteState,
+    qr_code_size: Option<u16>,
+    qr_error_correction: Option<String>,
+    random_string_length: Option<u16>,
+}
+
+impl ToolPreferences {
+    fn from_electron(document: &Value, settings: &Value) -> Self {
+        let number = |key| json_u64(settings, &["tools", key]).and_then(|n| u16::try_from(n).ok());
+        Self {
+            favorite_tool_ids: json_string_array(settings, &["layout", "favoriteToolIds"])
+                .map(map_electron_navigation_tools)
+                .unwrap_or_default(),
+            command_palette: CommandPaletteState::from(document["commandPalette"].clone()),
+            qr_code_size: number("qrCodeSize").filter(|value| (120..=2000).contains(value)),
+            qr_error_correction: json_string(settings, &["tools", "qrErrorCorrection"])
+                .filter(|value| matches!(*value, "L" | "M" | "Q" | "H"))
+                .map(str::to_owned),
+            random_string_length: number("randomStringLength")
+                .filter(|value| (1..=4096).contains(value)),
+        }
+    }
+
+    fn apply(&self, settings: &mut AppSettings) {
+        for id in &self.favorite_tool_ids {
+            if !settings.layout.favorite_tool_ids.contains(id) {
+                settings.layout.favorite_tool_ids.push(id.clone());
+            }
+        }
+        if self.command_palette != CommandPaletteState::default() {
+            settings
+                .command_palette
+                .get_or_insert_default()
+                .append_missing(&self.command_palette);
+        }
+        if let Some(size) = self.qr_code_size {
+            settings.tools.qr_code_size = size;
+        }
+        if let Some(level) = &self.qr_error_correction {
+            settings.tools.qr_error_correction.clone_from(level);
+        }
+        if let Some(length) = self.random_string_length {
+            settings.tools.random_string_length = length;
+        }
+    }
 }
 
 // Only import presentation preferences. Local paths, credentials, active
@@ -257,7 +308,7 @@ impl SafeSettingsPatch {
             && self.compact_navigation.is_none()
             && self.show_separators.is_none()
             && self.show_recent.is_none()
-            && self.favorite_tool_ids.is_empty()
+            && self.tool_preferences == ToolPreferences::default()
             && self.hidden_navigation_tool_ids.is_none()
             && self.editor_font_size.is_none()
             && self.workspace == WorkspacePreferences::default()
@@ -310,11 +361,7 @@ impl SafeSettingsPatch {
         if let Some(value) = self.hidden_navigation_tool_ids.clone() {
             settings.layout.hidden_navigation_tool_ids = value;
         }
-        for id in &self.favorite_tool_ids {
-            if !settings.layout.favorite_tool_ids.contains(id) {
-                settings.layout.favorite_tool_ids.push(id.clone());
-            }
-        }
+        self.tool_preferences.apply(settings);
         self.workspace.apply(settings);
         if let Some(value) = self.editor_font_size {
             settings.editor.json_font_size = value;
@@ -453,7 +500,7 @@ pub fn run_product_import(
     );
     let settings_changed = preferences_changed || added_groups > 0;
     let saved_settings = if settings_changed {
-        match settings.replace(next_settings) {
+        match settings.restore(next_settings) {
             Ok(saved) => Some(saved),
             Err(error) => {
                 installed.cleanup();
@@ -476,7 +523,7 @@ pub fn run_product_import(
         Ok(result) => result,
         Err(error) => {
             if settings_changed {
-                let _ = settings.replace(previous_settings);
+                let _ = settings.restore(previous_settings);
             }
             installed.cleanup();
             return Err(error.into());
@@ -816,6 +863,14 @@ fn scan_resolved_source(
             &legacy_fingerprint,
         ],
     )?;
+    let repair_preferences = settings_patch.tool_preferences != ToolPreferences::default()
+        && matches!(
+            status,
+            ProductImportStatus::Imported {
+                tool_preferences: false,
+                ..
+            }
+        );
     let repair_bmp = !bmp_files.is_empty() && previous != fingerprint;
     let has_http = records.database.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
@@ -842,6 +897,7 @@ fn scan_resolved_source(
             json_vault: vault_imported,
             java_database_json,
             java_conversion_history,
+            ..
         } => (
             has_http && !http,
             has_notes && !quick_note_files,
@@ -861,7 +917,8 @@ fn scan_resolved_source(
         || repair_vault
         || repair_java_json
         || repair_conversions
-        || repair_bmp;
+        || repair_bmp
+        || repair_preferences;
     if repair {
         records.database.keep(
             repair_http,
@@ -895,9 +952,17 @@ fn scan_resolved_source(
         if !repair_java_json {
             json_vault.database_documents.clear();
         }
-        settings_patch = SafeSettingsPatch::default();
+        settings_patch = SafeSettingsPatch {
+            tool_preferences: if repair_preferences {
+                settings_patch.tool_preferences
+            } else {
+                ToolPreferences::default()
+            },
+            ..Default::default()
+        };
     }
 
+    records.tool_preferences = settings_patch.tool_preferences != ToolPreferences::default();
     records.vault_files = json_vault.files.len();
     records.vault_folders = json_vault.folders.len();
     records.java_database_json_files = json_vault.database_documents.len();
@@ -912,7 +977,7 @@ fn scan_resolved_source(
         return Err("source contains too many importable records".into());
     }
     let mut warnings = vec!["secretsSkipped".into(), "sourceRemainsReadOnly".into()];
-    if settings_patch.workspace != WorkspacePreferences::default() {
+    if settings_patch.workspace != WorkspacePreferences::default() || records.tool_preferences {
         warnings.push("workspacePreferences".into());
     }
     if !database_found {
@@ -1910,9 +1975,7 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         compact_navigation: json_bool(settings, &["layout", "compactNavigation"]),
         show_separators: json_bool(settings, &["layout", "showSeparators"]),
         show_recent: json_bool(settings, &["layout", "showRecent"]),
-        favorite_tool_ids: json_string_array(settings, &["layout", "favoriteToolIds"])
-            .map(map_electron_navigation_tools)
-            .unwrap_or_default(),
+        tool_preferences: ToolPreferences::from_electron(&document, settings),
         hidden_navigation_tool_ids: json_string_array(
             settings,
             &["layout", "hiddenNavigationToolIds"],
@@ -3312,6 +3375,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_preferences: false,
                 tool_drafts: false,
             }
         );
@@ -3477,6 +3541,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_preferences: false,
                 tool_drafts: false,
             }
         );
@@ -3570,6 +3635,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_preferences: false,
                 tool_drafts: false,
             }
         );
@@ -3607,6 +3673,7 @@ mod tests {
                     json_vault: false,
                     java_database_json: false,
                     java_conversion_history: false,
+                    tool_preferences: false,
                     tool_drafts: false,
                 }
             )
@@ -3763,6 +3830,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_preferences: false,
                 tool_drafts: false,
             }
         );
@@ -3820,6 +3888,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                tool_preferences: false,
                 tool_drafts: false,
             }
         );
@@ -3959,6 +4028,71 @@ mod tests {
         )
         .unwrap();
         assert!(invalid.preferences_are_empty());
+    }
+
+    #[test]
+    fn supplements_an_imported_electron_snapshot_with_tool_preferences_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("source");
+        fs::create_dir_all(&root).unwrap();
+        let input = br#"{
+            "commandPalette":{"pinnedActionIds":["uuid","unknown","base64-encode","uuid"],"recentActionIds":["json-format","timestamp","url-decode","uuid","json-minify","url-encode"]},
+            "settings":{"appearance":{"theme":"dark"},"tools":{"qrCodeSize":480,"qrErrorCorrection":"Q","randomStringLength":64,"exportDirectory":"/foreign"},"layout":{"favoriteToolIds":["quickNote"]}}
+        }"#;
+        fs::write(root.join("mootool-next.json"), input).unwrap();
+        let repository = LocalDataRepository::open(directory.path().join("target.sqlite")).unwrap();
+        let product = ProductImportSource::NextElectron;
+        let scan = || scan_resolved_source(&root, &repository, product, None, &[]).unwrap();
+        let original = scan();
+        assert!(original.records.tool_preferences);
+        let fingerprint = &original.preview.fingerprint;
+        repository
+            .import_product_records(
+                product.id(),
+                "/source",
+                fingerprint,
+                ProductImportRecords::default(),
+                500,
+                1,
+            )
+            .unwrap();
+        let repair = scan();
+        assert!(!repair.preview.already_imported);
+        assert_eq!(repair.preview.items.total(), 1);
+        assert!(repair.settings_patch.theme.is_none());
+        let mut target = AppSettings {
+            command_palette: Some(CommandPaletteState::from(
+                serde_json::json!({"pinnedActionIds":["json-format"],"recentActionIds":["uuid"]}),
+            )),
+            ..Default::default()
+        };
+        repair.settings_patch.apply(&mut target);
+        target.validate().unwrap();
+        assert_eq!(target.layout.favorite_tool_ids, ["quick-note"]);
+        let palette = target.command_palette.unwrap();
+        assert_eq!(
+            palette.pinned_action_ids,
+            ["json-format", "uuid", "base64-encode"]
+        );
+        assert_eq!(
+            palette.recent_action_ids,
+            [
+                "uuid",
+                "json-format",
+                "timestamp",
+                "url-decode",
+                "json-minify"
+            ]
+        );
+        assert_eq!(target.tools.qr_code_size, 480);
+        assert_eq!(target.tools.qr_error_correction, "Q");
+        assert_eq!(target.tools.random_string_length, 64);
+        assert!(target.tools.export_directory.is_empty());
+        repository
+            .import_product_records(product.id(), "/source", fingerprint, repair.records, 500, 2)
+            .unwrap();
+        assert!(scan().preview.already_imported);
+        assert_eq!(fs::read(root.join("mootool-next.json")).unwrap(), input);
     }
 
     #[test]

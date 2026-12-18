@@ -2982,10 +2982,10 @@ async fn verify_workspace_restore(app: &AppHandle, shell: &tauri::Webview) -> Re
     shell
         .eval(r#"
           document.documentElement.dataset.beforeWorkspaceReload = 'true';
-          document.querySelector('button[data-tool-window-action="calculator"]').previousElementSibling.click();
+          document.querySelector('button[data-tool-window-action="calculator"]').closest('.nav-button-row').querySelector('.nav-button').click();
         "#)
         .map_err(|error| error.to_string())?;
-    let active_calculator = r#"Boolean(document.querySelector('.nav-button[aria-current="page"] + [data-tool-window-action="calculator"]'))"#;
+    let active_calculator = r#"Boolean(document.querySelector('.nav-button[aria-current="page"] ~ [data-tool-window-action="calculator"]'))"#;
     require(
         wait_for_webview_predicate(shell, active_calculator).await?,
         "sidebar did not select the calculator in the main workspace",
@@ -3045,6 +3045,50 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
     require(
         !state.snapshot(tool_id).visible,
         "the command palette took focus before the docked tool was hidden",
+    )?;
+    // Generate a local result without touching the user's clipboard. The
+    // shell must record and pin the action through the native settings adapter.
+    shell
+        .eval("document.querySelector('[data-command-id=uuid]').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            shell,
+            "!!document.querySelector('.command-palette__preview')",
+        )
+        .await?,
+        "UUID command did not open a preview",
+    )?;
+    shell
+        .eval(
+            "document.querySelector('.command-palette__preferences button[aria-pressed]').click()",
+        )
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            shell,
+            "!!document.querySelector('.command-palette__preferences button[aria-pressed=true]')",
+        )
+        .await?,
+        "UUID command could not be pinned",
+    )?;
+    let preferences = app
+        .state::<crate::repositories::settings::SettingsRepository>()
+        .snapshot()
+        .command_palette
+        .unwrap_or_default();
+    require(
+        preferences.pinned_action_ids.iter().any(|id| id == "uuid")
+            && preferences
+                .recent_action_ids
+                .first()
+                .is_some_and(|id| id == "uuid"),
+        "the shell did not persist command IDs",
+    )?;
+    shell.eval(escape).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(shell, &format!("document.activeElement === {search}")).await?,
+        "leaving a command preview did not restore search focus",
     )?;
     shell.eval(escape).map_err(|error| error.to_string())?;
     if !wait_for_webview_predicate(

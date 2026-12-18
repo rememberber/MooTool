@@ -15,15 +15,11 @@ import {
   commandImportTarget,
   commandNoteSyntax,
   commandOutputFormat,
-  loadCommandPaletteState,
+  defaultCommandPaletteState,
   orderedCommandActions,
-  saveCommandPaletteState,
-  syncTrayQuickActions,
-  updateCommandPaletteState,
   type CommandActionId,
   type CommandFileFormat,
   type CommandPaletteOperation,
-  type CommandPaletteState,
   type CommandSection
 } from './commandPaletteState'
 
@@ -32,7 +28,7 @@ interface CommandPaletteProps {
   focusReady: boolean
   actionRequest?: { actionId: CommandActionId; sequence: number } | null
   onClose(): void
-  onToggleFavorite(toolId: ToolId): void
+  onToggleFavorite(toolId: ToolId): Promise<void>
   onOpenTool(toolId: ToolId, destination?: ToolDestination): void
   onOpenImportedTool(toolId: ImportedFileTool): void
   onOpenHistory(): void
@@ -48,7 +44,7 @@ const CommandPreview = lazy(() => import('./CommandPreview'))
 export function CommandPalette({ open, focusReady, actionRequest = null, onClose, onToggleFavorite, onOpenTool, onOpenImportedTool, onOpenHistory }: CommandPaletteProps) {
   const { t: shell, toolTitle, groupTitle } = useI18n()
   const { t } = useLocalizedMessages(commandPaletteMessages)
-  const { settings } = useSettings()
+  const { settings, updateCommandPalette } = useSettings()
   const favorites = settings.layout.favoriteToolIds
   const mod = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl+'
   const inputRef = useRef<HTMLInputElement>(null)
@@ -59,13 +55,14 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
   const requestedSelection = useRef<string | undefined>(undefined)
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
-  const [preferences, setPreferences] = useState<CommandPaletteState>(loadCommandPaletteState)
+  const preferences = settings.commandPalette ?? defaultCommandPaletteState
   const [preview, setPreview] = useState<{ actionId: CommandActionId; title: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [saved, setSaved] = useState('')
   const [fileFormat, setFileFormat] = useState<CommandFileFormat>('text')
   const [error, setError] = useState('')
+  const [preferenceBusy, setPreferenceBusy] = useState(false)
   const [preferenceError, setPreferenceError] = useState('')
   const handledRequest = useRef(0)
   const runRequestedAction = useEffectEvent((action: CommandAction) => { void chooseAction({ action }, true) })
@@ -106,7 +103,6 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     setCopied(false)
     setSaved('')
     setPreferenceError('')
-    setPreferences(loadCommandPaletteState())
     return () => {
       revision.current += 1
       running.current = false
@@ -151,31 +147,31 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
   const favorite = !!selectedTool && favorites.includes(selectedTool.id)
   const pinned = selectedActionId !== null && preferences.pinnedActionIds.includes(selectedActionId)
 
-  function applyPreference(operation: CommandPaletteOperation): void {
+  async function applyPreference(operation: CommandPaletteOperation): Promise<void> {
     requestedSelection.current = operation.type === 'clear-recent'
       ? selected && resultId(selected)
       : actionResultId(operation.actionId)
     try {
-      const next = updateCommandPaletteState(loadCommandPaletteState(), operation)
-      saveCommandPaletteState(next)
-      setPreferences(next)
+      await updateCommandPalette(operation)
       setPreferenceError('')
-      void syncTrayQuickActions(next, (id) => {
-        const action = commandActions.find((item) => item.id === id)
-        return action ? t(action.titleKey) : id
-      }).catch(() => setPreferenceError(t('preferencesFailed')))
     } catch {
+      requestedSelection.current = undefined
       setPreferenceError(t('preferencesFailed'))
     }
   }
 
-  function pinSelected(): void {
-    if (busy) return
-    if (selectedTool) {
-      requestedSelection.current = resultId(selectedTool)
-      onToggleFavorite(selectedTool.id)
-    } else if (selectedActionId) {
-      applyPreference({ type: 'pin', actionId: selectedActionId, pinned: !pinned })
+  async function pinSelected(): Promise<void> {
+    if (busy || preferenceBusy) return
+    setPreferenceBusy(true)
+    try {
+      if (selectedTool) {
+        requestedSelection.current = resultId(selectedTool)
+        await onToggleFavorite(selectedTool.id)
+      } else if (selectedActionId) {
+        await applyPreference({ type: 'pin', actionId: selectedActionId, pinned: !pinned })
+      }
+    } finally {
+      setPreferenceBusy(false)
     }
     const control = preview ? copyRef.current : inputRef.current
     control?.focus({ preventScroll: true })
@@ -234,7 +230,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
       if (revision.current !== request) return
       setFileFormat(commandOutputFormat(match.action.id))
       setPreview({ actionId: match.action.id, title: t(match.action.titleKey), text })
-      applyPreference({ type: 'record', actionId: match.action.id })
+      void applyPreference({ type: 'record', actionId: match.action.id })
     } catch (cause) {
       if (revision.current === request) setError(actionError(cause, t))
     } finally {
@@ -306,7 +302,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     const shortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
     if (shortcut && event.key.toLowerCase() === 'd' && (selectedTool || selectedActionId)) {
       event.preventDefault()
-      if (!event.repeat) pinSelected()
+      if (!event.repeat) void pinSelected()
     } else if (shortcut && preview && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
       event.preventDefault()
       if (!event.repeat) void (event.key === 'Enter' ? importResult() : saveResult())
@@ -416,13 +412,13 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
         )}
         {(selectedTool || selectedActionId || preferences.recentActionIds.length > 0) && (
           <div className="command-palette__preferences">
-            {(selectedTool || selectedActionId) && <button className="tool-dialog-command" type="button" aria-pressed={favorite || pinned} disabled={busy} onClick={pinSelected}>
+            {(selectedTool || selectedActionId) && <button className="tool-dialog-command" type="button" aria-pressed={favorite || pinned} aria-disabled={preferenceBusy || busy} onClick={pinSelected}>
               <Star fill={favorite || pinned ? 'currentColor' : 'none'} />
               {selectedTool ? shell(favorite ? 'shell.unfavoriteTool' : 'shell.favoriteTool', { tool: selectedTool.label }) : t(pinned ? 'unpin' : 'pin')}
-              <kbd>{mod}D</kbd>
+              <kbd aria-hidden="true">{mod}D</kbd>
             </button>}
             {preferences.recentActionIds.length > 0 && <button className="tool-dialog-command" type="button" onClick={() => {
-              applyPreference({ type: 'clear-recent' })
+              void applyPreference({ type: 'clear-recent' })
               const next = preview ? copyRef.current : inputRef.current
               next?.focus({ preventScroll: true })
             }}>{t('clearRecent')}</button>}
@@ -464,6 +460,7 @@ function actionError(cause: unknown, t: (key: PaletteMessageKey, values?: Record
   const known = cause.message.startsWith('app.command.') ? cause.message.slice('app.command.'.length) : cause.message
   const keys: PaletteMessageKey[] = ['tooLarge', 'noHtml', 'emptyInput', 'clipboardFailed', 'copyFailed', 'invalidBase64', 'invalidUrl', 'invalidJson', 'invalidTimestamp', 'invalidTable', 'tableHeaders', 'tableLimit', 'unsupportedTable', 'complexHtml']
   if (keys.includes(known as PaletteMessageKey)) return t(known as PaletteMessageKey)
+  if (cause instanceof SyntaxError) return t('invalidJson')
   if (cause.name === 'JsonToolError') {
     if ('code' in cause && cause.code === 'duplicateKeys' && 'values' in cause) {
       return t('duplicateKeys', cause.values as { paths: string })
@@ -471,6 +468,5 @@ function actionError(cause: unknown, t: (key: PaletteMessageKey, values?: Record
     return t('invalidJson')
   }
   if (cause.name === 'TimeToolError') return t('invalidTimestamp')
-  if (cause.name === 'EncodeToolError') return t('invalidBase64')
   return cause.message
 }

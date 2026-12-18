@@ -20,6 +20,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use crate::{
     commands::tool_webview::{PRODUCT_TOOLS, require_shell},
     contracts::{
+        command_palette::COMMAND_ACTION_IDS,
         desktop::CloseDecision,
         error::AppResult,
         settings::{AppLanguage, AppSettings, CloseBehavior},
@@ -48,21 +49,6 @@ const TRAY_COMMAND_PREFIX: &str = "mootool-command:";
 const TRAY_HOST_PREFIX: &str = "mootool-host:";
 const ACTIVE_HOST_FILE_NAME: &str = "active-host-id";
 pub(super) const TRAY_NOTICE_EVENT: &str = "mootool://tray-notice";
-const TRAY_ACTION_IDS: &[&str] = &[
-    "uuid",
-    "timestamp",
-    "json-format",
-    "json-minify",
-    "base64-encode",
-    "base64-decode",
-    "url-encode",
-    "url-decode",
-    "deduplicate-lines",
-    "clipboard-text",
-    "clipboard-html",
-    "html-markdown",
-    "table-json",
-];
 const TRAY_ID: &str = "mootool-next-tauri-tray";
 const AUTOSTART_ARGUMENT: &str = "--mootool-autostart";
 const TRAY_ICON_BYTES: &[u8] = include_bytes!("../../icons/tray-icon.png");
@@ -321,7 +307,7 @@ fn normalize_tray_actions(
 ) -> Vec<TrayQuickAction> {
     let mut result = Vec::new();
     for action in actions {
-        let Some(id) = TRAY_ACTION_IDS
+        let Some(id) = COMMAND_ACTION_IDS
             .iter()
             .copied()
             .find(|item| *item == action.id)
@@ -339,7 +325,7 @@ fn normalize_tray_actions(
             id: id.to_string(),
             label,
         });
-        if result.len() == TRAY_ACTION_IDS.len() {
+        if result.len() == COMMAND_ACTION_IDS.len() {
             break;
         }
     }
@@ -782,7 +768,7 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     } else if let Some(action_id) = id.strip_prefix(TRAY_COMMAND_PREFIX) {
         let action_id = action_id.to_string();
         show_main_window(app).and_then(|_| {
-            if TRAY_ACTION_IDS.contains(&action_id.as_str()) {
+            if COMMAND_ACTION_IDS.contains(&action_id.as_str()) {
                 app.emit_to("main", RUN_COMMAND_ACTION_EVENT, action_id)
                     .map_err(|error| format!("failed to run tray command: {error}"))
             } else {

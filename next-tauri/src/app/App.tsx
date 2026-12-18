@@ -52,7 +52,7 @@ import { toolWebviewMessages } from '../features/toolWebview/toolWebviewMessages
 import { CommandPalette } from '../features/search/CommandPalette'
 import { commandActions } from '../features/search/commandActions'
 import { commandPaletteMessages } from '../features/search/commandPaletteMessages'
-import { isCommandActionId, loadCommandPaletteState, syncTrayQuickActions, type CommandActionId } from '../features/search/commandPaletteState'
+import { isCommandActionId, normalizeCommandPaletteState, syncTrayQuickActions, type CommandActionId } from '../features/search/commandPaletteState'
 import { HistoryPanel } from '../features/history/HistoryPanel'
 import { WebviewLab } from '../features/webviewLab/WebviewLab'
 import { runtimeApi } from '../platform/api/runtimeApi'
@@ -61,7 +61,7 @@ import { shellToolWindows } from '../platform/api/toolWindowApi'
 import { toolWebviewApis } from '../platform/api/toolWebviewApi'
 import { desktopApi, OPEN_COMMAND_PALETTE_EVENT } from '../platform/api/desktopApi'
 import { checkProductUpdate, downloadProductUpdate, requestProductUpdateCheck, useProductUpdateReady } from '../features/settings/productUpdates'
-import { OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
+import { LEGACY_PALETTE_KEY, OPEN_SETTINGS_EVENT } from '../platform/api/settingsApi'
 import type { DesktopCloseDecision, DesktopCloseRequest } from '../platform/contracts/desktop'
 import { OPERATION_HISTORY_LIMIT, type OperationHistory } from '../platform/contracts/history'
 import { queueOperationRestore } from '../features/history/operationRestore'
@@ -126,7 +126,7 @@ function SidebarUpdateSlot({ onOverlayChange }: { onOverlayChange(overlay: { not
 }
 
 export function App() {
-  const { settings, ready: settingsReady, error: settingsError, save } = useSettings()
+  const { settings, ready: settingsReady, error: settingsError, save, updateCommandPalette } = useSettings()
   const { locale, t, toolTitle, groupTitle } = useI18n()
   const { t: commandLabel } = useLocalizedMessages(commandPaletteMessages)
   const { t: windowLabel } = useLocalizedMessages(toolWebviewMessages)
@@ -306,11 +306,29 @@ export function App() {
   }, [reportShellError])
 
   useEffect(() => {
-    void syncTrayQuickActions(loadCommandPaletteState(), (id) => {
+    if (!settingsReady || settings.commandPalette || settingsError) return
+    try {
+      const stored = localStorage.getItem(LEGACY_PALETTE_KEY)
+      if (!stored) return
+      const legacy = normalizeCommandPaletteState(JSON.parse(stored))
+      void updateCommandPalette({ type: 'initialize' }, legacy)
+        .then(() => localStorage.removeItem(LEGACY_PALETTE_KEY))
+        .catch(reportShellError)
+    } catch (cause) {
+      reportShellError(cause)
+    }
+  }, [settingsReady, settings.commandPalette, settingsError, updateCommandPalette, reportShellError])
+
+  const syncTray = useEffectEvent(() => {
+    void syncTrayQuickActions(settings.commandPalette, (id) => {
       const action = commandActions.find((item) => item.id === id)
       return action ? commandLabel(action.titleKey) : id
     }).catch(reportShellError)
-  }, [commandLabel, reportShellError, settings.general.language])
+  })
+  const pinnedActions = settings.commandPalette?.pinnedActionIds.join(',')
+  useEffect(() => {
+    if (settingsReady) syncTray()
+  }, [settings.general.language, settingsReady, pinnedActions])
 
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) {
@@ -502,9 +520,9 @@ export function App() {
     })).catch(reportShellError)
   }
 
-  function toggleFavorite(toolId: ToolId): void {
+  async function toggleFavorite(toolId: ToolId): Promise<void> {
     if (!settingsReady || !productToolCatalog.some(tool => tool.id === toolId)) return
-    void save((current) => {
+    await save((current) => {
       const selected = current.layout.favoriteToolIds.includes(toolId)
       return {
         ...current,
@@ -836,6 +854,7 @@ function NavButton({
   onClick(): void
 }) {
   const { t } = useI18n()
+  const favoriteLabel = t(favorite ? 'shell.unfavoriteTool' : 'shell.favoriteTool', { tool: label })
   const WindowIcon = windowAction?.detached ? PanelTopClose : PanelTopOpen
   const button = (
     <button
@@ -857,6 +876,18 @@ function NavButton({
       windowAction ? 'nav-button-row--window-action' : ''
     ].filter(Boolean).join(' ')}>
       {compact ? <SidebarTooltip content={label} side="inside">{button}</SidebarTooltip> : button}
+      {onToggleFavorite && !compact && (
+        <button
+          className={favorite ? 'nav-favorite nav-favorite--active' : 'nav-favorite'}
+          type="button"
+          aria-label={favoriteLabel}
+          title={favoriteLabel}
+          aria-pressed={favorite}
+          onClick={onToggleFavorite}
+        >
+          <Star />
+        </button>
+      )}
       {windowAction && <button
         className={windowAction.detached ? 'nav-window-action nav-window-action--detached' : 'nav-window-action'}
         type="button"
@@ -866,18 +897,6 @@ function NavButton({
         disabled={windowAction.busy}
         onClick={windowAction.onClick}
       ><WindowIcon /></button>}
-      {onToggleFavorite && !compact && (
-        <button
-          className={favorite ? 'nav-favorite nav-favorite--active' : 'nav-favorite'}
-          type="button"
-          aria-label={t(favorite ? 'shell.unfavoriteTool' : 'shell.favoriteTool', { tool: label })}
-          title={t(favorite ? 'shell.unfavorite' : 'shell.favorite')}
-          aria-pressed={favorite}
-          onClick={onToggleFavorite}
-        >
-          <Star />
-        </button>
-      )}
     </div>
   )
 }

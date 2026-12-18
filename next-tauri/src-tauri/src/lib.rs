@@ -202,6 +202,7 @@ pub fn run() {
             commands::window_material::get_window_material_status,
             commands::web_links::open_external_page,
             commands::settings::update_settings,
+            commands::settings::update_command_palette,
             commands::settings::reset_settings,
             commands::global_shortcut::get_global_shortcut_status,
             commands::global_shortcut::retry_global_shortcut,

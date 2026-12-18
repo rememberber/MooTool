@@ -1,8 +1,6 @@
 import type { CommandClipboard, CommandClipboardKind } from '../../platform/api/clipboardApi'
-import { runQuickReplace } from '../quickNote/quickReplace'
-import { clipboardHtmlToMarkdown, clipboardTableToJson } from './clipboardTransforms'
 import { commandActionSearch } from './commandPaletteMessages'
-import { commandActionIds, type CommandActionId } from './commandPaletteState'
+import type { CommandActionId } from './commandPaletteState'
 
 export type CommandActionInput = 'none' | CommandClipboardKind
 
@@ -57,7 +55,7 @@ export async function runCommandAction(match: CommandActionMatch, readClipboard:
   const snapshot = match.argument === undefined && action.input !== 'none' ? await readClipboard(action.input) : undefined
   const html = snapshot?.html ?? ''
   const input = match.argument ?? (action.input === 'html' ? html : snapshot?.text ?? '')
-  if (input.length > 100_000 || html.length > 100_000) throw new Error('tooLarge')
+  if (input.length > 100_000 || html.length > 100_000 || (snapshot?.text.length ?? 0) > 100_000) throw new Error('tooLarge')
   if (action.input === 'html' && !input.trim()) throw new Error('noHtml')
   if (action.input !== 'none' && !input.trim() && !html.trim()) throw new Error('emptyInput')
   const output = await execute(action.id, input, html, zone)
@@ -78,15 +76,20 @@ async function execute(id: CommandActionId, input: string, html: string, zone: s
   }
   if (id === 'base64-encode' || id === 'base64-decode' || id === 'url-encode' || id === 'url-decode') {
     const { textToBase64, base64ToText, urlDecode, urlEncode } = await import('../encode/encodeTools')
-    if (id === 'base64-encode') return textToBase64(input)
-    if (id === 'base64-decode') return base64ToText(input)
+    if (id === 'base64-encode' || id === 'base64-decode') {
+      try { return id === 'base64-encode' ? textToBase64(input) : base64ToText(input) }
+      catch { throw new Error('invalidBase64') }
+    }
     if (id === 'url-encode') return urlEncode(input, 'utf-8')
     if (/%(?![\da-fA-F]{2})/.test(input)) throw new Error('invalidUrl')
     return urlDecode(input, 'utf-8')
   }
-  if (id === 'deduplicate-lines') return runQuickReplace(input, 'deduplicateLines')
+  if (id === 'deduplicate-lines') {
+    const { runQuickReplace } = await import('../quickNote/quickReplace')
+    return runQuickReplace(input, 'deduplicateLines')
+  }
   if (id === 'clipboard-text' || id === 'clipboard-html') return input
+  const { clipboardHtmlToMarkdown, clipboardTableToJson } = await import('./clipboardTransforms')
   if (id === 'html-markdown') return html ? clipboardHtmlToMarkdown(html) : input
-  if (id === 'table-json') return clipboardTableToJson(input, html)
-  return commandActionIds.includes(id) ? input : ''
+  return clipboardTableToJson(input, html)
 }

@@ -11,7 +11,8 @@ import {
 import { settingsApi } from '../../platform/api/settingsApi'
 import {
   defaultAppSettings,
-  type AppSettings
+  type AppSettings,
+  type SettingsApi
 } from '../../platform/contracts/settings'
 import { errorMessage } from '../../shared/errors'
 import { configureVaultCheckpoints } from './vaultCheckpoints'
@@ -26,6 +27,7 @@ interface SettingsContextValue {
   ready: boolean
   error: string
   save(next: AppSettings | ((current: AppSettings) => AppSettings)): Promise<AppSettings>
+  updateCommandPalette: SettingsApi['updateCommandPalette']
   reset(): Promise<AppSettings>
 }
 
@@ -95,6 +97,13 @@ export function SettingsProvider({ children }: PropsWithChildren) {
     }
   }), [accept, enqueueWrite])
 
+  const updateCommandPalette = useCallback<SettingsApi['updateCommandPalette']>((operation, legacy) =>
+    enqueueWrite(async () => {
+      const saved = await settingsApi.updateCommandPalette(operation, legacy)
+      if (saved.revision >= settingsRef.current.revision) accept(saved)
+      return saved
+    }), [accept, enqueueWrite])
+
   const reset = useCallback(() => enqueueWrite(async () => {
     try {
       const saved = await settingsApi.reset()
@@ -119,8 +128,9 @@ export function SettingsProvider({ children }: PropsWithChildren) {
     ready,
     error,
     save,
+    updateCommandPalette,
     reset
-  }), [error, materialStatus, ready, reset, save, settings])
+  }), [error, materialStatus, ready, reset, save, settings, updateCommandPalette])
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
 }

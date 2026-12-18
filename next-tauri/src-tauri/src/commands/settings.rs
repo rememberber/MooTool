@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use tauri::{Emitter, Manager};
 
+use crate::contracts::command_palette::{CommandPaletteOperation, CommandPaletteState};
 use crate::{
     contracts::{error::AppResult, settings::AppSettings},
     repositories::{settings::SettingsRepository, vault::VaultRepository},
@@ -77,6 +78,19 @@ pub fn configured_export_directory(repository: &SettingsRepository) -> Option<Pa
 #[tauri::command]
 pub fn get_settings(repository: tauri::State<'_, SettingsRepository>) -> AppSettings {
     repository.snapshot()
+}
+
+#[tauri::command]
+pub fn update_command_palette(
+    caller: tauri::Webview,
+    repository: tauri::State<'_, SettingsRepository>,
+    operation: CommandPaletteOperation,
+    legacy: Option<CommandPaletteState>,
+) -> AppResult<AppSettings> {
+    super::tool_webview::require_shell(&caller)?;
+    Ok(repository
+        .update_command_palette(operation, legacy)?
+        .unwrap_or_else(|| repository.snapshot()))
 }
 
 #[tauri::command]

@@ -5247,19 +5247,30 @@ main.http-workbench {
   }
 }
 
-:root .nav-button-row--favoritable > .nav-button {
-  padding-right: 29px;
-}
-
 :root .nav-button-row--window-action > .nav-button {
   padding-right: 38px;
 }
 
-:root .nav-button-row--window-action:is(:hover, :focus-within, :has(.nav-favorite--active)) > .nav-button {
-  padding-right: 58px;
+:root .nav-button-row--favoritable:is(:hover, :focus-within) > .nav-button {
+  padding-right: 36px;
 }
 
-.nav-window-action {
+:root .nav-button-row--favoritable.nav-button-row--window-action:is(:hover, :focus-within) > .nav-button {
+  padding-right: 60px;
+}
+
+.nav-button-row--favoritable .nav-button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nav-button-row--favoritable .nav-button > svg {
+  flex-shrink: 0;
+}
+
+.nav-window-action,
+.nav-favorite {
   position: absolute;
   top: 50%;
   right: 6px;
@@ -5269,97 +5280,53 @@ main.http-workbench {
   place-items: center;
   padding: 0;
   transform: translateY(-50%);
-  color: var(--subtle);
+  color: var(--text-faint);
   background: transparent;
   border: 0;
   border-radius: 6px;
   cursor: pointer;
   pointer-events: none;
   opacity: 0;
+  transition: color 120ms ease, background-color 120ms ease, opacity 120ms ease;
 }
 
-.nav-button-row:hover .nav-window-action,
-.nav-button-row:focus-within .nav-window-action,
+.nav-button-row--window-action .nav-favorite { right: 32px; }
+
+.nav-button-row:is(:hover, :focus-within) :is(.nav-window-action, .nav-favorite),
 .nav-window-action--detached {
   pointer-events: auto;
   opacity: 1;
 }
 
 .nav-window-action--detached,
-.nav-window-action:hover,
-.nav-window-action:focus-visible {
-  color: var(--accent);
-}
-
-.nav-window-action:hover,
-.nav-window-action:focus-visible {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.nav-window-action svg {
-  width: 13px;
-  height: 13px;
-}
-
-.nav-button-row--window-action .nav-favorite {
-  right: 32px;
-}
-
-.nav-favorite {
-  pointer-events: none;
-  position: absolute;
-  top: 50%;
-  right: 5px;
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  padding: 0;
-  transform: translateY(-50%);
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--subtle);
-  cursor: pointer;
-  opacity: 0;
-}
-
-.nav-button-row:hover .nav-favorite,
-.nav-button-row:focus-within .nav-favorite,
-.nav-favorite--active {
-  pointer-events: auto;
-  opacity: 1;
-}
-
-.nav-favorite:hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
-}
-
-.nav-favorite svg {
-  width: 12px;
-  height: 12px;
-}
-
 .nav-favorite--active {
   color: var(--accent);
 }
 
-.nav-favorite--active svg {
-  fill: currentColor;
+:is(.nav-window-action, .nav-favorite):is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  outline: none;
 }
 
-.nav-group--favorites h2 {
+:is(.nav-window-action, .nav-favorite):focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.nav-window-action svg { width: 13px; height: 13px; }
+.nav-favorite svg { width: 14px; height: 14px; }
+.nav-favorite--active svg { fill: currentColor; }
+
+:root .nav-group--favorites h2 {
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: var(--accent-strong);
+  gap: 6px;
+  color: var(--accent);
 }
 
 .nav-group--favorites h2 svg {
-  width: 10px;
-  height: 10px;
-  fill: currentColor;
+  width: 12px;
+  height: 12px;
 }
 
 .settings-row {

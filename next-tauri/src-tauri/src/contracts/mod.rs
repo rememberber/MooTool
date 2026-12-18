@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod code_runtime;
+pub mod command_palette;
 pub mod desktop;
 pub mod diagnostics;
 pub mod error;

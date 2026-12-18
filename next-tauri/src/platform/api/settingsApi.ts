@@ -20,7 +20,9 @@ import {
   type SettingsListener,
   type UnlistenSettings
 } from '../contracts/settings'
+import { normalizeCommandPaletteState, updateCommandPaletteState, type CommandPaletteState } from '../contracts/commandPalette'
 
+export const LEGACY_PALETTE_KEY = 'mootool-next-tauri:command-palette'
 export const SETTINGS_CHANGED_EVENT = 'mootool://settings-changed'
 export const OPEN_SETTINGS_EVENT = 'mootool://open-settings'
 const BROWSER_SETTINGS_KEY = 'mootool-next-tauri:settings'
@@ -38,6 +40,7 @@ export function createSettingsApi(
   return {
     get: () => invokeCommand<AppSettings>('get_settings'),
     update: (settings) => invokeCommand<AppSettings>('update_settings', { settings }),
+    updateCommandPalette: (operation, legacy) => invokeCommand<AppSettings>('update_command_palette', { operation, legacy }),
     reset: () => invokeCommand<AppSettings>('reset_settings'),
     openWindow: (category) => category
       ? invokeCommand<void>('open_settings_window', { category })
@@ -59,6 +62,7 @@ function loadBrowserSettings(): AppSettings {
     return {
       ...defaults,
       ...parsed,
+      commandPalette: parsed.commandPalette && normalizeCommandPaletteState(parsed.commandPalette),
       general: {
         ...defaults.general,
         ...parsed.general,
@@ -91,11 +95,13 @@ function loadBrowserSettings(): AppSettings {
   }
 }
 
-function saveBrowserSettings(settings: AppSettings): AppSettings {
+function saveBrowserSettings(settings: AppSettings, palette?: CommandPaletteState): AppSettings {
+  const current = loadBrowserSettings()
   const saved = {
     ...settings,
+    commandPalette: palette ?? current.commandPalette,
     schemaVersion: SETTINGS_SCHEMA_VERSION,
-    revision: loadBrowserSettings().revision + 1,
+    revision: current.revision + 1,
     layout: {
       ...settings.layout,
       customGroups: normalizeCustomGroups(settings.layout.customGroups),
@@ -128,6 +134,13 @@ function createBrowserSettingsApi(): SettingsApi {
   return {
     get: async () => loadBrowserSettings(),
     update: async (settings) => saveBrowserSettings(settings),
+    updateCommandPalette: async (operation, legacy) => {
+      const current = loadBrowserSettings()
+      const preferences = current.commandPalette ?? legacy
+      return saveBrowserSettings(current, operation.type === 'initialize'
+        ? normalizeCommandPaletteState(preferences)
+        : updateCommandPaletteState(preferences, operation))
+    },
     reset: async () => saveBrowserSettings(defaultAppSettings()),
     openWindow: async (category) => {
       const query = new URLSearchParams(window.location.search)
