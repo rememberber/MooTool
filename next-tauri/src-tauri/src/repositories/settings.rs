@@ -50,6 +50,7 @@ impl SettingsRepository {
 
     fn persist(&self, mut next: AppSettings, restore_palette: bool) -> Result<AppSettings, String> {
         next.schema_version = SETTINGS_SCHEMA_VERSION;
+        next.tools.normalize_translation();
         next.validate()?;
 
         let mut current = self
@@ -182,6 +183,9 @@ fn migrate_settings(mut settings: AppSettings) -> Result<(AppSettings, bool), St
             ));
         }
     };
+    let previous = settings.tools.clone();
+    settings.tools.normalize_translation();
+    let migrated = migrated || previous != settings.tools;
     Ok((settings, migrated))
 }
 
@@ -399,6 +403,25 @@ mod tests {
         let cleared = reopened.snapshot().command_palette.unwrap();
         assert!(cleared.recent_action_ids.is_empty());
         assert_eq!(cleared.pinned_action_ids, ["timestamp"]);
+    }
+
+    #[test]
+    fn normalizes_legacy_translation_names_in_current_settings_and_on_save() {
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join(SETTINGS_FILE_NAME);
+        fs::write(&path, r#"{"schemaVersion":13,"tools":{"translationProvider":"bing","translationSourceLang":"English","translationTargetLang":"英语"}}"#).unwrap();
+        let repository = SettingsRepository::open(path.clone()).unwrap();
+        let mut settings = repository.snapshot();
+        assert_eq!(settings.tools.translation_source_lang, "auto");
+        assert_eq!(settings.tools.translation_target_lang, "en");
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["tools"]["translationTargetLang"], "en");
+        settings.tools.translation_provider = "deepl".into();
+        settings.tools.translation_source_lang = "en".into();
+        settings.tools.translation_target_lang = "粤语".into();
+        let next = repository.replace(settings).unwrap();
+        assert_eq!(next.tools.translation_source_lang, "auto");
+        assert_eq!(next.tools.translation_target_lang, "en");
     }
 
     #[test]

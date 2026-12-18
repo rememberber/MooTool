@@ -20,6 +20,7 @@ import {
   type SettingsListener,
   type UnlistenSettings
 } from '../contracts/settings'
+import { supportedTranslationDefaults } from '../contracts/translationLanguages'
 import { normalizeCommandPaletteState, updateCommandPaletteState, type CommandPaletteState } from '../contracts/commandPalette'
 
 export const LEGACY_PALETTE_KEY = 'mootool-next-tauri:command-palette'
@@ -50,6 +51,12 @@ export function createSettingsApi(
       (event) => listener(event.payload)
     )
   }
+}
+
+function normalizeTools(tools: AppSettings['tools']): AppSettings['tools'] {
+  const provider = tools.translationProvider
+  const translationProvider = provider === 'deepl' || provider === 'bing' ? provider : 'google'
+  return { ...tools, translationProvider, ...supportedTranslationDefaults({ ...tools, translationProvider }) }
 }
 
 function loadBrowserSettings(): AppSettings {
@@ -87,7 +94,7 @@ function loadBrowserSettings(): AppSettings {
       data: normalizeDataSettings(parsed.data),
       vault: normalizeVaultSettings(parsed.vault),
       shortcuts: normalizeShortcutSettings(parsed.shortcuts),
-      tools: { ...defaults.tools, ...tools },
+      tools: normalizeTools({ ...defaults.tools, ...tools }),
       schemaVersion: SETTINGS_SCHEMA_VERSION
     }
   } catch {
@@ -99,6 +106,7 @@ function saveBrowserSettings(settings: AppSettings, palette?: CommandPaletteStat
   const current = loadBrowserSettings()
   const saved = {
     ...settings,
+    tools: normalizeTools(settings.tools),
     commandPalette: palette ?? current.commandPalette,
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     revision: current.revision + 1,

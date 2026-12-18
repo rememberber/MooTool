@@ -33,7 +33,7 @@ use crate::{
             normalize_pane_sizes, sql_dialect_valid, valid_custom_group_id,
             valid_custom_group_name,
         },
-        translation::TranslationProvider,
+        translation::{TranslationProvider, language_code, normalize_language_pair},
         vault::VaultChangedEvent,
     },
     repositories::{
@@ -100,11 +100,51 @@ struct SafeSettingsPatch {
     show_separators: Option<bool>,
     show_recent: Option<bool>,
     tool_preferences: ToolPreferences,
+    translation_preferences: TranslationPreferences,
     hidden_navigation_tool_ids: Option<Vec<String>>,
     custom_groups: Vec<CustomToolGroup>,
     editor_font_size: Option<u8>,
     workspace: WorkspacePreferences,
     vault_auto_commit: Option<bool>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct TranslationPreferences {
+    provider: Option<String>,
+    source: Option<&'static str>,
+    target: Option<&'static str>,
+    timeout_ms: Option<u32>,
+}
+
+impl TranslationPreferences {
+    fn from_electron(settings: &Value) -> Self {
+        let language = |key| json_string(settings, &["tools", key]).and_then(language_code);
+        Self {
+            provider: json_string(settings, &["tools", "translationProvider"])
+                .filter(|value| matches!(*value, "google" | "bing" | "deepl"))
+                .map(str::to_owned),
+            source: language("translationSourceLang"),
+            target: language("translationTargetLang").filter(|value| *value != "auto"),
+            timeout_ms: json_u64(settings, &["network", "translationTimeoutMs"])
+                .map(|value| value.clamp(1_000, 120_000) as u32),
+        }
+    }
+
+    fn apply(&self, settings: &mut AppSettings) {
+        if let Some(provider) = &self.provider {
+            settings.tools.translation_provider.clone_from(provider);
+        }
+        if let Some(source) = self.source {
+            settings.tools.translation_source_lang = source.into();
+        }
+        if let Some(target) = self.target {
+            settings.tools.translation_target_lang = target.into();
+        }
+        if let Some(timeout_ms) = self.timeout_ms {
+            settings.network.translation_timeout_ms = timeout_ms;
+        }
+        settings.tools.normalize_translation();
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -309,6 +349,7 @@ impl SafeSettingsPatch {
             && self.show_separators.is_none()
             && self.show_recent.is_none()
             && self.tool_preferences == ToolPreferences::default()
+            && self.translation_preferences == TranslationPreferences::default()
             && self.hidden_navigation_tool_ids.is_none()
             && self.editor_font_size.is_none()
             && self.workspace == WorkspacePreferences::default()
@@ -362,6 +403,7 @@ impl SafeSettingsPatch {
             settings.layout.hidden_navigation_tool_ids = value;
         }
         self.tool_preferences.apply(settings);
+        self.translation_preferences.apply(settings);
         self.workspace.apply(settings);
         if let Some(value) = self.editor_font_size {
             settings.editor.json_font_size = value;
@@ -871,6 +913,15 @@ fn scan_resolved_source(
                 ..
             }
         );
+    let repair_translation = settings_patch.translation_preferences
+        != TranslationPreferences::default()
+        && matches!(
+            status,
+            ProductImportStatus::Imported {
+                translation_preferences: false,
+                ..
+            }
+        );
     let repair_bmp = !bmp_files.is_empty() && previous != fingerprint;
     let has_http = records.database.has_http();
     let has_notes = !quick_notes.is_empty() || !records.quick_notes.is_empty();
@@ -918,7 +969,8 @@ fn scan_resolved_source(
         || repair_java_json
         || repair_conversions
         || repair_bmp
-        || repair_preferences;
+        || repair_preferences
+        || repair_translation;
     if repair {
         records.database.keep(
             repair_http,
@@ -953,6 +1005,11 @@ fn scan_resolved_source(
             json_vault.database_documents.clear();
         }
         settings_patch = SafeSettingsPatch {
+            translation_preferences: if repair_translation {
+                settings_patch.translation_preferences
+            } else {
+                TranslationPreferences::default()
+            },
             tool_preferences: if repair_preferences {
                 settings_patch.tool_preferences
             } else {
@@ -962,6 +1019,8 @@ fn scan_resolved_source(
         };
     }
 
+    records.translation_preferences =
+        settings_patch.translation_preferences != TranslationPreferences::default();
     records.tool_preferences = settings_patch.tool_preferences != ToolPreferences::default();
     records.vault_files = json_vault.files.len();
     records.vault_folders = json_vault.folders.len();
@@ -977,6 +1036,9 @@ fn scan_resolved_source(
         return Err("source contains too many importable records".into());
     }
     let mut warnings = vec!["secretsSkipped".into(), "sourceRemainsReadOnly".into()];
+    if records.translation_preferences {
+        warnings.push("translationPreferences".into());
+    }
     if settings_patch.workspace != WorkspacePreferences::default() || records.tool_preferences {
         warnings.push("workspacePreferences".into());
     }
@@ -1976,6 +2038,7 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         show_separators: json_bool(settings, &["layout", "showSeparators"]),
         show_recent: json_bool(settings, &["layout", "showRecent"]),
         tool_preferences: ToolPreferences::from_electron(&document, settings),
+        translation_preferences: TranslationPreferences::from_electron(settings),
         hidden_navigation_tool_ids: json_string_array(
             settings,
             &["layout", "hiddenNavigationToolIds"],
@@ -2181,29 +2244,6 @@ fn read_limited_file(path: &Path, maximum: u64) -> Result<Vec<u8>, String> {
     }
     fs::read(path)
         .map_err(|error| format!("failed to read source file {}: {error}", path.display()))
-}
-
-fn normalize_language_pair(source: &str, target: &str) -> (String, String) {
-    let source = normalize_language_code(source, "auto");
-    let mut target = normalize_language_code(target, "zh-CN");
-    if source == target {
-        target = if source == "en" { "zh-CN" } else { "en" }.into();
-    }
-    (source, target)
-}
-
-fn normalize_language_code(value: &str, fallback: &str) -> String {
-    let value = value.trim().replace('_', "-");
-    if value.is_empty()
-        || value.len() > 16
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-    {
-        fallback.into()
-    } else {
-        value
-    }
 }
 
 fn normalize_tool_id(value: &str) -> String {
@@ -3375,6 +3415,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                translation_preferences: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -3541,6 +3582,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                translation_preferences: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -3635,6 +3677,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                translation_preferences: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -3673,6 +3716,7 @@ mod tests {
                     json_vault: false,
                     java_database_json: false,
                     java_conversion_history: false,
+                    translation_preferences: false,
                     tool_preferences: false,
                     tool_drafts: false,
                 }
@@ -3830,6 +3874,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                translation_preferences: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -3888,6 +3933,7 @@ mod tests {
                 json_vault: false,
                 java_database_json: false,
                 java_conversion_history: false,
+                translation_preferences: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -4028,6 +4074,101 @@ mod tests {
         )
         .unwrap();
         assert!(invalid.preferences_are_empty());
+    }
+
+    #[test]
+    fn supplements_translation_preferences_once_without_replaying_other_settings_or_records() {
+        let source = tempfile::tempdir().unwrap();
+        let config = source.path().join("mootool-next.json");
+        let input = r#"{"settings":{
+            "tools":{"translationProvider":"bing","translationSourceLang":" 英語 ","translationTargetLang":"ja","qrCodeSize":480,"deeplApiKey":"secret"},
+            "network":{"translationTimeoutMs":125000,"proxyEnabled":true,"proxyHost":"foreign","proxyPassword":"secret"}
+        }}"#;
+        fs::write(&config, input).unwrap();
+        let database = source.path().join("MooToolNext.db");
+        Connection::open(&database).unwrap().execute_batch("
+            CREATE TABLE t_translation_word(id INTEGER PRIMARY KEY, source_text, target_text, source_lang, target_lang, remark, create_time, modified_time);
+            INSERT INTO t_translation_word VALUES (1, 'hello', 'こんにちは', '英语', '日本語', '', NULL, NULL);
+            CREATE TABLE t_translation_history(id INTEGER PRIMARY KEY, source_text, target_text, source_lang, target_lang, translator_type, create_time);
+            INSERT INTO t_translation_history VALUES (2, 'a', 'b', 'English', '英语', 'BING', NULL);
+        ").unwrap();
+        let before = fs::read(&database).unwrap();
+        let repository = LocalDataRepository::open_in_memory().unwrap();
+        let product = ProductImportSource::NextElectron;
+        let scan = || scan_resolved_source(source.path(), &repository, product, None, &[]).unwrap();
+        let mut old = scan();
+        assert!(old.records.translation_preferences);
+        assert!(old.records.tool_preferences);
+        let word = &old.records.translation_words[0];
+        assert_eq!(
+            (word.source_lang.as_str(), word.target_lang.as_str()),
+            ("en", "jp")
+        );
+        let history = &old.records.translation_history[0];
+        assert_eq!(
+            (history.source_lang.as_str(), history.target_lang.as_str()),
+            ("auto", "en")
+        );
+
+        // Simulate the release that only recorded toolPreferences.
+        old.records.translation_preferences = false;
+        let fingerprint = &old.preview.fingerprint;
+        repository
+            .import_product_records(product.id(), "/source", fingerprint, old.records, 500, 1)
+            .unwrap();
+        let repair = scan();
+        assert!(!repair.preview.already_imported);
+        assert_eq!(repair.preview.items.total(), 1);
+        assert_eq!(repair.preview.items.settings, 1);
+        assert!(
+            repair
+                .preview
+                .warnings
+                .iter()
+                .any(|value| value == "translationPreferences")
+        );
+        assert!(!repair.records.tool_preferences);
+        let mut target = AppSettings::default();
+        target.tools.qr_code_size = 640;
+        repair.settings_patch.apply(&mut target);
+        target.validate().unwrap();
+        assert_eq!(target.tools.qr_code_size, 640);
+        assert_eq!(target.tools.translation_provider, "bing");
+        assert_eq!(target.tools.translation_source_lang, "en");
+        assert_eq!(target.tools.translation_target_lang, "jp");
+        assert_eq!(target.network.translation_timeout_ms, 120_000);
+        assert!(!target.network.proxy_enabled);
+        assert!(target.network.proxy_host.is_empty());
+        assert!(!serde_json::to_string(&target).unwrap().contains("secret"));
+        let stale = scan();
+        repository
+            .import_product_records(product.id(), "/source", fingerprint, repair.records, 500, 2)
+            .unwrap();
+        assert!(scan().preview.already_imported);
+        assert!(
+            repository
+                .import_product_records(product.id(), "/source", fingerprint, stale.records, 500, 3)
+                .is_err()
+        );
+        assert_eq!(repository.list_translation_words("").unwrap().len(), 1);
+        assert_eq!(repository.list_translation_history("").unwrap().len(), 1);
+        assert_eq!(fs::read_to_string(config).unwrap(), input);
+        assert_eq!(fs::read(database).unwrap(), before);
+    }
+
+    #[test]
+    fn ignores_unknown_translation_preferences_and_preserves_missing_fields() {
+        let invalid = parse_electron_settings(br#"{"tools":{"translationProvider":"unknown","translationSourceLang":"bad","translationTargetLang":"auto","deeplApiKey":"secret"}} "#).unwrap();
+        assert!(invalid.preferences_are_empty());
+        let patch =
+            parse_electron_settings(br#"{"tools":{"translationTargetLang":"zh-Hant"}}"#).unwrap();
+        let mut settings = AppSettings::default();
+        settings.tools.translation_provider = "bing".into();
+        settings.tools.translation_source_lang = "en".into();
+        patch.apply(&mut settings);
+        assert_eq!(settings.tools.translation_provider, "bing");
+        assert_eq!(settings.tools.translation_source_lang, "en");
+        assert_eq!(settings.tools.translation_target_lang, "cht");
     }
 
     #[test]

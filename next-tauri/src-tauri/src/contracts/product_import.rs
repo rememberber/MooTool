@@ -111,5 +111,6 @@ pub enum ProductImportStatus {
         java_database_json: bool,
         java_conversion_history: bool,
         tool_preferences: bool,
+        translation_preferences: bool,
     },
 }

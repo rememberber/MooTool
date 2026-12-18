@@ -201,6 +201,7 @@ function warningText(warning: string, t: ReturnType<typeof useI18n>['t']): strin
   const known: Record<string, Parameters<typeof t>[0]> = {
     secretsSkipped: 'settings.importWarningSecrets',
     workspacePreferences: 'settings.importWarningWorkspace',
+    translationPreferences: 'settings.importWarningTranslation',
     httpContents: 'settings.importWarningHttpContents',
     invalidToolDraft: 'settings.importWarningInvalidToolDraft',
     missingDataOnly: 'settings.importWarningMissingDataOnly',

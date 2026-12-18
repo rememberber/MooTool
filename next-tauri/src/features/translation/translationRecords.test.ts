@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { listStoredTranslationHistory, listStoredTranslationWords, saveStoredTranslationWord } from './translationRecords'
 
 describe('translation records', () => {
+  it('updates a word stored with translated language names without creating duplicates', () => {
+    const legacy = { id: 27, sourceText: 'hello', targetText: 'old', sourceLang: 'English', targetLang: '日本語',
+      remark: '', createTime: '2026-10-21 05:00:00', modifiedTime: '2026-10-21 05:00:00' }
+    const updated = saveStoredTranslationWord([legacy], { sourceText: 'hello', targetText: 'こんにちは', sourceLang: 'en', targetLang: 'ja', remark: '' })
+    expect(updated).toMatchObject({ id: 27, createTime: legacy.createTime, sourceLang: 'en', targetLang: 'jp', targetText: 'こんにちは' })
+    expect(listStoredTranslationWords([legacy])[0]).toMatchObject({ sourceLang: 'en', targetLang: 'jp' })
+    expect(legacy.targetLang).toBe('日本語')
+  })
+
   it('updates the same source and language pair and searches with SQL LIKE', () => {
     const created = saveStoredTranslationWord([], { sourceText: ' hello ', targetText: '你好', sourceLang: 'en', targetLang: 'zh-CN', remark: 'greeting' }, new Date('2026-10-21T04:05:06'))
     const updated = saveStoredTranslationWord([created], { sourceText: 'hello', targetText: '您好', sourceLang: 'en', targetLang: 'zh-CN', remark: 'greeting' }, new Date('2026-10-21T05:00:00'))

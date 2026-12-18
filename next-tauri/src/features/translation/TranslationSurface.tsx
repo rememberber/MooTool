@@ -99,9 +99,16 @@ export function TranslationSurface() {
   useOperationRestore('translation', (entry) => {
     const metadata = parseOperationMetadata(entry)
     restore(entry.inputText, entry.outputText)
-    if (typeof metadata.sourceLang === 'string') setSourceLang(metadata.sourceLang)
-    if (typeof metadata.targetLang === 'string') setTargetLang(metadata.targetLang)
-    if (metadata.provider === 'google' || metadata.provider === 'bing' || metadata.provider === 'deepl') setProvider(metadata.provider)
+    const restoredProvider = metadata.provider === 'google' || metadata.provider === 'bing' || metadata.provider === 'deepl'
+      ? metadata.provider : provider
+    const pair = supportedTranslationDefaults({
+      translationProvider: restoredProvider,
+      translationSourceLang: typeof metadata.sourceLang === 'string' ? metadata.sourceLang : sourceLang,
+      translationTargetLang: typeof metadata.targetLang === 'string' ? metadata.targetLang : targetLang
+    })
+    setProvider(restoredProvider)
+    setSourceLang(pair.translationSourceLang)
+    setTargetLang(pair.translationTargetLang)
   }, settingsReady)
 
   async function translate(value: string) {

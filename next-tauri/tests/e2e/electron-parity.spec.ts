@@ -1760,7 +1760,7 @@ test('Electron import previews and reports restored files, history and favorites
         databaseFound: true, settingsFound: true, alreadyImported: false,
         items: { settings: 1, customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
           quickNoteAttachments: 2, toolHistory: 3, toolDrafts: 2, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
-        totalItems: 25, warnings: ['workspacePreferences', 'httpContents', 'invalidToolDraft']
+        totalItems: 25, warnings: ['workspacePreferences', 'translationPreferences', 'httpContents', 'invalidToolDraft']
       };
       productImportApi.chooseSourceDirectory = async () => source;
       productImportApi.preview = async () => preview;
@@ -1793,6 +1793,7 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview.getByText('JSON Vault files', { exact: false }).locator('strong')).toHaveText('2')
   await expect(preview.getByText('JSON Vault folders', { exact: false }).locator('strong')).toHaveText('1')
   await expect(preview).toContainText('pane, editor, file tree, QR code and random string settings')
+  await expect(preview).toContainText('The local DeepL key is preserved')
   await expect(preview).toContainText('Favorites, pinned commands and recent items are merged.')
   await expect(preview).toContainText('including headers, cookies, and bodies')
   await expect(preview).toContainText('Some tool drafts are invalid or exceed 1 MiB and will be skipped.')
@@ -6351,6 +6352,45 @@ test('Translation keeps the Electron toolbar and editor bounds at desktop and co
   expect(await result.boundingBox()).toMatchObject({ x: 0, width: 520 })
 })
 
+test('Translation normalizes legacy settings and restored languages without sending saved text', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US' },
+      network: { translationTimeoutMs: 120000 },
+      tools: { translationProvider: 'bing', translationSourceLang: 'English', translationTargetLang: '英语' }
+    }))
+  })
+  await page.route('**/src/platform/api/translationApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      translationApi.translate = async request => {
+        document.documentElement.dataset.request = [request.sourceLang, request.targetLang, request.timeoutMs].join('/');
+        return { text: 'Translated', provider: request.preferredProvider, fallbackUsed: false };
+      };
+    ` })
+  })
+  await page.goto('/?surface=translation')
+  const source = page.getByRole('combobox', { name: 'Source language' })
+  const target = page.getByRole('combobox', { name: 'Target language' })
+  await expect(source).toHaveValue('auto')
+  await expect(target).toHaveValue('en')
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+    detail: {
+      toolId: 'translation', inputText: '復元', outputText: '還原',
+      metadataJson: JSON.stringify({ sourceLang: '日本語', targetLang: 'zh-TW', provider: 'bing' })
+    }
+  })))
+  await expect(source).toHaveValue('jp')
+  await expect(target).toHaveValue('cht')
+  await page.clock.runFor(650)
+  await expect(page.locator('html')).not.toHaveAttribute('data-request')
+  await expect(page.locator('.translation-result .cm-content')).toHaveText('還原')
+  await page.locator('.translation-source-editor .cm-content').fill('入力')
+  await page.clock.runFor(650)
+  await expect(page.locator('html')).toHaveAttribute('data-request', 'jp/cht/120000')
+})
+
 test('Translation cancels pending DeepL key checks and follows language preferences from another window', async ({ page }) => {
   await page.clock.install()
   await page.route('**/src/platform/api/credentialApi.ts', async route => {
@@ -6429,7 +6469,7 @@ test('Translation records keep the latest search, preserve edits and restore the
     const rows = [
       { id: 1, sourceText: 'Alpha phrase', targetText: 'Alpha result', sourceLang: 'en', targetLang: 'de' },
       { id: 2, sourceText: 'Beta phrase', targetText: 'Beta result', sourceLang: 'en', targetLang: 'fra' },
-      { id: 3, sourceText: 'Gamma phrase', targetText: 'Gamma result', sourceLang: 'jp', targetLang: 'en' }
+      { id: 3, sourceText: 'Gamma phrase', targetText: 'Gamma result', sourceLang: 'ja', targetLang: '英语' }
     ]
     localStorage.setItem('mootool-next-tauri:translation-words:v2', JSON.stringify(rows.map((row) => ({
       ...row, createTime, modifiedTime: createTime, remark: 'Original note'
@@ -6511,6 +6551,8 @@ test('Translation records keep the latest search, preserve edits and restore the
   await history.getByRole('button', { name: /Gamma phrase/ }).click()
   await page.clock.runFor(650)
   await expect(page.locator('.translation-result .cm-content')).toHaveText('Gamma result')
+  await expect(page.getByRole('combobox', { name: 'Source language' })).toHaveValue('jp')
+  await expect(page.getByRole('combobox', { name: 'Target language' })).toHaveValue('en')
   await expect(page.locator('html')).toHaveAttribute('data-translation-request', 'Beta phrase')
 
   await page.getByRole('tab', { name: 'History', exact: true }).click()

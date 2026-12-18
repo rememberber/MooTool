@@ -726,6 +726,31 @@ pub struct ToolSettings {
     pub translation_target_lang: String,
 }
 
+impl ToolSettings {
+    pub(crate) fn normalize_translation(&mut self) {
+        if !matches!(
+            self.translation_provider.as_str(),
+            "google" | "bing" | "deepl"
+        ) {
+            self.translation_provider = "google".into();
+        }
+        let (mut source, mut target) = super::translation::normalize_language_pair(
+            &self.translation_source_lang,
+            &self.translation_target_lang,
+        );
+        if self.translation_provider == "deepl" {
+            if matches!(target.as_str(), "yue" | "wyw") {
+                target = "en".into();
+            }
+            if matches!(source.as_str(), "yue" | "wyw") || source == target {
+                source = "auto".into();
+            }
+        }
+        self.translation_source_lang = source;
+        self.translation_target_lang = target;
+    }
+}
+
 impl Default for ToolSettings {
     fn default() -> Self {
         Self {

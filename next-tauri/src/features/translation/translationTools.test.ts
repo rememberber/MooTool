@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { translationLanguageLabel } from '../../platform/contracts/translationLanguages'
+import { normalizeTranslationLanguagePair, supportedTranslationDefaults, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { alternateTargetLanguage, includesTranslationQuery } from './translationTools'
 
 describe('translation tools', () => {
@@ -9,6 +9,27 @@ describe('translation tools', () => {
     expect(translationLanguageLabel('unknown', 'en-US')).toBe('unknown')
     expect(alternateTargetLanguage('zh-CN')).toBe('en')
     expect(alternateTargetLanguage('en')).toBe('zh-CN')
+  })
+
+  it('round trips every translation language label in all three UI languages', () => {
+    expect(translationLanguageCodes).toHaveLength(29)
+    for (const code of translationLanguageCodes) {
+      for (const locale of ['zh-CN', 'en-US', 'ja-JP'] as const) {
+        const name = translationLanguageLabel(code, locale)
+        const pair = normalizeTranslationLanguagePair(name, alternateTargetLanguage(code))
+        expect(pair.sourceLang).toBe(code)
+      }
+    }
+  })
+
+  it('normalizes old language names and aliases before checking the provider', () => {
+    expect(normalizeTranslationLanguagePair('English', '英语')).toEqual({ sourceLang: 'auto', targetLang: 'en' })
+    expect(normalizeTranslationLanguagePair('JA', ' zh_Hant ')).toEqual({ sourceLang: 'jp', targetLang: 'cht' })
+    expect(normalizeTranslationLanguagePair('bad', 'auto-detect')).toEqual({ sourceLang: 'auto', targetLang: 'zh-CN' })
+    expect(normalizeTranslationLanguagePair('lzh', 'zh-Hans')).toEqual({ sourceLang: 'wyw', targetLang: 'zh-CN' })
+    expect(supportedTranslationDefaults({
+      translationProvider: 'deepl', translationSourceLang: 'English', translationTargetLang: '広東語'
+    })).toEqual({ translationSourceLang: 'auto', translationTargetLang: 'en' })
   })
 
   it('searches source, target, language, and remarks', () => {

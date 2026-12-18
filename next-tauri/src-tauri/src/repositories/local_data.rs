@@ -24,7 +24,7 @@ use crate::contracts::{
         SavedHttpRequest, validate_saved_http_request,
     },
     product_import::{ProductImportCounts, ProductImportSource, ProductImportStatus},
-    translation::TranslationProvider,
+    translation::{TranslationProvider, normalize_language_pair},
 };
 
 pub const DATABASE_FILE_NAME: &str = "mootool-tauri.sqlite3";
@@ -47,6 +47,7 @@ pub struct ProductImportRecords {
     pub(crate) tool_drafts: Vec<tool_draft::Draft>,
     pub repair_from: Option<String>,
     pub tool_preferences: bool,
+    pub translation_preferences: bool,
     pub quick_note_files: QuickNoteBackup,
     pub vault_files: usize,
     pub vault_folders: usize,
@@ -1298,8 +1299,10 @@ impl LocalDataRepository {
 
     pub fn save_translation_word(
         &self,
-        input: SaveTranslationWordInput,
+        mut input: SaveTranslationWordInput,
     ) -> Result<TranslationWord, String> {
+        (input.source_lang, input.target_lang) =
+            normalize_language_pair(&input.source_lang, &input.target_lang);
         let source_text = input.source_text.trim();
         validate_translation_word_fields(
             source_text,
@@ -1312,17 +1315,29 @@ impl LocalDataRepository {
         let connection = self.lock()?;
         let existing = match id {
             Some(id) => connection
-                .query_row("SELECT id FROM t_translation_word WHERE id = ?1", [id], |row| row.get::<_, i64>(0))
-                .optional()
-                .map_err(database_error)?,
-            None => connection
                 .query_row(
-                    "SELECT id FROM t_translation_word WHERE source_text = ?1 AND source_lang = ?2 AND target_lang = ?3",
-                    params![source_text, input.source_lang, input.target_lang],
+                    "SELECT id FROM t_translation_word WHERE id = ?1",
+                    [id],
                     |row| row.get::<_, i64>(0),
                 )
                 .optional()
                 .map_err(database_error)?,
+            None => {
+                // A legacy entry may store a localized name or an ISO alias.
+                let mut statement = connection.prepare(
+                    "SELECT id, source_lang, target_lang FROM t_translation_word WHERE source_text = ?1 ORDER BY id DESC",
+                ).map_err(database_error)?;
+                let mut rows = statement.query([source_text]).map_err(database_error)?;
+                let mut found = None;
+                while let Some(row) = rows.next().map_err(database_error)? {
+                    let (source, target) = row_language_pair(row, 1).map_err(database_error)?;
+                    if source == input.source_lang && target == input.target_lang {
+                        found = Some(row.get::<_, i64>(0).map_err(database_error)?);
+                        break;
+                    }
+                }
+                found
+            }
         };
         let now = sqlite_date_now();
         let saved_id = if let Some(id) = existing {
@@ -1395,8 +1410,10 @@ impl LocalDataRepository {
 
     pub fn save_translation_history(
         &self,
-        input: SaveTranslationHistoryInput,
+        mut input: SaveTranslationHistoryInput,
     ) -> Result<TranslationHistory, String> {
+        (input.source_lang, input.target_lang) =
+            normalize_language_pair(&input.source_lang, &input.target_lang);
         validate_translation_word_fields(
             &input.source_text,
             &input.target_text,
@@ -1720,7 +1737,7 @@ impl LocalDataRepository {
                     .images
                     .iter()
                     .all(|image| image.mime_type == "image/bmp");
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_drafts, tool_favorites, json_vault, java_database_json, java_conversion_history, tool_preferences }
+            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_drafts, tool_favorites, json_vault, java_database_json, java_conversion_history, tool_preferences, translation_preferences }
                 if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
                     && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
                     && (!repairs_drafts || !tool_drafts)
@@ -1728,7 +1745,8 @@ impl LocalDataRepository {
                     && (!repairs_java_database_json || !java_database_json)
                     && (!repairs_conversions || !java_conversion_history)
                     && (!records.tool_preferences || !tool_preferences)
-                    && (repairs_http || repairs_notes || repairs_history || repairs_drafts || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions || repairs_bmp || records.tool_preferences));
+                    && (!records.translation_preferences || !translation_preferences)
+                    && (repairs_http || repairs_notes || repairs_history || repairs_drafts || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions || repairs_bmp || records.tool_preferences || records.translation_preferences));
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1933,6 +1951,9 @@ impl LocalDataRepository {
             if repairs_conversions {
                 report["javaConversionHistory"] = serde_json::json!(imported_conversions);
             }
+        }
+        if records.translation_preferences {
+            report["translationPreferences"] = serde_json::Value::Bool(true);
         }
         if records.tool_preferences {
             report["toolPreferences"] = serde_json::Value::Bool(true);
@@ -2546,7 +2567,8 @@ fn product_import_status(
                 COALESCE(json_extract(report_json, '$.javaDatabaseJsonFiles') > 0, 0),
                 json_type(report_json, '$.javaConversionHistory') IS NOT NULL,
                 json_type(report_json, '$.toolDrafts') IS NOT NULL,
-                COALESCE(json_type(report_json, '$.toolPreferences') = 'true', 0)
+                COALESCE(json_type(report_json, '$.toolPreferences') = 'true', 0),
+                COALESCE(json_type(report_json, '$.translationPreferences') = 'true', 0)
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
             |row| {
@@ -2560,6 +2582,7 @@ fn product_import_status(
                     java_conversion_history: row.get(6)?,
                     tool_drafts: row.get(7)?,
                     tool_preferences: row.get(8)?,
+                    translation_preferences: row.get(9)?,
                 })
             },
         )
@@ -2797,13 +2820,23 @@ struct LegacyHttpHistory {
     response: HttpResponseData,
 }
 
+fn row_language_pair(row: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<(String, String)> {
+    let source: Option<String> = row.get(offset)?;
+    let target: Option<String> = row.get(offset + 1)?;
+    Ok(normalize_language_pair(
+        source.as_deref().unwrap_or_default(),
+        target.as_deref().unwrap_or_default(),
+    ))
+}
+
 fn map_translation_word(row: &rusqlite::Row<'_>) -> rusqlite::Result<TranslationWord> {
+    let (source_lang, target_lang) = row_language_pair(row, 3)?;
     Ok(TranslationWord {
         id: row.get(0)?,
         source_text: row.get(1)?,
         target_text: row.get(2)?,
-        source_lang: row.get(3)?,
-        target_lang: row.get(4)?,
+        source_lang,
+        target_lang,
         remark: row.get(5)?,
         create_time: row.get(6)?,
         modified_time: row.get(7)?,
@@ -2812,12 +2845,13 @@ fn map_translation_word(row: &rusqlite::Row<'_>) -> rusqlite::Result<Translation
 
 fn map_translation_history(row: &rusqlite::Row<'_>) -> rusqlite::Result<TranslationHistory> {
     let translator_type: String = row.get(5)?;
+    let (source_lang, target_lang) = row_language_pair(row, 3)?;
     Ok(TranslationHistory {
         id: row.get(0)?,
         source_text: row.get(1)?,
         target_text: row.get(2)?,
-        source_lang: row.get(3)?,
-        target_lang: row.get(4)?,
+        source_lang,
+        target_lang,
         translator_type: provider_from_stored(&translator_type),
         create_time: row.get(6)?,
     })
@@ -3717,6 +3751,43 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_legacy_translation_languages_when_reading_and_updating_words() {
+        let repository = LocalDataRepository::open_in_memory().unwrap();
+        repository.lock().unwrap().execute_batch("
+            INSERT INTO t_translation_word VALUES (17, 'hello', 'old', 'English', '日语', '', '2026-01-01', '2026-01-01');
+            INSERT INTO t_translation_history VALUES (3, 'test', 'old', 'zh_Hant', 'ja', 'GOOGLE', '2026-01-01');
+            INSERT INTO t_translation_history VALUES (4, 'bad', 'old', NULL, 'auto', 'GOOGLE', '2026-01-02');
+        ").unwrap();
+        let word = repository.list_translation_words("").unwrap().remove(0);
+        assert_eq!(
+            (word.source_lang.as_str(), word.target_lang.as_str()),
+            ("en", "jp")
+        );
+        let saved = repository
+            .save_translation_word(SaveTranslationWordInput {
+                id: None,
+                source_text: "hello".into(),
+                target_text: "こんにちは".into(),
+                source_lang: "英语".into(),
+                target_lang: "JA".into(),
+                remark: "updated".into(),
+            })
+            .unwrap();
+        assert_eq!(saved.id, 17);
+        assert_eq!(saved.target_lang, "jp");
+        assert_eq!(repository.list_translation_words("").unwrap().len(), 1);
+        let rows = repository.list_translation_history("").unwrap();
+        assert_eq!(
+            (rows[0].source_lang.as_str(), rows[0].target_lang.as_str()),
+            ("auto", "zh-CN")
+        );
+        assert_eq!(
+            (rows[1].source_lang.as_str(), rows[1].target_lang.as_str()),
+            ("cht", "jp")
+        );
+    }
+
+    #[test]
     fn persists_translation_words_history_and_limits_history() {
         let repository = LocalDataRepository::open_in_memory().expect("open repository");
         let saved = repository
@@ -3893,6 +3964,7 @@ mod tests {
                 json_vault: true,
                 java_database_json: false,
                 java_conversion_history: false,
+                translation_preferences: false,
                 tool_preferences: false,
                 tool_drafts: true,
             }

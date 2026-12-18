@@ -16,7 +16,9 @@ use crate::{
         error::AppResult,
         local_data::SaveTranslationHistoryInput,
         settings::NetworkSettings,
-        translation::{TranslationProvider, TranslationRequest, TranslationResult},
+        translation::{
+            TranslationProvider, TranslationRequest, TranslationResult, normalize_language_pair,
+        },
     },
     repositories::{local_data::LocalDataRepository, settings::SettingsRepository},
 };
@@ -108,6 +110,9 @@ pub async fn translate_text(
     settings: tauri::State<'_, SettingsRepository>,
     request: TranslationRequest,
 ) -> AppResult<TranslationResult> {
+    let mut request = request;
+    (request.source_lang, request.target_lang) =
+        normalize_language_pair(&request.source_lang, &request.target_lang);
     validate_request(&request)?;
     let cancelled = manager.register(&request.request_id)?;
     let request_id = request.request_id.clone();
@@ -611,14 +616,11 @@ fn validate_request(request: &TranslationRequest) -> Result<(), String> {
     if request.text.trim().is_empty() {
         return Err("translation text must not be empty".into());
     }
-    if !(1_000..=60_000).contains(&request.timeout_ms) {
-        return Err("translation timeout must be between 1 and 60 seconds".into());
+    if request.text.encode_utf16().count() > 50_000 {
+        return Err("translation text exceeds 50000 characters".into());
     }
-    if !is_language(&request.source_lang, true)
-        || !is_language(&request.target_lang, false)
-        || request.source_lang == request.target_lang
-    {
-        return Err("invalid translation language selection".into());
+    if !(1_000..=120_000).contains(&request.timeout_ms) {
+        return Err("translation timeout must be between 1 and 120 seconds".into());
     }
     Ok(())
 }
@@ -683,41 +685,6 @@ fn is_translation_break(unit: u16) -> bool {
             | 0x3A
             | 0xFF1A
     ) || char::from_u32(u32::from(unit)).is_some_and(char::is_whitespace)
-}
-
-fn is_language(value: &str, include_auto: bool) -> bool {
-    (include_auto && value == "auto")
-        || matches!(
-            value,
-            "zh-CN"
-                | "cht"
-                | "en"
-                | "yue"
-                | "wyw"
-                | "jp"
-                | "kor"
-                | "fra"
-                | "spa"
-                | "th"
-                | "ara"
-                | "ru"
-                | "pt"
-                | "de"
-                | "it"
-                | "el"
-                | "nl"
-                | "pl"
-                | "bul"
-                | "est"
-                | "dan"
-                | "fin"
-                | "cs"
-                | "rom"
-                | "slo"
-                | "swe"
-                | "hu"
-                | "vie"
-        )
 }
 
 fn google_language(value: &str) -> &str {
@@ -790,6 +757,19 @@ mod tests {
             preferred_provider: TranslationProvider::Google,
             timeout_ms: 10_000,
         }
+    }
+
+    #[test]
+    fn translation_accepts_settings_timeout_range_and_electron_text_limit() {
+        let mut input = request(&"🙂".repeat(25_000));
+        input.timeout_ms = 120_000;
+        assert!(validate_request(&input).is_ok());
+        input.timeout_ms += 1;
+        assert!(validate_request(&input).is_err());
+        input.timeout_ms = 1_000;
+        assert!(validate_request(&input).is_ok());
+        input.text.push('a');
+        assert!(validate_request(&input).is_err());
     }
 
     #[test]
