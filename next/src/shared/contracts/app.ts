@@ -1,4 +1,5 @@
 import type { CommandActionId } from './commandPalette'
+import { digestAlgorithmIds } from './nativeFiles'
 
 export const toolIds = [
   'mootool',
@@ -32,6 +33,17 @@ export const toolIds = [
 ] as const
 
 export type ToolId = (typeof toolIds)[number]
+
+export const toolDestinations = {
+  crypto: ['Base64', 'Base32', ...digestAlgorithmIds],
+  encode: ['url', 'unicode', 'hex', 'ascii']
+} as const
+export type ToolDestination = (typeof toolDestinations)[keyof typeof toolDestinations][number]
+export type ToolNavigation = { destination: ToolDestination; sequence: number }
+
+export function isToolDestination(toolId: ToolId, value: unknown): value is ToolDestination {
+  return (toolId === 'crypto' || toolId === 'encode') && toolDestinations[toolId].some(id => id === value)
+}
 
 export function isToolId(value: unknown): value is ToolId {
   return typeof value === 'string' && toolIds.includes(value as ToolId)
@@ -78,6 +90,7 @@ export type ToolWorkspaceBounds = {
 
 export type ToolWindowStatus = {
   toolId: Exclude<ToolId, 'mootool'>
+  navigation?: ToolNavigation
   detached: boolean
   ready: boolean
   failed?: boolean

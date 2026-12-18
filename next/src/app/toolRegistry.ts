@@ -29,7 +29,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
-import { toolIds, type ToolId } from '@/shared/contracts/app'
+import { toolDestinations, toolIds, type ToolDestination, type ToolId } from '@/shared/contracts/app'
 import type { MessageKey } from '@/shared/i18n/messages'
 
 export { toolIds, type ToolId }
@@ -98,8 +98,8 @@ export const toolRegistry: ToolDefinition[] = [
   tool('host', 'network', 'app.nav.host', ServerCog, ['host', 'dns', '域名'], HostTool, 'parity-review'),
   tool('net', 'network', 'app.nav.net', Network, ['network', 'ip', 'ping', 'whois', '网络'], NetTool, 'parity-review'),
   tool('uaParse', 'network', 'app.nav.uaParse', CodeXml, ['ua', 'user-agent', 'browser', '浏览器', '分析'], UaParseTool, 'parity-review'),
-  tool('encode', 'encode', 'app.nav.encode', ArrowRightLeft, ['encode', 'decode', 'base64', 'url', '编码', '解码'], EncodeTool, 'parity-review'),
-  tool('crypto', 'encode', 'app.nav.crypto', LockKeyhole, ['crypto', 'hash', 'md5', 'sha', 'random', '加密', '随机'], CryptoTool, 'parity-review'),
+  tool('encode', 'encode', 'app.nav.encode', ArrowRightLeft, ['encode', 'decode', '编码', '解码', ...toolDestinations.encode], EncodeTool, 'parity-review'),
+  tool('crypto', 'encode', 'app.nav.crypto', LockKeyhole, ['crypto', 'hash', 'digest', '摘要', 'random', '加密', '随机', ...toolDestinations.crypto], CryptoTool, 'parity-review'),
   tool('regex', 'encode', 'app.nav.regex', Regex, ['regex', 'regexp', 'regular', '正则', '匹配'], RegexTool, 'parity-review'),
   tool('cron', 'encode', 'app.nav.cron', CalendarClock, ['cron', 'schedule', '定时', '表达式'], CronTool, 'parity-review'),
   tool('qrCode', 'encode', 'app.nav.qrCode', QrCode, ['qr', 'qrcode', '二维码', '条码'], QrCodeTool, 'parity-review'),
@@ -108,7 +108,7 @@ export const toolRegistry: ToolDefinition[] = [
   tool('translation', 'daily', 'app.nav.translation', Languages, ['translate', 'translation', 'word', '翻译', '单词'], TranslationTool, 'parity-review'),
   tool('calculator', 'daily', 'app.nav.calculator', Calculator, ['calculator', 'calc', 'math', '计算', '表达式'], CalculatorTool, 'parity-review'),
   tool('colorBoard', 'daily', 'app.nav.colorBoard', Palette, ['color', 'palette', 'hex', 'rgb', '调色', '颜色'], ColorBoardTool, 'parity-review'),
-  tool('image', 'daily', 'app.nav.image', Image, ['image', 'watermark', 'compress', '图片', '图像'], ImageTool, 'parity-review'),
+  tool('image', 'daily', 'app.nav.image', Image, ['image', 'ocr', 'screenshot', 'capture', 'resize', 'watermark', 'compress', 'svg', '图片', '图像', '截图', '文字识别', '识别文字', '截图识字', '水印', '调整尺寸', '压缩图片', '贴图'], ImageTool, 'parity-review'),
   tool('pdf', 'daily', 'app.nav.pdf', FileText, ['pdf', 'merge', 'split', '合并', '拆分'], PdfTool, 'parity-review'),
   tool('filePreview', 'daily', 'app.nav.filePreview', Files, ['peek', 'preview', 'file', 'text', 'json', 'image', 'pdf', '文件', '预览', '快速'], FilePreviewTool, 'complete'),
   tool('batchRename', 'daily', 'app.nav.batchRename', FileCog, ['rename', 'batch', 'files', '重命名', '批量', '文件'], BatchRenameTool, 'complete'),
@@ -125,6 +125,22 @@ export const toolGroups: ToolGroupDefinition[] = [
 ]
 
 export const toolById = new Map(toolRegistry.map((definition) => [definition.id, definition]))
+
+export function searchTools(query: string, t: (key: MessageKey) => string) {
+  const normalized = query.trim().toLowerCase()
+  const compact = normalized.replace(/[-\s]/g, '')
+  const matches: { tool: ToolDefinition; destination?: ToolDestination; rank: number }[] = []
+  for (const tool of toolRegistry) {
+    const names = [t(tool.titleKey), tool.id].map(value => value.toLowerCase())
+    const keywords = tool.keywords.map(value => value.toLowerCase())
+    const destinations = tool.id === 'crypto' || tool.id === 'encode' ? toolDestinations[tool.id] : []
+    const destination = destinations.find(id => id.toLowerCase().replaceAll('-', '') === compact)
+    if (names.includes(normalized)) matches.push({ tool, rank: 0 })
+    else if (destination || keywords.includes(normalized)) matches.push({ tool, destination, rank: 1 })
+    else if ([...names, ...keywords].some(value => value.includes(normalized))) matches.push({ tool, rank: 2 })
+  }
+  return matches.sort((a, b) => a.rank - b.rank)
+}
 
 export function isToolId(value: string): value is ToolId {
   return toolById.has(value as ToolId)

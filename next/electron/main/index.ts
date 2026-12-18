@@ -58,6 +58,7 @@ import {
   isDetachableToolId,
   isExternalPageId,
   isToolId,
+  isToolDestination,
   type AppNavigationEvent,
   type AppPaths,
   type ExternalPageId,
@@ -732,10 +733,11 @@ function registerIpc(): void {
     return state
   })
   ipcMain.handle('tool-window:snapshot', () => toolWindowManager.snapshot())
-  ipcMain.handle('tool-window:activate', (event, toolId: unknown) => {
+  ipcMain.handle('tool-window:activate', (event, toolId: unknown, destination?: unknown) => {
     assertMainRenderer(event.sender)
     if (!isToolId(toolId)) throw new Error('Invalid tool id')
-    return toolWindowManager.activate(toolId)
+    if (destination !== undefined && !isToolDestination(toolId, destination)) throw new Error('Invalid tool destination')
+    return toolWindowManager.activate(toolId, destination)
   })
   ipcMain.handle('tool-window:set-workspace-bounds', (event, bounds: unknown) => {
     assertMainRenderer(event.sender)

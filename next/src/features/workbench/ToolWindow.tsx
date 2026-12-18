@@ -59,7 +59,7 @@ export function ToolWindow({ requestedToolId }: { requestedToolId: string }) {
   return (
     <main className={shellClassName}>
       <div className="tool-window-toggle-slot">{windowAction}</div>
-      <ToolActivityProvider active={active}>
+      <ToolActivityProvider active={active} navigation={status?.navigation}>
         <Suspense fallback={<div className="workspace-loading">{t('common.loading')}</div>}>
           <ToolComponent />
         </Suspense>

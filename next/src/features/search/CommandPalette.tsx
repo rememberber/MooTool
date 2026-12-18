@@ -4,13 +4,14 @@ import { createPortal } from 'react-dom'
 import { useAppStore } from '@/app/appStore'
 import { actionRegistry, executeAction, searchActions, type ActionMatch } from '@/app/actionRegistry'
 import { commandFileExtensions, commandImportTarget, commandOutputFormat, defaultCommandPaletteState, orderedCommandActions, type CommandActionId, type CommandFileFormat, type CommandPaletteOperation, type CommandPaletteState, type CommandSection } from '@/shared/contracts/commandPalette'
-import { toolGroups, toolRegistry, type ToolDefinition } from '@/app/toolRegistry'
+import { searchTools, toolGroups, toolRegistry, type ToolDefinition } from '@/app/toolRegistry'
+import type { ToolDestination } from '@/shared/contracts/app'
 import { TextCodeEditor } from '@/shared/components/TextCodeEditor'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 
-type Result = ({ kind: 'tool'; tool: ToolDefinition } | { kind: 'action'; match: ActionMatch }) & { section?: CommandSection | 'tools' }
+type Result = ({ kind: 'tool'; tool: ToolDefinition; destination?: ToolDestination } | { kind: 'action'; match: ActionMatch }) & { section?: CommandSection | 'tools' }
 
-export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?: (toolId: ToolDefinition['id']) => void; focusReady?: boolean }) {
+export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?: (toolId: ToolDefinition['id'], destination?: ToolDestination) => void; focusReady?: boolean }) {
   const { t } = useI18n()
   const open = useAppStore((state) => state.searchOpen)
   const setOpen = useAppStore((state) => state.setSearchOpen)
@@ -56,12 +57,9 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
       return [...actions, ...toolRegistry.map((tool): Result => ({ kind: 'tool', tool, section: 'tools' }))]
     }
     const actions = searchActions(query, t)
-    const tools = toolRegistry.filter((tool) => !normalized || [t(tool.titleKey), tool.id, ...tool.keywords]
-      .some((keyword) => keyword.toLocaleLowerCase().includes(normalized)))
     const actionResults: Result[] = actions.map((match) => ({ kind: 'action', match }))
-    // Keep tool-name searches compatible with the existing navigation order.
     if (actions.some((match) => match.argument !== undefined)) return actionResults
-    const toolResults: Result[] = tools.map((tool) => ({ kind: 'tool', tool }))
+    const toolResults: Result[] = searchTools(query, t).map(({ tool, destination }) => ({ kind: 'tool', tool, destination }))
     return [...toolResults, ...actionResults]
   }, [query, t, preferences])
 
@@ -153,7 +151,7 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
   async function choose(result: Result, replacePending = false): Promise<void> {
     if (running.current && !replacePending) return
     if (result.kind === 'tool') {
-      if (onOpenTool) onOpenTool(result.tool.id)
+      if (onOpenTool) onOpenTool(result.tool.id, result.destination)
       else openTool(result.tool.id)
       setOpen(false)
       return
@@ -323,7 +321,7 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
             const Icon = tool?.icon ?? WandSparkles
             const group = tool && tool.groupId !== 'home' ? toolGroups.find((item) => item.id === tool.groupId) : null
             const detail = action ? t(action.input === 'none' ? 'app.command.noInput' : result.kind === 'action' && result.match.argument !== undefined ? 'app.command.inline' : action.input === 'rich-text' || action.input === 'html' ? 'app.command.richClipboard' : 'app.command.clipboard')
-              : group ? t(group.titleKey) : ''
+              : result.kind === 'tool' && result.destination ? (result.tool.id === 'encode' ? result.destination.toUpperCase() : result.destination) : group ? t(group.titleKey) : ''
             return <Fragment key={action ? `action-${action.id}` : `tool-${tool!.id}`}>
               {result.section && result.section !== results[index - 1]?.section && <div className="command-palette__section" role="presentation">{t(`app.command.section.${result.section}`)}</div>}
               <button className={index === selectedIndex ? 'command-result command-result--selected' : 'command-result'}

@@ -17,6 +17,7 @@ import {
   ListOrdered,
   ListTree,
   LocateFixed,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Replace,
@@ -27,7 +28,7 @@ import {
   WandSparkles,
   WrapText
 } from 'lucide-react'
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { VaultGitDialog } from '@/features/json/VaultGitDialog'
@@ -54,6 +55,7 @@ import type { QuickNoteAttachment, QuickNoteFile, QuickNoteMetadata, QuickNoteNo
 import type { VaultGitAction } from '@/shared/contracts/vaultGit'
 import { useToast } from '@/shared/feedback/ToastProvider'
 import { useFocusOnWindowActivate } from '@/shared/hooks/useFocusOnWindowActivate'
+import { useDetailsMenu } from '@/shared/hooks/useDetailsMenu'
 import { useVaultWorkspace } from '@/shared/hooks/useVaultWorkspace'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import type { MessageKey } from '@/shared/i18n/messages'
@@ -303,6 +305,16 @@ export function QuickNoteTool() {
   const editorRef = useRef<QuickNoteCodeEditorHandle>(null)
   const previewRef = useRef<HTMLElement>(null)
   const outlineId = useId()
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const [toolbarSize, setToolbarSize] = useState<'full' | 'compact' | 'small' | 'tiny'>('full')
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width
+      if (width) setToolbarSize(width >= 910 ? 'full' : width >= 560 ? 'compact' : width >= 380 ? 'small' : 'tiny')
+    })
+    observer.observe(toolbarRef.current!)
+    return () => observer.disconnect()
+  }, [])
   const treeScrollRef = useRef<HTMLDivElement>(null)
   const [locatePath, setLocatePath] = useState('')
   const findIndexRef = useRef(quickNoteFindIndex)
@@ -1026,6 +1038,50 @@ export function QuickNoteTool() {
   const quickNoteMinimums = state.treeOpen
     ? state.quickReplaceOpen ? [170, 320, 170] : [170, 320]
     : state.quickReplaceOpen ? [320, 170] : [320]
+  const fullToolbar = toolbarSize === 'full'
+  const tinyToolbar = toolbarSize === 'tiny'
+  const showSyntax = fullToolbar || toolbarSize === 'compact'
+  const syntax = (
+    <select className="quick-note-syntax" aria-label={t('quickNote.syntax')} disabled={!state.note} value={state.note?.metadata.syntax ?? 'text/plain'} onChange={(event) => patchMetadata({ syntax: event.target.value })}>
+      {syntaxOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+    </select>
+  )
+  const font = (
+    <FontSelect
+      className="quick-note-font-select"
+      ariaLabel={t('quickNote.font')}
+      disabled={!state.note}
+      value={state.note?.metadata.fontName ?? ''}
+      emptyLabel={t('quickNote.font.system')}
+      labels={{ 'ui-monospace': t('quickNote.font.mono') }}
+      onChange={(fontName) => patchMetadata({ fontName })}
+    />
+  )
+  const size = <input className="quick-note-font-size" aria-label={t('quickNote.fontSize')} type="number" min={8} max={48} disabled={!state.note} value={state.note?.metadata.fontSize ?? settings.editor.quickNoteFontSize} onChange={(event) => patchMetadata({ fontSize: Number(event.target.value) })} />
+  const spacing = (
+    <select className="quick-note-line-spacing" aria-label={t('quickNote.lineSpacing')} title={t('quickNote.lineSpacing')} disabled={!state.note} value={state.note?.metadata.lineSpacing ?? 1} onChange={(event) => patchMetadata({ lineSpacing: Number(event.target.value) })}>
+      {lineSpacingOptions.map((value) => <option value={value} key={value}>{value.toFixed(1)}×</option>)}
+    </select>
+  )
+  const typography = fullToolbar ? <>{font}{size}{spacing}</> : (
+    <>
+      <label>{t('quickNote.font')}{font}</label>
+      <label>{t('quickNote.fontSize')}{size}</label>
+      <label>{t('quickNote.lineSpacing')}{spacing}</label>
+    </>
+  )
+  const wrapButton = <IconButton label={t(state.note?.metadata.lineWrap ? 'json.action.nowrap' : 'json.action.wrap')} icon={WrapText} active={state.note?.metadata.lineWrap} disabled={!state.note} onClick={() => patchMetadata({ lineWrap: !state.note?.metadata.lineWrap })} />
+  const formatButton = <IconButton label={t('common.action.format')} icon={WandSparkles} disabled={!state.note || !state.content.trim()} onClick={() => { void formatCurrent() }} />
+  const lists = (
+    <>
+      <IconButton label={t('quickNote.bulletList')} icon={List} disabled={!state.note} onClick={() => prefixSelectedLines('bullet')} />
+      <IconButton label={t('quickNote.numberedList')} icon={ListOrdered} disabled={!state.note} onClick={() => prefixSelectedLines('numbered')} />
+    </>
+  )
+  const attachment = <IconButton label={t('quickNote.attachment')} icon={ImagePlus} disabled={!state.note} onClick={() => { void importAttachment() }} />
+  const replaceButton = <IconButton label={t('quickNote.quickReplace')} icon={Replace} active={state.quickReplaceOpen} onClick={() => update({ quickReplaceOpen: !state.quickReplaceOpen })} />
+  const openVault = <IconButton label={t('quickNote.openVault')} icon={FolderOpen} onClick={() => { void window.mootool.openQuickNoteVault() }} />
+
   return (
     <section className="tool-page quick-note-tool">
       <h1 className="visually-hidden">{t('quickNote.title')}</h1>
@@ -1080,7 +1136,7 @@ export function QuickNoteTool() {
           )}
 
           <section className="quick-note-editor-shell">
-            <div className="quick-note-toolbar">
+            <div ref={toolbarRef} className="quick-note-toolbar">
               <IconButton label={state.treeOpen ? t('quickNote.hideSidebar') : t('quickNote.showSidebar')} icon={state.treeOpen ? PanelLeftClose : PanelLeftOpen} onClick={() => update({ treeOpen: !state.treeOpen })} />
               <div className="quick-note-view-switch segmented glass-control" role="tablist" aria-label={t('quickNote.title')}>
                 {([
@@ -1114,31 +1170,29 @@ export function QuickNoteTool() {
               )}
               <span className="quick-note-toolbar__divider" aria-hidden="true" />
               <NoteColorPicker key={state.note?.relativePath ?? 'empty'} value={state.note?.metadata.color} disabled={!state.note} label={t('quickNote.color')} onChange={(color) => patchMetadata({ color })} />
-              <select className="quick-note-syntax" aria-label={t('quickNote.syntax')} disabled={!state.note} value={state.note?.metadata.syntax ?? 'text/plain'} onChange={(event) => patchMetadata({ syntax: event.target.value })}>
-                {syntaxOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-              </select>
-              <FontSelect
-                className="quick-note-font-select"
-                ariaLabel={t('quickNote.font')}
-                disabled={!state.note}
-                value={state.note?.metadata.fontName ?? ''}
-                emptyLabel={t('quickNote.font.system')}
-                labels={{ 'ui-monospace': t('quickNote.font.mono') }}
-                onChange={(fontName) => patchMetadata({ fontName })}
-              />
-              <input className="quick-note-font-size" aria-label={t('quickNote.fontSize')} type="number" min={8} max={48} disabled={!state.note} value={state.note?.metadata.fontSize ?? settings.editor.quickNoteFontSize} onChange={(event) => patchMetadata({ fontSize: Number(event.target.value) })} />
-              <select className="quick-note-line-spacing" aria-label={t('quickNote.lineSpacing')} title={t('quickNote.lineSpacing')} disabled={!state.note} value={state.note?.metadata.lineSpacing ?? 1} onChange={(event) => patchMetadata({ lineSpacing: Number(event.target.value) })}>
-                {lineSpacingOptions.map((value) => <option value={value} key={value}>{value.toFixed(1)}×</option>)}
-              </select>
-              <IconButton label={t(state.note?.metadata.lineWrap ? 'json.action.nowrap' : 'json.action.wrap')} icon={WrapText} active={state.note?.metadata.lineWrap} disabled={!state.note} onClick={() => patchMetadata({ lineWrap: !state.note?.metadata.lineWrap })} />
-              <IconButton label={t('common.action.format')} icon={WandSparkles} disabled={!state.note || !state.content.trim()} onClick={() => { void formatCurrent() }} />
-              <IconButton label={t('quickNote.bulletList')} icon={List} disabled={!state.note} onClick={() => prefixSelectedLines('bullet')} />
-              <IconButton label={t('quickNote.numberedList')} icon={ListOrdered} disabled={!state.note} onClick={() => prefixSelectedLines('numbered')} />
+              {showSyntax && syntax}
+              {fullToolbar && typography}
+              {showSyntax && wrapButton}
+              {!tinyToolbar && formatButton}
+              {fullToolbar && lists}
               <WorkspaceDragZone className="quick-note-toolbar__drag-zone" />
               <IconButton label={t('quickNote.find')} icon={Search} disabled={!state.note} active={state.findOpen} onClick={() => { if (state.findOpen) update({ findOpen: false }); else openFindReplace() }} />
-              <IconButton label={t('quickNote.attachment')} icon={ImagePlus} disabled={!state.note} onClick={() => { void importAttachment() }} />
-              <IconButton label={t('quickNote.quickReplace')} icon={Replace} active={state.quickReplaceOpen} onClick={() => update({ quickReplaceOpen: !state.quickReplaceOpen })} />
-              <IconButton label={t('quickNote.openVault')} icon={FolderOpen} onClick={() => { void window.mootool.openQuickNoteVault() }} />
+              {fullToolbar && attachment}
+              {!tinyToolbar && replaceButton}
+              {fullToolbar ? openVault : (
+                <NoteMoreTools>
+                  {!showSyntax && <label>{t('quickNote.syntax')}{syntax}</label>}
+                  {typography}
+                  <div className="quick-note-more__actions">
+                    {!showSyntax && wrapButton}
+                    {tinyToolbar && formatButton}
+                    {lists}
+                    {attachment}
+                    {tinyToolbar && replaceButton}
+                    {openVault}
+                  </div>
+                </NoteMoreTools>
+              )}
             </div>
 
             {state.findOpen && (
@@ -1298,6 +1352,21 @@ export function QuickNoteTool() {
         onVaultChange={refreshAfterGitAction}
       />
     </section>
+  )
+}
+
+function NoteMoreTools({ children }: { children: ReactNode }) {
+  const { t } = useI18n()
+  const menu = useDetailsMenu()
+  return (
+    <details ref={menu} className="quick-note-more">
+      <summary className="quick-note-icon-button" aria-label={t('quickNote.more')} title={t('quickNote.more')}><MoreHorizontal size={16} /></summary>
+      <div className="quick-note-more__panel" onClick={event => {
+        if (event.target instanceof Element && event.target.closest('button') && menu.current) menu.current.open = false
+      }}>
+        {children}
+      </div>
+    </details>
   )
 }
 

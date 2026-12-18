@@ -156,8 +156,10 @@ export function ResizableColumns({
   }, [columns, minimumWidth, paneSelector, ratios, stacked])
 
   const resizingEnabled = enabled && !stacked
+  // When a track hits its minimum, the remaining fr weights must still fill the grid.
+  const smallestRatio = Math.min(...ratios)
   const gridTemplateColumns = resizingEnabled
-    ? ratios.map((ratio, index) => `minmax(${minPaneWidths[index] ?? 120}px, ${ratio}fr)`).join(' ')
+    ? ratios.map((ratio, index) => `minmax(${minPaneWidths[index] ?? 120}px, ${ratio / smallestRatio}fr)`).join(' ')
     : undefined
 
   return (
