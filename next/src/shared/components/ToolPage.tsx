@@ -1,5 +1,7 @@
 import { Columns2, Copy, History, Rows2, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import type { ToolTextSource } from '@/shared/contracts/commandPalette'
+import { SendToolText } from './SendToolText'
 import { TextCodeEditor } from './TextCodeEditor'
 import { Tooltip } from './Tooltip'
 import { useI18n } from '@/shared/i18n/I18nProvider'
@@ -90,7 +92,8 @@ export function PaneLayoutButton({ stacked, onChange, iconOnly = false }: {
   return iconOnly ? <Tooltip content={label}>{button}</Tooltip> : button
 }
 
-export function TextPane({ label, value, placeholder, readOnly, onChange }: {
+export function TextPane({ source, label, value, placeholder, readOnly, onChange }: {
+  source: ToolTextSource
   label: string
   value: string
   placeholder?: string
@@ -99,7 +102,7 @@ export function TextPane({ label, value, placeholder, readOnly, onChange }: {
 }) {
   return (
     <div className="text-pane">
-      <span>{label}</span>
+      <span className="text-pane__heading">{label}<SendToolText source={source} value={value} label={label} /></span>
       <TextCodeEditor
         ariaLabel={label}
         value={value}

@@ -1,3 +1,4 @@
+import { SendToolText } from '@/shared/components/SendToolText'
 import { ExternalLink, Braces, Clock3, Code2, Copy, FileInput, History, Plus, Save, Search, Send, Square, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@/shared/components/Dialog'
@@ -231,6 +232,7 @@ export function HttpTool() {
                   <>
                     <span>{response.status || response.errorCode}</span>
                     <span>{response.durationMs} ms</span>
+                    <SendToolText source="http" value={responseText} />
                     <button className="icon-button" aria-label={t('http.openResponse')} title={t('http.openResponse')} onClick={() => void window.mootool.openHttpResponseWindow(response).catch(actions.reportError)}><ExternalLink size={13} /></button>
                     <button className="icon-button" type="button" aria-label={t('http.find')} onClick={() => { if (findVisible) closeFind(); else openFind() }}><Search size={13} /></button>
                     <button className="icon-button" type="button" aria-label={t('common.action.copy')} onClick={() => { void actions.copy(responseText || '') }}><Copy size={13} /></button>

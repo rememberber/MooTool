@@ -74,14 +74,14 @@ export function EncodeTool() {
           stacked={stacked}
           storageKey="encode-panes"
         >
-          <TextPane label={labels.left} value={pair.left} onChange={(left) => setPair({ left })} />
+          <TextPane source="encode" label={labels.left} value={pair.left} onChange={(left) => setPair({ left })} />
           <div className="io-actions">
             <button className="io-action-button" type="button" onClick={() => convert('forward')}><ArrowRight className="pane-direction-arrow" size={15} aria-hidden="true" />{labels.forward}</button>
             <button className="io-action-button" type="button" onClick={() => convert('reverse')}><ArrowLeft className="pane-direction-arrow" size={15} aria-hidden="true" />{labels.reverse}</button>
             {tab === 'url' && <label className="compact-select">{t('encode.charset')}<select value={charset} onChange={(event) => setCharset(event.target.value as UrlCharset)}><option value="utf-8">UTF-8</option><option value="gb2312">GB2312</option></select></label>}
             {tab === 'ascii' && <label className="compact-select">ASCII<select value={asciiFormat} onChange={(event) => setAsciiFormat(event.target.value as AsciiFormat)}><option value="decimal">{t('encode.asciiDecimal')}</option><option value="hex">{t('encode.asciiHex')}</option></select></label>}
           </div>
-          <TextPane label={labels.right} value={pair.right} onChange={(right) => setPair({ right })} />
+          <TextPane source="encode" label={labels.right} value={pair.right} onChange={(right) => setPair({ right })} />
         </ResizableColumns>
       </div>
       <HistoryDialog

@@ -122,11 +122,15 @@ describe('mergeSettings', () => {
     ])
   })
 
-  it('normalizes hidden navigation tools without allowing the home item', () => {
+  it('normalizes favorite and hidden tools without allowing the home item', () => {
     const settings = mergeSettings(defaultAppSettings, {
-      layout: { hiddenNavigationToolIds: ['json', 'json', 'mootool', 'unknown' as 'json'] }
+      layout: {
+        favoriteToolIds: ['crypto', 'mootool', 'json', 'crypto', 'invalid' as 'json'],
+        hiddenNavigationToolIds: ['json', 'json', 'mootool', 'unknown' as 'json']
+      }
     })
 
+    expect(settings.layout.favoriteToolIds).toEqual(['crypto', 'json'])
     expect(settings.layout.hiddenNavigationToolIds).toEqual(['json'])
   })
 

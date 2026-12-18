@@ -8,7 +8,7 @@ import { OcrService } from './ocrService'
 import { VisionOcrBackend } from './ocrBackend'
 import { PpOcrBackend } from './ppOcrBackend'
 import { OptionalOcrComponent, parseComponentManifest } from './optionalOcrComponent'
-import { commandImportTarget, commandOutputFormat, commandActionTitles, defaultCommandPaletteState, isCommandActionId, normalizeCommandPaletteState, trayCommandActions, updateCommandPaletteState, type CommandPaletteState } from '../../src/shared/contracts/commandPalette'
+import { isToolTextSource, toolTextLimit, type CommandResultImport, type CommandFileFormat, commandImportTarget, commandOutputFormat, commandActionTitles, defaultCommandPaletteState, isCommandActionId, normalizeCommandPaletteState, trayCommandActions, updateCommandPaletteState, type CommandPaletteState } from '../../src/shared/contracts/commandPalette'
 import { messages } from '../../src/shared/i18n/messages'
 import { WindowMaterialController, loadNativeGlass } from './windowMaterial'
 import { runImageBatch } from '../../src/shared/imageBatch'
@@ -689,29 +689,16 @@ function registerIpc(): void {
     assertMainRenderer(event.sender)
     if (!isRecord(input) || !isCommandActionId(input.actionId) || typeof input.content !== 'string' || input.content.length > 1_000_000) throw new Error('Invalid command result')
     const kind = commandImportTarget(input.actionId)
-    const rootDirectory = kind === 'json' ? getJsonVaultRoot() : getQuickNoteRoot()
-    let relativePath: string
-    if (kind === 'json') {
-      JSON.parse(input.content)
-      const repository = new JsonVaultRepository(rootDirectory)
-      const file = await repository.createDefault(input.content)
-      relativePath = file.relativePath
-      await vaultWorkspaceService.remember({ kind, rootDirectory, relativePath }, repository)
-      jsonVaultCheckpointScheduler.recordActivity('Import command result')
-    } else {
-      const repository = new QuickNoteVaultRepository(rootDirectory)
-      const settings = store.get('settings')
-      const format = commandOutputFormat(input.actionId)
-      const syntax = format === 'markdown' ? 'text/markdown' : format === 'html' ? 'text/html' : 'text/plain'
-      const file = await repository.create({ content: input.content, syntax, title: messages[settings.general.language][commandActionTitles[input.actionId]],
-        fontName: settings.editor.quickNoteFontName, fontSize: settings.editor.quickNoteFontSize, lineWrap: settings.editor.softWrap })
-      relativePath = file.relativePath
-      await vaultWorkspaceService.remember({ kind, rootDirectory, relativePath }, repository)
-      quickNoteCheckpointScheduler.recordActivity('Import command result')
-    }
-    const result = { kind, rootDirectory, relativePath }
-    broadcast('command-palette:imported', result)
-    return result
+    const title = messages[store.get('settings').general.language][commandActionTitles[input.actionId]]
+    return importVaultText(kind, input.content, title, commandOutputFormat(input.actionId))
+  })
+  ipcMain.handle('tool:send-text', async (event, input: unknown) => {
+    if (!isRecord(input) || !isToolTextSource(input.source) || (input.kind !== 'json' && input.kind !== 'quickNote')
+      || typeof input.content !== 'string' || input.content.length > toolTextLimit || !input.content.trim()) throw new Error('Invalid tool text')
+    assertToolWindowAccess(event.sender, input.source)
+    const title = messages[store.get('settings').general.language][`app.nav.${input.source}`]
+    await importVaultText(input.kind, input.content, title, 'text')
+    openOrFocusTool(input.kind)
   })
   ipcMain.handle('command-palette:update', (event, operation: unknown) => {
     assertMainRenderer(event.sender)
@@ -2188,7 +2175,7 @@ async function pickScreenColorFromTray(): Promise<void> {
     const color = await startScreenCapture(null, 'color-picker')
     if (!color) return
     pendingScreenColor = color
-    openToolFromTray('colorBoard')
+    openOrFocusTool('colorBoard')
     broadcast('screen-color:picked', color)
   } catch (error) {
     dialog.showErrorBox(labels.colorPicker, error instanceof Error ? error.message : String(error))
@@ -2256,7 +2243,7 @@ function updateTray(settings: AppSettings): void {
     openSettings: () => openSettingsPage(),
     openColorPicker: () => { void pickScreenColorFromTray() },
     captureScreen: () => { void captureScreenFromDesktop() },
-    openTranslation: () => openToolFromTray('translation'),
+    openTranslation: () => openOrFocusTool('translation'),
     switchHost: (profile) => { void switchHostFromTray(profile.id) },
     quit: () => { isQuitting = true; app.quit() }
   }, trayCommandActions(store.get('commandPalette')).map((actionId) => ({ actionId, label: messages[settings.general.language][commandActionTitles[actionId]] })))))
@@ -2298,6 +2285,31 @@ function updateApplicationWindowActivity(): void {
   })
 }
 
+async function importVaultText(kind: CommandResultImport['kind'], content: string, title: string, format: CommandFileFormat): Promise<CommandResultImport> {
+  const rootDirectory = kind === 'json' ? getJsonVaultRoot() : getQuickNoteRoot()
+  let relativePath: string
+  if (kind === 'json') {
+    JSON.parse(content)
+    const repository = new JsonVaultRepository(rootDirectory)
+    const file = await repository.createDefault(content)
+    relativePath = file.relativePath
+    await vaultWorkspaceService.remember({ kind, rootDirectory, relativePath }, repository)
+    jsonVaultCheckpointScheduler.recordActivity('Import command result')
+  } else {
+    const repository = new QuickNoteVaultRepository(rootDirectory)
+    const settings = store.get('settings')
+    const syntax = format === 'markdown' ? 'text/markdown' : format === 'html' ? 'text/html' : 'text/plain'
+    const file = await repository.create({ content, syntax, title,
+      fontName: settings.editor.quickNoteFontName, fontSize: settings.editor.quickNoteFontSize, lineWrap: settings.editor.softWrap })
+    relativePath = file.relativePath
+    await vaultWorkspaceService.remember({ kind, rootDirectory, relativePath }, repository)
+    quickNoteCheckpointScheduler.recordActivity('Import command result')
+  }
+  const result = { kind, rootDirectory, relativePath }
+  broadcast('command-palette:imported', result)
+  return result
+}
+
 function navigateMainWindow(event: AppNavigationEvent): void {
   const window = showMainWindow()
   const send = () => {
@@ -2314,7 +2326,7 @@ function openSettingsPage(category?: string): void {
   navigateMainWindow({ type: 'open-settings', ...(category ? { category } : {}) })
 }
 
-function openToolFromTray(toolId: Exclude<ToolId, 'mootool'>): void {
+function openOrFocusTool(toolId: Exclude<ToolId, 'mootool'>): void {
   if (!toolWindowManager.focus(toolId)) navigateMainWindow({ type: 'open-tool', toolId })
 }
 
@@ -2358,7 +2370,7 @@ async function importExternalFile(path: string): Promise<void> {
     quickNoteCheckpointScheduler.recordActivity('Import external file')
   }
   broadcast('command-palette:imported', { kind, rootDirectory, relativePath })
-  openToolFromTray(kind)
+  openOrFocusTool(kind)
 }
 
 async function reportExternalFileError(path: string, error: unknown): Promise<void> {

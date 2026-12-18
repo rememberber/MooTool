@@ -1,4 +1,4 @@
-import { ChevronDown, FolderCog, Languages, LocateFixed, Megaphone, PanelLeftClose, PanelLeftOpen, PanelTopClose, Search, Settings } from 'lucide-react'
+import { ChevronDown, FolderCog, Languages, LocateFixed, Megaphone, PanelLeftClose, PanelLeftOpen, PanelTopClose, Search, Settings, Star } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/app/appStore'
 import { toolById, toolGroups, type ToolId } from '@/app/toolRegistry'
@@ -10,6 +10,7 @@ import { ToolActivityProvider } from '@/shared/components/ToolActivity'
 import type { ToolDestination, ToolNavigation, ToolWindowSnapshot } from '@/shared/contracts/app'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import { LegacyMigrationHintDialog } from '@/features/settings/LegacyMigrationHintDialog'
+import { useToast } from '@/shared/feedback/ToastProvider'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { CustomGroupManager } from './CustomGroupManager'
 import { UpdateReadyAction } from './UpdateReadyAction'
@@ -53,17 +54,47 @@ export function Workbench() {
     && activeToolWindow?.ready === true
     && !activeToolWindow.detached
 
-  const toolWindowButtonProps = (toolId: Exclude<ToolId, 'mootool'>, label: string) => {
-    const detached = toolWindows.tools.some((item) => item.toolId === toolId && item.detached)
-    if (!toolWindows.enabled || settings.layout.hideNavigationTitles) return { detached }
-    return {
-      detached,
-      windowActionLabel: t(detached ? 'toolWindow.dockTool' : 'toolWindow.detachTool', { tool: label }),
-      onWindowAction: () => {
-        if (detached) void window.mootool.dockToolWindow(toolId)
-        else void window.mootool.detachToolWindow(toolId)
-      }
+  const toast = useToast()
+  const favorites = settings.layout.favoriteToolIds
+
+  async function toggleFavorite(toolId: ToolId) {
+    const favoriteToolIds = favorites.includes(toolId) ? favorites.filter(id => id !== toolId) : [...favorites, toolId]
+    try {
+      await updateSettings({ layout: { favoriteToolIds } })
+    } catch {
+      toast.error(t('app.nav.favoriteFailed'))
     }
+  }
+
+  function renderToolButton(toolId: ToolId) {
+    const tool = toolById.get(toolId)
+    if (!tool || toolId === 'mootool') return null
+    const label = t(tool.titleKey)
+    const detached = toolWindows.tools.some(item => item.toolId === toolId && item.detached)
+    const compact = settings.layout.hideNavigationTitles
+    const favorite = favorites.includes(toolId)
+    return (
+      <ToolButton
+        key={toolId}
+        icon={tool.icon}
+        label={label}
+        tooltip={compact ? label : undefined}
+        active={!settingsPageOpen && activeToolId === toolId}
+        favorite={favorite}
+        favoriteLabel={t(favorite ? 'app.nav.unfavorite' : 'app.nav.favorite', { tool: label })}
+        onFavorite={compact ? undefined : () => void toggleFavorite(toolId)}
+        detached={detached}
+        windowActionLabel={!compact && toolWindows.enabled ? t(detached ? 'toolWindow.dockTool' : 'toolWindow.detachTool', { tool: label }) : undefined}
+        onWindowAction={() => {
+          if (detached) void window.mootool.dockToolWindow(toolId)
+          else void window.mootool.detachToolWindow(toolId)
+        }}
+        onClick={() => {
+          setSettingsCategory(null)
+          openTool(toolId)
+        }}
+      />
+    )
   }
 
   useEffect(() => {
@@ -208,34 +239,21 @@ export function Workbench() {
               }}
             />
 
-            {settings.layout.customGroups.map((group) => {
-              const tools = group.toolIds.flatMap((toolId) => {
-                const tool = toolById.get(toolId)
-                return tool ? [tool] : []
-              })
-              if (tools.length === 0) return null
-              return (
-                <section className="tool-group tool-group--custom" key={group.id}>
-                  <h2>{group.name}</h2>
-                  {tools.map((tool) => (
-                    <ToolButton
-                      key={tool.id}
-                      icon={tool.icon}
-                      label={t(tool.titleKey)}
-                      tooltip={settings.layout.hideNavigationTitles ? t(tool.titleKey) : undefined}
-                      active={!settingsPageOpen && activeToolId === tool.id}
-                      {...toolWindowButtonProps(tool.id as Exclude<ToolId, 'mootool'>, t(tool.titleKey))}
-                      onClick={() => {
-                        setSettingsCategory(null)
-                        openTool(tool.id)
-                      }}
-                    />
-                  ))}
-                </section>
-              )
-            })}
+            {favorites.length > 0 && (
+              <section className="tool-group tool-group--favorites" aria-label={t('app.nav.favorites')}>
+                <h2><Star size={12} />{t('app.nav.favorites')}</h2>
+                {favorites.map(renderToolButton)}
+              </section>
+            )}
 
-            {settings.layout.customGroups.length > 0 && visibleBuiltinToolCount > 0 && <div className="tool-group-divider">{t('app.group.all')}</div>}
+            {settings.layout.customGroups.map(group => group.toolIds.length > 0 && (
+              <section className="tool-group tool-group--custom" key={group.id}>
+                <h2>{group.name}</h2>
+                {group.toolIds.map(renderToolButton)}
+              </section>
+            ))}
+
+            {(favorites.length > 0 || settings.layout.customGroups.length > 0) && visibleBuiltinToolCount > 0 && <div className="tool-group-divider">{t('app.group.all')}</div>}
 
             {toolGroups.map((group) => {
               const visibleToolIds = group.toolIds.filter((toolId) => !hiddenNavigationToolIds.has(toolId))
@@ -243,23 +261,7 @@ export function Workbench() {
               return (
                 <section className="tool-group" key={group.id}>
                   <h2>{t(group.titleKey)}</h2>
-                  {visibleToolIds.map((toolId) => {
-                    const tool = toolById.get(toolId)!
-                    return (
-                      <ToolButton
-                        key={tool.id}
-                        icon={tool.icon}
-                        label={t(tool.titleKey)}
-                        tooltip={settings.layout.hideNavigationTitles ? t(tool.titleKey) : undefined}
-                        active={!settingsPageOpen && activeToolId === tool.id}
-                        {...toolWindowButtonProps(tool.id as Exclude<ToolId, 'mootool'>, t(tool.titleKey))}
-                        onClick={() => {
-                          setSettingsCategory(null)
-                          openTool(tool.id)
-                        }}
-                      />
-                    )
-                  })}
+                  {visibleToolIds.map(renderToolButton)}
                 </section>
               )
             })}
@@ -375,7 +377,7 @@ export function Workbench() {
         )}
       </section>
 
-      <CommandPalette focusReady={workspaceOverlayReady} onOpenTool={(toolId, destination) => {
+      <CommandPalette favorites={favorites} onToggleFavorite={toggleFavorite} focusReady={workspaceOverlayReady} onOpenTool={(toolId, destination) => {
         if (toolWindows.enabled) pendingDestination.current = destination
         else if (destination) setInlineNavigation(previous => ({ toolId, destination, sequence: (previous?.sequence ?? 0) + 1 }))
         setSettingsCategory(null)

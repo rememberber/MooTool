@@ -4,24 +4,29 @@ import { createPortal } from 'react-dom'
 import { useAppStore } from '@/app/appStore'
 import { actionRegistry, executeAction, searchActions, type ActionMatch } from '@/app/actionRegistry'
 import { commandFileExtensions, commandImportTarget, commandOutputFormat, defaultCommandPaletteState, orderedCommandActions, type CommandActionId, type CommandFileFormat, type CommandPaletteOperation, type CommandPaletteState, type CommandSection } from '@/shared/contracts/commandPalette'
-import { searchTools, toolGroups, toolRegistry, type ToolDefinition } from '@/app/toolRegistry'
+import { searchTools, toolById, toolGroups, toolRegistry, type ToolDefinition, type ToolId } from '@/app/toolRegistry'
 import type { ToolDestination } from '@/shared/contracts/app'
 import { TextCodeEditor } from '@/shared/components/TextCodeEditor'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 
-type Result = ({ kind: 'tool'; tool: ToolDefinition; destination?: ToolDestination } | { kind: 'action'; match: ActionMatch }) & { section?: CommandSection | 'tools' }
+type Result = ({ kind: 'tool'; tool: ToolDefinition; destination?: ToolDestination } | { kind: 'action'; match: ActionMatch }) & { section?: CommandSection | 'tools' | 'favorites' }
 
-export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?: (toolId: ToolDefinition['id'], destination?: ToolDestination) => void; focusReady?: boolean }) {
+export function CommandPalette({ onOpenTool, focusReady = true, favorites, onToggleFavorite }: {
+  onOpenTool: (toolId: ToolId, destination?: ToolDestination) => void
+  focusReady?: boolean
+  favorites: ToolId[]
+  onToggleFavorite: (id: ToolId) => Promise<void>
+}) {
   const { t } = useI18n()
   const open = useAppStore((state) => state.searchOpen)
   const setOpen = useAppStore((state) => state.setSearchOpen)
-  const openTool = useAppStore((state) => state.openTool)
+  const mod = window.mootool.platform === 'darwin' ? '⌘' : 'Ctrl+'
   const actionRequest = useAppStore((state) => state.commandActionRequest)
   const inputRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const request = useRef(0)
   const running = useRef(false)
-  const requestedSelection = useRef<CommandActionId | null>(null)
+  const requestedSelection = useRef<CommandActionId | ToolId | null>(null)
   const listId = useId()
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
@@ -54,14 +59,16 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
       const actions: Result[] = orderedCommandActions(preferences).map(({ actionId, section }) => ({
         kind: 'action', match: { action: actionRegistry.find((action) => action.id === actionId)! }, section
       }))
-      return [...actions, ...toolRegistry.map((tool): Result => ({ kind: 'tool', tool, section: 'tools' }))]
+      const tools = favorites.map((id): Result => ({ kind: 'tool', tool: toolById.get(id)!, section: 'favorites' }))
+      const others = toolRegistry.filter(tool => !favorites.includes(tool.id)).map((tool): Result => ({ kind: 'tool', tool, section: 'tools' }))
+      return [...actions.filter(item => item.section === 'pinned'), ...tools, ...actions.filter(item => item.section !== 'pinned'), ...others]
     }
     const actions = searchActions(query, t)
     const actionResults: Result[] = actions.map((match) => ({ kind: 'action', match }))
     if (actions.some((match) => match.argument !== undefined)) return actionResults
     const toolResults: Result[] = searchTools(query, t).map(({ tool, destination }) => ({ kind: 'tool', tool, destination }))
     return [...toolResults, ...actionResults]
-  }, [query, t, preferences])
+  }, [query, t, preferences, favorites])
 
   useLayoutEffect(() => {
     request.current += 1
@@ -87,9 +94,9 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
   }, [results.length])
 
   useLayoutEffect(() => {
-    const actionId = requestedSelection.current
-    if (!actionId) return
-    const index = results.findIndex((result) => result.kind === 'action' && result.match.action.id === actionId)
+    const id = requestedSelection.current
+    if (!id) return
+    const index = results.findIndex(result => (result.kind === 'action' ? result.match.action.id : result.tool.id) === id)
     if (index >= 0) { setSelectedIndex(index); requestedSelection.current = null }
   }, [results])
 
@@ -113,6 +120,8 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
 
   const selected = results[selectedIndex]
   const selectedActionId = preview?.actionId ?? (selected?.kind === 'action' ? selected.match.action.id : null)
+  const selectedTool = !preview && selected?.kind === 'tool' && selected.tool.id !== 'mootool' ? selected.tool : null
+  const favorite = selectedTool && favorites.includes(selectedTool.id)
   const pinned = selectedActionId !== null && preferences.pinnedActionIds.includes(selectedActionId)
 
   async function savePreference(operation: CommandPaletteOperation): Promise<void> {
@@ -123,10 +132,11 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
   }
 
   async function pinSelected(): Promise<void> {
-    if (!selectedActionId || preferenceBusy) return
-    requestedSelection.current = selectedActionId
+    if (preferenceBusy || (!selectedActionId && !selectedTool)) return
+    requestedSelection.current = selectedTool?.id ?? selectedActionId
     setPreferenceBusy(true)
-    await savePreference({ type: 'pin', actionId: selectedActionId, pinned: !pinned })
+    if (selectedTool) await onToggleFavorite(selectedTool.id)
+    else if (selectedActionId) await savePreference({ type: 'pin', actionId: selectedActionId, pinned: !pinned })
     setPreferenceBusy(false)
   }
 
@@ -151,8 +161,7 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
   async function choose(result: Result, replacePending = false): Promise<void> {
     if (running.current && !replacePending) return
     if (result.kind === 'tool') {
-      if (onOpenTool) onOpenTool(result.tool.id, result.destination)
-      else openTool(result.tool.id)
+      onOpenTool(result.tool.id, result.destination)
       setOpen(false)
       return
     }
@@ -219,8 +228,7 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
     try {
       const result = await window.mootool.importCommandResult({ actionId: preview.actionId, content: preview.text })
       if (request.current !== currentRequest) return
-      if (onOpenTool) onOpenTool(result.kind)
-      else openTool(result.kind)
+      onOpenTool(result.kind)
       setOpen(false)
       await window.mootool.focusToolWindow(result.kind)
     } catch {
@@ -254,7 +262,14 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>): void {
     if (event.nativeEvent.isComposing) return
-    if (event.key === 'Escape') {
+    const shortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
+    if (shortcut && event.key.toLowerCase() === 'd' && (selectedTool || selectedActionId)) {
+      event.preventDefault()
+      if (!event.repeat) void pinSelected()
+    } else if (shortcut && preview && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
+      event.preventDefault()
+      if (!event.repeat) void (event.key === 'Enter' ? importResult() : saveResult())
+    } else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
       if (preview) back()
@@ -323,7 +338,7 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
             const detail = action ? t(action.input === 'none' ? 'app.command.noInput' : result.kind === 'action' && result.match.argument !== undefined ? 'app.command.inline' : action.input === 'rich-text' || action.input === 'html' ? 'app.command.richClipboard' : 'app.command.clipboard')
               : result.kind === 'tool' && result.destination ? (result.tool.id === 'encode' ? result.destination.toUpperCase() : result.destination) : group ? t(group.titleKey) : ''
             return <Fragment key={action ? `action-${action.id}` : `tool-${tool!.id}`}>
-              {result.section && result.section !== results[index - 1]?.section && <div className="command-palette__section" role="presentation">{t(`app.command.section.${result.section}`)}</div>}
+              {result.section && result.section !== results[index - 1]?.section && <div className="command-palette__section" role="presentation">{t(result.section === 'favorites' ? 'app.nav.favorites' : `app.command.section.${result.section}`)}</div>}
               <button className={index === selectedIndex ? 'command-result command-result--selected' : 'command-result'}
               type="button" role="option" aria-selected={index === selectedIndex} tabIndex={-1}
               data-command-kind={result.kind} data-command-id={action?.id ?? tool!.id}
@@ -331,19 +346,21 @@ export function CommandPalette({ onOpenTool, focusReady = true }: { onOpenTool?:
               onMouseEnter={() => setSelectedIndex(index)} onClick={() => void choose(result)}>
               <Icon size={17} />
               <span className="command-result__label"><span>{t(action?.titleKey ?? tool!.titleKey)}</span><small>{detail}</small></span>
-              <small>{action && preferences.pinnedActionIds.includes(action.id) ? <Star size={13} aria-label={t('app.command.pinned')} /> : t(action ? 'app.command.action' : 'app.command.tool')}</small>
+              <small>{(action ? preferences.pinnedActionIds.includes(action.id) : favorites.includes(tool!.id)) ? <Star size={13} aria-label={t('app.command.pinned')} /> : t(action ? 'app.command.action' : 'app.command.tool')}</small>
             </button></Fragment>
           })}
         </div>}
-        {(selectedActionId || preferences.recentActionIds.length > 0) && <div className="command-palette__preferences">
-          {selectedActionId && <button className="dialog-button" type="button" aria-pressed={pinned} aria-disabled={preferenceBusy}
-            onClick={() => void pinSelected()}><Star size={13} />{t(pinned ? 'app.command.unpin' : 'app.command.pin')}</button>}
+        {(selectedTool || selectedActionId || preferences.recentActionIds.length > 0) && <div className="command-palette__preferences">
+          {(selectedTool || selectedActionId) && <button className="dialog-button" type="button" aria-pressed={favorite ?? pinned} aria-disabled={preferenceBusy}
+            onClick={() => void pinSelected()}><Star size={13} fill={favorite || pinned ? 'currentColor' : 'none'} />
+            {selectedTool ? t(favorite ? 'app.nav.unfavorite' : 'app.nav.favorite', { tool: t(selectedTool.titleKey) }) : t(pinned ? 'app.command.unpin' : 'app.command.pin')}
+            <kbd aria-hidden="true">{mod}D</kbd></button>}
           {preferences.recentActionIds.length > 0 && <button className="dialog-button" type="button"
             onClick={() => void clearRecent()}>{t('app.command.clearRecent')}</button>}
         </div>}
         {error && <p className="command-palette__error" role="alert">{error}</p>}
         {preferenceError && <p className="command-palette__error" role="alert">{preferenceError}</p>}
-        <footer className="command-palette__hint" role="status">{busy ? t('common.loading') : t(preview ? 'app.command.previewHint' : 'app.command.hint')}</footer>
+        <footer className="command-palette__hint" role="status">{busy ? t('common.loading') : t(preview ? 'app.command.previewHint' : 'app.command.hint', { mod })}</footer>
       </section>
     </div>, document.body
   )

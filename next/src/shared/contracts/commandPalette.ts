@@ -23,6 +23,15 @@ export function commandOutputFormat(actionId: CommandActionId): CommandFileForma
 
 export type ImportCommandResultInput = { actionId: CommandActionId; content: string }
 export type CommandResultImport = { kind: 'json' | 'quickNote'; rootDirectory: string; relativePath: string }
+export const toolTextSources = ['encode', 'crypto', 'reformat', 'http', 'protobuf', 'ymlProperties'] as const
+export type ToolTextSource = (typeof toolTextSources)[number]
+export type SendToolTextInput = { source: ToolTextSource; kind: CommandResultImport['kind']; content: string }
+export const toolTextLimit = 1_000_000
+
+export function isToolTextSource(value: unknown): value is ToolTextSource {
+  return toolTextSources.some(id => id === value)
+}
+
 export function commandImportTarget(actionId: CommandActionId): CommandResultImport['kind'] {
   return commandOutputFormat(actionId) === 'json' ? 'json' : 'quickNote'
 }

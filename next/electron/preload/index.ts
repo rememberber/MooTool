@@ -1,7 +1,7 @@
 import type { WindowMaterialStatus } from '../../src/shared/contracts/windowMaterial'
 import type { GlobalShortcutStatus } from '../../src/shared/contracts/shortcuts'
 import type { RenameFile, RenameOptions, RenamePreview, RenameResult, RenameStatus } from '../../src/shared/contracts/batchRename'
-import type { ClipboardTextSnapshot, CommandResultImport, ImportCommandResultInput, CommandActionId, CommandPaletteOperation, CommandPaletteState } from '../../src/shared/contracts/commandPalette'
+import type { ClipboardTextSnapshot, CommandResultImport, ImportCommandResultInput, SendToolTextInput, CommandActionId, CommandPaletteOperation, CommandPaletteState } from '../../src/shared/contracts/commandPalette'
 import type { OcrStatus, OcrRequest, OcrResult } from '../../src/shared/contracts/ocr'
 import type { ComponentState } from '../../src/shared/contracts/optionalComponent'
 import type { RegexInput, RegexResult } from '../../src/shared/contracts/regex'
@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('mootool', {
   readyForFileOpen: (): Promise<void> => ipcRenderer.invoke('files:external-ready'),
   getWorkspaceState: (): Promise<WorkspaceState> => ipcRenderer.invoke('workspace:get'),
   getCommandPaletteState: (): Promise<CommandPaletteState> => ipcRenderer.invoke('command-palette:get'),
+  sendToolText: (input: SendToolTextInput): Promise<void> => ipcRenderer.invoke('tool:send-text', input),
   importCommandResult: (input: ImportCommandResultInput): Promise<CommandResultImport> => ipcRenderer.invoke('command-palette:import', input),
   onCommandResultImport: (callback: (result: CommandResultImport) => void) => subscribe('command-palette:imported', callback),
   readCommandClipboard: (): Promise<ClipboardTextSnapshot> => ipcRenderer.invoke('command-palette:read-clipboard'),

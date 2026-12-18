@@ -1,3 +1,4 @@
+import { SendToolText } from '@/shared/components/SendToolText'
 import { ArrowLeft, ArrowRight, Braces, Copy, History, Play } from 'lucide-react'
 import { useState } from 'react'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
@@ -107,33 +108,33 @@ export function ProtobufTool() {
               </div>
             </section>
             <div className="protobuf-convert-grid" data-pane-layout={stacked ? 'stacked' : undefined}>
-              <div className="text-pane"><span>JSON</span><TextCodeEditor ariaLabel="JSON" language="json" value={json} onChange={setJson} /></div>
+              <div className="text-pane"><span className="text-pane__heading">JSON<SendToolText source="protobuf" value={json} label="JSON" /></span><TextCodeEditor ariaLabel="JSON" language="json" value={json} onChange={setJson} /></div>
               <div className="vertical-actions">
                 <button className="primary-command" type="button" onClick={jsonToBinary}><ArrowRight className="pane-direction-arrow" size={14} />{t('protobuf.toBinary')}</button>
                 <button className="dialog-button" type="button" onClick={binaryToJson}><ArrowLeft className="pane-direction-arrow" size={14} />{t('protobuf.toJson')}</button>
               </div>
-              <TextPane label={t('protobuf.binary')} value={binary} onChange={setBinary} />
+              <TextPane source="protobuf" label={t('protobuf.binary')} value={binary} onChange={setBinary} />
             </div>
           </ResizableColumns>
         )}
         {tab === 'wire' && (
           <ResizableColumns className="protobuf-wire-layout" columns={3} defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]} storageKey="protobuf-wire" stacked={stacked}>
-            <TextPane label={t('protobuf.wireInput')} value={wireInput} onChange={setWireInput} />
+            <TextPane source="protobuf" label={t('protobuf.wireInput')} value={wireInput} onChange={setWireInput} />
             <div className="vertical-actions">
               <select aria-label={t('protobuf.binaryFormat')} value={wireFormat} onChange={(event) => setWireFormat(event.target.value as BinaryFormat)}><option>Hex</option><option>Base64</option></select>
               <button className="primary-command" type="button" onClick={decode}><Play size={14} />{t('protobuf.decode')}</button>
             </div>
-            <TextPane label={t('protobuf.wireOutput')} value={wireOutput} readOnly />
+            <TextPane source="protobuf" label={t('protobuf.wireOutput')} value={wireOutput} readOnly />
           </ResizableColumns>
         )}
         {tab === 'convert' && (
           <ResizableColumns className="protobuf-wire-layout" columns={3} defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]} storageKey="protobuf-convert" stacked={stacked}>
-            <TextPane label="Hex" value={hex} onChange={setHex} />
+            <TextPane source="protobuf" label="Hex" value={hex} onChange={setHex} />
             <div className="vertical-actions">
               <button className="primary-command" type="button" onClick={hexToBase64}><ArrowRight className="pane-direction-arrow" size={14} />{t('protobuf.hexToBase64')}</button>
               <button className="dialog-button" type="button" onClick={base64ToHex}><ArrowLeft className="pane-direction-arrow" size={14} />{t('protobuf.base64ToHex')}</button>
             </div>
-            <TextPane label="Base64" value={base64} onChange={setBase64} />
+            <TextPane source="protobuf" label="Base64" value={base64} onChange={setBase64} />
           </ResizableColumns>
         )}
         <button className="protobuf-copy" type="button" aria-label={t('common.action.copy')} onClick={() => { void actions.copy(tab === 'wire' ? wireOutput : tab === 'convert' ? base64 : binary) }}><Copy size={14} />{t('common.action.copy')}</button>
