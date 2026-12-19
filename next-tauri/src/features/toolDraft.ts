@@ -1,54 +1,84 @@
+import { useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react'
 import { localDataApi } from '../platform/api/localDataApi'
 
 export type ToolDraftKind = 'regex' | 'calculator'
 
-export function toolDraftKey(kind: ToolDraftKind): string {
-  return `mootool.${kind}.draft`
-}
-
-export async function readStoredToolDraft(kind: ToolDraftKind): Promise<string | null> {
-  const local = readLocalToolDraft(kind)
-  if (local !== null) return local
-  try {
-    const stored = await localDataApi.getToolDraft(kind)
-    // A local edit made while the database was loading must win.
-    const current = readLocalToolDraft(kind)
-    if (current !== null) return current
-    if (!stored || !isDraft(stored)) return null
-    try {
-      window.localStorage.setItem(toolDraftKey(kind), stored)
-    } catch {
-      // The database copy remains available on the next desktop launch.
-    }
-    return stored
-  } catch {
-    return null
-  }
-}
-
-export function writeStoredToolDraft(kind: ToolDraftKind, value: string): void {
-  try {
-    window.localStorage.setItem(toolDraftKey(kind), value)
-  } catch {
-    // Database persistence remains available.
-  }
-  void localDataApi.saveToolDraft(kind, value).catch(() => undefined)
-}
-
-function readLocalToolDraft(kind: ToolDraftKind): string | null {
-  try {
-    const value = window.localStorage.getItem(toolDraftKey(kind))
-    return value !== null && isDraft(value) ? value : null
-  } catch {
-    return null
-  }
-}
-
-function isDraft(raw: string): boolean {
+function readObject(raw: string | null): object | undefined {
+  if (!raw) return
   try {
     const value: unknown = JSON.parse(raw)
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  } catch { /* A malformed local copy can be recovered from SQLite. */ }
+}
+
+function readLocal(kind: ToolDraftKind): object | undefined {
+  try {
+    return readObject(window.localStorage.getItem(`mootool.${kind}.draft`))
   } catch {
-    return false
+    return undefined
   }
+}
+
+// Keep writes ordered across tool remounts. Only the most recent edit needs to
+// follow an outstanding write, even when the editor produces many changes.
+const pending = new Map<ToolDraftKind, string>()
+async function saveLatest(kind: ToolDraftKind, value: string): Promise<void> {
+  const writing = pending.has(kind)
+  pending.set(kind, value)
+  if (writing) return
+  while (true) {
+    const latest = pending.get(kind)!
+    try {
+      await localDataApi.saveToolDraft(kind, latest)
+    } catch { /* Keep the local copy and allow the next edit to retry. */ }
+    if (latest === pending.get(kind)) {
+      pending.delete(kind)
+      return
+    }
+  }
+}
+
+export function useStoredToolDraft<T extends object>(kind: ToolDraftKind, normalize: (value: unknown) => T) {
+  const [initial] = useState(() => readObject(pending.get(kind) ?? null) ?? readLocal(kind))
+  const [draft, setDraft] = useState(() => normalize(initial))
+  const [ready, setReady] = useState(Boolean(initial))
+  const edited = useRef(false)
+  const loadFailed = useRef(false)
+
+  useEffect(() => {
+    if (initial) return
+    let alive = true
+    void localDataApi.getToolDraft(kind).then(raw => {
+      if (!alive || edited.current) return
+      const saved = readLocal(kind) ?? readObject(raw)
+      if (saved) setDraft(normalize(saved))
+    }).catch(() => {
+      // Never overwrite a draft with the defaults after an unsuccessful read.
+      if (alive) loadFailed.current = true
+    }).finally(() => {
+      if (alive) setReady(true)
+    })
+    return () => { alive = false }
+  }, [kind, initial, normalize])
+
+  useLayoutEffect(() => {
+    if (!edited.current && (!ready || loadFailed.current)) return
+    const value = JSON.stringify(draft)
+    try {
+      window.localStorage.setItem(`mootool.${kind}.draft`, value)
+    } catch { /* SQLite can still store the draft when WebView storage is full. */ }
+    void saveLatest(kind, value)
+  }, [draft, kind, ready])
+
+  function update(action: SetStateAction<T>) {
+    edited.current = true
+    setDraft(action)
+    setReady(true)
+  }
+
+  function setField<K extends keyof T>(key: K, value: T[K]) {
+    update(current => ({ ...current, [key]: value }))
+  }
+
+  return { draft, ready, update, setField }
 }

@@ -7,7 +7,7 @@ import {
   Replace,
   Search
 } from 'lucide-react'
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
+import { useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { localDataApi } from '../../platform/api/localDataApi'
@@ -36,53 +36,18 @@ import {
 } from './regexTools'
 import { regexMessages } from './regexMessages'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
-import { readStoredToolDraft, writeStoredToolDraft } from '../toolDraft'
+import { useStoredToolDraft } from '../toolDraft'
 import './regexWorkspace.css'
 
 type RegexTab = 'test' | 'common'
-
-const regexDraftKey = 'mootool.regex.draft'
-function readRegexDraft() {
-  try {
-    return normalizeRegexDraft(JSON.parse(window.localStorage.getItem(regexDraftKey) ?? 'null'))
-  } catch {
-    return normalizeRegexDraft(null)
-  }
-}
 
 export function RegexSurface() {
   const { t } = useLocalizedMessages(regexMessages)
   const panelId = useId()
   const toast = useToast()
-  const initialDraft = useMemo(readRegexDraft, [])
+  const { draft, ready: draftReady, update, setField } = useStoredToolDraft('regex', normalizeRegexDraft)
+  const { pattern, source, replacement, options, engine } = draft
   const [tab, setTab] = useState<RegexTab>('test')
-  const [pattern, setPatternState] = useState(initialDraft.pattern)
-  const [source, setSourceState] = useState(initialDraft.source)
-  const [replacement, setReplacementState] = useState(initialDraft.replacement)
-  const [options, setOptionsState] = useState(initialDraft.options)
-  const [engine, setEngineState] = useState<RegexEngine>(initialDraft.engine)
-  const [draftReady, setDraftReady] = useState(false)
-  const draftRevision = useRef(0)
-  function setPattern(value: string): void {
-    draftRevision.current += 1
-    setPatternState(value)
-  }
-  function setSource(value: string): void {
-    draftRevision.current += 1
-    setSourceState(value)
-  }
-  function setReplacement(value: string): void {
-    draftRevision.current += 1
-    setReplacementState(value)
-  }
-  function setOptions(value: SetStateAction<RegexOptions>): void {
-    draftRevision.current += 1
-    setOptionsState(value)
-  }
-  function setEngine(value: RegexEngine): void {
-    draftRevision.current += 1
-    setEngineState(value)
-  }
   const [matches, setMatches] = useState<RegexMatch[]>([])
   const [error, setError] = useState('')
   const [limited, setLimited] = useState(false)
@@ -121,29 +86,6 @@ export function RegexSurface() {
     type: 'mark',
     className: 'regex-match-highlight'
   })), [matches])
-  useEffect(() => {
-    let alive = true
-    void readStoredToolDraft('regex').then((raw) => {
-      if (!alive || draftRevision.current !== 0 || raw === null) return
-      try {
-        const next = normalizeRegexDraft(JSON.parse(raw))
-        setPatternState(next.pattern)
-        setSourceState(next.source)
-        setReplacementState(next.replacement)
-        setOptionsState(next.options)
-        setEngineState(next.engine)
-      } catch {
-        // Keep the current draft when the stored document is not JSON.
-      }
-    }).finally(() => {
-      if (alive) setDraftReady(true)
-    })
-    return () => { alive = false }
-  }, [])
-  useEffect(() => {
-    if (!draftReady) return
-    writeStoredToolDraft('regex', JSON.stringify({ pattern, source, replacement, options, engine }))
-  }, [draftReady, engine, options, pattern, replacement, source])
   const runAutomatically = useEffectEvent(() => { void run(false) })
   useLayoutEffect(() => {
     setMatches([])
@@ -161,19 +103,19 @@ export function RegexSurface() {
   }, [draftReady, engine, options, pattern, source, tab])
 
   function restoreTest(pattern: string, source: string, metadata: Record<string, unknown>): void {
-    const draft = normalizeRegexDraft({ ...metadata, pattern, source })
-    setPattern(draft.pattern)
-    setSource(draft.source)
-    setEngine(draft.engine)
-    if (metadata.options && typeof metadata.options === 'object') setOptions(draft.options)
-    if (typeof metadata.replacement === 'string') setReplacement(draft.replacement)
+    const restored = normalizeRegexDraft({ ...metadata, pattern, source })
+    update(current => ({
+      ...restored,
+      options: metadata.options && typeof metadata.options === 'object' ? restored.options : current.options,
+      replacement: typeof metadata.replacement === 'string' ? restored.replacement : current.replacement
+    }))
     setTab('test')
   }
 
   useOperationRestore('regex', (entry) => {
     const metadata = parseOperationMetadata(entry)
     restoreTest(typeof metadata.pattern === 'string' ? metadata.pattern : pattern, entry.inputText, { engine, ...metadata })
-  })
+  }, draftReady)
   const query = patternFilter.trim().toLowerCase()
   const filteredPatterns = query ? searchableRegexes.filter((item) =>
     `${t(`common.${item.id}`)} ${item.pattern}`.toLowerCase().includes(query)
@@ -234,6 +176,7 @@ export function RegexSurface() {
       if (message.includes('REGEX_CANCELLED')) return
       const display = message.includes('REGEX_TIMEOUT') ? t('match.timeout')
         : message.includes('JAVA_REGEX_UNAVAILABLE') || message.includes('JDK 11+ is required') ? t('engine.hint')
+        : message.includes('REGEX_OUTPUT_LIMIT') ? t('match.outputLimit')
         : message.includes('REGEX_INPUT_LIMIT') ? t('match.inputLimit')
         : t('result.invalid', { error: message })
       setError(display)
@@ -262,7 +205,7 @@ export function RegexSurface() {
   }
 
   function setOption(key: keyof RegexOptions, checked: boolean): void {
-    setOptions((current) => ({ ...current, [key]: checked }))
+    update(current => ({ ...current, options: { ...current.options, [key]: checked } }))
   }
 
   async function copyPattern(): Promise<void> {
@@ -303,12 +246,12 @@ export function RegexSurface() {
               void run()
             }}>
               <div className="regex-pattern-field">
-                <input id="regex-pattern" value={pattern} spellCheck={false} onChange={(event) => setPattern(event.target.value)} />
+                <input id="regex-pattern" value={pattern} spellCheck={false} onChange={(event) => setField('pattern', event.target.value)} />
                 <div className="regex-pattern-actions">
                   <button className="toolbar-button" type="button" aria-label={t('action.copy')} title={t('action.copy')}
                     onClick={() => void copyPattern()}><Copy size={14} /></button>
                   <button className="toolbar-button" type="button" aria-label={t('action.clear')} title={t('action.clear')}
-                    onClick={() => { setPattern(''); setSource('') }}><Eraser size={14} /></button>
+                    onClick={() => update(current => ({ ...current, pattern: '', source: '' }))}><Eraser size={14} /></button>
                 </div>
               </div>
               <button className="primary-button" type="submit">
@@ -317,7 +260,7 @@ export function RegexSurface() {
             </form>
             <div className="regex-engine">
               <label htmlFor="regex-engine">{t('engine.label')}</label>
-              <select id="regex-engine" value={engine} onChange={(event) => setEngine(event.target.value as RegexEngine)}>
+              <select id="regex-engine" value={engine} onChange={(event) => setField('engine', event.target.value as RegexEngine)}>
                 <option value="java">{t('engine.java')}</option>
                 <option value="javascript">{t('engine.javascript')}</option>
               </select>
@@ -353,7 +296,7 @@ export function RegexSurface() {
                 decorations={decorations}
                 readOnly={false}
                 value={source}
-                onChange={setSource}
+                onChange={value => setField('source', value)}
               />
             </section>
             <section className="regex-results">
@@ -391,7 +334,7 @@ export function RegexSurface() {
           <div className="common-pattern-list">
             {filteredPatterns.map((item) => (
               <button type="button" key={item.id} onClick={() => {
-                setPattern(item.pattern)
+                setField('pattern', item.pattern)
                 setTab('test')
               }}>
                 <strong>{t(`common.${item.id}`)}</strong>
@@ -403,7 +346,7 @@ export function RegexSurface() {
       )}
 
       <ManagedFavoritesDialog open={favoritesOpen} kind="regex" currentValue={pattern} onClose={() => setFavoritesOpen(false)} onApply={(nextPattern) => {
-        setPattern(nextPattern)
+        setField('pattern', nextPattern)
         setTab('test')
       }} />
       <FuncHistoryDialog open={historyOpen} funcType="regex" onClose={() => setHistoryOpen(false)} onApply={(record) => {
@@ -412,14 +355,14 @@ export function RegexSurface() {
       {replaceOpen && <ToolDialog title={t('action.replace')} closeLabel={t('action.close')} onClose={() => setReplaceOpen(false)} footer={
         <button className="primary-button" type="button" disabled={busy || !matches.length || replacementPreview === undefined} onClick={() => {
           if (replacementPreview === undefined) return
-          setSource(replacementPreview)
+          setField('source', replacementPreview)
           setReplaceOpen(false)
         }}>{t('action.applyReplace')}</button>
       }>
         <div className="regex-replace">
           <label htmlFor="regex-replacement">{t('field.replace')}</label>
           <input id="regex-replacement" value={replacement} spellCheck={false} data-dialog-initial-focus
-            onChange={(event) => setReplacement(event.target.value)} />
+            onChange={(event) => setField('replacement', event.target.value)} />
           <p>{t('field.preview')}</p>
           {busy || error || replacementPreview === undefined
             ? <p className="regex-empty" role="status">{error || t(busy ? 'match.working' : limited ? 'match.limited' : 'replace.limit')}</p>

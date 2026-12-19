@@ -629,7 +629,7 @@ impl LocalDataRepository {
 
     pub fn save_tool_draft(&self, kind: &str, value: &str) -> Result<(), String> {
         let kind = tool_draft::validate_kind(kind)?;
-        if !tool_draft::valid(value) {
+        if !tool_draft::valid(kind, value) {
             return Err("Invalid draft".into());
         }
         self.lock()?
@@ -648,7 +648,7 @@ impl LocalDataRepository {
         keyword: &str,
     ) -> Result<Vec<crate::contracts::local_data::FuncHistoryRecord>, String> {
         let func_type = normalize_func_type(func_type)?;
-        let keyword = keyword.chars().take(200).collect::<String>();
+        let keyword = history_prefix(keyword, 200);
         let connection = self.lock()?;
         let mut statement = if keyword.trim().is_empty() {
             connection
@@ -689,28 +689,28 @@ impl LocalDataRepository {
         input: crate::contracts::local_data::SaveFuncHistoryInput,
     ) -> Result<Option<crate::contracts::local_data::FuncHistoryRecord>, String> {
         let func_type = normalize_func_type(&input.func_type)?;
-        let input_text = truncate_chars(&input.input_text, 20 * 1024 * 1024);
-        let output_text = truncate_chars(&input.output_text, 20 * 1024 * 1024);
+        let input_text = history_prefix(&input.input_text, 20 * 1024 * 1024);
+        let output_text = history_prefix(&input.output_text, 20 * 1024 * 1024);
         if input_text.trim().is_empty() && output_text.trim().is_empty() {
             return Ok(None);
         }
         let summary = input
             .summary
             .as_deref()
-            .map(|value| truncate_chars(value, 200))
+            .map(|value| history_prefix(value, 200))
             .unwrap_or_default();
         let summary = {
             let trimmed = summary.trim();
             if trimmed.is_empty() {
-                preview_history_text(&input_text, 40)
+                preview_history_text(input_text, 40)
             } else {
                 trimmed.to_string()
             }
         };
         let extra_data = input
             .extra_data
-            .map(|value| truncate_chars(&value, 100_000))
-            .filter(|value| !value.is_empty());
+            .as_deref()
+            .map(|value| history_prefix(value, 100_000));
         let connection = self.lock()?;
         connection
             .execute(
@@ -3111,20 +3111,40 @@ fn normalize_func_type(value: &str) -> Result<String, String> {
     }
 }
 
-fn truncate_chars(value: &str, max_chars: usize) -> String {
-    value.chars().take(max_chars).collect()
+// Electron measures JavaScript strings in UTF-16 code units. Never split an
+// astral character at the boundary or allocate a second large editor buffer.
+fn history_prefix(value: &str, max_units: usize) -> &str {
+    if value.len() <= max_units {
+        return value;
+    }
+    let mut units = 0;
+    for (index, ch) in value.char_indices() {
+        units += ch.len_utf16();
+        if units > max_units {
+            return &value[..index];
+        }
+    }
+    value
 }
 
-fn preview_history_text(value: &str, max_chars: usize) -> String {
-    let normalized = value.replace(['\r', '\n'], " ").trim().to_string();
-    if normalized.chars().count() <= max_chars {
-        normalized
-    } else {
-        format!(
-            "{}...",
-            normalized.chars().take(max_chars).collect::<String>()
-        )
+fn preview_history_text(value: &str, max_units: usize) -> String {
+    let mut preview = String::new();
+    let mut units = 0;
+    let mut newline = false;
+    for ch in value.trim().chars() {
+        let line_break = matches!(ch, '\r' | '\n');
+        if line_break && newline {
+            continue;
+        }
+        newline = line_break;
+        units += ch.len_utf16();
+        if units > max_units {
+            preview.push_str("...");
+            break;
+        }
+        preview.push(if line_break { ' ' } else { ch });
     }
+    preview
 }
 
 fn validate_tool_id(value: &str) -> Result<(), String> {
@@ -3469,6 +3489,51 @@ mod tests {
                 .save_tool_draft("calculator", "not-json")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn supports_full_size_multilingual_regex_drafts_without_replacing_them_on_failure() {
+        let repository = LocalDataRepository::open_in_memory().unwrap();
+        let source = "中あ😀".repeat(250_000);
+        let draft = serde_json::json!({ "source": source, "pattern": "中" }).to_string();
+        repository.save_tool_draft("regex", &draft).unwrap();
+        let over_limit = serde_json::json!({ "source": source + "X" }).to_string();
+        assert!(repository.save_tool_draft("regex", &over_limit).is_err());
+        assert_eq!(repository.get_tool_draft("regex").unwrap(), Some(draft));
+    }
+
+    #[test]
+    fn history_preserves_empty_metadata_and_normalizes_display_text_like_electron() {
+        let repository = LocalDataRepository::open_in_memory().unwrap();
+        let saved = repository
+            .save_func_history(crate::contracts::local_data::SaveFuncHistoryInput {
+                func_type: "regex".into(),
+                summary: None,
+                input_text: format!("  A\r\n\nB{}", "😀".repeat(19)),
+                output_text: "测😀试\nZZ Ä [a.b]".into(),
+                extra_data: Some(String::new()),
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.summary, format!("A B{}...", "😀".repeat(18)));
+        assert_eq!(saved.extra_data.as_deref(), Some(""));
+        for keyword in ["测_试", "试%zz", "试_zz", "[a.b]", "A%%%B"] {
+            assert_eq!(
+                repository
+                    .list_func_history("regex", keyword)
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+        assert!(
+            repository
+                .list_func_history("regex", "ä")
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(history_prefix("a😀", 2), "a");
+        assert_eq!(history_prefix("a😀", 3), "a😀");
     }
 
     #[test]

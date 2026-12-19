@@ -1,5 +1,3 @@
-export const calculatorDraftKey = 'mootool.calculator.draft'
-
 export interface CalculatorDraft {
   expression: string
   result: string
@@ -58,12 +56,4 @@ export function normalizeCalculatorDraft(value: unknown): CalculatorDraft {
   if (result.floatBits !== '64') result.floatBits = '32'
   if (result.floatByteOrder !== 'little') result.floatByteOrder = 'big'
   return result
-}
-
-export function readCalculatorDraft(): CalculatorDraft {
-  try {
-    return normalizeCalculatorDraft(JSON.parse(window.localStorage.getItem(calculatorDraftKey) ?? 'null'))
-  } catch {
-    return defaultCalculatorDraft
-  }
 }

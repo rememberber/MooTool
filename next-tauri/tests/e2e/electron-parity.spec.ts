@@ -5965,6 +5965,68 @@ test('Calculator keeps results and errors in view while using lower sections in 
   await expect(alert).toHaveCount(0)
 })
 
+for (const kind of ['calculator', 'regex'] as const) {
+  test(`${kind} retains edits made before SQLite returns and serializes subsequent saves`, async ({ page }) => {
+    await page.route('**/src/platform/api/localDataApi.ts', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        localDataApi.getToolDraft = async () => {
+          await new Promise(resolve => window.addEventListener('read-draft', resolve, { once: true }));
+          return JSON.stringify({ expression: 'stale', pattern: 'stale' });
+        };
+        let writing = false;
+        localDataApi.saveToolDraft = async (kind, raw) => {
+          if (writing) sessionStorage.setItem('parallel-write', 'yes');
+          writing = true;
+          if (!sessionStorage.getItem('write-started')) {
+            sessionStorage.setItem('write-started', 'yes');
+            await new Promise(resolve => window.addEventListener('finish-save', resolve, { once: true }));
+          }
+          sessionStorage.setItem('last-save', raw);
+          writing = false;
+        };
+      ` })
+    })
+    await page.goto('/?surface=' + kind)
+    const calculator = kind === 'calculator'
+    const editor = page.locator(calculator ? '#calculator-expression' : '#regex-pattern')
+    const field = calculator ? 'expression' : 'pattern'
+    const key = `mootool.${kind}.draft`
+    await editor.fill('first')
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('write-started'))).toBe('yes')
+    await editor.fill('second')
+    await editor.fill('latest')
+    expect(await page.evaluate(([key, field]) => JSON.parse(localStorage.getItem(key)!)[field], [key, field])).toBe('latest')
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('read-draft'))
+      window.dispatchEvent(new Event('finish-save'))
+    })
+    await expect.poll(() => page.evaluate(field => JSON.parse(sessionStorage.getItem('last-save') || '{}')[field], field)).toBe('latest')
+    expect(await page.evaluate(() => sessionStorage.getItem('parallel-write'))).toBeNull()
+    await expect(editor).toHaveValue('latest')
+    await page.reload()
+    await expect(editor).toHaveValue('latest')
+  })
+}
+
+test('a failed draft read never stores calculator defaults over an existing workspace', async ({ page }) => {
+  await page.route('**/src/platform/api/localDataApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      localDataApi.getToolDraft = async () => { throw new Error('unavailable') };
+      localDataApi.saveToolDraft = async (_, raw) => {
+        if (!sessionStorage.getItem('first-save')) sessionStorage.setItem('first-save', raw);
+        sessionStorage.setItem('last-save', raw);
+      };
+    ` })
+  })
+  await page.goto('/?surface=calculator')
+  const editor = page.locator('#calculator-expression')
+  await expect(editor).toHaveValue('2 * (3 + 4)')
+  await editor.fill('123 + 4')
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('first-save') || '{}').expression)).toBe('123 + 4')
+})
+
 test('Imported tool drafts recover partial workspaces and respect existing local edits', async ({ page }) => {
   await page.route('**/src/platform/api/localDataApi.ts', async (route) => {
     const response = await route.fetch()

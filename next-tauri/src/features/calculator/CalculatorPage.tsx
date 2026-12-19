@@ -13,8 +13,8 @@ import {
   permutation
 } from './calculator'
 import { calculatorMessages } from './calculatorMessages'
-import { normalizeCalculatorDraft, readCalculatorDraft, type CalculatorDraft } from './calculatorDraft'
-import { readStoredToolDraft, writeStoredToolDraft } from '../toolDraft'
+import { normalizeCalculatorDraft, type CalculatorDraft } from './calculatorDraft'
+import { useStoredToolDraft } from '../toolDraft'
 import { useToast } from '../../shared/ToastProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { localDataApi } from '../../platform/api/localDataApi'
@@ -90,9 +90,7 @@ export function CalculatorPage({ onStateChange }: {
   const { t } = useLocalizedMessages(calculatorMessages)
   const toast = useToast()
   const recordOperation = useOperationHistory('calculator')
-  const [draft, setDraft] = useState(readCalculatorDraft)
-  const [draftReady, setDraftReady] = useState(false)
-  const draftRevision = useRef(0)
+  const { draft, ready: draftReady, update: setDraft, setField } = useStoredToolDraft('calculator', normalizeCalculatorDraft)
   const [error, setError] = useState<CalculatorErrorState | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const expressionRef = useExpressionInput(!historyOpen)
@@ -112,42 +110,15 @@ export function CalculatorPage({ onStateChange }: {
   }, draftReady)
 
   useEffect(() => {
-    let alive = true
-    void readStoredToolDraft('calculator').then((raw) => {
-      if (!alive || draftRevision.current !== 0 || raw === null) return
-      try {
-        setDraft(normalizeCalculatorDraft(JSON.parse(raw)))
-      } catch {
-        // Keep the defaults when the stored document is not JSON.
-      }
-    }).finally(() => {
-      if (alive) setDraftReady(true)
-    })
-    return () => { alive = false }
-  }, [])
-
-  useEffect(() => {
-    if (!draftReady) return
-    writeStoredToolDraft('calculator', JSON.stringify(draft))
-  }, [draft, draftReady])
-
-  useEffect(() => {
     if (draftReady) onStateChange?.({ ...draft, error })
   }, [draft, draftReady, error, onStateChange])
 
-  function setField<K extends keyof CalculatorDraft>(key: K, value: CalculatorDraft[K]): void {
-    draftRevision.current += 1
-    setDraft((current) => ({ ...current, [key]: value }))
-  }
-
   function restoreCalculation(summary: string, input: string, output: string, metadata: Record<string, unknown>): void {
-    draftRevision.current += 1
     setError(null)
     setDraft((current) => ({ ...current, ...calculationDraftPatch(summary, input, output, metadata) }))
   }
 
   function run(operation: Calculation, summary: string, input: string, calculate: () => string): void {
-    draftRevision.current += 1
     try {
       const output = calculate()
       const metadata = operation === 'floatHexToDec' ? { operation, floatBits, floatByteOrder } : { operation }
@@ -257,14 +228,14 @@ export function CalculatorPage({ onStateChange }: {
           <IntegerOperation
             title={t('integer.gcd')}
             values={[gcdFirst, gcdSecond]}
-            onChange={([first, second]) => { draftRevision.current += 1; setDraft((current) => ({ ...current, gcdFirst: first, gcdSecond: second })) }}
+            onChange={([first, second]) => setDraft((current) => ({ ...current, gcdFirst: first, gcdSecond: second }))}
             action={t('integer.calculateGcd')}
             onRun={() => run('gcd', t('integer.gcd'), `${gcdFirst}, ${gcdSecond}`, () => greatestCommonDivisor(gcdFirst, gcdSecond))}
           />
           <IntegerOperation
             title={t('integer.lcm')}
             values={[lcmFirst, lcmSecond]}
-            onChange={([first, second]) => { draftRevision.current += 1; setDraft((current) => ({ ...current, lcmFirst: first, lcmSecond: second })) }}
+            onChange={([first, second]) => setDraft((current) => ({ ...current, lcmFirst: first, lcmSecond: second }))}
             action={t('integer.calculateLcm')}
             onRun={() => run('lcm', t('integer.lcm'), `${lcmFirst}, ${lcmSecond}`, () => leastCommonMultiple(lcmFirst, lcmSecond))}
           />
@@ -272,7 +243,7 @@ export function CalculatorPage({ onStateChange }: {
             title={t('integer.permutation')}
             labels={['n', 'm']}
             values={[permutationN, permutationM]}
-            onChange={([first, second]) => { draftRevision.current += 1; setDraft((current) => ({ ...current, permutationN: first, permutationM: second })) }}
+            onChange={([first, second]) => setDraft((current) => ({ ...current, permutationN: first, permutationM: second }))}
             action="A(n,m)"
             onRun={() => run('permutation', t('integer.permutation'), `${permutationN}, ${permutationM}`, () => permutation(permutationN, permutationM))}
           />
@@ -280,7 +251,7 @@ export function CalculatorPage({ onStateChange }: {
             title={t('integer.combination')}
             labels={['n', 'm']}
             values={[combinationN, combinationM]}
-            onChange={([first, second]) => { draftRevision.current += 1; setDraft((current) => ({ ...current, combinationN: first, combinationM: second })) }}
+            onChange={([first, second]) => setDraft((current) => ({ ...current, combinationN: first, combinationM: second }))}
             action="C(n,m)"
             onRun={() => run('combination', t('integer.combination'), `${combinationN}, ${combinationM}`, () => combination(combinationN, combinationM))}
           />

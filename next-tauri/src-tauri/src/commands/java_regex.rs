@@ -1,15 +1,12 @@
-use std::{
-    process::Stdio,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
-    },
-    time::Duration,
-};
+use std::{process::Stdio, sync::Mutex, time::Duration};
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::oneshot,
+};
 
 use crate::{
     commands::code_runtime::runtime_environment,
@@ -17,53 +14,58 @@ use crate::{
     repositories::settings::SettingsRepository,
 };
 
-const JAVA_SOURCE: &str = r#"import java.io.*;
-import java.util.*;
-import java.util.regex.*;
-import java.nio.charset.StandardCharsets;
-class MooToolRegex {
- static String decode(String s) { return new String(Base64.getDecoder().decode(s), StandardCharsets.UTF_8); }
- static String encode(String s) { return Base64.getEncoder().encodeToString((s == null ? "" : s).getBytes(StandardCharsets.UTF_8)); }
- public static void main(String[] args) throws Exception {
-  BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
-  try {
-   String pattern = decode(in.readLine()), source = decode(in.readLine());
-   int flags = Integer.parseInt(in.readLine());
-   boolean global = Boolean.parseBoolean(in.readLine());
-   Matcher matcher = Pattern.compile(pattern, flags).matcher(source);
-   int count = 0, size = 0;
-   while (matcher.find()) {
-    if (count++ >= 5000) { System.out.println("LIMIT"); return; }
-    StringBuilder row = new StringBuilder("M\t" + matcher.start() + "\t" + encode(matcher.group()));
-    for (int i = 1; i <= matcher.groupCount(); i++) row.append("\t").append(encode(matcher.group(i)));
-    size += row.length();
-    if (size > 1500000) { System.out.println("LIMIT"); return; }
-    System.out.println(row);
-    if (!global) break;
-   }
-  } catch (Exception e) { System.out.println("ERROR\t" + encode(e.getMessage())); }
- }
-}"#;
-
-const MAX_STDIN_BYTES: usize = 2_000_000;
+const JAVA_SOURCE: &str = include_str!("MooToolRegex.java");
 const MAX_STDOUT_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct JavaRegexManager {
-    active: Mutex<Option<ActiveJavaRegex>>,
-}
-
-struct ActiveJavaRegex {
-    request_id: String,
-    pid: Arc<AtomicU32>,
-    cancelled: Arc<AtomicBool>,
+    active: Mutex<Option<(String, oneshot::Sender<()>)>>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JavaRegexRequest {
     request_id: String,
-    stdin: String,
+    pattern: String,
+    source: String,
+    options: JavaRegexOptions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JavaRegexOptions {
+    global: bool,
+    ignore_case: bool,
+    multiline: bool,
+    dot_all: bool,
+}
+
+impl JavaRegexRequest {
+    fn stdin(&self) -> Result<String, String> {
+        if self.request_id.is_empty()
+            || self.request_id.len() > 128
+            || !self
+                .request_id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
+            return Err("invalid Java regex request".into());
+        }
+        if self.pattern.encode_utf16().count() > 16_000
+            || self.source.encode_utf16().count() > 1_000_000
+        {
+            return Err("REGEX_INPUT_LIMIT".into());
+        }
+        let flags = (u8::from(self.options.ignore_case) << 1)
+            | (u8::from(self.options.multiline) << 3)
+            | (u8::from(self.options.dot_all) << 5);
+        let mut data = String::new();
+        STANDARD.encode_string(&self.pattern, &mut data);
+        data.push('\n');
+        STANDARD.encode_string(&self.source, &mut data);
+        data.push_str(&format!("\n{flags}\n{}\n", self.options.global));
+        Ok(data)
+    }
 }
 
 #[derive(Serialize)]
@@ -82,11 +84,9 @@ pub async fn match_java_regex(
     settings: State<'_, SettingsRepository>,
     request: JavaRegexRequest,
 ) -> AppResult<JavaRegexRun> {
-    validate_request(&request)?;
-    let pid = Arc::new(AtomicU32::new(0));
-    let cancelled = Arc::new(AtomicBool::new(false));
-    manager.start(&request.request_id, pid.clone(), cancelled.clone())?;
-    let result = run_java(&settings.snapshot().runtime, &request.stdin, pid, cancelled).await;
+    let stdin = request.stdin()?;
+    let cancelled = manager.start(&request.request_id)?;
+    let result = run_java(&settings.snapshot().runtime, &stdin, cancelled).await;
     manager.finish(&request.request_id);
     Ok(result?)
 }
@@ -96,27 +96,10 @@ pub fn cancel_java_regex(manager: State<'_, JavaRegexManager>, request_id: Strin
     manager.cancel(&request_id)
 }
 
-fn validate_request(request: &JavaRegexRequest) -> Result<(), String> {
-    if request.request_id.is_empty()
-        || request.request_id.len() > 128
-        || !request
-            .request_id
-            .chars()
-            .all(|char| char.is_ascii_alphanumeric() || char == '-')
-    {
-        return Err("invalid Java regex request".into());
-    }
-    if request.stdin.len() > MAX_STDIN_BYTES || request.stdin.contains('\0') {
-        return Err("Invalid regex input (pattern ≤ 16000, text ≤ 1000000 characters)".into());
-    }
-    Ok(())
-}
-
 async fn run_java(
     settings: &RuntimeSettings,
     stdin: &str,
-    pid: Arc<AtomicU32>,
-    cancelled: Arc<AtomicBool>,
+    mut cancelled: oneshot::Receiver<()>,
 ) -> Result<JavaRegexRun, String> {
     let environment = runtime_environment(false).await;
     let java = environment
@@ -128,8 +111,8 @@ async fn run_java(
     tokio::fs::write(&file, JAVA_SOURCE)
         .await
         .map_err(|error| format!("failed to write Java regex source: {error}"))?;
-    if cancelled.load(Ordering::SeqCst) {
-        return Ok(cancelled_run());
+    if cancelled.try_recv() != Err(oneshot::error::TryRecvError::Empty) {
+        return Ok(stopped_run(false));
     }
     let mut command = environment.command(&java);
     command
@@ -140,148 +123,184 @@ async fn run_java(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.as_std_mut().process_group(0);
-    }
     let mut child = command
         .spawn()
         .map_err(|error| format!("JDK 11+ is required: {error}"))?;
-    pid.store(child.id().unwrap_or_default(), Ordering::SeqCst);
-    if let Some(mut input) = child.stdin.take() {
-        let _ = input.write_all(stdin.as_bytes()).await;
-        let _ = input.shutdown().await;
-    }
-    let stdout_task = tokio::spawn(read_limited(
-        child.stdout.take().ok_or("Java regex stdout unavailable")?,
-    ));
-    let stderr_task = tokio::spawn(read_limited(
-        child.stderr.take().ok_or("Java regex stderr unavailable")?,
-    ));
-    let mut timed_out = false;
-    let status = match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
-        Ok(status) => status.map_err(|error| format!("failed to wait for Java regex: {error}"))?,
-        Err(_) => {
-            timed_out = true;
-            kill_process(pid.load(Ordering::SeqCst));
-            child
-                .wait()
-                .await
-                .map_err(|error| format!("failed to stop timed-out Java regex: {error}"))?
+    let mut input = child.stdin.take().ok_or("Java regex stdin unavailable")?;
+    let stdout = child.stdout.take().ok_or("Java regex stdout unavailable")?;
+    let stderr = child.stderr.take().ok_or("Java regex stderr unavailable")?;
+    // Drain both streams during input. A Java launcher that never reads stdin
+    // must still obey the same cancellation and timeout as the matcher.
+    let execute = async {
+        let write = async move {
+            // A launcher may close stdin early and explain the failure on stderr.
+            let _ = input.write_all(stdin.as_bytes()).await;
+            let _ = input.shutdown().await;
+        };
+        tokio::join!(
+            child.wait(),
+            write,
+            read_limited(stdout, MAX_STDOUT_BYTES),
+            read_limited(stderr, 4096)
+        )
+    };
+    let timed_out = tokio::select! {
+        _ = &mut cancelled => false,
+        _ = tokio::time::sleep(Duration::from_secs(5)) => true,
+        (status, (), stdout, stderr) = execute => {
+            let (stdout, exceeded) = stdout?;
+            if exceeded { return Err("REGEX_OUTPUT_LIMIT".into()); }
+            return Ok(JavaRegexRun {
+                stdout,
+                stderr: stderr?.0,
+                exit_code: status.map_err(|error| format!("failed to wait for Java regex: {error}"))?.code(),
+                timed_out: false,
+                cancelled: false,
+            });
         }
     };
-    pid.store(0, Ordering::SeqCst);
-    let stdout = stdout_task
-        .await
-        .map_err(|error| format!("Java regex stdout failed: {error}"))??;
-    let stderr = stderr_task
-        .await
-        .map_err(|error| format!("Java regex stderr failed: {error}"))??;
-    Ok(JavaRegexRun {
-        stdout,
-        stderr,
-        exit_code: status.code(),
-        timed_out,
-        cancelled: cancelled.load(Ordering::SeqCst),
-    })
+    let _ = child.kill().await;
+    Ok(stopped_run(timed_out))
 }
 
-fn cancelled_run() -> JavaRegexRun {
+fn stopped_run(timed_out: bool) -> JavaRegexRun {
     JavaRegexRun {
         stdout: String::new(),
         stderr: String::new(),
         exit_code: None,
-        timed_out: false,
-        cancelled: true,
+        timed_out,
+        cancelled: !timed_out,
     }
 }
 
-async fn read_limited(mut reader: impl tokio::io::AsyncRead + Unpin) -> Result<String, String> {
+async fn read_limited(
+    mut reader: impl tokio::io::AsyncRead + Unpin,
+    limit: usize,
+) -> Result<(String, bool), String> {
     let mut collected = Vec::new();
     let mut buffer = [0u8; 4096];
+    let mut exceeded = false;
     loop {
         let count = reader
             .read(&mut buffer)
             .await
             .map_err(|error| format!("failed to read Java regex output: {error}"))?;
-        if count == 0 || collected.len() >= MAX_STDOUT_BYTES {
+        if count == 0 {
             break;
         }
-        let take = count.min(MAX_STDOUT_BYTES.saturating_sub(collected.len()));
+        let take = count.min(limit.saturating_sub(collected.len()));
+        exceeded |= take < count;
         collected.extend_from_slice(&buffer[..take]);
     }
-    Ok(String::from_utf8_lossy(&collected).into_owned())
+    Ok((String::from_utf8_lossy(&collected).into_owned(), exceeded))
 }
 
 impl JavaRegexManager {
-    fn start(
-        &self,
-        request_id: &str,
-        pid: Arc<AtomicU32>,
-        cancelled: Arc<AtomicBool>,
-    ) -> Result<(), String> {
+    fn start(&self, id: &str) -> Result<oneshot::Receiver<()>, String> {
         let mut active = self
             .active
             .lock()
-            .map_err(|_| "Java regex state poisoned".to_string())?;
-        if let Some(previous) = active.take() {
-            previous.cancelled.store(true, Ordering::SeqCst);
-            kill_process(previous.pid.load(Ordering::SeqCst));
-        }
-        active.replace(ActiveJavaRegex {
-            request_id: request_id.into(),
-            pid,
-            cancelled,
-        });
-        Ok(())
+            .map_err(|_| "Java regex state poisoned")?;
+        let (send, receive) = oneshot::channel();
+        // Dropping the previous sender wakes its running request.
+        *active = Some((id.to_owned(), send));
+        Ok(receive)
     }
 
-    fn finish(&self, request_id: &str) {
+    fn finish(&self, id: &str) {
         if let Ok(mut active) = self.active.lock()
-            && active
-                .as_ref()
-                .is_some_and(|current| current.request_id == request_id)
+            && active.as_ref().is_some_and(|(current, _)| current == id)
         {
             active.take();
         }
     }
 
-    fn cancel(&self, request_id: &str) -> bool {
-        let current = self
-            .active
-            .lock()
-            .ok()
-            .and_then(|active| active.as_ref().map(|current| current.request_id.clone()));
-        if current.as_deref() != Some(request_id) && !request_id.is_empty() {
-            return false;
-        }
-        if let Ok(active) = self.active.lock()
-            && let Some(current) = active.as_ref()
-            && (request_id.is_empty() || current.request_id == request_id)
+    fn cancel(&self, id: &str) -> bool {
+        if let Ok(mut active) = self.active.lock()
+            && active
+                .as_ref()
+                .is_some_and(|(current, _)| id.is_empty() || current == id)
         {
-            current.cancelled.store(true, Ordering::SeqCst);
-            kill_process(current.pid.load(Ordering::SeqCst));
+            active.take();
             return true;
         }
         false
     }
 }
 
-fn kill_process(pid: u32) {
-    if pid == 0 {
-        return;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request() -> JavaRegexRequest {
+        serde_json::from_value(serde_json::json!({
+            "requestId": "java-regex-test",
+            "pattern": "(moo)$",
+            "source": "中".repeat(999_997) + "MOO",
+            "options": { "global": false, "ignoreCase": true, "multiline": true, "dotAll": true }
+        }))
+        .unwrap()
     }
-    #[cfg(unix)]
-    {
-        let _ = std::process::Command::new("kill")
-            .args(["-KILL", &format!("-{pid}")])
-            .status();
+
+    #[test]
+    fn validates_utf16_before_encoding_and_passes_flags_to_java() {
+        let mut req = request();
+        let input = req.stdin().unwrap();
+        assert!(input.len() > 2_000_000);
+        assert!(input.ends_with("\n42\nfalse\n"));
+        assert_eq!(
+            STANDARD.decode(input.lines().nth(1).unwrap()).unwrap(),
+            req.source.as_bytes()
+        );
+        req.source.push('x');
+        assert_eq!(req.stdin().unwrap_err(), "REGEX_INPUT_LIMIT");
+        req.source.clear();
+        req.pattern = "😀".repeat(8_000);
+        assert!(req.stdin().is_ok());
+        req.pattern.push('x');
+        assert!(req.stdin().is_err());
     }
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .status();
+
+    #[tokio::test]
+    async fn replacing_a_match_only_cancels_its_own_request() {
+        let manager = JavaRegexManager::default();
+        let first = manager.start("old").unwrap();
+        let second = manager.start("new").unwrap();
+        assert!(first.await.is_err());
+        manager.finish("old");
+        assert!(!manager.cancel("old"));
+        assert!(manager.cancel("new"));
+        assert!(second.await.is_err());
+        assert!(!manager.cancel("new"));
+    }
+
+    #[tokio::test]
+    async fn detects_output_overflow_instead_of_decoding_partial_rows() {
+        assert_eq!(
+            read_limited("abc".as_bytes(), 3).await.unwrap(),
+            ("abc".into(), false)
+        );
+        assert_eq!(
+            read_limited("abcd".as_bytes(), 3).await.unwrap(),
+            ("abc".into(), true)
+        );
+    }
+
+    #[tokio::test]
+    async fn runs_full_length_chinese_input_on_an_available_jdk() {
+        let settings = RuntimeSettings::default();
+        if runtime_environment(false)
+            .await
+            .resolve(&settings, CodeRuntimeId::Java)
+            .is_none()
+        {
+            return;
+        }
+        let (_send, cancel) = oneshot::channel();
+        let result = run_java(&settings, &request().stdin().unwrap(), cancel)
+            .await
+            .unwrap();
+        assert_eq!(result.exit_code, Some(0), "{}", result.stderr);
+        assert_eq!(result.stdout.trim_end(), "M\t999997\tTU9P\tTU9P");
     }
 }

@@ -5,7 +5,16 @@ use serde_json::{Value, json};
 
 use super::{ProductImportSource, database_error, table_exists};
 
-const MAX_BYTES: usize = 1_048_576;
+// A regex source can contain a million UTF-16 units. A JSON escape can
+// require six bytes per unit, before the pattern, options and replacement.
+fn max_bytes(kind: &str) -> usize {
+    if kind == "regex" {
+        8 * 1024 * 1024
+    } else {
+        1024 * 1024
+    }
+}
+
 const KINDS: [&str; 2] = ["regex", "calculator"];
 
 #[derive(Debug)]
@@ -26,9 +35,18 @@ pub(super) fn read(connection: &Connection, kind: &str) -> Result<Option<String>
     Ok(electron_draft(connection, validate_kind(kind)?)?.and_then(|draft| draft.value))
 }
 
-pub(super) fn valid(value: &str) -> bool {
-    value.len() <= MAX_BYTES
-        && serde_json::from_str::<Value>(value).is_ok_and(|data| data.is_object())
+pub(super) fn valid(kind: &str, value: &str) -> bool {
+    value.len() <= max_bytes(kind)
+        && serde_json::from_str::<Value>(value).is_ok_and(|data| valid_fields(kind, &data))
+}
+
+fn valid_fields(kind: &str, data: &Value) -> bool {
+    data.is_object()
+        && (kind != "regex"
+            || data
+                .get("source")
+                .and_then(Value::as_str)
+                .is_none_or(|text| text.encode_utf16().count() <= 1_000_000))
 }
 
 pub(crate) fn scan(
@@ -59,7 +77,7 @@ fn electron_draft(connection: &Connection, kind: &'static str) -> Result<Option<
             kind,
             "SELECT CASE WHEN typeof(value) = 'text' AND length(CAST(value AS BLOB)) <= ?2
                          THEN value END FROM t_tool_draft WHERE kind = ?1",
-            |value| valid(&value).then_some(value),
+            |value| valid(kind, &value).then_some(value),
         )?
     {
         return Ok(Some(draft));
@@ -76,11 +94,14 @@ fn electron_draft(connection: &Connection, kind: &'static str) -> Result<Option<
          WHERE lower(func_type) = ?1 AND instr(extra_data, 't_func_content') > 0
          ORDER BY create_time DESC, id DESC LIMIT 1",
         |text| {
-            bounded(if kind == "regex" {
-                json!({ "source": text })
-            } else {
-                json!({ "log": [text] })
-            })
+            bounded(
+                kind,
+                if kind == "regex" {
+                    json!({ "source": text })
+                } else {
+                    json!({ "log": [text] })
+                },
+            )
         },
     )
 }
@@ -99,11 +120,14 @@ fn java_draft(
                      THEN content END FROM t_func_content
          WHERE lower(func) = ?1 ORDER BY id DESC LIMIT 1",
         |text| {
-            bounded(if kind == "regex" {
-                json!({ "pattern": setting("func.regex.regexText"), "source": text, "engine": "java" })
-            } else {
-                json!({ "expression": setting("func.calculator.calculatorInputExpress"), "log": [text] })
-            })
+            bounded(
+                kind,
+                if kind == "regex" {
+                    json!({ "pattern": setting("func.regex.regexText"), "source": text, "engine": "java" })
+                } else {
+                    json!({ "expression": setting("func.calculator.calculatorInputExpress"), "log": [text] })
+                },
+            )
         },
     )
 }
@@ -116,7 +140,7 @@ fn query_draft(
     decode: impl FnOnce(String) -> Option<String>,
 ) -> Result<Option<Draft>, String> {
     connection
-        .query_row(sql, params![kind, MAX_BYTES as i64], |row| {
+        .query_row(sql, params![kind, max_bytes(kind) as i64], |row| {
             let value = row
                 .get_ref(0)?
                 .as_str()
@@ -129,7 +153,10 @@ fn query_draft(
         .map_err(database_error)
 }
 
-fn bounded(draft: Value) -> Option<String> {
+fn bounded(kind: &str, draft: Value) -> Option<String> {
+    if !valid_fields(kind, &draft) {
+        return None;
+    }
     let value = draft.to_string();
-    (value.len() <= MAX_BYTES).then_some(value)
+    (value.len() <= max_bytes(kind)).then_some(value)
 }

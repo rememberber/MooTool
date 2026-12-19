@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import {
-  buildJavaRegexStdin,
+  validateJavaRegexInput,
   parseJavaRegexStdout,
   type JavaRegexInput,
   type JavaRegexResult
@@ -27,12 +27,13 @@ const browserApi: JavaRegexApi = {
 const desktopApi: JavaRegexApi = {
   match: async (input, signal) => {
     signal.throwIfAborted()
+    validateJavaRegexInput(input)
     const requestId = `java-regex-${Date.now()}-${crypto.randomUUID()}`
     const cancel = () => { void invoke<boolean>('cancel_java_regex', { requestId }).catch(() => undefined) }
     signal.addEventListener('abort', cancel, { once: true })
     try {
       const result = await invoke<JavaRegexRun>('match_java_regex', {
-        request: { requestId, stdin: buildJavaRegexStdin(input) }
+        request: { requestId, pattern: input.pattern, source: input.source, options: input.options }
       })
       signal.throwIfAborted()
       if (result.cancelled) throw new Error('REGEX_CANCELLED')

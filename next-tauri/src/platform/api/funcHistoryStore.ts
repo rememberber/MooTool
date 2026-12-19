@@ -29,11 +29,12 @@ export function listFuncHistory(funcType: string, keyword = ''): FuncHistoryReco
 
 function listFrom(storage: DraftStorage, funcType: string, keyword: string): FuncHistoryRecord[] {
   const type = normalizeFuncType(funcType)
-  const needle = keyword.slice(0, 200).trim().toLowerCase()
+  const needle = truncate(keyword, 200).trim()
+  const matches = historyMatcher(needle)
   return readRecords(storage)
     .filter((record) => record.funcType === type)
-    .filter((record) => !needle || [record.summary, record.inputText, record.outputText, record.extraData ?? ''].some((value) => matchesLike(value, needle)))
-    .sort((left, right) => right.createTime.localeCompare(left.createTime) || right.id - left.id)
+    .filter((record) => !needle || [record.summary, record.inputText, record.outputText, record.extraData ?? ''].some(matches))
+    .sort(newestFirst)
 }
 
 export function saveFuncHistory(input: SaveFuncHistoryInput, now = new Date()): FuncHistoryRecord | null {
@@ -47,7 +48,7 @@ function saveTo(storage: DraftStorage, input: SaveFuncHistoryInput, now: Date): 
   if (!inputText.trim() && !outputText.trim()) return null
   const requested = truncate(input.summary ?? '', 200).trim()
   const summary = requested || preview(inputText, 40)
-  const extra = input.extraData == null ? '' : truncate(input.extraData, 100_000)
+  const extra = input.extraData == null ? null : truncate(input.extraData, 100_000)
   const records = readRecords(storage)
   const saved: FuncHistoryRecord = {
     id: records.reduce((max, record) => Math.max(max, record.id), 0) + 1,
@@ -55,12 +56,12 @@ function saveTo(storage: DraftStorage, input: SaveFuncHistoryInput, now: Date): 
     summary,
     inputText,
     outputText,
-    extraData: extra || null,
+    extraData: extra,
     createTime: sqliteDate(now)
   }
-  const next = [saved, ...records.filter((record) => record.funcType === funcType)].slice(0, 200)
+  const next = [saved, ...records.filter((record) => record.funcType === funcType)].sort(newestFirst).slice(0, 200)
   writeRecords(storage, [...records.filter((record) => record.funcType !== funcType), ...next])
-  return saved
+  return next.includes(saved) ? saved : null
 }
 
 export function deleteFuncHistory(id: number): boolean {
@@ -111,9 +112,28 @@ function isRecord(value: unknown): value is FuncHistoryRecord {
     && typeof record.createTime === 'string'
 }
 
-function matchesLike(value: string, keyword: string): boolean {
-  const pattern = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')
-  return new RegExp(pattern, 'i').test(value)
+function newestFirst(left: FuncHistoryRecord, right: FuncHistoryRecord): number {
+  return right.createTime.localeCompare(left.createTime) || right.id - left.id
+}
+
+// SQLite LIKE folds only ASCII by default. Match each %-separated fragment
+// in order so repeated wildcards cannot cause regular expression backtracking.
+function historyMatcher(keyword: string) {
+  const fold = (text: string) => text.replace(/[A-Z]/g, letter => letter.toLowerCase())
+  const fragments = fold(keyword).split('%').filter(Boolean).map(part => {
+    const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/_/g, '.')
+    return new RegExp(escaped, 'gsu')
+  })
+  return (value: string) => {
+    const text = fold(value)
+    let start = 0
+    for (const fragment of fragments) {
+      fragment.lastIndex = start
+      if (!fragment.test(text)) return false
+      start = fragment.lastIndex
+    }
+    return true
+  }
 }
 
 function normalizeFuncType(value: string): string {
@@ -123,12 +143,14 @@ function normalizeFuncType(value: string): string {
 }
 
 function truncate(value: string, maxChars: number): string {
-  return [...value].slice(0, maxChars).join('')
+  if (value.length <= maxChars) return value
+  const end = /[\uD800-\uDBFF]/.test(value[maxChars - 1]) ? maxChars - 1 : maxChars
+  return value.slice(0, end)
 }
 
 function preview(value: string, maxChars: number): string {
   const normalized = value.replace(/[\r\n]+/g, ' ').trim()
-  return [...normalized].length <= maxChars ? normalized : `${[...normalized].slice(0, maxChars).join('')}...`
+  return normalized.length <= maxChars ? normalized : `${truncate(normalized, maxChars)}...`
 }
 
 function sqliteDate(date: Date): string {

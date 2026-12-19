@@ -1,13 +1,12 @@
 import { execFile, spawn } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  buildJavaRegexStdin,
-  javaRegexSource,
+  validateJavaRegexInput,
   parseJavaRegexStdout,
   type JavaRegexInput,
   type JavaRegexResult
@@ -19,7 +18,7 @@ let java = 'java'
 
 describe('Java regex protocol', () => {
   it('rejects oversized input before a process starts', () => {
-    expect(() => buildJavaRegexStdin({ pattern: 'a'.repeat(16_001), source: 'a', options })).toThrow('Invalid regex')
+    expect(() => validateJavaRegexInput({ pattern: 'a'.repeat(16_001), source: 'a', options })).toThrow('Invalid regex')
   })
 
   it('reads match rows, empty captures and the result limit', () => {
@@ -32,7 +31,7 @@ describe('Java regex protocol', () => {
 describe('Java regex engine', () => {
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'mootool-regex-'))
-    await writeFile(join(directory, 'MooToolRegex.java'), javaRegexSource, 'utf8')
+    await copyFile('src-tauri/src/commands/MooToolRegex.java', join(directory, 'MooToolRegex.java'))
     const tools = await jdkTools()
     java = tools.java
     await promisify(execFile)(tools.javac, ['-encoding', 'UTF-8', 'MooToolRegex.java'], {
@@ -102,7 +101,9 @@ async function match(input: JavaRegexInput): Promise<JavaRegexResult> {
       if (code !== 0) reject(new Error(error || 'JDK is required'))
       else resolve(output)
     })
-    child.stdin.end(buildJavaRegexStdin(input))
+    const flags = (input.options.ignoreCase ? 2 : 0) | (input.options.multiline ? 8 : 0) | (input.options.dotAll ? 32 : 0)
+    const encode = (value: string) => Buffer.from(value).toString('base64')
+    child.stdin.end([encode(input.pattern), encode(input.source), flags, input.options.global, ''].join('\n'))
   })
   return parseJavaRegexStdout(stdout)
 }
