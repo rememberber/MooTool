@@ -18,8 +18,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"] }
 base64 = "0.23.0"
+brotli = "8"
 encoding_rs = "0.8"
+flate2 = "1"
 futures-util = "0.3.33"
+hyper = "1"
 ignore = "0.4"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 keyring = { version = "=3.6.3", features = ["apple-native", "crypto-rust", "sync-secret-service", "windows-native"] }

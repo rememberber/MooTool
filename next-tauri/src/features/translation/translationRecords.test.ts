@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { listStoredTranslationHistory, listStoredTranslationWords, saveStoredTranslationWord } from './translationRecords'
 
 describe('translation records', () => {
+  it('matches SQL wildcards across lines and folds only ASCII case', () => {
+    const word = saveStoredTranslationWord([], {
+      sourceText: 'foo\nBAR', targetText: '你好', sourceLang: 'en', targetLang: 'zh-CN', remark: 'Ä😀Z'
+    })
+    expect(listStoredTranslationWords([word], 'FOO%bar')).toHaveLength(1)
+    expect(listStoredTranslationWords([word], 'Ä_z')).toHaveLength(1)
+    expect(listStoredTranslationWords([word], 'ä_z')).toHaveLength(0)
+    expect(listStoredTranslationHistory([{ ...word, translatorType: 'google' }], 'foo_bar')).toHaveLength(1)
+  })
+
   it('updates a word stored with translated language names without creating duplicates', () => {
     const legacy = { id: 27, sourceText: 'hello', targetText: 'old', sourceLang: 'English', targetLang: '日本語',
       remark: '', createTime: '2026-10-21 05:00:00', modifiedTime: '2026-10-21 05:00:00' }

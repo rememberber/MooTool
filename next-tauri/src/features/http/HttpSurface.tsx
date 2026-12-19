@@ -46,7 +46,7 @@ import { useOperationRestore } from '../history/operationRestore'
 import { CurlImportDialog, HttpHistoryDialog, SaveRequestDialog } from './HttpDialogs'
 import { ToolTabs } from '../../shared/components/ToolTabs'
 import { httpMessages } from './httpMessages'
-import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, httpResponsePaneText, HttpToolError, parseCurl, recordToResponse, type HttpMethod, type HttpResponsePane } from './httpTools'
+import { buildCurl, cookie, emptyHttpRequest, entry, formatHttpBody, httpEditorText, httpResponsePaneText, HttpToolError, isSuccessfulHttpStatus, parseCurl, recordToResponse, type HttpMethod, type HttpResponsePane } from './httpTools'
 
 type RequestTab = 'params' | 'headers' | 'cookies' | 'body'
 type HttpMessageKey = LocalizedMessageKey<typeof httpMessages>
@@ -60,7 +60,7 @@ class HttpLocalizedError extends Error {
   }
 }
 
-export function HttpSurface() {
+export function HttpSurface({ active = true }: { active?: boolean }) {
   const { settings, save: saveSettings } = useSettings()
   const dialog = useDesktopDialog()
   const showToast = useToast()
@@ -135,9 +135,10 @@ export function HttpSurface() {
 
   const responseStatus = response?.status || response?.statusText
   const responseOutput = httpResponsePaneText(response, responseTab, t('response.binary'))
+  const editorText = useMemo(() => httpEditorText(responseOutput), [responseOutput])
   const responseMatches = useMemo(
-    () => (findVisible && findQuery ? findAllMatches(responseOutput, findQuery, findOptions) : []),
-    [findOptions, findQuery, findVisible, responseOutput]
+    () => (findVisible && findQuery ? findAllMatches(editorText, findQuery, findOptions) : []),
+    [findOptions, findQuery, findVisible, editorText]
   )
   const requestLanguage = resolveTextCodeEditorLanguage(request.bodyType)
   const responseStart = responseOutput.trimStart()[0]
@@ -146,18 +147,20 @@ export function HttpSurface() {
       : responseStart === '<' ? 'xml' : resolveTextCodeEditorLanguage(response?.contentType)
 
   useEffect(() => {
+    if (!active) return
     const handleFindShortcut = (event: KeyboardEvent) => {
-      if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+      if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
       if (event.key.toLowerCase() !== 'f') return
       const target = event.target
-      if (target instanceof HTMLElement && target.closest('.http-request-card, dialog')) return
+      if (target instanceof HTMLElement && target.closest('.http-request-card')) return
+      if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return
       event.preventDefault()
       event.stopPropagation()
       openResponseFind.current()
     }
     window.addEventListener('keydown', handleFindShortcut, true)
     return () => window.removeEventListener('keydown', handleFindShortcut, true)
-  }, [])
+  }, [active])
 
   async function send(separateWindow = false) {
     if (activeExchange.current) return
@@ -184,11 +187,16 @@ export function HttpSurface() {
       })
       if (isCurrent()) {
         setResponse(result)
-        if (result.status === 0) fail(new HttpLocalizedError(httpFailureKey(result.statusText)))
-        else succeed('notice.complete', { status: result.status })
+        if (isSuccessfulHttpStatus(result.status)) {
+          succeed('notice.complete', { status: result.status })
+        } else {
+          const issue = result.status === 0 ? t(httpFailureKey(result.statusText)) : result.statusText || 'HTTP ' + result.status
+          setNotice({ raw: issue })
+          showToast({ tone: 'error', message: issue })
+        }
       }
       const safeRequest = redactRequest(next)
-      recordOperation(t('operation.send'), `${next.method} ${next.url} · HTTP ${result.status || result.statusText || 0} · ${result.durationMs} ms`, result.status > 0 && result.status < 400 ? 'success' : 'error', {
+      recordOperation(t('operation.send'), `${next.method} ${next.url} · HTTP ${result.status || result.statusText || 0} · ${result.durationMs} ms`, isSuccessfulHttpStatus(result.status) ? 'success' : 'error', {
         inputText: JSON.stringify(safeRequest, null, 2),
         metadata: { status: result.status, durationMs: result.durationMs, redacted: JSON.stringify(safeRequest) !== JSON.stringify(next) }
       })
@@ -324,7 +332,7 @@ export function HttpSurface() {
   function openFind() {
     const selection = responseEditor.current?.state.selection.main
     const selected = selection && selection.head !== selection.anchor
-      ? responseOutput.slice(Math.min(selection.anchor, selection.head), Math.max(selection.anchor, selection.head))
+      ? editorText.slice(selection.from, selection.to)
       : undefined
     findBar.open()
     if (selected !== undefined) setFindQuery(selected)
@@ -340,7 +348,7 @@ export function HttpSurface() {
     const view = responseEditor.current
     const selection = view?.state.selection.main
     const from = forward ? (selection?.to ?? 0) : (selection?.from ?? 0)
-    const result = findNextMatchWithWrap(responseOutput, findQuery, findOptions, from, forward)
+    const result = findNextMatchWithWrap(editorText, findQuery, findOptions, from, forward)
     if (!result) {
       findBar.notify('noMatches')
       return
@@ -413,15 +421,15 @@ export function HttpSurface() {
               {response && (
                 <div className="http-response-meta">
                   {responseStatus && <>
-                    <span className={response.status > 0 && response.status < 400 ? 'http-status http-status--ok' : 'http-status http-status--error'}
+                    <span className={isSuccessfulHttpStatus(response.status) ? 'http-status http-status--ok' : 'http-status http-status--error'}
                       title={response.statusText}>{responseStatus}</span>
                     <span title={formatBytes(response.sizeBytes)}>{response.durationMs} ms{response.truncated ? ` · ${t('response.truncated')}` : ''}</span>
                   </>}
+                  <SendToolText source="http" value={responseOutput} />
                   <button type="button" aria-label={t('action.openResponse')} title={t('action.openResponse')}
                     onClick={() => void openHttpResponseWindow(response).catch(fail)}><ExternalLink /></button>
                   <button type="button" aria-label={t('action.find')} title={t('action.find')}
                     onClick={findVisible ? closeFind : openFind}><Search /></button>
-                  <SendToolText source="http" value={responseOutput} />
                   <button type="button" aria-label={t('action.copyResponse')} title={t('action.copyResponse')}
                     onClick={() => void clipboardApi.writeText(responseOutput).catch(fail)}><Copy /></button>
                 </div>
@@ -435,7 +443,7 @@ export function HttpSurface() {
                 onOptionsChange={setFindOptions}
                 onFind={findAround} onClose={closeFind} />
             )}
-            <CodeEditor ariaLabel={t('aria.response')} placeholder={response ? undefined : t('response.empty')} value={responseOutput} language={responseLanguage} readOnly className="utility-code-editor text-code-editor" searchQuery={findVisible ? findQuery : ''} searchOptions={findOptions} onReady={(view) => { responseEditor.current = view }} />
+            <CodeEditor ariaLabel={t('aria.response')} placeholder={response ? undefined : t('response.empty')} value={editorText} language={responseLanguage} readOnly className="utility-code-editor text-code-editor" searchQuery={findVisible ? findQuery : ''} searchOptions={findOptions} onReady={(view) => { responseEditor.current = view }} />
           </section>
         </section>
       </ResizableColumns>

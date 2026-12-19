@@ -21,7 +21,7 @@ use crate::contracts::{
     },
     network::{
         HttpRequestHistory, HttpRequestSpec, HttpResponseData, SaveHttpRequestInput,
-        SavedHttpRequest, validate_saved_http_request,
+        SavedHttpRequest,
     },
     product_import::{ProductImportCounts, ProductImportSource, ProductImportStatus},
     translation::{TranslationProvider, normalize_language_pair},
@@ -1146,15 +1146,11 @@ impl LocalDataRepository {
 
     pub fn save_http_request(
         &self,
-        input: SaveHttpRequestInput,
+        mut input: SaveHttpRequestInput,
     ) -> Result<SavedHttpRequest, String> {
-        validate_saved_http_request(&input)?;
-        let name = input.name.trim();
-        let body_type = if input.body_type.trim().is_empty() {
-            "application/json".to_string()
-        } else {
-            input.body_type.trim().to_string()
-        };
+        input.normalize()?;
+        let name = &input.name;
+        let body_type = &input.body_type;
         let id = input.id.filter(|id| *id > 0);
         let connection = self.lock()?;
         let existing = match id {
@@ -1180,14 +1176,14 @@ impl LocalDataRepository {
         let saved_id = if let Some(id) = existing {
             connection.execute(
                 "UPDATE t_msg_http SET msg_name = ?1, method = ?2, url = ?3, params = ?4, headers = ?5, cookies = ?6, body = ?7, body_type = ?8, modified_time = ?9, response_body = ?10, response_headers = ?11, response_cookies = ?12 WHERE id = ?13",
-                params![name, input.method, input.url.trim(), params_json, headers_json, cookies_json, input.body, body_type, now, input.response_body, input.response_headers, input.response_cookies, id],
+                params![name, input.method, input.url, params_json, headers_json, cookies_json, input.body, body_type, now, input.response_body, input.response_headers, input.response_cookies, id],
             ).map_err(database_error)?;
             id
         } else {
             connection.execute(
                 "INSERT INTO t_msg_http (msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12)",
-                params![name, input.method, input.url.trim(), params_json, headers_json, cookies_json, input.body, body_type, now, input.response_body, input.response_headers, input.response_cookies],
+                params![name, input.method, input.url, params_json, headers_json, cookies_json, input.body, body_type, now, input.response_body, input.response_headers, input.response_cookies],
             ).map_err(database_error)?;
             connection.last_insert_rowid()
         };
@@ -1240,7 +1236,7 @@ impl LocalDataRepository {
             ],
         ).map_err(database_error)?;
         connection.execute(
-            "DELETE FROM t_http_request_history WHERE id NOT IN (SELECT id FROM t_http_request_history ORDER BY create_time DESC, id DESC LIMIT 500)",
+            "DELETE FROM t_http_request_history WHERE id NOT IN (SELECT id FROM t_http_request_history ORDER BY id DESC LIMIT 500)",
             [],
         ).map_err(database_error)?;
         Ok(())
@@ -1252,10 +1248,10 @@ impl LocalDataRepository {
         let mut statement = connection
             .prepare(if trimmed.is_empty() {
                 "SELECT id, request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time
-                 FROM t_http_request_history ORDER BY create_time DESC, id DESC LIMIT 500"
+                 FROM t_http_request_history ORDER BY id DESC LIMIT 500"
             } else {
                 "SELECT id, request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time
-                 FROM t_http_request_history WHERE title LIKE ?1 OR url LIKE ?1 ORDER BY create_time DESC, id DESC LIMIT 500"
+                 FROM t_http_request_history WHERE title LIKE ?1 OR url LIKE ?1 ORDER BY id DESC LIMIT 500"
             })
             .map_err(database_error)?;
         let pattern = format!("%{trimmed}%");
@@ -3880,12 +3876,24 @@ mod tests {
             response_cookies: None,
         };
         for index in 0..501 {
+            if index == 500 {
+                // A clock change must not cause the new request to prune itself.
+                repository
+                    .lock()
+                    .unwrap()
+                    .execute(
+                        "UPDATE t_http_request_history SET create_time = '2999-01-01 00:00:00'",
+                        [],
+                    )
+                    .unwrap();
+            }
             let mut spec = request(&format!("item {index}"));
             spec.saved_id = Some(saved.id);
             repository
                 .record_http_history(&spec, &response)
                 .expect("record history");
         }
+        assert_eq!(repository.list_http_history("item 500").unwrap()[0].id, 501);
         let history = repository.list_http_history("").expect("history");
         assert_eq!(history.len(), 500);
         assert_eq!(history[0].id, 501);

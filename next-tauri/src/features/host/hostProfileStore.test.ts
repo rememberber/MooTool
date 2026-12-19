@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { listStoredHostProfiles, saveStoredHostProfile, sqliteDate } from './hostProfileStore'
 
+it('searches Host contents across multiple lines using SQLite wildcard rules', () => {
+  const profile = saveStoredHostProfile([], { name: 'Example', content: 'first\nsecond\nend' })
+  expect(listStoredHostProfiles([profile], 'SECOND', true)).toHaveLength(1)
+  expect(listStoredHostProfiles([profile], 'first%end', true)).toHaveLength(1)
+  expect(listStoredHostProfiles([profile], 'first%end', false)).toHaveLength(0)
+})
+
 describe('host profile records', () => {
   it('assigns integer ids, updates the same name, and searches with SQL LIKE', () => {
     const created = saveStoredHostProfile([], { name: ' Development ', content: '127.0.0.1 api.local' }, new Date('2026-10-21T04:05:06'))

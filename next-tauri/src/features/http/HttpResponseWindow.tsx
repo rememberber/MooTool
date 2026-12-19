@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { getHttpResponseSnapshot } from '../../platform/api/httpResponseWindowApi'
@@ -9,7 +9,7 @@ import { errorMessage } from '../../shared/errors'
 import { defaultFindReplaceOptions, findNextMatchWithWrap } from '../../shared/findReplace'
 import { ToolTabs } from '../../shared/components/ToolTabs'
 import { httpMessages } from './httpMessages'
-import { httpResponsePaneText, type HttpResponsePane } from './httpTools'
+import { httpEditorText, httpResponsePaneText, type HttpResponsePane } from './httpTools'
 
 
 export function HttpResponseWindow() {
@@ -20,6 +20,7 @@ export function HttpResponseWindow() {
   const [error, setError] = useState('')
   const editor = useRef<EditorView | undefined>(undefined)
   const text = httpResponsePaneText(snapshot ?? undefined, pane, t('response.binary'))
+  const editorText = useMemo(() => httpEditorText(text), [text])
   const paneLabel = { body: t('tab.responseBody'), headers: t('tab.responseHeaders'), cookies: t('tab.responseCookies') }
   const language = pane === 'body' && /^\s*[[{]/.test(text) ? 'json' : undefined
 
@@ -40,7 +41,7 @@ export function HttpResponseWindow() {
   function findNext(): void {
     const view = editor.current
     if (!find || !view) return
-    const result = findNextMatchWithWrap(text, find, defaultFindReplaceOptions, view.state.selection.main.to, true)
+    const result = findNextMatchWithWrap(editorText, find, defaultFindReplaceOptions, view.state.selection.main.to, true)
     if (!result?.match) return
     view.dispatch({
       selection: { anchor: result.match.start, head: result.match.end },
@@ -70,7 +71,7 @@ export function HttpResponseWindow() {
         <button className="toolbar-button" type="button" disabled={!find || !text} onClick={findNext}>{t('action.find')}</button>
         <button className="toolbar-button" type="button" disabled={!text} onClick={() => void copy()}>{t('action.copyResponse')}</button>
       </div>
-      <CodeEditor ariaLabel={paneLabel[pane]} value={text} readOnly language={language} className="utility-code-editor text-code-editor" searchQuery={find} onReady={(view) => { editor.current = view }} />
+      <CodeEditor ariaLabel={paneLabel[pane]} value={editorText} readOnly language={language} className="utility-code-editor text-code-editor" searchQuery={find} onReady={(view) => { editor.current = view }} />
     </section>
   )
 }

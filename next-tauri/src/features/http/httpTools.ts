@@ -1,4 +1,4 @@
-import type { HttpCookieEntry, HttpEntry, HttpRequestSpec, HttpResponseData, SavedHttpRequest } from '../../platform/contracts/http'
+import type { HttpCookieEntry, HttpEntry, HttpRequestSpec, HttpResponseData, SaveHttpRequestInput, SavedHttpRequest } from '../../platform/contracts/http'
 
 export { formatCodeEditorContent as formatHttpBody } from '../../shared/codeEditorFormatting'
 
@@ -17,7 +17,7 @@ export function recordToResponse(
   status = '',
   durationMs = 0
 ): HttpResponseData {
-  const code = status.match(/^(\d{3})(?:\s+|$)/)
+  const code = status.match(/^(0|\d{3})(?:\s+|$)/)
   return {
     status: Number(code?.[1]) || 0,
     statusText: status.slice(code?.[0].length ?? 0),
@@ -34,12 +34,42 @@ export function recordToResponse(
   }
 }
 
-export type HttpToolErrorCode = 'curlStart' | 'curlHeader' | 'curlUrl' | 'httpMethod' | 'curlUnclosed'
+export type HttpToolErrorCode = 'INVALID_REQUEST' | 'curlStart' | 'curlHeader' | 'curlUrl' | 'httpMethod' | 'curlUnclosed'
 
 export class HttpToolError extends Error {
   constructor(readonly code: HttpToolErrorCode, readonly values?: Record<string, string>) {
     super(`HTTP_TOOL_${code}`)
     this.name = 'HttpToolError'
+  }
+}
+
+export function isSuccessfulHttpStatus(status: number): boolean {
+  return status >= 200 && status < 300
+}
+
+export function httpEditorText(text: string): string {
+  // CodeMirror counts CRLF as one character. Copy and persist the original.
+  return text.replace(/\r\n?/g, '\n')
+}
+
+export function normalizeHttpDraft<T extends SaveHttpRequestInput>(item: T): T {
+  const invalidEntry = (entry: HttpEntry) => entry.id.length > 100 || entry.name.length > 1_000 || entry.value.length > 50_000
+  if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(item.method)
+    || item.name.length > 200 || item.url.length > 8192 || item.body.length > 5 * 1024 * 1024 || item.bodyType.length > 200
+    || [item.params, item.headers, item.cookies].some(rows => rows.length > 100 || rows.some(invalidEntry))
+    || item.cookies.some(cookie => cookie.domain.length > 1000 || cookie.path.length > 1000 || cookie.expires.length > 100)
+    || (item.responseBody?.length ?? 0) > 10 * 1024 * 1024 || (item.responseHeaders?.length ?? 0) > 2 * 1024 * 1024
+    || (item.responseCookies?.length ?? 0) > 2 * 1024 * 1024) {
+    throw new HttpToolError('INVALID_REQUEST')
+  }
+  const rows = <E extends HttpEntry>(entries: E[], prefix = 'entry') =>
+    entries.map((entry, index) => entry.id ? entry : { ...entry, id: prefix + '-' + index })
+  return {
+    ...item,
+    name: item.name.trim() || 'Untitled',
+    url: item.url.trim(),
+    bodyType: item.bodyType.trim() || 'application/json',
+    params: rows(item.params), headers: rows(item.headers), cookies: rows(item.cookies, 'cookie')
   }
 }
 
@@ -109,7 +139,7 @@ export function httpFailureCode(message: string, aborted = false): 'ABORTED' | '
   if (message.includes('RESPONSE_TOO_LARGE')) return 'RESPONSE_TOO_LARGE'
   if (aborted || message.includes('ABORTED') || /cancel/i.test(message)) return message.includes('TIMEOUT') || /timed out/i.test(message) ? 'TIMEOUT' : 'ABORTED'
   if (message.includes('TIMEOUT') || /timed out/i.test(message)) return 'TIMEOUT'
-  if (/invalid|url/i.test(message)) return 'INVALID_REQUEST'
+  if (/invalid|url|header name|header value/i.test(message)) return 'INVALID_REQUEST'
   return 'NETWORK'
 }
 
@@ -119,8 +149,9 @@ export function prepareHttpExchange(request: Pick<HttpRequestSpec, 'method' | 'u
   contentType?: string
 } {
   const trimmed = request.url.trim()
-  const normalized = /^https?:\/\//i.test(trimmed) || trimmed.includes('://') ? trimmed : `http://${trimmed}`
+  const normalized = /^[^/?#]+:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`
   const url = new URL(normalized)
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Invalid HTTP URL')
   const method = request.method.toUpperCase()
   const params = request.params.filter((entry) => entry.enabled && entry.name.trim())
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {

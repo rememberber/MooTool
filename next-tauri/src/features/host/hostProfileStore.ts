@@ -1,3 +1,4 @@
+import { sqliteContains } from '../../shared/sqliteLike'
 import type { HostProfile, SaveHostProfileInput } from '../../platform/contracts/localData'
 
 export function sqliteDate(date = new Date()): string {
@@ -7,8 +8,9 @@ export function sqliteDate(date = new Date()): string {
 
 export function listStoredHostProfiles(profiles: HostProfile[], keyword = '', includeContent = true): HostProfile[] {
   const needle = keyword.trim()
+  const matches = sqliteContains(needle)
   const visible = needle
-    ? profiles.filter((profile) => matchesLike(profile.name, needle) || (includeContent && matchesLike(profile.content, needle)))
+    ? profiles.filter((profile) => matches(profile.name) || (includeContent && matches(profile.content)))
     : profiles
   return [...visible].sort((left, right) => right.modifiedTime.localeCompare(left.modifiedTime) || right.id - left.id)
 }
@@ -29,9 +31,4 @@ export function saveStoredHostProfile(profiles: HostProfile[], input: SaveHostPr
 
 export function replaceStoredHostProfile(profiles: HostProfile[], saved: HostProfile): HostProfile[] {
   return listStoredHostProfiles([saved, ...profiles.filter((profile) => profile.id !== saved.id)], '')
-}
-
-function matchesLike(value: string, keyword: string): boolean {
-  const pattern = `%${keyword}%`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('%', '.*').replaceAll('_', '.')
-  return new RegExp(`^${pattern}$`, 'i').test(value)
 }

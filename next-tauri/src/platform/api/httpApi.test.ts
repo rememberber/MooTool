@@ -3,6 +3,18 @@ import { emptyHttpRequest } from '../../features/http/httpTools'
 import { createHttpApi } from './httpApi'
 
 describe('HTTP API adapter', () => {
+  it('rejects oversized fields before allocating a channel or persisting a request', async () => {
+    const invoke = vi.fn()
+    const channel = vi.fn()
+    const api = createHttpApi(invoke, channel)
+    const request = { ...emptyHttpRequest(), name: '😀'.repeat(101) }
+    await expect(api.execute(request, vi.fn())).rejects.toThrow('INVALID_REQUEST')
+    await expect(api.save(request)).rejects.toThrow('INVALID_REQUEST')
+    expect(channel).not.toHaveBeenCalled()
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+
   it('keeps execution, collections and history behind Tauri commands', async () => {
     const invoke = vi.fn().mockResolvedValue(undefined)
     const channel = { onmessage: vi.fn() }
@@ -20,7 +32,7 @@ describe('HTTP API adapter', () => {
     await api.clearHistory()
 
     expect(invoke.mock.calls).toEqual([
-      ['execute_http_request', { request, progress: channel }],
+      ['execute_http_request', { request: { ...request, name: 'Untitled' }, progress: channel }],
       ['cancel_http_request', { requestId: request.requestId }],
       ['list_saved_http_requests', { query: 'example' }],
       ['save_http_request', { item }],

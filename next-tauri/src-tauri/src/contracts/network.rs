@@ -141,58 +141,134 @@ pub enum HttpProgressEvent {
     Download { received_bytes: usize },
 }
 
-pub fn validate_http_request_payload(request: &HttpRequestSpec) -> Result<(), String> {
-    if request.request_id.is_empty() || request.request_id.len() > 128 {
-        return Err("invalid HTTP request ID".into());
-    }
-    if request.name.chars().count() > 256
-        || request.url.len() > 16 * 1024
-        || request.params.len() > 200
-        || request.headers.len() > 200
-        || request.cookies.len() > 200
-        || request.body.len() > 5 * 1024 * 1024
-        || request.body_type.len() > 128
-    {
-        return Err("HTTP request exceeds local limits".into());
-    }
-    for entry in request.params.iter().chain(&request.headers) {
-        if entry.name.len() > 8 * 1024
-            || entry.value.len() > 64 * 1024
-            || entry.name.chars().any(char::is_control)
+impl HttpRequestSpec {
+    pub fn normalize(&mut self) -> Result<(), String> {
+        if self.request_id.is_empty()
+            || self.request_id.len() > 100
+            || !self
+                .request_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
         {
-            return Err("HTTP request entry exceeds local limits".into());
+            return Err("invalid HTTP request ID".into());
         }
+        self.timeout_ms = self.timeout_ms.clamp(1_000, 120_000);
+        validate_fields(
+            &self.method,
+            &self.name,
+            &self.url,
+            &self.body,
+            &self.body_type,
+        )?;
+        normalize_fields(
+            &mut self.name,
+            &mut self.url,
+            &mut self.body_type,
+            &mut self.params,
+            &mut self.headers,
+            &mut self.cookies,
+        )
     }
-    for cookie in &request.cookies {
-        if cookie.name.len() > 4 * 1024
-            || cookie.value.len() > 64 * 1024
-            || cookie.domain.len() > 4 * 1024
-            || cookie.path.len() > 4 * 1024
-            || cookie.expires.len() > 256
-            || cookie.name.chars().any(char::is_control)
-        {
-            return Err("HTTP cookie exceeds local limits".into());
-        }
-    }
-    Ok(())
 }
 
-pub fn validate_saved_http_request(input: &SaveHttpRequestInput) -> Result<(), String> {
+impl SaveHttpRequestInput {
+    pub fn normalize(&mut self) -> Result<(), String> {
+        if utf16_len(&self.response_body) > 10 * 1024 * 1024
+            || utf16_len(&self.response_headers) > 2 * 1024 * 1024
+            || utf16_len(&self.response_cookies) > 2 * 1024 * 1024
+        {
+            return Err("Invalid string value".into());
+        }
+        validate_fields(
+            &self.method,
+            &self.name,
+            &self.url,
+            &self.body,
+            &self.body_type,
+        )?;
+        normalize_fields(
+            &mut self.name,
+            &mut self.url,
+            &mut self.body_type,
+            &mut self.params,
+            &mut self.headers,
+            &mut self.cookies,
+        )
+    }
+}
+
+fn validate_fields(
+    method: &str,
+    name: &str,
+    url: &str,
+    body: &str,
+    body_type: &str,
+) -> Result<(), String> {
     if !matches!(
-        input.method.as_str(),
+        method,
         "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
     ) {
         return Err("Unsupported HTTP method".into());
     }
-    if utf16_len(input.name.trim()) > 200
-        || utf16_len(&input.url) > 8_192
-        || utf16_len(&input.body) > 5 * 1024 * 1024
-        || utf16_len(&input.body_type) > 200
-        || utf16_len(&input.response_body) > 10 * 1024 * 1024
-        || utf16_len(&input.response_headers) > 2 * 1024 * 1024
-        || utf16_len(&input.response_cookies) > 2 * 1024 * 1024
+    if utf16_len(name) > 200
+        || utf16_len(url) > 8192
+        || utf16_len(body) > 5 * 1024 * 1024
+        || utf16_len(body_type) > 200
     {
         return Err("Invalid string value".into());
+    }
+    Ok(())
+}
+
+fn normalize_fields(
+    name: &mut String,
+    url: &mut String,
+    body_type: &mut String,
+    params: &mut [HttpHeader],
+    headers: &mut [HttpHeader],
+    cookies: &mut [HttpCookie],
+) -> Result<(), String> {
+    if params.len() > 100 || headers.len() > 100 || cookies.len() > 100 {
+        return Err("Invalid HTTP entries".into());
+    }
+    for entries in [params, headers] {
+        for (index, entry) in entries.iter_mut().enumerate() {
+            normalize_entry(&mut entry.id, &entry.name, &entry.value, "entry", index)?;
+        }
+    }
+    for (index, cookie) in cookies.iter_mut().enumerate() {
+        normalize_entry(&mut cookie.id, &cookie.name, &cookie.value, "cookie", index)?;
+        if utf16_len(&cookie.domain) > 1000
+            || utf16_len(&cookie.path) > 1000
+            || utf16_len(&cookie.expires) > 100
+        {
+            return Err("Invalid HTTP cookie".into());
+        }
+    }
+    *url = url.trim().to_string();
+    *name = name.trim().to_string();
+    if name.is_empty() {
+        *name = "Untitled".into();
+    }
+    *body_type = body_type.trim().to_string();
+    if body_type.is_empty() {
+        *body_type = default_body_type();
+    }
+    Ok(())
+}
+
+fn normalize_entry(
+    id: &mut String,
+    name: &str,
+    value: &str,
+    prefix: &str,
+    index: usize,
+) -> Result<(), String> {
+    if utf16_len(id) > 100 || utf16_len(name) > 1000 || utf16_len(value) > 50_000 {
+        return Err("Invalid HTTP entry".into());
+    }
+    if id.is_empty() {
+        *id = format!("{prefix}-{index}");
     }
     Ok(())
 }

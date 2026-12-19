@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCurl, emptyHttpRequest, entry, formatHttpBody, httpFailureCode, httpResponsePaneText, HttpToolError, parseCurl, prepareHttpExchange, recordToResponse } from './httpTools'
+import { buildCurl, emptyHttpRequest, entry, formatHttpBody, httpEditorText, httpFailureCode, httpResponsePaneText, HttpToolError, isSuccessfulHttpStatus, normalizeHttpDraft, parseCurl, prepareHttpExchange, recordToResponse } from './httpTools'
 
 describe('HTTP curl tools', () => {
   it('parses method, headers and body', () => {
@@ -71,7 +71,38 @@ describe('HTTP curl tools', () => {
   })
 })
 
+describe('HTTP draft limits', () => {
+  it('normalizes empty fields, uses UTF-16 limits, and keeps imported rows editable', () => {
+    const request = emptyHttpRequest()
+    request.url = '  example.test  '
+    request.bodyType = ' '
+    request.body = '汉'.repeat(2 * 1024 * 1024)
+    request.params = [{ id: '', name: 'q', value: '😀'.repeat(25_000), enabled: true }]
+    const normalized = normalizeHttpDraft(request)
+    expect(normalized).toMatchObject({ name: 'Untitled', bodyType: 'application/json', url: 'example.test' })
+    expect(normalized.params[0].id).toBe('entry-0')
+    expect(request.params[0].id).toBe('')
+    request.params[0].value += 'x'
+    expect(() => normalizeHttpDraft(request)).toThrow(HttpToolError)
+    request.params = Array.from({ length: 101 }, () => entry('a', 'b'))
+    expect(() => normalizeHttpDraft(request)).toThrow(HttpToolError)
+  })
+
+  it('handles nested URLs without treating a query parameter as a scheme', () => {
+    const request = { ...emptyHttpRequest(), url: 'example.test/api?to=https://site.test' }
+    expect(prepareHttpExchange(request).url).toBe('http://example.test/api?to=https://site.test')
+    expect(() => prepareHttpExchange({ ...request, url: 'file:///tmp/local' })).toThrow('Invalid HTTP URL')
+  })
+})
+
 describe('HTTP response snapshots', () => {
+  it('keeps transport error codes and only treats 2xx as successful', () => {
+    const response = recordToResponse({ url: '', responseHeaders: '', responseCookies: '', responseBody: '' }, '0 TIMEOUT', 1100)
+    expect(response).toMatchObject({ status: 0, statusText: 'TIMEOUT', durationMs: 1100 })
+    expect([0, 100, 200, 299, 300, 404].map(isSuccessfulHttpStatus)).toEqual([false, false, true, true, false, false])
+    expect(httpEditorText('a\r\nb\rc\nd')).toBe('a\nb\nc\nd')
+  })
+
   it('preserves independently saved panes and splits the HTTP status only once', () => {
     const item = {
       url: 'https://example.test',

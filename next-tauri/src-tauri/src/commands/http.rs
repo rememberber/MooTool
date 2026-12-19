@@ -7,7 +7,10 @@ use std::{
 use futures_util::StreamExt;
 use reqwest::{
     Method, Url,
-    header::{CONTENT_TYPE, COOKIE, HeaderName, HeaderValue},
+    header::{
+        ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, COOKIE, HeaderMap, HeaderName,
+        HeaderValue, SET_COOKIE,
+    },
     redirect::Policy,
 };
 use tauri::{Emitter, ipc::Channel};
@@ -17,12 +20,13 @@ use crate::contracts::{
     error::AppResult,
     network::{
         HttpProgressEvent, HttpRequestHistory, HttpRequestSpec, HttpResponseData,
-        SaveHttpRequestInput, SavedHttpRequest, validate_http_request_payload,
+        SaveHttpRequestInput, SavedHttpRequest,
     },
     settings::NetworkSettings,
 };
 use crate::repositories::{local_data::LocalDataRepository, settings::SettingsRepository};
 
+mod compression;
 pub(crate) mod response_window;
 
 const MAX_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
@@ -82,23 +86,13 @@ pub async fn execute_http_request(
     request: HttpRequestSpec,
     progress: Channel<HttpProgressEvent>,
 ) -> AppResult<HttpResponseData> {
-    if let Err(error) = validate_request(&request) {
-        let failed = http_failure(&request.url, &error, 0);
-        if repository.record_http_history(&request, &failed).is_ok() {
-            let _ = app.emit("mootool://local-data-changed", "http-history");
-        }
-        return Ok(failed);
-    }
+    let mut request = request;
+    // Reject oversized drafts before they can be written into history.
+    request.normalize()?;
     let notify = manager.register(&request.request_id)?;
-    let request_id = request.request_id.clone();
-    let history_request = request.clone();
-    let result = execute(request, notify, progress, settings.snapshot().network).await;
-    manager.finish(&request_id);
-    let response = match result {
-        Ok(response) => response,
-        Err(error) => http_failure(&history_request.url, &error, 0),
-    };
-    if let Err(error) = repository.record_http_history(&history_request, &response) {
+    let response = run_exchange(&request, notify, progress, settings.snapshot().network).await;
+    manager.finish(&request.request_id);
+    if let Err(error) = repository.record_http_history(&request, &response) {
         tracing::warn!(error = %error, "HTTP request completed but history could not be saved");
     } else if let Err(error) = app.emit("mootool://local-data-changed", "http-history") {
         tracing::warn!(error = %error, "HTTP history saved but synchronization event failed");
@@ -179,98 +173,71 @@ pub fn clear_http_request_history(
     Ok(deleted)
 }
 
-async fn execute(
-    request: HttpRequestSpec,
+async fn run_exchange(
+    request: &HttpRequestSpec,
     cancelled: Arc<Notify>,
     progress: Channel<HttpProgressEvent>,
     network: NetworkSettings,
-) -> Result<HttpResponseData, String> {
+) -> HttpResponseData {
     let started = Instant::now();
     let timeout = Duration::from_millis(request.timeout_ms);
+    let result = tokio::select! {
+        biased;
+        _ = cancelled.notified() => Err("ABORTED".into()),
+        _ = tokio::time::sleep(timeout) => Err("TIMEOUT".into()),
+        result = execute(request, progress, network, timeout) => result,
+    };
+    let duration = started.elapsed().as_millis();
+    match result {
+        Ok(mut response) => {
+            response.duration_ms = duration;
+            response
+        }
+        Err(message) => http_failure(&request.url, &message, duration),
+    }
+}
+
+async fn execute(
+    request: &HttpRequestSpec,
+    progress: Channel<HttpProgressEvent>,
+    network: NetworkSettings,
+    timeout: Duration,
+) -> Result<HttpResponseData, String> {
+    let prepared = prepare_http_exchange(request)?;
+    let headers = request_headers(request, prepared.content_type.as_deref())?;
     let mut client_builder = reqwest::Client::builder()
         .redirect(if request.follow_redirects {
-            Policy::limited(10)
+            Policy::limited(20)
         } else {
             Policy::none()
         })
-        .connect_timeout(timeout.min(Duration::from_secs(30)))
-        .timeout(timeout);
+        .connect_timeout(timeout);
     if !network.proxy_enabled {
         client_builder = client_builder.no_proxy();
     } else {
-        let host = network.proxy_host.trim();
-        let port: u16 = network
-            .proxy_port
-            .trim()
-            .parse()
-            .map_err(|_| "Invalid proxy settings".to_string())?;
-        if host.is_empty() || !(1..=65535).contains(&port) {
-            return Err("Invalid proxy settings".into());
-        }
-        let endpoint = if host.contains("://") {
-            host.to_string()
-        } else {
-            format!("http://{host}:{port}")
-        };
-        let mut proxy = reqwest::Proxy::all(&endpoint)
-            .map_err(|error| format!("invalid proxy endpoint: {error}"))?;
-        if !network.proxy_username.trim().is_empty() {
-            let password = super::secure_credentials::load_proxy_password()
-                .await?
-                .unwrap_or_default();
-            proxy = proxy.basic_auth(network.proxy_username.trim(), &password);
-        }
-        client_builder = client_builder.proxy(proxy);
+        client_builder =
+            client_builder.proxy(super::network_proxy::configured_proxy(&network).await?);
     }
     let client = client_builder
         .build()
         .map_err(|error| format!("failed to create HTTP client: {error}"))?;
     let method = Method::from_bytes(request.method.as_bytes())
         .map_err(|_| "invalid HTTP method".to_string())?;
-    let prepared = prepare_http_exchange(&request)?;
-    let mut builder = client.request(method, prepared.url);
-    let mut has_content_type = false;
-    for header in request
-        .headers
-        .into_iter()
-        .filter(|header| header.enabled && !header.name.trim().is_empty())
-    {
-        let name = HeaderName::from_bytes(header.name.trim().as_bytes())
-            .map_err(|_| format!("invalid HTTP header name: {}", header.name))?;
-        let value = HeaderValue::from_str(&header.value)
-            .map_err(|_| format!("invalid value for HTTP header {}", header.name))?;
-        has_content_type |= name == CONTENT_TYPE;
-        builder = builder.header(name, value);
-    }
-    let cookies = request
-        .cookies
-        .into_iter()
-        .filter(|cookie| cookie.enabled && !cookie.name.trim().is_empty())
-        .map(|cookie| format!("{}={}", cookie.name.trim(), cookie.value))
-        .collect::<Vec<_>>()
-        .join("; ");
-    if !cookies.is_empty() {
-        builder = builder.header(COOKIE, cookies);
-    }
+    let mut builder = client.request(method, prepared.url).headers(headers);
     if let Some(body) = prepared.body {
-        if !has_content_type && let Some(content_type) = prepared.content_type {
-            let content_type = HeaderValue::from_str(&content_type)
-                .map_err(|_| "invalid HTTP body content type".to_string())?;
-            builder = builder.header(CONTENT_TYPE, content_type);
-        }
         builder = builder.body(body);
     }
     let _ = progress.send(HttpProgressEvent::Started);
-    let response = tokio::select! {
-        response = builder.send() => response.map_err(|error| format!("HTTP request failed: {error}"))?,
-        _ = cancelled.notified() => return Err("ABORTED".into()),
-    };
+    let response = builder.send().await.map_err(transport_error)?;
     let status = response.status().as_u16();
-    let status_text = response
-        .status()
-        .canonical_reason()
-        .unwrap_or("")
-        .to_string();
+    let status_text = match response.extensions().get::<hyper::ext::ReasonPhrase>() {
+        Some(reason) => String::from_utf8_lossy(reason.as_bytes()).into_owned(),
+        None => response
+            .status()
+            .canonical_reason()
+            .unwrap_or("")
+            .to_string(),
+    };
     let final_url = response.url().to_string();
     let content_type = response
         .headers()
@@ -278,16 +245,13 @@ async fn execute(
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_string();
-    let headers = response
+    let headers = response_headers(response.headers());
+    let coding = response
         .headers()
-        .iter()
-        .map(|(name, value)| {
-            (
-                name.to_string(),
-                value.to_str().unwrap_or("<binary>").to_string(),
-            )
-        })
-        .collect::<Vec<_>>();
+        .get(CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
     let _ = progress.send(HttpProgressEvent::Headers { status });
     if let Some(length) = response.content_length()
         && length > MAX_RESPONSE_BYTES as u64
@@ -296,13 +260,8 @@ async fn execute(
     }
     let mut bytes = Vec::new();
     let mut stream = response.bytes_stream();
-    loop {
-        let chunk = tokio::select! {
-            chunk = stream.next() => chunk,
-            _ = cancelled.notified() => return Err("ABORTED".into()),
-        };
-        let Some(chunk) = chunk else { break };
-        let chunk = chunk.map_err(|error| format!("failed to read HTTP response: {error}"))?;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(transport_error)?;
         let remaining = MAX_RESPONSE_BYTES.saturating_sub(bytes.len());
         if chunk.len() > remaining {
             return Err("RESPONSE_TOO_LARGE".into());
@@ -312,6 +271,7 @@ async fn execute(
             received_bytes: bytes.len(),
         });
     }
+    let bytes = compression::decode(bytes, coding).await?;
     let text = decode_http_body(&bytes, &content_type)?;
     Ok(HttpResponseData {
         status,
@@ -322,11 +282,97 @@ async fn execute(
         content_type,
         size_bytes: bytes.len(),
         truncated: false,
-        duration_ms: started.elapsed().as_millis(),
+        duration_ms: 0,
         status_text,
         response_headers: None,
         response_cookies: None,
     })
+}
+
+fn transport_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "TIMEOUT"
+    } else {
+        "NETWORK"
+    }
+    .into()
+}
+
+fn request_headers(
+    request: &HttpRequestSpec,
+    content_type: Option<&str>,
+) -> Result<HeaderMap, String> {
+    let mut headers = HeaderMap::new();
+    for header in request
+        .headers
+        .iter()
+        .filter(|h| h.enabled && !h.name.trim().is_empty())
+    {
+        let name = HeaderName::from_bytes(header.name.trim().as_bytes())
+            .map_err(|_| "invalid HTTP header name")?;
+        let value = HeaderValue::from_str(header.value.trim_matches([' ', '\t']))
+            .map_err(|_| "invalid HTTP header value")?;
+        headers.insert(name, value);
+    }
+    let cookies = request
+        .cookies
+        .iter()
+        .filter(|cookie| cookie.enabled && !cookie.name.trim().is_empty())
+        .map(|cookie| format!("{}={}", cookie.name.trim(), cookie.value))
+        .collect::<Vec<_>>()
+        .join("; ");
+    if !cookies.is_empty() {
+        headers.insert(
+            COOKIE,
+            HeaderValue::from_str(&cookies).map_err(|_| "invalid HTTP cookie")?,
+        );
+    }
+    if !headers.contains_key(CONTENT_TYPE)
+        && let Some(content_type) = content_type
+    {
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_str(content_type).map_err(|_| "invalid HTTP body content type")?,
+        );
+    }
+    let encodings = if request
+        .url
+        .trim_start()
+        .to_ascii_lowercase()
+        .starts_with("https://")
+    {
+        "br, gzip, deflate"
+    } else {
+        "gzip, deflate"
+    };
+    headers
+        .entry(ACCEPT_ENCODING)
+        .or_insert(HeaderValue::from_static(encodings));
+    Ok(headers)
+}
+
+// Fetch iterates headers in name order and coalesces repeated values,
+// except for Set-Cookie, where each line must remain independent.
+fn response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
+    let mut names: Vec<_> = headers.keys().collect();
+    names.sort_unstable_by_key(|name| name.as_str());
+    let mut result = Vec::new();
+    for name in names {
+        let values = headers.get_all(name).iter().map(|value| {
+            value
+                .as_bytes()
+                .iter()
+                .copied()
+                .map(char::from)
+                .collect::<String>()
+        });
+        if name == SET_COOKIE {
+            result.extend(values.map(|value| (name.to_string(), value)));
+        } else {
+            result.push((name.to_string(), values.collect::<Vec<_>>().join(", ")));
+        }
+    }
+    result
 }
 
 fn decode_http_body(bytes: &[u8], content_type: &str) -> Result<String, String> {
@@ -360,6 +406,8 @@ fn classify_http_failure(message: &str) -> &'static str {
         "ABORTED"
     } else if message.contains("invalid HTTP")
         || message.contains("Invalid proxy")
+        || message.contains("Invalid charset")
+        || message.contains("HTTP URL must")
         || message.contains("Unsupported")
     {
         "INVALID_REQUEST"
@@ -400,8 +448,10 @@ struct PreparedHttpExchange {
 
 fn normalize_http_url(value: &str) -> String {
     let trimmed = value.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") || trimmed.contains("://") {
+    if trimmed
+        .split_once("://")
+        .is_some_and(|(scheme, _)| !scheme.contains(['/', '?', '#']))
+    {
         trimmed.to_string()
     } else {
         format!("http://{trimmed}")
@@ -421,8 +471,11 @@ fn prepare_http_exchange(request: &HttpRequestSpec) -> Result<PreparedHttpExchan
         .collect::<Vec<_>>();
     let method = request.method.to_ascii_uppercase();
     if matches!(method.as_str(), "GET" | "HEAD" | "OPTIONS") {
-        {
+        if !params.is_empty() {
+            // URLSearchParams re-encodes existing pairs when appending entries.
+            let previous = url.query_pairs().into_owned().collect::<Vec<_>>();
             let mut pairs = url.query_pairs_mut();
+            pairs.clear().extend_pairs(previous);
             for entry in params {
                 pairs.append_pair(&entry.name, &entry.value);
             }
@@ -464,14 +517,6 @@ fn prepare_http_exchange(request: &HttpRequestSpec) -> Result<PreparedHttpExchan
         body: Some(form.query().unwrap_or_default().to_string()),
         content_type: Some("application/x-www-form-urlencoded".to_string()),
     })
-}
-
-fn validate_request(request: &HttpRequestSpec) -> Result<(), String> {
-    validate_http_request_payload(request)?;
-    if !(1_000..=120_000).contains(&request.timeout_ms) {
-        return Err("HTTP timeout must be between 1 and 120 seconds".into());
-    }
-    prepare_http_exchange(request).map(|_| ())
 }
 
 #[cfg(test)]
@@ -572,10 +617,166 @@ mod tests {
 
     #[test]
     fn rejects_unsafe_or_unsupported_urls() {
-        assert!(validate_request(&request("https://example.com")).is_ok());
-        assert!(validate_request(&request("example.com")).is_ok());
-        assert!(validate_request(&request("file:///etc/passwd")).is_err());
-        assert!(validate_request(&request("https://user:pass@example.com")).is_ok());
+        assert!(prepare_http_exchange(&request("https://example.com")).is_ok());
+        assert!(prepare_http_exchange(&request("example.com")).is_ok());
+        assert!(prepare_http_exchange(&request("file:///etc/passwd")).is_err());
+        assert!(prepare_http_exchange(&request("https://user:pass@example.com")).is_ok());
+    }
+
+    #[test]
+    fn normalizes_and_limits_drafts_in_utf16_for_both_save_and_send() {
+        let mut draft = request("   example.test  ");
+        draft.body_type = " ".into();
+        draft.body = "汉".repeat(2 * 1024 * 1024);
+        draft.params.push(header("q", &"😀".repeat(25_000)));
+        draft.timeout_ms = 50;
+        draft.normalize().unwrap();
+        assert_eq!(draft.url, "example.test");
+        assert_eq!(draft.name, "Untitled");
+        assert_eq!(draft.timeout_ms, 1000);
+        assert_eq!(draft.body_type, "application/json");
+        assert_eq!(draft.params[0].id, "entry-0");
+        let mut saved: SaveHttpRequestInput =
+            serde_json::from_value(serde_json::to_value(&draft).unwrap()).unwrap();
+        saved.normalize().unwrap();
+        saved.params[0].value.push('a');
+        draft.params[0].value.push('a');
+        assert!(draft.normalize().is_err());
+        assert!(saved.normalize().is_err());
+        draft.params = vec![header("a", "b"); 101];
+        assert!(draft.normalize().is_err());
+        draft.params.clear();
+        draft.method = "BAD".into();
+        assert!(draft.normalize().is_err());
+    }
+
+    #[test]
+    fn replaces_duplicate_request_headers_and_preserves_explicit_content_type() {
+        let mut draft = request("example.test/?to=https://example.test");
+        draft.headers = vec![
+            header("X-Test", "1"),
+            header("X-Test", "2"),
+            header("Cookie", "old=x"),
+            header("content-type", "text/plain"),
+        ];
+        draft.cookies.push(crate::contracts::network::HttpCookie {
+            name: "mode".into(),
+            value: "dark".into(),
+            enabled: true,
+            ..Default::default()
+        });
+        let headers = request_headers(&draft, Some("application/json")).unwrap();
+        assert_eq!(headers.get_all("x-test").iter().count(), 1);
+        assert_eq!(headers["x-test"], "2");
+        assert_eq!(headers["cookie"], "mode=dark");
+        assert_eq!(headers["content-type"], "text/plain");
+        assert_eq!(
+            prepare_http_exchange(&draft).unwrap().url.as_str(),
+            "http://example.test/?to=https://example.test"
+        );
+        draft.url = "example.test/api".into();
+        assert_eq!(
+            prepare_http_exchange(&draft).unwrap().url.as_str(),
+            "http://example.test/api"
+        );
+        draft.url.push_str("?q=a%20b&f=~");
+        draft.params.push(header("more", "x y"));
+        assert_eq!(
+            prepare_http_exchange(&draft).unwrap().url.as_str(),
+            "http://example.test/api?q=a+b&f=%7E&more=x+y"
+        );
+    }
+
+    async fn fixture() -> (tokio::net::TcpListener, HttpRequestSpec) {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let draft = request(&format!("http://{}/", listener.local_addr().unwrap()));
+        (listener, draft)
+    }
+
+    #[tokio::test]
+    async fn fetches_compressed_text_and_keeps_custom_status_and_all_cookies() {
+        use std::io::Read;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (listener, draft) = fixture().await;
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0; 2048];
+            stream.read_exact(&mut buf[..1]).await.unwrap();
+            let mut size = 1;
+            while !buf[..size].ends_with(b"\r\n\r\n") {
+                let n = stream.read(&mut buf[size..]).await.unwrap();
+                assert_ne!(n, 0);
+                size += n;
+            }
+            let mut bytes = Vec::new();
+            flate2::read::GzEncoder::new(
+                &[0xc4u8, 0xe3, 0xba, 0xc3][..],
+                flate2::Compression::fast(),
+            )
+            .read_to_end(&mut bytes)
+            .unwrap();
+            let headers = format!(
+                "HTTP/1.1 404 Missing Item\r\nX-Moo: a\r\nSet-Cookie: a=1\r\nContent-Type: text/plain; charset=gbk\r\nSet-Cookie: b=2\r\nX-Moo: b\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+                bytes.len()
+            );
+            stream.write_all(headers.as_bytes()).await.unwrap();
+            stream.write_all(&bytes).await.unwrap();
+        });
+        let result = run_exchange(
+            &draft,
+            Arc::new(Notify::new()),
+            Channel::new(|_| Ok(())),
+            NetworkSettings::default(),
+        )
+        .await;
+        assert_eq!(result.status, 404);
+        assert_eq!(result.status_text, "Missing Item");
+        assert_eq!(result.body_text, "你好");
+        assert_eq!(result.size_bytes, 4);
+        assert_eq!(
+            result
+                .headers
+                .iter()
+                .map(|(key, value)| format!("{key}: {value}"))
+                .collect::<Vec<_>>()[2..],
+            [
+                "content-type: text/plain; charset=gbk",
+                "set-cookie: a=1",
+                "set-cookie: b=2",
+                "x-moo: a, b"
+            ]
+        );
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn timeout_and_cancel_keep_elapsed_time() {
+        for cancel in [true, false] {
+            let (_listener, mut draft) = fixture().await;
+            let signal = Arc::new(Notify::new());
+            draft.timeout_ms = if cancel { 2000 } else { 60 };
+            if cancel {
+                let signal = signal.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+                    signal.notify_one();
+                });
+            }
+            let response = run_exchange(
+                &draft,
+                signal,
+                Channel::new(|_| Ok(())),
+                NetworkSettings::default(),
+            )
+            .await;
+            assert_eq!(response.status, 0);
+            assert_eq!(
+                response.status_text,
+                if cancel { "ABORTED" } else { "TIMEOUT" }
+            );
+            assert!(response.duration_ms >= 30);
+        }
     }
 
     #[test]

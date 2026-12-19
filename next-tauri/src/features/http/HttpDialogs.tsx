@@ -28,7 +28,7 @@ export function SaveRequestDialog({ initialName, onClose, onSave }: {
       await onSave(name.trim())
       onClose()
     } catch (cause) {
-      setError(toProductError(cause).message)
+      setError(cause instanceof HttpToolError ? t(`error.${cause.code}`, cause.values) : toProductError(cause).message)
       setSaving(false)
     }
   }

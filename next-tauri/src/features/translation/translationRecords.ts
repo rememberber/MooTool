@@ -1,3 +1,4 @@
+import { sqliteContains } from '../../shared/sqliteLike'
 import type { SaveTranslationWordInput, TranslationHistory, TranslationWord } from '../../platform/contracts/localData'
 import { normalizeTranslationLanguagePair } from '../../platform/contracts/translationLanguages'
 import { sqliteDate } from '../host/hostProfileStore'
@@ -8,8 +9,9 @@ function normalizedRecord<T extends TranslationWord | TranslationHistory>(record
 
 export function listStoredTranslationWords(words: TranslationWord[], keyword = ''): TranslationWord[] {
   const needle = keyword.trim()
+  const matches = sqliteContains(needle)
   const visible = needle
-    ? words.filter((word) => matchesLike(word.sourceText, needle) || matchesLike(word.targetText, needle) || matchesLike(word.remark, needle))
+    ? words.filter((word) => matches(word.sourceText) || matches(word.targetText) || matches(word.remark))
     : words
   return visible.map(normalizedRecord).sort((left, right) => right.modifiedTime.localeCompare(left.modifiedTime) || right.id - left.id)
 }
@@ -43,13 +45,9 @@ export function saveStoredTranslationWord(words: TranslationWord[], input: SaveT
 
 export function listStoredTranslationHistory(items: TranslationHistory[], keyword = ''): TranslationHistory[] {
   const needle = keyword.trim()
+  const matches = sqliteContains(needle)
   const visible = needle
-    ? items.filter((item) => [item.sourceText, item.targetText, item.sourceLang, item.targetLang].some((value) => matchesLike(value, needle)))
+    ? items.filter((item) => [item.sourceText, item.targetText, item.sourceLang, item.targetLang].some(matches))
     : items
   return [...visible].sort((left, right) => right.id - left.id).slice(0, 500).map(normalizedRecord)
-}
-
-function matchesLike(value: string, keyword: string): boolean {
-  const pattern = `%${keyword}%`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('%', '.*').replaceAll('_', '.')
-  return new RegExp(`^${pattern}$`, 'i').test(value)
 }

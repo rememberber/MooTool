@@ -1,3 +1,4 @@
+import { sqliteContains } from '../../shared/sqliteLike'
 import type { FuncHistoryRecord, SaveFuncHistoryInput } from '../contracts/localData'
 
 export type { FuncHistoryRecord, SaveFuncHistoryInput }
@@ -30,7 +31,7 @@ export function listFuncHistory(funcType: string, keyword = ''): FuncHistoryReco
 function listFrom(storage: DraftStorage, funcType: string, keyword: string): FuncHistoryRecord[] {
   const type = normalizeFuncType(funcType)
   const needle = truncate(keyword, 200).trim()
-  const matches = historyMatcher(needle)
+  const matches = sqliteContains(needle)
   return readRecords(storage)
     .filter((record) => record.funcType === type)
     .filter((record) => !needle || [record.summary, record.inputText, record.outputText, record.extraData ?? ''].some(matches))
@@ -114,26 +115,6 @@ function isRecord(value: unknown): value is FuncHistoryRecord {
 
 function newestFirst(left: FuncHistoryRecord, right: FuncHistoryRecord): number {
   return right.createTime.localeCompare(left.createTime) || right.id - left.id
-}
-
-// SQLite LIKE folds only ASCII by default. Match each %-separated fragment
-// in order so repeated wildcards cannot cause regular expression backtracking.
-function historyMatcher(keyword: string) {
-  const fold = (text: string) => text.replace(/[A-Z]/g, letter => letter.toLowerCase())
-  const fragments = fold(keyword).split('%').filter(Boolean).map(part => {
-    const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/_/g, '.')
-    return new RegExp(escaped, 'gsu')
-  })
-  return (value: string) => {
-    const text = fold(value)
-    let start = 0
-    for (const fragment of fragments) {
-      fragment.lastIndex = start
-      if (!fragment.test(text)) return false
-      start = fragment.lastIndex
-    }
-    return true
-  }
 }
 
 function normalizeFuncType(value: string): string {

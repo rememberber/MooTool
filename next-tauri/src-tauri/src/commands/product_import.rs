@@ -3918,12 +3918,15 @@ mod tests {
         assert_eq!(requests[1].cookies[0].expires, "2026-01-01");
         assert_eq!(requests[1].response_body, "saved response");
         let history = repo.list_http_history("").unwrap();
-        assert_eq!(history[0].title, "Local history");
-        assert_eq!(history[1].request_id_value, None);
-        assert_eq!(history[2].request_id_value, Some(requests[1].id));
-        assert_eq!(history[2].status, "201 Created");
-        assert_eq!(history[2].cost_time, 12);
-        assert_eq!(history[2].response_cookies, "test=value");
+        // Import adds records oldest first. The HTTP pane orders by insertion ID,
+        // even when the source workspace clock predates the local workspace.
+        assert_eq!(history[0].request_id_value, None);
+        assert_eq!(history[1].request_id_value, Some(requests[1].id));
+        assert_eq!(history[1].status, "201 Created");
+        assert_eq!(history[1].cost_time, 12);
+        assert_eq!(history[1].response_cookies, "test=value");
+        assert_eq!(history[2].title, "Local history");
+        assert_eq!(history[2].id, 1);
         assert_eq!(
             repo.product_import_status(&fingerprint).unwrap(),
             ProductImportStatus::Imported {

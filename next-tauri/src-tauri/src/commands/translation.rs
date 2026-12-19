@@ -155,29 +155,8 @@ async fn execute_translation(
         .redirect(Policy::limited(3))
         .user_agent(TRANSLATION_USER_AGENT);
     if network.proxy_enabled {
-        let host = network.proxy_host.trim();
-        let port: u16 = network
-            .proxy_port
-            .trim()
-            .parse()
-            .map_err(|_| "Invalid proxy settings".to_string())?;
-        if host.is_empty() || !(1..=65535).contains(&port) {
-            return Err("Invalid proxy settings".into());
-        }
-        let endpoint = if host.contains("://") {
-            host.to_string()
-        } else {
-            format!("http://{host}:{port}")
-        };
-        let mut proxy = reqwest::Proxy::all(&endpoint)
-            .map_err(|error| format!("invalid proxy endpoint: {error}"))?;
-        if !network.proxy_username.trim().is_empty() {
-            let password = super::secure_credentials::load_proxy_password()
-                .await?
-                .unwrap_or_default();
-            proxy = proxy.basic_auth(network.proxy_username.trim(), &password);
-        }
-        client_builder = client_builder.proxy(proxy);
+        client_builder =
+            client_builder.proxy(super::network_proxy::configured_proxy(network).await?);
     }
     let client = client_builder
         .build()

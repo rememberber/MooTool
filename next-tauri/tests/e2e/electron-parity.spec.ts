@@ -5756,6 +5756,60 @@ test('HTTP response windows keep independent responses, find matches and copy th
   await first.close()
 })
 
+test('HTTP keeps non-2xx bodies, finds CRLF text in both windows and copies the original bytes as text', async ({ context, page }) => {
+  const source = 'first\r\nsecond\r\nlast'
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { document.documentElement.dataset.copiedText = text } }
+    })
+  })
+  await page.route('**/missing-fixture', route => route.fulfill({ status: 404, contentType: 'text/plain', body: source }))
+  await page.goto('/?surface=http')
+  await page.getByPlaceholder('https://api.example.com').fill(new URL('/missing-fixture', page.url()).href)
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Not Found')
+  await expect(page.locator('.http-status--error')).toHaveText('404')
+  const response = page.getByRole('textbox', { name: 'HTTP response' })
+  await expect(response).toContainText('second')
+  await response.press('ControlOrMeta+f')
+  const query = page.locator('.http-find').getByRole('textbox')
+  await query.fill('last')
+  await query.press('Enter')
+  await query.press('Escape')
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('last')
+  const opened = page.waitForEvent('popup')
+  await page.getByRole('button', { name: 'Open response window' }).click()
+  const popup = await opened
+  await expect(popup.locator('header span')).toContainText('404 Not Found')
+  const find = popup.getByRole('textbox', { name: 'Find', exact: true })
+  await find.fill('last')
+  await find.press('Enter')
+  await popup.locator('.cm-content').focus()
+  await expect.poll(() => popup.evaluate(() => window.getSelection()?.toString())).toBe('last')
+  await popup.getByRole('button', { name: 'Copy current response' }).click()
+  await expect.poll(() => popup.evaluate(() => document.documentElement.dataset.copiedText)).toBe(source)
+  await popup.close()
+  const history = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:http-history:v2')!))
+  expect(history).toHaveLength(1)
+  expect(history[0]).toMatchObject({ status: '404 Not Found', responseBody: source })
+})
+
+test('HTTP invalid URLs release the send button and restore the failure without a duplicated zero', async ({ page }) => {
+  await page.goto('/?surface=http')
+  await page.getByPlaceholder('https://api.example.com').fill('http://[')
+  const send = page.getByRole('button', { name: 'Send', exact: true })
+  await send.click()
+  await expect(page.getByRole('alert')).toContainText('Invalid request')
+  await expect(send).toBeEnabled()
+  await expect(page.locator('.http-status')).toHaveText('INVALID_REQUEST')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const record = page.locator('.http-history-record')
+  await expect(record).toContainText('0 INVALID_REQUEST')
+  await record.click()
+  await expect(page.locator('.http-status')).toHaveText('INVALID_REQUEST')
+})
+
 test('HTTP history search follows the latest query and restoring a record uses its saved request link', async ({ page }) => {
   await page.addInitScript(() => {
     const details = {
