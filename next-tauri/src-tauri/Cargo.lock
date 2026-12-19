@@ -3065,6 +3065,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-graphics",
  "plist",
+ "regex",
  "reqwest",
  "rusqlite",
  "rustls",

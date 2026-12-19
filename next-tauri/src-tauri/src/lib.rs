@@ -400,6 +400,11 @@ pub fn run() {
                 urls.into_iter().filter_map(|url| url.to_file_path().ok()),
             );
         }
+        tauri::RunEvent::Exit => {
+            use tauri::Manager;
+            app.state::<commands::code_runtime::CodeExecutionManager>()
+                .shutdown();
+        }
         tauri::RunEvent::ExitRequested { .. } => commands::desktop::flush_window_state(app),
         _ => {}
     });

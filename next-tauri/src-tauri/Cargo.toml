@@ -29,6 +29,7 @@ keyring = { version = "=3.6.3", features = ["apple-native", "crypto-rust", "sync
 keepawake = "0.6.0"
 mouse_position = "0.1.4"
 notify = "8"
+regex = "1"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json", "form"] }
 rusqlite = { version = "=0.39.0", features = ["bundled", "backup"] }
 rustls = { version = "0.23.43", default-features = false, features = ["ring", "std", "tls12"] }

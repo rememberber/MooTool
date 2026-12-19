@@ -168,7 +168,7 @@
 .runtime-command-path {
   max-width: 280px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .runtime-missing-banner {
@@ -215,7 +215,7 @@
   padding: 0 10px;
   background: var(--toolbar);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .runtime-pane > header {
@@ -264,7 +264,7 @@
 
 .runtime-output-scroll pre {
   margin: 0 0 12px;
-  font: 500 13px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -340,7 +340,7 @@
 
 :root .runtime-options-form input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--desktop-control-focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 @container runtime (width <= 1120px) {

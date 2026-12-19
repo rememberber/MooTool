@@ -1,10 +1,19 @@
-export type RuntimeToolErrorCode = 'unclosedArguments' | 'argumentLimit'
+import { runtimeDirectoryLimit } from '../../platform/contracts/settings'
+
+export type RuntimeToolErrorCode = 'unclosedArguments' | 'argumentLimit' | 'codeLimit' | 'directoryLimit'
 
 export class RuntimeToolError extends Error {
   constructor(readonly code: RuntimeToolErrorCode) {
     super(`RUNTIME_TOOL_${code}`)
     this.name = 'RuntimeToolError'
   }
+}
+
+export function validateRuntimeInput(code: string, directory: string) {
+  if (code.length > 1024 * 1024 || new TextEncoder().encode(code).byteLength > 1024 * 1024) {
+    throw new RuntimeToolError('codeLimit')
+  }
+  if (directory.length > runtimeDirectoryLimit || directory.includes('\0')) throw new RuntimeToolError('directoryLimit')
 }
 
 export function parseRuntimeArguments(value: string): string[] {
@@ -19,7 +28,11 @@ export function parseRuntimeArguments(value: string): string[] {
     else current += character
   }
   if (escaped || quote) throw new RuntimeToolError('unclosedArguments')
-  push(); if (result.length > 40 || result.some((item) => item.length > 1000)) throw new RuntimeToolError('argumentLimit'); return result
+  push()
+  if (result.length > 40 || result.some(item => item.length > 1000 || item.includes('\0'))) {
+    throw new RuntimeToolError('argumentLimit')
+  }
+  return result
 }
 
 export async function formatRuntimeSource(value: string, runtime: 'java' | 'groovy' | 'python' | 'node'): Promise<string> {

@@ -1012,7 +1012,7 @@ fn validate_runtime_persistence(settings: &RuntimeSettings) -> Result<(), String
         || settings
             .drafts
             .values()
-            .any(|value| value.len() > 1_000_000)
+            .any(|value| value.encode_utf16().count() > 1024 * 1024)
         || settings.options.values().any(|option| {
             option.arguments_text.len() > 8_192
                 || option.working_directory.len() > 4_096
@@ -1406,6 +1406,17 @@ mod tests {
         assert_eq!(hidden.close_behavior, CloseBehavior::Hide);
         let stored = serde_json::to_string(&CloseBehavior::Hide).expect("json");
         assert_eq!(stored, "\"hide\"");
+    }
+
+    #[test]
+    fn runtime_draft_limit_counts_utf16_units_instead_of_bytes() {
+        let mut settings = RuntimeSettings::default();
+        settings
+            .drafts
+            .insert("node".into(), "😀".repeat(512 * 1024));
+        assert!(validate_runtime_persistence(&settings).is_ok());
+        settings.drafts.get_mut("node").unwrap().push('中');
+        assert!(validate_runtime_persistence(&settings).is_err());
     }
 
     #[test]

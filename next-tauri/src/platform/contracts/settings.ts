@@ -404,14 +404,24 @@ function clampTimeoutMs(value: unknown, fallback: number): number {
 
 const RUNTIME_OPTION_IDS = ['java', 'groovy', 'python', 'node'] as const
 
+export const runtimeDraftLimit = 1024 * 1024
+export const runtimeArgumentsLimit = 2000
+export const runtimeDirectoryLimit = 1000
+
+// IPC and settings JSON must not end with half of a surrogate pair.
+export function runtimePrefix(value: string, limit: number): string {
+  if (value.length <= limit) return value
+  return value.slice(0, /[\uD800-\uDBFF]/.test(value[limit - 1]) ? limit - 1 : limit)
+}
+
 export function normalizeRuntimeOption(value: unknown): RuntimeRunOption {
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   const args = typeof record.arguments === 'string'
     ? record.arguments
     : typeof record.argumentsText === 'string' ? record.argumentsText : ''
   return {
-    arguments: args.slice(0, 8_192),
-    workingDirectory: typeof record.workingDirectory === 'string' ? record.workingDirectory : ''
+    arguments: runtimePrefix(args, runtimeArgumentsLimit),
+    workingDirectory: typeof record.workingDirectory === 'string' ? runtimePrefix(record.workingDirectory, runtimeDirectoryLimit) : ''
   }
 }
 
@@ -424,7 +434,7 @@ export function normalizeRuntimeSettings(value: unknown): AppSettings['runtime']
   const drafts = { ...defaults.drafts }
   for (const id of RUNTIME_OPTION_IDS) {
     options[id] = normalizeRuntimeOption(optionsRecord[id])
-    drafts[id] = typeof draftsRecord[id] === 'string' ? draftsRecord[id] : defaults.drafts[id]
+    drafts[id] = typeof draftsRecord[id] === 'string' ? runtimePrefix(draftsRecord[id], runtimeDraftLimit) : defaults.drafts[id]
   }
   return {
     ...defaults,

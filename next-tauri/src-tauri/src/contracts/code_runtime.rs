@@ -24,14 +24,18 @@ pub struct CodeRunSpec {
     pub request_id: String,
     pub runtime: CodeRuntimeId,
     pub code: String,
+    #[serde(default = "default_timeout")]
     pub timeout_ms: u64,
+    #[serde(default)]
     pub arguments: Vec<String>,
+    #[serde(default)]
     pub working_directory: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeOutputEvent {
+    pub request_id: String,
     pub stream: String,
     pub text: String,
 }
@@ -39,6 +43,8 @@ pub struct CodeOutputEvent {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeRunResult {
+    pub request_id: String,
+    pub runtime: CodeRuntimeId,
     pub exit_code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
@@ -47,4 +53,8 @@ pub struct CodeRunResult {
     pub timed_out: bool,
     pub cancelled: bool,
     pub truncated: bool,
+}
+
+fn default_timeout() -> u64 {
+    30_000
 }

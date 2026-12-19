@@ -103,3 +103,14 @@ describe('settings contract', () => {
     ])).toEqual([])
   })
 })
+
+it('bounds runtime persistence without splitting surrogate pairs', () => {
+  const draft = '中'.repeat(1024 * 1024 - 1)
+  const runtime = normalizeRuntimeSettings({
+    drafts: { java: draft + '😀' },
+    options: { python: { arguments: 'a'.repeat(1999) + '😀', workingDirectory: '中'.repeat(1001) } }
+  })
+  expect(runtime.drafts.java).toBe(draft)
+  expect(runtime.options.python.arguments).toBe('a'.repeat(1999))
+  expect(runtime.options.python.workingDirectory).toBe('中'.repeat(1000))
+})

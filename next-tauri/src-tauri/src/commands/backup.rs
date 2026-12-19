@@ -32,7 +32,10 @@ use crate::{
 mod quick_notes;
 
 const MAX_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const MAX_SETTINGS_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
+// Four runtime drafts can each contain 1 Mi UTF-16 units. A JSON escape
+// needs up to six bytes per unit, before the other settings and whitespace.
+const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MANIFEST_FILE_NAME: &str = "manifest.json";
 
@@ -259,7 +262,7 @@ pub fn import_product_backup(
 ) -> AppResult<BackupImportResult> {
     let source = existing_directory(&source_directory)?;
     let manifest_path = source.join(MANIFEST_FILE_NAME);
-    let manifest: BackupManifest = read_json_file(&manifest_path, MAX_SETTINGS_BYTES)?;
+    let manifest: BackupManifest = read_json_file(&manifest_path, MAX_MANIFEST_BYTES)?;
     validate_manifest(&manifest)?;
     let mut imported_settings: AppSettings = read_json_file(
         &source.join("config").join(SETTINGS_FILE_NAME),
@@ -748,13 +751,18 @@ mod tests {
         fs::write(directory.path().join(&image.name), b"image").unwrap();
         local.save_image_asset(&image).unwrap();
         let vault = VaultRepository::default();
-        let settings = AppSettings {
+        let mut settings = AppSettings {
             command_palette: Some(crate::contracts::command_palette::CommandPaletteState {
                 pinned_action_ids: vec!["json-format".into(), "uuid".into()],
                 recent_action_ids: vec!["base64-encode".into()],
             }),
             ..Default::default()
         };
+        settings
+            .runtime
+            .drafts
+            .insert("python".into(), "中".repeat(1024 * 1024));
+        settings.validate().unwrap();
         let source_notes = directory.path().join("source-notes");
         fs::create_dir_all(source_notes.join("work/empty")).unwrap();
         fs::create_dir_all(source_notes.join("attachments")).unwrap();
@@ -814,6 +822,7 @@ mod tests {
                     MAX_SETTINGS_BYTES,
                 )
                 .unwrap();
+                saved.validate().unwrap();
                 assert_eq!(saved, settings);
             }
             if matches!(kind, BackupKind::Images | BackupKind::All) {
@@ -825,7 +834,7 @@ mod tests {
             }
             if kind == BackupKind::All {
                 let manifest: BackupManifest =
-                    read_json_file(&root.join(MANIFEST_FILE_NAME), MAX_SETTINGS_BYTES).unwrap();
+                    read_json_file(&root.join(MANIFEST_FILE_NAME), MAX_MANIFEST_BYTES).unwrap();
                 validate_manifest(&manifest).unwrap();
                 assert_eq!(manifest.database_schema_version, DATABASE_SCHEMA_VERSION);
                 let notes = root.join(quick_notes::DIRECTORY);

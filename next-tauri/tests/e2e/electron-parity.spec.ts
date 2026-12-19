@@ -4239,6 +4239,54 @@ test('Code Runner isolates language drafts and supports paired delimiters and li
   await expect(editor).toHaveText('java draft')
 })
 
+test('Code Runner saves only edited fields while another window updates drafts and options', async ({ page }) => {
+  await page.goto('/?surface=runtime')
+  const editor = page.getByRole('textbox', { name: 'Runtime source' })
+  const options = page.getByRole('button', { name: 'Run Options', exact: true })
+  const args = page.getByRole('textbox', { name: 'Program arguments' })
+  const directory = page.getByRole('textbox', { name: 'Working directory' })
+  const languages = page.getByRole('tablist', { name: 'Code Runner' })
+  await editor.fill('class LocalEdit {}')
+  await options.click()
+  await expect(args).toHaveAttribute('maxlength', '2000')
+  await expect(directory).toHaveAttribute('maxlength', '1000')
+  await args.fill('--local')
+  await page.evaluate(() => {
+    const key = 'mootool-next-tauri:settings'
+    const prior = JSON.parse(localStorage.getItem(key) ?? '{}')
+    const newValue = JSON.stringify({
+      ...prior, revision: (prior.revision ?? 0) + 1,
+      runtime: {
+        ...prior.runtime, pythonPath: 'custom-python',
+        drafts: { ...prior.runtime?.drafts, python: 'print("remote")' },
+        options: { ...prior.runtime?.options, java: { arguments: '--remote', workingDirectory: '/remote' } }
+      }
+    })
+    localStorage.setItem(key, newValue)
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
+  })
+  await expect(directory).toHaveValue('/remote')
+  await expect(args).toHaveValue('--local')
+  await page.keyboard.press('Escape')
+  await expect(editor).toHaveText('class LocalEdit {}')
+  await languages.getByRole('tab', { name: 'Python' }).click()
+  await expect(editor).toHaveText('print("remote")')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).runtime))
+    .toMatchObject({
+      pythonPath: 'custom-python',
+      drafts: { java: 'class LocalEdit {}', python: 'print("remote")', node: '', groovy: '' },
+      options: { java: { arguments: '--local', workingDirectory: '/remote' } }
+    })
+  await editor.fill('')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).runtime.drafts.python)).toBe('')
+  await expect(editor).toHaveText('')
+  await page.reload()
+  await expect(editor).toHaveText('class LocalEdit {}')
+  await options.click()
+  await expect(args).toHaveValue('--local')
+  await expect(directory).toHaveValue('/remote')
+})
+
 test('Code Runner keeps options per runtime and separates streamed output from the next session', async ({ page }) => {
   await page.route('**/src/platform/api/codeRuntimeApi.ts', async (route) => {
     const response = await route.fetch()
@@ -4249,7 +4297,8 @@ test('Code Runner keeps options per runtime and separates streamed output from t
       let stop;
       codeRuntimeApi.run = async (spec, onOutput) => {
         localStorage.setItem('runtime-run-fixture', JSON.stringify(spec));
-        onOutput({ stream: 'stdout', text: 'first output' });
+        onOutput({ requestId: 'earlier', stream: 'stdout', text: 'earlier output' });
+        onOutput({ requestId: spec.requestId, stream: 'stdout', text: 'first output' });
         onOutput({ stream: 'stderr', text: 'first diagnostic' });
         return new Promise(resolve => {
           stop = () => resolve({
@@ -4294,10 +4343,12 @@ test('Code Runner keeps options per runtime and separates streamed output from t
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(consoleOutput.getByRole('status')).toHaveText('Run stopped')
   await expect(consoleOutput).toContainText('Command: node main.mjs')
+  await expect(consoleOutput.locator('header')).toHaveCSS('font-size', '12px')
+  await expect(consoleOutput.locator('footer')).toHaveCSS('font-size', '12px')
   await expect(consoleOutput).toContainText('20 ms')
   const submitted = await page.evaluate(() => JSON.parse(localStorage.getItem('runtime-run-fixture')!))
   expect(submitted).toMatchObject({
-    runtime: 'node', code: 'console.log("fixture")', arguments: ['--name', 'Moo Tool'], workingDirectory: '/opt/example/workspace'
+    requestId: expect.stringMatching(/^run-/), runtime: 'node', code: 'console.log("fixture")', arguments: ['--name', 'Moo Tool'], workingDirectory: '/opt/example/workspace'
   })
 
   await languages.getByRole('tab', { name: 'Python' }).click()

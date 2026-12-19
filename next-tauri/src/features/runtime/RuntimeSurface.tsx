@@ -7,7 +7,10 @@ import { localDataApi } from '../../platform/api/localDataApi'
 import { settingsApi } from '../../platform/api/settingsApi'
 import type { CodeRunResult, CodeRuntimeId, CodeRuntimeStatus } from '../../platform/contracts/codeRuntime'
 import type { OperationHistory } from '../../platform/contracts/history'
-import type { RuntimeRunOption } from '../../platform/contracts/settings'
+import {
+  normalizeRuntimeOption, runtimeArgumentsLimit, runtimeDirectoryLimit, runtimeDraftLimit,
+  runtimePrefix, type RuntimeRunOption
+} from '../../platform/contracts/settings'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { useToast } from '../../shared/ToastProvider'
@@ -21,7 +24,7 @@ import { useOperationHistory } from '../history/useOperationHistory'
 import { useSettings } from '../settings/SettingsProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { runtimeMessages } from './runtimeMessages'
-import { formatRuntimeSource, parseRuntimeArguments, RuntimeToolError } from './runtimeTools'
+import { formatRuntimeSource, parseRuntimeArguments, RuntimeToolError, validateRuntimeInput } from './runtimeTools'
 import './runtimeWorkspace.css'
 
 const runtimeIds = ['java', 'groovy', 'python', 'node'] as const
@@ -56,13 +59,19 @@ export function RuntimeSurface({ active = true }: { active?: boolean }) {
   return ready ? <RuntimeWorkbench active={active} /> : <div className="tool-webview-placeholder">{t('host.loading')}</div>
 }
 
+type RuntimeEdit = Partial<RuntimeRunOption> & { code?: string }
+type RuntimeEdits = Partial<Record<CodeRuntimeId, RuntimeEdit>>
+
 function RuntimeWorkbench({ active }: { active: boolean }) {
   const { t } = useLocalizedMessages(runtimeMessages)
   const { settings, save } = useSettings()
   const [primaryTab, setPrimaryTab] = useState<PrimaryTab>('java')
   const [javaMode, setJavaMode] = useState<JavaMode>('java')
-  const [codes, setCodes] = useState(() => resolveDrafts(settings.runtime.drafts))
-  const [options, setOptions] = useState(settings.runtime.options)
+  const [edits, setEdits] = useState<RuntimeEdits>({})
+  // Empty and oversized drafts differ from the saved representation. Keep
+  // them visible for this session, without resubmitting them on every save.
+  const [localDrafts, setLocalDrafts] = useState<Partial<Record<CodeRuntimeId, string>>>({})
+  const sourceVersion = useRef(0)
   const [stacked, setStacked] = useState(false)
   const [statuses, setStatuses] = useState<CodeRuntimeStatus[]>([])
   const [detecting, setDetecting] = useState(true)
@@ -77,8 +86,14 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
   const detection = useRef(0)
   const { javaPath, groovyPath, pythonPath, nodePath } = settings.runtime
   const runtime = primaryTab === 'java' ? javaMode : primaryTab
-  const code = codes[runtime]
-  const option = options[runtime]
+  const stored = settings.runtime.drafts[runtime]
+  const local = localDrafts[runtime]
+  const code = edits[runtime]?.code ?? (local !== undefined && runtimePrefix(local, runtimeDraftLimit) === stored
+    ? local : !stored || stored === legacySamples[runtime] ? samples[runtime] : stored)
+  const option = {
+    arguments: edits[runtime]?.arguments ?? settings.runtime.options[runtime].arguments,
+    workingDirectory: edits[runtime]?.workingDirectory ?? settings.runtime.options[runtime].workingDirectory
+  }
   const status = statuses.find((item) => item.id === runtime)
   const availableCount = statuses.filter((item) => item.available).length
   const unavailable = !detecting && status?.available === false
@@ -95,6 +110,11 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
             ? { label: t(result.exitCode === 0 ? 'output.success' : 'output.failed'), tone: result.exitCode === 0 ? 'success' : 'error' }
             : { label: t('output.ready'), tone: 'idle' }
 
+  const oversized = code.length > runtimeDraftLimit
+  useEffect(() => {
+    if (oversized) toast({ tone: 'error', message: t('notice.draftLimit') })
+  }, [oversized, runtime, t, toast])
+
   const session = useMemo(() => ({
     digest: JSON.stringify({ runtime, codeHash: contentFingerprint(code), running, exitCode: result?.exitCode }),
     summary: `${runtimeName(runtime)} · ${running ? t('session.running') : result
@@ -104,17 +124,54 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
   const { reportError } = useToolSessionReport('runtime', session.digest, session.summary)
   const recordOperation = useOperationHistory('runtime')
 
+  useEffect(() => { sourceVersion.current += 1 }, [runtime, code])
+
+  function patchRuntime(id: CodeRuntimeId, patch: RuntimeEdit) {
+    if (patch.code !== undefined) {
+      sourceVersion.current += 1
+      const text = patch.code
+      setLocalDrafts(current => ({ ...current, [id]: !text || text.length > runtimeDraftLimit ? text : undefined }))
+    }
+    setEdits(current => ({ ...current, [id]: { ...current[id], ...patch } }))
+  }
+
   useEffect(() => {
-    const storedDrafts = resolveDrafts(settings.runtime.drafts)
-    if (runtimeIds.every((id) => storedDrafts[id] === codes[id]
-      && settings.runtime.options[id].arguments === options[id].arguments
-      && settings.runtime.options[id].workingDirectory === options[id].workingDirectory)) return
+    if (!Object.keys(edits).length) return
     const timer = window.setTimeout(() => {
-      void save((current) => ({ ...current, runtime: { ...current.runtime, drafts: codes, options } }))
-        .catch((cause: unknown) => toast({ tone: 'error', message: errorMessage(cause, 'runtime.save') }))
+      // Merge only edited fields into the newest settings, including changes
+      // from another window that arrived during the debounce interval.
+      void save(current => {
+        const drafts = { ...current.runtime.drafts }
+        const options = { ...current.runtime.options }
+        for (const id of runtimeIds) {
+          const patch = edits[id]
+          if (!patch) continue
+          const { code, ...fields } = patch
+          if (code !== undefined) drafts[id] = runtimePrefix(code, runtimeDraftLimit)
+          options[id] = { ...options[id], ...fields }
+        }
+        return { ...current, runtime: { ...current.runtime, drafts, options } }
+      }).then(() => {
+        // A second edit may have arrived before the first save completed.
+        setEdits(current => {
+          if (current === edits) return {}
+          const pending = { ...current }
+          for (const id of runtimeIds) {
+            const saved = edits[id]
+            if (!saved || !current[id]) continue
+            const next = { ...current[id] }
+            for (const key of ['code', 'arguments', 'workingDirectory'] as const) {
+              if (next[key] === saved[key]) delete next[key]
+            }
+            if (Object.keys(next).length) pending[id] = next
+            else delete pending[id]
+          }
+          return pending
+        })
+      }).catch((cause: unknown) => toast({ tone: 'error', message: errorMessage(cause, 'runtime.save') }))
     }, 500)
     return () => window.clearTimeout(timer)
-  }, [codes, options, save, settings.runtime.drafts, settings.runtime.options, toast])
+  }, [edits, save, toast])
 
   useOperationRestore('runtime', setPendingRestore)
   useEffect(() => {
@@ -125,11 +182,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
     if (!nextRuntime) return
     setPrimaryTab(nextRuntime === 'groovy' ? 'java' : nextRuntime)
     if (nextRuntime === 'java' || nextRuntime === 'groovy') setJavaMode(nextRuntime)
-    setCodes((current) => ({ ...current, [nextRuntime]: pendingRestore.inputText }))
-    setOptions((current) => ({ ...current, [nextRuntime]: {
-      arguments: typeof metadata.arguments === 'string' ? metadata.arguments : typeof metadata.argumentsText === 'string' ? metadata.argumentsText : '',
-      workingDirectory: typeof metadata.workingDirectory === 'string' ? metadata.workingDirectory : ''
-    } }))
+    patchRuntime(nextRuntime, { code: pendingRestore.inputText, ...normalizeRuntimeOption(metadata) })
     const separator = pendingRestore.outputText.indexOf(outputSeparator)
     setOutput(separator < 0 ? { stdout: pendingRestore.outputText, stderr: '' } : {
       stdout: pendingRestore.outputText.slice(0, separator), stderr: pendingRestore.outputText.slice(separator + outputSeparator.length)
@@ -144,7 +197,8 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
   }, [javaPath, groovyPath, pythonPath, nodePath])
 
   const runFromShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (dialog || !(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
+    if (dialog || event.isComposing || event.repeat || event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
+    if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return
     event.preventDefault()
     void run()
   })
@@ -176,6 +230,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
     }
     let args: string[]
     try {
+      validateRuntimeInput(code, option.workingDirectory)
       args = parseRuntimeArguments(option.arguments)
     } catch (cause) {
       const message = cause instanceof RuntimeToolError ? t(`error.${cause.code}`) : errorMessage(cause, 'runtime.arguments')
@@ -183,7 +238,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       return
     }
 
-    const id = crypto.randomUUID()
+    const id = 'run-' + crypto.randomUUID()
     activeRun.current = id
     setRunning(true)
     clearOutput()
@@ -191,8 +246,8 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       const completed = await codeRuntimeApi.run({
         requestId: id, runtime, code, timeoutMs: settings.network.requestTimeoutMs,
         arguments: args, workingDirectory: option.workingDirectory
-      }, ({ stream, text }) => {
-        if (activeRun.current === id) setOutput((current) => ({ ...current, [stream]: current[stream] + text }))
+      }, ({ stream, text, requestId }) => {
+        if (activeRun.current === id && (!requestId || requestId === id)) setOutput((current) => ({ ...current, [stream]: current[stream] + text }))
       })
       if (activeRun.current !== id) return
       setResult(completed)
@@ -266,22 +321,24 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
   async function formatSource() {
     if (activeRun.current || !code.trim()) return
     try {
+      const version = sourceVersion.current
       const formatted = await formatRuntimeSource(code, runtime)
-      setCodes((current) => current[runtime] === code ? { ...current, [runtime]: formatted } : current)
+      if (version === sourceVersion.current) patchRuntime(runtime, { code: formatted })
     } catch (cause) {
       toast({ tone: 'error', message: errorMessage(cause, 'runtime.format') })
     }
-  }
-
-  function patchOption(id: CodeRuntimeId, patch: Partial<RuntimeRunOption>) {
-    setOptions((current) => ({ ...current, [id]: { ...current[id], ...patch } }))
   }
 
   async function chooseWorkingDirectory() {
     try {
       const { open } = await import('@tauri-apps/plugin-dialog')
       const path = await open({ directory: true, multiple: false, defaultPath: option.workingDirectory || undefined, title: t('action.chooseDirectory') })
-      if (typeof path === 'string') patchOption(runtime, { workingDirectory: path })
+      if (typeof path !== 'string') return
+      if (path.length > runtimeDirectoryLimit) {
+        toast({ tone: 'error', message: t('error.directoryLimit') })
+        return
+      }
+      patchRuntime(runtime, { workingDirectory: path })
     } catch (cause) {
       toast({ tone: 'error', message: errorMessage(cause, 'runtime.chooseDirectory') })
     }
@@ -345,7 +402,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
             event.preventDefault()
             void formatSource()
           }}>
-            <CodeEditor key={runtime} ariaLabel={t('aria.source')} value={code} onChange={(value) => setCodes((current) => ({ ...current, [runtime]: value }))}
+            <CodeEditor key={runtime} ariaLabel={t('aria.source')} value={code} onChange={(value) => patchRuntime(runtime, { code: value })}
               language={languages[runtime]} className="runtime-code-editor text-code-editor" lineWrapping={false} />
           </div>
         </section>
@@ -367,18 +424,18 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
 
       {active && reportError && <div className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</div>}
       <FuncHistoryDialog key={runtime} open={active && dialog === 'history'} funcType={`runtime-${runtime}`} onClose={() => setDialog(undefined)} onApply={(record) => {
-        setCodes((current) => ({ ...current, [runtime]: record.outputText || record.inputText }))
+        patchRuntime(runtime, { code: record.outputText || record.inputText })
       }} />
       {active && dialog === 'options' && <ToolDialog width={640} title={`${t('action.options')} · ${runtimeName(runtime)}`}
         closeLabel={t('action.close')} onClose={() => setDialog(undefined)} footer={
           <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={() => setDialog(undefined)}>{t('action.close')}</button>
         }>
         <div className="runtime-options-form">
-          <label><span>{t('field.arguments')}</span><input data-dialog-initial-focus value={option.arguments} placeholder={'--name "Moo Tool"'}
-            onChange={(event) => patchOption(runtime, { arguments: event.target.value })} /></label>
+          <label><span>{t('field.arguments')}</span><input data-dialog-initial-focus maxLength={runtimeArgumentsLimit} value={option.arguments} placeholder={'--name "Moo Tool"'}
+            onChange={(event) => patchRuntime(runtime, { arguments: event.target.value })} /></label>
           <div>
-            <label><span>{t('field.workingDirectory')}</span><input value={option.workingDirectory} placeholder={t('placeholder.workingDirectory')}
-              onChange={(event) => patchOption(runtime, { workingDirectory: event.target.value })} /></label>
+            <label><span>{t('field.workingDirectory')}</span><input maxLength={runtimeDirectoryLimit} value={option.workingDirectory} placeholder={t('placeholder.workingDirectory')}
+              onChange={(event) => patchRuntime(runtime, { workingDirectory: event.target.value })} /></label>
             <button className="icon-button" type="button" disabled={!window.__TAURI_INTERNALS__} aria-label={t('action.chooseDirectory')}
               title={t('action.chooseDirectory')} onClick={() => void chooseWorkingDirectory()}><FolderOpen size={15} /></button>
           </div>
@@ -393,10 +450,6 @@ const legacySamples: Record<CodeRuntimeId, string> = {
   groovy: `['Java', 'Python', 'Node.js'].eachWithIndex { item, i -> println "\${i + 1}. \${item}" }`,
   python: 'tools = ["Java", "Python", "Node.js"]\nfor index, tool in enumerate(tools, 1):\n    print(f"{index}. {tool}")',
   node: "const tools = ['Java', 'Python', 'Node.js']\ntools.forEach((tool, index) => console.log(\`\${index + 1}. \${tool}\`))"
-}
-
-function resolveDrafts(drafts: Record<CodeRuntimeId, string>): Record<CodeRuntimeId, string> {
-  return Object.fromEntries(runtimeIds.map((id) => [id, !drafts[id] || drafts[id] === legacySamples[id] ? samples[id] : drafts[id]])) as Record<CodeRuntimeId, string>
 }
 
 function runtimeName(value: CodeRuntimeId): string {
