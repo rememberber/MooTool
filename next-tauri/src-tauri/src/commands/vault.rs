@@ -206,6 +206,36 @@ pub fn disconnect_vault(
 }
 
 #[tauri::command]
+pub async fn search_vault_contents(
+    caller: tauri::Webview,
+    app: tauri::AppHandle,
+    root_directory: String,
+    keyword: String,
+    paths: Vec<String>,
+) -> AppResult<Vec<String>> {
+    if caller.label() != ManagedToolId::Json.webview_label() {
+        return Err("Only JSON can search the JSON workspace".into());
+    }
+    let root = PathBuf::from(root_directory);
+    let generation = app.state::<VaultRepository>().begin_search(&root)?;
+    // An empty query invalidates in-flight reads when the search field is cleared.
+    if keyword.is_empty() {
+        return Ok(Vec::new());
+    }
+    let hide = app
+        .state::<SettingsRepository>()
+        .snapshot()
+        .vault
+        .hide_gitignored_files;
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        app.state::<VaultRepository>()
+            .search_contents(&root, generation, &keyword, paths, hide)
+    })
+    .await
+    .map_err(|error| format!("JSON Vault search failed: {error}"))??)
+}
+
+#[tauri::command]
 pub fn read_vault_document(
     repository: tauri::State<'_, VaultRepository>,
     relative_path: String,

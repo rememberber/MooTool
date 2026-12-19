@@ -41,6 +41,7 @@ export function normalizeNoteSyntax(value: unknown): QuickNoteSyntax {
 }
 
 export interface QuickNote {
+  style?: string
   id: string
   title: string
   content: string

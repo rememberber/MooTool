@@ -1,8 +1,12 @@
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::{Component, Path, PathBuf},
-    sync::{Mutex, mpsc},
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, UNIX_EPOCH},
 };
@@ -48,6 +52,7 @@ struct VaultState {
 #[derive(Default)]
 pub struct VaultRepository {
     state: Mutex<VaultState>,
+    search_generation: AtomicU64,
 }
 
 impl VaultRepository {
@@ -114,6 +119,65 @@ impl VaultRepository {
             return Err("JSON Vault changed before the document could be opened".into());
         }
         read_document_at(&root, relative_path)
+    }
+
+    pub(crate) fn begin_search(&self, root: &Path) -> Result<u64, String> {
+        if self.root()? != root {
+            return Err("JSON workspace changed".into());
+        }
+        Ok(self
+            .search_generation
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1))
+    }
+
+    pub(crate) fn search_contents(
+        &self,
+        root: &Path,
+        generation: u64,
+        keyword: &str,
+        paths: Vec<String>,
+        hide_ignored: bool,
+    ) -> Result<Vec<String>, String> {
+        if paths.len() > MAX_VAULT_FILES {
+            return Err("Too many JSON Vault search candidates".into());
+        }
+        let current = || {
+            self.search_generation.load(Ordering::Relaxed) == generation
+                && self.root().is_ok_and(|active| active == root)
+        };
+        if !current() || keyword.is_empty() {
+            return Ok(Vec::new());
+        }
+        let filter = VaultFilter::new(root, hide_ignored);
+        let mut matches = Vec::new();
+        for path in paths {
+            if !current() {
+                return Ok(Vec::new());
+            }
+            let Ok(relative) = normalize_relative_json_path(&path) else {
+                continue;
+            };
+            let Ok(name) = relative_text(Path::new(""), &relative) else {
+                continue;
+            };
+            if !filter.visible(&name, false)
+                || name
+                    .match_indices('/')
+                    .any(|(i, _)| !filter.visible(&name[..i], true))
+            {
+                continue;
+            }
+            // A file may have disappeared or grown since the UI snapshot.
+            if let Ok((bytes, _)) = read_document_bytes(root, &relative)
+                && String::from_utf8_lossy(&bytes)
+                    .to_lowercase()
+                    .contains(keyword)
+            {
+                matches.push(path);
+            }
+        }
+        Ok(if current() { matches } else { Vec::new() })
     }
 
     pub(crate) fn ensure_workspace_document(
@@ -377,16 +441,31 @@ pub(crate) fn check_document(root: &Path, path: &str) -> Result<(), String> {
     resolve_existing(root, &normalize_relative_json_path(path)?, false).map(|_| ())
 }
 
+pub(super) fn read_bounded_file(path: &Path) -> Result<(Vec<u8>, fs::Metadata), String> {
+    let file = fs::File::open(path).map_err(|error| format!("failed to open document: {error}"))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("failed to inspect document: {error}"))?;
+    if !metadata.is_file() || metadata.len() > MAX_DOCUMENT_BYTES {
+        return Err("Expected a document of at most 20 MiB".into());
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_DOCUMENT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("failed to read document: {error}"))?;
+    if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err("Document exceeds 20 MiB".into());
+    }
+    Ok((bytes, metadata))
+}
+
+fn read_document_bytes(root: &Path, relative: &Path) -> Result<(Vec<u8>, fs::Metadata), String> {
+    read_bounded_file(&resolve_existing(root, relative, false)?)
+}
+
 fn read_document_at(root: &Path, relative_path: &str) -> Result<VaultDocument, String> {
     let relative = normalize_relative_json_path(relative_path)?;
-    let path = resolve_existing(root, &relative, false)?;
-    let metadata = fs::metadata(&path)
-        .map_err(|error| format!("failed to inspect JSON Vault document: {error}"))?;
-    if metadata.len() > MAX_DOCUMENT_BYTES {
-        return Err("JSON Vault document exceeds 20 MiB".into());
-    }
-    let bytes =
-        fs::read(&path).map_err(|error| format!("failed to read JSON Vault document: {error}"))?;
+    let (bytes, metadata) = read_document_bytes(root, &relative)?;
     let content = String::from_utf8(bytes)
         .map_err(|_| "JSON Vault documents must use UTF-8 encoding".to_string())?;
     Ok(VaultDocument {
@@ -760,6 +839,63 @@ fn modified_millis(metadata: &fs::Metadata) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn searches_only_visible_current_json_candidates_and_discards_superseded_queries() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = VaultRepository::default();
+        repo.configure_without_watcher(dir.path().to_owned())
+            .unwrap();
+        let root = repo.root().unwrap();
+        fs::create_dir(root.join("docs")).unwrap();
+        fs::create_dir(root.join("private")).unwrap();
+        fs::write(root.join(".gitignore"), "private/\n").unwrap();
+        for path in [
+            "docs/a.json",
+            "private/b.json",
+            ".hidden.json",
+            "other.txt",
+            "large.json",
+        ] {
+            fs::write(root.join(path), "NÉedle").unwrap();
+        }
+        fs::File::options()
+            .write(true)
+            .open(root.join("large.json"))
+            .unwrap()
+            .set_len(MAX_DOCUMENT_BYTES + 1)
+            .unwrap();
+        let search = |generation, hide| {
+            repo.search_contents(
+                &root,
+                generation,
+                "néedle",
+                [
+                    "docs/a.json",
+                    "missing.json",
+                    "private/b.json",
+                    ".hidden.json",
+                    "other.txt",
+                    "../escape.json",
+                    "large.json",
+                ]
+                .map(String::from)
+                .to_vec(),
+                hide,
+            )
+            .unwrap()
+        };
+        let first = repo.begin_search(&root).unwrap();
+        assert_eq!(search(first, true), ["docs/a.json"]);
+        let second = repo.begin_search(&root).unwrap();
+        assert!(search(first, false).is_empty());
+        assert_eq!(search(second, false), ["docs/a.json", "private/b.json"]);
+        let next = tempfile::tempdir().unwrap();
+        repo.configure_without_watcher(next.path().to_owned())
+            .unwrap();
+        assert!(search(second, false).is_empty());
+        assert!(repo.begin_search(&root).is_err());
+    }
 
     #[test]
     fn empty_workspace_opens_one_starter_when_opened_concurrently() {

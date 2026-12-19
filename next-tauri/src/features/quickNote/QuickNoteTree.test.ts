@@ -21,6 +21,21 @@ function note(overrides: Partial<QuickNote> & Pick<QuickNote, 'id' | 'title' | '
   }
 }
 
+describe('Quick Note search directories', () => {
+  it('combines matching empty directories with ancestors of matching notes', () => {
+    const notes = [
+      note({ id: 'a', title: 'A', relativePath: 'Docs/Work/a.md', folderPath: 'Docs/Work', content: 'needle' }),
+      note({ id: 'b', title: 'B', relativePath: 'Docs/Other/b.md', folderPath: 'Docs/Other', content: '' })
+    ]
+    const folders = [{ path: 'Docs/Needle', createdAt: 1, updatedAt: 1 }]
+    const [docs] = buildNoteTree(notes, folders, 'needle', '')
+    expect(docs.path).toBe('Docs')
+    expect(docs.children.map(row => row.name)).toEqual(['Needle', 'Work'])
+    expect(buildNoteTree(notes, folders, 'needle', '', { includeContent: false })[0].children.map(row => row.name))
+      .toEqual(['Needle'])
+  })
+})
+
 describe('canMoveToDirectory', () => {
   it('allows moving a nested entry back to the tree root', () => {
     expect(canMoveToDirectory('folder/note.txt', '')).toBe(true)

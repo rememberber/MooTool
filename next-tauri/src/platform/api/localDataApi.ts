@@ -308,8 +308,7 @@ function clampNoteFontSize(value: number): number {
 }
 
 function normalizeLineSpacing(value: number, lineHeight: QuickNote['lineHeight']): number {
-  const choices = [1, 1.2, 1.4, 1.6, 1.8, 2]
-  if (choices.includes(value)) return value
+  if (Number.isFinite(value)) return Math.round(Math.min(2, Math.max(1, value)) * 10) / 10
   if (lineHeight === 'compact') return 1
   if (lineHeight === 'relaxed') return 1.6
   return 1.2

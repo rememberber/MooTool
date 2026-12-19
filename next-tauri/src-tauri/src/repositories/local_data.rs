@@ -138,7 +138,7 @@ impl LocalDataRepository {
         let connection = self.lock()?;
         let mut statement = connection
             .prepare(
-                "SELECT id, title, content, tags_json, color, folder_path, editor_font, line_height, line_wrapping, syntax, pinned, created_at, updated_at
+                "SELECT id, title, content, tags_json, color, folder_path, editor_font, line_height, line_wrapping, syntax, pinned, created_at, updated_at, relative_path, style, font_name, font_size, line_spacing
                  FROM quick_notes
                  ORDER BY pinned DESC, updated_at DESC, id ASC",
             )
@@ -152,12 +152,13 @@ impl LocalDataRepository {
                     tags: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
                     color: row.get(4)?,
                     folder_path: row.get(5)?,
-                    relative_path: String::new(),
+                    relative_path: row.get(13)?,
+                    style: row.get(14)?,
                     editor_font: row.get(6)?,
                     line_height: row.get(7)?,
-                    font_size: 14,
-                    font_name: String::new(),
-                    line_spacing: 1.2,
+                    font_size: row.get(16)?,
+                    font_name: row.get(15)?,
+                    line_spacing: row.get(17)?,
                     line_wrapping: row.get(8)?,
                     syntax: row.get(9)?,
                     pinned: row.get(10)?,
@@ -176,14 +177,19 @@ impl LocalDataRepository {
         let connection = self.lock()?;
         connection
             .execute(
-                "INSERT INTO quick_notes (id, title, content, tags_json, color, folder_path, editor_font, line_height, line_wrapping, syntax, pinned, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                "INSERT INTO quick_notes (id, title, content, tags_json, color, folder_path, editor_font, line_height, line_wrapping, syntax, pinned, created_at, updated_at, relative_path, style, font_name, font_size, line_spacing)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
                  ON CONFLICT(id) DO UPDATE SET
                    title = excluded.title,
                    content = excluded.content,
                    tags_json = excluded.tags_json,
                    color = excluded.color,
                    folder_path = excluded.folder_path,
+                   relative_path = excluded.relative_path,
+                   style = excluded.style,
+                   font_name = excluded.font_name,
+                   font_size = excluded.font_size,
+                   line_spacing = excluded.line_spacing,
                    editor_font = excluded.editor_font,
                    line_height = excluded.line_height,
                    line_wrapping = excluded.line_wrapping,
@@ -203,7 +209,12 @@ impl LocalDataRepository {
                     note.syntax,
                     note.pinned,
                     note.created_at,
-                    note.updated_at
+                    note.updated_at,
+                    note.relative_path,
+                    note.style,
+                    note.font_name,
+                    note.font_size,
+                    note.line_spacing
                 ],
             )
             .map_err(database_error)?;
@@ -1767,9 +1778,9 @@ impl LocalDataRepository {
         for note in records.quick_notes {
             imported.quick_notes += transaction
                 .execute(
-                    "INSERT OR IGNORE INTO quick_notes (id, title, content, tags_json, color, folder_path, editor_font, line_height, line_wrapping, syntax, pinned, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                    params![note.id, note.title, note.content, serde_json::to_string(&note.tags).map_err(|error| format!("failed to encode imported note tags: {error}"))?, note.color, note.folder_path, note.editor_font, note.line_height, note.line_wrapping, note.syntax, note.pinned, note.created_at, note.updated_at],
+                    "INSERT OR IGNORE INTO quick_notes (id, title, content, tags_json, color, folder_path, editor_font, line_height, line_wrapping, syntax, pinned, created_at, updated_at, relative_path, style, font_name, font_size, line_spacing)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                    params![note.id, note.title, note.content, serde_json::to_string(&note.tags).map_err(|error| format!("failed to encode imported note tags: {error}"))?, note.color, note.folder_path, note.editor_font, note.line_height, note.line_wrapping, note.syntax, note.pinned, note.created_at, note.updated_at, note.relative_path, note.style, note.font_name, note.font_size, note.line_spacing],
                 )
                 .map_err(database_error)?;
         }
@@ -2316,6 +2327,13 @@ fn initialize(connection: &Connection) -> Result<(), String> {
         "tags_json",
         "TEXT NOT NULL DEFAULT '[]'",
     )?;
+    for (field, definition) in [
+        ("relative_path", "TEXT NOT NULL DEFAULT ''"),
+        ("style", "TEXT NOT NULL DEFAULT ''"),
+        ("font_size", "INTEGER NOT NULL DEFAULT 14"),
+    ] {
+        ensure_column(connection, "quick_notes", field, definition)?;
+    }
     ensure_column(
         connection,
         "quick_notes",
@@ -2340,6 +2358,38 @@ fn initialize(connection: &Connection) -> Result<(), String> {
         "line_height",
         "TEXT NOT NULL DEFAULT 'normal'",
     )?;
+    // Backfill only when adding these columns. A user can later reset a
+    // concrete font or spacing without changing the legacy preset fields.
+    if ensure_column(
+        connection,
+        "quick_notes",
+        "font_name",
+        "TEXT NOT NULL DEFAULT ''",
+    )? {
+        connection
+            .execute(
+                "UPDATE quick_notes SET font_name = CASE editor_font
+               WHEN 'mono' THEN 'ui-monospace' WHEN 'serif' THEN 'Georgia' ELSE '' END
+             WHERE editor_font IN ('mono', 'serif')",
+                [],
+            )
+            .map_err(database_error)?;
+    }
+    if ensure_column(
+        connection,
+        "quick_notes",
+        "line_spacing",
+        "REAL NOT NULL DEFAULT 1.2",
+    )? {
+        connection
+            .execute(
+                "UPDATE quick_notes SET line_spacing = CASE line_height
+               WHEN 'compact' THEN 1.0 WHEN 'relaxed' THEN 1.6 ELSE 1.2 END
+             WHERE line_height IN ('compact', 'relaxed')",
+                [],
+            )
+            .map_err(database_error)?;
+    }
     ensure_column(
         connection,
         "quick_notes",
@@ -3002,7 +3052,7 @@ fn ensure_column(
     table: &str,
     column: &str,
     declaration: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let mut statement = connection
         .prepare(&format!("PRAGMA table_info({table})"))
         .map_err(database_error)?;
@@ -3022,7 +3072,7 @@ fn ensure_column(
             )
             .map_err(database_error)?;
     }
-    Ok(())
+    Ok(!exists)
 }
 
 fn validate_delete_id(id: &str) -> Result<(), String> {
@@ -3146,6 +3196,7 @@ mod tests {
             relative_path: String::new(),
             editor_font: "default".into(),
             line_height: "normal".into(),
+            style: String::new(),
             font_size: 14,
             font_name: String::new(),
             line_spacing: 1.0,
@@ -3489,6 +3540,35 @@ mod tests {
     }
 
     #[test]
+    fn upgrades_v15_font_presets_once_and_preserves_subsequent_edits() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(DATABASE_FILE_NAME);
+        let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(
+            "CREATE TABLE quick_notes (
+                id TEXT PRIMARY KEY, title TEXT, content TEXT, pinned INTEGER,
+                editor_font TEXT, line_height TEXT, created_at INTEGER, updated_at INTEGER
+             );
+             INSERT INTO quick_notes VALUES ('legacy', 'Legacy', 'Body', 1, 'serif', 'relaxed', 1, 2);
+             PRAGMA user_version = 15;",
+        ).unwrap();
+        drop(connection);
+        let repository = LocalDataRepository::open(path.clone()).unwrap();
+        let mut note = repository.list_notes().unwrap().pop().unwrap();
+        assert_eq!(note.font_name, "Georgia");
+        assert_eq!(note.line_spacing, 1.6);
+        assert!(note.pinned);
+        note.font_name.clear();
+        note.line_spacing = 1.3;
+        note.style = "paper".into();
+        note.syntax = "text/markdown".into();
+        repository.save_note(note.clone()).unwrap();
+        drop(repository);
+        let reopened = LocalDataRepository::open(path).unwrap();
+        assert_eq!(reopened.list_notes().unwrap(), [note]);
+    }
+
+    #[test]
     fn migrates_pre_folder_and_history_payload_databases() {
         let directory = tempfile::TempDir::new().expect("temporary directory");
         let path = directory.path().join(DATABASE_FILE_NAME);
@@ -3519,8 +3599,16 @@ mod tests {
         drop(connection);
 
         let repository = LocalDataRepository::open(path).expect("migrate repository");
-        let migrated = note("migrated", 1, false);
-        repository.save_note(migrated).expect("save migrated note");
+        let mut migrated = note("migrated", 1, false);
+        migrated.style = "paper".into();
+        migrated.relative_path = "migrated.txt".into();
+        migrated.font_name = "PingFang SC".into();
+        migrated.font_size = 19;
+        migrated.line_spacing = 1.6;
+        repository
+            .save_note(migrated.clone())
+            .expect("save migrated note");
+        assert_eq!(repository.list_notes().unwrap(), [migrated]);
         repository
             .record_operation(
                 OperationHistory {
@@ -3551,7 +3639,7 @@ mod tests {
                 .expect("lock database")
                 .query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
                 .expect("read schema version"),
-            15
+            crate::contracts::backup::DATABASE_SCHEMA_VERSION
         );
     }
 

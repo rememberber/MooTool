@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { selectTreePaths, type SelectionGesture } from './vaultSelection'
 import { ensureAncestorsExpanded, resolveExpandedPaths, type VaultTreeExpandMode } from './vaultTreeExpand'
 
@@ -6,7 +6,8 @@ export function useVaultTree<Row>(
   directories: string[],
   mode: VaultTreeExpandMode,
   activePath: string,
-  visibleRows: (expanded: ReadonlySet<string>) => Row[],
+  nodes: Row[],
+  visibleRows: (nodes: Row[], expanded: ReadonlySet<string>) => Row[],
   pathOf: (row: Row) => string
 ) {
   const treeRef = useRef<HTMLDivElement>(null)
@@ -16,9 +17,10 @@ export function useVaultTree<Row>(
   const [paths, setPaths] = useState<string[]>(activePath ? [activePath] : [])
   const anchor = useRef(activePath)
   const pendingFocus = useRef('')
-  const rows = visibleRows(expanded)
-  const visible = rows.map(pathOf)
-  const visibleKey = JSON.stringify(visible)
+  const rows = useMemo(() => visibleRows(nodes, expanded), [nodes, expanded, visibleRows])
+  const byPath = useMemo(() => new Map(rows.map(row => [pathOf(row), row])), [rows, pathOf])
+  const visible = useMemo(() => [...byPath.keys()], [byPath])
+  const selected = useMemo(() => new Set(paths), [paths])
 
   useLayoutEffect(() => {
     const next = previousMode.current === mode
@@ -38,18 +40,17 @@ export function useVaultTree<Row>(
   }
 
   useLayoutEffect(() => {
-    const available = new Set(visible)
     setPaths((current) => {
-      const next = current.filter((path) => available.has(path))
+      const next = current.filter((path) => byPath.has(path))
       return next.length === current.length ? current : next
     })
-  }, [visibleKey])
+  }, [byPath])
   // The active file may be revealed by the expansion update in this same commit.
   useLayoutEffect(() => { selectOnly(activePath) }, [activePath])
 
   // Restoring a file should reveal it after the ancestors expand, without
   // moving keyboard focus away from the editor like an explicit Locate action.
-  const activeVisible = Boolean(activePath && visible.includes(activePath))
+  const activeVisible = Boolean(activePath && byPath.has(activePath))
   useLayoutEffect(() => {
     if (!activeVisible) return
     treeRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(activePath)}"]`)
@@ -98,5 +99,41 @@ export function useVaultTree<Row>(
     })
   }
 
-  return { treeRef, expanded, rows, paths, selectOnly, select, locate, toggle, expand, moveFolder }
+  function navigate(event: KeyboardEvent<HTMLDivElement>, openMenu: (row: Row, x: number, y: number) => void) {
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return
+    const target = event.target as HTMLElement
+    const path = target.dataset.path
+    if (!path || target.getAttribute('role') !== 'treeitem') return
+    const row = byPath.get(path)
+    if (!row) return
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault()
+      const bounds = target.getBoundingClientRect()
+      openMenu(row, bounds.left + 12, bounds.bottom)
+      return
+    }
+    if (event.shiftKey) return
+    const index = visible.indexOf(path)
+    let next: string | undefined
+    const folder = target.hasAttribute('aria-expanded')
+    switch (event.key) {
+      case 'Home': next = visible[0]; break
+      case 'End': next = visible.at(-1); break
+      case 'ArrowUp': next = visible[index - 1]; break
+      case 'ArrowDown': next = visible[index + 1]; break
+      case 'ArrowLeft':
+        if (folder && expanded.has(path)) toggle(path)
+        else if (path.includes('/')) next = path.slice(0, path.lastIndexOf('/'))
+        break
+      case 'ArrowRight':
+        if (folder && !expanded.has(path)) expand(path)
+        else if (visible[index + 1]?.startsWith(path + '/')) next = visible[index + 1]
+        break
+      default: return
+    }
+    event.preventDefault()
+    if (next) treeRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(next)}"]`)?.focus()
+  }
+
+  return { treeRef, expanded, rows, byPath, selected, paths, selectOnly, select, locate, toggle, expand, moveFolder, navigate }
 }

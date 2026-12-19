@@ -157,7 +157,7 @@ export function QuickNoteSurface() {
   const [treeOpen, setTreeOpen] = useState(true)
   const [quickReplaceOpen, setQuickReplaceOpen] = useState(false)
   const toolbar = useRef<HTMLDivElement>(null)
-  const [toolbarSize, setToolbarSize] = useState<'full' | 'compact' | 'small'>('full')
+  const [toolbarSize, setToolbarSize] = useState<'full' | 'compact' | 'small' | 'tiny'>('full')
   const quickReplaceButton = useRef<HTMLButtonElement>(null)
   const [createMode, setCreateMode] = useState<'note' | 'folder' | null>(null)
   const [createName, setCreateName] = useState('')
@@ -226,7 +226,7 @@ export function QuickNoteSurface() {
     [folders, includeContent, noteSort, notes, query]
   )
   const tree = useNoteTree(noteTree, treeExpanded, activeTreePath)
-  const selectedNode = tree.paths.length === 1 ? tree.rows.find((node) => node.path === tree.paths[0]) : undefined
+  const selectedNode = tree.paths.length === 1 ? tree.byPath.get(tree.paths[0]) : undefined
   const matchCount = useMemo(() => findVisible ? findAllMatches(draft.content, find, findOptions).length : 0, [draft.content, find, findOptions, findVisible])
   const stats = useMemo(() => documentStats(draft.content), [draft.content])
   const session = useMemo(() => ({
@@ -285,7 +285,7 @@ export function QuickNoteSurface() {
     if (!element) return
     const measure = () => {
       const width = element.clientWidth
-      if (width) setToolbarSize(width < 610 ? 'small' : width < 830 ? 'compact' : 'full')
+      if (width) setToolbarSize(width >= 910 ? 'full' : width >= 560 ? 'compact' : width >= 380 ? 'small' : 'tiny')
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -573,6 +573,7 @@ export function QuickNoteSurface() {
         id: activeNote?.id ?? crypto.randomUUID(),
         title: snapshot.title.trim() || firstContentLine(snapshot.content) || t('note.untitled'),
         content: snapshot.content,
+        style: activeNote?.style ?? '',
         tags: snapshot.tags,
         color: snapshot.color,
         folderPath: snapshot.folderPath,
@@ -584,7 +585,7 @@ export function QuickNoteSurface() {
         relativePath: activeNote?.relativePath ?? '',
         lineWrapping: snapshot.lineWrapping,
         syntax: snapshot.syntax,
-        pinned: false,
+        pinned: activeNote?.pinned ?? false,
         createdAt: activeNote?.createdAt ?? now,
         updatedAt: now
       }
@@ -754,7 +755,7 @@ export function QuickNoteSurface() {
         lineHeight: 'normal',
         fontSize: settings.editor.quickNoteFontSize,
         fontName: settings.editor.quickNoteFontName,
-        lineSpacing: 1.2,
+        lineSpacing: 1,
         relativePath: '',
         lineWrapping: settings.editor.softWrap,
         syntax: normalizeNoteSyntax(codeFileLanguage(file.name)),
@@ -1080,7 +1081,8 @@ export function QuickNoteSurface() {
 
   function closeQuickReplace(): void {
     setQuickReplaceOpen(false)
-    quickReplaceButton.current?.focus({ preventScroll: true })
+    const trigger = quickReplaceButton.current ?? toolbar.current?.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')
+    trigger?.focus({ preventScroll: true })
   }
 
   function applyQuickReplace(action: QuickReplaceActionId): void {
@@ -1230,27 +1232,62 @@ export function QuickNoteSurface() {
   function failMessage(key: QuickNoteMessageKey, values?: MessageValues): void { showToast({ tone: 'error', message: t(key, values) }) }
   function fail(cause: unknown): void { showToast({ tone: 'error', message: toProductError(cause).message }) }
 
-  const typography = <>
+  const fontSelect = (
     <FontSelect className="quick-note-font-select" ariaLabel={t('editor.font')} disabled={!activeNote}
       value={draft.fontName} emptyLabel={t('editor.fontDefault')} labels={{ 'ui-monospace': t('editor.fontMono') }}
       onChange={(fontName) => {
         patchDraft({ fontName })
         if (fontName) void save((current) => ({ ...current, editor: { ...current.editor, quickNoteFontName: fontName } }))
       }} />
+  )
+  const fontSize = (
     <input className="quick-note-font-size" aria-label={t('editor.fontSize')} type="number" min={8} max={48}
       disabled={!activeNote} value={activeNote ? draft.fontSize : settings.editor.quickNoteFontSize}
       onChange={(event) => { const next = event.target.valueAsNumber; if (Number.isFinite(next)) patchDraft({ fontSize: Math.min(48, Math.max(8, Math.round(next))) }) }} />
+  )
+  const spacingOptions = [1, 1.2, 1.4, 1.6, 1.8, 2]
+  if (!spacingOptions.includes(draft.lineSpacing)) {
+    spacingOptions.push(draft.lineSpacing)
+    spacingOptions.sort((a, b) => a - b)
+  }
+  const spacingSelect = (
     <select className="quick-note-line-spacing" aria-label={t('editor.lineHeight')} title={t('editor.lineHeight')}
       value={draft.lineSpacing} disabled={!activeNote} onChange={(event) => {
         const lineSpacing = Number(event.target.value)
         patchDraft({ lineSpacing, lineHeight: lineSpacing <= 1.05 ? 'compact' : lineSpacing <= 1.45 ? 'normal' : 'relaxed' })
       }}>
-      {[1, 1.2, 1.4, 1.6, 1.8, 2].map((value) => <option key={value} value={value}>{value.toFixed(1)}×</option>)}
+      {spacingOptions.map((value) => <option key={value} value={value}>{value.toFixed(1)}×</option>)}
     </select>
-  </>
+  )
 
-  const formatting = <>
+  const fullToolbar = toolbarSize === 'full'
+  const tinyToolbar = toolbarSize === 'tiny'
+  const showSyntax = fullToolbar || toolbarSize === 'compact'
+  const syntaxSelect = (
+    <select className="quick-note-syntax" aria-label={t('editor.syntax')} disabled={!activeNote} value={draft.syntax}
+      onChange={(event) => patchDraft({ syntax: event.target.value as QuickNote['syntax'] })}>
+      {NOTE_SYNTAX.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select>
+  )
+  const wrapButton = (
+    <NoteToolbarButton icon={WrapText} label={t(activeNote && draft.lineWrapping ? 'editor.nowrap' : 'editor.wrap')}
+      pressed={Boolean(activeNote && draft.lineWrapping)} disabled={!activeNote} onClick={() => patchDraft({ lineWrapping: !draft.lineWrapping })} />
+  )
+  const formatButton = (
     <NoteToolbarButton icon={WandSparkles} label={t('format.document')} disabled={!activeNote || !draft.content.trim() || busy} onClick={() => void formatCurrent()} />
+  )
+  const attachmentButton = (
+    <NoteToolbarButton icon={ImagePlus} label={t('attachment.add')} disabled={!activeNote || busy}
+      onClick={() => enqueueAttachments([quickNoteAttachmentApi.chooseAndImport])} />
+  )
+  const replaceButton = (
+    <NoteToolbarButton icon={Replace} ref={quickReplaceButton} label={t('replace.title')} pressed={quickReplaceOpen}
+      onClick={() => setQuickReplaceOpen((value) => !value)} />
+  )
+  const vaultButton = (
+    <NoteToolbarButton icon={FolderOpen} label={t('replace.openVault')} onClick={() => void openVault()} />
+  )
+  const lists = <>
     <NoteToolbarButton icon={List} label={t('format.list')} disabled={!activeNote} onClick={() => prefixLines('bullet')} />
     <NoteToolbarButton icon={ListOrdered} label={t('format.numbered')} disabled={!activeNote} onClick={() => prefixLines('numbered')} />
   </>
@@ -1344,9 +1381,7 @@ export function QuickNoteSurface() {
           </div>
         </aside>
         <section className="quick-note-editor quick-note-editor-shell">
-          <div ref={toolbar} className="quick-note-toolbar" onWheel={(event) => {
-            if (!event.deltaX && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY
-          }}>
+          <div ref={toolbar} className="quick-note-toolbar" data-size={toolbarSize}>
             <NoteToolbarButton icon={treeOpen ? PanelLeftClose : PanelLeftOpen} label={t(treeOpen ? 'sidebar.hide' : 'sidebar.show')}
               onClick={() => setTreeOpen((value) => !value)} />
             <div className="quick-note-view-switch segmented glass-control" role="tablist" aria-label={t('title')}>
@@ -1360,22 +1395,17 @@ export function QuickNoteSurface() {
               controls={outlineVisible ? outlineId : undefined} onClick={() => setOutlineOpen((open) => !open)} />}
             <span className="quick-note-toolbar__divider" aria-hidden="true" />
             <NoteColorPicker key={activeId} value={draft.color} disabled={!activeNote} onChange={(color) => patchDraft({ color })} />
-            <select className="quick-note-syntax" aria-label={t('editor.syntax')} disabled={!activeNote} value={draft.syntax}
-              onChange={(event) => patchDraft({ syntax: event.target.value as QuickNote['syntax'] })}>
-              {NOTE_SYNTAX.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            {toolbarSize === 'full' && typography}
-            <NoteToolbarButton icon={WrapText} label={t(activeNote && draft.lineWrapping ? 'editor.nowrap' : 'editor.wrap')}
-              pressed={Boolean(activeNote && draft.lineWrapping)} disabled={!activeNote} onClick={() => patchDraft({ lineWrapping: !draft.lineWrapping })} />
-            {toolbarSize !== 'small' && formatting}
+            {showSyntax && syntaxSelect}
+            {fullToolbar && <>{fontSelect}{fontSize}{spacingSelect}</>}
+            {showSyntax && wrapButton}
+            {!tinyToolbar && formatButton}
+            {fullToolbar && lists}
             <span className="quick-note-toolbar__drag-zone" data-tauri-drag-region aria-hidden="true" />
             <NoteToolbarButton icon={Search} label={t('toolbar.findReplace')} disabled={!activeNote} pressed={findVisible}
               onClick={findVisible ? closeFind : openFind} />
-            <NoteToolbarButton icon={ImagePlus} label={t('attachment.add')} disabled={!activeNote || busy}
-              onClick={() => enqueueAttachments([quickNoteAttachmentApi.chooseAndImport])} />
-            <NoteToolbarButton icon={Replace} ref={quickReplaceButton} label={t('replace.title')} pressed={quickReplaceOpen}
-              onClick={() => setQuickReplaceOpen((value) => !value)} />
-            <NoteToolbarButton icon={FolderOpen} label={t('replace.openVault')} onClick={() => void openVault()} />
+            {fullToolbar && attachmentButton}
+            {!tinyToolbar && replaceButton}
+            {fullToolbar && vaultButton}
             <NoteToolbarPopup label={t('toolbar.more')} key={workspace}>
               {(close) => <>
                 <label>{t('editor.title')}<input disabled={!activeNote} value={activeNote ? draft.title : ''} placeholder={t('note.untitled')}
@@ -1388,8 +1418,22 @@ export function QuickNoteSurface() {
                   {draft.folderPath && !folders.some((folder) => folder.path === draft.folderPath) && <option value={draft.folderPath}>{draft.folderPath}</option>}
                   {folders.map((folder) => <option key={folder.path} value={folder.path}>{folder.path}</option>)}
                 </select></label>
-                {toolbarSize !== 'full' && <div className="quick-note-more__typography">{typography}</div>}
-                {toolbarSize === 'small' && <div className="quick-note-more__format">{formatting}</div>}
+                {!showSyntax && <label>{t('editor.syntax')}{syntaxSelect}</label>}
+                {!fullToolbar && <>
+                  <label>{t('editor.font')}{fontSelect}</label>
+                  <label>{t('editor.fontSize')}{fontSize}</label>
+                  <label>{t('editor.lineHeight')}{spacingSelect}</label>
+                  <div className="quick-note-more__actions" onClick={(event) => {
+                    if ((event.target as Element).closest('button')) close()
+                  }}>
+                    {!showSyntax && wrapButton}
+                    {tinyToolbar && formatButton}
+                    {lists}
+                    {attachmentButton}
+                    {tinyToolbar && replaceButton}
+                    {vaultButton}
+                  </div>
+                </>}
                 <div className="quick-note-more__commands">
                   <button type="button" onClick={() => { close(); void importNote() }}><FileInput />{t('toolbar.import')}</button>
                   <button type="button" disabled={!activeNote} onClick={() => { close(); if (activeNote) void exportTreeNotes([activeNote]) }}><Download />{t('toolbar.export')}</button>

@@ -180,6 +180,7 @@ pub fn run() {
             commands::vault::get_vault_snapshot,
             commands::vault::configure_vault,
             commands::vault::disconnect_vault,
+            commands::vault::search_vault_contents,
             commands::vault::read_vault_document,
             commands::vault::ensure_vault_workspace_document,
             commands::vault::save_vault_document,

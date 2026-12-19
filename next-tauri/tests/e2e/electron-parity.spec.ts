@@ -1915,6 +1915,57 @@ test.describe('Vault tree actions', () => {
   })
 
   for (const tool of ['json', 'quick-note']) {
+    test(`${tool} navigates the tree and short-window menus without changing the open document`, async ({ page }) => {
+      await page.setViewportSize({ width: 1080, height: 185 })
+      await page.goto('/?surface=' + tool)
+      const tree = page.getByRole('tree')
+      const folder = tree.locator('[data-path="folder"]')
+      const deep = tree.locator('[data-path="folder/deep"]')
+      const editor = page.locator(tool === 'json' ? '.json-editor .cm-content' : '.quick-note-content .cm-content')
+      await expect(editor).not.toBeEmpty()
+      const initial = await editor.textContent()
+      await folder.press('ArrowLeft')
+      await expect(deep).toHaveCount(0)
+      await folder.press('ArrowRight')
+      await expect(deep).toBeAttached()
+      await folder.press('ArrowRight')
+      await expect(deep).toBeFocused()
+      await deep.press('ArrowDown')
+      const file = tree.locator('[role="treeitem"]:focus')
+      const path = await file.getAttribute('data-path')
+      expect(path).toMatch(/^folder\/deep\/.+\.(json|txt)$/)
+      const target = tree.locator(`[data-path="${path}"]`)
+      await target.press('Shift+F10')
+      const menu = page.getByRole('menu')
+      const enabled = menu.locator('button:enabled')
+      await expect(menu).toBeInViewport({ ratio: 1 })
+      await expect(enabled.first()).toBeFocused()
+      await page.keyboard.press('ArrowUp')
+      await expect(enabled.last()).toBeFocused()
+      await expect(enabled.last()).toBeInViewport()
+      await page.keyboard.press('Home')
+      await expect(enabled.first()).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+      await expect(target).toBeFocused()
+      await target.press('ArrowLeft')
+      await expect(deep).toBeFocused()
+      await expect(editor).toHaveText(initial!)
+      await target.click()
+      await target.press('ArrowDown')
+      const second = await file.getAttribute('data-path')
+      const other = tree.locator(`[data-path="${second}"]`)
+      await other.click({ modifiers: ['Shift'] })
+      await other.click({ button: 'right' })
+      await expect(menu).toBeInViewport({ ratio: 1 })
+      await expect(enabled.first()).toBeFocused()
+      await page.keyboard.press('ArrowDown')
+      await expect(enabled.nth(1)).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(other).toBeFocused()
+      await expect(tree.getByRole('treeitem', { selected: true })).toHaveCount(2)
+    })
+
     test(`${tool} restores focus, selection and the Shift anchor without reopening the file`, async ({ page }) => {
       const json = tool === 'json'
       await page.goto('/?surface=' + tool)
@@ -2190,6 +2241,51 @@ test.describe('Quick Note file operations', () => {
     })
     await page.goto('/?surface=quick-note')
     await page.locator('[data-path="Work/Deep/A.md"]').click()
+  })
+
+  test('keeps Quick Note actions accessible at all four Electron toolbar widths', async ({ page }) => {
+    const toolbar = page.locator('.quick-note-toolbar')
+    await toolbar.getByRole('button', { name: 'Hide notes sidebar' }).click()
+    const more = toolbar.getByRole('button', { name: 'More actions' })
+    const panel = page.getByRole('dialog', { name: 'More actions' })
+    for (const [width, size] of [[930, 'full'], [580, 'compact'], [398, 'small'], [336, 'tiny']] as const) {
+      await page.setViewportSize({ width, height: 400 })
+      await expect(toolbar).toHaveAttribute('data-size', size)
+      await expect.poll(() => toolbar.evaluate(el => el.scrollWidth <= el.clientWidth && el.offsetHeight <= 52)).toBe(true)
+      await expect(toolbar.getByRole('button', { name: 'Quick replace', exact: true })).toHaveCount(size === 'tiny' ? 0 : 1)
+      if (size === 'full') {
+        await expect(toolbar.getByRole('button', { name: 'Add attachment' })).toBeVisible()
+        continue
+      }
+      await more.click()
+      await expect(panel).toBeInViewport({ ratio: 1 })
+      await expect(panel.getByRole('button', { name: 'Add attachment' })).toBeVisible()
+      await expect(panel.getByRole('spinbutton', { name: 'Font size' })).toBeVisible()
+      await expect((size === 'compact' ? toolbar : panel).getByRole('combobox', { name: 'Syntax' })).toBeVisible()
+      if (size === 'tiny') {
+        await panel.getByRole('button', { name: 'Quick replace', exact: true }).click()
+        await expect(page.locator('.quick-replace-panel')).toBeVisible()
+        await expect(panel).toHaveCount(0)
+      } else {
+        await page.keyboard.press('Escape')
+        await expect(more).toBeFocused()
+      }
+    }
+  })
+
+  test('preserves imported note styles and fractional line spacing when editing', async ({ page }) => {
+    const key = 'mootool-next-tauri:quick-notes:v1'
+    await page.evaluate(key => {
+      const notes = JSON.parse(localStorage.getItem(key)!)
+      Object.assign(notes[0], { style: 'paper', pinned: true, fontSize: 19, lineSpacing: 1.5 })
+      localStorage.setItem(key, JSON.stringify(notes))
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: JSON.stringify(notes) }))
+    }, key)
+    await expect(page.locator('.quick-note-line-spacing')).toHaveValue('1.5')
+    await page.locator('.quick-note-content .cm-content').fill('Edited')
+    await expect.poll(() => page.evaluate(key =>
+      JSON.parse(localStorage.getItem(key)!).find((item: { id: string }) => item.id === 'Work/Deep/A.md'), key)
+    ).toMatchObject({ content: 'Edited', style: 'paper', fontSize: 19, lineSpacing: 1.5, pinned: true })
   })
 
   test('checks the active note before importing UTF-16 text', async ({ page }) => {
@@ -2878,7 +2974,8 @@ test('Quick Note keeps the editor and selection when resizing and opening quick 
   await expect.poll(async () => (await replace.boundingBox())!.width).toBeGreaterThan(initialWidth + 45)
   expect((await tree.boundingBox())!.width).toBeCloseTo(leftWidth, 0)
   const resizedWidth = (await replace.boundingBox())!.width
-  await toggle.click()
+  await replace.getByRole('button', { name: 'Uppercase', exact: true }).press('Escape')
+  await expect(toggle).toBeFocused()
   await toggle.click()
   await expect.poll(async () => (await replace.boundingBox())?.width).toBeCloseTo(resizedWidth, 0)
 
@@ -2892,7 +2989,8 @@ test('Quick Note keeps the editor and selection when resizing and opening quick 
   await expect(editor).toHaveText('alpha BETA gamma')
   await action.press('Escape')
   await expect(replace).toHaveCount(0)
-  await expect(toggle).toBeFocused()
+  await expect(layout.locator('.quick-note-toolbar')).toHaveAttribute('data-size', 'tiny')
+  await expect(layout.getByRole('button', { name: 'More actions', exact: true })).toBeFocused()
   expect((await center.boundingBox())!.width).toBeCloseTo(widthWithOverlay, 0)
   await editor.press('ControlOrMeta+z')
   await expect(editor).toHaveText('alpha beta gamma')
@@ -8618,6 +8716,8 @@ test('JSON filters by the current Vault, skips oversized content and recovers on
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       const rootPath = '/search-vault';
+      let holdRead = false;
+      window.addEventListener('fixture-hold', () => { holdRead = true });
       const files = new Map([['a-large.json', ''], ['b.json', '{"needle":true}'], ['c.json', '{"next":true}']]);
       vaultApi.snapshot = async () => ({ ...browserSnapshot, rootPath,
         files: [...files.keys()].map(relativePath => ({
@@ -8628,6 +8728,12 @@ test('JSON filters by the current Vault, skips oversized content and recovers on
         if (root !== rootPath || relativePath === 'a-large.json') {
           sessionStorage.setItem('invalid-read', relativePath);
           throw new Error('Invalid read');
+        }
+        if (holdRead) {
+          holdRead = false;
+          sessionStorage.setItem('pending-search', relativePath);
+          await new Promise(resolve => window.addEventListener('fixture-release', resolve, { once: true }));
+          sessionStorage.removeItem('pending-search');
         }
         if (!files.has(relativePath)) throw new Error('Missing file');
         return { relativePath, content: files.get(relativePath), fingerprint: relativePath, modifiedAt: 1 };
@@ -8650,6 +8756,14 @@ test('JSON filters by the current Vault, skips oversized content and recovers on
   await page.locator('[data-path="a-large.json"]').click()
   await expect(page.getByText(/a-large.json exceeds 20 MiB/)).toBeVisible()
   await expect(editor).toHaveText('{"needle":true}')
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture-hold')))
+  await search.fill('NEEDLE')
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('pending-search'))).toBe('b.json')
+  await search.fill('next')
+  await expect(page.locator('[data-path="c.json"]')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture-release')))
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('pending-search'))).toBeNull()
+  await expect(page.locator('[data-path="c.json"]')).toBeVisible()
   await search.fill('NEEDLE')
   await expect(page.locator('[data-path="b.json"]')).toBeVisible()
   await search.fill('next')

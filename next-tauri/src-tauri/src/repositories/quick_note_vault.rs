@@ -108,8 +108,6 @@ impl QuickNoteVault {
         let file_name = sanitize_name(&title).map_err(|_| "Invalid file name".to_string())?;
         let parent = normalize_directory(note.parent, true)?;
         let directory = self.resolve(&parent)?;
-        fs::create_dir_all(&directory)
-            .map_err(|error| format!("failed to create note folder: {error}"))?;
         let extension = format!(".{}", extension_for_syntax(note.syntax));
         let now = iso_now();
         let metadata = QuickNoteMetadata {
@@ -129,7 +127,9 @@ impl QuickNoteVault {
             editor_font: "default".into(),
             line_height: "normal".into(),
         };
-        let body = serialize_note(&metadata, note.content);
+        let body = serialize_note(&metadata, note.content)?;
+        fs::create_dir_all(&directory)
+            .map_err(|error| format!("failed to create note folder: {error}"))?;
         let mut temporary = tempfile::NamedTempFile::new_in(directory)
             .map_err(|error| format!("failed to create temporary note: {error}"))?;
         temporary
@@ -360,10 +360,8 @@ impl QuickNoteVault {
     pub fn read(&self, relative_path: &str) -> Result<QuickNoteFile, String> {
         let relative = normalize_note_path(relative_path)?;
         let target = self.resolve(&relative)?;
-        let raw =
-            fs::read_to_string(&target).map_err(|error| format!("failed to read note: {error}"))?;
-        let metadata =
-            fs::metadata(&target).map_err(|error| format!("failed to stat note: {error}"))?;
+        let (bytes, metadata) = super::vault::read_bounded_file(&target)?;
+        let raw = String::from_utf8(bytes).map_err(|_| "Quick Notes must use UTF-8 encoding")?;
         let fallback = Path::new(&relative)
             .file_stem()
             .and_then(|value| value.to_str())
@@ -404,6 +402,7 @@ impl QuickNoteVault {
             return Err("Invalid Quick Note source".into());
         }
 
+        let body = serialize_note(&file.metadata, &file.content)?;
         let mut parent = self.root.clone();
         let mut parts = relative.split('/');
         parts.next_back();
@@ -423,7 +422,6 @@ impl QuickNoteVault {
         if existing.as_ref().is_some_and(|info| !info.is_file()) {
             return Err("Invalid Quick Note target".into());
         }
-        let body = serialize_note(&file.metadata, &file.content);
         let mut temporary = tempfile::NamedTempFile::new_in(parent)
             .map_err(|error| format!("failed to create temporary note: {error}"))?;
         temporary
@@ -587,7 +585,7 @@ impl QuickNoteVault {
     }
 }
 
-pub fn serialize_note(metadata: &QuickNoteMetadata, content: &str) -> String {
+fn serialize_note(metadata: &QuickNoteMetadata, content: &str) -> Result<String, String> {
     let spacing = format!("{:.1}", clamp_line_spacing(metadata.line_spacing));
     let yaml = format!(
         "title: {}\nstyle: {}\nsyntax: {}\nfont_name: {}\nfont_size: \"{}\"\nline_spacing: \"{}\"\ncolor: {}\nline_wrap: \"{}\"\ncreated_at: {}\nmodified_at: {}",
@@ -607,7 +605,12 @@ pub fn serialize_note(metadata: &QuickNoteMetadata, content: &str) -> String {
     } else {
         "\n"
     };
-    format!("---\n{yaml}\n---{separator}{content}")
+    // The reader limits the entire file. Check before creating or replacing it.
+    let header = format!("---\n{yaml}\n---{separator}");
+    if (header.len() + content.len()) as u64 > MAX_DOCUMENT_BYTES {
+        return Err("Quick Note including metadata exceeds 20 MiB".into());
+    }
+    Ok(header + content)
 }
 
 #[cfg(test)]
@@ -636,13 +639,28 @@ pub(crate) fn split_frontmatter(raw: &str) -> Option<(&str, &str)> {
 }
 
 fn parse_note_fields(yaml: &str, fallback: QuickNoteMetadata) -> QuickNoteMetadata {
-    let mut values = std::collections::HashMap::new();
-    for line in yaml.lines() {
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        values.insert(key.trim().to_string(), unquote(value.trim()));
-    }
+    use serde_yaml_ng::Value;
+    use std::collections::HashMap;
+    // Electron reads only top-level metadata. Ignore nested objects and keep
+    // the body available if a third-party editor wrote invalid YAML.
+    let values: HashMap<String, String> = serde_yaml_ng::from_str::<HashMap<String, Value>>(yaml)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let value = match value {
+                Value::String(value) => value,
+                Value::Bool(value) => value.to_string(),
+                Value::Number(value) => value.to_string(),
+                Value::Sequence(tags) if key == "tags" => tags
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(","),
+                _ => return None,
+            };
+            Some((key, value))
+        })
+        .collect();
     let legacy_font = values
         .get("editor_font")
         .cloned()
@@ -666,7 +684,8 @@ fn parse_note_fields(yaml: &str, fallback: QuickNoteMetadata) -> QuickNoteMetada
         clamp_line_spacing(
             values
                 .get("line_spacing")
-                .and_then(|value| value.parse().ok())
+                .and_then(|value| value.trim().parse::<f32>().ok())
+                .filter(|value| value.is_finite())
                 .unwrap_or(1.0),
         )
     } else {
@@ -682,7 +701,10 @@ fn parse_note_fields(yaml: &str, fallback: QuickNoteMetadata) -> QuickNoteMetada
             .cloned()
             .filter(|value| !value.is_empty())
             .unwrap_or(fallback.title),
-        style: values.get("style").cloned().unwrap_or_default(),
+        style: values
+            .get("style")
+            .map(|style| style.chars().take(64).collect())
+            .unwrap_or_default(),
         syntax: values
             .get("syntax")
             .cloned()
@@ -692,7 +714,9 @@ fn parse_note_fields(yaml: &str, fallback: QuickNoteMetadata) -> QuickNoteMetada
         font_size: clamp_font_size(
             values
                 .get("font_size")
-                .and_then(|value| value.parse().ok())
+                .and_then(|value| value.trim().parse::<f64>().ok())
+                .filter(|value| value.is_finite())
+                .map(|value| value.round() as u16)
                 .unwrap_or(14),
         ),
         line_spacing,
@@ -703,6 +727,7 @@ fn parse_note_fields(yaml: &str, fallback: QuickNoteMetadata) -> QuickNoteMetada
             .unwrap_or_else(|| "default".into()),
         line_wrap: values
             .get("line_wrap")
+            .filter(|value| !value.is_empty())
             .map(|value| value == "1" || value == "true")
             .unwrap_or(true),
         created_at: values
@@ -908,18 +933,21 @@ fn sanitize_name(value: &str) -> Result<String, String> {
 }
 
 fn yaml_scalar(value: &str) -> String {
-    if value.is_empty() || value.contains([':', '#', '"', '\n', ' ']) {
-        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    // Quoted JSON strings are YAML scalars too. Quote ambiguous strings like
+    // "001", "false", and values containing escapes so their type survives.
+    if value.starts_with(|c: char| c.is_ascii_alphabetic())
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))
+        && !matches!(
+            value.to_ascii_lowercase().as_str(),
+            "true" | "false" | "null" | "yes" | "no" | "on" | "off"
+        )
+    {
+        value.to_owned()
     } else {
-        value.to_string()
+        serde_json::to_string(value).expect("serializable note scalar")
     }
-}
-
-fn unquote(value: &str) -> String {
-    value
-        .trim_matches('"')
-        .replace("\\\"", "\"")
-        .replace("\\\\", "\\")
 }
 
 fn skipped_vault_entry(name: &str) -> bool {
@@ -1026,7 +1054,7 @@ fn iso_time(time: SystemTime) -> String {
     format_millis(millis)
 }
 
-fn format_millis(millis: i64) -> String {
+pub(crate) fn format_millis(millis: i64) -> String {
     let seconds = millis.div_euclid(1000);
     let fraction = millis.rem_euclid(1000) as u32;
     let Ok(time) = time::OffsetDateTime::from_unix_timestamp(seconds) else {
@@ -1190,6 +1218,31 @@ mod tests {
     }
 
     #[test]
+    fn oversized_serialized_notes_never_replace_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(dir.path().to_owned()).unwrap();
+        fs::write(dir.path().join("old.txt"), "original").unwrap();
+        let mut note = vault.read("old.txt").unwrap();
+        note.content = "a".repeat(MAX_DOCUMENT_BYTES as usize);
+        assert!(vault.save(&note).unwrap_err().contains("20 MiB"));
+        assert!(
+            vault
+                .create_with_content(NewQuickNote {
+                    title: "Too large",
+                    parent: "new",
+                    content: &note.content,
+                    syntax: "text/plain",
+                    font_name: "",
+                    font_size: 14,
+                    line_wrap: true,
+                })
+                .is_err()
+        );
+        assert!(!dir.path().join("new").exists());
+        assert_eq!(vault.read("old.txt").unwrap().content, "original");
+    }
+
+    #[test]
     fn relocated_save_preserves_the_source_on_collision_or_invalid_parent() {
         let dir = tempfile::tempdir().unwrap();
         let vault = QuickNoteVault::open(dir.path().to_owned()).unwrap();
@@ -1237,6 +1290,30 @@ mod tests {
         assert_eq!(vault.read(&first.relative_path).expect("read note"), first);
         assert_eq!(second.metadata.syntax, "text/markdown");
         assert_eq!(second.content, "# Second\n");
+    }
+
+    #[test]
+    fn handles_quoted_yaml_comments_multiline_scalars_and_legacy_values() {
+        let raw = "---\r\ntitle: 'Bob''s: #1' # comment\r\nstyle: >-\r\n  blue\r\n  paper\r\nfont_name: 'A # B'\r\nfont_size: 16.7\r\nline_spacing: 1.58\r\nline_wrap: false\r\nextra:\r\n  title: ignored\r\n---\r\nHello\r\nworld";
+        let (body, fields) = parse_note(raw, "fallback");
+        let mut fields = fields.unwrap();
+        assert_eq!(body, "Hello\r\nworld");
+        assert_eq!(fields.title, "Bob's: #1");
+        assert_eq!(fields.style, "blue paper");
+        assert_eq!(fields.font_name, "A # B");
+        assert_eq!(fields.font_size, 17);
+        assert_eq!(fields.line_spacing, 1.6);
+        assert!(!fields.line_wrap);
+        for title in ["001", "false", "#name", "quoted \\", "a\tb", "空 白"] {
+            fields.title = title.into();
+            let encoded = serialize_note(&fields, &body).unwrap();
+            let (decoded, metadata) = parse_note(&encoded, "fallback");
+            assert_eq!(decoded, body);
+            assert_eq!(metadata.unwrap(), fields);
+        }
+        let (body, fields) = parse_note("---\ntitle: [broken\n---\nkeep", "fallback");
+        assert_eq!(fields.unwrap().title, "fallback");
+        assert_eq!(body, "keep");
     }
 
     #[test]

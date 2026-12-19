@@ -522,8 +522,11 @@
 
 .quick-note-tree-menu {
   position: fixed;
-  z-index: 40;
-  min-width: 168px;
+  z-index: 240;
+  min-width: min(168px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
   padding: 4px;
   background: var(--surface);
   border: 1px solid var(--border-control);
@@ -544,7 +547,7 @@
   text-align: left;
 }
 
-.quick-note-tree-menu button:hover {
+.quick-note-tree-menu button:is(:hover, :focus-visible):enabled {
   background: var(--navigation-hover, rgb(0 0 0 / 4%));
 }
 

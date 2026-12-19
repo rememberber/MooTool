@@ -1501,6 +1501,7 @@ fn read_database_notes(
             relative_path: String::new(),
             editor_font: "default".into(),
             line_height: "normal".into(),
+            style: String::new(),
             font_size: 14,
             font_name: String::new(),
             line_spacing: 1.0,

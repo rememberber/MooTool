@@ -9,6 +9,8 @@ pub struct QuickNote {
     pub title: String,
     pub content: String,
     #[serde(default)]
+    pub style: String,
+    #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default = "default_note_color")]
     pub color: String,
@@ -43,6 +45,9 @@ impl QuickNote {
         }
         if self.content.len() > 20 * 1024 * 1024 {
             return Err("note content cannot exceed 20 MiB".into());
+        }
+        if self.style.chars().count() > 64 {
+            return Err("note style cannot exceed 64 characters".into());
         }
         if self.tags.len() > 32
             || self
@@ -680,6 +685,7 @@ mod tests {
             relative_path: "work/tauri/Tauri.md".into(),
             editor_font: "mono".into(),
             line_height: "normal".into(),
+            style: String::new(),
             font_size: 14,
             font_name: String::new(),
             line_spacing: 1.0,

@@ -14,6 +14,21 @@ export function ancestorDirectoryPaths(relativePath: string): string[] {
   return paths
 }
 
+// Callers pass the directories matching the query plus the parents of matching
+// files. Include each ancestor once, even if a snapshot omits intermediate rows.
+export function collectTreeDirectories(paths: Iterable<string>): Set<string> {
+  const directories = new Set<string>()
+  for (let path of paths) {
+    while (path && !directories.has(path)) {
+      directories.add(path)
+      const slash = path.lastIndexOf('/')
+      if (slash < 0) break
+      path = path.slice(0, slash)
+    }
+  }
+  return directories
+}
+
 export function resolveExpandedPaths(
   directories: Iterable<string>,
   mode: VaultTreeExpandMode,

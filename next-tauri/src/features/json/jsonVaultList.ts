@@ -1,5 +1,5 @@
 import type { VaultFileEntry } from '../../platform/contracts/vault'
-import { ancestorDirectoryPaths } from '../../shared/vaultTreeExpand'
+import { collectTreeDirectories } from '../../shared/vaultTreeExpand'
 
 export type VaultListSort = 'name' | 'modified'
 
@@ -21,50 +21,52 @@ export function selectVaultRows(
     if (file.relativePath.toLocaleLowerCase().includes(keyword)) return true
     return includeContent && contentMatches.has(file.relativePath)
   })
-  const folders = collectVaultFolders(files, directories)
-  if (keyword) {
-    const keep = new Set<string>()
-    for (const path of folders) {
-      const matches = path.toLocaleLowerCase().includes(keyword)
-      const hasFile = visibleFiles.some((file) => file.relativePath.startsWith(`${path}/`))
-      if (matches || hasFile) keep.add(path)
-    }
-    for (const path of [...keep]) {
-      for (const ancestor of ancestorDirectoryPaths(path)) if (folders.has(ancestor)) keep.add(ancestor)
-    }
-    for (const path of [...folders]) if (!keep.has(path)) folders.delete(path)
+  const folders = collectVaultFolders(visibleFiles, keyword
+    ? directories.filter(path => path.toLocaleLowerCase().includes(keyword))
+    : directories)
+  // Group once. Walking every file for every expanded directory is quadratic
+  // for a Vault with one snippet per folder.
+  const byParent = new Map<string, VaultListRow[]>()
+  function add(path: string, row: VaultListRow) {
+    const parent = parentOf(path)
+    const group = byParent.get(parent)
+    if (group) group.push(row)
+    else byParent.set(parent, [row])
   }
-  return flatten('', [...folders], visibleFiles, sort)
+  for (const path of folders) add(path, { kind: 'folder', path, name: leaf(path), depth: 0 })
+  for (const file of visibleFiles) add(file.relativePath, { kind: 'file', file, name: leaf(file.relativePath), depth: 0 })
+  const rows: VaultListRow[] = []
+  function visit(parent: string, depth: number) {
+    const children = byParent.get(parent)
+    if (!children) return
+    children.sort((left, right) => {
+      if (left.kind !== right.kind) return left.kind === 'folder' ? -1 : 1
+      if (sort === 'modified' && left.kind === 'file' && right.kind === 'file') {
+        return right.file.modifiedAt - left.file.modifiedAt
+      }
+      return left.name.localeCompare(right.name)
+    })
+    for (const row of children) {
+      row.depth = depth
+      rows.push(row)
+      if (row.kind === 'folder') visit(row.path, depth + 1)
+    }
+  }
+  visit('', 0)
+  return rows
 }
 
 export function collectVaultFolders(files: VaultFileEntry[], directories: string[]): Set<string> {
-  const folders = new Set(directories)
-  for (const file of files) addParentFolders(folders, file.relativePath)
-  return folders
+  return collectTreeDirectories([...directories, ...files.map(file => parentOf(file.relativePath))])
 }
 
-function addParentFolders(folders: Set<string>, relativePath: string): void {
-  const segments = relativePath.split('/')
-  for (let depth = 0; depth < segments.length - 1; depth += 1) folders.add(segments.slice(0, depth + 1).join('/'))
-}
-
-function flatten(parent: string, folders: string[], files: VaultFileEntry[], sort: VaultListSort): VaultListRow[] {
-  const depth = parent ? parent.split('/').length : 0
-  const childFolders = folders.filter((path) => parentOf(path) === parent).sort((left, right) => leaf(left).localeCompare(leaf(right)))
-  const childFiles = files.filter((file) => parentOf(file.relativePath) === parent).sort((left, right) => {
-    if (sort === 'modified') {
-      const byTime = right.modifiedAt - left.modifiedAt
-      if (byTime) return byTime
-    }
-    return leaf(left.relativePath).localeCompare(leaf(right.relativePath))
+export function visibleVaultRows(rows: VaultListRow[], expanded: ReadonlySet<string>): VaultListRow[] {
+  let visibleDepth = 0
+  return rows.filter(row => {
+    if (row.depth > visibleDepth) return false
+    visibleDepth = row.depth + (row.kind === 'folder' && expanded.has(row.path) ? 1 : 0)
+    return true
   })
-  const rows: VaultListRow[] = []
-  for (const path of childFolders) {
-    rows.push({ kind: 'folder', path, name: leaf(path), depth })
-    rows.push(...flatten(path, folders, files, sort))
-  }
-  for (const file of childFiles) rows.push({ kind: 'file', file, name: leaf(file.relativePath), depth })
-  return rows
 }
 
 function parentOf(path: string): string {

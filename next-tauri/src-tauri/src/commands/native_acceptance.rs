@@ -1811,6 +1811,21 @@ async fn verify_json_workspace_bootstrap(app: &AppHandle) -> Result<(), String> 
             .await?,
             "The JSON tool did not reload unfinished text with validation feedback",
         )?;
+        for (query, expected) in [("absent", false), ("NUMBER", true), ("", true)] {
+            webview.eval(format!(r#"
+                (() => {{
+                    const input = document.querySelector('.json-vault__search input');
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '{query}');
+                    input.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                }})()
+            "#)).map_err(|error| error.to_string())?;
+            require(
+                wait_for_webview_predicate(&webview, &format!(
+                    r#"Boolean(document.querySelector('.json-vault__file[data-path="snippet.json"]')) === {expected}"#
+                )).await?,
+                "JSON Vault content search did not update the visible file list",
+            )?;
+        }
         verify_json_move(&webview, &repository, unfinished).await
     }
     .await;
@@ -2719,6 +2734,7 @@ fn measure_data_performance(
             relative_path: String::new(),
             editor_font: "default".into(),
             line_height: "normal".into(),
+            style: String::new(),
             font_size: 14,
             font_name: String::new(),
             line_spacing: 1.0,

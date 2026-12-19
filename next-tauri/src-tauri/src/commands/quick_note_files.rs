@@ -1,4 +1,4 @@
-use crate::repositories::quick_note_vault::extension_for_syntax;
+use crate::repositories::quick_note_vault::{extension_for_syntax, format_millis};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -614,6 +614,7 @@ fn note_from_file(file: QuickNoteFile) -> QuickNote {
         id: file.relative_path.clone(),
         title: file.metadata.title,
         content: file.content,
+        style: file.metadata.style,
         tags: file.metadata.tags,
         color: file.metadata.color,
         folder_path,
@@ -635,7 +636,7 @@ fn metadata_from_note(note: &QuickNote) -> QuickNoteMetadata {
     QuickNoteMetadata {
         id: note.id.clone(),
         title: note.title.clone(),
-        style: String::new(),
+        style: note.style.clone(),
         syntax: file_syntax(&note.syntax),
         font_name: note.font_name.clone(),
         font_size: note.font_size,
@@ -803,42 +804,17 @@ fn file_syntax(syntax: &str) -> String {
     }
 }
 
-fn format_millis(millis: i64) -> String {
-    let seconds = millis.div_euclid(1000);
-    let fraction = millis.rem_euclid(1000) as u32;
-    let Ok(time) = time::OffsetDateTime::from_unix_timestamp(seconds) else {
-        return "1970-01-01T00:00:00.000Z".into();
-    };
-    let (year, month, day) = time.date().to_calendar_date();
-    format!(
-        "{year:04}-{:02}-{day:02}T{:02}:{:02}:{:02}.{fraction:03}Z",
-        u8::from(month),
-        time.hour(),
-        time.minute(),
-        time.second()
-    )
-}
-
 fn parse_millis(value: &str) -> i64 {
-    if value.len() >= 19 && value.as_bytes().get(4) == Some(&b'-') {
-        let year = value[0..4].parse().unwrap_or(1970);
-        let month = value[5..7].parse::<u8>().unwrap_or(1);
-        let day = value[8..10].parse().unwrap_or(1);
-        let hour = value[11..13].parse().unwrap_or(0);
-        let minute = value[14..16].parse().unwrap_or(0);
-        let second = value[17..19].parse().unwrap_or(0);
-        if let (Ok(month), Ok(clock)) = (
-            time::Month::try_from(month),
-            time::Time::from_hms(hour, minute, second),
-        ) && let Ok(date) = time::Date::from_calendar_date(year, month, day)
-        {
-            return date.with_time(clock).assume_utc().unix_timestamp() * 1000;
-        }
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+    let value = value.trim();
+    if let Ok(number) = value.parse::<i64>() {
+        return number.saturating_mul(if value.len() <= 10 { 1000 } else { 1 });
     }
-    value
-        .parse::<i64>()
+    // Early Tauri notes used UTC timestamps without the trailing zone.
+    OffsetDateTime::parse(value, &Rfc3339)
+        .or_else(|_| OffsetDateTime::parse(&format!("{value}Z"), &Rfc3339))
+        .map(|time| time.unix_timestamp_nanos().div_euclid(1_000_000) as i64)
         .unwrap_or(0)
-        .saturating_mul(if value.len() <= 10 { 1000 } else { 1 })
 }
 
 fn now_millis() -> i64 {
@@ -860,6 +836,7 @@ fn sample_note(
         title: title.into(),
         content: String::new(),
         tags: Vec::new(),
+        style: String::new(),
         color: "default".into(),
         folder_path: folder.into(),
         relative_path: path.into(),
@@ -963,6 +940,43 @@ mod tests {
     }
 
     #[test]
+    fn editing_an_electron_file_preserves_style_fonts_and_creation_instant() {
+        let directory = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(directory.path().to_owned()).unwrap();
+        std::fs::write(
+            vault.root().join("Example.md"),
+            "---
+title: 'Example: #1'
+syntax: text/markdown
+style: 'custom: #2'
+font_name: 'Fira Code'
+font_size: 19
+line_spacing: 1.6
+line_wrap: false
+created_at: 2025-03-04T18:00:00.321+08:00
+---
+Original",
+        )
+        .unwrap();
+        let note = note_from_file(vault.read("Example.md").unwrap());
+        let edited = QuickNoteFile {
+            relative_path: note.relative_path.clone(),
+            content: "Edited".into(),
+            metadata: super::metadata_from_note(&note),
+        };
+        vault.save(&edited).unwrap();
+        let actual = note_from_file(vault.read("Example.md").unwrap());
+        assert_eq!(actual.title, "Example: #1");
+        assert_eq!(actual.content, "Edited");
+        assert_eq!(actual.style, "custom: #2");
+        assert_eq!(actual.font_name, "Fira Code");
+        assert_eq!(actual.font_size, 19);
+        assert_eq!(actual.line_spacing, 1.6);
+        assert!(!actual.line_wrapping);
+        assert_eq!(actual.created_at, 1_741_082_400_321);
+    }
+
+    #[test]
     fn detects_replaced_and_deleted_notes_before_saving() {
         let directory = tempfile::tempdir().expect("vault");
         let vault = QuickNoteVault::open(directory.path().to_path_buf()).expect("open");
@@ -1028,6 +1042,15 @@ mod tests {
         );
         let fresh = sample_note("a/b", "Work", "", "plain");
         assert_eq!(saved_note_path(&fresh, None), "Work/a_b.txt");
+    }
+
+    #[test]
+    fn note_timestamps_preserve_milliseconds_and_offsets() {
+        let ms = super::parse_millis("2025-03-04T18:00:00.123+08:00");
+        assert_eq!(super::format_millis(ms), "2025-03-04T10:00:00.123Z");
+        assert_eq!(super::parse_millis("2025-03-04T10:00:00.123"), ms);
+        assert_eq!(super::parse_millis("1741082400"), ms - 123);
+        assert_eq!(super::parse_millis("2025-中文日期xxxxxxxxxxx"), 0);
     }
 
     #[test]

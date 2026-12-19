@@ -78,10 +78,13 @@ export function NoteToolbarPopup({ label, color, disabled, children }: {
       const end = Math.min(window.innerWidth, bounds?.right ?? window.innerWidth)
       popup.style.maxWidth = Math.max(0, end - start - 16) + 'px'
       const rect = button.getBoundingClientRect()
+      const below = window.innerHeight - rect.bottom - 14
+      const above = rect.top - 14
+      popup.style.maxHeight = Math.max(0, below, above) + 'px'
       const { width, height } = popup.getBoundingClientRect()
       const left = role === 'menu' ? rect.left : rect.right - width
       popup.style.left = Math.max(start + 8, Math.min(left, end - width - 8)) + 'px'
-      popup.style.top = Math.max(8, rect.bottom + height + 14 <= window.innerHeight ? rect.bottom + 6 : rect.top - height - 6) + 'px'
+      popup.style.top = Math.max(8, height <= below ? rect.bottom + 6 : rect.top - height - 6) + 'px'
     }
     const outside = (event: Event) => {
       const target = event.target as Node

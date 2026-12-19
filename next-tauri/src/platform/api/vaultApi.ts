@@ -1,3 +1,4 @@
+import { textFileLimit } from '../contracts/userFiles'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -115,6 +116,36 @@ export const vaultApi: VaultApi = typeof window !== 'undefined' && window.__TAUR
       cancelGit: async () => false,
       subscribe: async () => () => undefined
     }
+
+export async function searchVaultContents(snapshot: VaultSnapshot, keyword: string, signal: AbortSignal): Promise<Set<string>> {
+  const rootDirectory = snapshot.rootPath
+  if (!rootDirectory || !keyword || signal.aborted) return new Set()
+  const paths = snapshot.files
+    .filter(file => file.sizeBytes <= textFileLimit && !file.relativePath.toLocaleLowerCase().includes(keyword))
+    .map(file => file.relativePath)
+  if (window.__TAURI_INTERNALS__) {
+    const search = (keyword: string, paths: string[]) =>
+      invoke<string[]>('search_vault_contents', { rootDirectory, keyword, paths })
+    const cancel = () => { void search('', []).catch(() => undefined) }
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      return new Set(await search(keyword, paths))
+    } finally {
+      signal.removeEventListener('abort', cancel)
+    }
+  }
+  const matches = new Set<string>()
+  for (const path of paths) {
+    if (signal.aborted) break
+    try {
+      const document = await vaultApi.read(path, rootDirectory)
+      if (document.content.toLocaleLowerCase().includes(keyword)) matches.add(path)
+    } catch {
+      // A file may disappear between the snapshot and the read.
+    }
+  }
+  return matches
+}
 
 function normalizeSelection(value: string | string[] | null): string | null {
   return Array.isArray(value) ? value[0] ?? null : value
