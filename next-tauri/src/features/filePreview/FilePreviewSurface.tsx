@@ -329,7 +329,7 @@ function TextPreview({ file, kind, initialState, onStateChange, workbench, activ
     }
     if (found.wrapped) findBar.notify(forward ? 'wrappedStart' : 'wrappedEnd')
     view.dispatch({ selection: { anchor: found.match.start, head: found.match.end }, scrollIntoView: true })
-    if (document.activeElement instanceof HTMLButtonElement) view.focus()
+    view.focus()
   }
 
   async function copyText(): Promise<void> {

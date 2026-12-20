@@ -10,7 +10,7 @@ import { toProductError } from '../../shared/errors'
 import { useToast } from '../../shared/ToastProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
-import { PdfPageRangeError, splitOutputName, type PdfSplitRule } from './pageRanges'
+import { PdfPageRangeError, pdfPageRangeLimit, splitOutputName, type PdfSplitRule } from './pageRanges'
 import { PdfProcessor } from './pdfProcessing'
 import { pdfMessages } from './pdfMessages'
 import './pdfWorkspace.css'
@@ -132,8 +132,8 @@ export function PdfSurface() {
       }
       const total = additions.length
       if (!total) return
-      if ([...currentTasks.map((task) => task.size), ...additions.map((file) => file.size)]
-        .reduce((sum, size) => sum + size, 0) > 500 * 1024 * 1024) {
+      let queueBytes = currentTasks.reduce((sum, task) => sum + task.size, 0)
+      if (queueBytes + additions.reduce((sum, file) => sum + file.size, 0) > 500 * 1024 * 1024) {
         throw new Error(t('error.queueLimit'))
       }
       setProgress({ phase: 'reading', completed: 0, total })
@@ -143,9 +143,13 @@ export function PdfSurface() {
         signal.throwIfAborted()
         if (!file.name.toLowerCase().endsWith('.pdf')) throw new Error(t('error.pdfOnly', { file: file.name }))
         if (file.size === 0 || file.size > 200 * 1024 * 1024) throw new Error(t('error.fileLimit', { file: file.name }))
-        const pageCount = await processor.request({ kind: 'inspect', bytes: await readSource(file, signal) })
+        const bytes = await readSource(file, signal)
+        const size = bytes.byteLength
+        queueBytes += size
+        if (queueBytes > 500 * 1024 * 1024) throw new Error(t('error.queueLimit'))
+        const pageCount = await processor.request({ kind: 'inspect', bytes })
         inspected.push({
-          id: crypto.randomUUID(), name: file.name, size: file.size, pageCount, source: file,
+          id: crypto.randomUUID(), name: file.name, size, pageCount, source: file,
           selected: true, status: 'ready'
         })
         setProgress({ phase: 'reading', completed: index + 1, total })
@@ -372,13 +376,13 @@ function SplitTable({ tasks, setTasks, t }: { tasks: SplitTask[]; setTasks: Disp
           <tr key={task.id}>
             <td><input type="checkbox" aria-label={`${t('table.select')} ${task.name}`} checked={task.selected} onChange={(event) => updateTask(setTasks, task.id, { selected: event.target.checked })} /></td>
             <FileCell task={task} t={t} />
-            <td><input aria-label={`${task.name} ${t('table.pageRange')}`} value={task.pageRange} onChange={(event) => updateTask(setTasks, task.id, { pageRange: event.target.value, status: 'ready' })} /></td>
+            <td><input aria-label={`${task.name} ${t('table.pageRange')}`} maxLength={pdfPageRangeLimit} value={task.pageRange} onChange={(event) => updateTask(setTasks, task.id, { pageRange: event.target.value })} /></td>
             <td>
-              <select aria-label={`${task.name} ${t('table.rule')}`} value={task.rule} onChange={(event) => updateTask(setTasks, task.id, { rule: event.target.value as PdfSplitRule, status: 'ready' })}>
+              <select aria-label={`${task.name} ${t('table.rule')}`} value={task.rule} onChange={(event) => updateTask(setTasks, task.id, { rule: event.target.value as PdfSplitRule })}>
                 <option value="odd">{t('rule.odd')}</option><option value="even">{t('rule.even')}</option><option value="custom">{t('rule.custom')}</option>
               </select>
             </td>
-            <td><input aria-label={`${task.name} ${t('table.customRange')}`} disabled={task.rule !== 'custom'} value={task.customRule} placeholder="1-5;8;10" onChange={(event) => updateTask(setTasks, task.id, { customRule: event.target.value, status: 'ready' })} /></td>
+            <td><input aria-label={`${task.name} ${t('table.customRange')}`} disabled={task.rule !== 'custom'} maxLength={pdfPageRangeLimit} value={task.customRule} placeholder="1-5;8;10" onChange={(event) => updateTask(setTasks, task.id, { customRule: event.target.value })} /></td>
             <td><Status status={task.status} t={t} /></td>
             <td><button className="pdf-remove" type="button" aria-label={`${t('action.remove')} ${task.name}`} onClick={() => setTasks((items) => items.filter((item) => item.id !== task.id))}><Trash2 size={14} /></button></td>
           </tr>
@@ -412,7 +416,7 @@ function MergeTable({ tasks, setTasks, t }: { tasks: MergeTask[]; setTasks: Disp
                 <button className="toolbar-button" aria-label={`${t('action.moveDown')} ${task.name}`} disabled={index === tasks.length - 1} type="button" onClick={() => move(index, 1)}>↓</button>
               </span>
             </FileCell>
-            <td><input aria-label={`${task.name} ${t('table.mergeRange')}`} value={task.pages} onChange={(event) => updateTask(setTasks, task.id, { pages: event.target.value, status: 'ready' })} /></td>
+            <td><input aria-label={`${task.name} ${t('table.mergeRange')}`} maxLength={pdfPageRangeLimit} value={task.pages} onChange={(event) => updateTask(setTasks, task.id, { pages: event.target.value })} /></td>
             <td><Status status={task.status} t={t} /></td>
             <td><button className="pdf-remove" type="button" aria-label={`${t('action.remove')} ${task.name}`} onClick={() => setTasks((items) => items.filter((item) => item.id !== task.id))}><Trash2 size={14} /></button></td>
           </tr>

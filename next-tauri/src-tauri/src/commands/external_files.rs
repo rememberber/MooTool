@@ -3,7 +3,7 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::Mutex,
 };
 
@@ -44,6 +44,27 @@ pub struct ImportedFile {
 }
 
 impl Queue {
+    fn enqueue(&mut self, path: PathBuf) {
+        // Match path.resolve without resolving symlinks or requiring the file
+        // to exist. OS events and command-line arguments share this queue.
+        let mut absolute = PathBuf::new();
+        for component in path.components() {
+            match component {
+                Component::CurDir => continue,
+                Component::ParentDir => {
+                    absolute.pop();
+                }
+                _ => absolute.push(component),
+            }
+        }
+        if syntax_for(&absolute).is_some()
+            && self.active.as_ref() != Some(&absolute)
+            && !self.pending.contains(&absolute)
+        {
+            self.pending.push_back(absolute);
+        }
+    }
+
     fn publish(&mut self, label: &'static str, file: ImportedFile) {
         self.imported.entry(label).or_default().push(file);
     }
@@ -56,21 +77,34 @@ impl Queue {
 pub fn enqueue_args(app: &AppHandle, args: impl IntoIterator<Item = OsString>, cwd: &Path) {
     enqueue(
         app,
-        args.into_iter().skip(1).filter_map(|arg| {
-            if let Some(text) = arg.to_str() {
-                if text.starts_with('-') {
-                    return None;
-                }
-                if text.starts_with("file:") {
-                    return Url::parse(text).ok()?.to_file_path().ok();
-                }
-                if text.contains("://") {
-                    return None;
-                }
-            }
-            Some(cwd.join(arg))
-        }),
+        args.into_iter()
+            .skip(1)
+            .filter_map(|arg| argument_path(arg, cwd)),
     );
+}
+
+fn argument_path(arg: OsString, cwd: &Path) -> Option<PathBuf> {
+    if let Some(text) = arg.to_str() {
+        if text.starts_with('-') || text.contains('\0') {
+            return None;
+        }
+        if text.starts_with("file:") {
+            let url = Url::parse(text).ok()?;
+            // An escaped separator must not turn a filename into a different path.
+            let path = url.path().to_ascii_lowercase();
+            if path.contains("%2f")
+                || path.contains("%00")
+                || (cfg!(windows) && path.contains("%5c"))
+            {
+                return None;
+            }
+            return url.to_file_path().ok();
+        }
+        if text.contains("://") {
+            return None;
+        }
+    }
+    Some(cwd.join(arg))
 }
 
 pub fn enqueue(app: &AppHandle, paths: impl IntoIterator<Item = PathBuf>) {
@@ -80,12 +114,7 @@ pub fn enqueue(app: &AppHandle, paths: impl IntoIterator<Item = PathBuf>) {
             return;
         };
         for path in paths {
-            if syntax_for(&path).is_some()
-                && queue.active.as_ref() != Some(&path)
-                && !queue.pending.contains(&path)
-            {
-                queue.pending.push_back(path);
-            }
+            queue.enqueue(path);
         }
     }
     start_queue(app);
@@ -376,7 +405,7 @@ fn process_file(app: &AppHandle, path: &Path) {
             _ => return Ok(()),
         };
 
-        let name = source_name(path);
+        let name = source_name(path, json);
         let (tool, imported) = if json {
             (
                 ManagedToolId::Json,
@@ -422,17 +451,25 @@ fn process_file(app: &AppHandle, path: &Path) {
     }
 }
 
-fn source_name(path: &Path) -> String {
+fn source_name(path: &Path, json: bool) -> String {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    // Limit bytes as well as characters so an extension and collision suffix fit on disk.
+    let mut stem = stem.trim_start_matches('.').trim();
+    if json && stem.to_ascii_lowercase().ends_with(".json") {
+        stem = &stem[..stem.len() - 5];
+    }
+    // Reserve room for a collision suffix and extension. Quick Note sanitizes
+    // the filename separately so its display title can keep punctuation.
     let mut name = String::new();
-    for character in stem.trim_start_matches('.').chars().take(160) {
-        let character = if character.is_ascii_control() || "<>:\"/\\|?*".contains(character) {
-            '_'
-        } else {
-            character
-        };
-        if name.len() + character.len_utf8() > 200 {
+    let mut units = 0;
+    for character in stem.chars() {
+        let character =
+            if character.is_ascii_control() || (json && "<>:\"/\\|?*".contains(character)) {
+                '_'
+            } else {
+                character
+            };
+        units += character.len_utf16();
+        if units > 160 || name.len() + character.len_utf8() > 240 {
             break;
         }
         name.push(character);
@@ -568,6 +605,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn queues_argument_aliases_only_once_until_processing_finishes() {
+        let cwd = std::env::current_dir().unwrap();
+        let first = cwd.join("中文 file.JSON");
+        let second = cwd.join("b.md");
+        let url = Url::from_file_path(&first).unwrap();
+        let mut queue = Queue::default();
+        for arg in [
+            "--data-dir=ignored.json",
+            "foo/../中文 file.JSON",
+            "./b.md",
+            "https://example.org/a.txt",
+            url.as_str(),
+            "file://%",
+            "bad.zip",
+            "file:///docs/a%2fb.json",
+            "file:///docs/%00.json",
+            "-x.md",
+            "bad\0.json",
+        ] {
+            if let Some(path) = argument_path(arg.into(), &cwd) {
+                queue.enqueue(path);
+            }
+        }
+        assert_eq!(queue.pending, [first.clone(), second.clone()]);
+        queue.active = queue.pending.pop_front();
+        queue.enqueue(cwd.join("dir/../中文 file.JSON"));
+        assert_eq!(queue.pending, std::slice::from_ref(&second));
+        queue.active = None;
+        queue.enqueue(first.clone());
+        assert_eq!(queue.pending, [second, first]);
+    }
+
+    #[test]
+    fn preserves_note_titles_and_normalizes_json_import_extensions() {
+        let path = Path::new(".version:2.JSON.txt");
+        assert_eq!(source_name(path, true), "version_2");
+        assert_eq!(source_name(path, false), "version:2.JSON");
+        let stem = "文".repeat(78);
+        assert_eq!(source_name(Path::new(&format!("{stem}.txt")), true), stem);
+        let prefix = "a".repeat(159);
+        assert_eq!(
+            source_name(Path::new(&format!("{prefix}😀.txt")), false),
+            prefix
+        );
+    }
+
+    #[test]
     fn delivers_all_imports_in_order_per_tool_and_preserves_the_root() {
         let mut queue = Queue::default();
         let file = |root: &str| ImportedFile {
@@ -610,7 +694,7 @@ mod tests {
             Some("text/markdown")
         );
         assert_eq!(syntax_for(Path::new("binary.zip")), None);
-        assert_eq!(source_name(Path::new(".data:log.txt")), "data_log");
+        assert_eq!(source_name(Path::new(".data:log.txt"), true), "data_log");
         assert_eq!(decode_source(b"\xef\xbb\xbfnote"), Ok("note".into()));
         assert_eq!(decode_source(&[0xff, 0xfe, 0x2d, 0x4e]), Ok("中".into()));
         assert_eq!(decode_source(&[0xfe, 0xff, 0x4e, 0x2d]), Ok("中".into()));

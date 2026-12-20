@@ -13,6 +13,13 @@ describe('PDF page ranges', () => {
     expectRangeError(() => parsePageSelection('1-6', 5), 'outOfRange')
   })
 
+  it('bounds merge, split and custom expressions before trimming whitespace', () => {
+    const long = '1'.padEnd(1000) + ',2'
+    expect(parsePageSelection(long, 2)).toEqual([1])
+    expect(selectSplitPages(long, 'custom', '1,2', 2)).toEqual([1])
+    expect(selectSplitPages('1,2', 'custom', long, 2)).toEqual([1])
+  })
+
   it('selects odd, even, and custom pages inside the input range', () => {
     expect(selectSplitPages('2-8', 'odd', '', 10)).toEqual([3, 5, 7])
     expect(selectSplitPages('2-8', 'even', '', 10)).toEqual([2, 4, 6, 8])

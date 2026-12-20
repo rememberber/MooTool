@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::{Read, Seek, SeekFrom, Write},
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
         Mutex,
@@ -128,20 +128,61 @@ fn register_sources(manager: &PdfExportManager, paths: Vec<PathBuf>) -> AppResul
     Ok(sources)
 }
 
+struct PdfReader {
+    file: Mutex<fs::File>,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl tauri::Resource for PdfReader {}
+
+#[derive(Serialize)]
+pub struct PdfReadPlan {
+    rid: tauri::ResourceId,
+    size: u64,
+}
+
 #[tauri::command]
-pub async fn read_pdf_source(
+pub async fn open_pdf_source(
     webview: tauri::Webview,
     manager: tauri::State<'_, PdfExportManager>,
     path: String,
-    offset: u64,
-) -> AppResult<tauri::ipc::Response> {
+) -> AppResult<PdfReadPlan> {
     ensure_pdf_view(webview.label())?;
     let path = PathBuf::from(path);
     authorize_source(&manager, &path)?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || read_pdf_chunk(&path, offset))
+    let reader = tauri::async_runtime::spawn_blocking(move || PdfReader::open(&path))
+        .await
+        .map_err(|error| error.to_string())??;
+    let size = reader.size;
+    let rid = webview.resources_table().add(reader);
+    Ok(PdfReadPlan { rid, size })
+}
+
+#[tauri::command]
+pub async fn read_pdf_source(
+    webview: tauri::Webview,
+    rid: tauri::ResourceId,
+) -> AppResult<tauri::ipc::Response> {
+    ensure_pdf_view(webview.label())?;
+    let reader = webview
+        .resources_table()
+        .get::<PdfReader>(rid)
+        .map_err(|_| "PDF reader is no longer available")?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || reader.read_chunk())
         .await
         .map_err(|error| error.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn close_pdf_source(webview: tauri::Webview, rid: tauri::ResourceId) -> AppResult<()> {
+    ensure_pdf_view(webview.label())?;
+    webview
+        .resources_table()
+        .take::<PdfReader>(rid)
+        .map_err(|_| "PDF reader is no longer available")?;
+    Ok(())
 }
 
 fn ensure_pdf_view(label: &str) -> AppResult<()> {
@@ -182,20 +223,37 @@ fn pdf_source_size(path: &Path) -> Result<u64, String> {
     Ok(metadata.len())
 }
 
-fn read_pdf_chunk(path: &Path, offset: u64) -> Result<Vec<u8>, String> {
-    let size = pdf_source_size(path)?;
-    if offset > size {
-        return Err("PDF source changed while it was being read".into());
-    }
-    let length = SOURCE_CHUNK_BYTES.min(size - offset) as usize;
-    let mut bytes = vec![0; length];
-    fs::File::open(path)
-        .and_then(|mut file| {
-            file.seek(SeekFrom::Start(offset))?;
-            file.read_exact(&mut bytes)
+impl PdfReader {
+    fn open(path: &Path) -> Result<Self, String> {
+        let size = pdf_source_size(path)?;
+        let file = fs::File::open(path).map_err(|error| error.to_string())?;
+        let metadata = file.metadata().map_err(|error| error.to_string())?;
+        if !metadata.is_file() || metadata.len() != size {
+            return Err("PDF source changed while it was being opened".into());
+        }
+        Ok(Self {
+            file: Mutex::new(file),
+            size,
+            modified: metadata.modified().ok(),
         })
-        .map_err(|error| format!("failed to read selected PDF: {error}"))?;
-    Ok(bytes)
+    }
+
+    fn read_chunk(&self) -> Result<Vec<u8>, String> {
+        let mut file = self
+            .file
+            .lock()
+            .map_err(|_| "PDF reader lock is poisoned")?;
+        let mut bytes = Vec::new();
+        Read::by_ref(&mut *file)
+            .take(SOURCE_CHUNK_BYTES)
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("failed to read selected PDF: {error}"))?;
+        let metadata = file.metadata().map_err(|error| error.to_string())?;
+        if metadata.len() != self.size || metadata.modified().ok() != self.modified {
+            return Err("PDF source changed while it was being read".into());
+        }
+        Ok(bytes)
+    }
 }
 
 impl PdfExportManager {
@@ -225,12 +283,13 @@ pub async fn begin_pdf_export(
     if names.is_empty() || names.len() > MAX_FILES {
         return Err("select between 1 and 20 PDF outputs".into());
     }
-    for name in &names {
-        validate_pdf_name(name)?;
+    // Split targets are derived entirely from the authorized source paths.
+    if split_sources.is_none() {
+        validate_pdf_name(&names[0])?;
     }
 
     let acceptance = app.try_state::<super::native_acceptance::NativeAcceptanceConfig>();
-    let allow_overwrite = split_sources.is_none() && acceptance.is_none();
+    let mut allow_overwrite = false;
     let targets = if let Some(paths) = split_sources {
         if paths.len() != names.len() {
             return Err("each split PDF must reference its selected source".into());
@@ -260,11 +319,11 @@ pub async fn begin_pdf_export(
         let Some(selection) = selection else {
             return Ok(None);
         };
-        let mut target = selection
+        let selected = selection
             .into_path()
             .map_err(|_| "selected PDF export target is not a local filesystem path")?;
-        target.set_extension("pdf");
-        validate_export_file_target(&target)?;
+        let target = merge_export_target(&selected)?;
+        allow_overwrite = target == selected && target.exists();
         vec![target]
     };
 
@@ -561,6 +620,25 @@ fn validate_pdf_header(path: &Path) -> Result<(), String> {
     }
 }
 
+fn merge_export_target(selected: &Path) -> Result<PathBuf, String> {
+    let mut target = selected.to_path_buf();
+    if !selected
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+    {
+        // Keep all parts of a typed name like "report.v2". The dialog did
+        // not confirm replacing the resulting path, so never overwrite it.
+        let mut name = selected
+            .file_name()
+            .ok_or("missing PDF filename")?
+            .to_os_string();
+        name.push(".pdf");
+        target.set_file_name(name);
+    }
+    validate_export_file_target(&target)?;
+    Ok(target)
+}
+
 fn validate_pdf_name(value: &str) -> Result<(), String> {
     if value.trim().is_empty()
         || value.chars().count() > 180
@@ -615,7 +693,6 @@ fn split_export_targets(sources: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
             .ok_or("invalid PDF filename")?
             .to_lowercase();
         let stem = format!("{stem}_split");
-        validate_pdf_name(&format!("{stem}.pdf"))?;
         validate_export_directory(directory)?;
         let mut selected = None;
         for suffix in 1..10_000 {
@@ -667,6 +744,39 @@ mod tests {
             ]
         );
         assert_eq!(fs::read(existing).unwrap(), b"existing");
+    }
+
+    #[test]
+    fn honors_selected_merge_names_and_keeps_generated_names_from_overwriting() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name);
+        for name in ["Report.PDF", "Report.pDf", "Report.pdf"] {
+            assert_eq!(merge_export_target(&path(name)).unwrap(), path(name));
+        }
+        assert_eq!(
+            merge_export_target(&path("report")).unwrap(),
+            path("report.pdf")
+        );
+        let implicit = merge_export_target(&path("report.v2")).unwrap();
+        assert_eq!(implicit, path("report.v2.pdf"));
+        fs::write(&implicit, b"keep").unwrap();
+        let temp = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+        assert!(persist_pdf(temp, &implicit, false).is_err());
+        assert_eq!(fs::read(implicit).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn split_uses_the_source_stem_even_for_hidden_and_long_filenames() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name);
+        let long = "R".repeat(181);
+        let targets =
+            split_export_targets(&[path(".Report.PDF"), path(&format!("{long}.pdf"))]).unwrap();
+        assert_eq!(targets[0], path(".report_split.pdf"));
+        assert_eq!(
+            targets[1],
+            path(&format!("{}_split.pdf", long.to_lowercase()))
+        );
     }
 
     #[test]
@@ -733,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn only_reads_registered_sources_and_reads_at_the_requested_offset() {
+    fn reads_registered_sources_sequentially_from_a_single_file() {
         let directory = tempfile::TempDir::new().unwrap();
         let path = directory.path().join("Report.PDF");
         let mut content = vec![0; SOURCE_CHUNK_BYTES as usize];
@@ -744,14 +854,18 @@ mod tests {
         assert_eq!(sources.len(), 1);
         let path = PathBuf::from(&sources[0].path);
         assert!(authorize_source(&manager, &path).is_ok());
+        let reader = PdfReader::open(&path).unwrap();
         assert_eq!(
-            read_pdf_chunk(&path, 0).unwrap().len(),
+            reader.read_chunk().unwrap().len(),
             SOURCE_CHUNK_BYTES as usize
         );
-        assert_eq!(
-            read_pdf_chunk(&path, SOURCE_CHUNK_BYTES).unwrap(),
-            b"remainder"
-        );
+        fs::rename(&path, path.with_file_name("moved.pdf")).unwrap();
+        fs::write(&path, b"new version").unwrap();
+        assert_eq!(reader.read_chunk().unwrap(), b"remainder");
+        let updated = PdfReader::open(&path).unwrap();
+        assert_eq!(updated.read_chunk().unwrap(), b"new version");
+        fs::write(&path, b"modified in place").unwrap();
+        assert!(updated.read_chunk().is_err());
         assert!(authorize_source(&manager, &path.with_file_name("unknown.pdf")).is_err());
         manager.close_workspace("tool-pdf");
         assert!(authorize_source(&manager, &path).is_err());

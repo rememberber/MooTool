@@ -1,3 +1,5 @@
+export const pdfPageRangeLimit = 1000
+
 export type PdfSplitRule = 'odd' | 'even' | 'custom'
 export type PdfPageRangeErrorCode = 'invalidPageCount' | 'invalidToken' | 'outOfRange' | 'emptySelection' | 'splitEmpty'
 
@@ -13,6 +15,8 @@ export class PdfPageRangeError extends Error {
 
 export function parsePageSelection(expression: string, pageCount: number): number[] {
   if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new PdfPageRangeError('invalidPageCount')
+  // Electron limits both merge and split expressions before parsing.
+  expression = expression.slice(0, pdfPageRangeLimit)
   const value = expression.trim().replace(/[，,]/g, ';').replace(/\s+/g, '')
   if (!value || !/^\d+(?:-\d+)?(?:;\d+(?:-\d+)?)*$/.test(value)) {
     throw new PdfPageRangeError('invalidToken', { token: expression.trim() || value })

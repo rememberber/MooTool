@@ -1061,10 +1061,23 @@ fn replace_literal(stem: &str, find: &str, replacement: &str, case_sensitive: bo
 }
 
 fn same_char(left: char, right: char, case_sensitive: bool) -> bool {
-    if case_sensitive {
-        left == right
+    left == right || (!case_sensitive && canonical_char(left) == canonical_char(right))
+}
+
+// Electron uses RegExp(..., "gi") without the Unicode flag. Canonicalize one
+// UTF-16 code unit, ignoring expansions and non-ASCII to ASCII mappings.
+fn canonical_char(value: char) -> char {
+    if value.len_utf16() != 1 {
+        return value;
+    }
+    let mut upper = value.to_uppercase();
+    let Some(first) = upper.next() else {
+        return value;
+    };
+    if upper.next().is_some() || first.len_utf16() != 1 || (first.is_ascii() && !value.is_ascii()) {
+        value
     } else {
-        left.to_lowercase().eq(right.to_lowercase())
+        first
     }
 }
 
@@ -1161,6 +1174,22 @@ mod tests {
             .expect("canonical")
             .to_string_lossy()
             .into_owned()
+    }
+
+    #[test]
+    fn literal_matching_uses_electron_non_unicode_regex_casing() {
+        for (text, find, expected) in [
+            ("Σςσ", "σ", "xxx"),
+            ("Μµμ", "μ", "xxx"),
+            ("KkK", "k", "xxK"),
+            ("sSſ", "s", "xxſ"),
+            ("İıIi", "i", "İıxx"),
+            ("ßẞ", "ß", "xẞ"),
+            ("𐐀𐐨", "𐐀", "x𐐨"),
+        ] {
+            assert_eq!(replace_literal(text, find, "x", false), expected);
+        }
+        assert_eq!(replace_literal("Σςσ", "σ", "$&", true), "Σς$&");
     }
 
     #[test]

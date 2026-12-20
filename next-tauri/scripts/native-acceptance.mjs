@@ -54,6 +54,9 @@ try {
     const pdf = await PDFDocument.create()
     pdf.addPage([width, 500])
     pdf.addPage([width + 100, 500])
+    // Keep the preview fixture small, but exercise multiple native IPC reads
+    // during inspection, splitting and merging of the second document.
+    if (directory === 'second') pdf.context.register(pdf.context.stream(new Uint8Array(512 * 1024)))
     const source = await pdf.save()
     const folder = join(dataRoot, 'pdf-fixtures', directory)
     await mkdir(folder, { recursive: true })

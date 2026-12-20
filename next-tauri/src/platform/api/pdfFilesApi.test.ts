@@ -7,8 +7,10 @@ describe('PDF files API adapter', () => {
     const source = { path: '/docs/Report.PDF', name: 'Report.PDF', size: 512 * 1024 + 2 }
     const invoke = vi.fn()
       .mockResolvedValueOnce([source])
+      .mockResolvedValueOnce({ rid: 7, size: source.size })
       .mockResolvedValueOnce(new ArrayBuffer(512 * 1024))
       .mockResolvedValueOnce([41, 42])
+      .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce({ sessionId: 'pdf-1', targetPaths: ['/docs/report_split.pdf'] })
     const api = createPdfFilesApi(invoke)
     await expect(api.chooseSources!()).resolves.toEqual([source])
@@ -19,10 +21,27 @@ describe('PDF files API adapter', () => {
     expect(output?.targetPaths).toEqual(['/docs/report_split.pdf'])
     expect(invoke.mock.calls).toEqual([
       ['choose_pdf_sources'],
-      ['read_pdf_source', { path: source.path, offset: 0 }],
-      ['read_pdf_source', { path: source.path, offset: 512 * 1024 }],
+      ['open_pdf_source', { path: source.path }],
+      ['read_pdf_source', { rid: 7 }],
+      ['read_pdf_source', { rid: 7 }],
+      ['close_pdf_source', { rid: 7 }],
       ['begin_pdf_export', { names: ['report_split.pdf'], splitSources: [source.path] }]
     ])
+  })
+
+  it('releases the source after cancellation or a short read and skips extra reads at chunk boundaries', async () => {
+    const controller = new AbortController()
+    const open = { rid: 9, size: 512 * 1024 }
+    const invoke = vi.fn()
+      .mockResolvedValueOnce(open).mockResolvedValueOnce(new ArrayBuffer(open.size)).mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(open).mockResolvedValueOnce([1]).mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(open).mockImplementationOnce(() => { controller.abort() }).mockResolvedValueOnce(undefined)
+    const read = () => createPdfFilesApi(invoke).readSource!('/docs/Report.pdf', controller.signal)
+    await expect(read()).resolves.toHaveProperty('byteLength', open.size)
+    await expect(read()).rejects.toThrow('changed')
+    await expect(read()).rejects.toMatchObject({ name: 'AbortError' })
+    expect(invoke.mock.calls).toHaveLength(9)
+    for (const index of [2, 5, 8]) expect(invoke.mock.calls[index]).toEqual(['close_pdf_source', { rid: 9 }])
   })
 
   it('streams generated PDFs through an owned export session', async () => {

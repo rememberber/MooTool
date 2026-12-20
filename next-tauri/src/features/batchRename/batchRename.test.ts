@@ -10,6 +10,18 @@ describe('batch rename rules', () => {
     expect(renameCandidate('.env', { ...defaultRenameOptions, prefix: 'backup_' }, 0)).toBe('backup_.env')
   })
 
+  it.each([
+    ['Σςσ', 'σ', 'xxx'],
+    ['Μµμ', 'μ', 'xxx'],
+    ['KkK', 'k', 'xxK'],
+    ['sSſ', 's', 'xxſ'],
+    ['İıIi', 'i', 'İıxx'],
+    ['ßẞ', 'ß', 'xẞ'],
+    ['𐐀𐐨', '𐐀', 'x𐐨'],
+  ])('uses Electron literal matching for %s', (name, find, expected) => {
+    expect(renameCandidate(name, { ...defaultRenameOptions, find, caseSensitive: false, replacement: 'x' }, 0)).toBe(expected)
+  })
+
   it('rejects path escapes, reserved names and names beyond the UTF-8 filename limit', () => {
     for (const name of ['', '.', '..', '../x', 'a\\b', 'CON.txt', 'foo.', 'foo ', 'nul', 'a\0b', '你'.repeat(86)]) expect(validRenameName(name)).toBe(false)
     expect(validRenameName('你好_001.txt')).toBe(true)

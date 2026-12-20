@@ -16,25 +16,22 @@ export function createPdfFilesApi(
   return {
     chooseSources: () => call<NativePdfSource[]>('choose_pdf_sources'),
     readSource: async (path, signal) => {
-      const chunks: Uint8Array[] = []
-      let offset = 0
-      while (true) {
+      signal.throwIfAborted()
+      const { rid, size } = await call<{ rid: number; size: number }>('open_pdf_source', { path })
+      try {
         signal.throwIfAborted()
-        const raw = await call<ArrayBuffer | number[]>('read_pdf_source', { path, offset })
-        const chunk = Array.isArray(raw) ? Uint8Array.from(raw) : new Uint8Array(raw)
-        signal.throwIfAborted()
-        chunks.push(chunk)
-        offset += chunk.length
-        if (chunk.length < CHUNK_BYTES) break
+        const bytes = new Uint8Array(size)
+        for (let offset = 0; offset < size; offset += CHUNK_BYTES) {
+          const raw = await call<ArrayBuffer | number[]>('read_pdf_source', { rid })
+          signal.throwIfAborted()
+          const chunk = new Uint8Array(raw)
+          if (chunk.length !== Math.min(CHUNK_BYTES, size - offset)) throw new Error('PDF source changed while it was being read')
+          bytes.set(chunk, offset)
+        }
+        return bytes.buffer
+      } finally {
+        await call('close_pdf_source', { rid })
       }
-      if (chunks.length === 1) return chunks[0]!.buffer as ArrayBuffer
-      const bytes = new Uint8Array(offset)
-      let position = 0
-      for (const chunk of chunks) {
-        bytes.set(chunk, position)
-        position += chunk.length
-      }
-      return bytes.buffer
     },
     actOnOutput: (path, action) => call('act_on_pdf_output', { path, action }),
     begin: async (names, splitSources) => {
