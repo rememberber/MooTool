@@ -10,6 +10,8 @@ import {
   normalizeRuntimeSettings,
   normalizeVaultSettings,
   normalizeInterfaceFontFamily,
+  normalizeInterfaceFontSize,
+  normalizeRecentTools,
   normalizeLayoutSettings,
   normalizeNetworkSettings,
   normalizeShortcutSettings,
@@ -56,7 +58,12 @@ export function createSettingsApi(
 function normalizeTools(tools: AppSettings['tools']): AppSettings['tools'] {
   const provider = tools.translationProvider
   const translationProvider = provider === 'deepl' || provider === 'bing' ? provider : 'google'
-  return { ...tools, translationProvider, ...supportedTranslationDefaults({ ...tools, translationProvider }) }
+  return {
+    ...tools,
+    recent: normalizeRecentTools(tools.recent),
+    translationProvider,
+    ...supportedTranslationDefaults({ ...tools, translationProvider })
+  }
 }
 
 function loadBrowserSettings(): AppSettings {
@@ -85,7 +92,7 @@ function loadBrowserSettings(): AppSettings {
         unifiedBackground: parsed.appearance?.unifiedBackground ?? defaults.appearance.unifiedBackground,
         accentColor: parsed.appearance?.accentColor ?? defaults.appearance.accentColor,
         fontFamily: normalizeInterfaceFontFamily(parsed.appearance?.fontFamily),
-        fontSize: parsed.appearance?.fontSize ?? defaults.appearance.fontSize
+        fontSize: normalizeInterfaceFontSize(parsed.appearance?.fontSize)
       },
       layout: normalizeLayoutSettings(parsed.layout, favorites),
       editor: normalizeEditorSettings(parsed.editor),
@@ -107,6 +114,8 @@ function saveBrowserSettings(settings: AppSettings, palette?: CommandPaletteStat
   const saved = {
     ...settings,
     tools: normalizeTools(settings.tools),
+    appearance: { ...settings.appearance, fontSize: normalizeInterfaceFontSize(settings.appearance.fontSize) },
+    editor: normalizeEditorSettings(settings.editor),
     commandPalette: palette ?? current.commandPalette,
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     revision: current.revision + 1,

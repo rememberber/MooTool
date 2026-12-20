@@ -22,7 +22,7 @@ export function GlobalShortcutSettings() {
   const [status, setStatus] = useState<GlobalShortcutStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const validation = validateGlobalShortcut(draft, platform)
+  const validation = validateGlobalShortcut(draft, platform, settings.shortcuts)
   const savedAccelerator = normalizeShortcut(settings.shortcuts.globalSearch, platform)
 
   useEffect(() => {
@@ -34,9 +34,10 @@ export function GlobalShortcutSettings() {
     setStatus(previewGlobalShortcutStatus(
       settings.shortcuts.globalSearchEnabled,
       settings.shortcuts.globalSearch,
-      platform
+      platform,
+      settings.shortcuts
     ))
-  }, [platform, settings.shortcuts.globalSearch, settings.shortcuts.globalSearchEnabled])
+  }, [platform, settings.shortcuts])
 
   useEffect(() => {
     if (!globalShortcutApi) return
@@ -64,7 +65,7 @@ export function GlobalShortcutSettings() {
   }, [t])
 
   async function persist(value: string, enabled = settings.shortcuts.globalSearchEnabled): Promise<void> {
-    if (busy || validateGlobalShortcut(value, platform).state !== 'registered') return
+    if (busy || validateGlobalShortcut(value, platform, settings.shortcuts).state !== 'registered') return
     setBusy(true)
     setError('')
     try {
@@ -145,7 +146,7 @@ export function GlobalShortcutSettings() {
           setError('')
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat) {
             event.preventDefault()
             void persist(draft)
           }

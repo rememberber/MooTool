@@ -41,6 +41,7 @@ import type {
   WindowMaterial,
   ThemePreference
 } from '../../platform/contracts/settings'
+import { displayShortcut } from '../../platform/contracts/shortcuts'
 import { normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
 import { supportedTranslationDefaults, supportsTranslationLanguage, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { errorMessage } from '../../shared/errors'
@@ -1001,8 +1002,7 @@ function SettingsSection({ active, className, title, action, children }: {
 }
 
 function formatShortcut(value: string): string {
-  const command = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl'
-  return value.replace('CommandOrControl', command)
+  return displayShortcut(value).replace('Cmd+', '⌘+')
 }
 
 interface SettingsTextInputProps {

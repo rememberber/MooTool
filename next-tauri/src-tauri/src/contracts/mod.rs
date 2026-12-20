@@ -11,6 +11,7 @@ pub mod network;
 pub mod product_import;
 pub mod runtime;
 pub mod settings;
+pub mod shortcuts;
 pub mod tool_webview;
 pub mod translation;
 pub mod update;

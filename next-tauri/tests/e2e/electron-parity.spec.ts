@@ -36,6 +36,36 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+test('workspace restores five recent tools and keeps normalized font preferences across reloads', async ({ page }) => {
+  const key = 'mootool-next-tauri:settings'
+  await page.addInitScript(storageKey => {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? '{}')
+    if (saved.layout?.showRecent) return
+    localStorage.setItem(storageKey, JSON.stringify({
+      general: { language: 'en-US' },
+      layout: { showRecent: true },
+      tools: { recent: ['home', 'json', 'json', null, 'unknown', 'config', 'http', 'ua', 'regex', 'image'] },
+      appearance: { fontSize: 9 },
+      editor: { softWrap: false, jsonFontSize: 28, quickNoteFontSize: 10 }
+    }))
+  }, key)
+  await page.goto('/')
+  const recent = page.locator('.recent-list .recent-item')
+  await expect(recent).toHaveText(['JSON', 'Config Converter', 'HTTP', 'UA Parser', 'Regex'])
+  await recent.nth(3).click()
+  const expected = ['UA Parser', 'JSON', 'Config Converter', 'HTTP', 'Regex']
+  await expect(recent).toHaveText(expected)
+  await expect.poll(() => page.evaluate(storageKey => JSON.parse(localStorage.getItem(storageKey)!), key))
+    .toMatchObject({
+      tools: { recent: ['ua', 'json', 'config', 'http', 'regex'] },
+      appearance: { fontSize: 12 },
+      editor: { softWrap: false, jsonFontSize: 24, quickNoteFontSize: 11 }
+    })
+  await page.reload()
+  await expect(recent).toHaveText(expected)
+  await expect(page.getByRole('textbox', { name: 'User-Agent input' })).toBeVisible()
+})
+
 test('main workspace restores the selected tool and remembers returning home', async ({ page }) => {
   await page.addInitScript(() => {
     const key = 'mootool-next-tauri:settings'
@@ -2009,6 +2039,40 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(page.locator('.settings-import-result')).toContainText('/fixtures/json-vault/Imported Next Electron')
   await expect(page.locator('.settings-import-result')).toContainText('JSON Vault files imported 2 · skipped 0')
   await expect(page.locator('.settings-import-result')).toContainText('JSON Vault folders imported 1 · skipped 0')
+})
+
+test('workspace shortcuts resolve Electron key names and reject equivalent global combinations', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({
+      general: { language: 'en-US' },
+      shortcuts: { search: 'CmdOrCtrl + Shift + Up', settings: 'Alt+Return', globalSearchEnabled: false }
+    }))
+  })
+  await page.goto('/')
+  await page.locator('.sidebar').getByRole('button', { name: 'Encode', exact: true }).click()
+  const editor = page.getByRole('textbox', { name: 'Native text', exact: true })
+  await editor.fill('preserve my draft')
+  await editor.press('ControlOrMeta+Shift+ArrowUp')
+  await expect(page.getByRole('dialog', { name: 'Command palette' }).getByRole('combobox')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(editor).toBeFocused()
+  await editor.press('Alt+Enter')
+  await page.locator('.settings-nav').getByRole('button', { name: 'Shortcuts' }).click()
+  const panel = page.locator('.global-shortcut-settings')
+  const input = panel.getByRole('textbox', { name: 'Global shortcut combination' })
+  const toggle = panel.getByRole('switch')
+  for (const shortcut of ['Option+Enter', 'Shift+CmdOrCtrl+ArrowUp', 'CmdOrCtrl+Alt+4']) {
+    await input.fill(shortcut)
+    await expect(input).toHaveAttribute('aria-invalid', 'true')
+    await expect(panel.getByRole('alert')).toContainText('conflicts')
+    await expect(toggle).toBeDisabled()
+  }
+  await input.fill('Ctrl + Shift + Down')
+  await expect(toggle).toBeEnabled()
+  await input.press('Enter')
+  await expect(input).toHaveValue('Ctrl+Shift+Down')
+  await page.keyboard.press('Escape')
+  await expect(editor).toHaveText('preserve my draft')
 })
 
 test('workspace shortcuts use the saved combinations and Escape returns to the active tool', async ({ page }) => {
@@ -4161,6 +4225,8 @@ test('global shortcut settings validate combinations and restore the saved switc
   const toggle = panel.getByRole('switch', { name: 'Enable global command palette shortcut' })
   const input = panel.getByRole('textbox', { name: 'Global shortcut combination' })
   const original = await input.inputValue()
+  const primary = await page.evaluate(() => navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl')
+  await expect(page.locator('.settings-page kbd:visible')).toHaveText([primary + '+K', primary + '+,'])
   await input.fill('Ctrl+K')
   await expect(panel.getByRole('alert')).toContainText('conflicts')
   await expect(toggle).toBeDisabled()

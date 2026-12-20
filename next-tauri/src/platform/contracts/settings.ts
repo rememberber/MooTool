@@ -333,6 +333,10 @@ function navigationIds(value: unknown): string[] {
     : []
 }
 
+export function normalizeRecentTools(value: unknown): string[] {
+  return navigationIds(value).slice(0, 5)
+}
+
 export function normalizeLayoutSettings(value: unknown, legacyFavorites?: unknown): AppSettings['layout'] {
   const defaults = defaultAppSettings().layout
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -366,6 +370,15 @@ export function normalizeInterfaceFontFamily(value: unknown): string {
   return trimmed
 }
 
+function fontSize(value: unknown, minimum: number, maximum: number, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(minimum, Math.min(maximum, Math.round(value))) : fallback
+}
+
+export function normalizeInterfaceFontSize(value: unknown): number {
+  return fontSize(value, 12, 18, 13)
+}
+
 export function normalizeEditorFontName(value: unknown): string {
   if (typeof value !== 'string') return 'ui-monospace'
   const trimmed = value.trim().slice(0, 120)
@@ -386,6 +399,8 @@ export function normalizeEditorSettings(editor: unknown): AppSettings['editor'] 
     ...defaults,
     ...legacy,
     jsonFontName: normalizeEditorFontName(legacy?.jsonFontName ?? legacy?.jsonFontFamily),
+    jsonFontSize: fontSize(legacy?.jsonFontSize, 11, 24, defaults.jsonFontSize),
+    quickNoteFontSize: fontSize(legacy?.quickNoteFontSize, 11, 24, defaults.quickNoteFontSize),
     quickNoteFontName: normalizeEditorFontName(legacy?.quickNoteFontName ?? legacy?.quickNoteFontFamily),
     softWrap
   }

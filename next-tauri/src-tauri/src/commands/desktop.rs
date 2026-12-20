@@ -620,6 +620,7 @@ fn build_application_menu_for(
     app: &AppHandle,
     settings_value: &AppSettings,
 ) -> tauri::Result<Menu<tauri::Wry>> {
+    use crate::contracts::shortcuts::native_accelerator;
     let labels = menu_labels(settings_value.general.language);
     let show = MenuItem::with_id(app, MENU_SHOW, labels.show, true, Some("CmdOrCtrl+Shift+M"))?;
     let search = MenuItem::with_id(
@@ -627,14 +628,14 @@ fn build_application_menu_for(
         MENU_SEARCH,
         labels.search,
         true,
-        Some(settings_value.shortcuts.search.as_str()),
+        Some(native_accelerator(&settings_value.shortcuts.search).as_str()),
     )?;
     let settings = MenuItem::with_id(
         app,
         MENU_SETTINGS,
         labels.settings,
         true,
-        Some(settings_value.shortcuts.settings.as_str()),
+        Some(native_accelerator(&settings_value.shortcuts.settings).as_str()),
     )?;
     let quit = MenuItem::with_id(app, MENU_QUIT, labels.quit, true, Some("CmdOrCtrl+Q"))?;
     let hide = MenuItem::with_id(

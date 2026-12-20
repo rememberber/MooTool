@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::shortcuts::validate_shortcut;
+
 pub const SETTINGS_SCHEMA_VERSION: u32 = 13;
 pub(crate) const MAX_PANE_LAYOUTS: usize = 64;
 pub const MAX_CUSTOM_GROUPS: usize = 32;
@@ -178,7 +180,10 @@ pub struct AppearanceSettings {
         deserialize_with = "deserialize_interface_font_family"
     )]
     pub font_family: String,
-    #[serde(default = "default_interface_font_size")]
+    #[serde(
+        default = "default_interface_font_size",
+        deserialize_with = "deserialize_interface_font_size"
+    )]
     pub font_size: u8,
 }
 
@@ -307,6 +312,7 @@ pub struct EditorSettings {
         deserialize_with = "deserialize_editor_font_name"
     )]
     pub json_font_name: String,
+    #[serde(deserialize_with = "deserialize_editor_font_size")]
     pub json_font_size: u8,
     #[serde(
         rename = "quickNoteFontName",
@@ -315,6 +321,7 @@ pub struct EditorSettings {
         deserialize_with = "deserialize_editor_font_name"
     )]
     pub quick_note_font_name: String,
+    #[serde(deserialize_with = "deserialize_editor_font_size")]
     pub quick_note_font_size: u8,
     pub sql_dialect: String,
 }
@@ -330,6 +337,24 @@ impl Default for EditorSettings {
             sql_dialect: "Standard SQL".into(),
         }
     }
+}
+
+fn deserialize_interface_font_size<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?
+        .as_f64()
+        .map(|size| size.round().clamp(12.0, 18.0) as u8)
+        .unwrap_or_else(default_interface_font_size))
+}
+
+fn deserialize_editor_font_size<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?
+        .as_f64()
+        .map(|size| size.round().clamp(11.0, 24.0) as u8)
+        .unwrap_or(14))
 }
 
 fn default_editor_font_name() -> String {
@@ -716,6 +741,7 @@ impl Default for ShortcutSettings {
 pub struct ToolSettings {
     #[serde(rename = "favorites", skip_serializing)]
     legacy_favorites: Vec<String>,
+    #[serde(deserialize_with = "deserialize_recent_tools")]
     pub recent: Vec<String>,
     pub qr_code_size: u16,
     pub qr_error_correction: String,
@@ -724,6 +750,22 @@ pub struct ToolSettings {
     pub translation_provider: String,
     pub translation_source_lang: String,
     pub translation_target_lang: String,
+}
+
+fn deserialize_recent_tools<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut seen = HashSet::new();
+    Ok(value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|id| PRODUCT_TOOL_IDS.contains(id) && seen.insert(*id))
+        .take(5)
+        .map(str::to_owned)
+        .collect())
 }
 
 impl ToolSettings {
@@ -1066,78 +1108,6 @@ fn validate_tool_ids(label: &str, ids: &[String], limit: usize) -> Result<(), St
     Ok(())
 }
 
-fn validate_shortcut(label: &str, value: &str) -> Result<(), String> {
-    if value.trim() != value
-        || value.is_empty()
-        || value.len() > 80
-        || value.chars().any(char::is_control)
-    {
-        return Err(format!("{label} shortcut is invalid"));
-    }
-    let parts = value.split('+').collect::<Vec<_>>();
-    if !(2..=5).contains(&parts.len()) || parts.iter().any(|part| part.is_empty()) {
-        return Err(format!("{label} shortcut is invalid"));
-    }
-    let modifiers = &parts[..parts.len() - 1];
-    let modifier_valid = |part: &&str| {
-        matches!(
-            part.to_ascii_lowercase().as_str(),
-            "commandorcontrol"
-                | "command"
-                | "cmd"
-                | "control"
-                | "ctrl"
-                | "alt"
-                | "option"
-                | "shift"
-                | "super"
-                | "meta"
-        )
-    };
-    if !modifiers.iter().all(modifier_valid)
-        || modifiers
-            .iter()
-            .map(|part| part.to_ascii_lowercase())
-            .collect::<HashSet<_>>()
-            .len()
-            != modifiers.len()
-    {
-        return Err(format!("{label} shortcut has invalid modifiers"));
-    }
-    let key = parts[parts.len() - 1];
-    let named_key = matches!(
-        key.to_ascii_lowercase().as_str(),
-        "space"
-            | "tab"
-            | "enter"
-            | "escape"
-            | "backspace"
-            | "delete"
-            | "insert"
-            | "home"
-            | "end"
-            | "pageup"
-            | "pagedown"
-            | "arrowup"
-            | "arrowdown"
-            | "arrowleft"
-            | "arrowright"
-    );
-    let function_key = key
-        .strip_prefix('F')
-        .or_else(|| key.strip_prefix('f'))
-        .and_then(|number| number.parse::<u8>().ok())
-        .is_some_and(|number| (1..=24).contains(&number));
-    let single_key = key.chars().count() == 1
-        && key.chars().all(|character| {
-            character.is_ascii_alphanumeric() || ",./;'[]\\-=`".contains(character)
-        });
-    if !named_key && !function_key && !single_key {
-        return Err(format!("{label} shortcut key is invalid"));
-    }
-    Ok(())
-}
-
 pub(crate) fn valid_custom_group_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_CUSTOM_GROUP_ID
@@ -1368,6 +1338,31 @@ mod tests {
             settings.validate(),
             Err("custom group contains an unknown or duplicated tool".into())
         );
+    }
+
+    #[test]
+    fn restores_known_recent_tools_and_bounds_font_sizes_without_resetting_other_preferences() {
+        let settings: AppSettings = serde_json::from_value(serde_json::json!({
+            "appearance": {"fontSize": 18.8},
+            "editor": {"jsonFontSize": 10, "quickNoteFontSize": 15.5, "softWrap": false},
+            "tools": {"recent": ["home", "json", "json", null, "missing", "config", "http", "ua", "regex", "image"]}
+        })).unwrap();
+        assert_eq!(
+            settings.tools.recent,
+            ["json", "config", "http", "ua", "regex"]
+        );
+        assert_eq!(settings.appearance.font_size, 18);
+        assert_eq!(settings.editor.json_font_size, 11);
+        assert_eq!(settings.editor.quick_note_font_size, 16);
+        assert!(!settings.editor.soft_wrap);
+        let invalid: AppSettings = serde_json::from_value(serde_json::json!({
+            "appearance": {"fontSize": null}, "editor": {"jsonFontSize": "16", "quickNoteFontSize": 250},
+            "tools": {"recent": {}}
+        })).unwrap();
+        assert_eq!(invalid.appearance.font_size, 13);
+        assert_eq!(invalid.editor.json_font_size, 14);
+        assert_eq!(invalid.editor.quick_note_font_size, 24);
+        assert!(invalid.tools.recent.is_empty());
     }
 
     #[test]

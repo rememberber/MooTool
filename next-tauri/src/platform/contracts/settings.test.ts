@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { defaultAppSettings, normalizeCloseBehavior, normalizeCustomGroups, normalizeEditorFontName, normalizeEditorSettings, normalizeInterfaceFontFamily, normalizeLayoutSettings, normalizeNetworkSettings, normalizePaneSizes, normalizeDataSettings, normalizeRuntimeSettings, normalizeShortcutSettings, normalizeVaultSettings, SETTINGS_SCHEMA_VERSION, storedPaneSizes } from './settings'
+import { defaultAppSettings, normalizeCloseBehavior, normalizeCustomGroups, normalizeEditorFontName, normalizeEditorSettings, normalizeInterfaceFontFamily, normalizeInterfaceFontSize, normalizeRecentTools, normalizeLayoutSettings, normalizeNetworkSettings, normalizePaneSizes, normalizeDataSettings, normalizeRuntimeSettings, normalizeShortcutSettings, normalizeVaultSettings, SETTINGS_SCHEMA_VERSION, storedPaneSizes } from './settings'
 
 describe('settings contract', () => {
+  it('restores at most five distinct product tools and clamps saved font sizes', () => {
+    expect(normalizeRecentTools(['home', 'json', 'json', null, 'missing', 'config', 'http', 'ua', 'regex', 'image']))
+      .toEqual(['json', 'config', 'http', 'ua', 'regex'])
+    expect(normalizeRecentTools({})).toEqual([])
+    expect([10, 13.6, 21, null].map(normalizeInterfaceFontSize)).toEqual([12, 14, 18, 13])
+    expect(normalizeEditorSettings({ jsonFontSize: 10, quickNoteFontSize: 15.5, softWrap: false }))
+      .toMatchObject({ jsonFontSize: 11, quickNoteFontSize: 16, softWrap: false })
+    expect(normalizeEditorSettings({ jsonFontSize: '16', quickNoteFontSize: 250 }))
+      .toMatchObject({ jsonFontSize: 14, quickNoteFontSize: 24 })
+  })
+
   it('owns the current custom-group schema', () => {
     const settings = defaultAppSettings()
 

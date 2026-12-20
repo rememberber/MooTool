@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::contracts::settings::AppSettings;
+use crate::contracts::shortcuts::{host_platform, native_accelerator, normalize_shortcut};
 
 pub const GLOBAL_SHORTCUT_STATUS_EVENT: &str = "mootool://global-shortcut-status";
 
@@ -30,24 +31,6 @@ pub struct GlobalShortcutStatus {
     pub accelerator: String,
 }
 
-const SPECIAL_KEYS: [&str; 15] = [
-    "Space",
-    "Return",
-    "Tab",
-    "Backspace",
-    "Delete",
-    "Insert",
-    "Home",
-    "End",
-    "PageUp",
-    "PageDown",
-    "Up",
-    "Down",
-    "Left",
-    "Right",
-    "Escape",
-];
-const MODIFIER_ORDER: [&str; 5] = ["Command", "Control", "Alt", "Shift", "Super"];
 const RESERVED_KEYS: [&str; 12] = [
     "K", ",", "C", "V", "X", "A", "Z", "F", "S", "Return", "Shift+F", "Shift+Z",
 ];
@@ -125,7 +108,8 @@ pub fn retry_global_shortcut(
 fn apply_global_shortcut(app: &AppHandle, settings: &AppSettings) -> GlobalShortcutStatus {
     let configured = settings.shortcuts.global_search.clone();
     let enabled = settings.shortcuts.global_search_enabled;
-    let validation = validate_global_shortcut(&configured, host_platform());
+    let validation = validate_configured_shortcut(settings, host_platform());
+    let native = native_accelerator(&validation.accelerator);
     let has_plugin = app.try_state::<GlobalShortcut<Wry>>().is_some();
     let mut active = ACTIVE_ACCELERATOR
         .lock()
@@ -134,15 +118,15 @@ fn apply_global_shortcut(app: &AppHandle, settings: &AppSettings) -> GlobalShort
         && validation.state == GlobalShortcutState::Registered
         && active.as_deref() == Some(validation.accelerator.as_str())
         && has_plugin
-        && app
-            .global_shortcut()
-            .is_registered(validation.accelerator.as_str());
+        && app.global_shortcut().is_registered(native.as_str());
     if same_shortcut {
         return validation;
     }
     if let Some(previous) = active.take()
         && has_plugin
-        && let Err(error) = app.global_shortcut().unregister(previous.as_str())
+        && let Err(error) = app
+            .global_shortcut()
+            .unregister(native_accelerator(&previous).as_str())
     {
         eprintln!("MooTool Next Tauri could not unregister global shortcut: {error}");
     }
@@ -162,10 +146,7 @@ fn apply_global_shortcut(app: &AppHandle, settings: &AppSettings) -> GlobalShort
             validation
         };
     }
-    match app
-        .global_shortcut()
-        .register(validation.accelerator.as_str())
-    {
+    match app.global_shortcut().register(native.as_str()) {
         Ok(()) => {
             *active = Some(validation.accelerator.clone());
             validation
@@ -178,6 +159,21 @@ fn apply_global_shortcut(app: &AppHandle, settings: &AppSettings) -> GlobalShort
             }
         }
     }
+}
+
+fn validate_configured_shortcut(settings: &AppSettings, platform: &str) -> GlobalShortcutStatus {
+    let shortcuts = &settings.shortcuts;
+    let mut status = validate_global_shortcut(&shortcuts.global_search, platform);
+    if status.state == GlobalShortcutState::Registered
+        && [&shortcuts.search, &shortcuts.settings]
+            .iter()
+            .any(|shortcut| {
+                normalize_shortcut(shortcut, platform).as_ref() == Some(&status.accelerator)
+            })
+    {
+        status.state = GlobalShortcutState::Conflict;
+    }
+    status
 }
 
 pub fn validate_global_shortcut(value: &str, platform: &str) -> GlobalShortcutStatus {
@@ -205,120 +201,52 @@ pub fn validate_global_shortcut(value: &str, platform: &str) -> GlobalShortcutSt
     }
 }
 
-fn normalize_shortcut(value: &str, platform: &str) -> Option<String> {
-    if value.len() > 160 {
-        return None;
-    }
-    let mut parts = value
-        .split('+')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>();
-    if parts.len() < 2 || parts.len() != value.split('+').count() {
-        return None;
-    }
-    let raw_key = parts.pop()?;
-    let key = canonical_key(raw_key)?;
-    let mut modifiers = Vec::with_capacity(parts.len());
-    for part in parts {
-        let modifier = canonical_modifier(part)?;
-        let modifier = match modifier {
-            "CommandOrControl" => {
-                if platform == "darwin" {
-                    "Command"
-                } else {
-                    "Control"
-                }
-            }
-            "Super" if platform == "darwin" => "Command",
-            other => other,
-        };
-        modifiers.push(modifier);
-    }
-    if modifiers.len()
-        != modifiers
-            .iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len()
-        || !modifiers.iter().any(|modifier| *modifier != "Shift")
-        || (platform != "darwin" && modifiers.contains(&"Command"))
-    {
-        return None;
-    }
-    modifiers.sort_by_key(|modifier| {
-        MODIFIER_ORDER
-            .iter()
-            .position(|candidate| candidate == modifier)
-            .unwrap_or(usize::MAX)
-    });
-    modifiers.push(key.as_str());
-    Some(modifiers.join("+"))
-}
-
-fn canonical_modifier(part: &str) -> Option<&'static str> {
-    match part.to_ascii_lowercase().as_str() {
-        "commandorcontrol" | "cmdorctrl" => Some("CommandOrControl"),
-        "command" | "cmd" => Some("Command"),
-        "control" | "ctrl" => Some("Control"),
-        "alt" | "option" => Some("Alt"),
-        "shift" => Some("Shift"),
-        "super" | "win" | "meta" => Some("Super"),
-        _ => None,
-    }
-}
-
-fn canonical_key(raw: &str) -> Option<String> {
-    let mut characters = raw.chars();
-    let character = characters.next()?;
-    if characters.next().is_none() && character.is_ascii_alphanumeric() {
-        return Some(character.to_ascii_uppercase().to_string());
-    }
-    if let Some(number) = raw
-        .strip_prefix('F')
-        .or_else(|| raw.strip_prefix('f'))
-        .filter(|number| {
-            !number.is_empty()
-                && !number.starts_with('0')
-                && number.chars().all(|character| character.is_ascii_digit())
-        })
-    {
-        let value = number.parse::<u8>().ok()?;
-        if (1..=24).contains(&value) {
-            return Some(format!("F{value}"));
-        }
-    }
-    if let Some(key) = SPECIAL_KEYS
-        .iter()
-        .find(|key| key.eq_ignore_ascii_case(raw))
-    {
-        return Some((*key).to_string());
-    }
-    if characters_consumed(raw)
-        && matches!(
-            raw,
-            "," | "." | "/" | ";" | "[" | "]" | "\\" | "'" | "`" | "=" | "-"
-        )
-    {
-        return Some(raw.to_string());
-    }
-    None
-}
-
-fn characters_consumed(value: &str) -> bool {
-    value.chars().nth(1).is_none()
-}
-
-fn host_platform() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "darwin"
-    } else {
-        "other"
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{GlobalShortcutState, validate_global_shortcut};
+    use super::{
+        GlobalShortcutState, Shortcut, validate_configured_shortcut, validate_global_shortcut,
+    };
+    use crate::contracts::settings::AppSettings;
+    use crate::contracts::shortcuts::native_accelerator;
+
+    #[test]
+    fn electron_combinations_survive_settings_and_native_parsing() {
+        let mut settings = AppSettings::default();
+        for (input, expected) in [
+            ("Shift + CmdOrCtrl + Up", "CommandOrControl+Shift+ArrowUp"),
+            ("Ctrl+Return", "Control+Enter"),
+            ("Alt+ArrowLeft", "Alt+Left"),
+            ("option+Enter", "Alt+Enter"),
+            ("Alt+F24", "Alt+F24"),
+            ("Win+Shift+Space", "Super+Shift+Space"),
+        ] {
+            settings.shortcuts.global_search = input.into();
+            settings.validate().unwrap();
+            assert_eq!(
+                native_accelerator(input).parse::<Shortcut>().unwrap(),
+                expected.parse::<Shortcut>().unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn configured_shortcuts_conflict_even_with_different_key_names_or_order() {
+        let mut settings = AppSettings::default();
+        settings.shortcuts.search = "Shift+Control+ArrowLeft".into();
+        settings.shortcuts.settings = "Alt+Enter".into();
+        for input in ["Ctrl+Shift+Left", "Option+Return"] {
+            settings.shortcuts.global_search = input.into();
+            assert_eq!(
+                validate_configured_shortcut(&settings, "darwin").state,
+                GlobalShortcutState::Conflict
+            );
+        }
+        settings.shortcuts.global_search = "Ctrl+Alt+Down".into();
+        assert_eq!(
+            validate_configured_shortcut(&settings, "darwin").state,
+            GlobalShortcutState::Registered
+        );
+    }
 
     #[test]
     fn normalizes_the_electron_default_global_shortcut() {
