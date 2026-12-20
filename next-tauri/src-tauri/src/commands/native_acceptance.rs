@@ -1315,24 +1315,32 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
     let bitmap_path = app
         .state::<NativeAcceptanceConfig>()
         .data_root
-        .join("gallery-sample.bmp");
+        .join("gallery sample.bmp");
     image::RgbImage::from_pixel(18, 12, image::Rgb([0x44, 0x55, 0x66]))
         .save(&bitmap_path)
         .map_err(|error| error.to_string())?;
+    let invalid = bitmap_path.with_file_name("invalid.png");
+    fs::write(&invalid, b"not an image").map_err(|error| error.to_string())?;
     let imported = super::images::import_image_files(
         app.clone(),
         app.state::<LocalDataRepository>(),
-        vec![bitmap_path.display().to_string()],
+        vec![
+            bitmap_path.display().to_string(),
+            invalid.display().to_string(),
+            bitmap_path.display().to_string(),
+        ],
     )
     .map_err(|error| error.to_string())?;
     require(
-        imported.len() == 1
+        imported.len() == 2
+            && imported[0].name == "gallery_sample.bmp"
+            && imported[1].name == "gallery_sample-2.bmp"
             && imported[0].mime_type == "image/bmp"
             && imported[0].width == 18
             && imported[0].height == 12,
         "native image import did not preserve BMP metadata",
     )?;
-    tool.eval("void window.__TAURI_INTERNALS__.invoke('pin_image_assets', { names: ['gallery-sample.bmp'] })")
+    tool.eval("void window.__TAURI_INTERNALS__.invoke('pin_image_assets', { names: ['gallery_sample.bmp'] })")
         .map_err(|error| error.to_string())?;
     let pin = visible_window(app, "pinned-image-").await?;
     let pinned_view = app
@@ -1341,7 +1349,7 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
     require(
         wait_for_webview_predicate(
             &pinned_view,
-            r#"document.querySelector('img[alt="gallery-sample.bmp"]')?.naturalWidth === 18"#,
+            r#"document.querySelector('img[alt="gallery_sample.bmp"]')?.naturalWidth === 18"#,
         )
         .await?,
         "the native WebView failed to decode the pinned bitmap",
@@ -1383,6 +1391,32 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
                 && item.height == 17
         }),
         "pasting an image did not persist its dimensions in the library",
+    )?;
+
+    tool.eval("document.querySelector('[data-image-action=save]').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&tool, "!!document.querySelector('dialog[open] input')").await?,
+        "saving the pasted image did not open the filename prompt",
+    )?;
+    tool.eval(r#"(() => {
+        const input = document.querySelector('dialog[open] input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'gallery copy.JPEG');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        requestAnimationFrame(() => document.querySelector('dialog[open] button[type=submit]').click());
+    })()"#).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&tool,
+            r#"document.querySelector('.image-preview img[alt="gallery_copy.JPEG"]')?.src.startsWith('data:image/jpeg;base64,')"#
+        ).await?,
+        "saving a PNG as JPEG did not display a JPEG snapshot",
+    )?;
+    let saved = repository
+        .get_image_asset("gallery_copy.JPEG")?
+        .ok_or("missing saved JPEG")?;
+    require(
+        saved.mime_type == "image/jpeg" && saved.width == 31 && saved.height == 17,
+        "saving as JPEG did not preserve the original dimensions",
     )
 }
 

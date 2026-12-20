@@ -4618,6 +4618,75 @@ test('image gallery imports BMP copies and zooms around the preview pointer', as
   await expect(library.getByRole('checkbox', { name: 'Select sample-2.bmp', exact: true })).toBeVisible()
 })
 
+test('image import skips unreadable items and numbers long duplicate names without losing their extensions', async ({ page }) => {
+  await page.goto('/?surface=image')
+  const png = await page.evaluate(() => document.createElement('canvas').toDataURL())
+  const file = { name: '图'.repeat(83) + '.png', mimeType: 'image/png', buffer: Buffer.from(png.split(',')[1], 'base64') }
+  await page.locator('input[type=file]').setInputFiles([
+    file,
+    { ...file, name: 'skipped.txt' },
+    { ...file, name: 'damaged.png', buffer: Buffer.from('invalid') },
+    file, file
+  ])
+  const gallery = page.locator('.image-library')
+  await expect(gallery.locator('article')).toHaveCount(3)
+  await expect(gallery.getByRole('checkbox', { name: 'Select ' + file.name, exact: true })).toBeChecked()
+  await expect(gallery.locator('strong', { hasText: '图'.repeat(83) + '-3.png' })).toHaveCount(1)
+  await gallery.getByRole('button', { name: 'Rename', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox').fill('图'.repeat(83) + '-2.png')
+  await dialog.getByRole('textbox').press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('already exists')
+  await page.keyboard.press('Escape')
+  await expect(gallery.locator('article')).toHaveCount(3)
+})
+
+test('image save converts the pixels, rename preserves the format and Base64 uses PNG snapshots', async ({ page }) => {
+  await page.goto('/?surface=image')
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 24
+    canvas.height = 16
+    return canvas.toDataURL()
+  })
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'original image.png', mimeType: 'image/png', buffer: Buffer.from(png.split(',')[1], 'base64')
+  })
+  const preview = page.locator('.image-preview img')
+  const gallery = page.locator('.image-library')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const dialog = page.getByRole('dialog')
+  await expect(preview).toHaveAttribute('alt', 'original_image.png')
+  await button('Save').click()
+  await dialog.getByRole('textbox').fill('photo copy.JPEG')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(preview).toHaveAttribute('alt', 'photo_copy.JPEG')
+  const jpeg = await preview.getAttribute('src')
+  expect(jpeg).toMatch(/^data:image\/jpeg;base64,\/9j\//)
+  await expect(gallery.getByRole('button', { name: /photo_copy.JPEG/ })).toContainText('24 × 16')
+  await expect(gallery.getByRole('button', { name: /original_image.png/ })).toBeVisible()
+  await button('Rename').click()
+  await dialog.getByRole('textbox').fill('new.png')
+  await dialog.getByRole('textbox').press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('Use Save')
+  await dialog.getByRole('textbox').fill('renamed')
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click()
+  await expect(preview).toHaveAttribute('alt', 'renamed.jpeg')
+  await expect(preview).toHaveAttribute('src', jpeg!)
+  await button('To Base64').click()
+  const output = dialog.getByRole('textbox')
+  await expect(output).toHaveValue(/^data:image\/png;base64,iVBOR/)
+  await dialog.getByRole('checkbox').uncheck()
+  await expect(output).toHaveValue(/^iVBOR/)
+  await page.keyboard.press('Escape')
+  await button('Import Base64').click()
+  await dialog.getByRole('textbox').fill(jpeg!.split(',')[1])
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(preview).toHaveAttribute('alt', /^Base64-.*\.png$/)
+  await expect(preview).toHaveAttribute('src', /^data:image\/png;base64,iVBOR/)
+  await expect(gallery.locator('article')).toHaveCount(3)
+})
+
 test('image processing shows batch results and continues after a file fails', async ({ page }) => {
   await page.route('**/src/platform/api/ocrApi.ts', async (route) => {
     const response = await route.fetch()
@@ -4728,17 +4797,17 @@ test('image OCR edits, copies and saves text, and cancels without applying late 
 })
 
 test('screenshot OCR opens the captured region without adding a gallery image', async ({ page }) => {
-  await page.route('**/src/features/image/ImageSurface.tsx', async (route) => {
+  await page.route(url => url.pathname === '/src/features/image/ImageSurface.tsx', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: (await response.text()).replace(/const desktop = Boolean\(window\.__TAURI_INTERNALS__\)/, 'const desktop = true') })
   })
-  await page.route('**/src/platform/api/ocrApi.ts', async (route) => {
+  await page.route(url => url.pathname === '/src/platform/api/ocrApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       ocrApi.status = async () => ({ available: true, engine: 'apple-vision', languages: ['auto'], reason: null });
     ` })
   })
-  await page.route('**/src/platform/api/nativeDesktopApi.ts', async (route) => {
+  await page.route(url => url.pathname === '/src/platform/api/nativeDesktopApi.ts', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
       nativeDesktopApi.captureScreenRegion = async () => {
@@ -6468,6 +6537,8 @@ test('Screen picker copies the pixel under the pointer and supports right-click 
   const result = () => page.evaluate(() => sessionStorage.getItem('screen-pick-fixture'))
   await page.goto('/?surface=color-picker')
   await expect(page.locator('.screen-color-picker > img')).toBeVisible()
+  await page.locator('.screen-color-picker').dispatchEvent('click', { button: 1, clientX: 10, clientY: 10 })
+  expect(await result()).toBeNull()
   await page.mouse.move(600, 250)
   await expect(page.locator('.screen-color-picker__preview')).toContainText('#ABCDEF')
   await expect(page.locator('.screen-color-picker__preview')).toContainText('RGB 171, 205, 239')
@@ -6966,6 +7037,34 @@ test('QR compact panels retain generation settings and do not save failed scans'
   await expect(page.getByRole('textbox', { name: 'Recognition result' })).toHaveText('Keep this draft')
   await page.getByRole('tab', { name: 'History' }).click()
   await expect(page.locator('.qrcode-history article')).toHaveCount(2)
+})
+
+test('QR uses decoded snapshots for logos and scans and preserves them after an invalid selection', async ({ page }) => {
+  await page.goto('/?surface=qrcode')
+  const inputs = page.locator('input[type=file]')
+  const invalid = { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not an image') }
+  const jpeg = await page.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg'))
+  const image = { name: 'logo.JPEG', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg.split(',')[1], 'base64') }
+  await expect(inputs.first()).toHaveAttribute('accept', '.png,.jpg,.jpeg,.gif,.bmp,.webp')
+  await inputs.first().setInputFiles(image)
+  const logo = page.locator('.qrcode-logo-option button').first()
+  await expect(logo).toHaveText(image.name)
+  await inputs.first().setInputFiles(invalid)
+  await expect(page.getByRole('alert')).toContainText('Choose a readable')
+  await expect(logo).toHaveText(image.name)
+  await page.locator('.toast--error .toast__dismiss').click()
+  await page.getByRole('tab', { name: 'Recognize' }).click()
+  await inputs.nth(1).setInputFiles(image)
+  const preview = page.getByRole('img', { name: image.name })
+  await expect(preview).toHaveAttribute('src', /^data:image\/png;base64,/)
+  await expect(page.getByRole('alert')).toContainText('No QR Code')
+  await page.locator('.toast--error .toast__dismiss').click()
+  await inputs.nth(1).setInputFiles(invalid)
+  await expect(page.getByRole('alert')).toContainText('Choose a readable')
+  await expect(preview).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Recognize QR code', exact: true })).toBeEnabled()
+  await page.getByRole('tab', { name: 'History' }).click()
+  await expect(page.locator('.qrcode-history-empty')).toHaveText('No history yet')
 })
 
 test('QR history restores the generated settings and detaches the previous scan image', async ({ page }) => {

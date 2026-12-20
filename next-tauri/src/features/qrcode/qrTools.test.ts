@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { QrToolError, defaultQrOptions, generateQrPngDataUrl, generateQrSvg, normalizeQrSize, svgDataUrl } from './qrTools'
+import { QrToolError, defaultQrOptions, generateQrPngDataUrl, generateQrSvg, normalizeQrSize, readQrImage, svgDataUrl } from './qrTools'
 
 describe('QR code tools', () => {
+  it('checks image format and the Electron size limit before decoding a logo or scan', async () => {
+    const image = { name: 'code.png', type: 'image/png', size: 1 }
+    await expectQrError(readQrImage({ ...image, size: 100 * 1024 * 1024 + 1 } as File), 'imageLimit')
+    await expectQrError(readQrImage({ ...image, size: 0 } as File), 'imageType')
+    await expectQrError(readQrImage({ ...image, name: 'code.svg' } as File), 'imageType')
+    await expectQrError(readQrImage({ ...image, type: 'image/svg+xml' } as File), 'imageType')
+  })
+
   it('generates a deterministic SVG QR symbol', async () => {
     const svg = await generateQrSvg('https://mootool.app/?from=tauri', defaultQrOptions)
     expect(svg).toContain('<svg')

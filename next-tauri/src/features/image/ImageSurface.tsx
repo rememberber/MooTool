@@ -51,7 +51,9 @@ import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
 import {
   compressImage,
+  encodeLibraryImage,
   ensureImageDataUrl,
+  imageLibraryName,
   resizeImage,
   ImageToolError,
   imageDimensions,
@@ -136,6 +138,7 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   const [cancellingBatch, setCancellingBatch] = useState(false)
   const batchController = useRef<AbortController | undefined>(undefined)
   const [base64Input, setBase64Input] = useState('')
+  const [base64Output, setBase64Output] = useState<{ name: string; dataUrl: string }>()
   const [base64DataUrl, setBase64DataUrl] = useState(true)
   const [nativeDragActive, setNativeDragActive] = useState(false)
   const [pinning, setPinning] = useState(false)
@@ -148,9 +151,8 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   const ocrHint = !ocrStatus ? t('ocr.working') : ocrStatus.available ? t('ocr.local') : ocrStatus.component ? t('ocr.component.title') : t(`ocr.unavailable.${ocrStatus.reason ?? 'component'}`)
   const noticeText = 'raw' in notice ? notice.raw : t(notice.key, notice.values)
   const noticeVisible = 'raw' in notice || notice.key !== 'notice.ready'
-  const base64ExportValue = current
-    ? base64DataUrl ? current.dataUrl : current.dataUrl.slice(current.dataUrl.indexOf(',') + 1)
-    : ''
+  const snapshotUrl = base64Output?.dataUrl ?? ''
+  const base64ExportValue = base64DataUrl ? snapshotUrl : snapshotUrl.slice(snapshotUrl.indexOf(',') + 1)
 
   const load = useCallback(async (preferredName?: string, preserveSelection = false) => {
     const library = ++libraryRevision.current
@@ -286,15 +288,26 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   async function importFiles(files: File[]) {
     if (!files.length || busy || batchController.current) return
     setBusy(true)
-    let first = ''
+    let firstError: unknown
+    const names: string[] = []
     try {
       for (const file of files.slice(0, 50)) {
-        const image = await readImportFile(file)
+        let image
+        try {
+          if (!/\.(?:png|jpe?g|gif|webp|bmp)$/i.test(file.name)) {
+            throw new ImageLocalizedError('error.unsupportedFormat', { file: file.name })
+          }
+          image = await readImportFile(file)
+        } catch (cause) {
+          firstError ??= cause
+          continue
+        }
         const saved = await imageApi.save({ name: file.name, ...image, createOnly: true })
-        first ||= saved.name
+        names.push(saved.name)
       }
-      await load(first)
-      const count = Math.min(files.length, 50)
+      if (!names.length) throw firstError
+      await load(names[0])
+      const count = names.length
       succeed('notice.imported', { count })
       recordOperation(t('operation.import'), t('operation.imageCount', { count }), 'success')
     } catch (cause) { fail(cause) } finally { setBusy(false) }
@@ -306,9 +319,9 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
     setBusy(true)
     try {
       const image = file ? await readImportFile(file) : await readSystemImage()
-      const mimeType = image.dataUrl.split(';', 1)[0].slice('data:'.length)
-      const name = `Untitled-${timestamp()}.${mimeExtension(mimeType)}`
-      const saved = await imageApi.save({ name, ...image, createOnly: true })
+      const name = 'Untitled-' + timestamp() + '.png'
+      const snapshot = image.dataUrl.startsWith('data:image/png;') ? image : await encodeLibraryImage(image.dataUrl)
+      const saved = await imageApi.save({ name, ...snapshot, createOnly: true })
       await load(saved.name)
       succeed('notice.clipboardImported')
       recordOperation(t('operation.clipboardImport'), `${image.width}×${image.height}`, 'success')
@@ -422,14 +435,23 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   async function importBase64() {
     setBusy(true)
     try {
-      const dataUrl = ensureImageDataUrl(base64Input)
-      const dimensions = await imageDimensions(dataUrl)
-      const mimeType = dataUrl.match(/^data:([^;]+)/)?.[1] ?? 'image/png'
-      const saved = await imageApi.save({ name: `Base64-${timestamp()}.${mimeExtension(mimeType)}`, dataUrl, ...dimensions, createOnly: true })
+      const name = 'Base64-' + timestamp() + '.png'
+      const snapshot = await encodeLibraryImage(ensureImageDataUrl(base64Input))
+      const saved = await imageApi.save({ name, ...snapshot, createOnly: true })
       setPanel(null)
       setBase64Input('')
       await load(saved.name)
       succeed('notice.base64Imported')
+    } catch (cause) { fail(cause) } finally { setBusy(false) }
+  }
+
+  async function exportBase64() {
+    if (!current || busy) return
+    setBusy(true)
+    try {
+      const output = current.mimeType === 'image/png' ? current.dataUrl : (await encodeLibraryImage(current.dataUrl)).dataUrl
+      setBase64Output({ name: current.name, dataUrl: output })
+      openPanel('base64-export')
     } catch (cause) { fail(cause) } finally { setBusy(false) }
   }
 
@@ -442,9 +464,9 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   }
 
   async function saveBase64() {
-    if (!current || !base64ExportValue) return
+    if (!base64Output || !base64ExportValue) return
     try {
-      const stem = current.name.replace(/\.[^.]+$/, '')
+      const stem = base64Output.name.replace(/\.[^.]+$/, '')
       const path = await userFilesApi.exportText(`${stem}.base64.txt`, base64ExportValue)
       if (path) succeed('notice.base64Exported', { path })
     } catch (cause) { fail(cause) }
@@ -579,31 +601,34 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
     } catch (cause) { fail(cause) }
   }
 
-  async function renameCurrent() {
-    if (!current) return
-    const nextName = await dialog.prompt(t('prompt.rename'), current.name)
-    if (!nextName || nextName === current.name) return
-    try {
-      const renamed = await imageApi.rename(current.name, nextName)
-      await load(renamed.name)
-      succeed('notice.renamed')
-    } catch (cause) { fail(cause) }
-  }
-
-  async function saveCurrent() {
-    if (!current) return
-    const name = (await dialog.prompt(t('prompt.save'), current.name))?.trim()
-    if (!name) return
-    try {
-      const { dataUrl, width, height } = current
-      const saved = await imageApi.save({ name, dataUrl, width, height, createOnly: name !== current.name })
-      await load(saved.name)
-      succeed('notice.saved')
-    } catch (cause) { fail(cause) }
+  async function nameImage(action: 'rename' | 'save') {
+    if (!current || busy) return
+    const rename = action === 'rename'
+    const label = t(rename ? 'action.rename' : 'action.save')
+    await dialog.prompt(t(rename ? 'prompt.rename' : 'prompt.save'), current.name, {
+      title: label, confirmLabel: label,
+      async submit(value) {
+        try {
+          const name = imageLibraryName(value, rename ? current.name : undefined)
+          if (rename && name === current.name) return
+          if (rename && assets.some(asset => asset.name === name)) throw new Error(t('error.nameExists'))
+          const saved = rename
+            ? await imageApi.rename(current.name, name)
+            : await imageApi.save({
+              name, ...await encodeLibraryImage(current.dataUrl, name), createOnly: name !== current.name
+            })
+          await load(saved.name)
+          succeed(rename ? 'notice.renamed' : 'notice.saved')
+        } catch (cause) {
+          if (cause instanceof ImageToolError) throw new Error(t(`error.${cause.code}`))
+          throw cause
+        }
+      }
+    })
   }
 
   async function deleteSelected() {
-    if (!processingNames.length || !await dialog.confirm(t('confirm.delete', { count: processingNames.length }), { dangerous: true })) return
+    if (!processingNames.length || !await dialog.confirm(t('confirm.delete', { count: processingNames.length }), { dangerous: true, confirmLabel: t('action.delete') })) return
     try {
       await imageApi.delete(processingNames)
       setCurrent(undefined)
@@ -653,7 +678,10 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   }
 
   function closePanel() {
-    if (!busy) setPanel(null)
+    if (busy) return
+    setPanel(null)
+    setBase64Output(undefined)
+    setBase64Input('')
   }
 
   const batchProps = { busy, count: processingNames.length, onClose: closePanel }
@@ -694,9 +722,9 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
         <button type="button" data-priority="secondary" aria-label={t('action.compress')} title={t('action.compress')} disabled={!processingNames.length || busy} onClick={() => openPanel('compress')}><Minimize2 /><span>{t('action.compress')}</span></button>
         <button type="button" data-priority="extra" aria-label={t('action.watermark')} title={t('action.watermark')} disabled={!processingNames.length || busy} onClick={() => openPanel('watermark')}><Type /><span>{t('action.watermark')}</span></button>
         <span className="toolbar-divider" aria-hidden="true" />
-        <button type="button" data-priority="primary" aria-label={t('action.save')} title={t('action.save')} disabled={!current || busy} onClick={() => void saveCurrent()}><Save /><span>{t('action.save')}</span></button>
+        <button type="button" data-priority="primary" data-image-action="save" aria-label={t('action.save')} title={t('action.save')} disabled={!current || busy} onClick={() => void nameImage('save')}><Save /><span>{t('action.save')}</span></button>
         <button type="button" data-priority="primary" aria-label={t('action.copy')} title={t('action.copy')} disabled={!current} onClick={() => void copyImage()}><ClipboardCopy /><span>{t('action.copy')}</span></button>
-        <button type="button" data-priority="extra" aria-label={t('action.exportBase64')} title={t('action.exportBase64')} disabled={!current || busy} onClick={() => openPanel('base64-export')}><Upload /><span>{t('action.exportBase64')}</span></button>
+        <button type="button" data-priority="extra" aria-label={t('action.exportBase64')} title={t('action.exportBase64')} disabled={!current || busy} onClick={() => void exportBase64()}><Upload /><span>{t('action.exportBase64')}</span></button>
       </div>
       <section className="image-layout">
         {nativeDragActive && <div className="image-drop-overlay"><Upload /><strong>{t('drop.title')}</strong><span>{t('drop.hint')}</span></div>}
@@ -718,7 +746,7 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
             )) : <div className="image-library-empty">{t('library.empty')}</div>}
           </div>
           <footer>
-            <button type="button" disabled={!current} aria-label={t('action.rename')} title={t('action.rename')} onClick={() => void renameCurrent()}><Pencil /></button>
+            <button type="button" disabled={!current} aria-label={t('action.rename')} title={t('action.rename')} onClick={() => void nameImage('rename')}><Pencil /></button>
             <button type="button" disabled={!processingNames.length} aria-label={t('action.export')} title={t('action.export')} onClick={() => void exportSelected()}><Download /></button>
             <button className="image-delete-button" type="button" disabled={!processingNames.length} aria-label={t('action.delete')} title={t('action.delete')} onClick={() => void deleteSelected()}><Trash2 /></button>
           </footer>
@@ -878,14 +906,6 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
     image.onerror = () => reject(new ImageLocalizedError('error.decode'))
     image.src = dataUrl
   })
-}
-
-function mimeExtension(mimeType: string): string {
-  if (mimeType === 'image/jpeg') return 'jpg'
-  if (mimeType === 'image/webp') return 'webp'
-  if (mimeType === 'image/gif') return 'gif'
-  if (mimeType === 'image/bmp') return 'bmp'
-  return 'png'
 }
 
 function timestamp(): string {

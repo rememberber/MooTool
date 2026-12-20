@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { imageFileName } from '../../shared/imageFileName'
 import type { ImageApi, ImageAsset, ImageAssetSummary, ImageBatchProgress, ImageVectorizeResult } from '../contracts/image'
 
 const previewAssets = new Map<string, ImageAsset>()
@@ -73,20 +74,19 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
           : `${stem}.${extension}`
         let name = normalized
         if (input.createOnly) {
-          const parts = normalized.match(/^(.*?)(\.[^.]+)$/)
-          const base = parts?.[1] ?? normalized
-          const ext = parts?.[2] ?? ''
-          for (let index = 1; previewAssets.has(name); index += 1) {
-            const suffix = `-${index + 1}`
-            name = `${base.slice(0, 160 - suffix.length - ext.length)}${suffix}${ext}`
-          }
+          const ext = normalized.slice(stem.length)
+          let index = 1
+          do {
+            name = imageFileName(stem, ext, index++)
+          } while (previewAssets.has(name))
         }
+        const payload = input.dataUrl.split(',')[1] ?? ''
         const summary: ImageAssetSummary = {
           name,
           mimeType,
           width: input.width,
           height: input.height,
-          sizeBytes: Math.floor((input.dataUrl.split(',')[1]?.length ?? 0) * 0.75),
+          sizeBytes: Math.floor(payload.replace(/=+$/, '').length * 0.75),
           updatedAt: Date.now()
         }
         previewAssets.set(summary.name, { ...summary, dataUrl: input.dataUrl })
@@ -113,6 +113,7 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
       rename: async (name, nextName) => {
         const asset = previewAssets.get(name)
         if (!asset) throw new Error('图片不存在')
+        if (nextName !== name && previewAssets.has(nextName)) throw new Error('Image name already exists')
         previewAssets.delete(name)
         const renamed = { ...asset, name: nextName, updatedAt: Date.now() }
         previewAssets.set(nextName, renamed)

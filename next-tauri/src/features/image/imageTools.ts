@@ -1,7 +1,10 @@
+import { imageFileName } from '../../shared/imageFileName'
+import { rasterSnapshot } from '../../shared/rasterImage'
+
 export type ImageFormat = 'auto' | 'png' | 'jpeg'
 export type ImageOutputMode = 'keep' | 'overwrite'
 export type WatermarkPosition = 'top-left' | 'top-right' | 'center' | 'bottom-left' | 'bottom-right' | 'tile'
-export type ImageToolErrorCode = 'invalidBase64' | 'watermarkText' | 'imageRead' | 'canvas' | 'resizeInvalid' | 'resizeTooLarge'
+export type ImageToolErrorCode = 'invalidName' | 'renameFormat' | 'invalidBase64' | 'watermarkText' | 'imageRead' | 'canvas' | 'resizeInvalid' | 'resizeTooLarge'
 
 export class ImageToolError extends Error {
   constructor(readonly code: ImageToolErrorCode) {
@@ -86,6 +89,33 @@ export async function resizeImage(dataUrl: string, options: ResizeImageOptions):
   const source = geometry.source
   context.drawImage(image, source.x, source.y, source.width, source.height, 0, 0, geometry.width, geometry.height)
   return canvas.toDataURL(mime, 0.92)
+}
+
+export function imageLibraryName(input: string, sourceName?: string): string {
+  const requested = input.trim()
+  if (!requested || requested.startsWith('.') || /[\\/\0]/.test(requested)) throw new ImageToolError('invalidName')
+  const dot = requested.lastIndexOf('.')
+  const stem = dot < 0 ? requested : requested.slice(0, dot)
+  const ext = dot < 0 ? '' : requested.slice(dot)
+  if (ext && !/^\.(?:png|jpe?g|gif|bmp|webp)$/i.test(ext)) throw new ImageToolError('invalidName')
+  let suffix = /^\.jpe?g$/i.test(ext) ? ext : '.png'
+  if (sourceName) {
+    const original = sourceName.match(/\.[^.]+$/)?.[0] ?? '.png'
+    // A rename must keep the actual encoding. Only a save converts pixels.
+    if (ext && ext.toLowerCase() !== original.toLowerCase() && ![ext, original].every(value => /^\.jpe?g$/i.test(value))) {
+      throw new ImageToolError('renameFormat')
+    }
+    suffix = ext || original.toLowerCase()
+  }
+  return imageFileName(stem, suffix)
+}
+
+export async function encodeLibraryImage(dataUrl: string, name = 'image.png') {
+  try {
+    return await rasterSnapshot(dataUrl, /\.jpe?g$/i.test(name) ? 'image/jpeg' : 'image/png')
+  } catch {
+    throw new ImageToolError('imageRead')
+  }
 }
 
 export function processedImageName(name: string, suffix: 'compressed' | 'watermarked' | 'resized', format: ImageFormat = 'auto'): string {

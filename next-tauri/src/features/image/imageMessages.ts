@@ -4,6 +4,9 @@ export const imageMessages = defineMessages({
   'zh-CN': {
     'action.save': '保存',
     'prompt.save': '输入图片文件名',
+    'error.invalidName': '请输入有效的图片文件名。',
+    'error.renameFormat': '重命名不能改变图片格式，请用保存转换格式。',
+    'error.nameExists': '此图片名称已存在。',
     'notice.saved': '图片已保存',
     'library.select': '选择 {name}',
     'dialog.close': '关闭',
@@ -152,6 +155,9 @@ export const imageMessages = defineMessages({
   'en-US': {
     'action.save': 'Save',
     'prompt.save': 'Enter an image filename',
+    'error.invalidName': 'Enter a valid image filename.',
+    'error.renameFormat': 'Use Save to change the image format instead of renaming it.',
+    'error.nameExists': 'An image with this name already exists.',
     'notice.saved': 'Image saved',
     'library.select': 'Select {name}',
     'dialog.close': 'Close',
@@ -300,6 +306,9 @@ export const imageMessages = defineMessages({
   'ja-JP': {
     'action.save': '保存',
     'prompt.save': '画像のファイル名を入力',
+    'error.invalidName': '有効な画像ファイル名を入力してください。',
+    'error.renameFormat': '画像形式を変更するには「保存」を使用してください。',
+    'error.nameExists': 'この名前の画像は既に存在します。',
     'notice.saved': '画像を保存しました',
     'library.select': '{name} を選択',
     'dialog.close': '閉じる',

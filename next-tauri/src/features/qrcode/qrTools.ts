@@ -1,6 +1,7 @@
 import { BrowserQRCodeReader } from '@zxing/browser'
 import { DecodeHintType } from '@zxing/library'
 import QRCode from 'qrcode'
+import { rasterSnapshot } from '../../shared/rasterImage'
 
 export type QrErrorCorrection = 'L' | 'M' | 'Q' | 'H'
 export type QrToolErrorCode = 'empty' | 'contentLimit' | 'generate' | 'imageType' | 'imageLimit' | 'notFound' | 'size' | 'margin' | 'color'
@@ -87,9 +88,19 @@ export function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
-export async function decodeQrImage(file: File): Promise<string> {
-  const dataUrl = await readQrLogo(file)
-  return recognizeQrDataUrl(dataUrl)
+export const qrImageAccept = '.png,.jpg,.jpeg,.gif,.bmp,.webp'
+
+export async function readQrImage(file: File): Promise<string> {
+  if (file.size > 100 * 1024 * 1024) throw new QrToolError('imageLimit')
+  if (!file.size || !/\.(?:png|jpe?g|gif|bmp|webp)$/i.test(file.name) ||
+      (file.type && !/^image\/(?:png|jpe?g|gif|bmp|x-ms-bmp|webp)$/i.test(file.type))) {
+    throw new QrToolError('imageType')
+  }
+  try {
+    return (await rasterSnapshot(file)).dataUrl
+  } catch {
+    throw new QrToolError('imageType')
+  }
 }
 
 export async function recognizeQrDataUrl(dataUrl: string): Promise<string> {
@@ -114,17 +125,6 @@ export async function recognizeQrDataUrl(dataUrl: string): Promise<string> {
       throw new QrToolError('notFound')
     }
   }
-}
-
-export function readQrLogo(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) throw new Error('Unable to read image')
-  if (file.size > 100 * 1024 * 1024) throw new Error('Image exceeds 100 MB limit')
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new QrToolError('imageType'))
-    reader.readAsDataURL(file)
-  })
 }
 
 function validateContent(value: string): string {

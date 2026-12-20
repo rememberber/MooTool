@@ -80,11 +80,21 @@ pub fn import_image_files(
     }
     let directory = image_directory(&app)?;
     let mut imported = Vec::with_capacity(paths.len());
+    let mut skipped = None;
     for value in paths {
         let path = PathBuf::from(value);
         if !path.is_absolute() {
             rollback_imported_images(&app, &repository, &imported);
             return Err("dropped image paths must be absolute".into());
+        }
+        let supported = path.extension().is_some_and(|ext| {
+            IMAGE_FILE_EXTENSIONS
+                .iter()
+                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+        });
+        if !supported {
+            skipped.get_or_insert_with(|| "unsupported image extension".to_string());
+            continue;
         }
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -98,8 +108,10 @@ pub fn import_image_files(
             || metadata.len() == 0
             || metadata.len() > MAX_IMAGE_BYTES as u64
         {
-            rollback_imported_images(&app, &repository, &imported);
-            return Err("dropped image must be a regular 1 byte to 20 MiB file".into());
+            skipped.get_or_insert_with(|| {
+                "dropped image must be a regular 1 byte to 20 MiB file".to_string()
+            });
+            continue;
         }
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
@@ -111,8 +123,8 @@ pub fn import_image_files(
         let (mime_type, width, height) = match inspect_image_bytes(&bytes) {
             Ok(info) => info,
             Err(error) => {
-                rollback_imported_images(&app, &repository, &imported);
-                return Err(error.into());
+                skipped.get_or_insert(error);
+                continue;
             }
         };
         let requested_name = match path.file_name().and_then(|value| value.to_str()) {
@@ -136,6 +148,11 @@ pub fn import_image_files(
                 return Err(error.into());
             }
         }
+    }
+    if imported.is_empty()
+        && let Some(error) = skipped
+    {
+        return Err(error.into());
     }
     Ok(imported)
 }
@@ -530,7 +547,34 @@ fn unique_image_name(
     requested_name: &str,
     mime_type: &str,
 ) -> Result<String, String> {
-    let normalized = normalize_image_name(requested_name, mime_type)?;
+    let requested = requested_name.trim();
+    if requested.is_empty() || requested.starts_with('.') || requested.contains(['/', '\\', '\0']) {
+        return Err("invalid image file name".into());
+    }
+    let path = Path::new(requested);
+    let stem = path
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .ok_or("invalid image name")?;
+    let mut safe = String::new();
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric()
+            || matches!(ch, '.' | '_' | '-' | '\u{4e00}'..='\u{9fff}' | '\u{3040}'..='\u{30ff}')
+        {
+            safe.push(ch);
+        } else {
+            safe.push_str(if ch.len_utf16() == 2 { "__" } else { "_" });
+        }
+    }
+    let expected = image_extension(mime_type)?;
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .filter(|value| {
+            value.eq_ignore_ascii_case(expected)
+                || (mime_type == "image/jpeg" && value.eq_ignore_ascii_case("jpeg"))
+        })
+        .unwrap_or(expected);
     let is_available = |name: &str| -> Result<bool, String> {
         if repository.get_image_asset(name)?.is_some() {
             return Ok(false);
@@ -541,25 +585,31 @@ fn unique_image_name(
             Err(error) => Err(format!("failed to check image name: {error}")),
         }
     };
-    if is_available(&normalized)? {
-        return Ok(normalized);
-    }
-    let path = Path::new(&normalized);
-    let stem = path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or("Image");
-    let extension = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or("png");
-    for suffix in 2..10_000 {
-        let candidate = format!("{stem}-{suffix}.{extension}");
+    for index in 1..10_000 {
+        let candidate = numbered_image_name(&safe, extension, index);
         if is_available(&candidate)? {
             return Ok(candidate);
         }
     }
     Err("could not allocate a unique image name".into())
+}
+
+fn numbered_image_name(stem: &str, extension: &str, index: usize) -> String {
+    let suffix = if index == 1 {
+        format!(".{extension}")
+    } else {
+        format!("-{index}.{extension}")
+    };
+    let mut name = String::new();
+    let mut units = suffix.encode_utf16().count();
+    for ch in stem.chars() {
+        units += ch.len_utf16();
+        if units > 160 || name.len() + ch.len_utf8() + suffix.len() > 255 {
+            break;
+        }
+        name.push(ch);
+    }
+    name + &suffix
 }
 
 fn normalize_image_name(value: &str, mime_type: &str) -> Result<String, String> {
@@ -697,7 +747,7 @@ fn unique_export_path(directory: &Path, name: &str) -> Result<PathBuf, String> {
     let extension = path.extension().and_then(|value| value.to_str());
     for suffix in 2..10_000 {
         let candidate = match extension {
-            Some(extension) => directory.join(format!("{stem}-{suffix}.{extension}")),
+            Some(extension) => directory.join(numbered_image_name(stem, extension, suffix)),
             None => directory.join(format!("{stem}-{suffix}")),
         };
         if !candidate.exists() {
@@ -765,6 +815,16 @@ mod tests {
         let mut target = PathBuf::from("example.txt");
         enforce_image_extension(&mut target, "image/png").unwrap();
         assert_eq!(target, PathBuf::from("example.png"));
+    }
+
+    #[test]
+    fn reserves_extension_and_number_within_both_filename_limits() {
+        assert_eq!(numbered_image_name("report", "JPEG", 1), "report.JPEG");
+        let long = numbered_image_name(&"x".repeat(161), "jpg", 12);
+        assert_eq!(long, format!("{}-12.jpg", "x".repeat(153)));
+        let cjk = numbered_image_name(&"图".repeat(100), "png", 2);
+        assert_eq!(cjk, format!("{}-2.png", "图".repeat(83)));
+        assert_eq!(cjk.len(), 255);
     }
 
     #[test]

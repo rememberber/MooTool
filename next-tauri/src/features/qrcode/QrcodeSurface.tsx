@@ -31,12 +31,13 @@ import { useOperationHistory } from '../history/useOperationHistory'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useSettings } from '../settings/SettingsProvider'
 import {
-  decodeQrImage,
   defaultQrOptions,
   generateQrPngDataUrl,
   normalizeQrSize,
   QrToolError,
-  readQrLogo,
+  qrImageAccept,
+  readQrImage,
+  recognizeQrDataUrl,
   type QrErrorCorrection,
   type QrOptions
 } from './qrTools'
@@ -60,7 +61,6 @@ export function QrcodeSurface() {
   const running = useRef(false)
   const logoPicker = useRef<HTMLInputElement>(null)
   const imagePicker = useRef<HTMLInputElement>(null)
-  const [recognitionFile, setRecognitionFile] = useState<File>()
   const [recognitionName, setRecognitionName] = useState('')
   const [recognitionUrl, setRecognitionUrl] = useState('')
   const [history, setHistory] = useState<FuncHistoryRecord[]>([])
@@ -86,10 +86,6 @@ export function QrcodeSurface() {
     hydrated.current = true
     setOptions((current) => ({ ...current, size: settings.tools.qrCodeSize, errorCorrection: settings.tools.qrErrorCorrection }))
   }, [ready, settings.tools.qrCodeSize, settings.tools.qrErrorCorrection])
-
-  useEffect(() => () => {
-    if (recognitionUrl) URL.revokeObjectURL(recognitionUrl)
-  }, [recognitionUrl])
 
   useEffect(() => {
     if (tab !== 'history') return
@@ -137,7 +133,6 @@ export function QrcodeSurface() {
       setTab('generate')
       return
     }
-    setRecognitionFile(undefined)
     setRecognitionUrl('')
     setRecognitionName(input)
     setDecoded(output)
@@ -181,11 +176,15 @@ export function QrcodeSurface() {
   }
 
   async function recognize(file: File, name = file.name): Promise<void> {
-    setRecognitionFile(file)
+    const url = await readQrImage(file)
     setRecognitionName(name)
-    setRecognitionUrl(URL.createObjectURL(file))
+    setRecognitionUrl(url)
     setDecoded('')
-    const value = await decodeQrImage(file)
+    await scan(url, name)
+  }
+
+  async function scan(url: string, name: string): Promise<void> {
+    const value = await recognizeQrDataUrl(url)
     setDecoded(value)
     await saveHistory(
       { summary: t('history.recognize'), inputText: name, outputText: value },
@@ -212,7 +211,7 @@ export function QrcodeSurface() {
 
   function chooseLogo(file: File): Promise<void> {
     return run(async () => {
-      setLogoDataUrl(await readQrLogo(file))
+      setLogoDataUrl(await readQrImage(file))
       setLogoName(file.name)
     })
   }
@@ -260,12 +259,12 @@ export function QrcodeSurface() {
       <h1 className="visually-hidden">{t('title')}</h1>
       <ConversionToolbar<QrTab> label={t('title')} active={tab} onChange={setTab}
         labels={{ generate: t('tab.generate'), recognize: t('tab.recognize'), history: t('tab.history') }} />
-      <input ref={logoPicker} type="file" accept="image/*" hidden aria-label={t('action.chooseLogo')} onChange={(event) => {
+      <input ref={logoPicker} type="file" accept={qrImageAccept} hidden aria-label={t('action.chooseLogo')} onChange={(event) => {
         const file = event.currentTarget.files?.[0]
         event.currentTarget.value = ''
         if (file) void chooseLogo(file)
       }} />
-      <input ref={imagePicker} type="file" accept="image/*" hidden aria-label={t('action.chooseImage')} onChange={(event) => {
+      <input ref={imagePicker} type="file" accept={qrImageAccept} hidden aria-label={t('action.chooseImage')} onChange={(event) => {
         const file = event.currentTarget.files?.[0]
         event.currentTarget.value = ''
         if (file) void run(() => recognize(file))
@@ -318,8 +317,8 @@ export function QrcodeSurface() {
             <div className="qrcode-recognize-actions">
               <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => imagePicker.current?.click()}><FolderOpen size={14} />{t('action.chooseImage')}</button>
               <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => void decodeClipboard()}><ClipboardPaste size={14} />{t('action.fromClipboard')}</button>
-              <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={!recognitionFile || busy}
-                onClick={() => { if (recognitionFile) void run(() => recognize(recognitionFile, recognitionName)) }}><ScanLine size={14} />{t('scan.title')}</button>
+              <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={!recognitionUrl || busy}
+                onClick={() => void run(() => scan(recognitionUrl, recognitionName))}><ScanLine size={14} />{t('scan.title')}</button>
             </div>
             {recognitionUrl ? <img src={recognitionUrl} alt={recognitionName} /> : <div className="qrcode-placeholder"><ScanLine size={42} /><span>{t('action.chooseImage')}</span></div>}
             <span>{recognitionName}</span>

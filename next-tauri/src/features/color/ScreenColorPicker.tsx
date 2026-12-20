@@ -69,12 +69,19 @@ export function ScreenColorPicker() {
   return (
     <main className="screen-color-picker" role="dialog" aria-modal="true" aria-label={t('screen.dialog')}
       onPointerMove={(event) => setPreview(colorAt(event.clientX, event.clientY))}
-      onClick={(event) => { const sample = colorAt(event.clientX, event.clientY); if (sample) finish(sample.hex) }}
+      onClick={(event) => {
+        if (event.button !== 0 || finishing.current) return
+        const sample = colorAt(event.clientX, event.clientY)
+        if (!sample) return
+        event.preventDefault()
+        setPreview(sample)
+        finish(sample.hex)
+      }}
       onContextMenu={(event) => { event.preventDefault(); finish(null) }}>
       {frame && <img src={frame.dataUrl} alt="" draggable={false}
         onLoad={() => { void nativeDesktopApi.screenPickerReady().catch(() => finish(null)) }}
         onError={() => finish(null)} />}
-      {preview && <>
+      {frame && preview && <>
         <span className="screen-color-picker__crosshair" style={{ left: preview.x, top: preview.y }} />
         <div className="screen-color-picker__preview" style={{
           left: Math.min(window.innerWidth - 150, Math.max(8, preview.x + 18)),
@@ -84,9 +91,9 @@ export function ScreenColorPicker() {
           <span><strong>{preview.hex}</strong><small>RGB {preview.rgb}</small></span>
         </div>
       </>}
-      <div className="screen-color-picker__hint">
+      {frame && <div className="screen-color-picker__hint">
         <strong>{t('screen.instructions')}</strong><span>{t('screen.keys')}</span>
-      </div>
+      </div>}
     </main>
   )
 }

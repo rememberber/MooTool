@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { ensureImageDataUrl, overwriteImageName, processedImageName, resizeGeometry, resolveWatermarkFontSize, scaledDimensions, type ResizeImageOptions } from './imageTools'
+import { imageFileName } from '../../shared/imageFileName'
+import { ensureImageDataUrl, imageLibraryName, overwriteImageName, processedImageName, resizeGeometry, resolveWatermarkFontSize, scaledDimensions, type ResizeImageOptions } from './imageTools'
 
 describe('image tools', () => {
+  it('normalizes saved filenames but keeps the original format during rename', () => {
+    expect(imageLibraryName('  北京 夕日 01.JPEG ')).toBe('北京_夕日_01.JPEG')
+    expect(imageLibraryName('scan.webp')).toBe('scan.png')
+    expect(imageLibraryName('report')).toBe('report.png')
+    expect(imageLibraryName('new image', 'photo.JPEG')).toBe('new_image.jpeg')
+    expect(imageLibraryName('new.jpg', 'photo.jpeg')).toBe('new.jpg')
+    expect(() => imageLibraryName('wrong.png', 'original.jpg')).toThrow('renameFormat')
+    for (const name of ['..', ' ', 'out.svg', 'x/y.png', 'a\\b.jpg']) {
+      expect(() => imageLibraryName(name)).toThrow('invalidName')
+    }
+    expect(imageFileName('x'.repeat(161), '.jpg', 12)).toBe('x'.repeat(153) + '-12.jpg')
+    expect(imageFileName('图'.repeat(100), '.png', 2)).toBe('图'.repeat(83) + '-2.png')
+    expect(imageFileName('a😀 b', '.png')).toBe('a___b.png')
+  })
+
   it('creates deterministic processed names', () => {
     expect(processedImageName('moo.JPG', 'compressed', 'auto')).toBe('moo_compressed.jpg')
     expect(processedImageName('moo', 'watermarked', 'png')).toBe('moo_watermarked.png')
