@@ -241,6 +241,7 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
   const preparePaste = formatJsonOnPaste || pasteSort !== 'off'
     ? (value: string) => prepareDiffInput(value, pasteSort === 'off' ? null : pasteSort, formatJsonOnPaste)
     : undefined
+  const statusLabel = calculating ? t('status.processing') : statusText(status, highlightMode, visibleSegments.length, t)
   const sortAscending = t('action.sortAscending')
   const sortDescending = t('action.sortDescending')
   function editorPane(side: 'left' | 'right') {
@@ -329,7 +330,7 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
           </div>
           <div className="diff-toolbar__tail">
             <span className="diff-toolbar__drag-zone" data-tauri-drag-region aria-hidden="true" />
-            <span className="diff-status" aria-live="polite">{calculating ? t('status.processing') : statusText(status, highlightMode, visibleSegments.length, t)}</span>
+            <span className="diff-status" aria-live="polite" title={statusLabel}>{statusLabel}</span>
             <button type="button" onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true })
               setHistoryOpen(true)

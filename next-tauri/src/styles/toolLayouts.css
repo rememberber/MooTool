@@ -567,6 +567,7 @@
 }
 
 :root .text-diff-workbench > .diff-workspace {
+  container: text-diff / inline-size;
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
@@ -690,7 +691,7 @@
 .diff-editor .cm-diff-character-changed,
 .unified-diff .cm-diff-character-changed { background: color-mix(in srgb, var(--warning-text, var(--warning)) 28%, transparent); }
 
-@media (max-width: 1320px) {
+@container text-diff (width <= 1320px) {
   .diff-toolbar {
     grid-template-areas: "commands navigation" "options status";
     grid-template-columns: minmax(0, 1fr) max-content;
@@ -704,7 +705,7 @@
   .diff-toolbar__tail { grid-area: status; }
 }
 
-@media (max-width: 680px) {
+@container text-diff (width <= 680px) {
   .diff-toolbar {
     grid-template-areas: "commands" "navigation" "options" "status";
     grid-template-columns: minmax(0, 1fr);
@@ -713,7 +714,7 @@
   .diff-toolbar__commands { flex-wrap: wrap; }
 }
 
-@media (max-width: 719px) {
+@container text-diff (width <= 719px) {
   .diff-editor-grid.resizable-columns:not([data-pane-layout='stacked']) {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }

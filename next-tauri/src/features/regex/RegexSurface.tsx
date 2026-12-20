@@ -1,7 +1,6 @@
 import {
   Copy,
   Eraser,
-  History,
   Star,
   Play,
   Replace,
@@ -28,6 +27,7 @@ import {
   commonRegexes,
   searchableRegexes,
   normalizeRegexDraft,
+  regexEditorRanges,
   regexFlags,
   replaceRegexMatches,
   type RegexEngine,
@@ -41,7 +41,7 @@ import './regexWorkspace.css'
 
 type RegexTab = 'test' | 'common'
 
-export function RegexSurface() {
+export function RegexSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(regexMessages)
   const panelId = useId()
   const toast = useToast()
@@ -73,19 +73,19 @@ export function RegexSurface() {
     }),
     summary: t('session.summary', { flags: regexFlags(options), count: matches.length, error: error ? t('session.error') : '' })
   }), [engine, error, matches.length, options, pattern, replacement, source, t])
-  const sessionReady = draftReady && !busy && (tab !== 'test' || !pattern || hasRun)
+  const sessionReady = draftReady && !busy && (tab !== 'test' || hasRun)
   const { reportError } = useToolSessionReport('regex', session.digest, session.summary, sessionReady)
   const recordOperation = useOperationHistory('regex')
   const editorRef = useRef<DiffEditorHandle>(null)
   const matchListRef = useRef<HTMLDivElement>(null)
   const debounceTimer = useRef<number | undefined>(undefined)
   const activeRun = useRef<AbortController | null>(null)
-  const decorations = useMemo<DiffEditorDecoration[]>(() => matches.filter((match) => match.value.length).map((match) => ({
-    from: match.index,
-    to: match.index + match.value.length,
+  const ranges = useMemo(() => regexEditorRanges(source, matches), [source, matches])
+  const decorations = useMemo<DiffEditorDecoration[]>(() => ranges.filter(range => range.to > range.from).map(range => ({
+    ...range,
     type: 'mark',
     className: 'regex-match-highlight'
-  })), [matches])
+  })), [ranges])
   const runAutomatically = useEffectEvent(() => { void run(false) })
   useLayoutEffect(() => {
     setMatches([])
@@ -93,7 +93,7 @@ export function RegexSurface() {
     setSelected(-1)
     setError('')
     setLimited(false)
-    const pending = draftReady && tab === 'test' && Boolean(pattern)
+    const pending = draftReady && tab === 'test'
     setBusy(pending)
     if (pending) debounceTimer.current = window.setTimeout(runAutomatically, 300)
     return () => {
@@ -198,9 +198,9 @@ export function RegexSurface() {
   function focusMatch(index: number): void {
     if (!matches.length) return
     const next = (index + matches.length) % matches.length
-    const match = matches[next]
+    const { from, to } = ranges[next]
     setSelected(next)
-    editorRef.current?.selectRange(match.index, match.end)
+    editorRef.current?.selectRange(from, to)
     matchListRef.current?.children.item(next)?.scrollIntoView({ block: 'nearest' })
   }
 
@@ -221,21 +221,19 @@ export function RegexSurface() {
     <main className="conversion-workbench expression-workbench regex-workbench">
       <h1 className="visually-hidden">{t('field.pattern')}</h1>
       <ConversionToolbar<RegexTab> label={t('field.pattern')} panelId={panelId} active={tab} onChange={setTab}
-        labels={{ test: t('tab.test'), common: t('tab.common') }}>
-        {tab === 'common' && <label className="regex-common__search">
-          <Search size={14} />
-          <input type="search" value={patternFilter} aria-label={t('search.placeholder')}
-            placeholder={t('search.placeholder')} onChange={(event) => setPatternFilter(event.target.value)} />
-        </label>}
-        <button className="toolbar-button" type="button" onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true })
-          setFavoritesOpen(true)
-        }}><Star size={14} />{t('favorite.title')}</button>
-        <button className="toolbar-button" type="button" onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true })
-          setHistoryOpen(true)
-        }}><History size={14} />{t('action.history')}</button>
-      </ConversionToolbar>
+        labels={{ test: t('tab.test'), common: t('tab.common') }}
+        historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)}
+        leadingAction={<>
+          {tab === 'common' && <label className="regex-common__search">
+            <Search size={14} />
+            <input type="search" value={patternFilter} aria-label={t('search.placeholder')}
+              placeholder={t('search.placeholder')} onChange={(event) => setPatternFilter(event.target.value)} />
+          </label>}
+          <button className="toolbar-button" type="button" aria-label={t('favorite.title')} title={t('favorite.title')} onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            setFavoritesOpen(true)
+          }}><Star size={14} /><span>{t('favorite.title')}</span></button>
+        </>} />
 
       {tab === 'test' ? (
         <section className="regex-test" role="tabpanel" id={panelId} aria-labelledby={`${panelId}-test`}>
@@ -316,7 +314,8 @@ export function RegexSurface() {
                 {hasRun && !error && !busy && matches.length === 0 && <p className="regex-empty">{t('result.empty')}</p>}
                 {!hasRun && !busy && <p className="regex-empty">{t('result.instructions')}</p>}
                 {matches.map((match, index) => (
-                  <button type="button" aria-pressed={selected === index} key={[match.index, match.end, index].join(':')} onClick={() => focusMatch(index)}>
+                  <button type="button" aria-label={'#' + (index + 1) + ': ' + (match.value || '∅')}
+                    aria-pressed={selected === index} key={[match.index, match.end, index].join(':')} onClick={() => focusMatch(index)}>
                     <span>#{index + 1} · {match.index}</span>
                     <strong>{match.value || '∅'}</strong>
                     {match.groups.length > 0 && <code>{match.groups.join(' · ')}</code>}
@@ -345,14 +344,14 @@ export function RegexSurface() {
         </section>
       )}
 
-      <ManagedFavoritesDialog open={favoritesOpen} kind="regex" currentValue={pattern} onClose={() => setFavoritesOpen(false)} onApply={(nextPattern) => {
+      <ManagedFavoritesDialog open={active && favoritesOpen} kind="regex" currentValue={pattern} onClose={() => setFavoritesOpen(false)} onApply={(nextPattern) => {
         setField('pattern', nextPattern)
         setTab('test')
       }} />
-      <FuncHistoryDialog open={historyOpen} funcType="regex" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={active && historyOpen} funcType="regex" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         restoreTest(record.inputText, record.outputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))
       }} />
-      {replaceOpen && <ToolDialog title={t('action.replace')} closeLabel={t('action.close')} onClose={() => setReplaceOpen(false)} footer={
+      {active && replaceOpen && <ToolDialog title={t('action.replace')} closeLabel={t('action.close')} onClose={() => setReplaceOpen(false)} footer={
         <button className="primary-button" type="button" disabled={busy || !matches.length || replacementPreview === undefined} onClick={() => {
           if (replacementPreview === undefined) return
           setField('source', replacementPreview)

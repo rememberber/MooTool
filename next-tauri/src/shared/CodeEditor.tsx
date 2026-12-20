@@ -1,5 +1,5 @@
 import { history, isolateHistory } from '@codemirror/commands'
-import { Annotation, Compartment, EditorState, Transaction, type Extension } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, Text, Transaction, type Extension } from '@codemirror/state'
 import { EditorView, placeholder as editorPlaceholder } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
 import { clampCodeEditorSelection, readCodeEditorViewState, type CodeEditorViewState } from './codeEditorViewState'
@@ -83,11 +83,13 @@ export function CodeEditor({
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
+    // CodeMirror represents every line break as one character, including CRLF.
+    const doc = Text.of(value.split(/\r\n?|\n/))
     const view = new EditorView({
       parent: host,
       state: EditorState.create({
-        doc: value,
-        selection: clampCodeEditorSelection(initialViewStateRef.current, value.length),
+        doc,
+        selection: clampCodeEditorSelection(initialViewStateRef.current, doc.length),
         extensions: [
           history(),
           codeEditorBehavior,
@@ -161,11 +163,12 @@ export function CodeEditor({
     const view = viewRef.current
     if (!view || localValueRef.current === value) return
     localValueRef.current = value
+    const insert = view.state.toText(value)
     view.dispatch({
       // Keep formatting and other whole-document actions separate from adjacent typing.
       annotations: [externalValue.of(true), Transaction.addToHistory.of(!view.state.readOnly), isolateHistory.of('full')],
-      changes: { from: 0, to: view.state.doc.length, insert: value },
-      selection: { anchor: Math.min(view.state.selection.main.head, value.length) }
+      changes: { from: 0, to: view.state.doc.length, insert },
+      selection: { anchor: Math.min(view.state.selection.main.head, insert.length) }
     })
   }, [value])
 

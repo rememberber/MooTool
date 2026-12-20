@@ -188,6 +188,7 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
       <h1 className="visually-hidden">{t('title')}</h1>
       <ConversionToolbar<ReformatTab> label={t('title')} panelId={id} active={tab} onChange={setTab}
         labels={{ text: t('tab.text'), file: t('tab.file') }}
+        leadingAction={<SendToolText source="reformat" value={output} />}
         stacked={stacked} onLayoutChange={tab === 'file' ? setStacked : undefined}
         historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)} />
 
@@ -204,7 +205,6 @@ export function ReformatSurface({ active = true }: { active?: boolean }) {
           <Paintbrush size={14} />{t(busy ? 'action.formatting' : 'action.format')}
         </button>
         <span className="reformat-toolbar-spacer" />
-        <SendToolText source="reformat" value={output} />
         <button className="reformat-icon-button" type="button" aria-label={t('action.copy')} title={t('action.copy')} disabled={!output} onClick={() => void copy()}><Copy size={14} /></button>
         <button className="reformat-icon-button" type="button" aria-label={t('action.export')} title={t('action.export')} disabled={!output} onClick={() => void exportResult()}><FileDown size={14} /></button>
         <button className="reformat-icon-button" type="button" aria-label={t('action.clear')} title={t('action.clear')} onClick={clear}><Trash2 size={14} /></button>

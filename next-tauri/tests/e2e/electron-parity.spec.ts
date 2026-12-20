@@ -1139,6 +1139,64 @@ test('regex keeps the editor and matches side by side and restores the complete 
   await expect(replacement.locator('pre')).toHaveText('9-COW')
 })
 
+test('regex navigates restored CRLF matches and preserves raw source offsets and history', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mootool.regex.draft', JSON.stringify({
+    engine: 'javascript', source: 'the old selection is longer than the next source', pattern: 'moo'
+  })))
+  await page.goto('/?surface=regex')
+  const editor = page.getByRole('textbox', { name: 'Regex test text' })
+  const pattern = page.getByRole('textbox', { name: 'Regular expression' })
+  await expect(editor).toContainText('old selection')
+  await editor.press('ControlOrMeta+End')
+  const source = '🐮\r\nmoo1\r\nmoo2'
+  await page.evaluate(inputText => window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+    detail: {
+      id: 1, toolId: 'regex', inputText, outputText: '',
+      metadataJson: JSON.stringify({ engine: 'javascript', pattern: 'moo(\\d)', replacement: 'cow$1' })
+    }
+  })), source)
+  await expect(editor.locator('.regex-match-highlight')).toHaveText(['moo1', 'moo2'])
+  const last = page.getByRole('button', { name: '#2: moo2', exact: true })
+  await expect(last).toContainText('#2 · 10')
+  await last.press('Enter')
+  await expect(editor).toBeFocused()
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('moo2')
+  await page.getByRole('button', { name: 'Next match' }).click()
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('moo1')
+  await pattern.press('Enter')
+  const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1') ?? '[]'))
+  await expect.poll(history).toMatchObject([{ inputText: 'moo(\\d)', outputText: source }])
+  await page.getByRole('button', { name: 'Replace', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply replacement', exact: true }).click()
+  await expect(editor.locator('.cm-line')).toHaveText(['🐮', 'cow1', 'cow2'])
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mootool.regex.draft')!).source)).toBe('🐮\r\ncow1\r\ncow2')
+  await pattern.fill('')
+  await expect(page.locator('.regex-results__status')).toHaveText('15 matches')
+  await expect(page.getByRole('button', { name: '#1: ∅', exact: true })).toBeVisible()
+  await expect(editor.locator('.regex-match-highlight')).toHaveCount(0)
+  expect(await history()).toHaveLength(1)
+})
+
+test('regex keeps Favorites and History accessible beside search in narrow workspaces', async ({ page }) => {
+  await page.setViewportSize({ width: 620, height: 760 })
+  await page.goto('/?surface=regex')
+  await page.getByRole('tab', { name: 'Common patterns' }).click()
+  const search = page.getByRole('searchbox', { name: 'Search names or expressions' })
+  await search.fill('email')
+  for (const name of ['Favorites', 'History']) {
+    const button = page.locator('.conversion-toolbar').getByRole('button', { name, exact: true })
+    await expect(button.locator('span')).toBeHidden()
+    await expect(button.locator('svg')).toBeInViewport()
+    await button.click()
+    await expect(page.getByRole('dialog', { name, exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(button).toBeFocused()
+    await expect(search).toHaveValue('email')
+  }
+  await page.setViewportSize({ width: 1080, height: 760 })
+  await expect(page.locator('.conversion-toolbar__actions button span')).toHaveText(['Favorites', 'History'])
+})
+
 test('regex matches Electron presets, searches extra patterns and saves edits before auto-matching', async ({ page }) => {
   await page.goto('/?surface=regex')
   const testTab = page.getByRole('tab', { name: 'Match test' })
@@ -7634,6 +7692,32 @@ test('Formatter runs the Java plugin and keeps syntax errors copyable without re
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mootool.func-history.v1')!))).toHaveLength(1)
 })
 
+test('Formatter sends the active tab output from the tab bar and returns focus on cancel', async ({ page }) => {
+  await page.goto('/?surface=reformat')
+  const toolbar = page.locator('.conversion-toolbar__actions')
+  const send = toolbar.getByRole('button', { name: 'Send to another tool', exact: true })
+  const preview = page.locator('.tool-text-preview')
+  const editor = page.getByRole('textbox', { name: 'Content to format' })
+  await editor.fill('server { listen 80; }')
+  await send.click()
+  await expect(preview).toHaveText('server { listen 80; }')
+  await page.keyboard.press('Escape')
+  await expect(send).toBeFocused()
+  await page.getByRole('tab', { name: 'File', exact: true }).click()
+  await expect(toolbar.locator('button').first()).toHaveClass(/send-tool-text/)
+  await expect(send).toBeDisabled()
+  const choose = page.waitForEvent('filechooser')
+  await page.locator('.reformat-file-picker button').click()
+  await (await choose).setFiles({ name: 'site.conf', mimeType: 'text/plain', buffer: Buffer.from('server { listen 90; }') })
+  await expect(send).toBeDisabled()
+  await page.getByRole('button', { name: 'Format', exact: true }).click()
+  await send.click()
+  await expect(preview).toHaveJSProperty('textContent', 'server {\n    listen 90;\n}')
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: 'Text', exact: true }).click()
+  await expect(editor).toHaveText('server { listen 80; }')
+})
+
 test('Formatter centers its divider and preserves the file panels as the workspace narrows', async ({ page }) => {
   await page.goto('/?surface=reformat')
   const text = page.getByRole('tab', { name: 'Text', exact: true })
@@ -7816,6 +7900,29 @@ test('Text Diff keeps the same two editors across narrow, stacked and unified la
   await expect(patch).toHaveCount(0)
   await expect(left).toHaveAttribute('data-original', 'yes')
   await expect(left.locator('.cm-diff-line-changed')).toHaveCount(2)
+})
+
+test('Text Diff responds to workspace width independently of the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 920 })
+  await page.goto('/?surface=text-diff')
+  const tool = page.locator('.text-diff-workbench')
+  const setWidth = (width: number) => tool.evaluate((element, value) => { element.style.width = value + 'px' }, width)
+  const commands = tool.locator('.diff-toolbar__commands')
+  const navigation = tool.locator('.diff-toolbar__navigation')
+  const options = tool.locator('.diff-toolbar__options')
+  const separator = tool.getByRole('separator')
+  const top = async (locator: Locator) => (await locator.boundingBox())!.y
+  await setWidth(1080)
+  await expect.poll(async () => await top(options) - await top(commands)).toBeGreaterThan(25)
+  await expect(separator).toBeVisible()
+  await setWidth(640)
+  await expect.poll(async () => await top(navigation) - await top(commands)).toBeGreaterThan(25)
+  await expect(separator).toBeHidden()
+  await expect(tool.getByRole('button', { name: 'History', exact: true })).toBeInViewport()
+  await setWidth(1440)
+  await expect(separator).toBeVisible()
+  await expect.poll(async () => Math.abs(await top(navigation) - await top(commands))).toBeLessThan(5)
+  await expect(tool.locator('.diff-toolbar')).toHaveCSS('grid-template-areas', 'none')
 })
 
 test('Text Diff navigates restored CRLF text and copies the unified patch with feedback', async ({ page, context }) => {

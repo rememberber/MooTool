@@ -13,7 +13,7 @@ export function RegexHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="regex" title="Regex">
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <RegexSurface />
+        <RegexSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

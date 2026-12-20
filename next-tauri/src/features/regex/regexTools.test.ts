@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commonRegexes, matchRegex, normalizeRegexDraft, regexFlags, replaceRegexMatches, type RegexOptions } from './regexTools'
+import { commonRegexes, matchRegex, normalizeRegexDraft, regexEditorRanges, regexFlags, replaceRegexMatches, type RegexOptions } from './regexTools'
 
 const options: RegexOptions = {
   global: true,
@@ -27,6 +27,16 @@ describe('regex tools', () => {
         namedGroups: { name: 'moo' }
       }
     ])
+  })
+
+  it('maps CRLF offsets for editor navigation without changing matches or replacements', () => {
+    const source = '🐮\r\nmoo1\r\nmoo2\nmoo3'
+    const matches = matchRegex('moo(\\d)', source, options)
+    expect(regexEditorRanges(source, matches)).toEqual([{ from: 3, to: 7 }, { from: 8, to: 12 }, { from: 13, to: 17 }])
+    expect(matches.map(match => match.index)).toEqual([4, 10, 15])
+    expect(replaceRegexMatches(source, 'cow$1', matches)).toBe('🐮\r\ncow1\r\ncow2\ncow3')
+    const multiline = matchRegex('moo1\\r\\nmoo2|(?=moo3)', source, options)
+    expect(regexEditorRanges(source, multiline)).toEqual([{ from: 3, to: 12 }, { from: 13, to: 13 }])
   })
 
   it('advances safely after zero-width Unicode matches', () => {

@@ -113,6 +113,23 @@ export function matchRegex(
   return matches
 }
 
+// Both engines return ordered, non-overlapping UTF-16 ranges in the original
+// string. CodeMirror displays CRLF as one character. Keep the raw offsets for
+// history, the result list and replacement, and translate only editor positions.
+export function regexEditorRanges(source: string, matches: readonly RegexMatch[]) {
+  if (!matches.length) return []
+  let nextBreak = source.indexOf('\r\n')
+  let removed = 0
+  function position(offset: number): number {
+    while (nextBreak !== -1 && nextBreak < offset) {
+      removed += 1
+      nextBreak = source.indexOf('\r\n', nextBreak + 2)
+    }
+    return offset - removed
+  }
+  return matches.map(match => ({ from: position(match.index), to: position(match.end) }))
+}
+
 export function replaceRegexMatches(
   source: string,
   replacement: string,
