@@ -13,7 +13,7 @@ export function ConfigHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="config" title="YAML / Properties">
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <ConfigSurface />
+        <ConfigSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

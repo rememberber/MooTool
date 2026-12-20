@@ -128,6 +128,12 @@
   width: auto;
 }
 
+@container conversion (761px <= width <= 1050px) {
+  .protobuf-convert:not([data-pane-layout="stacked"]) {
+    grid-template-columns: minmax(0, 1fr) 100px minmax(0, 1fr);
+  }
+}
+
 @container conversion (width < 761px) {
   .protobuf-workbench > .protobuf-grid.resizable-columns {
     grid-template-columns: minmax(0, 1fr) !important;

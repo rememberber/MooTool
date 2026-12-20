@@ -53,6 +53,9 @@ export function UaSurface({ active = true }: { active?: boolean }) {
     if (active && error && message) return toast({ tone: 'error', message })
   }, [active, error, message, toast])
 
+  // A paste request from a previous visit must not replace the current editor.
+  useEffect(() => () => { sourceRevision.current += 1 }, [active])
+
   function replaceSource(value: string, chosenPreset = ''): void {
     sourceRevision.current += 1
     setSource(value)
@@ -68,6 +71,7 @@ export function UaSurface({ active = true }: { active?: boolean }) {
   useOperationRestore('ua', (entry) => applyRecord(entry.inputText, entry.outputText))
 
   function analyze(): void {
+    sourceRevision.current += 1
     try {
       const next = parseUserAgent(source)
       const output = JSON.stringify(next)
@@ -125,6 +129,7 @@ export function UaSurface({ active = true }: { active?: boolean }) {
             <span className="ua-heading-space" data-tauri-drag-region aria-hidden="true" />
             <button className="ua-history-button" type="button" onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true })
+              sourceRevision.current += 1
               setHistoryOpen(true)
             }}><History size={14} />{t('action.history')}</button>
           </header>

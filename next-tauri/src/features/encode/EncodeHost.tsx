@@ -13,7 +13,7 @@ export function EncodeHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="encode" title={t('title')}>
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <EncodeSurface />
+        <EncodeSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

@@ -1,4 +1,3 @@
-import { SendToolText } from '../../shared/components/SendToolText'
 import { ConversionPane } from '../../shared/components/ConversionPane'
 import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
 import { useToast } from '../../shared/ToastProvider'
@@ -69,7 +68,7 @@ function readOperationInput(value: string): { schema: string; jsonInput: string;
   return undefined
 }
 
-export function ProtobufSurface() {
+export function ProtobufSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(protobufMessages)
   const [stacked, setStacked] = useState(false)
   const [schema, setSchema] = useState(defaultSchema)
@@ -314,8 +313,7 @@ export function ProtobufSurface() {
         </section>
 
         <section className="protobuf-convert" data-pane-layout={stacked ? 'stacked' : undefined}>
-          <ConversionPane label="JSON" ariaLabel={t('aria.json')} language="json" value={jsonInput} onChange={setJsonInput}
-            actions={<SendToolText source="protobuf" value={jsonInput} label="JSON" />} />
+          <ConversionPane source="protobuf" label="JSON" ariaLabel={t('aria.json')} language="json" value={jsonInput} onChange={setJsonInput} />
           <div className="protobuf-actions">
             <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={encode}>
               <ArrowRight className="pane-direction-arrow" size={14} />{t('action.encode')}
@@ -324,7 +322,7 @@ export function ProtobufSurface() {
               <ArrowLeft className="pane-direction-arrow" size={14} />{t('action.decode')}
             </button>
           </div>
-          <ConversionPane label={t('pane.binary')}
+          <ConversionPane source="protobuf" label={t('pane.binary')}
             ariaLabel={t('aria.binary')} value={binaryInput} onChange={setBinaryInput} />
         </section>
       </ResizableColumns>}
@@ -332,19 +330,19 @@ export function ProtobufSurface() {
       {tab === 'wire' && (
         <ResizableColumns id="protobuf-wire" stacked={stacked} className="protobuf-io"
           defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]}>
-          <ConversionPane label={t('pane.wireInput')} value={wireInput} onChange={setWireInput} />
+          <ConversionPane source="protobuf" label={t('pane.wireInput')} value={wireInput} onChange={setWireInput} />
           <div className="protobuf-actions">
             <BinaryFormatSelect ariaLabel={t('field.binaryFormat')} format={wireFormat} onChange={setWireFormat} />
             <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={decodeWireInput}><Play size={14} />{t('action.decodeWire')}</button>
           </div>
-          <ConversionPane label={t('pane.wireOutput')} value={wireOutput} />
+          <ConversionPane source="protobuf" label={t('pane.wireOutput')} value={wireOutput} />
         </ResizableColumns>
       )}
 
       {tab === 'convert' && (
         <ResizableColumns id="protobuf-convert" stacked={stacked} className="protobuf-io"
           defaultSizes={[1, 0.28, 1]} minPaneWidths={[240, 110, 240]}>
-          <ConversionPane label="Hex" value={hex} onChange={setHex} />
+          <ConversionPane source="protobuf" label="Hex" value={hex} onChange={setHex} />
           <div className="protobuf-actions">
             <button className="tool-dialog-command tool-dialog-command--primary" type="button" onClick={() => convertBinary('hexToBase64')}>
               <ArrowRight className="pane-direction-arrow" size={14} />{t('action.hexToBase64')}
@@ -353,7 +351,7 @@ export function ProtobufSurface() {
               <ArrowLeft className="pane-direction-arrow" size={14} />{t('action.base64ToHex')}
             </button>
           </div>
-          <ConversionPane label="Base64" value={base64} onChange={setBase64} />
+          <ConversionPane source="protobuf" label="Base64" value={base64} onChange={setBase64} />
         </ResizableColumns>
       )}
 
@@ -361,7 +359,7 @@ export function ProtobufSurface() {
         <Copy size={14} />{t('action.copy')}
       </button>
       {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
-      <FuncHistoryDialog open={historyOpen} funcType="protobuf" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={active && historyOpen} funcType="protobuf" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         applyProtobufHistory(record)
       }} />
     </main>

@@ -1,7 +1,6 @@
-import { SendToolText } from '../../shared/components/SendToolText'
 import { Tooltip } from '../../shared/components/Tooltip'
 import { ArrowLeft, ArrowRight, Clipboard, Copy, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { useToolDestination } from '../../platform/api/toolNavigation'
 import { clipboardApi } from '../../platform/api/clipboardApi'
@@ -59,7 +58,7 @@ function readJavaEncodingHistory(extraData: string | null, summary: string) {
   return { tab, direction, charset: tab === 'url' ? option.toLowerCase() : undefined, asciiFormat: javaAsciiFormats.get(option) }
 }
 
-export function EncodeSurface() {
+export function EncodeSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(encodeMessages)
   const [tab, setTab] = useState<EncodeTab>('unicode')
   const [pairs, setPairs] = useState<Record<EncodeTab, Pair>>(initialPairs)
@@ -69,8 +68,17 @@ export function EncodeSurface() {
   const [stacked, setStacked] = useState(false)
   const toast = useToast()
   const [copiedSide, setCopiedSide] = useState<'left' | 'right' | ''>('')
+  const copyRevision = useRef(0)
+  const copyTimer = useRef<number | undefined>(undefined)
   const [historyOpen, setHistoryOpen] = useState(false)
   const pair = pairs[tab]
+  useEffect(() => {
+    setCopiedSide('')
+    return () => {
+      copyRevision.current += 1
+      window.clearTimeout(copyTimer.current)
+    }
+  }, [active, tab, pair])
   const labels = labelsFor(tab, t)
   const noticeText = t(notice.key, notice.values)
   const session = useMemo(() => ({
@@ -97,7 +105,7 @@ export function EncodeSurface() {
   function restoreConversion(input: string, output: string, metadata: Record<string, unknown>): void {
     const nextTab = typeof metadata.tab === 'string' && encodeTabs.includes(metadata.tab as EncodeTab) ? metadata.tab as EncodeTab : 'unicode'
     const direction = metadata.direction === 'reverse' ? 'reverse' : 'forward'
-    setTab(nextTab)
+    activateTab(nextTab)
     if (metadata.charset === 'utf-8' || metadata.charset === 'gb2312') setCharset(metadata.charset)
     if (metadata.asciiFormat === 'decimal' || metadata.asciiFormat === 'hex') setAsciiFormat(metadata.asciiFormat)
     setPairs((current) => ({
@@ -143,12 +151,15 @@ export function EncodeSurface() {
   }
 
   async function copy(side: 'left' | 'right'): Promise<void> {
+    const revision = ++copyRevision.current
     try {
       await clipboardApi.writeText(pair[side])
+      if (revision !== copyRevision.current) return
+      window.clearTimeout(copyTimer.current)
       setCopiedSide(side)
-      window.setTimeout(() => setCopiedSide(''), 1200)
+      copyTimer.current = window.setTimeout(() => setCopiedSide(''), 1200)
     } catch {
-      toast({ tone: 'error', message: t('error.clipboard') })
+      if (revision === copyRevision.current) toast({ tone: 'error', message: t('error.clipboard') })
     }
   }
 
@@ -175,7 +186,7 @@ export function EncodeSurface() {
         </Tooltip>
       </ConversionToolbar>
 
-      <ResizableColumns id="encode-panes" stacked={stacked} className="encode-layout conversion-layout" defaultSizes={[1, 0.32, 1]} minPaneWidths={[240, 120, 240]}>
+      <ResizableColumns id="encode-panes" stacked={stacked} className="encode-layout conversion-layout" defaultSizes={[1, 0.32, 1]} minPaneWidths={[240, 156, 240]}>
         <EditorPane
           key={`left-${tab}`}
           label={labels.left}
@@ -233,7 +244,7 @@ export function EncodeSurface() {
 
       <span className="visually-hidden" role="status">{noticeText}</span>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      <FuncHistoryDialog open={historyOpen} funcType="encode" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={active && historyOpen} funcType="encode" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         try {
           restoreConversion(record.inputText, record.outputText, JSON.parse(record.extraData ?? '{}'))
         } catch {
@@ -255,12 +266,11 @@ function EditorPane({ label, value, copied, onChange, onCopy }: {
 }) {
   const { t } = useLocalizedMessages(encodeMessages)
   return (
-    <ConversionPane label={label} value={value} onChange={onChange} actions={<>
-      <SendToolText source="encode" value={value} label={label} />
+    <ConversionPane source="encode" label={label} value={value} onChange={onChange} actions={
       <button className="utility-copy" type="button" onClick={onCopy}>
         {copied ? <Clipboard /> : <Copy />}{copied ? t('action.copied') : t('action.copy')}
       </button>
-    </>} />
+    } />
   )
 }
 

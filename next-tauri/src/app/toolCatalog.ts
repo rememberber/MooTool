@@ -93,7 +93,7 @@ export const toolCatalog: ToolDefinition[] = [
     ready: true
   },
   {
-    ...tool('json', 'JSON', '开发工具', Braces, ['json', 'xml', 'javabean', 'jsonpath', '格式化', 'path', 'format', 'minify']),
+    ...tool('json', 'JSON', '开发工具', Braces, ['json', 'xml', 'javabean', 'jsonpath', '格式化', 'path']),
     ready: true
   },
   { ...tool('runtime', '代码运行', '开发工具', SquareTerminal, ['java', 'groovy', 'python', 'node', 'console', '运行', 'code', 'run']), ready: true },
@@ -124,7 +124,7 @@ export const toolCatalog: ToolDefinition[] = [
     ready: true
   },
   {
-    ...tool('crypto', '加解密 / 随机', '编码工具', LockKeyhole, ['crypto', 'hash', 'digest', '摘要', 'random', '加密', '随机', 'aes', 'uuid', ...toolDestinations.crypto]),
+    ...tool('crypto', '加解密 / 随机', '编码工具', LockKeyhole, ['crypto', 'hash', 'digest', '摘要', 'random', '加密', '随机', 'aes', ...toolDestinations.crypto]),
     ready: true
   },
   {
@@ -180,6 +180,19 @@ export const productToolCatalog = toolCatalog.filter((tool) => !tool.engineering
 export const navigationToolCatalog = import.meta.env.DEV ? toolCatalog : productToolCatalog
 export const toolGroups = [...new Set(productToolCatalog.map((item) => item.group))]
 
+// Search by Electron IDs as well as the IDs used for Tauri navigation.
+// Other camelCase IDs (quickNote, textDiff, filePreview, …) differ only by hyphens.
+const electronToolIds: Partial<Record<ToolId, string>> = {
+  home: 'mootool',
+  runtime: 'java',
+  config: 'ymlProperties',
+  network: 'net',
+  ua: 'uaParse',
+  timestamp: 'timeConvert',
+  color: 'colorBoard',
+  system: 'hardware'
+}
+
 export function searchTools(query: string, title: (tool: ToolDefinition) => string) {
   const normalized = query.trim().toLowerCase()
   const compact = normalized.replace(/[-\s]/g, '')
@@ -190,12 +203,13 @@ export function searchTools(query: string, title: (tool: ToolDefinition) => stri
   ]
   for (const tool of tools) {
     const label = tool.group ? title(tool) : tool.title
-    const names = [label.toLowerCase(), tool.id]
+    const electronId = electronToolIds[tool.id]?.toLowerCase() ?? tool.id.replaceAll('-', '')
+    const names = [label.toLowerCase(), electronId]
     const keywords = tool.keywords.map(value => value.toLowerCase())
     const destinations = tool.id === 'encode' || tool.id === 'crypto' ? toolDestinations[tool.id] : []
     const destination = destinations.find(id => id.toLowerCase().replaceAll('-', '') === compact)
-    const rank = names.includes(normalized) ? 0 : destination || keywords.includes(normalized) ? 1 : 2
-    if (rank < 2 || [...names, ...keywords].some(value => value.includes(normalized))) {
+    const rank = tool.id === normalized || names.includes(normalized) ? 0 : destination || keywords.includes(normalized) ? 1 : 2
+    if (rank < 2 || tool.id.startsWith(normalized) || [...names, ...keywords].some(value => value.includes(normalized))) {
       matches.push({ id: tool.id, label, group: tool.group, destination, rank })
     }
   }

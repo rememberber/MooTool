@@ -15,6 +15,18 @@ describe('User-Agent analyzer', () => {
     expect(result).not.toHaveProperty('cpu')
   })
 
+  it('matches Electron browser and OS labels without rewriting saved history', () => {
+    const mac = uaPresets[1][1]
+    const android = uaPresets[4][1]
+    expect(parseUserAgent(mac)).toMatchObject({ browser: 'Chrome', os: 'macOS' })
+    expect(parseUserAgent(android)).toMatchObject({ browser: 'Mobile Chrome', os: 'Android' })
+    expect(parseUserAgent(android.replace(' Mobile', '')).browser).toBe('Chrome')
+    expect(parseUserAgent('Mozilla/5.0 (Android 10; Mobile; rv:131.0) Gecko/131.0 Firefox/131.0').browser).toBe('Mobile Firefox')
+    const previous = { ...parseUserAgent(mac), os: 'Mac OS' }
+    expect(restoreUserAgent(mac, JSON.stringify(previous))).toEqual(previous)
+    expect(restoreUserAgent(mac, '')).toMatchObject({ os: 'macOS' })
+  })
+
   it('detects mobile devices and bots', () => {
     expect(parseUserAgent(uaPresets[3][1])).toMatchObject({
       browser: 'Mobile Safari',

@@ -13,7 +13,7 @@ export function ProtobufHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="protobuf" title="Protobuf">
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <ProtobufSurface />
+        <ProtobufSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

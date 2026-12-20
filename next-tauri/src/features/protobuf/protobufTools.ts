@@ -17,12 +17,12 @@ export interface ProtobufSchemaInfo {
 }
 
 export function inspectProtobufSchema(schema: string): ProtobufSchemaInfo {
-  const root = parseSchema(schema)
+  const { root, package: packageName } = parseSchema(schema)
   const messageNames: string[] = []
   collectTypes(root, '', messageNames)
   return {
     messageNames: messageNames.sort(),
-    packageName: parse(schema, { keepCase: true }).package ?? ''
+    packageName: packageName ?? ''
   }
 }
 
@@ -101,14 +101,14 @@ function formatBinary(bytes: Uint8Array, format: ProtobufBinaryFormat): string {
   return Buffer.from(bytes).toString(format)
 }
 
-function parseSchema(schema: string): Root {
+function parseSchema(schema: string, messageName?: string) {
   if (!schema.trim()) throw new Error('.proto definition is required')
-  return parse(schema, { keepCase: true }).root
+  if (messageName !== undefined && !messageName.trim()) throw new Error('Message name is required')
+  return parse(schema, { keepCase: true })
 }
 
 function resolveType(schema: string, messageName: string): Type {
-  if (!messageName.trim()) throw new Error('Message name is required')
-  return parseSchema(schema).lookupType(messageName.trim())
+  return parseSchema(schema, messageName).root.lookupType(messageName.trim())
 }
 
 function collectTypes(root: Root | Namespace, prefix: string, output: string[]): void {

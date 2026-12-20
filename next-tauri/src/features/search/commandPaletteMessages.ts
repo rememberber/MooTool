@@ -228,6 +228,6 @@ export const commandActionSearch = {
   'deduplicate-lines': { keywords: ['unique', '去重', '剪贴板', 'clipboard'], aliases: ['deduplicate', '按行去重'] },
   'clipboard-text': { keywords: ['plain', '纯文本', '剪贴板', 'clipboard', 'file', '文件'], aliases: ['clipboard text', '剪贴板文本'] },
   'clipboard-html': { keywords: ['html', '剪贴板', 'clipboard', 'file', '文件'], aliases: ['clipboard html', '剪贴板 HTML'] },
-  'html-markdown': { keywords: ['markdown', 'rich text', '富文本', '剪贴板'], aliases: ['markdown', '富文本转 Markdown'] },
-  'table-json': { keywords: ['table', 'csv', 'tsv', '表格', '剪贴板'], aliases: ['table json', '表格转 JSON'] }
+  'html-markdown': { keywords: ['markdown', 'rich text', '富文本', '剪贴板', 'clipboard'], aliases: ['markdown', '富文本转 Markdown'] },
+  'table-json': { keywords: ['table', 'csv', 'tsv', '表格', '剪贴板', 'clipboard'], aliases: ['table json', '表格转 JSON'] }
 } as const

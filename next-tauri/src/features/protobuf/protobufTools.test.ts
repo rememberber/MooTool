@@ -31,6 +31,13 @@ describe('Protobuf tools', () => {
     })
   })
 
+  it('lists nested messages and checks missing definitions before the message name', () => {
+    expect(inspectProtobufSchema('syntax = "proto3"; package example; message Outer { message Inner { string my_field = 1; } }'))
+      .toEqual({ packageName: 'example', messageNames: ['example.Outer', 'example.Outer.Inner'] })
+    expect(() => encodeProtobuf('', '', '{}', 'hex')).toThrow('.proto definition is required')
+    expect(() => decodeProtobuf('invalid', '  ', '', 'hex')).toThrow('Message name is required')
+  })
+
   it('encodes JSON and decodes it with lossless 64-bit strings', () => {
     const hex = encodeProtobuf(
       schema,

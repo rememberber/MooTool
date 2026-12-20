@@ -1,4 +1,3 @@
-import { SendToolText } from '../../shared/components/SendToolText'
 import { ArrowLeft, ArrowRight, Copy, Trash2, WandSparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
@@ -60,7 +59,7 @@ function readLegacyPair(input: string): { yaml: string; properties: string } | u
   return undefined
 }
 
-export function ConfigSurface() {
+export function ConfigSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(configMessages)
   const [tab, setTab] = useState<ConfigTab>('convert')
   const [stacked, setStacked] = useState(false)
@@ -245,7 +244,7 @@ export function ConfigSurface() {
       )}
 
       {reportError && <p className="tool-surface-report-error" role="alert">{t('report.error', { error: reportError })}</p>}
-      <FuncHistoryDialog open={historyOpen} funcType="ymlProperties" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={active && historyOpen} funcType="ymlProperties" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         restore(readAction(record.extraData) ?? 'toYaml', record.inputText, record.outputText)
       }} />
     </main>
@@ -261,10 +260,9 @@ function ConfigPane({ label, value, onChange, onCopy, onClear }: {
 }) {
   const { t } = useLocalizedMessages(configMessages)
   return (
-    <ConversionPane label={label} ariaLabel={t('editor.label', { type: label })} value={value} onChange={onChange}
+    <ConversionPane source="config" label={label} ariaLabel={t('editor.label', { type: label })} value={value} onChange={onChange}
       language={label === 'YAML' ? 'yaml' : undefined} actions={
         <>
-          <SendToolText source="config" value={value} label={label} />
           {onClear && <button className="utility-copy" type="button" aria-label={t('action.clear')} title={t('action.clear')}
             onClick={onClear}><Trash2 size={14} /></button>}
           <button className="utility-copy" type="button" aria-label={t('action.copyPane', { type: label })}

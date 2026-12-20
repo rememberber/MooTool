@@ -9,7 +9,7 @@ import { useSettings } from '../../features/settings/SettingsProvider'
 import { importWorkspaceText, toolTextLimit, type ImportedFileTool } from '../../platform/api/externalFilesApi'
 import { ToolDialog } from '../ToolDialog'
 
-type ToolTextSource = 'encode' | 'crypto' | 'reformat' | 'http' | 'protobuf' | 'config'
+export type ToolTextSource = 'encode' | 'crypto' | 'reformat' | 'http' | 'protobuf' | 'config'
 
 export function SendToolText({ source, value, label }: { source: ToolTextSource; value: string; label?: string }) {
   const { t } = useLocalizedMessages(commandPaletteMessages)
@@ -47,7 +47,10 @@ export function SendToolText({ source, value, label }: { source: ToolTextSource;
 
   return <>
     <button type="button" className="tool-dialog-icon send-tool-text" aria-label={label ? `${title} · ${label}` : title}
-      title={tooLarge ? t('toolText.tooLarge') : title} disabled={tooLarge || !value.trim()} onClick={preview}><Send size={13} /></button>
+      title={tooLarge ? t('toolText.tooLarge') : title} disabled={tooLarge || !value.trim()} onClick={(event) => {
+        event.currentTarget.focus({ preventScroll: true })
+        preview()
+      }}><Send size={13} /></button>
     {snapshot && createPortal(
       <ToolDialog title={title} closeLabel={t('toolText.close')} width={480} onClose={() => { if (!busy) setSnapshot(null) }}
         footer={<>

@@ -1006,18 +1006,22 @@
 }
 
 .conversion-pane > header {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   color: var(--text-muted);
   font-size: calc(var(--app-font-size) - 1px);
   font-weight: 600;
 }
 
+.conversion-pane > header > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .conversion-pane__actions {
   display: flex;
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
   opacity: 0;
 }
 

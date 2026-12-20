@@ -32,6 +32,13 @@ export const uaPresets = [
   ['curl', 'curl/8.7.1']
 ] as const
 
+// Match the browser labels used by Electron's newer UA parser.
+function browserName(name: string | undefined, source: string): string {
+  if (name === 'Chrome' && /\b(?:CriOS\/|Chrome\/[\d.]+\s+Mobile\b)/i.test(source)) return 'Mobile Chrome'
+  if (name === 'Firefox' && /\b(?:FxiOS\/|Mobile;|Tablet;)/i.test(source)) return 'Mobile Firefox'
+  return name || 'Unknown'
+}
+
 export function parseUserAgent(value: string): UaResult {
   const source = value.trim()
   if (!source) throw new UaToolError('empty')
@@ -39,11 +46,11 @@ export function parseUserAgent(value: string): UaResult {
   const bot = /bot|crawler|spider|slurp|bingpreview|headless|facebookexternalhit/i.test(source)
   const deviceType = bot ? 'bot' : result.device.type || (/mobile|android|iphone|ipad/i.test(source) ? 'mobile' : 'desktop')
   return {
-    browser: result.browser.name || 'Unknown',
+    browser: browserName(result.browser.name, source),
     browserVersion: result.browser.version || 'Unknown',
     engine: result.engine.name || 'Unknown',
     engineVersion: result.engine.version || 'Unknown',
-    os: result.os.name || 'Unknown',
+    os: result.os.name === 'Mac OS' ? 'macOS' : result.os.name || 'Unknown',
     osVersion: result.os.version || 'Unknown',
     deviceType,
     deviceBrand: result.device.vendor || 'Unknown',
