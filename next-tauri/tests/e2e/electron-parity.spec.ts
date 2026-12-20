@@ -1115,6 +1115,43 @@ test('cron reflows its fields and keeps the builder and schedule in sync across 
   expect(await page.evaluate(() => localStorage.getItem('mootool.func-history.v1'))).toBeNull()
 })
 
+test('cron describes without a working timezone and keeps Unix schedules separate from builder conversion', async ({ page }) => {
+  await page.goto('/?surface=cron')
+  const expression = page.getByRole('textbox', { name: 'Cron expression' })
+  const description = page.locator('.cron-description output')
+  const runs = page.getByRole('region', { name: 'Next 10 runs' })
+  const describe = page.getByRole('button', { name: 'Describe', exact: true })
+  await expect(expression).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
+    detail: {
+      id: 'old-zone', toolId: 'cron', inputText: '0 9 1 * MON', outputText: '',
+      metadataJson: JSON.stringify({ timeZone: 'Bad/Zone', descriptionLanguage: 'en-US' })
+    }
+  })))
+  await expect(runs.getByRole('alert')).toContainText('Invalid date or timezone')
+  await describe.click()
+  await expect(description).toContainText('Monday')
+  await expect(runs.getByRole('alert')).toBeVisible()
+  await expression.press('Enter')
+  await expect(description).toContainText('Monday')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await expect(history.locator('article')).toHaveCount(1)
+  await history.getByRole('button', { name: /^Describe/ }).click()
+  await page.getByRole('combobox', { name: 'Timezone' }).selectOption('UTC')
+  await describe.click()
+  await expect(runs.locator('li')).toHaveCount(10)
+  await page.getByRole('button', { name: 'Resolve to builder' }).click()
+  await expect(runs.getByRole('alert')).toContainText('Unix day/weekday OR')
+  await expect(description).toContainText('Monday')
+  await expression.press('Enter')
+  await expect(runs.locator('li')).toHaveCount(10)
+  await expression.fill('invalid')
+  await describe.click()
+  await expect(description).toBeEmpty()
+  await expect(runs.getByRole('alert')).toBeVisible()
+})
+
 test('cron builds schedules in two panes and restores the saved timezone and description language', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-01-04T20:00:00Z'))
   await page.goto('/?surface=cron')
@@ -7147,6 +7184,9 @@ test('Time Converter restores the effective unit, zone and both fields from conv
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.addInitScript(() => {
     localStorage.setItem('mootool.func-history.v1', JSON.stringify([{
+      id: 2, funcType: 'timeConvert', summary: 'Missing unit', inputText: '946684800123', outputText: '2000-01-01 08:00:00',
+      extraData: '{"zone":"Asia/Shanghai"}', createTime: '2000-01-01 08:00:00'
+    }, {
       id: 1, funcType: 'timeConvert', summary: 'Older conversion', inputText: '', outputText: '2000-01-01 00:00:00',
       extraData: '{"zone":"Invalid/TimeZone","unit":"minutes"}', createTime: '2000-01-01 00:00:00'
     }]))
@@ -7203,6 +7243,14 @@ test('Time Converter restores the effective unit, zone and both fields from conv
   await expect(timestamp).toHaveValue('-1000')
   await page.locator('.time-field-group').last().getByRole('button', { name: 'Copy', exact: true }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('2000-01-01 00:00:00')
+  await unit.selectOption('second')
+  await historyButton.click()
+  await history.getByRole('button', { name: /Missing unit/ }).click()
+  await expect(zone).toHaveValue('Asia/Shanghai')
+  await expect(unit).toHaveValue('millisecond')
+  await expect(timestamp).toHaveValue('946684800123')
+  await timestamp.press('Enter')
+  await expect(local).toHaveValue('2000-01-01 08:00:00')
 })
 
 test('Time Converter keeps clock and history clickable in short and narrow windows', async ({ page }) => {

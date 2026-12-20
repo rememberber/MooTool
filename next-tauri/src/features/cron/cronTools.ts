@@ -63,7 +63,7 @@ const aliases: Record<string, string> = {
 
 function expand(expression: string): string {
   const value = expression.trim()
-  return aliases[value.toLowerCase()] ?? value
+  return value.startsWith('@') ? aliases[value.toLowerCase()] ?? value : value
 }
 
 function readFields(expression: string): CronFields {

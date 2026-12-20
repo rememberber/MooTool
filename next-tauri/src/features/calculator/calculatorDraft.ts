@@ -19,6 +19,8 @@ export interface CalculatorDraft {
   log: string[]
 }
 
+export const calculatorLogLimit = 12
+
 export const defaultCalculatorDraft: CalculatorDraft = {
   expression: '2 * (3 + 4)',
   result: '14',
@@ -48,7 +50,7 @@ export function normalizeCalculatorDraft(value: unknown): CalculatorDraft {
     const fallback = defaultCalculatorDraft[key]
     const candidate = saved[key]
     if (Array.isArray(fallback)) {
-      if (Array.isArray(candidate) && candidate.every((item) => typeof item === 'string')) result.log = candidate
+      if (Array.isArray(candidate) && candidate.every((item) => typeof item === 'string')) result.log = candidate.slice(0, calculatorLogLimit)
     } else if (typeof candidate === typeof fallback) {
       Object.assign(result, { [key]: candidate })
     }

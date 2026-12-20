@@ -37,7 +37,8 @@ type CronRequest = {
   timeZone: string
   descriptionLanguage: AppLanguage
 }
-type CronResult = { runs: string[]; description: string } | { error: CronError }
+type CronResult = { runs?: string[]; description: string } | { error: CronError }
+type CronFeedback = { request: CronRequest; description?: string; error?: CronError }
 
 const fieldKeys = ['second', 'minute', 'hour', 'day', 'month', 'week', 'year'] as const
 
@@ -53,7 +54,7 @@ const timezones = [
   'Australia/Sydney'
 ]
 
-export function CronSurface() {
+export function CronSurface({ active = true }: { active?: boolean }) {
   const { t, locale } = useLocalizedMessages(cronMessages)
   const fieldLabels = {
     second: t('field.second'), minute: t('field.minute'), hour: t('field.hour'), day: t('field.day'),
@@ -69,16 +70,18 @@ export function CronSurface() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [favoritesOpen, setFavoritesOpen] = useState(false)
   const [preview, setPreview] = useState<{ request: CronRequest; result: CronResult }>()
+  const [feedback, setFeedback] = useState<CronFeedback>()
   const toast = useToast()
   const panelId = useId()
   const previewTimer = useRef<number | undefined>(undefined)
   const request = useMemo(() => ({ ...input, timeZone, descriptionLanguage }), [input, timeZone, descriptionLanguage])
   const { expression } = input
   const result = preview?.request === request ? preview.result : undefined
-  const error = result && 'error' in result ? result.error : undefined
-  const runs = result && 'runs' in result ? result.runs : undefined
-  const description = result && 'description' in result ? result.description : ''
-  const zoneOptions = Array.from(new Set([systemZone, ...timezones, timeZone]))
+  const manual = feedback?.request === request ? feedback : undefined
+  const error = manual?.error ?? (result && 'error' in result ? result.error : undefined)
+  const runs = !error && result && 'runs' in result ? result.runs : undefined
+  const description = manual?.description ?? (result && 'description' in result ? result.description : '')
+  const zoneOptions = Array.from(new Set([systemZone, timeZone, ...timezones]))
 
   const session = useMemo(() => ({
     digest: JSON.stringify({
@@ -130,29 +133,35 @@ export function CronSurface() {
   function resolveFields(): void {
     try {
       requireCompleteExpression(request)
-      const parsedFields = splitCron(expression)
       describeCron(expression, descriptionLanguage)
-      setFields(parsedFields)
+      setFields(splitCron(expression))
+      setFeedback(undefined)
     } catch (cause) {
-      window.clearTimeout(previewTimer.current)
-      setPreview({ request, result: { error: cronError(cause) } })
+      setFeedback({ request, description: manual?.description, error: cronError(cause) })
     }
   }
 
   function run(action: 'parse' | 'describe'): void {
-    window.clearTimeout(previewTimer.current)
-    const next = calculateCron(request)
-    setPreview({ request, result: next })
     const metadata = { timeZone, descriptionLanguage }
-    const actionLabel = t(action === 'parse' ? 'action.parse' : 'action.convert')
+    const isParse = action === 'parse'
+    const actionLabel = t(isParse ? 'action.parse' : 'action.convert')
+    const next = calculateCron(request, action)
+    if (isParse) {
+      window.clearTimeout(previewTimer.current)
+      setFeedback('error' in next && manual?.description ? { request, description: manual.description } : undefined)
+      setPreview({ request, result: next })
+    } else {
+      // Describing an expression has no timezone dependency. Keep the scheduled preview running.
+      setFeedback({ request, error: manual?.error, ...next })
+    }
     if ('error' in next) {
       const errorText = t(next.error.key, next.error.values)
       recordOperation(actionLabel, expression + ' · ' + errorText, 'error', { inputText: expression, metadata })
       return
     }
 
-    const isParse = action === 'parse'
-    const outputText = isParse ? next.runs.join('\n') : next.description
+    const { description: text, runs: schedule } = next
+    const outputText = schedule ? schedule.join('\n') : text
     void localDataApi.saveFuncHistory({
       funcType: 'cron',
       summary: isParse ? t('runs.title') : actionLabel,
@@ -160,10 +169,10 @@ export function CronSurface() {
       outputText,
       extraData: JSON.stringify(metadata)
     }).catch(() => undefined)
-    recordOperation(actionLabel, isParse ? [expression, timeZone, next.runs.length].join(' · ') : next.description, 'success', {
+    recordOperation(actionLabel, schedule ? [expression, timeZone, schedule.length].join(' · ') : text, 'success', {
       inputText: expression,
       outputText,
-      metadata: { ...metadata, description: next.description }
+      metadata: { ...metadata, description: text }
     })
   }
 
@@ -249,19 +258,19 @@ export function CronSurface() {
       <section className="cron-runs" aria-labelledby="cron-runs-title">
         <h2 id="cron-runs-title">{t('runs.title')}</h2>
         {error && <p className="cron-error" role="alert">{t(error.key, error.values)}</p>}
-        {!result && <p role="status">{t('runs.pending')}</p>}
+        {!result && !error && <p role="status">{t('runs.pending')}</p>}
         {runs?.length === 0 && <p>{t('runs.empty')}</p>}
         {Boolean(runs?.length) && <ol>{runs?.map((run) => <li key={run}><time>{run}</time></li>)}</ol>}
       </section>
 
-      <ManagedFavoritesDialog open={favoritesOpen} kind="cron" currentValue={expression} onClose={() => setFavoritesOpen(false)} onApply={updateExpression} />
-      <FuncHistoryDialog open={historyOpen} funcType="cron" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <ManagedFavoritesDialog open={active && favoritesOpen} kind="cron" currentValue={expression} onClose={() => setFavoritesOpen(false)} onApply={updateExpression} />
+      <FuncHistoryDialog open={active && historyOpen} funcType="cron" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         restoreExpression(record.inputText, {
           descriptionLanguage: record.extraData,
           ...parseOperationMetadata({ metadataJson: record.extraData ?? '{}' })
         })
       }} />
-      {examplesOpen && <ToolDialog title={t('action.examples')} closeLabel={t('action.close')} onClose={() => setExamplesOpen(false)}>
+      {active && examplesOpen && <ToolDialog title={t('action.examples')} closeLabel={t('action.close')} onClose={() => setExamplesOpen(false)}>
         <div className="cron-example-list">
           {commonCronExpressions.map((value, index) => (
             <button type="button" data-dialog-initial-focus={index === 0 ? '' : undefined} key={value} onClick={() => {
@@ -283,13 +292,12 @@ function requireCompleteExpression(request: CronRequest): void {
   if (request.incomplete) throw new CronToolError('requiredFields')
 }
 
-function calculateCron(request: CronRequest): CronResult {
+function calculateCron(request: CronRequest, action: 'parse' | 'describe' = 'parse'): CronResult {
   try {
     requireCompleteExpression(request)
-    return {
-      description: describeCron(request.expression, request.descriptionLanguage),
-      runs: nextCronRuns(request.expression, request.timeZone)
-    }
+    const description = describeCron(request.expression, request.descriptionLanguage)
+    if (action === 'describe') return { description }
+    return { description, runs: nextCronRuns(request.expression, request.timeZone) }
   } catch (cause) {
     return { error: cronError(cause) }
   }

@@ -13,7 +13,7 @@ import {
   permutation
 } from './calculator'
 import { calculatorMessages } from './calculatorMessages'
-import { normalizeCalculatorDraft, type CalculatorDraft } from './calculatorDraft'
+import { calculatorLogLimit, normalizeCalculatorDraft, type CalculatorDraft } from './calculatorDraft'
 import { useStoredToolDraft } from '../toolDraft'
 import { useToast } from '../../shared/ToastProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -84,7 +84,8 @@ function useExpressionInput(enabled: boolean) {
   return ref
 }
 
-export function CalculatorPage({ onStateChange }: {
+export function CalculatorPage({ active = true, onStateChange }: {
+  active?: boolean
   onStateChange?(state: CalculatorSessionState): void
 }) {
   const { t } = useLocalizedMessages(calculatorMessages)
@@ -93,7 +94,7 @@ export function CalculatorPage({ onStateChange }: {
   const { draft, ready: draftReady, update: setDraft, setField } = useStoredToolDraft('calculator', normalizeCalculatorDraft)
   const [error, setError] = useState<CalculatorErrorState | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const expressionRef = useExpressionInput(!historyOpen)
+  const expressionRef = useExpressionInput(active && !historyOpen)
   const {
     expression, result, decimal, hex, binary, floatHex, floatDecimal, floatBits, floatByteOrder,
     gcdFirst, gcdSecond, lcmFirst, lcmSecond, permutationN, permutationM, combinationN, combinationM, log
@@ -126,7 +127,7 @@ export function CalculatorPage({ onStateChange }: {
       setDraft((current) => ({
         ...current,
         ...calculationDraftPatch(summary, input, output, metadata),
-        log: [`${summary}: ${input} = ${output}`, ...current.log].slice(0, 12)
+        log: [`${summary}: ${input} = ${output}`, ...current.log].slice(0, calculatorLogLimit)
       }))
       void localDataApi.saveFuncHistory({
         funcType: 'calculator', summary, inputText: input, outputText: output, extraData: JSON.stringify(metadata)
@@ -275,7 +276,7 @@ export function CalculatorPage({ onStateChange }: {
         </section>
       </ResizableColumns>
       </div>
-      <FuncHistoryDialog open={historyOpen} funcType="calculator" onClose={() => setHistoryOpen(false)} onApply={(record) => {
+      <FuncHistoryDialog open={active && historyOpen} funcType="calculator" onClose={() => setHistoryOpen(false)} onApply={(record) => {
         restoreCalculation(record.summary, record.inputText, record.outputText, parseOperationMetadata({ metadataJson: record.extraData ?? '{}' }))
       }} />
     </section>

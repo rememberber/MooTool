@@ -26,6 +26,31 @@ describe('MooTool MCP', () => {
     expect((await client.listTools()).tools).toHaveLength(11)
   })
 
+  it('matches Electron timestamp fields, units and validation messages', () => {
+    const result = callMooTool('mootool_timestamp', { text: '1000000000123', direction: 'to-local' })
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({
+      localTime: '2001-09-09 01:46:40', unit: 'millisecond', milliseconds: 1000000000123
+    }, null, 2) }])
+    for (const [text, direction, zone, message] of [
+      ['1.5', 'to-local', 'UTC', 'invalid-timestamp'],
+      ['0', 'to-local', 'Bad/Zone', 'invalid-timestamp'],
+      ['2024-03-10 02:30:00', 'to-timestamp', 'America/New_York', 'invalid-local-time']
+    ]) {
+      expect(callMooTool('mootool_timestamp', { text, direction, zone }))
+        .toEqual({ isError: true, content: [{ type: 'text', text: message }] })
+    }
+  })
+
+  it('returns Electron JSON diagnostics with duplicate key paths', () => {
+    const input = '{"rows":[{"id":1,"id":2}]}'
+    expect(callMooTool('mootool_json_format', { text: input }).content)
+      .toEqual([{ type: 'text', text: 'json.error.duplicateKeys: {"paths":"$.rows[0].id"}' }])
+    expect(callMooTool('mootool_json_format', { text: '  ' }).content)
+      .toEqual([{ type: 'text', text: 'json.error.empty' }])
+    expect(callMooTool('mootool_json_format', { text: input, checkDuplicateKeys: false, spaces: 0 }).content)
+      .toEqual([{ type: 'text', text: input }])
+  })
+
   it('handles UTF-8, timezone conversion, diff, digest and UUID results', () => {
     const encode = callMooTool('mootool_encode', { text: 'Moo 中文🐮', format: 'base64', direction: 'encode' })
     const encoded = (encode.content[0] as { text: string }).text

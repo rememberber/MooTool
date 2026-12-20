@@ -63,23 +63,38 @@ export function restoreTimeConversion(
   output: string,
   metadata: Record<string, unknown>
 ): RestoredTimeConversion {
-  const zone = typeof metadata.zone === 'string' && DateTime.fromMillis(0, { zone: metadata.zone }).isValid
-    ? metadata.zone : undefined
+  const savedZone = typeof metadata.zone === 'string' ? metadata.zone.trim() : ''
+  const zone = savedZone && DateTime.fromMillis(0, { zone: savedZone }).isValid ? savedZone : undefined
   const recordedUnit = metadata.unit === 'second' || metadata.unit === 'millisecond' ? metadata.unit : undefined
   const isTimestamp = (value: string) => /^[-+]?\d+$/.test(value.trim())
   const isLocalTime = (value: string) => /^-?\d{4,6}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value.trim())
 
   if (metadata.direction === 'toLocal' || (isTimestamp(input) && isLocalTime(output))) {
-    return { timestamp: input || undefined, localTime: output || undefined, unit: inferTimestampUnit(input, recordedUnit), zone }
+    const unit = inferTimestampUnit(input, recordedUnit) ?? unitFromPair(input, output, zone)
+    return { timestamp: input || undefined, localTime: output || undefined, unit, zone }
   }
   if (metadata.direction === 'toTimestamp' || (isLocalTime(input) && isTimestamp(output))) {
-    return { timestamp: output || undefined, localTime: input || undefined, unit: recordedUnit ?? inferTimestampUnit(output), zone }
+    const unit = recordedUnit ?? inferTimestampUnit(output) ?? unitFromPair(output, input, zone)
+    return { timestamp: output || undefined, localTime: input || undefined, unit, zone }
   }
   // Earlier history entries may contain only the result.
   const value = output || input
   return isTimestamp(value)
     ? { timestamp: value, unit: recordedUnit ?? inferTimestampUnit(value), zone }
     : { localTime: value || undefined, unit: recordedUnit, zone }
+}
+
+// Short millisecond timestamps overlap with seconds. Only infer a missing unit
+// when one interpretation reproduces the saved wall time in the original zone.
+function unitFromPair(timestamp: string, localTime: string, zone?: string): TimestampUnit | undefined {
+  if (!zone || !/^[-+]?\d+$/.test(timestamp.trim())) return undefined
+  const value = Number(timestamp)
+  const matches = (milliseconds: number) =>
+    DateTime.fromMillis(milliseconds, { zone }).toFormat('yyyy-MM-dd HH:mm:ss') === localTime.trim()
+  const seconds = matches(value * 1000)
+  const milliseconds = matches(value)
+  if (seconds === milliseconds) return undefined
+  return seconds ? 'second' : 'millisecond'
 }
 
 function inferTimestampUnit(value: string, fallback?: TimestampUnit): TimestampUnit | undefined {

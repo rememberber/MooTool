@@ -13,7 +13,7 @@ export function CronHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="cron" title="Cron">
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <CronSurface />
+        <CronSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

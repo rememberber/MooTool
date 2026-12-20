@@ -1,5 +1,5 @@
 import { Tooltip } from '../../shared/components/Tooltip'
-import { ArrowDown, ArrowUp, Clock3, Copy, Expand, History, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleX, Clock3, Copy, Expand, History } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
@@ -253,7 +253,7 @@ function ClockOverlay({ now, zone, onClose }: { now: number; zone: string; onClo
           onClose()
         }
       }}>
-      <button ref={closeButton} type="button" aria-label={t('action.closeClock')} onClick={onClose}><X size={18} /></button>
+      <button ref={closeButton} type="button" aria-label={t('action.closeClock')} onClick={onClose}><CircleX size={20} /></button>
       <span>{zone}</span>
       <strong>{time}</strong>
       <time dateTime={date}>{date}</time>

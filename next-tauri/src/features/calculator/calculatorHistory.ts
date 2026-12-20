@@ -41,8 +41,10 @@ export function calculationDraftPatch(
     ?? (floatSummary ? 'floatHexToDec' : legacySummaries.get(summary) ?? 'expression')
 
   if (operation === 'floatHexToDec') {
-    const bits = metadata.floatBits ?? floatSummary?.[1]
-    const byteOrder = metadata.floatByteOrder ?? floatSummary?.[2]
+    const recordedBits = typeof metadata.floatBits === 'number' ? String(metadata.floatBits) : metadata.floatBits
+    const bits = recordedBits === '32' || recordedBits === '64' ? recordedBits : floatSummary?.[1]
+    const byteOrder = metadata.floatByteOrder === 'big' || metadata.floatByteOrder === 'little'
+      ? metadata.floatByteOrder : floatSummary?.[2]
     return {
       result,
       floatHex: input,
@@ -63,7 +65,7 @@ export function calculationDraftPatch(
     }
     default: {
       const [firstField, secondField] = integerFields[operation]
-      const operands = input.split(', ')
+      const operands = input.split(',').map((operand) => operand.trim())
       return operands.length === 2 ? { result, [firstField]: operands[0], [secondField]: operands[1] } : { result }
     }
   }

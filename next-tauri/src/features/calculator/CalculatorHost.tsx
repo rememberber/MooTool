@@ -7,7 +7,7 @@ export function CalculatorHost({ active }: { active: boolean }) {
   const { t } = useLocalizedMessages(calculatorMessages)
   return (
     <ManagedToolHost active={active} toolId="calculator" title={t('title')}>
-      <CalculatorPage />
+      <CalculatorPage active={active} />
     </ManagedToolHost>
   )
 }

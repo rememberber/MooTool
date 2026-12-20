@@ -22,6 +22,11 @@ describe('Cron tools', () => {
     expect(() => splitCron('* * *')).toThrow('Cron requires Linux 5 fields or Quartz 6/7 fields')
   })
 
+  it('expands named expressions without accepting inherited object keys as aliases', () => {
+    expect(splitCron('@DAILY')).toEqual(splitCron('0 0 * * *'))
+    expect(() => splitCron('constructor')).toThrow('Cron requires Linux 5 fields or Quartz 6/7 fields')
+  })
+
   it('calculates deterministic future runs in the requested timezone', () => {
     expect(nextCronRuns(
       '0 0 9 ? * MON-FRI',

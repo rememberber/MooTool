@@ -253,6 +253,10 @@
   text-align: left;
 }
 
+.cron-example-list code {
+  font-size: 13px;
+}
+
 .cron-example-list button:hover {
   background: var(--control-hover);
 }
