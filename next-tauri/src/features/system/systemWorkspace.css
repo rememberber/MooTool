@@ -1,3 +1,7 @@
+.system-workbench {
+  container: system-info / inline-size;
+}
+
 .system-toolbar {
   display: flex;
   flex-shrink: 0;
@@ -152,8 +156,25 @@
   text-align: center;
 }
 
-@media (max-width: 1120px) {
+@container system-info (max-width: 1120px) {
   .hardware-group dl {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container system-info (max-width: 680px) {
+  .system-toolbar {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 10px 6px;
+  }
+
+  .hardware-tabs {
+    flex-basis: 100%;
+    padding-inline: 0;
+  }
+
+  .system-header-actions {
+    margin-left: auto;
   }
 }

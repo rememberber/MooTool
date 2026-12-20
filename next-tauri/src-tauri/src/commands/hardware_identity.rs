@@ -10,7 +10,6 @@ pub struct MachineIdentity {
     pub time_zone: String,
     pub performance_cores: Option<u32>,
     pub efficiency_cores: Option<u32>,
-    pub active_memory_bytes: Option<u64>,
 }
 
 pub fn machine_identity() -> MachineIdentity {
@@ -22,7 +21,6 @@ pub fn machine_identity() -> MachineIdentity {
         time_zone: time_zone_name(),
         performance_cores: platform.performance_cores,
         efficiency_cores: platform.efficiency_cores,
-        active_memory_bytes: active_memory_bytes(),
     }
 }
 
@@ -142,57 +140,84 @@ fn zoneinfo_name(path: &Path) -> Option<String> {
     if name.is_empty() { None } else { Some(name) }
 }
 
-fn active_memory_bytes() -> Option<u64> {
+#[derive(Debug, PartialEq)]
+pub(super) struct MemoryUsage {
+    pub used: u64,
+    pub available: u64,
+    pub active: u64,
+}
+
+impl MemoryUsage {
+    fn new(total: u64, free: u64, available: u64) -> Self {
+        // Electron counts reclaimable cache as used, but not as active.
+        let available = available.min(total);
+        Self {
+            used: total.saturating_sub(free),
+            available,
+            active: total - available,
+        }
+    }
+}
+
+pub(super) fn memory_usage(system: &sysinfo::System) -> MemoryUsage {
+    let total = system.total_memory();
     #[cfg(target_os = "macos")]
     {
-        macos_active_memory()
+        let free = macos_free_bytes().unwrap_or_else(|| system.free_memory());
+        let available = command_text("/usr/bin/vm_stat", &[])
+            .and_then(|text| macos_active_bytes(&text))
+            .filter(|&active| active <= total)
+            .map_or(free, |active| total - active);
+        MemoryUsage::new(total, free, available)
     }
-    #[cfg(target_os = "linux")]
-    {
-        linux_active_memory()
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        None
-    }
+    #[cfg(not(target_os = "macos"))]
+    MemoryUsage::new(total, system.free_memory(), system.available_memory())
 }
 
 #[cfg(target_os = "macos")]
-fn macos_active_memory() -> Option<u64> {
-    let pages = vm_stat_pages("Pages active")?;
-    let page_size = command_u32("sysctl", &["-n", "hw.pagesize"])?;
-    Some(pages.saturating_mul(u64::from(page_size)))
+fn macos_free_bytes() -> Option<u64> {
+    // Match Node's os.freemem(). The free count from HOST_VM_INFO64 used by
+    // sysinfo has different speculative-page accounting on macOS.
+    static HOST: std::sync::OnceLock<libc::mach_port_t> = std::sync::OnceLock::new();
+    #[allow(deprecated)]
+    // SAFETY: keep one send right for the process lifetime. The output count
+    // is in integer_t units and the kernel writes into a full vm_statistics.
+    unsafe {
+        let host = *HOST.get_or_init(|| libc::mach_host_self());
+        let mut vm: libc::vm_statistics = std::mem::zeroed();
+        let mut count = (size_of::<libc::vm_statistics>() / size_of::<libc::integer_t>())
+            as libc::mach_msg_type_number_t;
+        let status =
+            libc::host_statistics(host, libc::HOST_VM_INFO, (&raw mut vm).cast(), &mut count);
+        if status != libc::KERN_SUCCESS || count == 0 {
+            return None;
+        }
+        let page_size = u64::try_from(libc::sysconf(libc::_SC_PAGESIZE)).ok()?;
+        u64::from(vm.free_count).checked_mul(page_size)
+    }
 }
 
-#[cfg(target_os = "linux")]
-fn linux_active_memory() -> Option<u64> {
-    let text = fs::read_to_string("/proc/meminfo").ok()?;
-    for line in text.lines() {
-        let Some(value) = line.strip_prefix("Active:") else {
-            continue;
-        };
-        let kb = value.split_whitespace().next()?.parse::<u64>().ok()?;
-        return Some(kb.saturating_mul(1024));
+#[cfg(any(test, target_os = "macos"))]
+fn macos_active_bytes(text: &str) -> Option<u64> {
+    let (_, header) = text.lines().next()?.split_once("page size of ")?;
+    let page_size = header.split_whitespace().next()?.parse::<u64>().ok()?;
+    if page_size == 0 {
+        return None;
     }
-    None
-}
-
-#[cfg(target_os = "macos")]
-fn vm_stat_pages(label: &str) -> Option<u64> {
-    let text = command_text("vm_stat", &[])?;
-    for line in text.lines() {
-        let Some(value) = line.trim().strip_prefix(label) else {
-            continue;
-        };
-        let digits = value
-            .trim()
-            .trim_start_matches(':')
-            .trim()
-            .trim_end_matches('.')
-            .trim();
-        return digits.parse().ok();
-    }
-    None
+    let pages = |label: &str| {
+        text.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            if key.trim() != label {
+                return None;
+            }
+            value.trim().trim_end_matches('.').parse::<u64>().ok()
+        })
+    };
+    pages("Anonymous pages")?
+        .checked_add(pages("Pages wired down")?)?
+        .checked_add(pages("Pages occupied by compressor")?)?
+        .checked_sub(pages("Pages purgeable")?)?
+        .checked_mul(page_size)
 }
 
 #[cfg(target_os = "linux")]
@@ -248,6 +273,47 @@ fn command_u32(program: &str, args: &[&str]) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_free_memory_from_available_memory() {
+        assert_eq!(
+            MemoryUsage::new(1000, 100, 400),
+            MemoryUsage {
+                used: 900,
+                available: 400,
+                active: 600
+            }
+        );
+        assert_eq!(
+            MemoryUsage::new(0, 100, 400),
+            MemoryUsage {
+                used: 0,
+                available: 0,
+                active: 0
+            }
+        );
+    }
+
+    #[test]
+    fn macos_accounts_for_wired_compressed_and_purgeable_pages() {
+        let vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n\
+            Pages active: 700.\nAnonymous pages: 500.\nPages purgeable: 30.\n\
+            Pages wired down: 200.\nPages occupied by compressor: 50.\n";
+        assert_eq!(macos_active_bytes(vm), Some(720 * 16384));
+        assert_eq!(
+            macos_active_bytes(&vm.replace("16384", "4096")),
+            Some(720 * 4096)
+        );
+        assert_eq!(macos_active_bytes(&vm.replace("500.", "unknown")), None);
+        assert_eq!(macos_active_bytes(""), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reads_macos_memory_counters() {
+        assert!(macos_free_bytes().is_some());
+        assert!(macos_active_bytes(&command_text("/usr/bin/vm_stat", &[]).unwrap()).is_some());
+    }
 
     #[test]
     fn masks_serials_like_electron() {

@@ -134,9 +134,9 @@ export function SystemSurface() {
             <time dateTime={collectedAt} title={t('snapshot.collectedAt')}>{collectedTime.toLocaleTimeString()}</time>
           )}
           <button className="icon-ghost system-action" type="button" disabled={!groups.length} aria-label={t('action.copy')}
-            title={t('action.copy')} onClick={() => void copySnapshot()}><ClipboardCopy size={16} /></button>
+            title={t('action.copy')} onClick={() => void copySnapshot()}><ClipboardCopy size={14} /></button>
           <button className="icon-ghost system-action" type="button" disabled={busy} aria-label={t('action.refresh')}
-            title={t('action.refresh')} onClick={() => void refresh()}><RefreshCw size={16} className={busy ? 'spin' : undefined} /></button>
+            title={t('action.refresh')} onClick={() => void refresh()}><RefreshCw size={14} className={busy ? 'spin' : undefined} /></button>
         </div>
       </header>
       <section className="hardware-groups" id="hardware-panel" role="tabpanel" aria-labelledby={`hardware-tab-${tab}`} aria-busy={busy}>

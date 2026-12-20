@@ -30,6 +30,7 @@ pub struct SystemSnapshot {
     pub performance_cores: Option<u32>,
     pub efficiency_cores: Option<u32>,
     pub total_memory_bytes: u64,
+    pub used_memory_bytes: u64,
     pub available_memory_bytes: u64,
     pub active_memory_bytes: Option<u64>,
     pub process_memory_bytes: u64,
@@ -86,6 +87,8 @@ pub struct SystemDisk {
 #[serde(rename_all = "camelCase")]
 pub struct SystemNetworkInterface {
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
     pub kind: String,
     pub status: String,
     pub speed_mbps: Option<f64>,

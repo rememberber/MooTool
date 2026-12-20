@@ -8082,6 +8082,33 @@ test('Message Board shares the preview with presentation and restores the editor
     .toEqual({ message: text, theme: 'coral', alignment: 'left', size: 105 })
 })
 
+test('Environment Variables and System Information adapt to a narrow tool inside a wide window', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 820 })
+  await page.goto('/?surface=variables')
+  await page.locator('.variables-workbench').evaluate(element => { element.style.width = '380px' })
+  const header = page.locator('.variables-header')
+  const search = header.locator('input')
+  await expect.poll(() => search.evaluate(input => input.clientWidth)).toBeGreaterThan(80)
+  await expect.poll(() => header.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await search.fill('TAURI_PREVIEW')
+  await expect(page.locator('tbody tr')).toContainText('TAURI_PREVIEW')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await page.goto('/?surface=system')
+  await page.locator('.system-workbench').evaluate(element => { element.style.width = '380px' })
+  const details = page.locator('.hardware-group dl')
+  await expect.poll(() => details.evaluate(list => getComputedStyle(list).gridTemplateColumns.split(' ').length)).toBe(1)
+  const tabs = page.getByRole('tablist')
+  const buttons = page.locator('.system-header-actions')
+  const tabBounds = await tabs.boundingBox()
+  expect((await buttons.boundingBox())!.y).toBeGreaterThanOrEqual(tabBounds!.y + tabBounds!.height)
+  await page.getByRole('tab', { name: 'System', exact: true }).press('End')
+  await expect(page.getByRole('tab', { name: 'Network' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeInViewport()
+})
+
 test('System Information refreshes its collection time and copies the active tab', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.route('**/src/platform/api/diagnosticsApi.ts', async (route) => {
@@ -8093,15 +8120,18 @@ test('System Information refreshes its collection time and copies the active tab
         reads += 1;
         if (reads === 3) throw new Error('Snapshot unavailable');
         return {
-          ...await system(), platform: 'darwin', distribution: 'macOS 26.1',
+          ...await system(), platform: 'darwin', distribution: 'macOS 26.1', timeZone: 'UTC+08:00',
           collectedAt: reads === 1 ? '2026-12-02T06:23:45Z' : '2026-12-02T06:24:00Z',
           cpuBrand: 'Intel(R) Core(TM) i7 CPU @ 2.40GHz', cpuVendor: 'GenuineIntel',
+          totalMemoryBytes: 16 * 2 ** 30, usedMemoryBytes: 12 * 2 ** 30,
+          availableMemoryBytes: 6 * 2 ** 30, activeMemoryBytes: 10 * 2 ** 30,
+          totalSwapBytes: 2 ** 30, usedSwapBytes: 512 * 2 ** 20,
           hardware: { cpuFamily: '6', cpuModel: '142', baseFrequencyMhz: 2400, maxFrequencyMhz: 4200,
             physicalDisks: [{ device: '/dev/disk0', kind: 'SSD', interface: 'NVMe', vendor: 'Demo',
               model: 'Demo SSD', serial: 'AB****CD', capacityBytes: 2 ** 40 }] },
           disks: [{ name: 'Demo', device: '/dev/disk3s1', mountPoint: '/', fileSystem: 'apfs',
             totalBytes: 2 ** 40, usedBytes: 128 * 2 ** 30, availableBytes: 384 * 2 ** 30 }],
-          networkInterfaces: [{ name: 'en0', kind: 'wireless', status: 'up',
+          networkInterfaces: [{ name: 'en0', displayName: 'Wireless AX', kind: 'wireless', status: 'up',
             speedMbps: reads === 1 ? 867 : 1200, mtu: 1500, addresses: ['192.0.2.5', '2001:db8::1'],
             macAddress: '02:00:00:00:00:01', receivedBytes: 1536, transmittedBytes: 512 }]
         };
@@ -8114,6 +8144,7 @@ test('System Information refreshes its collection time and copies the active tab
   const panel = page.getByRole('tabpanel')
   await expect(timestamp).toHaveAttribute('datetime', '2026-12-02T06:23:45Z')
   await expect(panel).toContainText('macOS 26.1')
+  await expect(panel).toContainText('Asia/Shanghai')
   const grid = panel.locator('dl')
   await expect.poll(() => grid.evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(' ').length)).toBe(2)
   await page.setViewportSize({ width: 1080, height: 900 })
@@ -8122,6 +8153,13 @@ test('System Information refreshes its collection time and copies the active tab
   await page.getByRole('tab', { name: 'Processor' }).click()
   await expect(panel).toContainText('Core™ i7')
   await expect(panel).toContainText('4.2 GHz')
+  await page.getByRole('tab', { name: 'Memory' }).click()
+  await expect(panel).toContainText('75.0%')
+  await page.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe([
+    '========== Physical Memory ==========', 'Total: 16.00 GB', 'Used: 12.00 GB', 'Available: 6.00 GB',
+    'Active: 10.00 GB', 'Usage: 75.0%', 'Swap total: 1.00 GB', 'Swap used: 512.00 MB', ''
+  ].join('\n'))
   const storage = page.getByRole('tab', { name: 'Storage' })
   await storage.click()
   await expect(panel.getByRole('heading')).toHaveText(['Demo SSD', '/'])
@@ -8139,7 +8177,7 @@ test('System Information refreshes its collection time and copies the active tab
   await expect(panel).toContainText('867 Mbps')
   await page.getByRole('button', { name: 'Copy', exact: true }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe([
-    '========== en0 ==========', 'Interface: en0', 'Type: wireless', 'IPv4: 192.0.2.5', 'IPv6: 2001:db8::1',
+    '========== Wireless AX ==========', 'Interface: en0', 'Type: wireless', 'IPv4: 192.0.2.5', 'IPv6: 2001:db8::1',
     'MAC: 02:00:00:00:00:01', 'MTU: 1500', 'Speed: 867 Mbps', 'Status: up', 'Received: 1.50 KB', 'Sent: 512.00 B', ''
   ].join('\n'))
 

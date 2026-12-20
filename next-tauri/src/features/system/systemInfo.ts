@@ -77,7 +77,7 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
         item(text.manufacturer, snapshot.manufacturer),
         item(text.model, snapshot.model),
         item(text.uptime, text.uptimeValue),
-        item(text.timeZone, snapshot.timeZone)
+        item(text.timeZone, hardwareTimeZone(snapshot.timeZone))
       ]
     }]
   }
@@ -103,8 +103,8 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
     }]
   }
   if (tab === 'memory') {
-    const used = Math.max(0, snapshot.totalMemoryBytes - snapshot.availableMemoryBytes)
-    const usage = snapshot.totalMemoryBytes ? (used / snapshot.totalMemoryBytes) * 100 : 0
+    const used = snapshot.usedMemoryBytes ?? Math.max(0, snapshot.totalMemoryBytes - snapshot.availableMemoryBytes)
+    const usage = snapshot.totalMemoryBytes ? (used * 100 / snapshot.totalMemoryBytes).toFixed(1) + '%' : ''
     return [{
       title: text.physicalMemory,
       items: [
@@ -112,7 +112,7 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
         item(text.used, text.bytes(used)),
         item(text.available, text.bytes(snapshot.availableMemoryBytes)),
         item(text.active, snapshot.activeMemoryBytes == null ? '' : text.bytes(snapshot.activeMemoryBytes)),
-        item(text.usage, `${usage.toFixed(1)}%`),
+        item(text.usage, usage),
         item(text.swapTotal, text.bytes(snapshot.totalSwapBytes)),
         item(text.swapUsed, text.bytes(snapshot.usedSwapBytes))
       ]
@@ -132,12 +132,13 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
       ]
     }))
     const volumes = snapshot.disks.map((disk) => {
+      const drive = /^[a-z]:[\\/]?$/i.test(disk.mountPoint) ? disk.mountPoint.slice(0, 2) : undefined
       const used = disk.usedBytes ?? Math.max(0, disk.totalBytes - disk.availableBytes)
       const usable = disk.usedBytes == null ? disk.totalBytes : used + disk.availableBytes
       return {
-        title: disk.mountPoint || disk.name,
+        title: drive || disk.mountPoint || disk.name,
         items: [
-          item(text.filesystem, disk.device || disk.name),
+          item(text.filesystem, drive || disk.device || disk.name),
           item(text.diskType, disk.fileSystem),
           item(text.total, text.bytes(disk.totalBytes)),
           item(text.used, text.bytes(used)),
@@ -149,7 +150,7 @@ export function hardwareGroups(snapshot: SystemSnapshot, tab: HardwareTab, text:
     return [...devices, ...volumes]
   }
   return snapshot.networkInterfaces.map((entry) => ({
-    title: entry.name,
+    title: entry.displayName || entry.name,
     items: [
       item(text.interfaceName, entry.name),
       item(text.diskType, entry.kind),
@@ -195,6 +196,15 @@ export function formatHardwareUptime(seconds: number): string {
 function item(label: string, value: string | undefined): HardwareItem {
   const text = value?.trim() ?? ''
   return { label, value: text && text !== 'undefined' ? text : '-' }
+}
+
+function hardwareTimeZone(zone?: string): string | undefined {
+  // Windows can supply just the numeric UTC offset. Prefer the local IANA
+  // identifier used by Electron when this is all the native probe returned.
+  if (zone && /^UTC[+-]\d{2}:\d{2}$/.test(zone)) {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || zone
+  }
+  return zone
 }
 
 function processorBrand(raw: string, vendor?: string) {

@@ -300,6 +300,7 @@ fn collect_system_snapshot() -> SystemSnapshot {
         .map(|process| process.memory())
         .unwrap_or_default();
     let identity = super::hardware_identity::machine_identity();
+    let memory = super::hardware_identity::memory_usage(&system);
     let disks = Disks::new_with_refreshed_list()
         .iter()
         .map(|disk| SystemDisk {
@@ -322,6 +323,7 @@ fn collect_system_snapshot() -> SystemSnapshot {
             let link = links.remove(name).unwrap_or_default();
             SystemNetworkInterface {
                 name: name.clone(),
+                display_name: None,
                 kind: link.kind,
                 status: link.status,
                 speed_mbps: link.speed_mbps,
@@ -384,8 +386,9 @@ fn collect_system_snapshot() -> SystemSnapshot {
         performance_cores: identity.performance_cores,
         efficiency_cores: identity.efficiency_cores,
         total_memory_bytes: system.total_memory(),
-        available_memory_bytes: system.available_memory(),
-        active_memory_bytes: identity.active_memory_bytes,
+        used_memory_bytes: memory.used,
+        available_memory_bytes: memory.available,
+        active_memory_bytes: Some(memory.active),
         process_memory_bytes,
         uptime_seconds: System::uptime(),
         cpu_usage_percent: system.global_cpu_usage(),
@@ -573,6 +576,11 @@ mod tests {
         );
         assert!(snapshot.logical_cores > 0);
         assert!(snapshot.total_memory_bytes >= snapshot.available_memory_bytes);
+        assert!(snapshot.total_memory_bytes >= snapshot.used_memory_bytes);
+        assert_eq!(
+            snapshot.active_memory_bytes,
+            Some(snapshot.total_memory_bytes - snapshot.available_memory_bytes)
+        );
         assert!((0.0..=100.0).contains(&snapshot.cpu_usage_percent));
     }
 

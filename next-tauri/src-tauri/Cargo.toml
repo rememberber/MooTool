@@ -58,6 +58,7 @@ vtracer = "=1.0.0-alpha.3"
 xcap = "0.9.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 plist = "1.8"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "NSWindow", "NSResponder", "NSGraphics", "NSColor", "NSAccessibility", "NSWorkspace", "NSGlassEffectView", "NSVisualEffectView", "objc2-core-foundation"] }

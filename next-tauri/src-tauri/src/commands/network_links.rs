@@ -26,6 +26,45 @@ pub fn network_links() -> HashMap<String, NetworkLink> {
     HashMap::new()
 }
 
+#[cfg(any(test, target_os = "windows"))]
+pub(super) fn apply_windows_links(
+    interfaces: &mut [crate::contracts::diagnostics::SystemNetworkInterface],
+    adapters: &serde_json::Value,
+) {
+    let Some(adapters) = adapters.as_array() else {
+        return;
+    };
+    for interface in interfaces {
+        // sysinfo exposes the connection alias, not the adapter model.
+        let Some(adapter) = adapters.iter().find(|item| {
+            item["NetConnectionID"]
+                .as_str()
+                .is_some_and(|alias| alias.eq_ignore_ascii_case(&interface.name))
+        }) else {
+            continue;
+        };
+        let model = adapter["Name"].as_str().unwrap_or_default().trim();
+        interface.display_name =
+            (!model.is_empty()).then(|| model.replace('[', "(").replace(']', ")"));
+        let label = format!("{} {model}", interface.name).to_ascii_lowercase();
+        let wireless = adapter["AdapterTypeID"] == 9
+            || ["wi-fi", "wifi", "wlan", "wireless", "802.11"]
+                .iter()
+                .any(|word| label.contains(word));
+        interface.kind = if wireless { "wireless" } else { "wired" }.into();
+        let connected = adapter["NetConnectionStatus"] == 2;
+        interface.status = if connected { "up" } else { "down" }.into();
+        if connected {
+            let speed = &adapter["Speed"];
+            interface.speed_mbps = speed
+                .as_u64()
+                .or_else(|| speed.as_str()?.parse().ok())
+                .filter(|&value| value != 0 && value != u64::MAX)
+                .map(|bps| bps as f64 / 1_000_000.0);
+        }
+    }
+}
+
 #[cfg(any(test, target_os = "macos"))]
 fn parse_ifconfig(text: &str) -> HashMap<String, NetworkLink> {
     let mut interfaces = HashMap::new();
@@ -131,6 +170,45 @@ fn linux_links(root: &std::path::Path) -> HashMap<String, NetworkLink> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_matches_adapters_by_alias_and_omits_disconnected_speed() {
+        use crate::contracts::diagnostics::SystemNetworkInterface;
+        let interface = |name: &str| SystemNetworkInterface {
+            name: name.into(),
+            display_name: None,
+            kind: String::new(),
+            status: String::new(),
+            speed_mbps: None,
+            addresses: vec![],
+            mac_address: String::new(),
+            mtu: 1500,
+            received_bytes: 123,
+            transmitted_bytes: 456,
+        };
+        let mut interfaces = [
+            interface("Ethernet"),
+            interface("Wi-Fi"),
+            interface("Local"),
+        ];
+        let adapters = serde_json::json!([
+            {"NetConnectionID":"Wi-Fi","Name":"Test Wireless [AX]","NetConnectionStatus":2,"Speed":"866700000"},
+            {"NetConnectionID":"ethernet","Name":"LAN","NetConnectionStatus":7,"Speed":1000000000}
+        ]);
+        apply_windows_links(&mut interfaces, &adapters);
+        assert_eq!(interfaces[0].status, "down");
+        assert_eq!(interfaces[0].kind, "wired");
+        assert_eq!(interfaces[0].speed_mbps, None);
+        assert_eq!(
+            interfaces[1].display_name.as_deref(),
+            Some("Test Wireless (AX)")
+        );
+        assert_eq!(interfaces[1].status, "up");
+        assert_eq!(interfaces[1].kind, "wireless");
+        assert_eq!(interfaces[1].speed_mbps, Some(866.7));
+        assert_eq!(interfaces[1].received_bytes, 123);
+        assert_eq!(interfaces[2], interface("Local"));
+    }
 
     #[test]
     fn reads_macos_interfaces_and_prefers_link_rate_to_uplink_rate() {

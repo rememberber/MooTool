@@ -42,6 +42,29 @@ describe('hardware sections', () => {
     ].join('\n'))
   })
 
+  it('distinguishes used and active memory and still reads older snapshots', () => {
+    const memory = (data: Partial<SystemSnapshot>) =>
+      hardwareGroups({ ...snapshot, ...data }, 'memory', text)[0].items.map(({ value }) => value)
+    expect(memory({ usedMemoryBytes: 900, activeMemoryBytes: 600 }))
+      .toEqual(['1000 B', '900 B', '400 B', '600 B', '90.0%', '0 B', '0 B'])
+    expect(memory({})[1]).toBe('600 B')
+    expect(memory({ totalMemoryBytes: 0, availableMemoryBytes: 0 })[4]).toBe('-')
+  })
+
+  it('uses drive letters and distinguishes Windows adapter names from interface aliases', () => {
+    const data = {
+      ...snapshot,
+      disks: [{ ...snapshot.disks[0], name: 'System', mountPoint: 'C:\\', fileSystem: 'NTFS' }],
+      networkInterfaces: [{ ...snapshot.networkInterfaces[0], name: 'Wi-Fi', displayName: 'Wireless AX' }]
+    }
+    const volume = hardwareGroups(data, 'storage', text)[0]
+    expect(volume.title).toBe('C:')
+    expect(volume.items[0].value).toBe('C:')
+    const adapter = hardwareGroups(data, 'network', text)[0]
+    expect(adapter.title).toBe('Wireless AX')
+    expect(adapter.items[0].value).toBe('Wi-Fi')
+  })
+
   it('splits interface addresses and names the processor frequency in GHz', () => {
     expect(hardwareGroups(snapshot, 'cpu', text)[0]?.items.find((entry) => entry.label === '基础频率')?.value).toBe('3.2 GHz')
     expect(hardwareGroups(snapshot, 'cpu', text)[0]?.items.find((entry) => entry.label === '最高频率')?.value).toBe('-')

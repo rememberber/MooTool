@@ -24,6 +24,7 @@ export interface SystemSnapshot {
   performanceCores?: number | null
   efficiencyCores?: number | null
   totalMemoryBytes: number
+  usedMemoryBytes?: number
   availableMemoryBytes: number
   activeMemoryBytes?: number | null
   processMemoryBytes: number
@@ -70,6 +71,7 @@ export interface SystemDisk {
 
 export interface SystemNetworkInterface {
   name: string
+  displayName?: string
   kind?: string
   status?: string
   speedMbps?: number | null
