@@ -1,6 +1,6 @@
 # MooTool Next Tauri 与 Next Electron 体验对照
 
-> 更新日期：2026-12-18
+> 更新日期：2026-12-21
 > 参照基线：Next Electron 1.4.1（首页 + 27 个正式工具）
 > 级别定义见 [`independent-product-implementation-plan.md`](./independent-product-implementation-plan.md) §3.2
 
@@ -63,6 +63,7 @@
 | 命令面板剪贴板 | 桌面版只在执行需要剪贴板的动作时读取系统数据，从一次请求返回所需的文本和 HTML。富文本转 Markdown 和表格转 JSON 优先处理 HTML，纯文本也可用作输入。带显式参数的动作直接处理参数。结果先在面板中预览，点击复制后再写回剪贴板。 |
 | 自定义工具分组 | 管理窗口沿用 Electron 的 720px 双栏布局，左侧选择分组，右侧编辑名称和工具。删除前确认，保存后更新侧栏，分组仍可上下排序。支持最多 32 组，名称最多 64 个 UTF-16 码元。导入 Electron 设置时迁移自定义分组和工具顺序，将旧版工具 ID 映射到 Tauri，保留现有分组并跳过重复记录。预览和导入报告单独列出分组数量。恢复设置和导入时，缺失或不合法的分组 ID 会按原位置生成，重复 ID 加编号。过长的组名保留前 64 个 UTF-16 码元内的完整字符。组内、收藏和隐藏列表中的工具按原顺序去重，忽略未知工具。 |
 | Electron 代码草稿迁移 | 从数据目录或备份中读取 Java、Groovy、Python 和 Node.js 草稿，按语言填入空编辑器，保留本地已有内容。导入不执行代码，不迁移解释器路径、环境变量、运行参数或工作目录。设置文件上限 32 MiB，每份草稿最多 1,048,576 个 UTF-16 码元。预览提示无效或超限的草稿，结果单列导入和跳过的数量。旧快照可补导一次。 |
+| Electron 自动下载与提交间隔 | 导入自动下载更新开关、Git 空闲和窗口失焦自动提交等待时间。秒数按 Electron 规则取整并限制在 5–3600 秒。保留本机自动拉取间隔、远程仓库、凭据及已有的更新检查偏好（旧快照补导时）。 |
 | Electron 窗口和请求偏好迁移 | 导入启动时最大化、按 Esc 隐藏窗口、隐藏 Git 忽略文件和请求超时。请求超时按毫秒取整并限制在 1 至 120 秒，保留本机代理设置。旧快照可单独补导这组偏好。Java 和 Electron 的旧版 10 号编辑器字体在导入时调整为 11 号，重启后保持一致。 |
 | Electron 翻译偏好迁移 | 从设置文件导入默认翻译源、源语言、目标语言及 1 至 120 秒的翻译超时。预览会列出翻译设置，保留本机密钥和代理配置。已导入的旧快照可单独补导一次翻译偏好。 |
 | Electron 工作区偏好迁移 | 从数据目录或备份中的 `mootool-next.json` 读取已知布局的分栏比例，保留未指定的本地比例。同步 JSON 和随手记字体与字号、自动换行、SQL 方言及两棵文件树的展开方式。最近工具按来源顺序去重，以本地记录补满至多五项，保留当前工具和本地目录。 |
@@ -182,10 +183,10 @@
 | 门禁 | 命令 | 证明范围 |
 | --- | --- | --- |
 | 功能清单 | `npm test -- src/app/toolCatalog.test.ts` | 27 个正式工具与实验台隔离 |
-| Parity 元数据 | `npm run check:parity` | 对照文档、Schema 一致、布局字段 |
+| 功能与截图清单 | `npm run check:parity` | 对照 27 个已就绪工具和 81 组基础截图，核对设置版本、布局字段和实验入口 |
 | 单元/契约 | `npm test` | 前端单元与契约测试 |
 | 视觉/布局 | `npm run test:e2e -- tests/e2e/visual.spec.ts` | 27 个工具的视觉矩阵、设置和主壳，以及独立交互用例 |
-| Electron 导入 | `cargo test parses_only_safe_settings_and_skips_secrets --manifest-path src-tauri/Cargo.toml` | 布局与工具 ID 映射 |
+| Electron 导入 | `cargo test --manifest-path src-tauri/Cargo.toml --lib product_import` | 工具 ID 映射、工作区偏好、草稿、旧快照补导和重复导入保护 |
 | Rust 全量 | `cargo test --manifest-path src-tauri/Cargo.toml` | 原生契约与命令 |
 | 原生验收 | `npm run test:native-acceptance` | 27 个工具的加载、停靠、分离、收回与会话隔离 |
 

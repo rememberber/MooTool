@@ -1,8 +1,9 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
-import { getDocument, PDFWorker, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
-import PdfWorker from 'pdfjs-dist/build/pdf.worker.mjs?worker'
+import { getDocument, PDFWorker, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import PdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.mjs?worker'
 import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
+import { errorMessage } from '../../shared/errors'
 import { filePreviewMessages } from './filePreviewMessages'
 import { PreviewError, formatPreviewSize, previewLimits, readPreviewBytes } from './filePreview'
 
@@ -138,7 +139,11 @@ function PdfPage({ document, page, zoom }: { document: PDFDocumentProxy; page: n
         setStatus('ready')
         pdfPage.cleanup()
       }
-    }).catch(() => { if (active) setStatus('error') })
+    }).catch((cause: unknown) => {
+      if (!active) return
+      errorMessage(cause, 'filePreview.pdf.render')
+      setStatus('error')
+    })
     return () => { active = false; render?.cancel(); canvas.remove(); canvas.width = 0; canvas.height = 0 }
   }, [document, page, t, width, zoom])
   return (

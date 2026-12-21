@@ -115,6 +115,7 @@ pub enum ProductImportStatus {
         tool_preferences: bool,
         translation_preferences: bool,
         desktop_preferences: bool,
+        automation_preferences: bool,
         runtime_drafts: bool,
     },
 }

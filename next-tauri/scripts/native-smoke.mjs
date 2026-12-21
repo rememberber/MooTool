@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
+import { releaseDirectory } from './release-output.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const skipBuild = process.argv.includes('--skip-build')
@@ -10,7 +11,7 @@ if (!skipBuild) {
 }
 
 const executableName = process.platform === 'win32' ? 'mootool-next-tauri.exe' : 'mootool-next-tauri'
-const executable = resolve(root, 'src-tauri', 'target', 'release', executableName)
+const executable = resolve(releaseDirectory, executableName)
 if (!existsSync(executable)) throw new Error(`Native smoke binary not found: ${executable}`)
 
 const child = spawn(executable, [], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })

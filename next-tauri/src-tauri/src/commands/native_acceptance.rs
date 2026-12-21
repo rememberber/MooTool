@@ -525,24 +525,36 @@ async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
         retried.placement == ToolWebviewPlacement::Docked && retried.visible,
         "explicit retry did not restore the tool in the workspace",
     )?;
-    let bounds = state
-        .stored_bounds(tool)
-        .ok_or("Missing calculator bounds")?;
-    require(
-        evaluate_webview(
+    // The resize observer may deliver the first post-reload layout after the
+    // renderer reports ready. Compare both sides again after each layout.
+    let started = Instant::now();
+    loop {
+        let measured = evaluate_webview(
             &shell,
-            &format!(
-                "(() => {{ const r = document.querySelector('.workspace').getBoundingClientRect();
-                 return Math.round(r.x) === {} && Math.round(r.y) === {} &&
-                        Math.round(r.width) === {} && Math.round(r.height) === {}; }})()",
-                bounds.x, bounds.y, bounds.width, bounds.height
-            ),
+            r#"(() => {
+            const r = document.querySelector('.workspace').getBoundingClientRect();
+            return { x: Math.round(r.x), y: Math.round(r.y),
+                     width: Math.round(r.width), height: Math.round(r.height) };
+        })()"#,
         )
-        .await?
-        .as_deref()
-            == Some("true"),
-        "the restored calculator does not fill the workspace",
-    )
+        .await?;
+        let bounds = state
+            .stored_bounds(tool)
+            .ok_or("Missing calculator bounds")?;
+        if measured
+            .as_deref()
+            .and_then(|value| serde_json::from_str::<ToolWebviewBounds>(value).ok())
+            == Some(bounds)
+        {
+            return Ok(());
+        }
+        if started.elapsed() >= SESSION_TIMEOUT {
+            return Err(format!(
+                "restored calculator {bounds:?} does not fill workspace {measured:?}"
+            ));
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
 }
 
 async fn wait_for_renderer_reload(
@@ -788,7 +800,7 @@ async fn exercise_tool(
             .get_window("tool-detached-regex")
             .ok_or("detached window is unavailable")?;
         let scale = window.scale_factor().map_err(|error| error.to_string())?;
-        let expected = LogicalSize::new(1100.0, 760.0).to_physical::<u32>(scale);
+        let expected = super::tool_webview::initial_detached_size(app).to_physical::<u32>(scale);
         let actual = window.inner_size().map_err(|error| error.to_string())?;
         require(
             matches_window_size(actual, expected),
@@ -1296,19 +1308,36 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
     tool.eval("document.querySelector('[data-image-action=pin]').click()")
         .map_err(|error| error.to_string())?;
     let pin = visible_window(app, "pinned-image-").await?;
+    let gallery_view = app
+        .get_webview(pin.label())
+        .ok_or("gallery pin WebView is unavailable")?;
+    require(
+        wait_for_webview_predicate(
+            &gallery_view,
+            r#"(() => {
+            const image = document.querySelector('.pinned-image-window__preview img');
+            return image?.naturalWidth === 1 && image.naturalHeight === 2;
+        })()"#,
+        )
+        .await?,
+        "gallery pin did not display the selected screenshot",
+    )?;
     let first_height = pin.inner_size().map_err(|error| error.to_string())?.height;
     pin.eval("document.querySelector('.pinned-image-window__toolbar .lucide-plus').closest('button').click()")
         .map_err(|error| error.to_string())?;
-    tokio::time::timeout(CLOSE_TIMEOUT, async {
-        while pin
-            .inner_size()
-            .is_ok_and(|size| size.height <= first_height)
-        {
-            sleep(Duration::from_millis(25)).await;
+    let started = Instant::now();
+    loop {
+        let size = pin.inner_size().map_err(|error| error.to_string())?;
+        if size.height > first_height {
+            break;
         }
-    })
-    .await
-    .map_err(|_| "gallery pin did not zoom in")?;
+        if started.elapsed() >= CLOSE_TIMEOUT {
+            return Err(format!(
+                "gallery pin did not zoom in from height {first_height}: {size:?}"
+            ));
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
     pin.eval(
         "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))",
     )
@@ -1705,8 +1734,7 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
         }),
         "JSON workbench did not automatically persist the formatted command result",
     )?;
-    webview.eval(r#"document.querySelector('[data-path="Imported Next Electron/Project/imported.json"]').click()"#)
-        .map_err(|error| error.to_string())?;
+    click_vault_row(&webview, "Imported Next Electron/Project/imported.json").await?;
     require(
         wait_for_webview_predicate(&webview, r#"
             Boolean(document.querySelector('.json-statusbar [title="Imported Next Electron/Project/imported.json"]')
@@ -1715,6 +1743,27 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
         "JSON workbench could not open the imported JSON",
     )?;
     verify_vault_locate(&webview, "Imported Next Electron/Project/imported.json").await
+}
+
+async fn click_vault_row(webview: &tauri::Webview, path: &str) -> Result<(), String> {
+    // A refresh can replace or disable the tree between a query and a click.
+    let path = serde_json::to_string(path).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            webview,
+            &format!(
+                r#"(() => {{
+        const row = [...document.querySelectorAll('button[data-path]:enabled')]
+            .find(button => button.dataset.path === {path});
+        if (!row) return false;
+        row.click();
+        return true;
+    }})()"#
+            ),
+        )
+        .await?,
+        "imported file row was not ready to open",
+    )
 }
 
 async fn verify_vault_locate(webview: &tauri::Webview, path: &str) -> Result<(), String> {
@@ -2005,8 +2054,7 @@ async fn verify_quick_note_import(
     let webview = app
         .get_webview(ManagedToolId::QuickNote.webview_label())
         .ok_or("Quick Note WebView is unavailable")?;
-    webview.eval(r#"document.querySelector('[data-path="Imported Next Electron/Guides/Guide.md"]').click()"#)
-        .map_err(|error| error.to_string())?;
+    click_vault_row(&webview, imported).await?;
     wait_for_quick_note_fixture(state, imported, content, 2).await?;
     verify_vault_locate(&webview, imported).await
 }
@@ -3086,6 +3134,7 @@ async fn verify_workspace_restore(app: &AppHandle, shell: &tauri::Webview) -> Re
 }
 
 async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> Result<(), String> {
+    super::desktop::focus_main_shell(app)?;
     let tool_id = ManagedToolId::Calculator;
     let state = app.state::<ToolWebviewManager>();
     let tool = app
@@ -3494,6 +3543,18 @@ mod tests {
 
     #[test]
     fn product_acceptance_list_excludes_engineering_surfaces() {
+        let mut expected: Vec<&str> = include_str!("../../../doc/feature-baseline.md")
+            .lines()
+            .filter_map(|line| {
+                let mut cells = line.split('|');
+                cells.nth(1)?.trim().parse::<u32>().ok()?;
+                Some(cells.nth(1)?.trim().trim_matches('`'))
+            })
+            .collect();
+        let mut actual = PRODUCT_TOOLS.map(ManagedToolId::as_str);
+        expected.sort_unstable();
+        actual.sort_unstable();
+        assert_eq!(actual.as_slice(), expected);
         assert_eq!(PRODUCT_TOOLS.len(), 27);
         assert!(!PRODUCT_TOOLS.contains(&ManagedToolId::EditorLab));
         assert!(!PRODUCT_TOOLS.contains(&ManagedToolId::WebviewProbe));

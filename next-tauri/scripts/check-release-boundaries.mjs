@@ -4,6 +4,7 @@ const root = new URL('../', import.meta.url)
 const packageJson = JSON.parse(await readFile(new URL('package.json', root), 'utf8'))
 const tauriConfig = JSON.parse(await readFile(new URL('src-tauri/tauri.conf.json', root), 'utf8'))
 const cargoToml = await readFile(new URL('src-tauri/Cargo.toml', root), 'utf8')
+const cargoLock = normalizeNewlines(await readFile(new URL('src-tauri/Cargo.lock', root), 'utf8'))
 const workflow = normalizeNewlines(await readFile(new URL('../.github/workflows/next-tauri-release.yml', root), 'utf8'))
 const promotionWorkflow = normalizeNewlines(await readFile(new URL('../.github/workflows/next-tauri-promote-update.yml', root), 'utf8'))
 const productManifest = JSON.parse(await readFile(new URL('../update-manifest.json', root), 'utf8'))
@@ -13,6 +14,10 @@ const updaterManifestUrl = 'https://github.com/rememberber/MooTool/releases/down
 if (packageJson.version !== tauriConfig.version) violations.push('package.json and tauri.conf.json versions differ')
 if (!new RegExp(`^version = "${escapeRegExp(packageJson.version)}"$`, 'm').test(cargoToml)) {
   violations.push('Cargo.toml package version differs from package.json')
+}
+const cargoPackage = cargoLock.split('[[package]]').find(entry => /^name = "mootool-next-tauri"$/m.test(entry))
+if (cargoPackage?.match(/^version = "([^"]+)"/m)?.[1] !== packageJson.version) {
+  violations.push('Cargo.lock package version differs from package.json')
 }
 if (tauriConfig.identifier !== 'com.rememberber.mootool.next.tauri') violations.push('independent Tauri bundle identifier changed')
 if (tauriConfig.productName !== 'MooTool Next Tauri') violations.push('independent Tauri product name changed')
@@ -82,6 +87,11 @@ if (tauriProduct?.updaterManifestUrl !== updaterManifestUrl) violations.push('ro
 try {
   const notes = await readFile(new URL(`release-notes/${packageJson.version}.md`, root), 'utf8')
   if (notes.split(/\r?\n/)[0] !== `# MooTool Next Tauri ${packageJson.version}`) violations.push('release notes heading does not match version')
+  for (const language of ['中文', 'English', '日本語']) {
+    if (!normalizeNewlines(notes).split('\n').includes('## ' + language)) {
+      violations.push('missing release notes for ' + language)
+    }
+  }
   const lock = JSON.parse(await readFile(new URL('package-lock.json', root), 'utf8'))
   if (lock.version !== packageJson.version || lock.packages[''].version !== packageJson.version) violations.push('package-lock.json version mismatch')
 } catch {

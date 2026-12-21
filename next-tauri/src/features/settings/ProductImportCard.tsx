@@ -202,6 +202,7 @@ function warningText(warning: string, t: ReturnType<typeof useI18n>['t']): strin
     secretsSkipped: 'settings.importWarningSecrets',
     workspacePreferences: 'settings.importWarningWorkspace',
     desktopPreferences: 'settings.importWarningDesktop',
+    automationPreferences: 'settings.importWarningAutomation',
     runtimeDrafts: 'settings.importWarningRuntime',
     invalidRuntimeDraft: 'settings.importWarningInvalidRuntimeDraft',
     translationPreferences: 'settings.importWarningTranslation',

@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile } from '
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { releaseDirectory } from './release-output.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
@@ -21,7 +22,7 @@ if (!values.executable && !values['skip-build']) {
 
 const executable = values.executable
   ? resolve(values.executable)
-  : join(root, 'src-tauri', 'target', 'release', windows ? 'mootool-next-tauri.exe' : 'mootool-next-tauri')
+  : join(releaseDirectory, windows ? 'mootool-next-tauri.exe' : 'mootool-next-tauri')
 await access(executable)
 
 const temporaryRoot = await mkdtemp(join(tmpdir(), 'mootool-next-tauri-ocr-'))

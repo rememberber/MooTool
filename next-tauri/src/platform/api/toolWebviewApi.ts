@@ -24,7 +24,7 @@ export function createToolWebviewApi(
     ),
     setVisible: (visible) => invokeCommand<ToolWebviewSnapshot>(
       'set_tool_webview_visible',
-      { ...toolArg, visible }
+      { ...toolArg, visible, ...(visible && { shellHasFocus: document.hasFocus() }) }
     ),
     detach: () => invokeCommand<ToolWebviewSnapshot>('detach_tool_webview', toolArg),
     dock: (bounds) => invokeCommand<ToolWebviewSnapshot>(

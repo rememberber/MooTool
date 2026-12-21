@@ -1,4 +1,5 @@
 import { release } from 'node:os'
+import { productToolCatalog } from '../../src/app/toolCatalog'
 import { mockBatchRename } from './batchRenameFixture'
 import { materialPreferences } from './materialPreferences'
 import { expect, test, type Page } from '@playwright/test'
@@ -7,12 +8,7 @@ import { PDFDocument } from 'pdf-lib'
 type Locale = 'zh-CN' | 'en-US' | 'ja-JP'
 type Theme = 'light' | 'dark'
 
-const productSurfaces = [
-  'quick-note', 'text-diff', 'reformat', 'json', 'config', 'runtime', 'protobuf',
-  'variables', 'http', 'host', 'network', 'ua', 'encode', 'crypto', 'regex',
-  'cron', 'qrcode', 'timestamp', 'message-board', 'translation', 'calculator',
-  'color', 'image', 'pdf', 'file-preview', 'batch-rename', 'system'
-] as const
+const productSurfaces = productToolCatalog.map(tool => tool.id)
 
 const visualMatrix: Array<{ key: string; locale: Locale; theme: Theme; width: 1080 | 1440 }> = [
   { key: 'zh-light-wide', locale: 'zh-CN', theme: 'light', width: 1440 },

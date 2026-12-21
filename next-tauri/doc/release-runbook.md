@@ -24,10 +24,12 @@ npm audit --audit-level=high
 
 `npm run check` 覆盖发布边界、TypeScript、全部前端和 Rust 测试、生产 Web 构建、Rustfmt 与 Clippy。版本必须在以下位置一致：
 
-- `package.json`
-- `src-tauri/Cargo.toml`
+- `package.json` 和 `package-lock.json`
+- `src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock`
 - `src-tauri/tauri.conf.json`
 - `release-notes/{version}.md`
+
+演练支持设置 `CARGO_TARGET_DIR`。使用单独的输出目录时，打包、首次启动检查和体积报告都会读取该目录里的候选版。演练使用独立的应用标识，不创建发布标签。
 
 本地没有签名密钥时可运行 `npm run release:rehearse`，真实签名在 GitHub Actions 中完成。有独立签名环境时可按以下方式构建 macOS 更新包。
 

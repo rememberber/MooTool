@@ -10,6 +10,9 @@ export default defineConfig({
   worker: { plugins: () => [ocrOpenCv()] },
   assetsInclude: ['**/*.wasm'],
   optimizeDeps: {
+    // The first PDF import starts a worker after the task queue has mounted.
+    // Prebundle its dependency so Vite won't reload the page mid-import.
+    include: ['pdf-lib'],
     exclude: ['prettier-plugin-java', 'web-tree-sitter']
   },
   resolve: {

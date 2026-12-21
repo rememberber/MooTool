@@ -2,6 +2,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { createToolWebviewApi } from './toolWebviewApi'
 
 describe('tool WebView API adapter', () => {
+  it.each([true, false])('reports shell focus (%s) when showing a docked tool', async (focused) => {
+    const invoke = vi.fn()
+    vi.stubGlobal('document', { hasFocus: () => focused })
+    try {
+      await createToolWebviewApi('calculator', invoke).setVisible(true)
+      expect(invoke).toHaveBeenCalledWith('set_tool_webview_visible', {
+        toolId: 'calculator', visible: true, shellHasFocus: focused
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('scopes lifecycle operations to the requested managed tool', async () => {
     const snapshot = {
       toolId: 'calculator' as const,

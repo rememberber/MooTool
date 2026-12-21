@@ -177,7 +177,7 @@ export const toolCatalog: ToolDefinition[] = [
 ]
 
 export const productToolCatalog = toolCatalog.filter((tool) => !tool.engineeringOnly)
-export const navigationToolCatalog = import.meta.env.DEV ? toolCatalog : productToolCatalog
+export const navigationToolCatalog = import.meta.env?.DEV ? toolCatalog : productToolCatalog
 export const toolGroups = [...new Set(productToolCatalog.map((item) => item.group))]
 
 // Search by Electron IDs as well as the IDs used for Tauri navigation.

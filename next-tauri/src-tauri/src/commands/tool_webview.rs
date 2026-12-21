@@ -411,6 +411,7 @@ pub async fn set_tool_webview_visible(
     state: State<'_, ToolWebviewManager>,
     tool_id: ManagedToolId,
     visible: bool,
+    shell_has_focus: Option<bool>,
 ) -> AppResult<ToolWebviewSnapshot> {
     require_shell(&caller)?;
     let snapshot = set_tool_webview_visible_owned(&app, state.inner(), tool_id, visible)?;
@@ -421,7 +422,8 @@ pub async fn set_tool_webview_visible(
             .active_tool_id()?
             .as_deref()
             == Some(tool_id.as_str())
-        && main_window(&app)?.is_focused().unwrap_or(false)
+        // WebView2 can give focus to the shell child HWND instead of the frame.
+        && (main_window(&app)?.is_focused().unwrap_or(false) || shell_has_focus == Some(true))
     {
         tool_webview(&app, tool_id)?
             .set_focus()
@@ -1047,6 +1049,36 @@ fn tool_webview(app: &AppHandle, tool_id: ManagedToolId) -> Result<Webview, Stri
         .ok_or_else(|| "tool WebView is not available".into())
 }
 
+fn detached_size_for_work_area(area: LogicalSize<f64>) -> LogicalSize<f64> {
+    // Leave room for the OS window frame and title bar on compact displays.
+    LogicalSize::new(
+        (area.width - 32.0).clamp(DETACHED_MIN_WIDTH, 1100.0),
+        (area.height - 64.0).clamp(DETACHED_MIN_HEIGHT, 760.0),
+    )
+}
+
+pub(super) fn initial_detached_size(app: &AppHandle) -> LogicalSize<f64> {
+    app.primary_monitor()
+        .ok()
+        .flatten()
+        .map(|monitor| {
+            detached_size_for_work_area(monitor.work_area().size.to_logical(monitor.scale_factor()))
+        })
+        .unwrap_or(LogicalSize::new(1100.0, 760.0))
+}
+
+#[test]
+fn detached_size_accounts_for_work_area_and_minimum_dimensions() {
+    for (width, height, expected) in [
+        (1440.0, 900.0, (1100.0, 760.0)),
+        (1024.0, 720.0, (992.0, 656.0)),
+        (760.0, 540.0, (760.0, 560.0)),
+    ] {
+        let size = detached_size_for_work_area(LogicalSize::new(width, height));
+        assert_eq!((size.width, size.height), expected);
+    }
+}
+
 fn ensure_detached_window(
     app: &AppHandle,
     tool_id: ManagedToolId,
@@ -1055,9 +1087,10 @@ fn ensure_detached_window(
         return Ok(window);
     }
 
+    let size = initial_detached_size(app);
     let window = WindowBuilder::new(app, tool_id.detached_window_label())
         .title(tool_id.detached_window_title())
-        .inner_size(1100.0, 760.0)
+        .inner_size(size.width, size.height)
         .min_inner_size(DETACHED_MIN_WIDTH, DETACHED_MIN_HEIGHT)
         .center()
         .visible(false)

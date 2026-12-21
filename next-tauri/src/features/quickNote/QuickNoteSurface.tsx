@@ -577,7 +577,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
         syntax: snapshot.syntax,
         pinned: activeNote?.pinned ?? false,
         createdAt: activeNote?.createdAt ?? now,
-        updatedAt: now
+        updatedAt: Math.max(now, activeNote?.createdAt ?? 0)
       }
       const saved = await localDataApi.saveNote(note, root, activeNote)
       if (loadedWorkspace.current !== root || editorSnapshot.current.workspace !== root) return false

@@ -102,6 +102,7 @@ struct SafeSettingsPatch {
     tool_preferences: ToolPreferences,
     translation_preferences: TranslationPreferences,
     desktop_preferences: DesktopPreferences,
+    automation_preferences: AutomationPreferences,
     runtime_drafts: RuntimeDrafts,
     hidden_navigation_tool_ids: Option<Vec<String>>,
     custom_groups: Vec<CustomToolGroup>,
@@ -146,6 +147,42 @@ impl DesktopPreferences {
         }
         if let Some(value) = self.request_timeout_ms {
             settings.network.request_timeout_ms = value;
+        }
+    }
+}
+
+// Only migrate local scheduling preferences. Enabling a pull would access
+// the destination Vault's remote, which may be unrelated to the source.
+#[derive(Debug, Default, PartialEq)]
+struct AutomationPreferences {
+    auto_download_updates: Option<bool>,
+    auto_commit_idle_seconds: Option<u32>,
+    auto_commit_inactive_seconds: Option<u32>,
+}
+
+impl AutomationPreferences {
+    fn from_electron(settings: &Value) -> Self {
+        let seconds = |key| {
+            json_value(settings, &["vault", key])?
+                .as_f64()
+                .map(|value| value.round().clamp(5.0, 3600.0) as u32)
+        };
+        Self {
+            auto_download_updates: json_bool(settings, &["general", "autoDownloadUpdates"]),
+            auto_commit_idle_seconds: seconds("autoCommitIdleSeconds"),
+            auto_commit_inactive_seconds: seconds("autoCommitInactiveSeconds"),
+        }
+    }
+
+    fn apply(&self, settings: &mut AppSettings) {
+        if let Some(value) = self.auto_download_updates {
+            settings.general.auto_download_updates = value;
+        }
+        if let Some(value) = self.auto_commit_idle_seconds {
+            settings.vault.auto_commit_idle_seconds = value;
+        }
+        if let Some(value) = self.auto_commit_inactive_seconds {
+            settings.vault.auto_commit_inactive_seconds = value;
         }
     }
 }
@@ -432,6 +469,7 @@ impl SafeSettingsPatch {
             && self.tool_preferences == ToolPreferences::default()
             && self.translation_preferences == TranslationPreferences::default()
             && self.desktop_preferences == DesktopPreferences::default()
+            && self.automation_preferences == AutomationPreferences::default()
             && self.hidden_navigation_tool_ids.is_none()
             && self.editor_font_size.is_none()
             && self.workspace == WorkspacePreferences::default()
@@ -487,6 +525,7 @@ impl SafeSettingsPatch {
         self.tool_preferences.apply(settings);
         self.translation_preferences.apply(settings);
         self.desktop_preferences.apply(settings);
+        self.automation_preferences.apply(settings);
         self.workspace.apply(settings);
         if let Some(value) = self.editor_font_size {
             settings.editor.json_font_size = value;
@@ -1022,6 +1061,15 @@ fn scan_resolved_source(
                 ..
             }
         );
+    let repair_automation = settings_patch.automation_preferences
+        != AutomationPreferences::default()
+        && matches!(
+            status,
+            ProductImportStatus::Imported {
+                automation_preferences: false,
+                ..
+            }
+        );
     let repair_runtime = settings_patch.runtime_drafts.count() > 0
         && matches!(
             status,
@@ -1080,6 +1128,7 @@ fn scan_resolved_source(
         || repair_preferences
         || repair_translation
         || repair_desktop
+        || repair_automation
         || repair_runtime;
     if repair {
         records.database.keep(
@@ -1115,6 +1164,11 @@ fn scan_resolved_source(
             json_vault.database_documents.clear();
         }
         settings_patch = SafeSettingsPatch {
+            automation_preferences: if repair_automation {
+                settings_patch.automation_preferences
+            } else {
+                AutomationPreferences::default()
+            },
             desktop_preferences: if repair_desktop {
                 settings_patch.desktop_preferences
             } else {
@@ -1139,6 +1193,8 @@ fn scan_resolved_source(
         };
     }
 
+    records.automation_preferences =
+        settings_patch.automation_preferences != AutomationPreferences::default();
     records.desktop_preferences =
         settings_patch.desktop_preferences != DesktopPreferences::default();
     records.runtime_drafts = settings_patch.runtime_drafts.count();
@@ -1159,6 +1215,9 @@ fn scan_resolved_source(
         return Err("source contains too many importable records".into());
     }
     let mut warnings = vec!["secretsSkipped".into(), "sourceRemainsReadOnly".into()];
+    if records.automation_preferences {
+        warnings.push("automationPreferences".into());
+    }
     if records.desktop_preferences {
         warnings.push("desktopPreferences".into());
     }
@@ -2173,6 +2232,7 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         tool_preferences: ToolPreferences::from_electron(&document, settings),
         translation_preferences: TranslationPreferences::from_electron(settings),
         desktop_preferences: DesktopPreferences::from_electron(settings),
+        automation_preferences: AutomationPreferences::from_electron(settings),
         runtime_drafts: RuntimeDrafts::from_electron(settings),
         hidden_navigation_tool_ids: json_string_array(
             settings,
@@ -3526,6 +3586,7 @@ mod tests {
                 java_conversion_history: false,
                 translation_preferences: false,
                 desktop_preferences: false,
+                automation_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -3695,6 +3756,7 @@ mod tests {
                 java_conversion_history: false,
                 translation_preferences: false,
                 desktop_preferences: false,
+                automation_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -3792,6 +3854,7 @@ mod tests {
                 java_conversion_history: false,
                 translation_preferences: false,
                 desktop_preferences: false,
+                automation_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -3833,6 +3896,7 @@ mod tests {
                     java_conversion_history: false,
                     translation_preferences: false,
                     desktop_preferences: false,
+                    automation_preferences: false,
                     runtime_drafts: false,
                     tool_preferences: false,
                     tool_drafts: false,
@@ -3993,6 +4057,7 @@ mod tests {
                 java_conversion_history: false,
                 translation_preferences: false,
                 desktop_preferences: false,
+                automation_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -4057,6 +4122,7 @@ mod tests {
                 java_conversion_history: false,
                 translation_preferences: false,
                 desktop_preferences: false,
+                automation_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -4198,6 +4264,83 @@ mod tests {
         )
         .unwrap();
         assert!(invalid.preferences_are_empty());
+    }
+
+    #[test]
+    fn repairs_update_and_commit_timing_once_without_enabling_remote_access() {
+        let source = tempfile::tempdir().unwrap();
+        let config = source.path().join("mootool-next.json");
+        let input = r#"{"settings":{
+            "general":{"autoCheckUpdates":false,"autoDownloadUpdates":false,"startMaximized":true},
+            "vault":{"autoCommit":false,"autoCommitIdleSeconds":0,"autoCommitInactiveSeconds":5000,
+                     "autoPullMinutes":1,"gitRemote":"https://example.org/other.git"}
+        }}"#;
+        fs::write(&config, input).unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let db = target.path().join("import.sqlite");
+        let repository = LocalDataRepository::open(db.clone()).unwrap();
+        let product = ProductImportSource::NextElectron;
+        let scan = || scan_resolved_source(source.path(), &repository, product, None, &[]).unwrap();
+        let initial = scan();
+        assert_eq!(initial.preview.items.settings, 1);
+        let fingerprint = initial.preview.fingerprint;
+        let conn = Connection::open(db).unwrap();
+        conn.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'next-electron', '/source', 1000, '{"desktopPreferences":true}')"#,
+            [&fingerprint],
+        ).unwrap();
+        let repair = scan();
+        let stale = scan();
+        assert_eq!(repair.preview.total_items, 1);
+        assert!(
+            repair
+                .preview
+                .warnings
+                .iter()
+                .any(|s| s == "automationPreferences")
+        );
+        assert!(
+            !repair
+                .preview
+                .warnings
+                .iter()
+                .any(|s| s == "desktopPreferences")
+        );
+        let mut settings = AppSettings::default();
+        let mut expected = settings.clone();
+        expected.general.auto_download_updates = false;
+        expected.vault.auto_commit_idle_seconds = 5;
+        expected.vault.auto_commit_inactive_seconds = 3600;
+        repair.settings_patch.apply(&mut settings);
+        assert_eq!(settings, expected);
+        settings.validate().unwrap();
+        let import = |records| {
+            repository.import_product_records(
+                product.id(),
+                "/source",
+                &fingerprint,
+                records,
+                500,
+                2,
+            )
+        };
+        import(repair.records).unwrap();
+        assert!(scan().preview.already_imported);
+        assert!(import(stale.records).is_err());
+        assert_eq!(fs::read_to_string(config).unwrap(), input);
+    }
+
+    #[test]
+    fn automation_import_ignores_wrong_types_and_rounds_like_electron() {
+        let patch = parse_electron_settings(
+            br#"{"general":{"autoDownloadUpdates":"false"},"vault":{"autoCommitIdleSeconds":null,"autoCommitInactiveSeconds":42.5}}"#
+        ).unwrap();
+        let mut settings = AppSettings::default();
+        let mut expected = settings.clone();
+        expected.vault.auto_commit_inactive_seconds = 43;
+        patch.apply(&mut settings);
+        assert_eq!(settings, expected);
     }
 
     #[test]

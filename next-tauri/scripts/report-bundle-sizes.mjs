@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { lstat, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
+import { releaseDirectory } from './release-output.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const reportArgument = process.argv.find((argument) => argument.startsWith('--report='))
@@ -16,7 +17,7 @@ if (freshAfter !== undefined && !Number.isFinite(freshAfter)) {
   throw new Error('--fresh-after must be a Unix epoch in milliseconds')
 }
 
-const bundleRoot = join(root, 'src-tauri', 'target', 'release', 'bundle')
+const bundleRoot = join(releaseDirectory, 'bundle')
 const artifacts = []
 for (const path of await walkArtifacts(bundleRoot)) {
   const metadata = await lstat(path)
@@ -29,7 +30,7 @@ for (const path of await walkArtifacts(bundleRoot)) {
 if (!artifacts.length) throw new Error(`No bundle artifacts found under ${bundleRoot}`)
 
 const executableName = process.platform === 'win32' ? 'mootool-next-tauri.exe' : 'mootool-next-tauri'
-const executable = join(root, 'src-tauri', 'target', 'release', executableName)
+const executable = join(releaseDirectory, executableName)
 const report = {
   schemaVersion: 1,
   recordedAt: new Date().toISOString(),

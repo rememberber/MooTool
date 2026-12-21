@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
+import { releaseDirectory } from './release-output.mjs'
 
 // The isolated log directory is deleted after the run. Surface only the
 // already-redacted frontend errors, never the session digest or draft text.
@@ -50,7 +51,7 @@ if (!skipBuild) {
 }
 
 const executableName = process.platform === 'win32' ? 'mootool-next-tauri.exe' : 'mootool-next-tauri'
-const executable = resolve(root, 'src-tauri', 'target', 'release', executableName)
+const executable = resolve(releaseDirectory, executableName)
 if (!existsSync(executable)) throw new Error(`Native acceptance binary not found: ${executable}`)
 
 const temporaryRoot = await mkdtemp(join(tmpdir(), 'mootool-next-tauri-native-'))

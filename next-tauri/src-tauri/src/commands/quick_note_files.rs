@@ -610,6 +610,10 @@ fn import_sqlite_notes(
 
 fn note_from_file(file: QuickNoteFile) -> QuickNote {
     let folder_path = parent_folder(&file.relative_path);
+    // A copied file may retain its original mtime but get a new birth time.
+    // Keep the source metadata intact and normalize the local record only.
+    let created_at = parse_millis(&file.metadata.created_at).max(0);
+    let updated_at = parse_millis(&file.metadata.modified_at).max(created_at);
     QuickNote {
         id: file.relative_path.clone(),
         title: file.metadata.title,
@@ -627,8 +631,8 @@ fn note_from_file(file: QuickNoteFile) -> QuickNote {
         line_wrapping: file.metadata.line_wrap,
         syntax: file_syntax(&file.metadata.syntax),
         pinned: file.metadata.pinned,
-        created_at: parse_millis(&file.metadata.created_at),
-        updated_at: parse_millis(&file.metadata.modified_at),
+        created_at,
+        updated_at,
     }
 }
 
@@ -937,6 +941,19 @@ mod tests {
                 .is_none()
         );
         assert_eq!(vault.note_files().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn copied_note_with_older_mtime_can_be_mirrored_without_rewriting_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(directory.path().to_owned()).unwrap();
+        let source = "---\ncreated_at: 2025-03-04T10:00:00.123Z\nmodified_at: 2024-01-01T00:00:00Z\n---\nCopied";
+        let path = vault.root().join("Copy.md");
+        std::fs::write(&path, source).unwrap();
+        let note = note_from_file(vault.read("Copy.md").unwrap());
+        assert_eq!(note.created_at, 1_741_082_400_123);
+        assert_eq!(note.updated_at, note.created_at);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), source);
     }
 
     #[test]

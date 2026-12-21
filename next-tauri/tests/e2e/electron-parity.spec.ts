@@ -2071,7 +2071,7 @@ test('Electron import previews and reports restored files, history and favorites
         databaseFound: true, settingsFound: true, alreadyImported: false,
         items: { settings: 1, customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
           quickNoteAttachments: 2, toolHistory: 3, toolDrafts: 2, runtimeDrafts: 4, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
-        totalItems: 29, warnings: ['workspacePreferences', 'translationPreferences', 'desktopPreferences',
+        totalItems: 29, warnings: ['workspacePreferences', 'translationPreferences', 'desktopPreferences', 'automationPreferences',
           'runtimeDrafts', 'invalidRuntimeDraft', 'httpContents', 'invalidToolDraft']
       };
       productImportApi.chooseSourceDirectory = async () => source;
@@ -2111,6 +2111,7 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview).toContainText('Some tool drafts are invalid or exceed the tool’s size limit')
   await expect(preview.getByText('Runtime drafts', { exact: false }).locator('strong')).toHaveText('4')
   await expect(preview).toContainText('hiding the window with Esc')
+  await expect(preview).toContainText('Local auto-pull and remote settings are preserved.')
   await expect(preview).toContainText('Code drafts fill only empty editors.')
   await expect(preview).toContainText('Some runtime drafts are invalid or exceed 1,048,576 UTF-16 code units')
   await preview.getByRole('button', { name: 'Back up and import' }).click()
@@ -4104,6 +4105,12 @@ test('File Preview finds the correct text after Windows line breaks with focus o
 })
 
 test('File Preview retains independent image and PDF zoom, including changes during loading', async ({ page }) => {
+  // Older system WebViews can lack these APIs even when Chromium supports them.
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Promise, 'try')
+    Reflect.deleteProperty(Uint8Array.prototype, 'toHex')
+    Reflect.deleteProperty(Uint8Array.prototype, 'toBase64')
+  })
   const pdf = await PDFDocument.create()
   pdf.addPage([360, 500])
   pdf.addPage([360, 500])

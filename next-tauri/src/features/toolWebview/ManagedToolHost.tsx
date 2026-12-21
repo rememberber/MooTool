@@ -57,7 +57,10 @@ export function ManagedToolHost({ active, toolId, title, children }: ManagedTool
           <h1>{t('recovery.failed')}</h1>
           <p>{t('recovery.detail')}</p>
           <button className="toolbar-button toolbar-button--primary" type="button" disabled={busy !== ''}
-            onClick={() => void run(t('busy.reload'), () => api.retryRenderer())}>
+            onClick={() => void run(t('busy.reload'), async () => {
+              if (snapshot.placement === 'docked') await api.updateBounds(readBounds())
+              return api.retryRenderer()
+            })}>
             {t('action.reload')}
           </button>
           {error && <p className="managed-tool-host__notice--error">{error}</p>}

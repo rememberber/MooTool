@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { basename, join, resolve } from 'node:path'
+import { releaseDirectory } from './release-output.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const packageJson = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
@@ -31,7 +32,7 @@ run('npx', [
 ])
 run('node', ['scripts/native-smoke.mjs', '--skip-build'])
 
-const bundleRoot = join(root, 'src-tauri', 'target', 'release', 'bundle')
+const bundleRoot = join(releaseDirectory, 'bundle')
 const artifacts = (await walk(bundleRoot)).filter((path) => expectedArtifact(path))
 const freshArtifacts = []
 for (const path of artifacts) {
