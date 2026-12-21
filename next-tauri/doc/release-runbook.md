@@ -44,7 +44,7 @@ npx tauri build --bundles app,dmg
 
 ## CI、Secrets 与产物
 
-- `next-tauri-ci.yml` 在 macOS、Windows、Linux 对 `next-tauri/**` 变更执行完整门禁。
+- `next-tauri-ci.yml` 在推送和 PR 时只执行 Ubuntu 快速检查。需要四平台原生验收时，从 GitHub Actions 手动运行该工作流。版本发布独立触发，保留完整构建与安装检查。
 - `next-tauri-release.yml` 对现有 `next-tauri-v*` 标签构建 macOS x64/arm64、Windows x64、Linux x64。
 - 每个平台在上传前检查包完整性和首次启动。Windows 的 NSIS 和 Linux 的 Debian 安装包还要通过原生 OCR 验收，从首次确认下载、校验和重启，到识别样图、接收截图选区和卸载。
 

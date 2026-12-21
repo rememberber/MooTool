@@ -23,11 +23,30 @@ permissions:
   contents: read
 
 concurrency:
-  group: next-tauri-ci-${{ github.ref }}
+  group: next-tauri-ci-${{ github.event_name == 'workflow_dispatch' && 'full' || 'quick' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  quick:
+    if: github.event_name != 'workflow_dispatch'
+    name: Quick check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: next-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next-tauri/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check:quick
+
   check:
+    if: github.event_name == 'workflow_dispatch'
     name: Check (${{ matrix.name }})
     strategy:
       fail-fast: false

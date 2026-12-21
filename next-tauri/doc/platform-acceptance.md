@@ -4,7 +4,9 @@
 
 ## 自动化门禁
 
-每次提交由 `next-tauri-ci.yml` 在以下四种环境运行完整 TypeScript、Vitest、Rust 格式、Clippy 和 Rust 测试：
+日常推送和 PR 只在一个 Ubuntu 作业中运行 `npm run check:quick`，检查产品边界、三语文案、发布配置、工具目录、TypeScript 和 Vitest。该作业不编译 Rust，也不下载浏览器或 OCR 模型。
+
+需要跨平台验收时，在 GitHub Actions 中选择 MooTool Next Tauri CI，再点 Run workflow 并选定分支。手动验收与日常检查分开排队，后续推送不会取消进行中的手动验收。手动运行覆盖以下四种环境，包含完整 TypeScript、Vitest、Rust 格式、Clippy 和 Rust 测试。
 
 - macOS x64
 - macOS arm64
