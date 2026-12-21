@@ -301,10 +301,6 @@ pub(crate) fn open_tool_webview_owned(
     }
 
     let main = main_window(app)?;
-    #[cfg_attr(
-        not(any(target_os = "windows", target_os = "linux")),
-        allow(unused_variables)
-    )]
     let instance = state.begin_open(tool_id, bounds);
     let builder = WebviewBuilder::new(
         tool_id.webview_label(),
@@ -319,7 +315,7 @@ pub(crate) fn open_tool_webview_owned(
         }
     });
 
-    // These acceptance fixtures update the workspace. Keep them out of the user's WebView data.
+    // Give each fixture a clean store on every cold open, including recovery tests.
     let builder = if matches!(
         tool_id,
         ManagedToolId::Calculator
@@ -327,11 +323,22 @@ pub(crate) fn open_tool_webview_owned(
             | ManagedToolId::QuickNote
             | ManagedToolId::Regex
             | ManagedToolId::TextDiff
-    ) && app
-        .try_state::<super::native_acceptance::NativeAcceptanceConfig>()
-        .is_some()
+    ) && let Some(config) =
+        app.try_state::<super::native_acceptance::NativeAcceptanceConfig>()
     {
-        builder.incognito(true)
+        if cfg!(target_os = "linux") {
+            // Wry's ephemeral WebKitGTK context bypasses Tauri's protocol
+            // registry. A unique directory keys a real context with its own
+            // tauri:// and ipc:// handlers under the disposable test root.
+            builder.data_directory(
+                config
+                    .data_root
+                    .join("webview-fixtures")
+                    .join(format!("{}-{instance}", tool_id.as_str())),
+            )
+        } else {
+            builder.incognito(true)
+        }
     } else {
         builder
     };
