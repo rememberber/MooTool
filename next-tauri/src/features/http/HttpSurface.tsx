@@ -37,8 +37,8 @@ import { ResizableColumns } from '../../shared/ResizableColumns'
 import { useToast } from '../../shared/ToastProvider'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { contentFingerprint } from '../../shared/fingerprint'
-import { defaultFindReplaceOptions, findAllMatches, findNextMatchWithWrap, type FindReplaceOptions } from '../../shared/findReplace'
-import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
+import { defaultFindReplaceOptions, scanMatches, findNextMatchWithWrap, type FindReplaceOptions } from '../../shared/findReplace'
+import { FindReplaceBar, useFindBar, useFindShortcuts } from '../../shared/FindReplaceBar'
 import { useSettings } from '../settings/SettingsProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -87,7 +87,6 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
   const [findQuery, setFindQuery] = useState('')
   const [findOptions, setFindOptions] = useState<FindReplaceOptions>(defaultFindReplaceOptions)
   const responseEditor = useRef<EditorView | undefined>(undefined)
-  const openResponseFind = useRef<() => void>(() => undefined)
   const workspaceRevision = useRef(0)
   const activeExchange = useRef<{ id: string; revision: number } | undefined>(undefined)
   const progressText = localize(progress, t)
@@ -136,8 +135,8 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
   const responseStatus = response?.status || response?.statusText
   const responseOutput = httpResponsePaneText(response, responseTab, t('response.binary'))
   const editorText = useMemo(() => httpEditorText(responseOutput), [responseOutput])
-  const responseMatches = useMemo(
-    () => (findVisible && findQuery ? findAllMatches(editorText, findQuery, findOptions) : []),
+  const findMatchCount = useMemo(
+    () => (findVisible && findQuery ? scanMatches(editorText, findQuery, findOptions).count : 0),
     [findOptions, findQuery, findVisible, editorText]
   )
   const requestLanguage = resolveTextCodeEditorLanguage(request.bodyType)
@@ -146,21 +145,11 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
     : responseStart === '{' || responseStart === '[' ? 'json'
       : responseStart === '<' ? 'xml' : resolveTextCodeEditorLanguage(response?.contentType)
 
-  useEffect(() => {
-    if (!active) return
-    const handleFindShortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
-      if (event.key.toLowerCase() !== 'f') return
-      const target = event.target
-      if (target instanceof HTMLElement && target.closest('.http-request-card')) return
-      if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return
-      event.preventDefault()
-      event.stopPropagation()
-      openResponseFind.current()
-    }
-    window.addEventListener('keydown', handleFindShortcut, true)
-    return () => window.removeEventListener('keydown', handleFindShortcut, true)
-  }, [active])
+  useFindShortcuts({
+    active, open: openFind,
+    close: findVisible ? closeFind : undefined,
+    findOnly: true, exclude: '.http-request-card'
+  })
 
   async function send(separateWindow = false) {
     if (activeExchange.current) return
@@ -360,8 +349,6 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
     })
   }
 
-  openResponseFind.current = openFind
-
   function fail(cause: unknown) {
     showToast({ tone: 'error', message: errorText(cause, t) })
   }
@@ -438,7 +425,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
             </header>
             {findVisible && (
               <FindReplaceBar className="http-find" focusRequest={findBar.focusRequest}
-                findText={findQuery} options={findOptions} matchCount={responseMatches.length}
+                findText={findQuery} options={findOptions} matchCount={findMatchCount}
                 onFindTextChange={setFindQuery}
                 onOptionsChange={setFindOptions}
                 onFind={findAround} onClose={closeFind} />

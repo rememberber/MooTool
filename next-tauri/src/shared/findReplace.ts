@@ -37,21 +37,42 @@ export function buildSearchRegExp(query: string, options: FindReplaceOptions): R
   }
 }
 
-export function findAllMatches(content: string, query: string, options: FindReplaceOptions): FindMatch[] {
-  const expression = buildSearchRegExp(query, options)
-  if (!expression) return []
-  const matches: FindMatch[] = []
+// matchAll advances past zero-width matches by Unicode code point. They have
+// no selectable range, so skip them for navigation, highlighting and edits.
+export function* searchMatches(content: string, expression: RegExp | null) {
+  if (!expression) return
   for (const match of content.matchAll(expression)) {
-    if (match.index === undefined) continue
-    const text = match[0]
-    if (!text.length) {
-      // Avoid zero-width infinite loops (e.g. empty-group regex).
-      expression.lastIndex = match.index + 1
-      continue
-    }
-    matches.push({ start: match.index, end: match.index + text.length })
+    if (match[0].length) yield match
   }
-  return matches
+}
+
+function matchRange(match: RegExpExecArray): FindMatch {
+  return { start: match.index, end: match.index + match[0].length }
+}
+
+export function findAllMatches(content: string, query: string, options: FindReplaceOptions): FindMatch[] {
+  return Array.from(searchMatches(content, buildSearchRegExp(query, options)), matchRange)
+}
+
+// Retain at most two candidates, even for frequently occurring terms in large files.
+export function scanMatches(
+  content: string, query: string, options: FindReplaceOptions, from = 0, forward = true
+): { count: number; match: FindMatch | null; wrapped: boolean } {
+  let count = 0
+  let direct: RegExpExecArray | undefined
+  let fallback: RegExpExecArray | undefined
+  for (const match of searchMatches(content, buildSearchRegExp(query, options))) {
+    count += 1
+    if (forward) {
+      fallback ??= match
+      if (match.index >= from) direct ??= match
+    } else {
+      fallback = match
+      if (match.index + match[0].length <= from) direct = match
+    }
+  }
+  const result = direct ?? fallback
+  return { count, match: result ? matchRange(result) : null, wrapped: count > 0 && !direct }
 }
 
 export function findNextMatch(
@@ -72,19 +93,8 @@ export function findNextMatchWithWrap(
   fromIndex: number,
   forward: boolean
 ): FindNavigationResult | null {
-  const matches = findAllMatches(content, query, options)
-  if (!matches.length) return null
-  if (forward) {
-    const next = matches.find((match) => match.start >= fromIndex)
-    return next
-      ? { match: next, wrapped: false }
-      : { match: matches[0], wrapped: true }
-  }
-  for (let index = matches.length - 1; index >= 0; index -= 1) {
-    const match = matches[index]
-    if (match.end <= fromIndex) return { match, wrapped: false }
-  }
-  return { match: matches[matches.length - 1], wrapped: true }
+  const { match, wrapped } = scanMatches(content, query, options, fromIndex, forward)
+  return match ? { match, wrapped } : null
 }
 
 /** Expand `\n` `\t` `\r` and `\\` in a regex replacement. `$1` / `$&` stay as JS tokens. */
@@ -101,9 +111,22 @@ function replacementTemplate(replaceWith: string, regex: boolean): string {
   return regex ? expandRegexReplacement(replaceWith) : replaceWith
 }
 
-function applyReplacement(matchedText: string, replaceWith: string, expression: RegExp): string {
-  const single = new RegExp(expression.source, expression.flags.replace('g', ''))
-  return matchedText.replace(single, replaceWith)
+// Use the original captures. Matching an isolated substring again loses
+// lookarounds and can even pick a different branch of an alternation.
+function applyReplacement(match: RegExpExecArray, template: string): string {
+  if (!template.includes('$')) return template
+  return template.replace(/\$(\$|&|[\x60']|\d{1,2}|<[^>]*>)/g, (token, key: string) => {
+    if (key === '$') return '$'
+    if (key === '&') return match[0]
+    // As in the Electron editor, prefix and suffix refer to the matched slice.
+    if (key === '\x60' || key === "'") return ''
+    if (key.startsWith('<')) return match.groups ? match.groups[key.slice(1, -1)] ?? '' : token
+    const index = Number(key)
+    if (index > 0 && index < match.length) return match[index] ?? ''
+    const first = Number(key[0])
+    if (key.length === 2 && first > 0 && first < match.length) return (match[first] ?? '') + key[1]
+    return token
+  })
 }
 
 /**
@@ -117,41 +140,26 @@ export function replaceCurrentMatch(
   options: FindReplaceOptions,
   selection: { start: number; end: number } | null
 ): { content: string; nextFrom: number; replaced: boolean; match: FindMatch | null } {
-  if (!query) return { content, nextFrom: selection?.end ?? 0, replaced: false, match: null }
-  const expression = buildSearchRegExp(query, options)
-  if (!expression) return { content, nextFrom: selection?.end ?? 0, replaced: false, match: null }
-
-  const replacement = replacementTemplate(replaceWith, options.regex)
-
-  if (selection && selection.end > selection.start) {
-    const selected = content.slice(selection.start, selection.end)
-    const selectedMatches = findAllMatches(selected, query, options)
-    const exact = selectedMatches.length === 1
-      && selectedMatches[0].start === 0
-      && selectedMatches[0].end === selected.length
-    if (exact) {
-      const replacedSlice = applyReplacement(selected, replacement, expression)
-      const next = `${content.slice(0, selection.start)}${replacedSlice}${content.slice(selection.end)}`
-      return {
-        content: next,
-        nextFrom: selection.start + replacedSlice.length,
-        replaced: true,
-        match: { start: selection.start, end: selection.start + replacedSlice.length }
-      }
+  const from = selection?.end ?? 0
+  let target: RegExpExecArray | undefined
+  for (const match of searchMatches(content, buildSearchRegExp(query, options))) {
+    target ??= match // Wrap to the first match if there is none after the selection.
+    const exact = match.index === selection?.start && match.index + match[0].length === from
+    if (exact || match.index >= from) {
+      target = match
+      break
     }
   }
+  if (!target) return { content, nextFrom: from, replaced: false, match: null }
 
-  const from = selection?.end ?? 0
-  const match = findNextMatch(content, query, options, from, true)
-  if (!match) return { content, nextFrom: from, replaced: false, match: null }
-  const slice = content.slice(match.start, match.end)
-  const replacedSlice = applyReplacement(slice, replacement, expression)
-  const next = `${content.slice(0, match.start)}${replacedSlice}${content.slice(match.end)}`
+  const { start, end } = matchRange(target)
+  const replacement = applyReplacement(target, replacementTemplate(replaceWith, options.regex))
+  const nextFrom = start + replacement.length
   return {
-    content: next,
-    nextFrom: match.start + replacedSlice.length,
+    content: content.slice(0, start) + replacement + content.slice(end),
+    nextFrom,
     replaced: true,
-    match: { start: match.start, end: match.start + replacedSlice.length }
+    match: { start, end: nextFrom }
   }
 }
 
@@ -165,10 +173,12 @@ export function replaceAllMatches(
   if (!expression) return { content, count: 0 }
   const replacement = replacementTemplate(replaceWith, options.regex)
   let count = 0
-  const next = content.replace(expression, (match) => {
-    if (!match.length) return match
+  let next = ''
+  let offset = 0
+  for (const match of searchMatches(content, expression)) {
+    next += content.slice(offset, match.index) + applyReplacement(match, replacement)
+    offset = match.index + match[0].length
     count += 1
-    return applyReplacement(match, replacement, expression)
-  })
-  return { content: next, count }
+  }
+  return { content: next + content.slice(offset), count }
 }

@@ -30,19 +30,18 @@ import {
 } from 'lucide-react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
+import { isolateHistory } from '@codemirror/commands'
 import { EditorState } from '@codemirror/state'
 import { crosshairCursor, rectangularSelection, EditorView } from '@codemirror/view'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent, type ReactElement } from 'react'
 import {
   defaultFindReplaceOptions,
-  findAllMatches,
-  findNextMatch,
+  scanMatches,
   findNextMatchWithWrap,
-  replaceAllMatches,
-  replaceCurrentMatch,
   type FindReplaceOptions
 } from '../../shared/findReplace'
-import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
+import { editorText, replaceInEditor, restoreLineEndings } from '../../shared/codeEditorReplace'
+import { FindReplaceBar, useFindBar, useFindShortcuts } from '../../shared/FindReplaceBar'
 import {
   useLocalizedMessages,
   type LocalizedMessageKey,
@@ -125,7 +124,7 @@ function QuickNoteWorkspace({ treeOpen, replaceOpen, replace, children: [tree, e
     right={replaceOpen ? replace : undefined} />
 }
 
-export function QuickNoteSurface() {
+export function QuickNoteSurface({ active: toolActive = true }: { active?: boolean }) {
   const dialog = useDesktopDialog()
   const showToast = useToast()
   const { settings, save, ready: settingsReady } = useSettings()
@@ -227,7 +226,7 @@ export function QuickNoteSurface() {
   )
   const tree = useNoteTree(noteTree, treeExpanded, activeTreePath)
   const selectedNode = tree.paths.length === 1 ? tree.byPath.get(tree.paths[0]) : undefined
-  const matchCount = useMemo(() => findVisible ? findAllMatches(draft.content, find, findOptions).length : 0, [draft.content, find, findOptions, findVisible])
+  const matchCount = useMemo(() => findVisible ? scanMatches(draft.content, find, findOptions).count : 0, [draft.content, find, findOptions, findVisible])
   const stats = useMemo(() => documentStats(draft.content), [draft.content])
   const session = useMemo(() => ({
     digest: JSON.stringify({ count: notes.length, activeId, titleHash: contentFingerprint(draft.title), contentHash: contentFingerprint(draft.content), dirty }),
@@ -268,7 +267,7 @@ export function QuickNoteSurface() {
       noteSession.current += 1
       setActiveId('')
       setDraft({
-        title: restored.title ?? '', content: restored.content ?? '', tags: restored.tags ?? [],
+        title: restored.title ?? '', content: editorText(restored.content ?? ''), tags: restored.tags ?? [],
         color: restored.color ?? 'default', folderPath: restored.folderPath ?? '',
         editorFont: restored.editorFont ?? 'default', lineHeight: restored.lineHeight ?? 'normal',
         fontSize: restored.fontSize ?? settings.editor.quickNoteFontSize, fontName: restored.fontName ?? '',
@@ -400,20 +399,11 @@ export function QuickNoteSurface() {
     return () => window.clearTimeout(timer)
   }, [activeNote, busy, dirty, diskConflict, draft, gitOpen, workspace])
 
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
-      const key = event.key.toLowerCase()
-      if (key === 's') {
-        event.preventDefault()
-        void persistDraft(true)
-      } else if (key === 'f' || key === 'r') {
-        event.preventDefault()
-        openFind()
-      }
-    }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
+  useFindShortcuts({
+    active: toolActive,
+    open: openFind,
+    close: findVisible && activeNote ? closeFind : undefined,
+    save: () => { if (!busy && !gitOpen && !diskConflict) void persistDraft(true) }
   })
 
   function applyNote(note: QuickNote): void {
@@ -572,7 +562,7 @@ export function QuickNoteSurface() {
       const note: QuickNote = {
         id: activeNote?.id ?? crypto.randomUUID(),
         title: snapshot.title.trim() || firstContentLine(snapshot.content) || t('note.untitled'),
-        content: snapshot.content,
+        content: restoreLineEndings(activeNote?.content ?? '', snapshot.content),
         style: activeNote?.style ?? '',
         tags: snapshot.tags,
         color: snapshot.color,
@@ -609,7 +599,7 @@ export function QuickNoteSurface() {
       if (announce) {
         succeed(unchanged ? 'notice.saved' : 'notice.savedPending')
         recordOperation(t('operation.save'), saved.title, 'success', {
-          inputText: JSON.stringify({ ...saved, content: snapshot.content }), outputText: JSON.stringify(saved),
+          inputText: JSON.stringify({ ...saved, content: note.content }), outputText: JSON.stringify(saved),
           metadata: { operation: 'save', folderPath: saved.folderPath }
         })
       }
@@ -1031,50 +1021,32 @@ export function QuickNoteSurface() {
   }
 
   function replaceCurrent(all: boolean): void {
-    if (!find) return
-    if (all) {
-      const result = replaceAllMatches(draft.content, find, replace, findOptions)
-      if (result.count === 0) findBar.notify('noMatches')
-      else {
-        patchDraft({ content: result.content })
-        setReplacedCount(result.count)
-        succeed('notice.replaced', { count: result.count })
-      }
+    const count = replaceInEditor(editorViewRef.current, find, replace, findOptions, all)
+    if (!count) return findBar.notify('noMatches')
+    setReplacedCount(previous => all ? count : previous + count)
+    if (all) succeed('notice.replaced', { count })
+  }
+
+  function editSelection(from: number, to: number, insert: string, anchor: number, head: number): void {
+    const editor = editorViewRef.current
+    if (!editor) {
+      patchDraft({ content: draft.content.slice(0, from) + insert + draft.content.slice(to) })
       return
     }
-    const result = replaceCurrentMatch(draft.content, find, replace, findOptions, editorSelection())
-    if (!result.replaced) {
-      findBar.notify('noMatches')
-      return
-    }
-    patchDraft({ content: result.content })
-    setReplacedCount((count) => count + 1)
-    findIndexRef.current = result.nextFrom
-    const query = find
-    const options = findOptions
-    window.requestAnimationFrame(() => {
-      const match = findNextMatch(result.content, query, options, result.nextFrom, true)
-      if (match) {
-        findIndexRef.current = match.end
-        selectEditorRange(match.start, match.end)
-      }
+    editor.dispatch({
+      changes: { from, to, insert }, selection: { anchor, head },
+      scrollIntoView: true, annotations: isolateHistory.of('full')
     })
+    editor.focus()
   }
 
   function applyQuickTransform(): void {
-    const view = editorViewRef.current
-    const selection = view?.state.selection.main
-    const from = selection?.from ?? 0
+    const selection = editorViewRef.current?.state.selection.main
+    const from = selection && !selection.empty ? selection.from : 0
     const to = selection && !selection.empty ? selection.to : draft.content.length
     try {
-      const selected = draft.content.slice(from, to)
-      const replacement = transformNoteText(selected, transform)
-      patchDraft({ content: `${draft.content.slice(0, from)}${replacement}${draft.content.slice(to)}` })
-      window.requestAnimationFrame(() => {
-        const editor = editorViewRef.current
-        editor?.dispatch({ selection: { anchor: from, head: from + replacement.length }, scrollIntoView: true })
-        editor?.focus()
-      })
+      const replacement = transformNoteText(draft.content.slice(from, to), transform)
+      editSelection(from, to, replacement, from, from + replacement.length)
       succeed('notice.transformed')
     } catch (cause) { fail(cause) }
   }
@@ -1092,7 +1064,7 @@ export function QuickNoteSurface() {
     const hasSelection = end > start
     const source = hasSelection ? draft.content.slice(start, end) : draft.content
     try {
-      const transformed = runQuickReplace(source, action)
+      const transformed = editorText(runQuickReplace(source, action))
       patchDraft({ content: hasSelection ? `${draft.content.slice(0, start)}${transformed}${draft.content.slice(end)}` : transformed })
     } catch (cause) { fail(cause) }
   }
@@ -1113,7 +1085,7 @@ export function QuickNoteSurface() {
     const revision = revisionRef.current
     setBusy(true)
     try {
-      const content = await formatNoteContent(draft.content, draft.syntax, settings.editor.sqlDialect)
+      const content = editorText(await formatNoteContent(draft.content, draft.syntax, settings.editor.sqlDialect))
       if (revision !== revisionRef.current) return
       patchDraft({ content })
       succeed('notice.formatted')
@@ -1127,14 +1099,8 @@ export function QuickNoteSurface() {
     const to = selection?.to ?? from
     const selected = draft.content.slice(from, to) || placeholder
     const insertion = `${prefix}${selected}${suffix}`
-    patchDraft({ content: `${draft.content.slice(0, from)}${insertion}${draft.content.slice(to)}` })
-    window.requestAnimationFrame(() => {
-      const editor = editorViewRef.current
-      if (!editor) return
-      const anchor = from + prefix.length
-      editor.dispatch({ selection: { anchor, head: anchor + selected.length }, scrollIntoView: true })
-      editor.focus()
-    })
+    const anchor = from + prefix.length
+    editSelection(from, to, insertion, anchor, anchor + selected.length)
   }
 
   function attachmentEditor(): EditorView | undefined {
@@ -1628,7 +1594,7 @@ function emptyDraft(folderPath = ''): Draft {
 function noteDraft(note: QuickNote): Draft {
   return {
     title: note.title,
-    content: note.content,
+    content: editorText(note.content),
     tags: note.tags,
     color: note.color,
     folderPath: note.folderPath,

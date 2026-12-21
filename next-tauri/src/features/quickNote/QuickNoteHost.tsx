@@ -13,7 +13,7 @@ export function QuickNoteHost({ active }: { active: boolean }) {
   return (
     <ManagedToolHost active={active} toolId="quick-note" title={t('title')}>
       <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-        <QuickNoteSurface />
+        <QuickNoteSurface active={active} />
       </Suspense>
     </ManagedToolHost>
   )

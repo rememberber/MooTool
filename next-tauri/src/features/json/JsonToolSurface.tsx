@@ -52,14 +52,12 @@ import { transformPastedDocument } from '../../shared/transformPastedDocument'
 import { errorMessage } from '../../shared/errors'
 import {
   defaultFindReplaceOptions,
-  findAllMatches,
-  findNextMatch,
+  scanMatches,
   findNextMatchWithWrap,
-  replaceAllMatches,
-  replaceCurrentMatch,
   type FindReplaceOptions
 } from '../../shared/findReplace'
-import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
+import { editorText, replaceInEditor, restoreLineEndings } from '../../shared/codeEditorReplace'
+import { FindReplaceBar, useFindBar, useFindShortcuts } from '../../shared/FindReplaceBar'
 import { VaultTreeActions } from '../../shared/VaultTreeActions'
 import { useVaultTree } from '../../shared/useVaultTree'
 import type { SelectionGesture } from '../../shared/vaultSelection'
@@ -136,7 +134,7 @@ interface EditorMetrics {
 
 type VaultSelection = { path: string; kind: 'file' | 'folder' }
 
-export function JsonToolSurface() {
+export function JsonToolSurface({ active = true }: { active?: boolean }) {
   const dialog = useDesktopDialog()
   const showToast = useToast()
   const { settings, save, ready: settingsReady } = useSettings()
@@ -506,16 +504,10 @@ export function JsonToolSurface() {
     })
   }, [findOpen, findOptions, findQuery])
 
-  useEffect(() => {
-    const handleFindShortcut = (event: KeyboardEvent) => {
-      if (event.isComposing || emptyWorkspace || document.querySelector('dialog[open]') || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
-      const key = event.key.toLowerCase()
-      if (key !== 'f' && key !== 'r') return
-      event.preventDefault()
-      openJsonFind()
-    }
-    window.addEventListener('keydown', handleFindShortcut)
-    return () => window.removeEventListener('keydown', handleFindShortcut)
+  useFindShortcuts({
+    active: active && !emptyWorkspace,
+    open: openJsonFind,
+    close: findOpen ? closeJsonFind : undefined
   })
 
   useEffect(() => {
@@ -557,7 +549,7 @@ export function JsonToolSurface() {
   const validation = smallValidation ?? (currentInspection && 'error' in currentInspection ? { kind: 'error' as const, cause: currentInspection.error }
     : inspected?.status === 'valid' ? { kind: 'valid' as const, rootType: inspected.rootType }
     : { kind: inspected ? 'idle' as const : 'pending' as const })
-  const findMatches = useMemo(() => findOpen ? findAllMatches(metrics.content, findQuery, findOptions) : [], [findOpen, findOptions, findQuery, metrics.content])
+  const findMatchCount = useMemo(() => findOpen ? scanMatches(metrics.content, findQuery, findOptions).count : 0, [findOpen, findOptions, findQuery, metrics.content])
   const analysis = inspected?.analysis
   const duplicates = inspected?.duplicates ?? []
   const session = useMemo(() => describeJsonSession({
@@ -654,35 +646,9 @@ export function JsonToolSurface() {
   }
 
   function replaceJson(all: boolean): void {
-    const view = editorRef.current
-    if (!view || !findQuery) return
-    if (all) {
-      const result = replaceAllMatches(metrics.content, findQuery, replaceText, findOptions)
-      if (result.count === 0) findBar.notify('noMatches')
-      else {
-        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: result.content } })
-        setReplacedCount(result.count)
-      }
-      return
-    }
-    const selection = view.state.selection.main
-    const result = replaceCurrentMatch(metrics.content, findQuery, replaceText, findOptions, { start: selection.from, end: selection.to })
-    if (!result.replaced) {
-      findBar.notify('noMatches')
-      return
-    }
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: result.content } })
-    setReplacedCount((count) => count + 1)
-    findIndexRef.current = result.nextFrom
-    const query = findQuery
-    const options = findOptions
-    window.requestAnimationFrame(() => {
-      const match = findNextMatch(result.content, query, options, result.nextFrom, true)
-      if (match) {
-        findIndexRef.current = match.end
-        selectJsonRange(match.start, match.end)
-      }
-    })
+    const count = replaceInEditor(editorRef.current, findQuery, replaceText, findOptions, all)
+    if (!count) return findBar.notify('noMatches')
+    setReplacedCount(previous => all ? count : previous + count)
   }
 
   async function calculate<T extends JsonAction>(task: T): Promise<JsonTaskResult<T>> {
@@ -1142,13 +1108,12 @@ export function JsonToolSurface() {
 
   async function writeVaultSnapshot(root: string, document: VaultDocument, text: string, automatic: boolean): Promise<boolean> {
     const original = document.content
-    const usesCrlf = original.includes('\r\n') && !/[\r\n]/.test(original.replaceAll('\r\n', ''))
     setVaultBusy(true)
     try {
       const saved = await vaultApi.save({
         rootDirectory: root,
         relativePath: document.relativePath,
-        content: usesCrlf ? text.replace(/\n/g, '\r\n') : text,
+        content: restoreLineEndings(original, text),
         expectedFingerprint: document.fingerprint
       })
       if (vaultSnapshotRef.current?.rootPath !== root || vaultDocumentRef.current !== document) return false
@@ -1700,7 +1665,7 @@ export function JsonToolSurface() {
           )}
           {findOpen && !emptyWorkspace && (
             <FindReplaceBar className="json-find" focusRequest={findBar.focusRequest}
-              findText={findQuery} options={findOptions} matchCount={findMatches.length}
+              findText={findQuery} options={findOptions} matchCount={findMatchCount}
               onFindTextChange={(value) => { findIndexRef.current = 0; setReplacedCount(0); setFindQuery(value) }}
               onOptionsChange={(options) => { findIndexRef.current = 0; setReplacedCount(0); setFindOptions(options) }}
               onFind={findJsonAround} onClose={closeJsonFind}
@@ -1909,10 +1874,6 @@ export function JsonToolSurface() {
       }} />
     </main>
   )
-}
-
-function editorText(content: string): string {
-  return content.replace(/\r\n?/g, '\n')
 }
 
 function parentDirectory(path: string): string {

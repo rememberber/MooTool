@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, CircleX } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../app/localizedMessages'
 import { Tooltip } from './components/Tooltip'
 import { useToast } from './ToastProvider'
@@ -22,6 +22,51 @@ export function useFindBar(initiallyVisible = false) {
   }
 
   return { visible, focusRequest, open, close: () => setVisible(false), notify }
+}
+
+interface FindShortcuts {
+  active: boolean
+  open: () => void
+  close?: () => void
+  save?: () => void
+  findOnly?: boolean
+  exclude?: string
+}
+
+// In the embedded workspace, inactive tools stay mounted to retain editor state.
+export function useFindShortcuts({ active, open, close, save, findOnly, exclude }: FindShortcuts) {
+  const handle = useEffectEvent((event: KeyboardEvent) => {
+    if (!active || event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey) return
+    const command = event.metaKey || event.ctrlKey
+    const key = event.key.toLowerCase()
+    let action: (() => void) | undefined
+    if (command) {
+      if (key === 'f' || (!findOnly && key === 'r')) action = open
+      if (key === 's') action = save
+    } else if (key === 'escape') action = close
+    if (!action || (exclude && event.target instanceof Element && event.target.closest(exclude))) return
+    const overlays = document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [aria-modal="true"]')
+    if (Array.from(overlays).some(element => !element.closest('.view-layer--hidden'))) return
+    event.preventDefault()
+    if (!event.repeat) action()
+  })
+
+  useEffect(() => {
+    if (!active) return
+    const listener = (event: KeyboardEvent) => handle(event)
+    // CodeMirror otherwise consumes Escape to collapse the selected match.
+    const editorEscape = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== 'Escape' || !(event.target instanceof Element) || !event.target.closest('.cm-content')) return
+      handle(event)
+      if (event.defaultPrevented) event.stopPropagation()
+    }
+    window.addEventListener('keydown', editorEscape, true)
+    window.addEventListener('keydown', listener)
+    return () => {
+      window.removeEventListener('keydown', editorEscape, true)
+      window.removeEventListener('keydown', listener)
+    }
+  }, [active])
 }
 
 interface FindReplaceBarProps {
@@ -60,9 +105,9 @@ export function FindReplaceBar({
   return (
     <div className={`find-replace-bar ${className}`} onKeyDown={(event) => {
       if (event.nativeEvent.isComposing) return
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
         event.preventDefault()
-        onClose()
+        if (!event.repeat) onClose()
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         event.preventDefault()
         if (enabled) onFind(event.key === 'ArrowDown')

@@ -19,14 +19,12 @@ import { useToast } from '../../shared/ToastProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import {
   defaultFindReplaceOptions,
-  findAllMatches,
-  findNextMatch,
+  scanMatches,
   findNextMatchWithWrap,
-  replaceAllMatches,
-  replaceCurrentMatch,
   type FindReplaceOptions
 } from '../../shared/findReplace'
-import { FindReplaceBar, useFindBar } from '../../shared/FindReplaceBar'
+import { editorText, replaceInEditor, restoreLineEndings } from '../../shared/codeEditorReplace'
+import { FindReplaceBar, useFindBar, useFindShortcuts } from '../../shared/FindReplaceBar'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -78,10 +76,10 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
   const [busy, setBusy] = useState(false)
   const revisionRef = useRef(0)
   const editorView = useRef<EditorView | null>(null)
-  const pendingSelection = useRef<{ start: number; end: number } | null>(null)
   const active = activeProfile
   const dirty = active ? active.name !== name || active.content !== content : Boolean(name || content)
-  const findMatches = useMemo(() => findVisible ? findAllMatches(content, find, findOptions) : [], [content, find, findOptions, findVisible])
+  const editorContent = useMemo(() => editorText(content), [content])
+  const findMatchCount = useMemo(() => findVisible ? scanMatches(editorContent, find, findOptions).count : 0, [editorContent, find, findOptions, findVisible])
   const session = useMemo(() => ({
     digest: JSON.stringify({ activeId: active?.id ?? null, name, hash: contentFingerprint(content), profiles: profiles.length, systemOpen }),
     summary: t('session.summary', { count: profiles.length, state: t(dirty ? 'session.unsaved' : 'session.saved') })
@@ -116,31 +114,11 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
     }
   }, [includeContent, profilesRevision, query])
 
-  useEffect(() => {
-    const pending = pendingSelection.current
-    const view = editorView.current
-    if (!pending || !view || view.state.doc.toString() !== content) return
-    pendingSelection.current = null
-    view.dispatch({ selection: { anchor: pending.start, head: pending.end }, scrollIntoView: true })
-  }, [content])
-
-  useEffect(() => {
-    if (!toolActive) return
-    const handleFindShortcut = (event: KeyboardEvent) => {
-      if (event.isComposing || systemOpen || dnsOpen || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return
-      if (event.key === 'Escape' && findVisible) {
-        event.preventDefault()
-        closeFind()
-        return
-      }
-      if (event.shiftKey || event.altKey || !(event.metaKey || event.ctrlKey)) return
-      if (event.key.toLowerCase() !== 'f' && event.key.toLowerCase() !== 'r') return
-      event.preventDefault()
-      openFind()
-    }
-    window.addEventListener('keydown', handleFindShortcut)
-    return () => window.removeEventListener('keydown', handleFindShortcut)
-  }, [content, dnsOpen, findVisible, systemOpen, toolActive])
+  useFindShortcuts({
+    active: toolActive && !systemOpen && !dnsOpen,
+    open: openFind,
+    close: findVisible ? closeFind : undefined
+  })
 
   useEffect(() => {
     if (!contextMenu) return
@@ -348,7 +326,7 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
 
   function openFind(): void {
     const selected = editorSelection()
-    if (selected && selected.end > selected.start) setFind(content.slice(selected.start, selected.end))
+    if (selected && selected.end > selected.start) setFind(editorContent.slice(selected.start, selected.end))
     findBar.open()
     setReplacedCount(0)
   }
@@ -371,43 +349,16 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
     if (!find) return
     const current = editorSelection()
     const fromIndex = forward ? (current?.end ?? 0) : (current?.start ?? 0)
-    const result = findNextMatchWithWrap(content, find, findOptions, fromIndex, forward)
+    const result = findNextMatchWithWrap(editorContent, find, findOptions, fromIndex, forward)
     if (!result) return findBar.notify('noMatches')
-    pendingSelection.current = { start: result.match.start, end: result.match.end }
-    const view = editorView.current
-    if (view && view.state.doc.toString() === content) {
-      pendingSelection.current = null
-      view.dispatch({ selection: { anchor: result.match.start, head: result.match.end }, scrollIntoView: true })
-    }
+    editorView.current?.dispatch({ selection: { anchor: result.match.start, head: result.match.end }, scrollIntoView: true })
     if (result.wrapped) findBar.notify(forward ? 'wrappedStart' : 'wrappedEnd')
   }
 
   function replaceText(all: boolean): void {
-    if (!find) return
-    if (all) {
-      const result = replaceAllMatches(content, find, replace, findOptions)
-      if (!result.count) return findBar.notify('noMatches')
-      updateContent(result.content)
-      setReplacedCount(result.count)
-      return
-    }
-    const result = replaceCurrentMatch(content, find, replace, findOptions, editorSelection())
-    if (!result.replaced) return findBar.notify('noMatches')
-    pendingSelection.current = { start: result.nextFrom, end: result.nextFrom }
-    updateContent(result.content)
-    setReplacedCount((count) => count + 1)
-    const query = find
-    const options = findOptions
-    window.requestAnimationFrame(() => {
-      const match = findNextMatch(result.content, query, options, result.nextFrom, true)
-      if (!match) return
-      pendingSelection.current = { start: match.start, end: match.end }
-      const view = editorView.current
-      if (view && view.state.doc.toString() === result.content) {
-        pendingSelection.current = null
-        view.dispatch({ selection: { anchor: match.start, head: match.end }, scrollIntoView: true })
-      }
-    })
+    const count = replaceInEditor(editorView.current, find, replace, findOptions, all)
+    if (!count) return findBar.notify('noMatches')
+    setReplacedCount(previous => all ? count : previous + count)
   }
 
   function succeed(key: HostMessageKey, values?: MessageValues) {
@@ -418,7 +369,6 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
   }
   function applyDraft(nextName: string, nextContent: string, pristine: boolean) {
     revisionRef.current += 1
-    pendingSelection.current = null
     dismissSaveError.current?.()
     setDraftSession((session) => session + 1)
     setName(nextName)
@@ -426,7 +376,11 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
     setPristineNew(pristine)
   }
   function updateName(nextName: string) { revisionRef.current += 1; setName(nextName); setPristineNew(false) }
-  function updateContent(nextContent: string) { revisionRef.current += 1; setContent(nextContent); setPristineNew(false) }
+  function updateContent(nextContent: string) {
+    revisionRef.current += 1
+    setContent(current => restoreLineEndings(current, nextContent))
+    setPristineNew(false)
+  }
 
   return (
     <main className="host-workbench">
@@ -500,13 +454,13 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
           </header>
           {findVisible && (
             <FindReplaceBar className="host-find-replace" focusRequest={findBar.focusRequest}
-              findText={find} options={findOptions} matchCount={findMatches.length}
+              findText={find} options={findOptions} matchCount={findMatchCount}
               onFindTextChange={(value) => { setReplacedCount(0); setFind(value) }}
               onOptionsChange={(options) => { setReplacedCount(0); setFindOptions(options) }}
               onFind={findAround} onClose={closeFind}
               replace={{ text: replace, count: replacedCount, onChange: setReplace, onReplace: replaceText }} />
           )}
-          <CodeEditor key={draftSession} ariaLabel={t('editor.profile')} value={content} onChange={updateContent}
+          <CodeEditor key={draftSession} ariaLabel={t('editor.profile')} value={editorContent} onChange={updateContent}
             onReady={(view) => { editorView.current = view }} className="host-code-editor text-code-editor" placeholder={t('editor.placeholder')}
             searchQuery={findVisible ? find : ''} searchOptions={findOptions} />
         </section>}

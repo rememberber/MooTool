@@ -12,7 +12,7 @@ export function JsonHost({ active }: { active: boolean }) {
   const { t } = useLocalizedMessages(jsonMessages)
   const surface = (
     <Suspense fallback={<div className="tool-webview-placeholder">{t('host.loading')}</div>}>
-      <JsonToolSurface />
+      <JsonToolSurface active={active} />
     </Suspense>
   )
   return (

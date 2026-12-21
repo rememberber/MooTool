@@ -524,6 +524,91 @@ test('Host keeps the original profile name on switch and retains the editor acro
   }
 })
 
+for (const tool of ['host', 'quick-note'] as const) {
+  test(tool + ' finds and replaces CRLF content in editor coordinates, preserves line endings and supports undo', async ({ page }) => {
+    const storage = tool === 'host' ? 'mootool-next-tauri:host-profiles:v2' : 'mootool-next-tauri:quick-notes:v1'
+    const original = 'line one\r\nline two\r\n猫\r\n猫'
+    await page.addInitScript(({ storage, tool, content }) => {
+      localStorage.setItem(storage, JSON.stringify([tool === 'host'
+        ? { id: 1, name: 'Local', content, createTime: '', modifiedTime: '' }
+        : { id: 'Test.md', relativePath: 'Test.md', title: 'Test', content, syntax: 'text/markdown', createdAt: 1, updatedAt: 1 }]))
+    }, { storage, tool, content: original })
+    const saved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!)[0].content, storage)
+    await page.goto('/?surface=' + tool)
+    const editor = page.locator(tool === 'host' ? '.host-code-editor .cm-content' : '.quick-note-content .cm-content')
+    await expect(editor.locator('.cm-line')).toHaveText(['line one', 'line two', '猫', '猫'])
+    await editor.press('ControlOrMeta+End')
+    await editor.press('Shift+ArrowLeft')
+    await editor.press('ControlOrMeta+f')
+    const find = page.getByRole('textbox', { name: 'Find', exact: true })
+    await expect(find).toHaveValue('猫')
+    await find.press('Enter')
+    const replace = page.getByRole('textbox', { name: 'Replace with' })
+    await replace.fill('dog')
+    await replace.press('Enter')
+    await expect(editor.locator('.cm-line')).toHaveText(['line one', 'line two', 'dog', '猫'])
+    await expect(replace).toBeFocused()
+    await expect.poll(saved).toBe('line one\r\nline two\r\ndog\r\n猫')
+    await editor.focus()
+    await editor.press('Escape')
+    await expect(find).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('猫')
+    await editor.press('ControlOrMeta+z')
+    await expect.poll(saved).toBe(original)
+  })
+}
+
+test('Quick Note keeps selection offsets after unescaping CRLF in quick replace', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+      id: 'Example.md', relativePath: 'Example.md', title: 'Example', content: 'one\\r\\ntwo',
+      syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+    }]))
+  })
+  await page.goto('/?surface=quick-note')
+  const editor = page.locator('.quick-note-content .cm-content')
+  await expect(editor).toHaveText('one\\r\\ntwo')
+  await page.getByRole('button', { name: 'Quick replace', exact: true }).click()
+  await page.getByRole('button', { name: 'Unescape text', exact: true }).click()
+  await expect(editor.locator('.cm-line')).toHaveText(['one', 'two'])
+  await editor.press('ControlOrMeta+End')
+  await editor.press('Shift+Home')
+  await editor.press('ControlOrMeta+f')
+  await expect(page.getByRole('textbox', { name: 'Find', exact: true })).toHaveValue('two')
+  await editor.press('Escape')
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).toHaveText('one\\r\\ntwo')
+})
+
+test('Quick Note inserts Markdown at a CRLF selection and transforms the whole note with only a caret', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+      id: 'Example.md', relativePath: 'Example.md', title: 'Example', content: 'first\r\nsecond',
+      syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+    }]))
+  })
+  await page.goto('/?surface=quick-note')
+  const editor = page.locator('.quick-note-content .cm-content')
+  const more = page.getByRole('button', { name: 'More actions', exact: true })
+  const actions = page.getByRole('dialog', { name: 'More actions' })
+  await expect(editor.locator('.cm-line')).toHaveText(['first', 'second'])
+  await editor.press('ControlOrMeta+End')
+  await editor.press('Shift+Home')
+  await more.click()
+  await actions.getByRole('button', { name: 'Bold', exact: true }).click()
+  await expect(editor.locator('.cm-line')).toHaveText(['first', '**second**'])
+  await editor.focus()
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('second')
+  await editor.press('ControlOrMeta+z')
+  await expect(editor.locator('.cm-line')).toHaveText(['first', 'second'])
+  await editor.press('ControlOrMeta+End')
+  await more.click()
+  await actions.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(editor.locator('.cm-line')).toHaveText(['FIRST', 'SECOND'])
+  await editor.press('ControlOrMeta+z')
+  await expect(editor.locator('.cm-line')).toHaveText(['first', 'second'])
+})
+
 test('Host keeps the profile editor open while viewing system hosts and highlights replacements in place', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=host')
@@ -8677,13 +8762,14 @@ test.describe('JSON background processing and dialogs', () => {
           ...browserSnapshot, rootPath: '/json-worker-fixture',
           files: [{ relativePath: 'sample.json', sizeBytes: 19, modifiedAt: 1 }]
         });
-        let sample = '{"item":{"count":3}}';
+        let sample = sessionStorage.getItem('sample.json') ?? '{"item":{"count":3}}';
         vaultApi.read = async () => ({
           relativePath: 'sample.json', content: sample, fingerprint: sample, modifiedAt: 1
         });
         vaultApi.save = async ({ content, expectedFingerprint }) => {
           if (expectedFingerprint !== sample) throw new Error('File conflict');
           sample = content;
+          sessionStorage.setItem('sample.json', content);
           return vaultApi.read();
         };
       ` })
@@ -8701,6 +8787,111 @@ test.describe('JSON background processing and dialogs', () => {
     await page.reload()
     await expect(font).toHaveValue('Georgia')
     await expect(scroller).toHaveCSS('font-family', /^Georgia,/)
+  })
+
+  test('workspace routes find, replace and save to the active editor only', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('mootool-next-tauri:quick-notes:v1', JSON.stringify([{
+      id: 'Keep.md', relativePath: 'Keep.md', title: 'Keep', content: 'keep me', syntax: 'text/markdown', createdAt: 1, updatedAt: 1
+    }])))
+    await page.goto('/')
+    const nav = page.locator('.tool-nav')
+    const note = page.locator('.quick-note-content .cm-content')
+    const json = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    const findNote = page.locator('.quick-note-find')
+    const findJson = page.locator('.json-find')
+    const open = (name: string) => nav.getByRole('button', { name, exact: true }).click()
+    await open('Quick Note')
+    await expect(note).toHaveText('keep me')
+    await open('JSON')
+    await expect(json).toHaveText('{"item":{"count":3}}')
+    await json.press('ControlOrMeta+f')
+    await expect(findJson.getByRole('textbox', { name: 'Find', exact: true })).toBeFocused()
+    await expect(findNote).toHaveCount(0)
+    await json.press('Escape')
+    await expect(findJson).toHaveCount(0)
+    const intercepted = (key: string) => page.evaluate(key => !window.dispatchEvent(
+      new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true })
+    ), key)
+    expect(await intercepted('s')).toBe(false)
+    await open('Quick Note')
+    await note.press('ControlOrMeta+r')
+    await expect(findNote.getByRole('textbox', { name: 'Find', exact: true })).toBeFocused()
+    await expect(findJson).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(note).toBeFocused()
+    await page.getByRole('button', { name: 'New note', exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    expect(await intercepted('f')).toBe(false)
+    expect(await intercepted('s')).toBe(false)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await expect(page.locator('.settings-page')).toBeVisible()
+    expect(await intercepted('r')).toBe(false)
+    expect(await intercepted('s')).toBe(false)
+    await expect(findNote).toHaveCount(0)
+    await expect(findJson).toHaveCount(0)
+  })
+
+  test('JSON saves a replacement without rewriting mixed line endings in the Vault', async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.setItem('sample.json', '{\r\n  "n": 12,\n  "id": 1\r}'))
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor.locator('.cm-line')).toHaveText(['{', '  "n": 12,', '  "id": 1', '}'])
+    await editor.press('ControlOrMeta+f')
+    const bar = page.locator('.json-find')
+    await bar.getByRole('textbox', { name: 'Find', exact: true }).fill('12')
+    await bar.getByRole('textbox', { name: 'Replace with' }).fill('34')
+    await bar.getByRole('button', { name: 'Replace all', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('sample.json')))
+      .toBe('{\r\n  "n": 34,\n  "id": 1\r}')
+  })
+
+  test('JSON regex highlights agree with document matches and replacements', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor).toHaveText('{"item":{"count":3}}')
+    await editor.fill('id:12;\nid:34;')
+    await editor.press('ControlOrMeta+f')
+    const bar = page.locator('.json-find')
+    const find = bar.getByRole('textbox', { name: 'Find', exact: true })
+    const marks = editor.locator('.cm-searchMatch')
+    await bar.getByRole('checkbox', { name: 'Use regex' }).check()
+    await find.fill('(?=id)')
+    await expect(bar).toContainText('Found: 0')
+    await expect(marks).toHaveCount(0)
+    await find.fill('^id')
+    await expect(bar).toContainText('Found: 1')
+    await expect(marks).toHaveText(['id'])
+    await find.fill('12;\\nid:34')
+    await expect(bar).toContainText('Found: 1')
+    await expect(marks).toHaveText(['12;', 'id:34'])
+    await find.fill('(?<=id:)(?<number>\\d+)(?=;)')
+    await expect(bar).toContainText('Found: 2')
+    await expect(marks).toHaveText(['12', '34'])
+    await bar.getByRole('textbox', { name: 'Replace with' }).fill('[$<number>]')
+    await bar.getByRole('button', { name: 'Replace all', exact: true }).click()
+    await expect(editor.locator('.cm-line')).toHaveText(['id:[12];', 'id:[34];'])
+    await expect(marks).toHaveCount(0)
+  })
+
+  test('JSON regex replacement uses the rendered newline length when selecting the next match', async ({ page }) => {
+    await page.goto('/?surface=json')
+    const editor = page.getByRole('textbox', { name: 'JSON editor', exact: true })
+    await expect(editor).toHaveText('{"item":{"count":3}}')
+    await editor.fill('a,a,a')
+    await editor.press('Home')
+    await editor.press('ControlOrMeta+f')
+    const bar = page.locator('.json-find')
+    await bar.getByRole('checkbox', { name: 'Use regex' }).check()
+    await bar.getByRole('textbox', { name: 'Find', exact: true }).fill(',')
+    const replacement = bar.getByRole('textbox', { name: 'Replace with' })
+    await replacement.fill('\\r\\n')
+    await replacement.press('Enter')
+    await expect(editor.locator('.cm-line')).toHaveText(['a', 'a,a'])
+    await replacement.press('Escape')
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(',')
+    await editor.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('a,a,a')
   })
 
   test('JSON formatting shortcuts use the toolbar format and preserve undo', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { codeFileExtensions, codeFileLanguage } from '../../shared/codeEditorLanguage'
 import { applyEdits, format, parse, type ParseError } from 'jsonc-parser'
 import type { CodeEditorViewState } from '../../shared/codeEditorViewState'
-import { buildSearchRegExp, defaultFindReplaceOptions, type FindMatch, type FindReplaceOptions } from '../../shared/findReplace'
+import { scanMatches, type FindMatch, type FindReplaceOptions } from '../../shared/findReplace'
 
 export type PreviewKind = 'text' | 'json' | 'image' | 'pdf' | 'unsupported'
 export type TextEncoding = 'auto' | 'utf-8' | 'utf-16le' | 'utf-16be' | 'gb18030'
@@ -24,23 +24,7 @@ export const previewLimits = { text: 2 * 1024 ** 2, json: 2 * 1024 ** 2, image: 
 const textExtensions = new Set(['txt', 'log', 'csv', 'tsv', 'ini', 'conf', 'config', 'properties', 'toml', 'sh', 'bat', 'ps1', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'css', 'scss', 'svg', 'vue', 'svelte', 'proto', 'gradle', ...codeFileExtensions])
 
 export function scanPreviewMatches(content: string, query: string, options: FindReplaceOptions, from = 0, forward = true): { count: number; match: FindMatch | null; wrapped: boolean } {
-  const expression = buildSearchRegExp(query, { ...defaultFindReplaceOptions, ...options, regex: false })
-  if (!expression) return { count: 0, match: null, wrapped: false }
-  let count = 0
-  let first: FindMatch | null = null
-  let last: FindMatch | null = null
-  let next: FindMatch | null = null
-  let previous: FindMatch | null = null
-  for (const item of content.matchAll(expression)) {
-    const match = { start: item.index ?? 0, end: (item.index ?? 0) + item[0].length }
-    count += 1
-    first ??= match
-    last = match
-    if (!next && match.start >= from) next = match
-    if (match.end <= from) previous = match
-  }
-  const direct = forward ? next : previous
-  return { count, match: direct ?? (forward ? first : last), wrapped: count > 0 && direct === null }
+  return scanMatches(content, query, { ...options, regex: false }, from, forward)
 }
 
 export { codeFileLanguage as previewLanguage }
