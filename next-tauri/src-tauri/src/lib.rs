@@ -136,6 +136,8 @@ pub fn run() {
             let window_state_directory = native_acceptance
                 .as_ref()
                 .map(|config| config.data_root.join("config"));
+            #[cfg(target_os = "linux")]
+            commands::tool_webview::gtk_layout::install(app.handle())?;
             commands::desktop::setup(
                 app,
                 window_state_directory.as_deref(),

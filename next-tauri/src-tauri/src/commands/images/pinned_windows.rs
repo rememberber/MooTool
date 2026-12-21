@@ -269,9 +269,14 @@ pub(crate) async fn zoom_pinned_image(caller: Webview, direction: i8) -> AppResu
     }
     let image = with_pin(&caller, |pin| pin.image.summary.clone())?;
     let window = caller.window();
+    // On macOS a newly shown, non-activating pin can still have no screen.
+    // Use the same fallback as when we first placed it in the gallery.
     let monitor = window
         .current_monitor()
         .map_err(|error| error.to_string())?
+        .or(window
+            .primary_monitor()
+            .map_err(|error| error.to_string())?)
         .ok_or("no display is available for pinned images")?;
     let rect = monitor.work_area();
     let work = PinBounds {
@@ -283,8 +288,23 @@ pub(crate) async fn zoom_pinned_image(caller: Webview, direction: i8) -> AppResu
         position: window.outer_position().map_err(|error| error.to_string())?,
         size: window.inner_size().map_err(|error| error.to_string())?,
     };
-    let image_width = f64::from(image.width.max(1));
-    let image_height = f64::from(image.height.max(1));
+    let bounds = zoom_bounds(current, work, scale, image.width, image.height, direction);
+    window
+        .set_position(bounds.position)
+        .and_then(|_| window.set_size(bounds.size))
+        .map_err(|error| error.to_string().into())
+}
+
+fn zoom_bounds(
+    current: PinBounds,
+    work: PinBounds,
+    scale: f64,
+    width: u32,
+    height: u32,
+    direction: i8,
+) -> PinBounds {
+    let image_width = f64::from(width.max(1));
+    let image_height = f64::from(height.max(1));
     let current_scale = f64::from(current.size.width) / image_width;
     let current_scale =
         current_scale.min((f64::from(current.size.height) - TOOLBAR_HEIGHT * scale) / image_height);
@@ -293,11 +313,28 @@ pub(crate) async fn zoom_pinned_image(caller: Webview, direction: i8) -> AppResu
         .max(minimum)
         .min(max_scale(image_width, image_height, work, scale, 1.0));
     let size = window_size(image_width, image_height, next_scale, scale);
-    let bounds = center(size, work, current.center());
-    window
-        .set_size(bounds.size)
-        .and_then(|_| window.set_position(bounds.position))
-        .map_err(|error| error.to_string().into())
+    center(size, work, current.center())
+}
+
+#[test]
+fn zoom_minimum_pin_on_a_small_display_keeps_its_center() {
+    for factor in [1, 2] {
+        let work = PinBounds {
+            position: PhysicalPosition::new(0, 0),
+            size: PhysicalSize::new(1024 * factor, 684 * factor),
+        };
+        let pin = center(
+            PhysicalSize::new(144 * factor, 72 * factor),
+            work,
+            work.center(),
+        );
+        let enlarged = zoom_bounds(pin, work, f64::from(factor), 1, 2, 1);
+        assert_eq!(enlarged.size, PhysicalSize::new(144 * factor, 78 * factor));
+        assert_eq!(enlarged.center(), pin.center());
+        let restored = zoom_bounds(enlarged, work, f64::from(factor), 1, 2, -1);
+        assert_eq!(restored.size, pin.size);
+        assert_eq!(restored.position, pin.position);
+    }
 }
 
 fn initial_bounds(

@@ -525,6 +525,9 @@ async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
         retried.placement == ToolWebviewPlacement::Docked && retried.visible,
         "explicit retry did not restore the tool in the workspace",
     )?;
+    let calculator = app
+        .get_webview(tool.webview_label())
+        .ok_or("Restored calculator is missing")?;
     // The resize observer may deliver the first post-reload layout after the
     // renderer reports ready. Compare both sides again after each layout.
     let started = Instant::now();
@@ -541,16 +544,24 @@ async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
         let bounds = state
             .stored_bounds(tool)
             .ok_or("Missing calculator bounds")?;
+        let viewport =
+            evaluate_webview(&calculator, "[window.innerWidth, window.innerHeight]").await?;
         if measured
             .as_deref()
             .and_then(|value| serde_json::from_str::<ToolWebviewBounds>(value).ok())
             == Some(bounds)
+            && viewport
+                .as_deref()
+                .and_then(|value| serde_json::from_str::<[f64; 2]>(value).ok())
+                .is_some_and(|[width, height]| {
+                    (width - bounds.width).abs() <= 1.0 && (height - bounds.height).abs() <= 1.0
+                })
         {
             return Ok(());
         }
         if started.elapsed() >= SESSION_TIMEOUT {
             return Err(format!(
-                "restored calculator {bounds:?} does not fill workspace {measured:?}"
+                "restored calculator {bounds:?} with viewport {viewport:?} does not fill workspace {measured:?}"
             ));
         }
         sleep(Duration::from_millis(100)).await;
@@ -1308,6 +1319,7 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
     tool.eval("document.querySelector('[data-image-action=pin]').click()")
         .map_err(|error| error.to_string())?;
     let pin = visible_window(app, "pinned-image-").await?;
+    pin.set_focus().map_err(|error| error.to_string())?;
     let gallery_view = app
         .get_webview(pin.label())
         .ok_or("gallery pin WebView is unavailable")?;
@@ -1323,8 +1335,12 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
         "gallery pin did not display the selected screenshot",
     )?;
     let first_height = pin.inner_size().map_err(|error| error.to_string())?.height;
-    pin.eval("document.querySelector('.pinned-image-window__toolbar .lucide-plus').closest('button').click()")
-        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&gallery_view, r#"(() => {
+        const button = document.querySelector('.pinned-image-window__toolbar .lucide-plus')?.closest('button');
+        if (!button || document.visibilityState !== 'visible' || !button.getClientRects().length) return false;
+        button.click();
+        return true;
+    })()"#).await?, "gallery pin zoom control did not become visible")?;
     let started = Instant::now();
     loop {
         let size = pin.inner_size().map_err(|error| error.to_string())?;

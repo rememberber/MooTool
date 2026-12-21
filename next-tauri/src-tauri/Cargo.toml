@@ -70,6 +70,7 @@ winreg = "0.55"
 webview2-com = "=0.38.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = "=0.18.2"
 webkit2gtk = "=2.0.2"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

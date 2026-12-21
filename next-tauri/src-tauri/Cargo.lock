@@ -3054,6 +3054,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "glib",
+ "gtk",
  "hyper",
  "ignore",
  "image",

@@ -20,6 +20,8 @@ use crate::{
     state::ToolWebviewManager,
 };
 
+#[cfg(target_os = "linux")]
+pub(crate) mod gtk_layout;
 pub(crate) mod renderer_recovery;
 
 const MAIN_WINDOW_LABEL: &str = "main";
@@ -369,6 +371,8 @@ pub(crate) fn open_tool_webview_owned(
     webview
         .set_auto_resize(false)
         .map_err(|error| format!("failed to configure tool WebView resize: {error}"))?;
+    #[cfg(target_os = "linux")]
+    gtk_layout::dock(&webview, bounds)?;
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     if PRODUCT_TOOLS.contains(&tool_id) {
         renderer_recovery::attach_process_listener(&webview, tool_id, instance);
@@ -485,6 +489,8 @@ pub(crate) fn detach_tool_webview_owned(
 
     let detached = ensure_detached_window(app, tool_id)?;
     let webview = tool_webview(app, tool_id)?;
+    #[cfg(target_os = "linux")]
+    gtk_layout::prepare_detach(&webview)?;
     webview
         .reparent(&detached)
         .map_err(|error| format!("failed to detach tool WebView: {error}"))?;
@@ -705,6 +711,8 @@ pub(crate) fn stress_tool_webview_reparent_owned(
     }
 
     for cycle in 0..cycles {
+        #[cfg(target_os = "linux")]
+        gtk_layout::prepare_detach(&webview)?;
         webview
             .reparent(&detached)
             .map_err(|error| format!("detach failed during stress cycle {}: {error}", cycle + 1))?;
@@ -1183,6 +1191,8 @@ fn apply_docked_bounds(webview: &Webview, bounds: ToolWebviewBounds) -> Result<(
     webview
         .set_auto_resize(false)
         .map_err(|error| format!("failed to disable docked auto-resize: {error}"))?;
+    #[cfg(target_os = "linux")]
+    gtk_layout::dock(webview, bounds)?;
     webview
         .set_position(LogicalPosition::new(bounds.x, bounds.y))
         .map_err(|error| format!("failed to position docked tool WebView: {error}"))?;
