@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultAppSettings, normalizeCloseBehavior, normalizeCustomGroups, normalizeEditorFontName, normalizeEditorSettings, normalizeInterfaceFontFamily, normalizeInterfaceFontSize, normalizeRecentTools, normalizeLayoutSettings, normalizeNetworkSettings, normalizePaneSizes, normalizeDataSettings, normalizeRuntimeSettings, normalizeShortcutSettings, normalizeVaultSettings, SETTINGS_SCHEMA_VERSION, storedPaneSizes } from './settings'
+import { defaultAppSettings, normalizeAppearanceSettings, normalizeCloseBehavior, normalizeCustomGroups, normalizeEditorFontName, normalizeEditorSettings, normalizeInterfaceFontFamily, normalizeInterfaceFontSize, normalizeRecentTools, normalizeLayoutSettings, normalizeNetworkSettings, normalizePaneSizes, normalizeDataSettings, normalizeRuntimeSettings, normalizeShortcutSettings, normalizeVaultSettings, SETTINGS_SCHEMA_VERSION, storedPaneSizes } from './settings'
 
 describe('settings contract', () => {
   it('restores at most five distinct product tools and clamps saved font sizes', () => {
@@ -97,7 +97,9 @@ describe('settings contract', () => {
       { id: '../unsafe', name: 'unsafe', toolIds: ['json'] },
       { id: 'empty', name: 'empty', toolIds: [] }
     ])).toEqual([
-      { id: 'daily', name: 'Daily', toolIds: ['calculator'] }
+      { id: 'daily', name: 'Daily', toolIds: ['calculator'] },
+      { id: 'daily-2', name: 'duplicate', toolIds: ['json'] },
+      { id: 'custom-3', name: 'unsafe', toolIds: ['json'] }
     ])
   })
 
@@ -111,7 +113,32 @@ describe('settings contract', () => {
     expect(normalizeCustomGroups([
       { ...groups[0], name: `${name}A` },
       { ...groups[1], name: 'bad\u0000name' }
-    ])).toEqual([])
+    ])).toEqual([groups[0]])
+  })
+
+  it('recovers valid custom groups in order without splitting names or overflowing IDs', () => {
+    const id = 'x'.repeat(80)
+    const name = '组'.repeat(63)
+    const groups = normalizeCustomGroups([
+      { id, name: ' One ', toolIds: ['http', 'json', 'http', null] },
+      { id, name: name + '😀', toolIds: ['ua'] },
+      { name: 'Three', toolIds: ['missing', 'config'] },
+      { id: 'custom-3', name: 'Four', toolIds: ['pdf'] }
+    ])
+    expect(groups.map(group => group.id)).toEqual([id, 'x'.repeat(78) + '-2', 'custom-3', 'custom-3-2'])
+    expect(groups[1].name).toBe(name)
+    expect(normalizeCustomGroups(groups)).toEqual(groups)
+  })
+
+  it('repairs individual appearance, editor and schedule preferences', () => {
+    const appearance = normalizeAppearanceSettings(JSON.parse('{"theme":"dark","accentColor":"unknown","interfaceStyle":123,"fontFamily":"mono"}'))
+    expect(appearance).toMatchObject({ theme: 'dark', accentColor: 'blue', interfaceStyle: 'modern', fontFamily: 'ui-monospace' })
+    expect(normalizeEditorSettings({ sqlDialect: 'other', quickNoteFontName: 'bad\nfont', softWrap: false }))
+      .toMatchObject({ sqlDialect: 'Standard SQL', quickNoteFontName: 'ui-monospace', softWrap: false })
+    expect(normalizeVaultSettings({ autoCommitIdleSeconds: -2, autoCommitInactiveSeconds: 4000, autoPullMinutes: 12.5 }))
+      .toMatchObject({ autoCommitIdleSeconds: 5, autoCommitInactiveSeconds: 3600, autoPullMinutes: 13 })
+    expect(normalizeVaultSettings({ autoCommitIdleSeconds: NaN, autoCommitInactiveSeconds: '30', autoPullMinutes: Infinity }))
+      .toMatchObject({ autoCommitIdleSeconds: 30, autoCommitInactiveSeconds: 120, autoPullMinutes: 0 })
   })
 })
 

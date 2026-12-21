@@ -27,11 +27,11 @@ use crate::{
         },
         settings::{
             AccentColor, AppLanguage, AppSettings, CustomToolGroup, InterfaceStyle,
-            MAX_CUSTOM_GROUP_ID, MAX_CUSTOM_GROUPS, MAX_PANE_LAYOUTS, NavigationStyle,
-            OPERATION_HISTORY_LIMIT, ThemePreference, VaultTreeExpandMode, WindowMaterial,
-            font_name_valid, normalize_editor_font_name, normalize_interface_font_family,
+            MAX_CUSTOM_GROUPS, MAX_PANE_LAYOUTS, NavigationStyle, OPERATION_HISTORY_LIMIT,
+            ThemePreference, VaultTreeExpandMode, WindowMaterial, font_name_valid,
+            normalize_custom_groups, normalize_editor_font_name, normalize_interface_font_family,
             normalize_pane_sizes, runtime_draft_valid, runtime_keys, sql_dialect_valid,
-            valid_custom_group_id, valid_custom_group_name,
+            suffixed_group_id,
         },
         translation::{TranslationProvider, language_code, normalize_language_pair},
         vault::VaultChangedEvent,
@@ -2180,7 +2180,9 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         )
         .or_else(|| json_string_array(settings, &["layout", "hiddenTools"]))
         .map(map_electron_navigation_tools),
-        custom_groups: read_electron_custom_groups(settings),
+        custom_groups: json_value(settings, &["layout", "customGroups"])
+            .map(|value| normalize_custom_groups(value, map_electron_tool_id))
+            .unwrap_or_default(),
         workspace: WorkspacePreferences::from_electron(&document, settings),
         editor_font_size: json_u64(settings, &["editor", "jsonFontSize"])
             .or_else(|| json_u64(settings, &["editor", "fontSize"]))
@@ -2262,37 +2264,6 @@ fn map_electron_navigation_tools(values: Vec<String>) -> Vec<String> {
     mapped
 }
 
-fn read_electron_custom_groups(settings: &Value) -> Vec<CustomToolGroup> {
-    let Some(groups) = json_value(settings, &["layout", "customGroups"]).and_then(Value::as_array)
-    else {
-        return Vec::new();
-    };
-    groups
-        .iter()
-        .take(MAX_CUSTOM_GROUPS)
-        .enumerate()
-        .filter_map(|(index, group)| {
-            let name = json_string(group, &["name"])?.trim();
-            if !valid_custom_group_name(name) {
-                return None;
-            }
-            let tool_ids = map_electron_navigation_tools(json_string_array(group, &["toolIds"])?);
-            if tool_ids.is_empty() {
-                return None;
-            }
-            let id = json_string(group, &["id"])
-                .filter(|id| valid_custom_group_id(id))
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("custom-{}", index + 1));
-            Some(CustomToolGroup {
-                id,
-                name: name.into(),
-                tool_ids,
-            })
-        })
-        .collect()
-}
-
 fn merge_custom_groups(
     destination: &mut Vec<CustomToolGroup>,
     incoming: &[CustomToolGroup],
@@ -2308,9 +2279,7 @@ fn merge_custom_groups(
             if existing.name == candidate.name && existing.tool_ids == candidate.tool_ids {
                 continue 'incoming;
             }
-            let ending = format!("-{suffix}");
-            let prefix_length = source.id.len().min(MAX_CUSTOM_GROUP_ID - ending.len());
-            candidate.id = format!("{}{ending}", &source.id[..prefix_length]);
+            candidate.id = suffixed_group_id(&source.id, suffix);
             suffix += 1;
         }
         destination.push(candidate);
@@ -2566,6 +2535,7 @@ fn now_millis() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contracts::settings::MAX_CUSTOM_GROUP_ID;
 
     #[test]
     fn imports_electron_drafts_without_replacing_local_work_or_copying_unrelated_keys() {

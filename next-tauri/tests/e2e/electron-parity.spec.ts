@@ -4167,6 +4167,51 @@ test('Settings open in the workspace and returning restores the selected tool', 
   await expect(settings.getByRole('heading', { name: 'Tool Defaults' })).toBeVisible()
 })
 
+test('settings recover invalid preferences independently and preserve groups and drafts after saving', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'mootool-next-tauri:settings'
+    if (localStorage.getItem('settings-seeded')) return
+    localStorage.setItem('settings-seeded', '1')
+    localStorage.setItem(key, JSON.stringify({
+      general: { language: 'en-US', closeBehavior: 'other' },
+      appearance: { accentColor: 'obsolete', theme: 'dark', interfaceStyle: 'missing' },
+      layout: { customGroups: [
+        { id: 'work', name: 'Work', toolIds: ['json', 'missing', 'json'] },
+        { id: 'work', name: 'Review', toolIds: ['pdf'] },
+        { name: 'Notes', toolIds: ['quick-note'] }
+      ] },
+      runtime: { drafts: { python: 'print(1)' } },
+      tools: { qrCodeSize: -1, qrErrorCorrection: '?', randomStringLength: 9999 },
+      network: { requestTimeoutMs: 1256.6 },
+      vault: { autoCommitInactiveSeconds: 4000, autoPullMinutes: -1 }
+    }))
+  })
+  await page.goto('/')
+  const names = page.locator('.tool-nav .tool-group--custom > h2')
+  await expect(names).toHaveText(['Work', 'Review', 'Notes'])
+  await expect(page.locator('html')).toHaveAttribute('data-accent', 'blue')
+  await expect(page.locator('html')).toHaveAttribute('data-interface-style', 'modern')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.settings-page')
+  await settings.getByRole('button', { name: 'Tool Defaults', exact: true }).click()
+  const size = settings.getByRole('spinbutton', { name: 'QR code size' })
+  await expect(size).toHaveValue('120')
+  await expect(settings.getByRole('combobox', { name: 'QR error correction' })).toHaveValue('M')
+  await expect(settings.getByRole('spinbutton', { name: 'Random string length' })).toHaveValue('4096')
+  await size.fill('480')
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!))
+  await expect.poll(stored).toMatchObject({
+    tools: { qrCodeSize: 480, qrErrorCorrection: 'M', randomStringLength: 4096 },
+    network: { requestTimeoutMs: 1257 },
+    vault: { autoCommitInactiveSeconds: 3600, autoPullMinutes: 0 },
+    runtime: { drafts: { java: '', node: '', python: 'print(1)', groovy: '' } },
+    layout: { customGroups: [{ id: 'work', toolIds: ['json'] }, { id: 'work-2' }, { id: 'custom-3' }] }
+  })
+  await page.reload()
+  await expect(names).toHaveText(['Work', 'Review', 'Notes'])
+})
+
 test('settings controls follow the interface style and retain theme and accent after reload', async ({ page }) => {
   await page.setViewportSize({ width: 1080, height: 720 })
   await page.goto('/')

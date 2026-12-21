@@ -3,19 +3,16 @@ import { listen } from '@tauri-apps/api/event'
 import {
   defaultAppSettings,
   normalizeCloseBehavior,
-  normalizeWindowMaterial,
-  normalizeCustomGroups,
+  normalizeAppearanceSettings,
+  boundedInteger,
   normalizeEditorSettings,
   normalizeDataSettings,
   normalizeRuntimeSettings,
   normalizeVaultSettings,
-  normalizeInterfaceFontFamily,
-  normalizeInterfaceFontSize,
   normalizeRecentTools,
   normalizeLayoutSettings,
   normalizeNetworkSettings,
   normalizeShortcutSettings,
-  normalizePaneSizes,
   SETTINGS_SCHEMA_VERSION,
   type AppSettings,
   type SettingsApi,
@@ -61,49 +58,48 @@ function normalizeTools(tools: AppSettings['tools']): AppSettings['tools'] {
   return {
     ...tools,
     recent: normalizeRecentTools(tools.recent),
+    qrCodeSize: boundedInteger(tools.qrCodeSize, 120, 2_000, 300),
+    qrErrorCorrection: tools.qrErrorCorrection === 'L' || tools.qrErrorCorrection === 'Q' || tools.qrErrorCorrection === 'H'
+      ? tools.qrErrorCorrection : 'M',
+    randomStringLength: boundedInteger(tools.randomStringLength, 1, 4_096, 16),
     translationProvider,
     ...supportedTranslationDefaults({ ...tools, translationProvider })
+  }
+}
+
+function normalizeBrowserSettings(parsed: Partial<AppSettings>): AppSettings {
+  const defaults = defaultAppSettings()
+  const { favorites, ...tools } = (parsed.tools ?? {}) as Partial<AppSettings['tools']> & { favorites?: unknown }
+  const language = parsed.general?.language
+  return {
+    ...defaults,
+    ...parsed,
+    commandPalette: parsed.commandPalette && normalizeCommandPaletteState(parsed.commandPalette),
+    general: {
+      ...defaults.general,
+      ...parsed.general,
+      language: language === 'en-US' || language === 'ja-JP' ? language : defaults.general.language,
+      closeBehavior: normalizeCloseBehavior(parsed.general?.closeBehavior),
+      escapeHidesWindow: parsed.general?.escapeHidesWindow !== false,
+      legacyMigrationHintDismissed: parsed.general?.legacyMigrationHintDismissed !== false
+    },
+    appearance: normalizeAppearanceSettings(parsed.appearance),
+    layout: normalizeLayoutSettings(parsed.layout, favorites),
+    editor: normalizeEditorSettings(parsed.editor),
+    network: normalizeNetworkSettings(parsed.network),
+    runtime: normalizeRuntimeSettings(parsed.runtime),
+    data: normalizeDataSettings(parsed.data),
+    vault: normalizeVaultSettings(parsed.vault),
+    shortcuts: normalizeShortcutSettings(parsed.shortcuts),
+    tools: normalizeTools({ ...defaults.tools, ...tools }),
+    schemaVersion: SETTINGS_SCHEMA_VERSION
   }
 }
 
 function loadBrowserSettings(): AppSettings {
   try {
     const saved = window.localStorage.getItem(BROWSER_SETTINGS_KEY)
-    if (!saved) return defaultAppSettings()
-    const parsed = JSON.parse(saved) as Partial<AppSettings>
-    const defaults = defaultAppSettings()
-    const { favorites, ...tools } = (parsed.tools ?? {}) as Partial<AppSettings['tools']> & { favorites?: unknown }
-    return {
-      ...defaults,
-      ...parsed,
-      commandPalette: parsed.commandPalette && normalizeCommandPaletteState(parsed.commandPalette),
-      general: {
-        ...defaults.general,
-        ...parsed.general,
-        closeBehavior: normalizeCloseBehavior(parsed.general?.closeBehavior),
-        escapeHidesWindow: parsed.general?.escapeHidesWindow !== false,
-        legacyMigrationHintDismissed: parsed.general?.legacyMigrationHintDismissed !== false
-      },
-      appearance: {
-        ...defaults.appearance,
-        theme: parsed.appearance?.theme ?? defaults.appearance.theme,
-        windowMaterial: normalizeWindowMaterial(parsed.appearance?.windowMaterial),
-        interfaceStyle: parsed.appearance?.interfaceStyle ?? defaults.appearance.interfaceStyle,
-        unifiedBackground: parsed.appearance?.unifiedBackground ?? defaults.appearance.unifiedBackground,
-        accentColor: parsed.appearance?.accentColor ?? defaults.appearance.accentColor,
-        fontFamily: normalizeInterfaceFontFamily(parsed.appearance?.fontFamily),
-        fontSize: normalizeInterfaceFontSize(parsed.appearance?.fontSize)
-      },
-      layout: normalizeLayoutSettings(parsed.layout, favorites),
-      editor: normalizeEditorSettings(parsed.editor),
-      network: normalizeNetworkSettings(parsed.network),
-      runtime: normalizeRuntimeSettings(parsed.runtime),
-      data: normalizeDataSettings(parsed.data),
-      vault: normalizeVaultSettings(parsed.vault),
-      shortcuts: normalizeShortcutSettings(parsed.shortcuts),
-      tools: normalizeTools({ ...defaults.tools, ...tools }),
-      schemaVersion: SETTINGS_SCHEMA_VERSION
-    }
+    return saved ? normalizeBrowserSettings(JSON.parse(saved)) : defaultAppSettings()
   } catch {
     return defaultAppSettings()
   }
@@ -111,20 +107,11 @@ function loadBrowserSettings(): AppSettings {
 
 function saveBrowserSettings(settings: AppSettings, palette?: CommandPaletteState): AppSettings {
   const current = loadBrowserSettings()
-  const saved = {
+  const saved = normalizeBrowserSettings({
     ...settings,
-    tools: normalizeTools(settings.tools),
-    appearance: { ...settings.appearance, fontSize: normalizeInterfaceFontSize(settings.appearance.fontSize) },
-    editor: normalizeEditorSettings(settings.editor),
     commandPalette: palette ?? current.commandPalette,
-    schemaVersion: SETTINGS_SCHEMA_VERSION,
-    revision: current.revision + 1,
-    layout: {
-      ...settings.layout,
-      customGroups: normalizeCustomGroups(settings.layout.customGroups),
-      paneSizes: normalizePaneSizes(settings.layout.paneSizes)
-    }
-  }
+    revision: current.revision + 1
+  })
   window.localStorage.setItem(BROWSER_SETTINGS_KEY, JSON.stringify(saved))
   window.dispatchEvent(new CustomEvent<AppSettings>(SETTINGS_CHANGED_EVENT, { detail: saved }))
   return saved

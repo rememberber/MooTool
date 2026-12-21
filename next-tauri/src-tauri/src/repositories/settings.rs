@@ -309,6 +309,80 @@ mod tests {
     }
 
     #[test]
+    fn repairs_individual_preferences_without_losing_layout_or_runtime_drafts() {
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join(SETTINGS_FILE_NAME);
+        fs::write(&path, r#"{
+            "revision":12,
+            "general":{"language":"ja-JP","closeBehavior":"obsolete","escapeHidesWindow":0},
+            "appearance":{"accentColor":"future","interfaceStyle":"other","theme":"dark","fontFamily":null},
+            "editor":{"jsonFontName":42,"quickNoteFontName":"bad\nfont","sqlDialect":"unknown","softWrap":false},
+            "network":{"requestTimeoutMs":-5,"translationTimeoutMs":"bad","translationTimeoutSeconds":2.1255},
+            "vault":{"autoCommitIdleSeconds":-5,"autoCommitInactiveSeconds":4000,"autoPullMinutes":0,
+                "jsonTreeExpandMode":"unknown","quickNoteTreeExpandMode":"collapseAll"},
+            "tools":{"qrCodeSize":999999,"qrErrorCorrection":"?","randomStringLength":20.5},
+            "layout":{"navigationStyle":"unknown","favoriteToolIds":["http","json"],"paneSizes":{"settings-page":[1,3]}},
+            "runtime":{"drafts":{"python":"print(1)","node":123,"other":"skip"},
+                "options":{"node":{"argumentsText":"--local","workingDirectory":false},"java":null}}
+        }"#).unwrap();
+        let repository = SettingsRepository::open(path.clone()).unwrap();
+        let settings = repository.snapshot();
+        let defaults = AppSettings::default();
+        assert_eq!(settings.revision, 12);
+        assert_eq!(settings.general.language, AppLanguage::Japanese);
+        assert!(settings.general.escape_hides_window);
+        assert_eq!(
+            settings.general.close_behavior,
+            defaults.general.close_behavior
+        );
+        assert_eq!(settings.appearance.theme, ThemePreference::Dark);
+        assert_eq!(
+            settings.appearance.accent_color,
+            defaults.appearance.accent_color
+        );
+        assert_eq!(
+            settings.appearance.interface_style,
+            defaults.appearance.interface_style
+        );
+        assert_eq!(settings.appearance.font_family, "system-ui");
+        assert_eq!(settings.editor.json_font_name, "ui-monospace");
+        assert_eq!(settings.editor.quick_note_font_name, "ui-monospace");
+        assert_eq!(settings.editor.sql_dialect, "Standard SQL");
+        assert!(!settings.editor.soft_wrap);
+        assert_eq!(settings.network.request_timeout_ms, 1000);
+        assert_eq!(settings.network.translation_timeout_ms, 2126);
+        assert_eq!(settings.vault.auto_commit_idle_seconds, 5);
+        assert_eq!(settings.vault.auto_commit_inactive_seconds, 3600);
+        assert_eq!(settings.vault.auto_pull_minutes, 0);
+        assert_eq!(
+            settings.vault.json_tree_expand_mode,
+            defaults.vault.json_tree_expand_mode
+        );
+        assert_ne!(
+            settings.vault.quick_note_tree_expand_mode,
+            defaults.vault.quick_note_tree_expand_mode
+        );
+        assert_eq!(settings.tools.qr_code_size, 2000);
+        assert_eq!(settings.tools.qr_error_correction, "M");
+        assert_eq!(settings.tools.random_string_length, 21);
+        assert_eq!(settings.layout.favorite_tool_ids, ["http", "json"]);
+        assert_eq!(settings.layout.pane_sizes["settings-page"], [0.25, 0.75]);
+        assert_eq!(settings.runtime.drafts["python"], "print(1)");
+        assert_eq!(settings.runtime.drafts["node"], "");
+        assert_eq!(settings.runtime.options["node"].arguments_text, "--local");
+        assert_eq!(
+            settings.runtime.options["java"],
+            defaults.runtime.options["java"]
+        );
+        assert_eq!(settings.runtime.drafts.len(), 4);
+        assert_eq!(settings.runtime.options.len(), 4);
+        let saved = repository.replace(settings).unwrap();
+        drop(repository);
+        assert_eq!(SettingsRepository::open(path).unwrap().snapshot(), saved);
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn preserves_invalid_json_and_recovers_defaults() {
         let directory = TempDir::new().expect("temporary directory");
         let path = directory.path().join(SETTINGS_FILE_NAME);

@@ -32,7 +32,6 @@ import { runtimeApi } from '../../platform/api/runtimeApi'
 import type { BackupInfo, BackupKind, BackupLocation } from '../../platform/contracts/backup'
 import type { CodeRuntimeStatus } from '../../platform/contracts/runtime'
 import type {
-  AccentColor,
   AppLanguage,
   AppSettings,
   CloseBehavior,
@@ -42,7 +41,7 @@ import type {
   ThemePreference
 } from '../../platform/contracts/settings'
 import { displayShortcut } from '../../platform/contracts/shortcuts'
-import { normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
+import { accentColors, boundedInteger, normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
 import { supportedTranslationDefaults, supportsTranslationLanguage, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { errorMessage } from '../../shared/errors'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
@@ -499,7 +498,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                 </SettingRow>
                 <SettingRow label={t('settings.accent')} grouped>
                   <div className="color-swatches">
-                    {(['yellow', 'coral', 'blue', 'green', 'red', 'purple', 'indigo', 'teal', 'orange'] as AccentColor[]).map((accent) => (
+                    {accentColors.map((accent) => (
                       <button
                         key={accent}
                         className={settings.appearance.accentColor === accent ? 'color-swatch color-swatch--active' : 'color-swatch'}
@@ -1078,7 +1077,7 @@ function SettingsNumberField({ label, value, min, max, onChange }: {
         aria-label={label}
         onChange={(event) => {
           const next = Number(event.target.value)
-          if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, Math.round(next))))
+          if (Number.isFinite(next)) onChange(boundedInteger(next, min, max, value))
         }}
       />
     </SettingRow>

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use super::shortcuts::validate_shortcut;
 
@@ -84,12 +85,35 @@ pub enum WindowMaterial {
     Auto,
 }
 
-fn deserialize_window_material<'de, D>(deserializer: D) -> Result<WindowMaterial, D::Error>
+// An unknown preference should fall back independently, without discarding
+// unrelated settings. Keep the enum itself strict for product imports.
+fn deserialize_preference<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(WindowMaterial::deserialize(value).unwrap_or_default())
+    Ok(T::deserialize(value).unwrap_or_default())
+}
+
+fn deserialize_enabled<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?
+        .as_bool()
+        .unwrap_or(true))
+}
+
+fn deserialize_integer<'de, D, T, const MIN: u32, const MAX: u32, const FALLBACK: u32>(
+    deserializer: D,
+) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: TryFrom<u32>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?
+        .as_f64()
+        .map(|number| number.round().clamp(MIN as f64, MAX as f64) as u32)
+        .unwrap_or(FALLBACK);
+    T::try_from(value).map_err(|_| serde::de::Error::custom("invalid preference range"))
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -135,8 +159,10 @@ pub enum NavigationStyle {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GeneralSettings {
+    #[serde(deserialize_with = "deserialize_preference")]
     pub language: AppLanguage,
     pub launch_at_login: bool,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub close_behavior: CloseBehavior,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
@@ -144,7 +170,7 @@ pub struct GeneralSettings {
     pub start_maximized: bool,
     #[serde(default = "default_true")]
     pub tray_enabled: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", deserialize_with = "deserialize_enabled")]
     pub escape_hides_window: bool,
     pub legacy_migration_hint_dismissed: bool,
 }
@@ -168,12 +194,15 @@ impl Default for GeneralSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppearanceSettings {
+    #[serde(deserialize_with = "deserialize_preference")]
     pub theme: ThemePreference,
-    #[serde(deserialize_with = "deserialize_window_material")]
+    #[serde(deserialize_with = "deserialize_preference")]
     pub window_material: WindowMaterial,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub interface_style: InterfaceStyle,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", deserialize_with = "deserialize_enabled")]
     pub unified_background: bool,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub accent_color: AccentColor,
     #[serde(
         default = "default_interface_font_family",
@@ -182,7 +211,7 @@ pub struct AppearanceSettings {
     pub font_family: String,
     #[serde(
         default = "default_interface_font_size",
-        deserialize_with = "deserialize_interface_font_size"
+        deserialize_with = "deserialize_integer::<_, _, 12, 18, 13>"
     )]
     pub font_size: u8,
 }
@@ -228,16 +257,17 @@ pub struct LayoutSettings {
 struct LayoutSettingsFile {
     hide_navigation_titles: Option<bool>,
     sidebar_compact: Option<bool>,
+    #[serde(deserialize_with = "deserialize_preference")]
     navigation_style: NavigationStyle,
     compact_navigation: bool,
     show_separators: bool,
-    custom_groups: Vec<CustomToolGroup>,
+    custom_groups: Value,
     #[serde(default, deserialize_with = "deserialize_pane_sizes")]
     pane_sizes: BTreeMap<String, Vec<f64>>,
     show_recent: bool,
-    favorite_tool_ids: Vec<String>,
-    hidden_navigation_tool_ids: Option<Vec<String>>,
-    hidden_tools: Option<Vec<String>>,
+    favorite_tool_ids: Value,
+    hidden_navigation_tool_ids: Option<Value>,
+    hidden_tools: Option<Value>,
 }
 
 impl Default for LayoutSettingsFile {
@@ -248,10 +278,10 @@ impl Default for LayoutSettingsFile {
             navigation_style: NavigationStyle::default(),
             compact_navigation: false,
             show_separators: true,
-            custom_groups: Vec::new(),
+            custom_groups: Value::Null,
             pane_sizes: BTreeMap::new(),
             show_recent: false,
-            favorite_tool_ids: Vec::new(),
+            favorite_tool_ids: Value::Null,
             hidden_navigation_tool_ids: None,
             hidden_tools: None,
         }
@@ -272,14 +302,17 @@ impl<'de> Deserialize<'de> for LayoutSettings {
             navigation_style: file.navigation_style,
             compact_navigation: file.compact_navigation,
             show_separators: file.show_separators,
-            custom_groups: file.custom_groups,
+            custom_groups: normalize_custom_groups(&file.custom_groups, known_tool),
             pane_sizes: file.pane_sizes,
             show_recent: file.show_recent,
-            favorite_tool_ids: file.favorite_tool_ids,
-            hidden_navigation_tool_ids: file
-                .hidden_navigation_tool_ids
-                .or(file.hidden_tools)
-                .unwrap_or_default(),
+            favorite_tool_ids: navigation_ids(&file.favorite_tool_ids, known_tool),
+            hidden_navigation_tool_ids: navigation_ids(
+                &file
+                    .hidden_navigation_tool_ids
+                    .or(file.hidden_tools)
+                    .unwrap_or_default(),
+                known_tool,
+            ),
         })
     }
 }
@@ -303,7 +336,12 @@ impl Default for LayoutSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct EditorSettings {
-    #[serde(rename = "softWrap", alias = "wordWrap", default = "default_true")]
+    #[serde(
+        rename = "softWrap",
+        alias = "wordWrap",
+        default = "default_true",
+        deserialize_with = "deserialize_enabled"
+    )]
     pub soft_wrap: bool,
     #[serde(
         rename = "jsonFontName",
@@ -312,7 +350,7 @@ pub struct EditorSettings {
         deserialize_with = "deserialize_editor_font_name"
     )]
     pub json_font_name: String,
-    #[serde(deserialize_with = "deserialize_editor_font_size")]
+    #[serde(deserialize_with = "deserialize_integer::<_, _, 11, 24, 14>")]
     pub json_font_size: u8,
     #[serde(
         rename = "quickNoteFontName",
@@ -321,8 +359,9 @@ pub struct EditorSettings {
         deserialize_with = "deserialize_editor_font_name"
     )]
     pub quick_note_font_name: String,
-    #[serde(deserialize_with = "deserialize_editor_font_size")]
+    #[serde(deserialize_with = "deserialize_integer::<_, _, 11, 24, 14>")]
     pub quick_note_font_size: u8,
+    #[serde(deserialize_with = "deserialize_sql_dialect")]
     pub sql_dialect: String,
 }
 
@@ -339,24 +378,6 @@ impl Default for EditorSettings {
     }
 }
 
-fn deserialize_interface_font_size<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<u8, D::Error> {
-    Ok(serde_json::Value::deserialize(deserializer)?
-        .as_f64()
-        .map(|size| size.round().clamp(12.0, 18.0) as u8)
-        .unwrap_or_else(default_interface_font_size))
-}
-
-fn deserialize_editor_font_size<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<u8, D::Error> {
-    Ok(serde_json::Value::deserialize(deserializer)?
-        .as_f64()
-        .map(|size| size.round().clamp(11.0, 24.0) as u8)
-        .unwrap_or(14))
-}
-
 fn default_editor_font_name() -> String {
     "ui-monospace".into()
 }
@@ -365,13 +386,23 @@ fn deserialize_editor_font_name<'de, D>(deserializer: D) -> Result<String, D::Er
 where
     D: Deserializer<'de>,
 {
-    Ok(normalize_editor_font_name(&String::deserialize(
-        deserializer,
-    )?))
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(normalize_editor_font_name(
+        value.as_str().unwrap_or_default(),
+    ))
+}
+
+fn normalized_font_name(value: &str) -> String {
+    let name: String = value.trim().chars().take(120).collect();
+    if font_name_valid(&name) {
+        name
+    } else {
+        String::new()
+    }
 }
 
 pub(crate) fn normalize_editor_font_name(value: &str) -> String {
-    let trimmed: String = value.trim().chars().take(120).collect();
+    let trimmed = normalized_font_name(value);
     match trimmed.as_str() {
         "" | "mono" => "ui-monospace".into(),
         "system" => "system-ui".into(),
@@ -437,13 +468,14 @@ fn deserialize_interface_font_family<'de, D>(deserializer: D) -> Result<String, 
 where
     D: Deserializer<'de>,
 {
-    Ok(normalize_interface_font_family(&String::deserialize(
-        deserializer,
-    )?))
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(normalize_interface_font_family(
+        value.as_str().unwrap_or_default(),
+    ))
 }
 
 pub(crate) fn normalize_interface_font_family(value: &str) -> String {
-    let trimmed: String = value.trim().chars().take(120).collect();
+    let trimmed = normalized_font_name(value);
     match trimmed.as_str() {
         "" | "system" => "system-ui".into(),
         "mono" => "ui-monospace".into(),
@@ -469,10 +501,14 @@ pub struct NetworkSettings {
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct NetworkSettingsFile {
-    request_timeout_ms: Option<u64>,
-    translation_timeout_ms: Option<u64>,
-    timeout_seconds: Option<u64>,
-    translation_timeout_seconds: Option<u64>,
+    #[serde(deserialize_with = "deserialize_preference")]
+    request_timeout_ms: Option<f64>,
+    #[serde(deserialize_with = "deserialize_preference")]
+    translation_timeout_ms: Option<f64>,
+    #[serde(deserialize_with = "deserialize_preference")]
+    timeout_seconds: Option<f64>,
+    #[serde(deserialize_with = "deserialize_preference")]
+    translation_timeout_seconds: Option<f64>,
     proxy_enabled: Option<bool>,
     proxy_mode: Option<String>,
     proxy_host: String,
@@ -496,13 +532,11 @@ impl Default for NetworkSettingsFile {
     }
 }
 
-fn normalize_timeout_ms(milliseconds: Option<u64>, seconds: Option<u64>, default_ms: u64) -> u32 {
-    let raw = milliseconds.unwrap_or_else(|| {
-        seconds
-            .map(|value| value.saturating_mul(1_000))
-            .unwrap_or(default_ms)
-    });
-    raw.clamp(1_000, 120_000) as u32
+fn normalize_timeout_ms(milliseconds: Option<f64>, seconds: Option<f64>, default_ms: u32) -> u32 {
+    milliseconds
+        .or_else(|| seconds.map(|value| value * 1_000.0))
+        .map(|value| value.round().clamp(1_000.0, 120_000.0) as u32)
+        .unwrap_or(default_ms)
 }
 
 impl<'de> Deserialize<'de> for NetworkSettings {
@@ -561,16 +595,41 @@ pub struct RuntimeSettings {
     pub python_path: String,
     pub node_path: String,
     pub environment: BTreeMap<String, String>,
+    #[serde(deserialize_with = "deserialize_runtime_map")]
     pub drafts: BTreeMap<String, String>,
+    #[serde(deserialize_with = "deserialize_runtime_map")]
     pub options: BTreeMap<String, RuntimeRunOptionSettings>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RuntimeRunOptionSettings {
-    #[serde(rename = "arguments", alias = "argumentsText")]
+    #[serde(
+        rename = "arguments",
+        alias = "argumentsText",
+        deserialize_with = "deserialize_preference"
+    )]
     pub arguments_text: String,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub working_directory: String,
+}
+
+fn deserialize_runtime_map<'de, D, T>(deserializer: D) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    let mut value = serde_json::Value::deserialize(deserializer)?;
+    Ok(runtime_keys()
+        .map(|id| {
+            let entry = value
+                .get_mut(id)
+                .map(serde_json::Value::take)
+                .and_then(|item| T::deserialize(item).ok())
+                .unwrap_or_default();
+            (id.into(), entry)
+        })
+        .collect())
 }
 
 impl Default for RuntimeSettings {
@@ -613,11 +672,16 @@ pub struct VaultSettings {
     pub root_directory: Option<String>,
     pub git_remote: String,
     pub git_username: String,
+    #[serde(deserialize_with = "deserialize_integer::<_, _, 5, 3600, 30>")]
     pub auto_commit_idle_seconds: u32,
+    #[serde(deserialize_with = "deserialize_integer::<_, _, 5, 3600, 120>")]
     pub auto_commit_inactive_seconds: u32,
+    #[serde(deserialize_with = "deserialize_integer::<_, _, 0, 1440, 0>")]
     pub auto_pull_minutes: u32,
     pub hide_gitignored_files: bool,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub quick_note_tree_expand_mode: VaultTreeExpandMode,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub json_tree_expand_mode: VaultTreeExpandMode,
 }
 
@@ -739,33 +803,129 @@ impl Default for ShortcutSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ToolSettings {
-    #[serde(rename = "favorites", skip_serializing)]
+    #[serde(
+        rename = "favorites",
+        skip_serializing,
+        deserialize_with = "deserialize_favorites"
+    )]
     legacy_favorites: Vec<String>,
     #[serde(deserialize_with = "deserialize_recent_tools")]
     pub recent: Vec<String>,
+    #[serde(deserialize_with = "deserialize_integer::<_, _, 120, 2000, 300>")]
     pub qr_code_size: u16,
+    #[serde(deserialize_with = "deserialize_qr_correction")]
     pub qr_error_correction: String,
+    #[serde(deserialize_with = "deserialize_integer::<_, _, 1, 4096, 16>")]
     pub random_string_length: u16,
     pub export_directory: String,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub translation_provider: String,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub translation_source_lang: String,
+    #[serde(deserialize_with = "deserialize_preference")]
     pub translation_target_lang: String,
+}
+
+fn deserialize_qr_correction<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .filter(|level| matches!(*level, "L" | "M" | "Q" | "H"))
+        .unwrap_or("M")
+        .into())
+}
+
+fn known_tool(id: &str) -> Option<String> {
+    PRODUCT_TOOL_IDS.contains(&id).then(|| id.to_owned())
+}
+
+fn navigation_ids(value: &Value, map_tool: fn(&str) -> Option<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(map_tool)
+        .filter(|id| seen.insert(id.clone()))
+        .collect()
+}
+
+fn deserialize_favorites<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    Ok(navigation_ids(
+        &Value::deserialize(deserializer)?,
+        known_tool,
+    ))
 }
 
 fn deserialize_recent_tools<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<String>, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    let mut seen = HashSet::new();
-    Ok(value
+    let mut ids = deserialize_favorites(deserializer)?;
+    ids.truncate(5);
+    Ok(ids)
+}
+
+pub(crate) fn normalize_custom_groups(
+    value: &Value,
+    map_tool: fn(&str) -> Option<String>,
+) -> Vec<CustomToolGroup> {
+    let mut ids = HashSet::new();
+    value
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(serde_json::Value::as_str)
-        .filter(|id| PRODUCT_TOOL_IDS.contains(id) && seen.insert(*id))
-        .take(5)
-        .map(str::to_owned)
-        .collect())
+        .take(MAX_CUSTOM_GROUPS)
+        .enumerate()
+        .filter_map(|(index, group)| {
+            let mut remaining = MAX_CUSTOM_GROUP_NAME;
+            let name: String = group
+                .get("name")?
+                .as_str()?
+                .trim()
+                .chars()
+                .take_while(|c| {
+                    if c.len_utf16() > remaining {
+                        return false;
+                    }
+                    remaining -= c.len_utf16();
+                    true
+                })
+                .collect();
+            let tool_ids = navigation_ids(group.get("toolIds")?, map_tool);
+            if !valid_custom_group_name(&name) || tool_ids.is_empty() {
+                return None;
+            }
+            let requested = group
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| valid_custom_group_id(id))
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("custom-{}", index + 1));
+            let mut id = requested.clone();
+            let mut suffix = 2;
+            while !ids.insert(id.clone()) {
+                id = suffixed_group_id(&requested, suffix);
+                suffix += 1;
+            }
+            Some(CustomToolGroup {
+                id,
+                name: name.trim_end().into(),
+                tool_ids,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn suffixed_group_id(base: &str, suffix: usize) -> String {
+    // Valid IDs are ASCII. Leave room for the suffix even at the length limit.
+    let ending = format!("-{suffix}");
+    let prefix = base.len().min(MAX_CUSTOM_GROUP_ID - ending.len());
+    format!("{}{ending}", &base[..prefix])
 }
 
 impl ToolSettings {
@@ -846,6 +1006,15 @@ impl Default for AppSettings {
             tools: ToolSettings::default(),
         }
     }
+}
+
+fn deserialize_sql_dialect<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .filter(|dialect| sql_dialect_valid(dialect))
+        .unwrap_or("Standard SQL")
+        .into())
 }
 
 pub(crate) fn sql_dialect_valid(value: &str) -> bool {
@@ -1258,7 +1427,7 @@ mod tests {
         assert!(legacy_layout.hide_navigation_titles);
         assert_eq!(
             legacy_layout.hidden_navigation_tool_ids,
-            vec!["json".to_string(), "missing".to_string()]
+            vec!["json".to_string()]
         );
         let stored_layout = serde_json::to_value(LayoutSettings::default()).expect("layout json");
         assert_eq!(stored_layout["hideNavigationTitles"], false);
@@ -1389,6 +1558,41 @@ mod tests {
         assert_eq!(
             settings.validate(),
             Err("search, global search, and settings shortcuts must be different".into())
+        );
+    }
+
+    #[test]
+    fn recovers_custom_groups_without_colliding_or_splitting_unicode() {
+        let id = "x".repeat(MAX_CUSTOM_GROUP_ID);
+        let name = "组".repeat(63);
+        let layout: LayoutSettings = serde_json::from_value(serde_json::json!({
+            "customGroups": [
+                {"id":id,"name":" One ", "toolIds":["http","json","http",null]},
+                {"id":id,"name":format!("{name}😀"),"toolIds":["ua"]},
+                {"id":"../invalid","name":"Three","toolIds":["missing","config"]},
+                {"id":"custom-3","name":"Four","toolIds":["pdf"]},
+                {"name":"Empty","toolIds":["unknown"]},
+                {"name":"Bad\nName","toolIds":["pdf"]}
+            ],
+            "favoriteToolIds":["unknown","json","ua","json",false],
+            "hiddenNavigationToolIds":["ua","ua",null,"home","json"]
+        }))
+        .unwrap();
+        assert_eq!(layout.favorite_tool_ids, ["json", "ua"]);
+        assert_eq!(layout.hidden_navigation_tool_ids, ["ua", "json"]);
+        let groups = &layout.custom_groups;
+        assert_eq!(groups.len(), 4);
+        assert_eq!(groups[0].name, "One");
+        assert_eq!(groups[0].tool_ids, ["http", "json"]);
+        assert_eq!(groups[1].id, format!("{}-2", "x".repeat(78)));
+        assert_eq!(groups[1].name, name);
+        assert_eq!(groups[2].id, "custom-3");
+        assert_eq!(groups[3].id, "custom-3-2");
+        validate_custom_groups(groups).unwrap();
+        let stored = serde_json::to_value(&layout).unwrap();
+        assert_eq!(
+            serde_json::from_value::<LayoutSettings>(stored).unwrap(),
+            layout
         );
     }
 

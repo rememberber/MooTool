@@ -15,16 +15,8 @@ export function normalizeWindowMaterial(value: unknown): WindowMaterial {
 }
 
 export type InterfaceStyle = 'modern' | 'quiet' | 'hero' | 'smartisan' | 'miui-v5' | 'claude'
-export type AccentColor =
-  | 'blue'
-  | 'indigo'
-  | 'teal'
-  | 'orange'
-  | 'yellow'
-  | 'coral'
-  | 'green'
-  | 'red'
-  | 'purple'
+export const accentColors = ['yellow', 'coral', 'blue', 'green', 'red', 'purple', 'indigo', 'teal', 'orange'] as const
+export type AccentColor = typeof accentColors[number]
 export type CloseBehavior = 'ask' | 'hide' | 'quit'
 export type RuntimeSettingsId = 'java' | 'groovy' | 'python' | 'node'
 export type TranslationProvider = 'google' | 'bing' | 'deepl'
@@ -362,26 +354,45 @@ export function normalizeNavigationStyle(value: unknown): NavigationStyle {
     : 'classic'
 }
 
+function normalizedFontName(value: string): string {
+  const trimmed = Array.from(value.trim()).slice(0, 120).join('')
+  return /[\u0000-\u001f\u007f-\u009f]/u.test(trimmed) ? '' : trimmed
+}
+
+export function normalizeAppearanceSettings(value: Partial<AppSettings['appearance']> | undefined): AppSettings['appearance'] {
+  const defaults = defaultAppSettings().appearance
+  const styles: InterfaceStyle[] = ['modern', 'quiet', 'hero', 'smartisan', 'miui-v5', 'claude']
+  return {
+    theme: value?.theme === 'light' || value?.theme === 'dark' ? value.theme : defaults.theme,
+    windowMaterial: normalizeWindowMaterial(value?.windowMaterial),
+    interfaceStyle: styles.find(style => style === value?.interfaceStyle) ?? defaults.interfaceStyle,
+    accentColor: accentColors.find(color => color === value?.accentColor) ?? defaults.accentColor,
+    unifiedBackground: value?.unifiedBackground !== false,
+    fontFamily: normalizeInterfaceFontFamily(value?.fontFamily),
+    fontSize: normalizeInterfaceFontSize(value?.fontSize)
+  }
+}
+
 export function normalizeInterfaceFontFamily(value: unknown): string {
   if (typeof value !== 'string') return 'system-ui'
-  const trimmed = value.trim().slice(0, 120)
+  const trimmed = normalizedFontName(value)
   if (!trimmed || trimmed === 'system') return 'system-ui'
   if (trimmed === 'mono') return 'ui-monospace'
   return trimmed
 }
 
-function fontSize(value: unknown, minimum: number, maximum: number, fallback: number): number {
+export function boundedInteger(value: unknown, minimum: number, maximum: number, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.max(minimum, Math.min(maximum, Math.round(value))) : fallback
 }
 
 export function normalizeInterfaceFontSize(value: unknown): number {
-  return fontSize(value, 12, 18, 13)
+  return boundedInteger(value, 12, 18, 13)
 }
 
 export function normalizeEditorFontName(value: unknown): string {
   if (typeof value !== 'string') return 'ui-monospace'
-  const trimmed = value.trim().slice(0, 120)
+  const trimmed = normalizedFontName(value)
   if (!trimmed || trimmed === 'mono') return 'ui-monospace'
   if (trimmed === 'system') return 'system-ui'
   return trimmed
@@ -398,9 +409,10 @@ export function normalizeEditorSettings(editor: unknown): AppSettings['editor'] 
   const next = {
     ...defaults,
     ...legacy,
+    sqlDialect: sqlDialects.find(name => name === legacy?.sqlDialect) ?? defaults.sqlDialect,
     jsonFontName: normalizeEditorFontName(legacy?.jsonFontName ?? legacy?.jsonFontFamily),
-    jsonFontSize: fontSize(legacy?.jsonFontSize, 11, 24, defaults.jsonFontSize),
-    quickNoteFontSize: fontSize(legacy?.quickNoteFontSize, 11, 24, defaults.quickNoteFontSize),
+    jsonFontSize: boundedInteger(legacy?.jsonFontSize, 11, 24, defaults.jsonFontSize),
+    quickNoteFontSize: boundedInteger(legacy?.quickNoteFontSize, 11, 24, defaults.quickNoteFontSize),
     quickNoteFontName: normalizeEditorFontName(legacy?.quickNoteFontName ?? legacy?.quickNoteFontFamily),
     softWrap
   }
@@ -413,8 +425,7 @@ export function normalizeEditorSettings(editor: unknown): AppSettings['editor'] 
 }
 
 function clampTimeoutMs(value: unknown, fallback: number): number {
-  const number = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback
-  return Math.max(1_000, Math.min(120_000, number))
+  return boundedInteger(value, 1_000, 120_000, fallback)
 }
 
 const RUNTIME_OPTION_IDS = ['java', 'groovy', 'python', 'node'] as const
@@ -425,6 +436,10 @@ export const runtimeDirectoryLimit = 1000
 
 // IPC and settings JSON must not end with half of a surrogate pair.
 export function runtimePrefix(value: string, limit: number): string {
+  return utf16Prefix(value, limit)
+}
+
+function utf16Prefix(value: string, limit: number): string {
   if (value.length <= limit) return value
   return value.slice(0, /[\uD800-\uDBFF]/.test(value[limit - 1]) ? limit - 1 : limit)
 }
@@ -484,9 +499,9 @@ export function normalizeVaultSettings(value: unknown): AppSettings['vault'] {
     rootDirectory: jsonPath || null,
     gitRemote: typeof record.gitRemote === 'string' ? record.gitRemote : defaults.gitRemote,
     gitUsername: typeof record.gitUsername === 'string' ? record.gitUsername : defaults.gitUsername,
-    autoCommitIdleSeconds: typeof record.autoCommitIdleSeconds === 'number' ? record.autoCommitIdleSeconds : defaults.autoCommitIdleSeconds,
-    autoCommitInactiveSeconds: typeof record.autoCommitInactiveSeconds === 'number' ? record.autoCommitInactiveSeconds : defaults.autoCommitInactiveSeconds,
-    autoPullMinutes: typeof record.autoPullMinutes === 'number' ? record.autoPullMinutes : defaults.autoPullMinutes,
+    autoCommitIdleSeconds: boundedInteger(record.autoCommitIdleSeconds, 5, 3_600, defaults.autoCommitIdleSeconds),
+    autoCommitInactiveSeconds: boundedInteger(record.autoCommitInactiveSeconds, 5, 3_600, defaults.autoCommitInactiveSeconds),
+    autoPullMinutes: boundedInteger(record.autoPullMinutes, 0, 1_440, defaults.autoPullMinutes),
     hideGitignoredFiles: typeof record.hideGitignoredFiles === 'boolean' ? record.hideGitignoredFiles : defaults.hideGitignoredFiles,
     quickNoteTreeExpandMode: record.quickNoteTreeExpandMode === 'collapseAll' ? 'collapseAll' : 'expandAll',
     jsonTreeExpandMode: record.jsonTreeExpandMode === 'collapseAll' ? 'collapseAll' : 'expandAll'
@@ -523,18 +538,20 @@ export function normalizeCustomGroups(value: unknown): CustomToolGroup[] {
   if (!Array.isArray(value)) return []
   const groupIds = new Set<string>()
   const groups: CustomToolGroup[] = []
-  for (const candidate of value.slice(0, MAX_CUSTOM_GROUPS)) {
+  for (const [index, candidate] of value.slice(0, MAX_CUSTOM_GROUPS).entries()) {
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue
     const record = candidate as Record<string, unknown>
-    const id = typeof record.id === 'string' ? record.id : ''
-    const name = typeof record.name === 'string' ? record.name.trim() : ''
-    if (!/^[a-z0-9_-]{1,80}$/i.test(id) || groupIds.has(id) || !isValidCustomGroupName(name)) continue
-    const toolIds = Array.isArray(record.toolIds)
-      ? [...new Set(record.toolIds.filter((toolId): toolId is string => (
-          typeof toolId === 'string' && PRODUCT_TOOL_IDS.has(toolId)
-        )))].slice(0, PRODUCT_TOOL_IDS.size)
-      : []
-    if (!toolIds.length) continue
+    const name = typeof record.name === 'string' ? utf16Prefix(record.name.trim(), MAX_CUSTOM_GROUP_NAME).trimEnd() : ''
+    const toolIds = navigationIds(record.toolIds)
+    if (!isValidCustomGroupName(name) || !toolIds.length) continue
+    const requested = typeof record.id === 'string' && /^[a-z0-9_-]{1,80}$/i.test(record.id)
+      ? record.id : 'custom-' + (index + 1)
+    let id = requested
+    let suffix = 2
+    while (groupIds.has(id)) {
+      const ending = '-' + suffix++
+      id = requested.slice(0, 80 - ending.length) + ending
+    }
     groupIds.add(id)
     groups.push({ id, name, toolIds })
   }
