@@ -1335,12 +1335,16 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
         "gallery pin did not display the selected screenshot",
     )?;
     let first_height = pin.inner_size().map_err(|error| error.to_string())?.height;
+    // AppKit can mark a visible floating panel's document as occluded.
+    // Check the actual button layout, then verify the native window resizes.
     require(wait_for_webview_predicate(&gallery_view, r#"(() => {
-        const button = document.querySelector('.pinned-image-window__toolbar .lucide-plus')?.closest('button');
-        if (!button || document.visibilityState !== 'visible' || !button.getClientRects().length) return false;
-        button.click();
-        return true;
+        const button = document.querySelector('button[data-image-action="zoom-in"]:enabled');
+        const rect = button?.getBoundingClientRect();
+        return rect?.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= window.innerWidth
+            && rect.top >= 0 && rect.bottom <= window.innerHeight && getComputedStyle(button).visibility === 'visible';
     })()"#).await?, "gallery pin zoom control did not become visible")?;
+    pin.eval(r#"document.querySelector('button[data-image-action="zoom-in"]').click()"#)
+        .map_err(|error| error.to_string())?;
     let started = Instant::now();
     loop {
         let size = pin.inner_size().map_err(|error| error.to_string())?;

@@ -4912,6 +4912,39 @@ test('image clipboard import keeps the checked batch and blocks overlapping past
   await expect(preview.locator('tbody td:first-child')).toHaveText(['first.png', 'second.png', 'third.png'])
 })
 
+test('pinned image keeps both zoom controls clickable at the minimum window size', async ({ page }) => {
+  const settings = defaultAppSettings()
+  settings.general.language = 'en-US'
+  await page.setViewportSize({ width: 144, height: 72 })
+  await page.addInitScript((settings) => {
+    const label = 'pinned-image-0'
+    let eventId = 0
+    Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', { value: { unregisterListener() {} } })
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {
+      metadata: { currentWindow: { label }, currentWebview: { label } },
+      transformCallback: () => ++eventId,
+      invoke: async (command: string, args: { direction?: number }) => {
+        if (command === 'get_settings') return settings
+        if (command === 'plugin:event|listen') return ++eventId
+        if (command === 'get_pinned_image') return {
+          name: 'Screenshot-2026-12-21-0001.png',
+          dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        }
+        if (command === 'pinned_image_ready') document.body.dataset.pinReady = 'true'
+        if (command === 'zoom_pinned_image') document.body.dataset.zoomDirection = String(args.direction)
+      }
+    } })
+  }, settings)
+  await page.goto('/?surface=pinned-image')
+  await expect(page.locator('body')).toHaveAttribute('data-pin-ready', 'true')
+  for (const [action, direction] of [['zoom-in', '1'], ['zoom-out', '-1']]) {
+    const button = page.locator('button[data-image-action="' + action + '"]')
+    await expect(button).toBeInViewport({ ratio: 1 })
+    await button.click()
+    await expect(page.locator('body')).toHaveAttribute('data-zoom-direction', direction)
+  }
+})
+
 test('image gallery ignores a late read after another image has been selected', async ({ page }) => {
   const gallery = await openImageBatchFixture(page, 'pause')
   await gallery.getByRole('checkbox', { name: 'Select second.png' }).uncheck()

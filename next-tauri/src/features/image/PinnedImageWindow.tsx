@@ -38,8 +38,8 @@ export function PinnedImageWindow() {
         if (event.button === 0 && !(event.target as HTMLElement).closest('button')) void imageApi.dragPinnedImage().catch(() => undefined)
       }}>
         <span title={image?.name}>{image?.name}</span>
-        <button type="button" aria-label={t('action.zoomOut')} title={t('action.zoomOut')} onClick={() => { zoom(-1) }}><Minus size={14} /></button>
-        <button type="button" aria-label={t('action.zoomIn')} title={t('action.zoomIn')} onClick={() => { zoom(1) }}><Plus size={14} /></button>
+        <button type="button" data-image-action="zoom-out" aria-label={t('action.zoomOut')} title={t('action.zoomOut')} onClick={() => zoom(-1)}><Minus size={14} /></button>
+        <button type="button" data-image-action="zoom-in" aria-label={t('action.zoomIn')} title={t('action.zoomIn')} onClick={() => zoom(1)}><Plus size={14} /></button>
         <button className="pinned-image-window__close" type="button" aria-label={t('pin.close')} title={t('pin.close')} onClick={() => { void imageApi.closePinnedImage().catch(() => undefined) }}><X size={15} /></button>
       </header>
       <div className="pinned-image-window__preview" onWheel={event => {
