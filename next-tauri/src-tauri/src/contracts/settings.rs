@@ -1035,7 +1035,11 @@ impl AppSettings {
     }
 }
 
-fn runtime_keys() -> impl Iterator<Item = &'static str> {
+pub(crate) fn runtime_draft_valid(value: &str) -> bool {
+    value.encode_utf16().count() <= 1024 * 1024
+}
+
+pub(crate) fn runtime_keys() -> impl Iterator<Item = &'static str> {
     ["java", "groovy", "python", "node"].into_iter()
 }
 
@@ -1054,7 +1058,7 @@ fn validate_runtime_persistence(settings: &RuntimeSettings) -> Result<(), String
         || settings
             .drafts
             .values()
-            .any(|value| value.encode_utf16().count() > 1024 * 1024)
+            .any(|value| !runtime_draft_valid(value))
         || settings.options.values().any(|option| {
             option.arguments_text.len() > 8_192
                 || option.working_directory.len() > 4_096

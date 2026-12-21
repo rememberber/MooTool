@@ -10,6 +10,7 @@ export interface ProductImportCounts {
   operationHistory: number
   toolHistory: number
   toolDrafts: number
+  runtimeDrafts: number
   toolFavoriteFolders: number
   toolFavorites: number
   httpRequests: number

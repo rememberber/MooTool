@@ -48,6 +48,9 @@ pub struct ProductImportRecords {
     pub repair_from: Option<String>,
     pub tool_preferences: bool,
     pub translation_preferences: bool,
+    pub desktop_preferences: bool,
+    pub runtime_drafts: usize,
+    pub imported_runtime_drafts: usize,
     pub quick_note_files: QuickNoteBackup,
     pub vault_files: usize,
     pub vault_folders: usize,
@@ -72,6 +75,7 @@ impl ProductImportRecords {
             http_history: self.database.http.history_count,
             tool_history: self.database.tool_history_count(),
             tool_drafts: self.tool_drafts.len(),
+            runtime_drafts: self.runtime_drafts,
             tool_favorite_folders: self.database.favorites.folder_count(),
             tool_favorites: self.database.favorites.favorite_count(),
             vault_files: self.vault_files + self.java_database_json_files,
@@ -1715,6 +1719,7 @@ impl LocalDataRepository {
                 .quick_note_files
                 .file_count
                 .saturating_sub(records.quick_note_files.note_count),
+            runtime_drafts: records.imported_runtime_drafts,
             vault_files: expected.vault_files,
             vault_folders: records.vault_folders,
             ..ProductImportCounts::default()
@@ -1732,6 +1737,7 @@ impl LocalDataRepository {
         let java_conversions = records.database.java_conversion_history_count();
         let repairs_history = expected.tool_history > java_conversions;
         let repairs_drafts = expected.tool_drafts > 0;
+        let repairs_runtime = expected.runtime_drafts > 0;
         let repairs_conversions = java_conversions > 0;
         let repairs_favorites = expected.tool_favorite_folders > 0 || expected.tool_favorites > 0;
         let repairs_vault = records.vault_files > 0 || records.vault_folders > 0;
@@ -1744,16 +1750,43 @@ impl LocalDataRepository {
                     .images
                     .iter()
                     .all(|image| image.mime_type == "image/bmp");
-            let repairable = matches!(previous_status, ProductImportStatus::Imported { http, quick_note_files, tool_history, tool_drafts, tool_favorites, json_vault, java_database_json, java_conversion_history, tool_preferences, translation_preferences }
-                if (!repairs_http || !http) && (!repairs_notes || !quick_note_files)
-                    && (!repairs_history || !tool_history) && (!repairs_favorites || !tool_favorites)
-                    && (!repairs_drafts || !tool_drafts)
-                    && (!repairs_vault || !json_vault)
-                    && (!repairs_java_database_json || !java_database_json)
-                    && (!repairs_conversions || !java_conversion_history)
-                    && (!records.tool_preferences || !tool_preferences)
-                    && (!records.translation_preferences || !translation_preferences)
-                    && (repairs_http || repairs_notes || repairs_history || repairs_drafts || repairs_favorites || repairs_vault || repairs_java_database_json || repairs_conversions || repairs_bmp || records.tool_preferences || records.translation_preferences));
+            let repairable = if let ProductImportStatus::Imported {
+                http,
+                quick_note_files,
+                tool_history,
+                tool_drafts,
+                tool_favorites,
+                json_vault,
+                java_database_json,
+                java_conversion_history,
+                tool_preferences,
+                translation_preferences,
+                desktop_preferences,
+                runtime_drafts,
+            } = previous_status
+            {
+                // Recheck each requested category inside the write transaction.
+                let categories = [
+                    (repairs_http, http),
+                    (repairs_notes, quick_note_files),
+                    (repairs_history, tool_history),
+                    (repairs_drafts, tool_drafts),
+                    (repairs_favorites, tool_favorites),
+                    (repairs_vault, json_vault),
+                    (repairs_java_database_json, java_database_json),
+                    (repairs_conversions, java_conversion_history),
+                    (records.tool_preferences, tool_preferences),
+                    (records.translation_preferences, translation_preferences),
+                    (records.desktop_preferences, desktop_preferences),
+                    (repairs_runtime, runtime_drafts),
+                ];
+                (repairs_bmp || categories.iter().any(|&(requested, _)| requested))
+                    && categories
+                        .iter()
+                        .all(|&(requested, done)| !requested || !done)
+            } else {
+                false
+            };
             if !repairable || (previous != fingerprint && status != ProductImportStatus::New) {
                 return Err("this product source snapshot was already imported".into());
             }
@@ -1901,6 +1934,9 @@ impl LocalDataRepository {
                 updated["quickNoteFolders"] = report["quickNoteFolders"].take();
                 updated["quickNoteAttachments"] = report["quickNoteAttachments"].take();
             }
+            if repairs_runtime {
+                updated["runtimeDrafts"] = report["runtimeDrafts"].take();
+            }
             if repairs_drafts {
                 updated["toolDrafts"] = report["toolDrafts"].take();
             }
@@ -1959,6 +1995,9 @@ impl LocalDataRepository {
                 report["javaConversionHistory"] = serde_json::json!(imported_conversions);
             }
         }
+        if records.desktop_preferences {
+            report["desktopPreferences"] = serde_json::Value::Bool(true);
+        }
         if records.translation_preferences {
             report["translationPreferences"] = serde_json::Value::Bool(true);
         }
@@ -2012,6 +2051,9 @@ impl LocalDataRepository {
                 .saturating_sub(imported.operation_history),
             tool_history: expected.tool_history.saturating_sub(imported.tool_history),
             tool_drafts: expected.tool_drafts.saturating_sub(imported.tool_drafts),
+            runtime_drafts: expected
+                .runtime_drafts
+                .saturating_sub(imported.runtime_drafts),
             tool_favorite_folders: expected
                 .tool_favorite_folders
                 .saturating_sub(imported.tool_favorite_folders),
@@ -2614,7 +2656,9 @@ fn product_import_status(
                 json_type(report_json, '$.javaConversionHistory') IS NOT NULL,
                 json_type(report_json, '$.toolDrafts') IS NOT NULL,
                 COALESCE(json_type(report_json, '$.toolPreferences') = 'true', 0),
-                COALESCE(json_type(report_json, '$.translationPreferences') = 'true', 0)
+                COALESCE(json_type(report_json, '$.translationPreferences') = 'true', 0),
+                COALESCE(json_type(report_json, '$.desktopPreferences') = 'true', 0),
+                json_type(report_json, '$.runtimeDrafts') IS NOT NULL
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
             |row| {
@@ -2629,6 +2673,8 @@ fn product_import_status(
                     tool_drafts: row.get(7)?,
                     tool_preferences: row.get(8)?,
                     translation_preferences: row.get(9)?,
+                    desktop_preferences: row.get(10)?,
+                    runtime_drafts: row.get(11)?,
                 })
             },
         )
@@ -4126,6 +4172,8 @@ mod tests {
                 java_database_json: false,
                 java_conversion_history: false,
                 translation_preferences: false,
+                desktop_preferences: false,
+                runtime_drafts: true,
                 tool_preferences: false,
                 tool_drafts: true,
             }

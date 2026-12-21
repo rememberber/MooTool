@@ -1985,16 +1985,17 @@ test('Electron import previews and reports restored files, history and favorites
         sourceProduct: 'nextElectron', sourceDirectory: source, fingerprint,
         databaseFound: true, settingsFound: true, alreadyImported: false,
         items: { settings: 1, customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
-          quickNoteAttachments: 2, toolHistory: 3, toolDrafts: 2, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
-        totalItems: 25, warnings: ['workspacePreferences', 'translationPreferences', 'httpContents', 'invalidToolDraft']
+          quickNoteAttachments: 2, toolHistory: 3, toolDrafts: 2, runtimeDrafts: 4, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
+        totalItems: 29, warnings: ['workspacePreferences', 'translationPreferences', 'desktopPreferences',
+          'runtimeDrafts', 'invalidRuntimeDraft', 'httpContents', 'invalidToolDraft']
       };
       productImportApi.chooseSourceDirectory = async () => source;
       productImportApi.preview = async () => preview;
       productImportApi.run = async (product, directory, expectedFingerprint) => {
         if (product !== 'nextElectron' || directory !== source || expectedFingerprint !== fingerprint) throw Error('Wrong import source');
         return { preview, imported: { settings: 1, customGroups: 1, httpRequests: 2, httpHistory: 1, quickNotes: 1, quickNoteFolders: 1,
-          quickNoteAttachments: 2, toolHistory: 2, toolDrafts: 1, toolFavoriteFolders: 1, toolFavorites: 2, vaultFiles: 2, vaultFolders: 1 },
-          skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2, toolHistory: 1, toolDrafts: 1, toolFavoriteFolders: 1, toolFavorites: 1,
+          quickNoteAttachments: 2, toolHistory: 2, toolDrafts: 1, runtimeDrafts: 2, toolFavoriteFolders: 1, toolFavorites: 2, vaultFiles: 2, vaultFolders: 1 },
+          skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2, toolHistory: 1, toolDrafts: 1, runtimeDrafts: 2, toolFavoriteFolders: 1, toolFavorites: 1,
             vaultFiles: 0, vaultFolders: 0 },
           backupPath: '/fixtures/backup', reportPath: '/fixtures/report.json', importedVaultPath: '/fixtures/json-vault/Imported Next Electron',
           importedQuickNotePath: '/fixtures/quick-notes/Imported Next Electron' };
@@ -2022,16 +2023,21 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview).toContainText('The local DeepL key is preserved')
   await expect(preview).toContainText('Favorites, pinned commands and recent items are merged.')
   await expect(preview).toContainText('including headers, cookies, and bodies')
-  await expect(preview).toContainText('Some tool drafts are invalid or exceed 1 MiB and will be skipped.')
+  await expect(preview).toContainText('Some tool drafts are invalid or exceed the tool’s size limit')
+  await expect(preview.getByText('Runtime drafts', { exact: false }).locator('strong')).toHaveText('4')
+  await expect(preview).toContainText('hiding the window with Esc')
+  await expect(preview).toContainText('Code drafts fill only empty editors.')
+  await expect(preview).toContainText('Some runtime drafts are invalid or exceed 1,048,576 UTF-16 code units')
   await preview.getByRole('button', { name: 'Back up and import' }).click()
   const confirmation = page.getByRole('dialog')
-  await expect(confirmation).toContainText('Import 25 items from MooTool Next Electron?')
+  await expect(confirmation).toContainText('Import 29 items from MooTool Next Electron?')
   await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.locator('.settings-import-result')).toContainText('Groups imported 1 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('HTTP favorites imported 2 · skipped 0')
   await expect(page.locator('.settings-import-result')).toContainText('HTTP request history imported 1 · skipped 2')
   await expect(page.locator('.settings-import-result')).toContainText('/fixtures/quick-notes/Imported Next Electron')
   await expect(page.locator('.settings-import-result')).toContainText('Tool drafts imported 1 · skipped 1')
+  await expect(page.locator('.settings-import-result')).toContainText('Runtime drafts imported 2 · skipped 2')
   await expect(page.locator('.settings-import-result')).toContainText('Tool history imported 2 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('Tool favorite folders imported 1 · skipped 1')
   await expect(page.locator('.settings-import-result')).toContainText('Tool favorites imported 2 · skipped 1')

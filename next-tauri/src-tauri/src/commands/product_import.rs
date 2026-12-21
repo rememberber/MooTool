@@ -30,8 +30,8 @@ use crate::{
             MAX_CUSTOM_GROUP_ID, MAX_CUSTOM_GROUPS, MAX_PANE_LAYOUTS, NavigationStyle,
             OPERATION_HISTORY_LIMIT, ThemePreference, VaultTreeExpandMode, WindowMaterial,
             font_name_valid, normalize_editor_font_name, normalize_interface_font_family,
-            normalize_pane_sizes, sql_dialect_valid, valid_custom_group_id,
-            valid_custom_group_name,
+            normalize_pane_sizes, runtime_draft_valid, runtime_keys, sql_dialect_valid,
+            valid_custom_group_id, valid_custom_group_name,
         },
         translation::{TranslationProvider, language_code, normalize_language_pair},
         vault::VaultChangedEvent,
@@ -47,7 +47,7 @@ mod json_vault;
 mod quick_notes;
 
 const MAX_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const MAX_SETTINGS_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_JAVA_SETTINGS_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_TOTAL_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_FILES: usize = 5_000;
@@ -101,11 +101,94 @@ struct SafeSettingsPatch {
     show_recent: Option<bool>,
     tool_preferences: ToolPreferences,
     translation_preferences: TranslationPreferences,
+    desktop_preferences: DesktopPreferences,
+    runtime_drafts: RuntimeDrafts,
     hidden_navigation_tool_ids: Option<Vec<String>>,
     custom_groups: Vec<CustomToolGroup>,
     editor_font_size: Option<u8>,
     workspace: WorkspacePreferences,
     vault_auto_commit: Option<bool>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct DesktopPreferences {
+    start_maximized: Option<bool>,
+    escape_hides_window: Option<bool>,
+    hide_gitignored_files: Option<bool>,
+    request_timeout_ms: Option<u32>,
+}
+
+fn electron_timeout(settings: &Value, key: &str) -> Option<u32> {
+    json_value(settings, &["network", key])?
+        .as_f64()
+        .map(|value| value.round().clamp(1_000.0, 120_000.0) as u32)
+}
+
+impl DesktopPreferences {
+    fn from_electron(settings: &Value) -> Self {
+        Self {
+            start_maximized: json_bool(settings, &["general", "startMaximized"]),
+            escape_hides_window: json_bool(settings, &["general", "escapeHidesWindow"]),
+            hide_gitignored_files: json_bool(settings, &["vault", "hideGitignoredFiles"]),
+            request_timeout_ms: electron_timeout(settings, "requestTimeoutMs"),
+        }
+    }
+
+    fn apply(&self, settings: &mut AppSettings) {
+        if let Some(value) = self.start_maximized {
+            settings.general.start_maximized = value;
+        }
+        if let Some(value) = self.escape_hides_window {
+            settings.general.escape_hides_window = value;
+        }
+        if let Some(value) = self.hide_gitignored_files {
+            settings.vault.hide_gitignored_files = value;
+        }
+        if let Some(value) = self.request_timeout_ms {
+            settings.network.request_timeout_ms = value;
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct RuntimeDrafts {
+    valid: BTreeMap<&'static str, String>,
+    invalid: usize,
+}
+
+impl RuntimeDrafts {
+    fn from_electron(settings: &Value) -> Self {
+        let mut drafts = Self::default();
+        for id in runtime_keys() {
+            match json_value(settings, &["runtime", "drafts", id]) {
+                None => (),
+                Some(Value::String(text)) if text.is_empty() => (),
+                Some(Value::String(text)) if runtime_draft_valid(text) => {
+                    drafts.valid.insert(id, text.clone());
+                }
+                Some(_) => drafts.invalid += 1,
+            }
+        }
+        drafts
+    }
+
+    fn count(&self) -> usize {
+        self.valid.len() + self.invalid
+    }
+
+    // Only fill empty editors. Executables, environment and run options stay local.
+    fn merge(self, settings: &mut AppSettings) -> usize {
+        let mut imported = 0;
+        for (id, text) in self.valid {
+            if let Some(local) = settings.runtime.drafts.get_mut(id)
+                && local.is_empty()
+            {
+                *local = text;
+                imported += 1;
+            }
+        }
+        imported
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -125,8 +208,7 @@ impl TranslationPreferences {
                 .map(str::to_owned),
             source: language("translationSourceLang"),
             target: language("translationTargetLang").filter(|value| *value != "auto"),
-            timeout_ms: json_u64(settings, &["network", "translationTimeoutMs"])
-                .map(|value| value.clamp(1_000, 120_000) as u32),
+            timeout_ms: electron_timeout(settings, "translationTimeoutMs"),
         }
     }
 
@@ -277,8 +359,7 @@ impl WorkspacePreferences {
             json_font_name: editor_font("jsonFontName", "jsonFontFamily"),
             quick_note_font_name: editor_font("quickNoteFontName", "quickNoteFontFamily"),
             quick_note_font_size: json_u64(settings, &["editor", "quickNoteFontSize"])
-                .and_then(|value| u8::try_from(value).ok())
-                .filter(|value| (10..=24).contains(value)),
+                .and_then(import_editor_size),
             sql_dialect: json_string(settings, &["editor", "sqlDialect"])
                 .filter(|value| sql_dialect_valid(value))
                 .map(str::to_owned),
@@ -350,6 +431,7 @@ impl SafeSettingsPatch {
             && self.show_recent.is_none()
             && self.tool_preferences == ToolPreferences::default()
             && self.translation_preferences == TranslationPreferences::default()
+            && self.desktop_preferences == DesktopPreferences::default()
             && self.hidden_navigation_tool_ids.is_none()
             && self.editor_font_size.is_none()
             && self.workspace == WorkspacePreferences::default()
@@ -404,6 +486,7 @@ impl SafeSettingsPatch {
         }
         self.tool_preferences.apply(settings);
         self.translation_preferences.apply(settings);
+        self.desktop_preferences.apply(settings);
         self.workspace.apply(settings);
         if let Some(value) = self.editor_font_size {
             settings.editor.json_font_size = value;
@@ -540,7 +623,12 @@ pub fn run_product_import(
         &mut next_settings.layout.custom_groups,
         &source.settings_patch.custom_groups,
     );
-    let settings_changed = preferences_changed || added_groups > 0;
+    source.records.imported_runtime_drafts = source
+        .settings_patch
+        .runtime_drafts
+        .merge(&mut next_settings);
+    let settings_changed =
+        preferences_changed || added_groups > 0 || source.records.imported_runtime_drafts > 0;
     let saved_settings = if settings_changed {
         match settings.restore(next_settings) {
             Ok(saved) => Some(saved),
@@ -683,7 +771,11 @@ fn scan_resolved_source(
             electron_source_file(root, "config", "mootool-next.json")?
         }
     };
-    let settings_bytes = read_import_settings(&settings_path)?;
+    let settings_limit = match source_product {
+        ProductImportSource::Java => MAX_JAVA_SETTINGS_BYTES,
+        ProductImportSource::NextElectron => super::backup::MAX_SETTINGS_BYTES,
+    };
+    let settings_bytes = read_import_settings(&settings_path, settings_limit)?;
     let settings_found = settings_bytes.is_some();
     let java_settings = settings_bytes
         .as_deref()
@@ -882,7 +974,7 @@ fn scan_resolved_source(
     if source_fingerprint(source_product, &fingerprint_files)? != files_fingerprint
         || (!bmp_files.is_empty()
             && source_fingerprint(source_product, &bmp_files)? != bmp_fingerprint)
-        || read_import_settings(&settings_path)? != settings_bytes
+        || read_import_settings(&settings_path, settings_limit)? != settings_bytes
         || validate_optional_file(database_path, MAX_DATABASE_BYTES)? != database_found
         || (database_found && validate_optional_file(&database_wal_path, MAX_DATABASE_BYTES)?)
             != database_wal_found
@@ -919,6 +1011,22 @@ fn scan_resolved_source(
             status,
             ProductImportStatus::Imported {
                 translation_preferences: false,
+                ..
+            }
+        );
+    let repair_desktop = settings_patch.desktop_preferences != DesktopPreferences::default()
+        && matches!(
+            status,
+            ProductImportStatus::Imported {
+                desktop_preferences: false,
+                ..
+            }
+        );
+    let repair_runtime = settings_patch.runtime_drafts.count() > 0
+        && matches!(
+            status,
+            ProductImportStatus::Imported {
+                runtime_drafts: false,
                 ..
             }
         );
@@ -970,7 +1078,9 @@ fn scan_resolved_source(
         || repair_conversions
         || repair_bmp
         || repair_preferences
-        || repair_translation;
+        || repair_translation
+        || repair_desktop
+        || repair_runtime;
     if repair {
         records.database.keep(
             repair_http,
@@ -1005,6 +1115,16 @@ fn scan_resolved_source(
             json_vault.database_documents.clear();
         }
         settings_patch = SafeSettingsPatch {
+            desktop_preferences: if repair_desktop {
+                settings_patch.desktop_preferences
+            } else {
+                DesktopPreferences::default()
+            },
+            runtime_drafts: if repair_runtime {
+                settings_patch.runtime_drafts
+            } else {
+                RuntimeDrafts::default()
+            },
             translation_preferences: if repair_translation {
                 settings_patch.translation_preferences
             } else {
@@ -1019,6 +1139,9 @@ fn scan_resolved_source(
         };
     }
 
+    records.desktop_preferences =
+        settings_patch.desktop_preferences != DesktopPreferences::default();
+    records.runtime_drafts = settings_patch.runtime_drafts.count();
     records.translation_preferences =
         settings_patch.translation_preferences != TranslationPreferences::default();
     records.tool_preferences = settings_patch.tool_preferences != ToolPreferences::default();
@@ -1036,6 +1159,15 @@ fn scan_resolved_source(
         return Err("source contains too many importable records".into());
     }
     let mut warnings = vec!["secretsSkipped".into(), "sourceRemainsReadOnly".into()];
+    if records.desktop_preferences {
+        warnings.push("desktopPreferences".into());
+    }
+    if !settings_patch.runtime_drafts.valid.is_empty() {
+        warnings.push("runtimeDrafts".into());
+    }
+    if settings_patch.runtime_drafts.invalid > 0 {
+        warnings.push("invalidRuntimeDraft".into());
+    }
     if records.translation_preferences {
         warnings.push("translationPreferences".into());
     }
@@ -1255,11 +1387,11 @@ fn validate_optional_file(path: &Path, maximum: u64) -> Result<bool, String> {
     Ok(true)
 }
 
-fn read_import_settings(path: &Path) -> Result<Option<Vec<u8>>, String> {
-    if !validate_optional_file(path, MAX_SETTINGS_BYTES)? {
+fn read_import_settings(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
+    if !validate_optional_file(path, limit)? {
         return Ok(None);
     }
-    Ok(Some(read_limited_file(path, MAX_SETTINGS_BYTES)?))
+    Ok(Some(read_limited_file(path, limit)?))
 }
 
 fn collect_files(
@@ -2040,6 +2172,8 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         show_recent: json_bool(settings, &["layout", "showRecent"]),
         tool_preferences: ToolPreferences::from_electron(&document, settings),
         translation_preferences: TranslationPreferences::from_electron(settings),
+        desktop_preferences: DesktopPreferences::from_electron(settings),
+        runtime_drafts: RuntimeDrafts::from_electron(settings),
         hidden_navigation_tool_ids: json_string_array(
             settings,
             &["layout", "hiddenNavigationToolIds"],
@@ -2050,8 +2184,7 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         workspace: WorkspacePreferences::from_electron(&document, settings),
         editor_font_size: json_u64(settings, &["editor", "jsonFontSize"])
             .or_else(|| json_u64(settings, &["editor", "fontSize"]))
-            .and_then(|value| u8::try_from(value).ok())
-            .filter(|value| (10..=24).contains(value)),
+            .and_then(import_editor_size),
         vault_auto_commit: json_bool(settings, &["vault", "autoCommit"]),
     })
 }
@@ -2230,8 +2363,13 @@ fn parse_bool(value: &str) -> Option<bool> {
     }
 }
 
+fn import_editor_size(size: u64) -> Option<u8> {
+    // Older releases allowed 10. Keep the imported value stable across a restart.
+    (10..=24).contains(&size).then_some(size.max(11) as u8)
+}
+
 fn parse_font_size(value: &str) -> Option<u8> {
-    value.parse().ok().filter(|value| (10..=24).contains(value))
+    value.parse().ok().and_then(import_editor_size)
 }
 
 fn read_limited_file(path: &Path, maximum: u64) -> Result<Vec<u8>, String> {
@@ -3417,6 +3555,8 @@ mod tests {
                 java_database_json: false,
                 java_conversion_history: false,
                 translation_preferences: false,
+                desktop_preferences: false,
+                runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -3584,6 +3724,8 @@ mod tests {
                 java_database_json: false,
                 java_conversion_history: false,
                 translation_preferences: false,
+                desktop_preferences: false,
+                runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -3679,6 +3821,8 @@ mod tests {
                 java_database_json: false,
                 java_conversion_history: false,
                 translation_preferences: false,
+                desktop_preferences: false,
+                runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -3718,6 +3862,8 @@ mod tests {
                     java_database_json: false,
                     java_conversion_history: false,
                     translation_preferences: false,
+                    desktop_preferences: false,
+                    runtime_drafts: false,
                     tool_preferences: false,
                     tool_drafts: false,
                 }
@@ -3876,6 +4022,8 @@ mod tests {
                 java_database_json: false,
                 java_conversion_history: false,
                 translation_preferences: false,
+                desktop_preferences: false,
+                runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -3938,6 +4086,8 @@ mod tests {
                 java_database_json: false,
                 java_conversion_history: false,
                 translation_preferences: false,
+                desktop_preferences: false,
+                runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
             }
@@ -4078,6 +4228,170 @@ mod tests {
         )
         .unwrap();
         assert!(invalid.preferences_are_empty());
+    }
+
+    #[test]
+    fn repairs_desktop_and_runtime_once_preserving_local_code_and_unrelated_settings() {
+        let source = tempfile::tempdir().unwrap();
+        let config = source.path().join("mootool-next.json");
+        let input = r#"{"settings":{
+            "general":{"startMaximized":true,"escapeHidesWindow":false,"trayEnabled":false},
+            "layout":{"paneSizes":{"settings-page":[1,3]}},
+            "vault":{"hideGitignoredFiles":false,"jsonPath":"/foreign"},
+            "network":{"requestTimeoutMs":125000,"translationTimeoutMs":3210,"proxyEnabled":true},
+            "runtime":{
+                "javaPath":"/foreign/java","environment":{"FOO":"secret"},
+                "options":{"java":{"arguments":"foreign","workingDirectory":"/foreign"}},
+                "drafts":{"java":"local wins","groovy":"println 1\n","python":"print(2)","node":"console.log(3)","ruby":"ignored"}
+            }
+        }}"#;
+        fs::write(&config, input).unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let db = target.path().join("import.sqlite");
+        let repository = LocalDataRepository::open(db.clone()).unwrap();
+        let product = ProductImportSource::NextElectron;
+        let scan = || scan_resolved_source(source.path(), &repository, product, None, &[]).unwrap();
+        let fingerprint = scan().preview.fingerprint;
+        let conn = Connection::open(db).unwrap();
+        conn.execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'next-electron', '/source', 1000, '{"translationPreferences":true,"toolDrafts":2}')"#,
+            [&fingerprint],
+        ).unwrap();
+        let mut repair = scan();
+        let stale = scan();
+        assert!(!repair.preview.already_imported);
+        assert_eq!(repair.preview.total_items, 5);
+        assert_eq!(repair.preview.items.settings, 1);
+        assert_eq!(repair.preview.items.runtime_drafts, 4);
+        for warning in ["missingDataOnly", "desktopPreferences", "runtimeDrafts"] {
+            assert!(repair.preview.warnings.contains(&warning.to_owned()));
+        }
+        let mut settings = AppSettings::default();
+        settings
+            .runtime
+            .drafts
+            .insert("java".into(), "my code".into());
+        let mut expected = settings.clone();
+        expected.general.start_maximized = true;
+        expected.general.escape_hides_window = false;
+        expected.vault.hide_gitignored_files = false;
+        expected.network.request_timeout_ms = 120_000;
+        repair.settings_patch.apply(&mut settings);
+        assert_eq!(settings, expected);
+        repair.records.imported_runtime_drafts =
+            repair.settings_patch.runtime_drafts.merge(&mut settings);
+        settings.validate().unwrap();
+        assert_eq!(settings.runtime.drafts["java"], "my code");
+        assert_eq!(settings.runtime.drafts["groovy"], "println 1\n");
+        assert_eq!(settings.runtime.drafts["python"], "print(2)");
+        assert_eq!(settings.runtime.drafts["node"], "console.log(3)");
+        let (imported, skipped) = repository
+            .import_product_records(
+                product.id(),
+                "/source",
+                &fingerprint,
+                repair.records,
+                500,
+                2,
+            )
+            .unwrap();
+        assert_eq!((imported.runtime_drafts, skipped.runtime_drafts), (3, 1));
+        assert!(scan().preview.already_imported);
+        assert!(
+            repository
+                .import_product_records(
+                    product.id(),
+                    "/source",
+                    &fingerprint,
+                    stale.records,
+                    500,
+                    3,
+                )
+                .is_err()
+        );
+        let report: String = conn
+            .query_row(
+                "SELECT report_json FROM product_import_runs WHERE fingerprint = ?1",
+                [&fingerprint],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&report).unwrap(),
+            serde_json::json!({
+                "toolDrafts":2, "runtimeDrafts":3, "translationPreferences":true, "desktopPreferences":true
+            })
+        );
+        assert_eq!(fs::read_to_string(config).unwrap(), input);
+    }
+
+    #[test]
+    fn imports_large_unicode_runtime_drafts_and_skips_invalid_entries_individually() {
+        let source = tempfile::tempdir().unwrap();
+        let config = source.path().join("mootool-next.json");
+        let code = "中😀".repeat(349_525) + "\n";
+        let input = serde_json::json!({"runtime":{"drafts":{
+            "java":code, "groovy":format!("{code}x"), "python":false, "node":"", "unknown":"skip"
+        }}});
+        fs::write(&config, input.to_string()).unwrap();
+        assert!(fs::metadata(&config).unwrap().len() > MAX_JAVA_SETTINGS_BYTES);
+        let repository = LocalDataRepository::open_in_memory().unwrap();
+        let product = ProductImportSource::NextElectron;
+        let scan = || scan_resolved_source(source.path(), &repository, product, None, &[]).unwrap();
+        let mut source = scan();
+        assert_eq!(source.preview.items.settings, 0);
+        assert_eq!(source.preview.total_items, 3);
+        assert!(
+            source
+                .preview
+                .warnings
+                .contains(&"invalidRuntimeDraft".into())
+        );
+        let mut settings = AppSettings::default();
+        source.records.imported_runtime_drafts =
+            source.settings_patch.runtime_drafts.merge(&mut settings);
+        assert_eq!(settings.runtime.drafts["java"], code);
+        assert!(settings.runtime.drafts["groovy"].is_empty());
+        settings.validate().unwrap();
+        let (imported, skipped) = repository
+            .import_product_records(
+                product.id(),
+                "/source",
+                &source.preview.fingerprint,
+                source.records,
+                500,
+                1,
+            )
+            .unwrap();
+        assert_eq!((imported.runtime_drafts, skipped.runtime_drafts), (1, 2));
+        assert!(scan().preview.already_imported);
+    }
+
+    #[test]
+    fn normalizes_imported_timeouts_and_legacy_editor_sizes_before_saving() {
+        let patch = parse_electron_settings(
+            br#"{
+            "general":{"startMaximized":1,"escapeHidesWindow":"false"},
+            "vault":{"hideGitignoredFiles":0},
+            "network":{"requestTimeoutMs":-1,"translationTimeoutMs":1743.6},
+            "editor":{"fontSize":10,"quickNoteFontSize":10}
+        }"#,
+        )
+        .unwrap();
+        let mut settings = AppSettings::default();
+        patch.apply(&mut settings);
+        assert_eq!(settings.general, AppSettings::default().general);
+        assert!(settings.vault.hide_gitignored_files);
+        assert_eq!(settings.network.request_timeout_ms, 1000);
+        assert_eq!(settings.network.translation_timeout_ms, 1744);
+        assert_eq!(settings.editor.json_font_size, 11);
+        assert_eq!(settings.editor.quick_note_font_size, 11);
+        assert_eq!(parse_font_size("10"), Some(11));
+        assert_eq!(parse_font_size("255"), None);
+        let restored: AppSettings =
+            serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(settings, restored);
     }
 
     #[test]

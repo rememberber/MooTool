@@ -35,7 +35,7 @@ const MAX_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 // Four runtime drafts can each contain 1 Mi UTF-16 units. A JSON escape
 // needs up to six bytes per unit, before the other settings and whitespace.
-const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
+pub(super) const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MANIFEST_FILE_NAME: &str = "manifest.json";
 
