@@ -286,6 +286,13 @@ async fn run_acceptance(
                 );
                 failures.push(message.clone());
                 let snapshot = app.state::<ToolWebviewManager>().snapshot(tool_id);
+                eprintln!(
+                    "[native-acceptance] {}: page loads {}, session {}, revision {}",
+                    tool_id.as_str(),
+                    snapshot.page_loads,
+                    snapshot.session_id.is_some(),
+                    snapshot.state_revision,
+                );
                 tools.push(ToolAcceptanceResult {
                     tool_id: tool_id.as_str(),
                     passed: false,

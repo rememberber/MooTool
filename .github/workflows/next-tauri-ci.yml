@@ -55,12 +55,17 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev xvfb dbus-daemon
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: next-tauri/package-lock.json
+      # Java regex executes a source file directly, which requires a JDK >= 11.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.88'
@@ -70,6 +75,10 @@ jobs:
           workspaces: next-tauri/src-tauri
       - run: npm ci
       - run: npm run check
+        env:
+          # Match the release workflow. Cold JDK startup and process lifecycle
+          # tests share CPU on hosted runners and have real-time deadlines.
+          RUST_TEST_THREADS: '1'
       - name: Test GLib string iterator safety with release optimization
         if: runner.os == 'Linux'
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --release --test glib_variant_str_iter
@@ -84,13 +93,17 @@ jobs:
         run: npm run test:native-acceptance -- --cycles=100 --report=reports/performance/${{ matrix.key }}.json
       - name: Run native lifecycle acceptance under Xvfb (100 reparent cycles)
         if: runner.os == 'Linux'
-        run: xvfb-run -a npm run test:native-acceptance -- --cycles=100 --report=reports/performance/${{ matrix.key }}.json
+        env:
+          # Xvfb has no DRM render device. Keep WebKitGTK on its software path.
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: dbus-run-session -- xvfb-run -a npm run test:native-acceptance -- --cycles=100 --report=reports/performance/${{ matrix.key }}.json
       - name: Run native OCR installation and recognition acceptance
         if: runner.os == 'Windows' || runner.os == 'Linux'
         shell: bash
         run: |
           if [[ "${RUNNER_OS}" == 'Linux' ]]; then
-            xvfb-run -a npm run test:native-ocr -- --skip-build
+            WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session -- xvfb-run -a npm run test:native-ocr -- --skip-build
           else
             npm run test:native-ocr -- --skip-build
           fi

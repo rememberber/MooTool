@@ -1,3 +1,4 @@
+import { release } from 'node:os'
 import { mockBatchRename } from './batchRenameFixture'
 import { materialPreferences } from './materialPreferences'
 import { expect, test, type Page } from '@playwright/test'
@@ -76,7 +77,7 @@ async function generateQrcodePreview(page: Page): Promise<void> {
 
 test('main shell and compact navigation remain usable', async ({ page }) => {
   await open(page, '/')
-  await expect(page.locator('.app-shell')).toHaveScreenshot('shell-wide.png')
+  await expect(page.locator('.app-shell')).toHaveScreenshot('shell-wide.png', visualScreenshotOptions)
 
   await page.keyboard.press('ControlOrMeta+K')
   await expect(page.getByRole('dialog')).toBeVisible()
@@ -86,7 +87,7 @@ test('main shell and compact navigation remain usable', async ({ page }) => {
 
   await page.setViewportSize({ width: 720, height: 760 })
   await expect(page.locator('.sidebar-footer')).toBeVisible()
-  await expect(page.locator('.app-shell')).toHaveScreenshot('shell-compact.png')
+  await expect(page.locator('.app-shell')).toHaveScreenshot('shell-compact.png', visualScreenshotOptions)
 })
 
 async function expectWorkspaceDragRegion(page: Page) {
@@ -168,7 +169,12 @@ for (const surface of productSurfaces) {
         await expect(page.locator('.diff-editor-pane:first-child .cm-diff-character-changed').first()).toBeVisible()
       }
       if (surface === 'regex') await expect(page.locator('.regex-match-list button')).toHaveCount(2)
-      await expect(page.locator('#root')).toHaveScreenshot(`${surface}-${visual.key}.png`, visualScreenshotOptions)
+      // macOS 15 wraps the Japanese board's balanced display text at a
+      // different glyph. Compare its actual layout, keeping the same tolerance.
+      const mac15Board = surface === 'message-board' && visual.key === 'ja-light-compact'
+        && process.platform === 'darwin' && release().startsWith('24.')
+      const snapshot = mac15Board ? 'message-board-ja-light-compact-macos15.png' : `${surface}-${visual.key}.png`
+      await expect(page.locator('#root')).toHaveScreenshot(snapshot, visualScreenshotOptions)
     })
   }
 

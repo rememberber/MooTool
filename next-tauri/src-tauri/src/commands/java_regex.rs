@@ -117,6 +117,10 @@ async fn run_java(
     let mut command = environment.command(&java);
     command
         .arg("-Xmx128m")
+        // A one-shot source launcher spends most of its time compiling javac
+        // itself. Keep the five-second deadline, including startup and stdin.
+        .arg("-XX:+IgnoreUnrecognizedVMOptions")
+        .arg("-XX:TieredStopAtLevel=1")
         .arg("MooToolRegex.java")
         .current_dir(directory.path())
         .stdin(Stdio::piped())
@@ -300,6 +304,8 @@ mod tests {
         let result = run_java(&settings, &request().stdin().unwrap(), cancel)
             .await
             .unwrap();
+        assert!(!result.timed_out, "Java regex exceeded the 5s deadline");
+        assert!(!result.cancelled, "Java regex was unexpectedly cancelled");
         assert_eq!(result.exit_code, Some(0), "{}", result.stderr);
         assert_eq!(result.stdout.trim_end(), "M\t999997\tTU9P\tTU9P");
     }

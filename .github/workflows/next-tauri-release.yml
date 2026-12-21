@@ -102,6 +102,11 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: next-tauri/package-lock.json
+      # Java regex executes a source file directly, which requires a JDK >= 11.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.88'

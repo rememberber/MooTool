@@ -1,9 +1,29 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
+
+// The isolated log directory is deleted after the run. Surface only the
+// already-redacted frontend errors, never the session digest or draft text.
+async function printFrontendFailures(dataRoot) {
+  const folder = join(dataRoot, 'logs')
+  const errors = new Set()
+  for (const file of await readdir(folder).catch(() => [])) {
+    const log = await readFile(join(folder, file), 'utf8').catch(() => '')
+    for (const line of log.split('\n')) {
+      if (!line.includes('frontend operation failed')) continue
+      try {
+        const { fields } = JSON.parse(line)
+        if (fields['error.source'] !== 'frontend') continue
+        errors.add(JSON.stringify([fields['error.context'], fields['error.code'], fields['error.message']]).slice(0, 500))
+      } catch { /* Ignore an incomplete final record. */ }
+      if (errors.size >= 20) break
+    }
+  }
+  for (const error of errors) console.error('[native-acceptance] frontend', error)
+}
 
 const root = resolve(import.meta.dirname, '..')
 const skipBuild = process.argv.includes('--skip-build')
@@ -109,6 +129,7 @@ try {
     throw new Error(`Native acceptance did not produce a readable report (code ${outcome.code}, signal ${outcome.signal})\n${stderr}\n${stdout}\n${error}`)
   }
   if (outcome.code !== 0 || !report.passed) {
+    await printFrontendFailures(dataRoot)
     const failures = Array.isArray(report.failures) ? report.failures.join('\n- ') : 'unknown failure'
     throw new Error(`Native acceptance failed (code ${outcome.code}, signal ${outcome.signal})\n- ${failures}\n${stderr}`)
   }
