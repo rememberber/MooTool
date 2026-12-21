@@ -122,6 +122,40 @@ describe('Tauri release asset preparation', () => {
     expect(updated.products['next-tauri'].releases).toHaveLength(1)
   })
 
+  it('promotes RC.6 to stable 1.0.0 once and keeps the stable channel on a late RC retry', async () => {
+    const root = await temporaryRoot()
+    const artifactsDirectory = join(root, 'artifacts')
+    const outputDirectory = join(root, 'output')
+    const notesPath = join(root, 'notes.md')
+    const manifestPath = join(root, 'update-manifest.json')
+    const currentPath = join(root, 'current.json')
+    const latestPath = join(outputDirectory, 'latest.json')
+    const releasePath = join(outputDirectory, 'next-tauri-release.json')
+    const candidate = registryRelease('0.1.0-rc.6')
+    const tag = 'next-tauri-v1.0.0'
+    await createArtifacts(artifactsDirectory)
+    await writeFile(notesPath, '# MooTool Next Tauri 1.0.0\n\n## 中文\n正式版\n## English\nStable\n## 日本語\n正式版\n')
+    await writeFile(currentPath, JSON.stringify({ version: candidate.version }))
+    await writeFile(manifestPath, JSON.stringify({
+      schemaVersion: 1,
+      products: { 'next-tauri': { displayName: 'MooTool Next Tauri', status: 'active', releases: [candidate] } }
+    }))
+
+    await prepareReleaseAssets({ artifactsDirectory, outputDirectory, version: '1.0.0', tag, notesPath })
+    await expect(validatePromotion({ tag, currentPath, latestPath, releasePath, assetsDirectory: outputDirectory }))
+      .resolves.toMatchObject({ release: { version: '1.0.0', prerelease: false } })
+    await updateProductManifest({ manifestPath, releasePath })
+    await updateProductManifest({ manifestPath, releasePath })
+    const stable = await readFile(manifestPath, 'utf8')
+    expect(JSON.parse(stable).products['next-tauri'].releases).toEqual([
+      candidate, expect.objectContaining({ version: '1.0.0', prerelease: false })
+    ])
+
+    await writeFile(releasePath, JSON.stringify(candidate))
+    await expect(updateProductManifest({ manifestPath, releasePath })).rejects.toThrow('downgrade')
+    expect(await readFile(manifestPath, 'utf8')).toBe(stable)
+  })
+
   it('rejects a six-item list that omits a mandatory installer format', async () => {
     const root = await temporaryRoot()
     const manifestPath = join(root, 'update-manifest.json')

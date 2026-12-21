@@ -2203,7 +2203,6 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
     let document: Value = serde_json::from_slice(bytes)
         .map_err(|error| format!("Electron settings JSON is invalid: {error}"))?;
     let settings = document.get("settings").unwrap_or(&document);
-    let hide_navigation_titles = json_bool(settings, &["layout", "hideNavigationTitles"]);
     Ok(SafeSettingsPatch {
         language: json_string(settings, &["general", "language"]).and_then(parse_language),
         auto_check_updates: json_bool(settings, &["general", "autoCheckUpdates"]),
@@ -2221,9 +2220,8 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
             .and_then(|value| u8::try_from(value).ok())
             .filter(|value| (12..=18).contains(value)),
         unified_background: json_bool(settings, &["appearance", "unifiedBackground"]),
-        hide_navigation_titles: json_bool(settings, &["layout", "sidebarCompact"])
-            .or(hide_navigation_titles)
-            .or_else(|| json_bool(settings, &["layout", "compactNavigation"])),
+        hide_navigation_titles: json_bool(settings, &["layout", "hideNavigationTitles"])
+            .or_else(|| json_bool(settings, &["layout", "sidebarCompact"])),
         navigation_style: json_string(settings, &["layout", "navigationStyle"])
             .and_then(parse_navigation_style),
         compact_navigation: json_bool(settings, &["layout", "compactNavigation"]),
@@ -4234,6 +4232,29 @@ mod tests {
             layout.hidden_navigation_tool_ids,
             Some(vec!["quick-note".into(), "system".into()])
         );
+    }
+
+    #[test]
+    fn imports_navigation_spacing_and_titles_independently() {
+        let mut settings = AppSettings::default();
+        let compact = parse_electron_settings(br#"{"layout":{"compactNavigation":true}}"#).unwrap();
+        assert_eq!(compact.hide_navigation_titles, None);
+        compact.apply(&mut settings);
+        assert!(settings.layout.compact_navigation);
+        assert!(!settings.layout.hide_navigation_titles);
+
+        parse_electron_settings(br#"{"layout":{"sidebarCompact":true}}"#)
+            .unwrap()
+            .apply(&mut settings);
+        assert!(settings.layout.hide_navigation_titles);
+
+        parse_electron_settings(
+            br#"{"layout":{"sidebarCompact":true,"hideNavigationTitles":false}}"#,
+        )
+        .unwrap()
+        .apply(&mut settings);
+        assert!(!settings.layout.hide_navigation_titles);
+        assert!(settings.layout.compact_navigation);
     }
 
     #[test]
