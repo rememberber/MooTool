@@ -22,10 +22,17 @@ export interface ProductImportCounts {
   customGroups: number
 }
 
+export interface ProductImportLocations {
+  database: string
+  quickNotes: string
+  jsonVault: string
+  images: string
+}
+
 export interface ProductImportPreview {
   sourceProduct: ProductImportSource
   sourceDirectory: string
-  sourceLocations?: { database: string; quickNotes: string; jsonVault: string }
+  sourceLocations?: ProductImportLocations
   fingerprint: string
   databaseFound: boolean
   settingsFound: boolean
@@ -48,10 +55,16 @@ export interface ProductImportResult {
 export interface ProductImportApi {
   getDefaultJavaSourceDirectory(): Promise<string | null>
   chooseSourceDirectory(defaultPath?: string): Promise<string | null>
-  preview(sourceProduct: ProductImportSource, sourceDirectory: string): Promise<ProductImportPreview>
+  getElectronImportLocations(sourceDirectory: string): Promise<ProductImportLocations | null>
+  preview(
+    sourceProduct: ProductImportSource,
+    sourceDirectory: string,
+    electronLocations?: ProductImportLocations
+  ): Promise<ProductImportPreview>
   run(
     sourceProduct: ProductImportSource,
     sourceDirectory: string,
-    expectedFingerprint: string
+    expectedFingerprint: string,
+    electronLocations?: ProductImportLocations
   ): Promise<ProductImportResult>
 }

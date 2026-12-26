@@ -7,6 +7,7 @@ import {
   type MessageValues
 } from '../../app/localizedMessages'
 import { localDataApi } from '../../platform/api/localDataApi'
+import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { hostApi } from '../../platform/api/hostApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
@@ -41,6 +42,7 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
   const { t, locale } = useLocalizedMessages(hostMessages)
   const [profiles, setProfiles] = useState<HostProfile[]>([])
   const [profilesReady, setProfilesReady] = useState(false)
+  const importRevision = useProductImportRevision()
   const [profilesRevision, setProfilesRevision] = useState(0)
   const searchVersion = useRef(0)
   const initialLoad = useRef(true)
@@ -112,7 +114,7 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
       disposed = true
       window.clearTimeout(timer)
     }
-  }, [includeContent, profilesRevision, query])
+  }, [importRevision, includeContent, profilesRevision, query])
 
   useFindShortcuts({
     active: toolActive && !systemOpen && !dnsOpen,

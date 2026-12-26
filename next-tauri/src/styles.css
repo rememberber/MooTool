@@ -5453,9 +5453,12 @@ main.http-workbench {
   height: 11px;
 }
 
+.settings-import-scope,
 .settings-import-preview,
 .settings-import-result {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
   padding: 10px;
   border: 1px solid var(--border);
@@ -5463,13 +5466,20 @@ main.http-workbench {
   background: color-mix(in srgb, var(--surface) 92%, transparent);
 }
 
-.settings-import-preview header code {
-  max-width: 320px;
-  overflow: hidden;
+.settings-import-scope > span {
   color: var(--muted);
-  font: 8px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.settings-import-scope > code,
+.settings-import-preview header code,
+.settings-import-locations code {
+  color: var(--muted);
+  font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
 }
 
 .settings-import-preview header > span {
@@ -5480,11 +5490,12 @@ main.http-workbench {
 
 .settings-import-locations {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 10px;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 5px 10px;
   margin: 0;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .settings-import-locations dd {

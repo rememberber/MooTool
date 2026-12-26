@@ -70,6 +70,8 @@ pub struct ProductImportLocations {
     pub database: String,
     pub quick_notes: String,
     pub json_vault: String,
+    #[serde(default)]
+    pub images: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

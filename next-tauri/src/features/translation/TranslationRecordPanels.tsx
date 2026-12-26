@@ -4,6 +4,7 @@ import { useI18n } from '../../app/i18n'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { credentialApi } from '../../platform/api/credentialApi'
 import { localDataApi } from '../../platform/api/localDataApi'
+import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import { translationApi } from '../../platform/api/translationApi'
 import type { SaveTranslationWordInput, TranslationHistory } from '../../platform/contracts/localData'
 import type { TranslationProvider } from '../../platform/contracts/translation'
@@ -18,6 +19,7 @@ import './translationRecordPanels.css'
 
 function useTranslationCollection<T extends { id: number }>(read: (query: string) => Promise<T[]>) {
   const [query, setQuery] = useState('')
+  const importRevision = useProductImportRevision()
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{ query: string; items: T[]; error?: string }>()
   const generation = useRef(0)
@@ -36,7 +38,7 @@ function useTranslationCollection<T extends { id: number }>(read: (query: string
       generation.current += 1
       window.clearTimeout(timer)
     }
-  }, [query, read, revision])
+  }, [importRevision, query, read, revision])
 
   function search(value: string) {
     if (query === value) return

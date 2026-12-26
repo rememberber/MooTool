@@ -2103,6 +2103,78 @@ for (const tray of [true, false]) {
   })
 }
 
+test('Electron import asks before scanning configured folders and binds the chosen scope to the preview', async ({ page }) => {
+  await page.route(/\/src\/platform\/api\/productImportApi\.ts(?:\?|$)/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const profile = '/fixtures/Electron Profile';
+      const locations = {
+        database: '/external/Data/MooToolNext.db', quickNotes: '/external/My Notes',
+        jsonVault: '/fixtures/' + 'long-path-'.repeat(18) + '/JSON', images: '/external/Data/images'
+      };
+      let attempts = 0;
+      let selections = 0;
+      productImportApi.chooseSourceDirectory = async () => profile;
+      productImportApi.getElectronImportLocations = async (directory) => {
+        if (directory !== profile || ++selections > 1) throw Error('Invalid path');
+        return locations;
+      };
+      productImportApi.preview = async (product, directory, approved) => {
+        document.body.dataset.scans = String(++attempts);
+        if (approved && attempts === 1) throw Error('Folder not mounted');
+        if (approved && approved !== locations) throw Error('Different scope');
+        const items = approved ? { quickNotes: 1, settings: 1 } : { settings: 1 };
+        return { sourceProduct: product, sourceDirectory: directory, sourceLocations: approved,
+          fingerprint: (approved ? 'b' : 'a').repeat(64), databaseFound: false, settingsFound: true,
+          alreadyImported: false, items, totalItems: approved ? 2 : 1, warnings: approved ? ['imagesNotFound'] : [] };
+      };
+      productImportApi.run = async (product, directory, fingerprint, approved) => {
+        if (product !== 'nextElectron' || directory !== profile || fingerprint !== 'b'.repeat(64) || approved !== locations) {
+          throw Error('Scope did not match preview');
+        }
+        const items = { quickNotes: 1, settings: 1 };
+        return { preview: { sourceProduct: product, sourceDirectory: directory, sourceLocations: approved,
+          fingerprint, items, totalItems: 2, warnings: [] }, imported: items, skipped: {},
+          backupPath: '/fixtures/backup', reportPath: '/fixtures/report.json' };
+      };
+    ` })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.settings-page').getByRole('button', { name: 'Data & Backup', exact: true }).click()
+  const choose = page.getByRole('button', { name: 'Choose Electron data directory' })
+  await choose.click()
+  const scope = page.locator('.settings-import-scope')
+  const configured = scope.getByRole('button', { name: 'Scan configured folders' })
+  const selected = scope.getByRole('button', { name: 'Scan selected folder only' })
+  const preview = page.locator('.settings-import-preview')
+  await expect(scope.locator('dd')).toHaveText([
+    '/external/Data/MooToolNext.db', '/external/My Notes', /long-path-.*\/JSON/, '/external/Data/images'
+  ])
+  expect(await scope.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await expect(page.locator('body')).not.toHaveAttribute('data-scans')
+  await expect(preview).toHaveCount(0)
+  await configured.click()
+  await expect(page.locator('.settings-import-status')).toContainText('Folder not mounted')
+  await selected.click()
+  await expect(preview).toContainText('Safe settings')
+  await expect(preview).not.toContainText('Quick notes')
+  await preview.getByRole('button', { name: 'Change scan scope' }).click()
+  await expect(preview).toHaveCount(0)
+  await configured.click()
+  await expect(preview).toContainText('/external/My Notes')
+  await expect(preview).toContainText('The image source folder was not found.')
+  await preview.getByRole('button', { name: 'Back up and import' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.locator('.settings-import-result')).toContainText('Quick notes imported 1')
+  await choose.click()
+  await expect(scope).toContainText('The Electron storage paths could not be read')
+  await expect(configured).toHaveCount(0)
+  await selected.click()
+  await expect(preview).toContainText('Safe settings')
+  await expect(preview).not.toContainText('/external/')
+})
+
 test('Electron import previews and reports restored files, history and favorites', async ({ page }) => {
   await page.route(/\/src\/platform\/api\/productImportApi\.ts(?:\?|$)/, async (route) => {
     const response = await route.fetch()
@@ -6877,6 +6949,97 @@ test('a failed draft read never stores calculator defaults over an existing work
   await expect(editor).toHaveValue('2 * (3 + 4)')
   await editor.fill('123 + 4')
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('first-save') || '{}').expression)).toBe('123 + 4')
+})
+
+async function mockImportNotifications(page: Page) {
+  await page.route('**/src/platform/api/useProductImportRevision.ts*', async route => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace('window.__TAURI_INTERNALS__', 'true')
+      .replace(/\blisten\(/, 'listenForPreviewImport(')
+    await route.fulfill({ response, body: `${body}
+      async function listenForPreviewImport(event, handler) {
+        const listener = () => handler({ payload: 'product-import' });
+        window.addEventListener(event, listener);
+        return () => window.removeEventListener(event, listener);
+      }
+    ` })
+  })
+}
+
+for (const kind of ['regex', 'calculator'] as const) {
+  test(`an open ${kind} picks up imported drafts without persisting examples or overwriting edits`, async ({ page }) => {
+    await mockImportNotifications(page)
+    await page.route('**/src/platform/api/localDataApi.ts*', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        localDataApi.getToolDraft = async () => {
+          document.body.dataset.draftRead = 'true';
+          return sessionStorage.getItem('imported');
+        };
+        localDataApi.saveToolDraft = async (_, raw) => { sessionStorage.setItem('saved', raw) };
+      ` })
+    })
+    await page.goto('/?surface=' + kind)
+    const editor = page.locator(kind === 'regex' ? '#regex-pattern' : '#calculator-expression')
+    await expect(page.locator('body')).toHaveAttribute('data-draft-read', 'true')
+    expect(await page.evaluate(kind => [
+      localStorage.getItem('mootool.' + kind + '.draft'), sessionStorage.getItem('saved')
+    ], kind)).toEqual([null, null])
+    const notify = (value: string) => page.evaluate(value => {
+      sessionStorage.setItem('imported', JSON.stringify({ expression: value, pattern: value }))
+      window.dispatchEvent(new Event('mootool://local-data-changed'))
+    }, value)
+    await notify('42')
+    await expect(editor).toHaveValue('42')
+    await editor.fill('333')
+    await notify('123')
+    await expect(editor).toHaveValue('333')
+    await page.reload()
+    await expect(editor).toHaveValue('333')
+  })
+}
+
+test('an import refreshes open Hosts, Word Book and translation history while keeping searches and edits', async ({ page }) => {
+  await mockImportNotifications(page)
+  await page.goto('/?surface=host')
+  const editor = page.getByRole('textbox', { name: 'Host profile', exact: true })
+  const search = page.getByRole('textbox', { name: 'Search profiles' })
+  await editor.fill('# Keep my draft')
+  await search.fill('Alpha')
+  await expect(page.locator('.host-profile-list p')).toBeVisible()
+  await page.evaluate(() => {
+    localStorage.setItem('mootool-next-tauri:host-profiles:v2', JSON.stringify(['Alpha', 'Beta'].map((name, id) => ({
+      id: id + 1, name, content: '# Saved ' + name, createTime: '2025-06-15 16:30:00', modifiedTime: '2025-06-15 16:30:00'
+    }))))
+    window.dispatchEvent(new Event('mootool://local-data-changed'))
+  })
+  await expect(page.locator('.host-profile-list button')).toHaveCount(1)
+  await expect(search).toHaveValue('Alpha')
+  await expect(editor).toHaveText('# Keep my draft')
+
+  await page.goto('/?surface=translation')
+  await page.getByRole('tab', { name: 'Word Book', exact: true }).click()
+  const words = page.locator('.translation-record-layout')
+  const update = (key: string, count: number) => page.evaluate(({ key, count }) => {
+    const createTime = '2025-06-15 16:30:00'
+    localStorage.setItem('mootool-next-tauri:translation-' + key + ':v2', JSON.stringify(
+      Array.from({ length: count }, (_, i) => ({
+        id: i + 1, sourceText: 'Phrase ' + i, targetText: 'Result ' + i, sourceLang: 'en', targetLang: 'de',
+        translatorType: 'bing', createTime, modifiedTime: createTime, remark: ''
+      }))))
+    window.dispatchEvent(new Event('mootool://local-data-changed'))
+  }, { key, count })
+  await expect(words.locator('[aria-busy="false"]').first()).toBeVisible()
+  await update('words', 1)
+  const note = words.getByRole('textbox', { name: 'Note (optional)' })
+  await note.fill('Unfinished note')
+  await update('words', 2)
+  await expect(words.locator('.translation-record')).toHaveCount(2)
+  await expect(note).toHaveValue('Unfinished note')
+  await page.getByRole('tab', { name: 'History', exact: true }).click()
+  await expect(page.locator('.translation-history-list')).toHaveAttribute('aria-busy', 'false')
+  await update('history', 2)
+  await expect(page.locator('.translation-history article')).toHaveCount(2)
 })
 
 test('Imported tool drafts recover partial workspaces and respect existing local edits', async ({ page }) => {

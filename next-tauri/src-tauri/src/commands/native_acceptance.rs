@@ -666,20 +666,6 @@ async fn exercise_tool(
         )
         .map_err(|error| error.to_string())?;
     }
-    if tool_id == ManagedToolId::Regex {
-        let fixture = import_fixture_directory(app)?;
-        rusqlite::Connection::open(fixture.path().join("MooToolNext.db"))
-            .and_then(|source| source.execute_batch(r#"
-                CREATE TABLE t_tool_draft (kind TEXT PRIMARY KEY, value TEXT NOT NULL);
-                INSERT INTO t_tool_draft VALUES ('regex', '{"pattern":"saved[0-9]","source":"saved2 saved5","engine":"javascript"}');
-            "#))
-            .map_err(|error| error.to_string())?;
-        let result = import_electron_fixture(app, fixture.path(), |items| items.tool_drafts == 1)?;
-        require(
-            result.imported.tool_drafts == 1,
-            "Regex draft was not imported",
-        )?;
-    }
     eprintln!("[native-acceptance] {}: open", tool_id.as_str());
     open_tool_webview_owned(app, state.inner(), tool_id, initial_bounds)
         .map_err(|error| error.to_string())?;
@@ -762,6 +748,42 @@ async fn exercise_tool(
     }
     if tool_id == ManagedToolId::Crypto {
         wait_for_crypto_destination(app, "Base32").await?;
+    }
+    if tool_id == ManagedToolId::Regex {
+        wait_for_session(state.inner(), tool_id).await?;
+        let fixture = import_fixture_directory(app)?;
+        let profile = fixture.path().join("profile");
+        fs::create_dir(&profile).map_err(|error| error.to_string())?;
+        fs::write(
+            profile.join("mootool-next.json"),
+            serde_json::json!({
+                "settings":{"data":{"directory":fixture.path()}}
+            })
+            .to_string(),
+        )
+        .map_err(|error| error.to_string())?;
+        rusqlite::Connection::open(fixture.path().join("MooToolNext.db"))
+            .and_then(|source| source.execute_batch(r#"
+                CREATE TABLE t_tool_draft (kind TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO t_tool_draft VALUES ('regex', '{"pattern":"saved[0-9]","source":"saved2 saved5","engine":"javascript"}');
+            "#))
+            .map_err(|error| error.to_string())?;
+        let result = import_electron_fixture(app, &profile, |items| items.tool_drafts == 1)?;
+        require(
+            result.imported.tool_drafts == 1,
+            "Opening Regex before import must not create a conflicting draft",
+        )?;
+        let tool = app
+            .get_webview(tool_id.webview_label())
+            .ok_or("Regex WebView is unavailable")?;
+        require(
+            wait_for_webview_predicate(
+                &tool,
+                "document.querySelector('#regex-pattern')?.value === 'saved[0-9]'",
+            )
+            .await?,
+            "Open Regex did not pick up the imported draft",
+        )?;
     }
     let initial = wait_for_session(state.inner(), tool_id).await?;
     eprintln!("[native-acceptance] {}: ready", tool_id.as_str());
@@ -1739,18 +1761,24 @@ async fn wait_for_quick_note_fixture(
 
 async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String> {
     let fixture = import_fixture_directory(app)?;
-    let source = fixture.path().join("json-vault").join("Project");
-    fs::create_dir_all(source.join("Empty")).map_err(|error| error.to_string())?;
+    let profile = fixture.path().join("profile");
+    fs::create_dir(&profile).map_err(|error| error.to_string())?;
+    let source = fixture.path().join("External JSON");
+    let project = source.join("Project");
+    fs::create_dir_all(project.join("Empty")).map_err(|error| error.to_string())?;
     let content = "{\"fixture\": 9007199254740993,  \"fixture\": true}";
-    fs::write(source.join("imported.json"), content).map_err(|error| error.to_string())?;
+    fs::write(project.join("imported.json"), content).map_err(|error| error.to_string())?;
     fs::write(
-        fixture.path().join("mootool-next.json"),
-        br#"{
-        "settings":{"layout":{"paneSizes":{"json-two-pane":[320,680]}},"editor":{"jsonFontSize":16}}
-    }"#,
+        profile.join("mootool-next.json"),
+        serde_json::json!({"settings":{
+            "vault":{"jsonPath":source},
+            "layout":{"paneSizes":{"json-two-pane":[320,680]}},
+            "editor":{"jsonFontSize":16}
+        }})
+        .to_string(),
     )
     .map_err(|error| error.to_string())?;
-    let result = import_electron_fixture(app, fixture.path(), |items| {
+    let result = import_electron_fixture(app, &profile, |items| {
         items.settings == 1 && items.vault_files == 1 && items.vault_folders == 2
     })?;
     let vault = app.state::<VaultRepository>();
@@ -2669,11 +2697,18 @@ fn import_fixture(
     expected: impl FnOnce(&ProductImportCounts) -> bool,
 ) -> Result<ProductImportResult, String> {
     let source = fixture.to_string_lossy().into_owned();
+    let locations = if product == ProductImportSource::NextElectron {
+        super::product_import::get_electron_import_locations(source.clone())
+            .map_err(|error| error.to_string())?
+    } else {
+        None
+    };
     let preview = super::product_import::preview_product_import(
         app.clone(),
         app.state(),
         product,
         source.clone(),
+        locations.clone(),
     )
     .map_err(|error| error.to_string())?;
     require(
@@ -2684,10 +2719,10 @@ fn import_fixture(
         app.clone(),
         app.state(),
         app.state(),
-        app.state(),
         product,
         source,
         preview.fingerprint,
+        locations,
     )
     .map_err(|error| error.to_string())
 }

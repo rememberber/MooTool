@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react'
 import { localDataApi } from '../platform/api/localDataApi'
+import { useProductImportRevision } from '../platform/api/useProductImportRevision'
 
 export type ToolDraftKind = 'regex' | 'calculator'
 
@@ -43,32 +44,35 @@ export function useStoredToolDraft<T extends object>(kind: ToolDraftKind, normal
   const [draft, setDraft] = useState(() => normalize(initial))
   const [ready, setReady] = useState(Boolean(initial))
   const edited = useRef(false)
-  const loadFailed = useRef(false)
+  const importRevision = useProductImportRevision()
+  const restored = useRef(false)
 
   useEffect(() => {
-    if (initial) return
+    if (initial || edited.current || restored.current) return
     let alive = true
     void localDataApi.getToolDraft(kind).then(raw => {
       if (!alive || edited.current) return
       const saved = readLocal(kind) ?? readObject(raw)
-      if (saved) setDraft(normalize(saved))
+      if (!saved) return
+      restored.current = true
+      setDraft(normalize(saved))
     }).catch(() => {
-      // Never overwrite a draft with the defaults after an unsuccessful read.
-      if (alive) loadFailed.current = true
+      // Leave the editor untouched. A subsequent import can retry the read.
     }).finally(() => {
       if (alive) setReady(true)
     })
     return () => { alive = false }
-  }, [kind, initial, normalize])
+  }, [importRevision, kind, initial, normalize])
 
   useLayoutEffect(() => {
-    if (!edited.current && (!ready || loadFailed.current)) return
+    // Example content must not reserve a SQLite row and block a later import.
+    if (!edited.current && !initial && !restored.current) return
     const value = JSON.stringify(draft)
     try {
       window.localStorage.setItem(`mootool.${kind}.draft`, value)
     } catch { /* SQLite can still store the draft when WebView storage is full. */ }
-    void saveLatest(kind, value)
-  }, [draft, kind, ready])
+    if (edited.current || initial) void saveLatest(kind, value)
+  }, [draft, initial, kind])
 
   function update(action: SetStateAction<T>) {
     edited.current = true

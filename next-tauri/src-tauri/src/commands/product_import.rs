@@ -44,6 +44,7 @@ use crate::{
     },
 };
 
+mod electron_paths;
 mod json_vault;
 mod quick_notes;
 
@@ -602,7 +603,7 @@ impl SafeSettingsPatch {
 
 struct ScannedSource {
     preview: ProductImportPreview,
-    source_paths: [PathBuf; 4],
+    source_paths: [PathBuf; 5],
     records: ProductImportRecords,
     settings_patch: SafeSettingsPatch,
     json_vault: json_vault::VaultSource,
@@ -620,13 +621,35 @@ pub fn get_default_java_import_directory(app: tauri::AppHandle) -> AppResult<Str
 }
 
 #[tauri::command]
+pub fn get_electron_import_locations(
+    source_directory: String,
+) -> AppResult<Option<ProductImportLocations>> {
+    let root = resolve_source_root(&source_directory)?;
+    let file = root.join("mootool-next.json");
+    let contents = read_import_settings(&file, super::backup::MAX_SETTINGS_BYTES)?;
+    Ok(electron_paths::configured(
+        &root,
+        &file,
+        contents.as_deref(),
+    )?)
+}
+
+#[tauri::command]
 pub fn preview_product_import(
     app: tauri::AppHandle,
     local_data: tauri::State<'_, LocalDataRepository>,
     source_product: ProductImportSource,
     source_directory: String,
+    electron_locations: Option<ProductImportLocations>,
 ) -> AppResult<ProductImportPreview> {
-    Ok(scan_product_source(&app, &local_data, source_product, &source_directory)?.preview)
+    Ok(scan_product_source(
+        &app,
+        &local_data,
+        source_product,
+        &source_directory,
+        electron_locations.as_ref(),
+    )?
+    .preview)
 }
 
 #[tauri::command]
@@ -634,12 +657,19 @@ pub fn run_product_import(
     app: tauri::AppHandle,
     local_data: tauri::State<'_, LocalDataRepository>,
     settings: tauri::State<'_, SettingsRepository>,
-    vault: tauri::State<'_, VaultRepository>,
     source_product: ProductImportSource,
     source_directory: String,
     expected_fingerprint: String,
+    electron_locations: Option<ProductImportLocations>,
 ) -> AppResult<ProductImportResult> {
-    let mut source = scan_product_source(&app, &local_data, source_product, &source_directory)?;
+    let vault = app.state::<VaultRepository>();
+    let mut source = scan_product_source(
+        &app,
+        &local_data,
+        source_product,
+        &source_directory,
+        electron_locations.as_ref(),
+    )?;
     if !is_valid_fingerprint(&expected_fingerprint)
         || source.preview.fingerprint != expected_fingerprint
     {
@@ -792,6 +822,11 @@ pub fn run_product_import(
     ) {
         tracing::warn!(error = %error, "import completed but local-data event could not be emitted");
     }
+    if imported.operation_history > 0
+        && let Err(error) = app.emit(super::history::HISTORY_CHANGED_EVENT, ())
+    {
+        tracing::warn!(%error, "import completed but operation history event could not be emitted");
+    }
     if installed.vault_path.is_some()
         && let Err(error) = app.emit(
             VAULT_CHANGED_EVENT,
@@ -842,6 +877,7 @@ fn scan_product_source(
     local_data: &LocalDataRepository,
     source_product: ProductImportSource,
     requested_directory: &str,
+    electron_locations: Option<&ProductImportLocations>,
 ) -> Result<ScannedSource, String> {
     let root = resolve_source_root(requested_directory)?;
     let settings = app.state::<SettingsRepository>().snapshot();
@@ -856,12 +892,13 @@ fn scan_product_source(
         destinations.push(root);
     }
     let home = app.path().home_dir().ok();
-    let mut scan = scan_resolved_source(
+    let mut scan = scan_with_locations(
         &root,
         local_data,
         source_product,
         home.as_deref(),
         &destinations,
+        electron_locations,
     )?;
     let interaction = &scan.settings_patch.interaction_preferences;
     if (interaction.search.is_some() || interaction.settings.is_some())
@@ -872,6 +909,7 @@ fn scan_product_source(
     Ok(scan)
 }
 
+#[cfg(test)]
 fn scan_resolved_source(
     root: &Path,
     local_data: &LocalDataRepository,
@@ -879,6 +917,20 @@ fn scan_resolved_source(
     home: Option<&Path>,
     destinations: &[PathBuf],
 ) -> Result<ScannedSource, String> {
+    scan_with_locations(root, local_data, source_product, home, destinations, None)
+}
+
+fn scan_with_locations(
+    root: &Path,
+    local_data: &LocalDataRepository,
+    source_product: ProductImportSource,
+    home: Option<&Path>,
+    destinations: &[PathBuf],
+    electron_locations: Option<&ProductImportLocations>,
+) -> Result<ScannedSource, String> {
+    if electron_locations.is_some() && source_product != ProductImportSource::NextElectron {
+        return Err("Electron locations require an Electron source".into());
+    }
     independent_imports(destinations, &[root.to_path_buf()])?;
     let settings_path = match source_product {
         ProductImportSource::Java => root.join("config").join("config.setting"),
@@ -897,45 +949,55 @@ fn scan_resolved_source(
         .filter(|_| source_product == ProductImportSource::Java)
         .map(|bytes| parse_sectioned_settings(&String::from_utf8_lossy(bytes)))
         .unwrap_or_default();
-    let [database_path, quick_note_root, vault_root] = match source_product {
-        ProductImportSource::Java => [
-            java_source_directory(root, home, &java_settings, "func.advanced.dbFilePath", "")?
-                .join("MooTool.db"),
-            java_source_directory(
+    let [database_path, quick_note_root, vault_root, image_root] =
+        match (source_product, electron_locations) {
+            (ProductImportSource::Java, _) => [
+                java_source_directory(root, home, &java_settings, "func.advanced.dbFilePath", "")?
+                    .join("MooTool.db"),
+                java_source_directory(
+                    root,
+                    home,
+                    &java_settings,
+                    "func.quickNote.quickNoteVaultPath",
+                    "quick-notes",
+                )?,
+                java_source_directory(
+                    root,
+                    home,
+                    &java_settings,
+                    "func.jsonBeauty.jsonBeautyVaultPath",
+                    "json-beauty",
+                )?,
+                root.join("images"),
+            ],
+            (ProductImportSource::NextElectron, Some(approved)) => electron_paths::approved_paths(
                 root,
-                home,
-                &java_settings,
-                "func.quickNote.quickNoteVaultPath",
-                "quick-notes",
+                &settings_path,
+                settings_bytes.as_deref(),
+                approved,
             )?,
-            java_source_directory(
-                root,
-                home,
-                &java_settings,
-                "func.jsonBeauty.jsonBeautyVaultPath",
-                "json-beauty",
-            )?,
-        ],
-        ProductImportSource::NextElectron => [
-            electron_source_file(root, "database", "MooToolNext.db")?,
-            root.join("quick-notes"),
-            root.join("json-vault"),
-        ],
-    };
+            (ProductImportSource::NextElectron, None) => [
+                electron_source_file(root, "database", "MooToolNext.db")?,
+                root.join("quick-notes"),
+                root.join("json-vault"),
+                root.join("images"),
+            ],
+        };
     let source_paths = [
         root.to_path_buf(),
         database_path,
         quick_note_root,
         vault_root,
+        image_root,
     ];
-    let [_, database_path, quick_note_root, vault_root] = &source_paths;
+    let [_, database_path, quick_note_root, vault_root, image_root] = &source_paths;
     independent_imports(destinations, &source_paths[1..])?;
-    let source_locations =
-        (source_product == ProductImportSource::Java).then(|| ProductImportLocations {
-            database: database_path.display().to_string(),
-            quick_notes: quick_note_root.display().to_string(),
-            json_vault: vault_root.display().to_string(),
-        });
+    let source_locations = Some(ProductImportLocations {
+        database: database_path.display().to_string(),
+        quick_notes: quick_note_root.display().to_string(),
+        json_vault: vault_root.display().to_string(),
+        images: image_root.display().to_string(),
+    });
     let has_database_migration_marker = |root: &Path| {
         source_product == ProductImportSource::Java
             && root
@@ -952,7 +1014,7 @@ fn scan_resolved_source(
     let mut quick_notes = quick_notes::scan(quick_note_root)?;
     let mut json_vault = json_vault::scan(vault_root, source_product)?;
     let image_files = collect_files(
-        &root.join("images"),
+        image_root,
         &["png", "jpg", "jpeg", "webp", "gif", "bmp"],
         MAX_IMAGE_BYTES,
     )?;
@@ -1331,6 +1393,17 @@ fn scan_resolved_source(
     }
     if !database_found {
         warnings.push("databaseNotFound".into());
+    }
+    if electron_locations.is_some() {
+        for (directory, warning) in [
+            (quick_note_root, "quickNotesNotFound"),
+            (vault_root, "jsonVaultNotFound"),
+            (image_root, "imagesNotFound"),
+        ] {
+            if !directory.is_dir() {
+                warnings.push(warning.into());
+            }
+        }
     }
     if !settings_found {
         warnings.push("settingsNotFound".into());
@@ -3297,6 +3370,7 @@ mod tests {
                 database: database.display().to_string(),
                 quick_notes: notes.display().to_string(),
                 json_vault: vault.display().to_string(),
+                images: root.join("images").display().to_string(),
             })
         );
         assert!(scanned.preview.database_found);

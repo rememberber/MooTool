@@ -364,6 +364,7 @@ pub fn run() {
             commands::backup::get_backup_info,
             commands::backup::open_backup_location,
             commands::product_import::get_default_java_import_directory,
+            commands::product_import::get_electron_import_locations,
             commands::product_import::preview_product_import,
             commands::product_import::run_product_import,
             commands::tool_webview::get_tool_webview_snapshot,

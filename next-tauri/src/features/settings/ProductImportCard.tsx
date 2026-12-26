@@ -4,6 +4,7 @@ import { useI18n } from '../../app/i18n'
 import { productImportApi } from '../../platform/api/productImportApi'
 import type {
   ProductImportCounts,
+  ProductImportLocations,
   ProductImportPreview,
   ProductImportResult,
   ProductImportSource
@@ -22,6 +23,8 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
   const dialog = useDesktopDialog()
   const [phase, setPhase] = useState<ImportPhase>('idle')
   const [preview, setPreview] = useState<ProductImportPreview>()
+  const [scope, setScope] = useState<{ directory: string; locations?: ProductImportLocations }>()
+  const [approvedLocations, setApprovedLocations] = useState<ProductImportLocations>()
   const [result, setResult] = useState<ProductImportResult>()
   const [status, setStatus] = useState('')
   const [javaDirectory, setJavaDirectory] = useState<string>()
@@ -40,6 +43,8 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
 
   function clearPreview(): void {
     setStatus('')
+    setScope(undefined)
+    setApprovedLocations(undefined)
     setPreview(undefined)
     setResult(undefined)
   }
@@ -61,15 +66,36 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
     }
   }
 
-  async function scanSource(sourceProduct: ProductImportSource, sourceDirectory?: string): Promise<void> {
+  async function scanSource(
+    sourceProduct: ProductImportSource,
+    sourceDirectory?: string,
+    approved?: ProductImportLocations
+  ): Promise<void> {
     if (busy) return
     setPhase(sourceDirectory === undefined ? 'choosing' : 'scanning')
     try {
       const directory = sourceDirectory ?? await productImportApi.chooseSourceDirectory()
       if (!directory) return
       setPhase('scanning')
-      clearPreview()
-      setPreview(await productImportApi.preview(sourceProduct, directory))
+      if (sourceProduct === 'nextElectron' && !sourceDirectory) {
+        clearPreview()
+        try {
+          const locations = await productImportApi.getElectronImportLocations(directory)
+          if (locations) {
+            setScope({ directory, locations })
+            return
+          }
+        } catch {
+          setScope({ directory })
+          return
+        }
+      } else if (sourceProduct === 'java') {
+        clearPreview()
+      }
+      setStatus('')
+      const next = await productImportApi.preview(sourceProduct, directory, approved)
+      setApprovedLocations(approved)
+      setPreview(next)
     } catch (cause) {
       setStatus(`${t('settings.importScanFailed')}: ${errorMessage(cause, 'settings.product-import.preview')}`)
     } finally {
@@ -78,7 +104,7 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
   }
 
   async function runImport(): Promise<void> {
-    if (!preview || preview.alreadyImported) return
+    if (busy || !preview || preview.alreadyImported) return
     const product = preview.sourceProduct === 'java'
       ? t('settings.importJavaName')
       : t('settings.importElectronName')
@@ -89,7 +115,8 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
       const next = await productImportApi.run(
         preview.sourceProduct,
         preview.sourceDirectory,
-        preview.fingerprint
+        preview.fingerprint,
+        approvedLocations
       )
       setResult(next)
       setPreview({ ...next.preview, alreadyImported: true })
@@ -132,6 +159,27 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
         {(phase === 'scanning' || phase === 'importing') && <span><RotateCw className="spin" />{phase === 'scanning' ? t('settings.importScanning') : t('settings.importRunning')}</span>}
       </div>
 
+      {scope && !preview && (
+        <div className="settings-import-scope">
+          <strong>{t('settings.importScope')}</strong>
+          <code>{scope.directory}</code>
+          <span>{t(scope.locations ? 'settings.importScopeBody' : 'settings.importScopeUnavailable')}</span>
+          {scope.locations && <ImportLocations locations={scope.locations} />}
+          <div className="settings-import-actions">
+            {scope.locations && (
+              <button className="primary-button" type="button" disabled={busy}
+                onClick={() => void scanSource('nextElectron', scope.directory, scope.locations)}>
+                {t('settings.importScanConfigured')}
+              </button>
+            )}
+            <button className="secondary-button" type="button" disabled={busy}
+              onClick={() => void scanSource('nextElectron', scope.directory)}>
+              {t('settings.importScanSelected')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {preview && (
         <div className="settings-import-preview">
           <header>
@@ -141,12 +189,13 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
             </div>
             <span>{t('settings.importItemCount', { count: preview.totalItems })}</span>
           </header>
-          {preview.sourceLocations && (
-            <dl className="settings-import-locations">
-              <dt>{t('settings.importSourceDatabase')}</dt><dd><code>{preview.sourceLocations.database}</code></dd>
-              <dt>{t('settings.importSourceQuickNotes')}</dt><dd><code>{preview.sourceLocations.quickNotes}</code></dd>
-              <dt>{t('settings.importSourceJsonVault')}</dt><dd><code>{preview.sourceLocations.jsonVault}</code></dd>
-            </dl>
+          {preview.sourceLocations && <ImportLocations locations={preview.sourceLocations} />}
+          {scope && !result && (
+            <button className="secondary-button" type="button" disabled={busy} onClick={() => {
+              setPreview(undefined)
+              setApprovedLocations(undefined)
+              setStatus('')
+            }}>{t('settings.importChangeScope')}</button>
           )}
           <div className="settings-import-counts">
             {entries.length
@@ -189,6 +238,18 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
   )
 }
 
+function ImportLocations({ locations }: { locations: ProductImportLocations }) {
+  const { t } = useI18n()
+  return (
+    <dl className="settings-import-locations">
+      <dt>{t('settings.importSourceDatabase')}</dt><dd><code>{locations.database}</code></dd>
+      <dt>{t('settings.importSourceQuickNotes')}</dt><dd><code>{locations.quickNotes}</code></dd>
+      <dt>{t('settings.importSourceJsonVault')}</dt><dd><code>{locations.jsonVault}</code></dd>
+      {locations.images && <><dt>{t('settings.importSourceImages')}</dt><dd><code>{locations.images}</code></dd></>}
+    </dl>
+  )
+}
+
 type CountKey = keyof ProductImportCounts
 
 function countEntries(counts: ProductImportCounts): Array<[CountKey, number]> {
@@ -214,6 +275,9 @@ function warningText(warning: string, t: ReturnType<typeof useI18n>['t']): strin
     invalidToolDraft: 'settings.importWarningInvalidToolDraft',
     missingDataOnly: 'settings.importWarningMissingDataOnly',
     sourceRemainsReadOnly: 'settings.importWarningReadOnly',
+    quickNotesNotFound: 'settings.importWarningMissingNotes',
+    jsonVaultNotFound: 'settings.importWarningMissingVault',
+    imagesNotFound: 'settings.importWarningMissingImages',
     databaseNotFound: 'settings.importWarningDatabase',
     settingsNotFound: 'settings.importWarningSettings'
   }

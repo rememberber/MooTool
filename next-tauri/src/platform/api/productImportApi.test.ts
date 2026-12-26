@@ -29,6 +29,21 @@ describe('product import API adapter', () => {
     ])
   })
 
+  it('passes the same explicit Electron locations to both scans', async () => {
+    const locations = { database: '/data/MooToolNext.db', images: '/data/images', quickNotes: '/notes', jsonVault: '/json' }
+    const invoke = vi.fn().mockResolvedValueOnce(locations)
+    const api = createProductImportApi(invoke)
+    await expect(api.getElectronImportLocations('/profile')).resolves.toEqual(locations)
+    await api.preview('nextElectron', '/profile', locations)
+    await api.run('nextElectron', '/profile', 'fingerprint', locations)
+    const args = { sourceDirectory: '/profile', sourceProduct: 'nextElectron', electronLocations: locations }
+    expect(invoke.mock.calls).toEqual([
+      ['get_electron_import_locations', { sourceDirectory: '/profile' }],
+      ['preview_product_import', args],
+      ['run_product_import', { ...args, expectedFingerprint: 'fingerprint' }]
+    ])
+  })
+
   it('ignores multi-selection results at the directory boundary', async () => {
     const api = createProductImportApi(vi.fn(), vi.fn().mockResolvedValue(['/one', '/two']))
     await expect(api.chooseSourceDirectory()).resolves.toBeNull()
