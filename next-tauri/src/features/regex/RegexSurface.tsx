@@ -1,3 +1,4 @@
+import { useSettings } from '../settings/SettingsProvider'
 import {
   Copy,
   Eraser,
@@ -9,7 +10,7 @@ import {
 import { useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { javaRegexApi } from '../../platform/api/javaRegexApi'
 import { settingsApi } from '../../platform/api/settingsApi'
 import { DiffCodeEditor, type DiffEditorDecoration, type DiffEditorHandle } from '../../shared/DiffCodeEditor'
@@ -41,7 +42,15 @@ import './regexWorkspace.css'
 
 type RegexTab = 'test' | 'common'
 
-export function RegexSurface({ active = true }: { active?: boolean }) {
+type RegexProps = { active?: boolean }
+
+export function RegexSurface(props: RegexProps) {
+  const { workspace } = useSettings()
+  return workspace ? <RegexSurfaceWorkspace key={workspace.key} {...props} /> : null
+}
+
+function RegexSurfaceWorkspace({ active = true }: RegexProps) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(regexMessages)
   const panelId = useId()
   const toast = useToast()

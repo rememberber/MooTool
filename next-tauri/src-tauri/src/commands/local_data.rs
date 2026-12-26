@@ -464,11 +464,20 @@ fn now_millis() -> i64 {
 }
 
 #[tauri::command]
+pub fn get_local_data_workspace(
+    repository: tauri::State<'_, LocalDataRepository>,
+) -> AppResult<crate::repositories::local_data::DataWorkspace> {
+    Ok(repository.workspace()?)
+}
+
+#[tauri::command]
 pub fn list_func_history(
     repository: tauri::State<'_, LocalDataRepository>,
     func_type: String,
     keyword: Option<String>,
+    workspace: Option<String>,
 ) -> AppResult<Vec<FuncHistoryRecord>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.list_func_history(&func_type, keyword.as_deref().unwrap_or(""))?)
 }
 
@@ -476,7 +485,9 @@ pub fn list_func_history(
 pub fn save_func_history(
     repository: tauri::State<'_, LocalDataRepository>,
     input: SaveFuncHistoryInput,
+    workspace: Option<String>,
 ) -> AppResult<Option<FuncHistoryRecord>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.save_func_history(input)?)
 }
 
@@ -484,7 +495,9 @@ pub fn save_func_history(
 pub fn delete_func_history(
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
+    workspace: Option<String>,
 ) -> AppResult<bool> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.delete_func_history(id)?)
 }
 
@@ -492,7 +505,9 @@ pub fn delete_func_history(
 pub fn clear_func_history(
     repository: tauri::State<'_, LocalDataRepository>,
     func_type: String,
+    workspace: Option<String>,
 ) -> AppResult<usize> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.clear_func_history(&func_type)?)
 }
 
@@ -500,7 +515,9 @@ pub fn clear_func_history(
 pub fn list_favorite_folders(
     repository: tauri::State<'_, LocalDataRepository>,
     kind: String,
+    workspace: Option<String>,
 ) -> AppResult<Vec<FavoriteFolder>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.list_favorite_folders(&kind)?)
 }
 
@@ -509,7 +526,9 @@ pub fn create_favorite_folder(
     repository: tauri::State<'_, LocalDataRepository>,
     kind: String,
     title: String,
+    workspace: Option<String>,
 ) -> AppResult<FavoriteFolder> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.create_favorite_folder(&kind, &title)?)
 }
 
@@ -518,7 +537,9 @@ pub fn rename_favorite_folder(
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
     title: String,
+    workspace: Option<String>,
 ) -> AppResult<FavoriteFolder> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.rename_favorite_folder(id, &title)?)
 }
 
@@ -526,7 +547,9 @@ pub fn rename_favorite_folder(
 pub fn delete_favorite_folder(
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
+    workspace: Option<String>,
 ) -> AppResult<()> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.delete_favorite_folder(id)?)
 }
 
@@ -535,7 +558,9 @@ pub fn list_named_favorites(
     repository: tauri::State<'_, LocalDataRepository>,
     kind: String,
     folder_id: Option<i64>,
+    workspace: Option<String>,
 ) -> AppResult<Vec<NamedFavorite>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.list_named_favorites(&kind, folder_id)?)
 }
 
@@ -543,7 +568,9 @@ pub fn list_named_favorites(
 pub fn save_named_favorite(
     repository: tauri::State<'_, LocalDataRepository>,
     input: SaveNamedFavoriteInput,
+    workspace: Option<String>,
 ) -> AppResult<NamedFavorite> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.save_named_favorite(input)?)
 }
 
@@ -551,7 +578,9 @@ pub fn save_named_favorite(
 pub fn delete_named_favorite(
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
+    workspace: Option<String>,
 ) -> AppResult<bool> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.delete_named_favorite(id)?)
 }
 
@@ -560,7 +589,9 @@ pub fn move_named_favorite(
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
     direction: i64,
+    workspace: Option<String>,
 ) -> AppResult<()> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.move_named_favorite(id, direction)?)
 }
 
@@ -568,7 +599,9 @@ pub fn move_named_favorite(
 pub fn get_tool_draft(
     repository: tauri::State<'_, LocalDataRepository>,
     kind: String,
+    workspace: Option<String>,
 ) -> AppResult<Option<String>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.get_tool_draft(&kind)?)
 }
 
@@ -577,7 +610,9 @@ pub fn save_tool_draft(
     repository: tauri::State<'_, LocalDataRepository>,
     kind: String,
     value: String,
+    workspace: Option<String>,
 ) -> AppResult<()> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.save_tool_draft(&kind, &value)?)
 }
 
@@ -617,7 +652,9 @@ pub fn list_host_profiles(
     repository: tauri::State<'_, LocalDataRepository>,
     keyword: Option<String>,
     include_content: Option<bool>,
+    workspace: Option<String>,
 ) -> AppResult<Vec<HostProfile>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.list_host_profiles(
         keyword.as_deref().unwrap_or(""),
         include_content.unwrap_or(true),
@@ -629,7 +666,9 @@ pub fn save_host_profile(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     profile: SaveHostProfileInput,
+    workspace: Option<String>,
 ) -> AppResult<HostProfile> {
+    let repository = repository.for_workspace(workspace);
     let saved = repository.save_host_profile(profile)?;
     emit_changed(&app, "host")?;
     let _ = crate::commands::desktop::refresh_tray(&app);
@@ -641,7 +680,9 @@ pub fn delete_host_profile(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
+    workspace: Option<String>,
 ) -> AppResult<bool> {
+    let repository = repository.for_workspace(workspace);
     let deleted = repository.delete_host_profile(id)?;
     if deleted {
         emit_changed(&app, "host")?;
@@ -654,7 +695,9 @@ pub fn delete_host_profile(
 pub fn list_translation_words(
     repository: tauri::State<'_, LocalDataRepository>,
     keyword: Option<String>,
+    workspace: Option<String>,
 ) -> AppResult<Vec<TranslationWord>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.list_translation_words(keyword.as_deref().unwrap_or(""))?)
 }
 
@@ -663,7 +706,9 @@ pub fn save_translation_word(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     word: SaveTranslationWordInput,
+    workspace: Option<String>,
 ) -> AppResult<TranslationWord> {
+    let repository = repository.for_workspace(workspace);
     let saved = repository.save_translation_word(word)?;
     emit_changed(&app, "translation-word")?;
     Ok(saved)
@@ -674,7 +719,9 @@ pub fn delete_translation_word(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
+    workspace: Option<String>,
 ) -> AppResult<bool> {
+    let repository = repository.for_workspace(workspace);
     let deleted = repository.delete_translation_word(id)?;
     if deleted {
         emit_changed(&app, "translation-word")?;
@@ -686,7 +733,9 @@ pub fn delete_translation_word(
 pub fn list_translation_history(
     repository: tauri::State<'_, LocalDataRepository>,
     keyword: Option<String>,
+    workspace: Option<String>,
 ) -> AppResult<Vec<TranslationHistory>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.list_translation_history(keyword.as_deref().unwrap_or(""))?)
 }
 
@@ -695,7 +744,9 @@ pub fn delete_translation_history(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
+    workspace: Option<String>,
 ) -> AppResult<bool> {
+    let repository = repository.for_workspace(workspace);
     let deleted = repository.delete_translation_history(id)?;
     if deleted {
         emit_changed(&app, "translation-history")?;
@@ -707,7 +758,9 @@ pub fn delete_translation_history(
 pub fn clear_translation_history(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
+    workspace: Option<String>,
 ) -> AppResult<usize> {
+    let repository = repository.for_workspace(workspace);
     let deleted = repository.clear_translation_history()?;
     if deleted > 0 {
         emit_changed(&app, "translation-history")?;

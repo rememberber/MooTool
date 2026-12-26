@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../app/i18n'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { credentialApi } from '../../platform/api/credentialApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import { translationApi } from '../../platform/api/translationApi'
 import type { SaveTranslationWordInput, TranslationHistory } from '../../platform/contracts/localData'
@@ -81,15 +81,18 @@ function RecordConfirmation({ message, label, onClose, onConfirm }: {
   </ToolDialog>
 }
 
-export function TranslationWordBook({ provider, timeoutMs, onApply, onSaved }: {
+export function TranslationWordBook({ provider, timeoutMs, onApply, onSaved, initialDraft, rememberDraft }: {
+  initialDraft?: SaveTranslationWordInput
+  rememberDraft(draft?: SaveTranslationWordInput): void
   provider: TranslationProvider
   timeoutMs: number
   onApply(word: SaveTranslationWordInput): void
   onSaved(): void
 }) {
   const { t, locale } = useLocalizedMessages(translationMessages)
+  const localDataApi = useWorkspaceData()
   const { items, query, loading, error: searchError, search, refresh } = useTranslationCollection(localDataApi.listTranslationWords)
-  const [draft, setDraft] = useState<SaveTranslationWordInput>()
+  const [draft, setDraft] = useState<SaveTranslationWordInput | undefined>(initialDraft)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState<number>()
@@ -116,11 +119,14 @@ export function TranslationWordBook({ provider, timeoutMs, onApply, onSaved }: {
 
   function edit(patch: Partial<SaveTranslationWordInput>) {
     if (!word) return
-    setDraft((current) => ({ ...(current ?? word), ...patch }))
+    const next = { ...word, ...patch }
+    setDraft(next)
+    rememberDraft(next)
   }
 
   async function save(current: SaveTranslationWordInput) {
     setDraft(await localDataApi.saveTranslationWord(current))
+    rememberDraft()
     refresh()
     onSaved()
   }
@@ -146,6 +152,7 @@ export function TranslationWordBook({ provider, timeoutMs, onApply, onSaved }: {
     void run(async () => {
       await localDataApi.deleteTranslationWord(id)
       setDraft(undefined)
+      rememberDraft()
       refresh((item) => item.id === id)
     })
   }
@@ -156,12 +163,13 @@ export function TranslationWordBook({ provider, timeoutMs, onApply, onSaved }: {
       <TranslationSearch label={t('search.words')} value={query} onChange={search} />
       <div className="translation-record-list" aria-busy={loading}>
         {items.map((item) => <button className={word?.id === item.id ? 'translation-record translation-record--active' : 'translation-record'}
-          type="button" key={item.id} disabled={busy} aria-pressed={word?.id === item.id} onClick={() => { setDraft(item); setError('') }}>
+          type="button" key={item.id} disabled={busy} aria-pressed={word?.id === item.id} onClick={() => { rememberDraft(); setDraft(item); setError('') }}>
           <strong>{item.sourceText}</strong><span>{item.targetText}</span>
         </button>)}
       </div>
       <footer>
         <button className="icon-button" type="button" aria-label={t('action.new')} disabled={busy} onClick={() => {
+          rememberDraft()
           setDraft({ sourceText: '', targetText: '', sourceLang: 'auto', targetLang: 'zh-CN', remark: '' })
           setError('')
         }}><Plus size={14} /></button>
@@ -203,6 +211,7 @@ export function TranslationWordBook({ provider, timeoutMs, onApply, onSaved }: {
 
 export function TranslationHistoryPanel({ onApply }: { onApply(item: TranslationHistory): void }) {
   const { t, locale } = useLocalizedMessages(translationMessages)
+  const localDataApi = useWorkspaceData()
   const { items, query, loading, error: searchError, search, refresh } = useTranslationCollection(localDataApi.listTranslationHistory)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)

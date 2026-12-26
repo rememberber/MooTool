@@ -114,6 +114,7 @@ pub async fn translate_text(
     (request.source_lang, request.target_lang) =
         normalize_language_pair(&request.source_lang, &request.target_lang);
     validate_request(&request)?;
+    let repository = repository.for_workspace(Some(repository.workspace()?.key));
     let cancelled = manager.register(&request.request_id)?;
     let request_id = request.request_id.clone();
     let source_text = request.text.clone();

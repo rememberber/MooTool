@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 pub const BACKUP_FORMAT_VERSION: u32 = 3;
 pub const LEGACY_BACKUP_FORMAT_VERSION: u32 = 2;
 pub const BACKUP_PRODUCT_ID: &str = "com.rememberber.mootool.next.tauri";
-pub const DATABASE_SCHEMA_VERSION: u32 = 16;
+pub const DATABASE_SCHEMA_VERSION: u32 = 17;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

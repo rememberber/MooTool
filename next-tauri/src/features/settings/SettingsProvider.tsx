@@ -8,6 +8,7 @@ import {
   useState,
   type PropsWithChildren
 } from 'react'
+import { getDataWorkspace, onDatabaseRestored, type DataWorkspace } from '../../platform/api/dataWorkspace'
 import { settingsApi } from '../../platform/api/settingsApi'
 import {
   defaultAppSettings,
@@ -22,6 +23,7 @@ import { useWindowMaterial } from './useWindowMaterial'
 import type { WindowMaterialStatus } from '../../platform/contracts/windowMaterial'
 
 interface SettingsContextValue {
+  workspace: DataWorkspace | undefined
   materialStatus: WindowMaterialStatus | null
   settings: AppSettings
   ready: boolean
@@ -35,6 +37,7 @@ const SettingsContext = createContext<SettingsContextValue | undefined>(undefine
 
 export function SettingsProvider({ children }: PropsWithChildren) {
   const [settings, setSettings] = useState(defaultAppSettings)
+  const [workspace, setWorkspace] = useState<DataWorkspace>()
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const settingsRef = useRef(settings)
@@ -73,6 +76,28 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       unlisten?.()
     }
   }, [accept])
+
+  useEffect(() => {
+    if (!ready) return
+    let disposed = false
+    let version = 0
+    const refresh = () => {
+      const request = ++version
+      void getDataWorkspace(settings.data.directory).then(next => {
+        if (!disposed && request === version) setWorkspace(next)
+      }).catch(cause => {
+        if (!disposed && request === version) setError(errorMessage(cause))
+      })
+    }
+    const subscription = onDatabaseRestored(refresh)
+    void subscription.catch(cause => {
+      if (!disposed) setError(errorMessage(cause))
+    }).finally(() => { if (!disposed) refresh() })
+    return () => {
+      disposed = true
+      void subscription.then(stop => stop()).catch(() => undefined)
+    }
+  }, [ready, settings.data.directory])
 
   useEffect(() => applyDocumentAppearance(settings), [settings])
 
@@ -124,13 +149,14 @@ export function SettingsProvider({ children }: PropsWithChildren) {
   const materialStatus = useWindowMaterial(ready, settings.appearance.windowMaterial)
   const value = useMemo<SettingsContextValue>(() => ({
     materialStatus,
+    workspace,
     settings,
     ready,
     error,
     save,
     updateCommandPalette,
     reset
-  }), [error, materialStatus, ready, reset, save, settings, updateCommandPalette])
+  }), [error, materialStatus, ready, reset, save, settings, updateCommandPalette, workspace])
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
 }

@@ -2,7 +2,7 @@ import { History, Play, Star } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import type { AppLanguage } from '../../platform/contracts/settings'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -55,6 +55,7 @@ const timezones = [
 ]
 
 export function CronSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t, locale } = useLocalizedMessages(cronMessages)
   const fieldLabels = {
     second: t('field.second'), minute: t('field.minute'), hour: t('field.hour'), day: t('field.day'),

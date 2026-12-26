@@ -1,38 +1,49 @@
 import { invoke } from '@tauri-apps/api/core'
+import { workspaceInvoke } from './dataWorkspace'
 import { listen } from '@tauri-apps/api/event'
 import type { HistoryApi, OperationHistory } from '../contracts/history'
 
 const HISTORY_KEY = 'mootool-next-tauri:operation-history:v1'
 
-export const historyApi: HistoryApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__
-  ? {
-      record: (entry, historyLimit) => invoke<OperationHistory>('record_operation_history', { entry, historyLimit }),
-      list: (limit) => invoke<OperationHistory[]>('list_operation_history', { limit }),
-      delete: (id) => invoke<boolean>('delete_operation_history', { id }),
-      clear: () => invoke<number>('clear_operation_history'),
-      subscribe: async (listener) => listen('mootool://operation-history-changed', listener)
-    }
-  : createBrowserHistoryApi()
+function createHistoryApi(workspace: string): HistoryApi {
+  if (typeof window === 'undefined' || !window.__TAURI_INTERNALS__) {
+    return createBrowserHistoryApi(workspace ? HISTORY_KEY + ':' + workspace : HISTORY_KEY)
+  }
+  const send = workspace ? workspaceInvoke(workspace) : invoke
+  return {
+    record: (entry, historyLimit) => send<OperationHistory>('record_operation_history', { entry, historyLimit }),
+    list: (limit) => send<OperationHistory[]>('list_operation_history', { limit }),
+    delete: (id) => send<boolean>('delete_operation_history', { id }),
+    clear: () => send<number>('clear_operation_history'),
+    subscribe: async (listener) => listen('mootool://operation-history-changed', listener)
+  }
+}
 
-function createBrowserHistoryApi(): HistoryApi {
+export const historyApi = createHistoryApi('')
+
+export function workspaceHistoryApi(key: string): HistoryApi {
+  return key ? createHistoryApi(key) : historyApi
+}
+
+function createBrowserHistoryApi(key: string): HistoryApi {
   const notify = () => window.dispatchEvent(new Event('mootool-preview-history'))
   return {
     record: async (entry, historyLimit) => {
-      write([entry, ...read().filter((item) => item.id !== entry.id)].slice(0, historyLimit))
+      write(key, [entry, ...read(key).filter((item) => item.id !== entry.id)].slice(0, historyLimit))
       notify()
       return entry
     },
-    list: async (limit) => read().slice(0, limit),
+    list: async (limit) => read(key).slice(0, limit),
     delete: async (id) => {
-      const current = read()
+      const current = read(key)
       const next = current.filter((item) => item.id !== id)
-      write(next)
+      write(key, next)
       notify()
       return current.length !== next.length
     },
     clear: async () => {
-      const count = read().length
-      write([])
+      const count = read(key).length
+      write(key, [])
       notify()
       return count
     },
@@ -43,9 +54,9 @@ function createBrowserHistoryApi(): HistoryApi {
   }
 }
 
-function read(): OperationHistory[] {
+function read(key: string): OperationHistory[] {
   try {
-    const raw = window.localStorage.getItem(HISTORY_KEY)
+    const raw = window.localStorage.getItem(key)
     const values = raw ? JSON.parse(raw) as Partial<OperationHistory>[] : []
     return values.map(normalizeEntry).sort((left, right) => right.createdAt - left.createdAt)
   } catch {
@@ -67,6 +78,6 @@ function normalizeEntry(value: Partial<OperationHistory>): OperationHistory {
   }
 }
 
-function write(values: OperationHistory[]) {
-  window.localStorage.setItem(HISTORY_KEY, JSON.stringify(values))
+function write(key: string, values: OperationHistory[]) {
+  window.localStorage.setItem(key, JSON.stringify(values))
 }

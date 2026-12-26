@@ -1,3 +1,4 @@
+import { workspaceInvoke } from './dataWorkspace'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type {
   HttpApi,
@@ -40,109 +41,113 @@ export function createHttpApi(
   }
 }
 
-const browserApi: HttpApi = {
-  execute: async (input, onProgress) => {
-    const request = normalizeHttpDraft(input)
-    const controller = new AbortController()
-    browserControllers.set(request.requestId, controller)
-    const timeout = window.setTimeout(() => controller.abort(new Error('TIMEOUT')), request.timeoutMs)
-    const started = performance.now()
-    let result: HttpResponseData
-    try {
-      onProgress({ kind: 'started' })
-      const prepared = prepareHttpExchange(request)
-      const headers = new Headers()
-      for (const entry of request.headers.filter((item) => item.enabled && item.name.trim())) {
-        headers.set(entry.name.trim(), entry.value)
-      }
-      const cookies = request.cookies.filter((item) => item.enabled && item.name.trim())
-        .map((item) => `${item.name.trim()}=${item.value}`).join('; ')
-      if (cookies) headers.set('Cookie', cookies)
-      if (prepared.body && prepared.contentType && !headers.has('Content-Type')) headers.set('Content-Type', prepared.contentType)
-      const response = await fetch(prepared.url, {
-        method: request.method,
-        headers,
-        body: prepared.body,
-        redirect: request.followRedirects ? 'follow' : 'manual',
-        signal: controller.signal
-      })
-      onProgress({ kind: 'headers', status: response.status })
-      const declaredLength = Number(response.headers.get('content-length') || 0)
-      if (declaredLength > 10 * 1024 * 1024) throw new Error('RESPONSE_TOO_LARGE')
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('RESPONSE_TOO_LARGE')
-      const charset = /charset=([^;]+)/i.exec(response.headers.get('content-type') ?? '')?.[1]?.trim().replace(/^['"]|['"]$/g, '') || 'utf-8'
-      let rawBody: string
+function browserHttpApi(workspace = ''): HttpApi {
+  const savedKey = workspace ? SAVED_KEY + ':' + workspace : SAVED_KEY
+  const historyKey = workspace ? HISTORY_KEY + ':' + workspace : HISTORY_KEY
+  return {
+    execute: async (input, onProgress) => {
+      const request = normalizeHttpDraft(input)
+      const controller = new AbortController()
+      browserControllers.set(request.requestId, controller)
+      const timeout = window.setTimeout(() => controller.abort(new Error('TIMEOUT')), request.timeoutMs)
+      const started = performance.now()
+      let result: HttpResponseData
       try {
-        rawBody = new TextDecoder(charset).decode(bytes)
-      } catch {
-        throw new Error('INVALID_REQUEST')
+        onProgress({ kind: 'started' })
+        const prepared = prepareHttpExchange(request)
+        const headers = new Headers()
+        for (const entry of request.headers.filter((item) => item.enabled && item.name.trim())) {
+          headers.set(entry.name.trim(), entry.value)
+        }
+        const cookies = request.cookies.filter((item) => item.enabled && item.name.trim())
+          .map((item) => `${item.name.trim()}=${item.value}`).join('; ')
+        if (cookies) headers.set('Cookie', cookies)
+        if (prepared.body && prepared.contentType && !headers.has('Content-Type')) headers.set('Content-Type', prepared.contentType)
+        const response = await fetch(prepared.url, {
+          method: request.method,
+          headers,
+          body: prepared.body,
+          redirect: request.followRedirects ? 'follow' : 'manual',
+          signal: controller.signal
+        })
+        onProgress({ kind: 'headers', status: response.status })
+        const declaredLength = Number(response.headers.get('content-length') || 0)
+        if (declaredLength > 10 * 1024 * 1024) throw new Error('RESPONSE_TOO_LARGE')
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('RESPONSE_TOO_LARGE')
+        const charset = /charset=([^;]+)/i.exec(response.headers.get('content-type') ?? '')?.[1]?.trim().replace(/^['"]|['"]$/g, '') || 'utf-8'
+        let rawBody: string
+        try {
+          rawBody = new TextDecoder(charset).decode(bytes)
+        } catch {
+          throw new Error('INVALID_REQUEST')
+        }
+        const bodyText = prettyJson(rawBody)
+        onProgress({ kind: 'download', receivedBytes: bytes.byteLength })
+        result = {
+          status: response.status,
+          statusText: response.statusText,
+          finalUrl: response.url,
+          headers: [...response.headers.entries()],
+          bodyText,
+          bodyBase64: '',
+          contentType: response.headers.get('content-type') ?? '',
+          sizeBytes: bytes.byteLength,
+          truncated: false,
+          durationMs: Math.round(performance.now() - started)
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        const reason = controller.signal.reason instanceof Error ? controller.signal.reason.message : ''
+        result = browserFailure(request, httpFailureCode(`${message} ${reason}`, controller.signal.aborted), started)
+      } finally {
+        window.clearTimeout(timeout)
+        browserControllers.delete(request.requestId)
       }
-      const bodyText = prettyJson(rawBody)
-      onProgress({ kind: 'download', receivedBytes: bytes.byteLength })
-      result = {
-        status: response.status,
-        statusText: response.statusText,
-        finalUrl: response.url,
-        headers: [...response.headers.entries()],
-        bodyText,
-        bodyBase64: '',
-        contentType: response.headers.get('content-type') ?? '',
-        sizeBytes: bytes.byteLength,
-        truncated: false,
-        durationMs: Math.round(performance.now() - started)
+      // Storage quota errors must not turn a completed exchange into a network failure.
+      try {
+        recordBrowserHistory(request, result, historyKey)
+      } catch (error) {
+        console.warn('Unable to store HTTP history', error)
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      const reason = controller.signal.reason instanceof Error ? controller.signal.reason.message : ''
-      result = browserFailure(request, httpFailureCode(`${message} ${reason}`, controller.signal.aborted), started)
-    } finally {
-      window.clearTimeout(timeout)
-      browserControllers.delete(request.requestId)
+      return result
+    },
+    cancel: async (requestId) => {
+      const controller = browserControllers.get(requestId)
+      controller?.abort()
+      return Boolean(controller)
+    },
+    listSaved: async (query = '') => filterSaved(readList<SavedHttpRequest>(savedKey), query),
+    save: async (input: SaveHttpRequestInput) => {
+      const item = normalizeHttpDraft(input)
+      const values = readList<SavedHttpRequest>(savedKey)
+      const { name } = item
+      const now = sqliteDate()
+      const index = item.id && item.id > 0
+        ? values.findIndex((value) => value.id === item.id)
+        : values.findIndex((value) => value.name === name)
+      const current = index >= 0 ? values[index] : undefined
+      const saved: SavedHttpRequest = {
+        ...item,
+        id: current?.id ?? nextSavedId(values, historyKey),
+        responseBody: item.responseBody ?? '',
+        responseHeaders: item.responseHeaders ?? '',
+        responseCookies: item.responseCookies ?? '',
+        createTime: current?.createTime ?? now,
+        modifiedTime: now
+      }
+      const next = index >= 0 ? values.map((value, valueIndex) => valueIndex === index ? saved : value) : [saved, ...values]
+      writeList(savedKey, next)
+      return saved
+    },
+    deleteSaved: async (id) => deleteItem<SavedHttpRequest>(savedKey, id),
+    listHistory: async (query = '') => filterHistory(readList<HttpRequestHistory>(historyKey), query),
+    deleteHistory: async (id) => deleteItem<HttpRequestHistory>(historyKey, id),
+    clearHistory: async () => {
+      const count = readList<HttpRequestHistory>(historyKey).length
+      window.localStorage.removeItem(historyKey)
+      return count
     }
-    // Storage quota errors must not turn a completed exchange into a network failure.
-    try {
-      recordBrowserHistory(request, result)
-    } catch (error) {
-      console.warn('Unable to store HTTP history', error)
-    }
-    return result
-  },
-  cancel: async (requestId) => {
-    const controller = browserControllers.get(requestId)
-    controller?.abort()
-    return Boolean(controller)
-  },
-  listSaved: async (query = '') => filterSaved(readList<SavedHttpRequest>(SAVED_KEY), query),
-  save: async (input: SaveHttpRequestInput) => {
-    const item = normalizeHttpDraft(input)
-    const values = readList<SavedHttpRequest>(SAVED_KEY)
-    const { name } = item
-    const now = sqliteDate()
-    const index = item.id && item.id > 0
-      ? values.findIndex((value) => value.id === item.id)
-      : values.findIndex((value) => value.name === name)
-    const current = index >= 0 ? values[index] : undefined
-    const saved: SavedHttpRequest = {
-      ...item,
-      id: current?.id ?? nextSavedId(values),
-      responseBody: item.responseBody ?? '',
-      responseHeaders: item.responseHeaders ?? '',
-      responseCookies: item.responseCookies ?? '',
-      createTime: current?.createTime ?? now,
-      modifiedTime: now
-    }
-    const next = index >= 0 ? values.map((value, valueIndex) => valueIndex === index ? saved : value) : [saved, ...values]
-    writeList(SAVED_KEY, next)
-    return saved
-  },
-  deleteSaved: async (id) => deleteItem<SavedHttpRequest>(SAVED_KEY, id),
-  listHistory: async (query = '') => filterHistory(readList<HttpRequestHistory>(HISTORY_KEY), query),
-  deleteHistory: async (id) => deleteItem<HttpRequestHistory>(HISTORY_KEY, id),
-  clearHistory: async () => {
-    const count = readList<HttpRequestHistory>(HISTORY_KEY).length
-    window.localStorage.removeItem(HISTORY_KEY)
-    return count
   }
 }
 
@@ -181,10 +186,10 @@ function browserFailure(request: HttpRequestSpec, statusText: string, started: n
   }
 }
 
-function recordBrowserHistory(request: HttpRequestSpec, result: HttpResponseData): void {
-  const values = readList<HttpRequestHistory>(HISTORY_KEY)
+function recordBrowserHistory(request: HttpRequestSpec, result: HttpResponseData, historyKey: string): void {
+  const values = readList<HttpRequestHistory>(historyKey)
   const now = sqliteDate()
-  writeList(HISTORY_KEY, [...values, {
+  writeList(historyKey, [...values, {
     id: nextId(values),
     requestIdValue: request.savedId ?? null,
     title: request.name.trim(),
@@ -218,8 +223,8 @@ function nextId(values: Array<{ id: number }>): number {
   return values.reduce((highest, item) => Math.max(highest, item.id), 0) + 1
 }
 
-function nextSavedId(values: SavedHttpRequest[]): number {
-  const history = readList<HttpRequestHistory>(HISTORY_KEY)
+function nextSavedId(values: SavedHttpRequest[], historyKey: string): number {
+  const history = readList<HttpRequestHistory>(historyKey)
   return history.reduce((next, item) => Math.max(next, (item.requestIdValue ?? 0) + 1), nextId(values))
 }
 
@@ -238,4 +243,9 @@ function filterHistory(values: HttpRequestHistory[], query: string): HttpRequest
     .slice(0, 500)
 }
 
-export const httpApi: HttpApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__ ? createHttpApi() : browserApi
+export const httpApi: HttpApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__ ? createHttpApi() : browserHttpApi()
+
+export function workspaceHttpApi(key: string): HttpApi {
+  if (!key) return httpApi
+  return window.__TAURI_INTERNALS__ ? createHttpApi(workspaceInvoke(key)) : browserHttpApi(key)
+}

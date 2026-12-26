@@ -11,7 +11,7 @@ import {
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { contentFingerprint } from '../../shared/fingerprint'
@@ -69,6 +69,7 @@ function readOperationInput(value: string): { schema: string; jsonInput: string;
 }
 
 export function ProtobufSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(protobufMessages)
   const [stacked, setStacked] = useState(false)
   const [schema, setSchema] = useState(defaultSchema)

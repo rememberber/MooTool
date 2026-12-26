@@ -1,8 +1,15 @@
-import { useCallback } from 'react'
-import { historyApi } from '../../platform/api/historyApi'
+import { useCallback, useMemo } from 'react'
+import { useSettings } from '../settings/SettingsProvider'
+import { workspaceHistoryApi } from '../../platform/api/historyApi'
 import { OPERATION_HISTORY_LIMIT, type OperationHistoryPayload, type OperationStatus } from '../../platform/contracts/history'
 
+export function useHistoryApi() {
+  const { workspace } = useSettings()
+  return useMemo(() => workspaceHistoryApi(workspace?.key ?? ''), [workspace?.key])
+}
+
 export function useOperationHistory(toolId: string) {
+  const historyApi = useHistoryApi()
   return useCallback((action: string, summary: string, status: OperationStatus = 'success', payload: OperationHistoryPayload = {}) => {
     void historyApi.record({
       id: crypto.randomUUID(),
@@ -15,7 +22,7 @@ export function useOperationHistory(toolId: string) {
       metadataJson: serializeMetadata(payload.metadata),
       createdAt: Date.now()
     }, OPERATION_HISTORY_LIMIT).catch(() => undefined)
-  }, [toolId])
+  }, [historyApi, toolId])
 }
 
 function truncateUtf8(value = '', maxBytes = 512 * 1024): string {

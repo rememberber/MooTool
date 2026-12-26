@@ -1,12 +1,12 @@
 import { Check, Copy, Download, Eye, FileInput, Globe2, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   useLocalizedMessages,
   type LocalizedMessageKey,
   type MessageValues
 } from '../../app/localizedMessages'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { hostApi } from '../../platform/api/hostApi'
@@ -37,6 +37,7 @@ const template = '# MooTool hosts profile\n127.0.0.1 localhost\n::1 localhost\n'
 type HostMessageKey = LocalizedMessageKey<typeof hostMessages>
 
 export function HostSurface({ active: toolActive = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const toast = useToast()
   const dialog = useDesktopDialog()
   const { t, locale } = useLocalizedMessages(hostMessages)
@@ -78,6 +79,7 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
   const [busy, setBusy] = useState(false)
   const revisionRef = useRef(0)
   const editorView = useRef<EditorView | null>(null)
+  const currentData = useRef(localDataApi)
   const active = activeProfile
   const dirty = active ? active.name !== name || active.content !== content : Boolean(name || content)
   const editorContent = useMemo(() => editorText(content), [content])
@@ -88,6 +90,25 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
   }), [active, content, dirty, name, profiles.length, systemOpen, t])
   const { reportError } = useToolSessionReport('host', session.digest, session.summary, profilesReady)
   const recordOperation = useOperationHistory('host')
+
+  useLayoutEffect(() => {
+    if (currentData.current === localDataApi) return
+    currentData.current = localDataApi
+    searchVersion.current += 1
+    setProfiles([])
+    setProfilesReady(false)
+    setContextMenu(null)
+    setActiveProfile(null)
+    failedRevision.current = null
+    initialLoad.current = !dirty
+    // Detach unsaved text from its numeric ID. It must never autosave to
+    // an unrelated profile that happens to use the same number.
+    if (dirty) applyDraft('', content, false)
+    else {
+      applyDraft('', '', false)
+      revisionRef.current = 0
+    }
+  }, [localDataApi])
 
   useEffect(() => { void refreshSystem() }, [])
 
@@ -114,7 +135,7 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
       disposed = true
       window.clearTimeout(timer)
     }
-  }, [importRevision, includeContent, profilesRevision, query])
+  }, [localDataApi, importRevision, includeContent, profilesRevision, query])
 
   useFindShortcuts({
     active: toolActive && !systemOpen && !dnsOpen,
@@ -149,10 +170,10 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
   useEffect(() => {
     if (active?.id == null || !dirty || !name.trim() || busy || failedRevision.current === revisionRef.current) return
     const timer = window.setTimeout(() => {
-      void persistCurrent(false)
+      if (currentData.current === localDataApi) void persistCurrent(false)
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [active, busy, content, dirty, name])
+  }, [active, busy, content, dirty, name, localDataApi])
 
   function refreshProfiles(): void {
     searchVersion.current += 1
@@ -216,7 +237,9 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
 
   async function writeProfile(nextName: string, announce: boolean): Promise<boolean> {
     const revision = revisionRef.current
+    if (currentData.current !== localDataApi) return false
     const saved = await localDataApi.saveHostProfile({ id: active?.id, name: nextName, content })
+    if (currentData.current !== localDataApi) return false
     dismissSaveError.current?.()
     failedRevision.current = null
     setActiveProfile(saved)
@@ -256,7 +279,9 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
     setBusy(true)
     try {
       if (!await dialog.confirm(t('confirm.delete', { name: profile.name }), { dangerous: true, confirmLabel: t('action.delete') })) return
+      if (currentData.current !== localDataApi) return
       await localDataApi.deleteHostProfile(profile.id)
+      if (currentData.current !== localDataApi) return
       const next = profiles.filter((item) => item.id !== profile.id)
       setProfiles(next)
       if (active?.id === profile.id) {

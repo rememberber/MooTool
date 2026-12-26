@@ -1,6 +1,7 @@
+import { useSettings } from '../settings/SettingsProvider'
 import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type { FavoriteFolder, NamedFavorite } from '../../platform/contracts/localData'
 import { ToolDialog } from '../../shared/ToolDialog'
@@ -27,10 +28,11 @@ export function ManagedFavoritesDialog({ open, onClose, ...props }: ManagedFavor
   open: boolean
   onClose: () => void
 }) {
-  const lastFolder = useRef<number | undefined>(undefined)
-  if (!open) return null
-  return <FavoritesWindow {...props} initialFolderId={lastFolder.current} onClose={(id) => {
-    lastFolder.current = id
+  const { workspace } = useSettings()
+  const lastFolder = useRef<{ key: string; id?: number }>(undefined)
+  if (!open || !workspace) return null
+  return <FavoritesWindow key={workspace.key} {...props} initialFolderId={lastFolder.current?.key === workspace.key ? lastFolder.current.id : undefined} onClose={(id) => {
+    lastFolder.current = { key: workspace.key, id }
     onClose()
   }} />
 }
@@ -39,6 +41,7 @@ function FavoritesWindow({ kind, currentValue, initialFolderId, onClose, onApply
   initialFolderId?: number
   onClose(folderId: number | undefined): void
 }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(toolFavoriteMessages)
   const [folders, setFolders] = useState<FavoriteFolder[]>([])
   const [folderId, setFolderId] = useState<number>()

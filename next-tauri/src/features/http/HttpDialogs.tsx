@@ -2,8 +2,7 @@ import { Import, Save, Search, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../app/i18n'
 import { useLocalizedMessages } from '../../app/localizedMessages'
-import { httpApi } from '../../platform/api/httpApi'
-import type { HttpRequestHistory } from '../../platform/contracts/http'
+import type { HttpApi, HttpRequestHistory } from '../../platform/contracts/http'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
 import { httpMessages } from './httpMessages'
@@ -90,7 +89,8 @@ export function CurlImportDialog({ onClose, onImport }: {
   </ToolDialog>
 }
 
-export function HttpHistoryDialog({ importRevision, onClose, onApply }: {
+export function HttpHistoryDialog({ httpApi, importRevision, onClose, onApply }: {
+  httpApi: HttpApi
   importRevision: number
   onClose(): void
   onApply(item: HttpRequestHistory, savedId: number | undefined): void

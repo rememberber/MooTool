@@ -1,7 +1,8 @@
+import { useSettings } from '../settings/SettingsProvider'
 import { Copy, Search, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type { FuncHistoryRecord } from '../../platform/contracts/localData'
@@ -21,13 +22,15 @@ type HistoryProps = {
 // Keep the filter with its tool while releasing records and import listeners on close.
 export function FuncHistoryDialog({ open, ...props }: HistoryProps & { open: boolean }) {
   const [query, setQuery] = useState('')
-  return open ? <HistoryWindow {...props} query={query} setQuery={setQuery} /> : null
+  const { workspace } = useSettings()
+  return open && workspace ? <HistoryWindow key={workspace.key} {...props} query={query} setQuery={setQuery} /> : null
 }
 
 function HistoryWindow({ funcType, onClose, onApply, query, setQuery }: HistoryProps & {
   query: string
   setQuery: (value: string) => void
 }) {
+  const localDataApi = useWorkspaceData()
   const { locale, t } = useLocalizedMessages(funcHistoryMessages)
   const [records, setRecords] = useState<FuncHistoryRecord[]>([])
   const [revision, setRevision] = useState(0)

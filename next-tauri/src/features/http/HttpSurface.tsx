@@ -17,10 +17,10 @@ import {
   X
 } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { httpApi } from '../../platform/api/httpApi'
+import { workspaceHttpApi } from '../../platform/api/httpApi'
 import { openHttpResponseWindow, prepareHttpResponseWindow } from '../../platform/api/httpResponseWindowApi'
 import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type {
@@ -61,7 +61,9 @@ class HttpLocalizedError extends Error {
 }
 
 export function HttpSurface({ active = true }: { active?: boolean }) {
-  const { settings, save: saveSettings } = useSettings()
+  const { settings, workspace, save: saveSettings } = useSettings()
+  const httpApi = useMemo(() => workspaceHttpApi(workspace?.key ?? ''), [workspace?.key])
+  const currentData = useRef(httpApi)
   const dialog = useDesktopDialog()
   const showToast = useToast()
   const { t } = useLocalizedMessages(httpMessages)
@@ -92,6 +94,15 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
   const progressText = localize(progress, t)
   const noticeText = localize(notice, t)
 
+  useLayoutEffect(() => {
+    if (currentData.current === httpApi) return
+    currentData.current = httpApi
+    workspaceRevision.current += 1
+    setSaved([])
+    setSaveOpen(false)
+    setRequest(current => current.savedId ? { ...current, savedId: undefined, name: t('prompt.unnamed') } : current)
+  }, [httpApi])
+
   useEffect(() => {
     setRequest((current) => ({ ...current, timeoutMs: settings.network.requestTimeoutMs }))
   }, [settings.network.requestTimeoutMs])
@@ -110,7 +121,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
       disposed = true
       window.clearTimeout(timer)
     }
-  }, [savedQuery, savedRevision, importRevision])
+  }, [httpApi, savedQuery, savedRevision, importRevision])
 
   const session = useMemo(() => ({
     digest: JSON.stringify({
@@ -272,7 +283,9 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
     const item = saved.find((value) => value.id === activeSavedId)
     if (!await dialog.confirm(t('confirm.deleteSaved', { name: item?.name ?? (request.name || t('prompt.unnamed')) }), { dangerous: true })) return
     try {
+      if (currentData.current !== httpApi) return
       await httpApi.deleteSaved(activeSavedId)
+      if (currentData.current !== httpApi) return
       setSavedRevision((value) => value + 1)
       if (workspaceRevision.current === revision) {
         createNew()
@@ -436,7 +449,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
       </ResizableColumns>
       <span className="visually-hidden" role="status">{running ? progressText : noticeText}</span>
       {saveOpen && <SaveRequestDialog initialName={request.name || t('prompt.unnamed')} onClose={() => setSaveOpen(false)} onSave={saveRequest} />}
-      {historyOpen && <HttpHistoryDialog importRevision={importRevision} onClose={() => setHistoryOpen(false)} onApply={openHistory} />}
+      {historyOpen && <HttpHistoryDialog key={workspace?.key} httpApi={httpApi} importRevision={importRevision} onClose={() => setHistoryOpen(false)} onApply={openHistory} />}
       {curlOpen && <CurlImportDialog onClose={() => setCurlOpen(false)} onImport={importCurl} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>

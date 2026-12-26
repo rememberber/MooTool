@@ -453,7 +453,7 @@ pub fn import_product_backup(
     })();
 
     if let Err(error) = restore_result {
-        let _ = local_data.restore_from(&rollback_database);
+        let _ = local_data.rollback_restore(&rollback_database);
         let _ = settings.restore(previous_settings.clone());
         super::vault::configure_from_settings(&app, &vault, &previous_settings, None);
         if staged_images_installed {
@@ -472,13 +472,22 @@ pub fn import_product_backup(
     }
     drop(_library);
     let restored_settings = settings.snapshot();
-    app.emit(SETTINGS_CHANGED_EVENT, &restored_settings)
-        .map_err(|error| format!("backup restored but settings synchronization failed: {error}"))?;
-    super::desktop::sync_autostart(&app, &restored_settings)
-        .map_err(|error| format!("backup restored but launch-at-login sync failed: {error}"))?;
+    // The database is already committed. Notify every editor before attempting
+    // platform-specific menu and launch-at-login updates.
+    for result in [
+        app.emit(SETTINGS_CHANGED_EVENT, &restored_settings)
+            .map_err(|e| e.to_string()),
+        app.emit(LOCAL_DATA_CHANGED_EVENT, "restore")
+            .map_err(|e| e.to_string()),
+        super::desktop::remember_active_host(&app, None),
+        super::desktop::sync_desktop_preferences(&app, &restored_settings),
+        super::desktop::sync_autostart(&app, &restored_settings),
+    ] {
+        if let Err(error) = result {
+            tracing::warn!(%error, "backup restored but desktop synchronization failed");
+        }
+    }
     super::global_shortcut::sync_global_shortcut(&app, &restored_settings);
-    app.emit(LOCAL_DATA_CHANGED_EVENT, "restore")
-        .map_err(|error| format!("backup restored but data synchronization failed: {error}"))?;
     record_data_operation(
         &app,
         &local_data,

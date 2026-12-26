@@ -3,7 +3,7 @@ import { Copy, FileDown, FolderOpen, Paintbrush, Trash2 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { useToast } from '../../shared/ToastProvider'
@@ -30,6 +30,7 @@ function typeLabel(type: ReformatType): string {
 }
 
 export function ReformatSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(reformatMessages)
   const id = useId()
   const recordOperation = useOperationHistory('reformat')

@@ -2,7 +2,7 @@ import { ArrowLeftRight, BookMarked, Copy, Eye, History, Palette, Star } from 'l
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { nativeDesktopApi } from '../../platform/api/nativeDesktopApi'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { errorMessage } from '../../shared/errors'
@@ -29,6 +29,7 @@ import './colorWorkspace.css'
 const operations: readonly ColorOperation[] = ['invert', 'intersect', 'add', 'difference', 'average']
 
 export function ColorSurface() {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(colorMessages)
   const [primary, setPrimary] = useState('#DE8F7D')
   const [secondary, setSecondary] = useState('#4F83CC')

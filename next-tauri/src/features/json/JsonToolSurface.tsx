@@ -35,7 +35,7 @@ import { VaultTreeMenu } from '../../shared/VaultTreeMenu'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { useI18n } from '../../app/i18n'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { textFileLimit } from '../../platform/contracts/userFiles'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { searchVaultContents, vaultApi } from '../../platform/api/vaultApi'
@@ -135,6 +135,7 @@ interface EditorMetrics {
 type VaultSelection = { path: string; kind: 'file' | 'folder' }
 
 export function JsonToolSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const dialog = useDesktopDialog()
   const showToast = useToast()
   const { settings, save, ready: settingsReady } = useSettings()

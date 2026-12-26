@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { useToolDestination } from '../../platform/api/toolNavigation'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { fileDigestApi } from '../../platform/api/fileDigestApi'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -85,6 +85,7 @@ function recordedRandomKind(value: unknown): RandomKind | undefined {
 }
 
 export function CryptoSurface() {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(cryptoMessages)
   const { settings, ready: settingsReady, save: saveSettings } = useSettings()
   const [tab, setTab] = useState<CryptoTab>('symmetric')

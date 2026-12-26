@@ -1,3 +1,4 @@
+import { useSettings } from '../settings/SettingsProvider'
 import { ArrowDown, ArrowUp, Equal, History, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
@@ -17,7 +18,7 @@ import { calculatorLogLimit, normalizeCalculatorDraft, type CalculatorDraft } fr
 import { useStoredToolDraft } from '../toolDraft'
 import { useToast } from '../../shared/ToastProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { FuncHistoryDialog } from '../history/FuncHistoryDialog'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useOperationHistory } from '../history/useOperationHistory'
@@ -84,10 +85,18 @@ function useExpressionInput(enabled: boolean) {
   return ref
 }
 
-export function CalculatorPage({ active = true, onStateChange }: {
+type CalculatorProps = {
   active?: boolean
   onStateChange?(state: CalculatorSessionState): void
-}) {
+}
+
+export function CalculatorPage(props: CalculatorProps) {
+  const { workspace } = useSettings()
+  return workspace ? <CalculatorPageWorkspace key={workspace.key} {...props} /> : null
+}
+
+function CalculatorPageWorkspace({ active = true, onStateChange }: CalculatorProps) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(calculatorMessages)
   const toast = useToast()
   const recordOperation = useOperationHistory('calculator')

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { useToolDestination } from '../../platform/api/toolNavigation'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { ConversionPane } from '../../shared/components/ConversionPane'
 import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
 import { useToast } from '../../shared/ToastProvider'
@@ -59,6 +59,7 @@ function readJavaEncodingHistory(extraData: string | null, summary: string) {
 }
 
 export function EncodeSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(encodeMessages)
   const [tab, setTab] = useState<EncodeTab>('unicode')
   const [pairs, setPairs] = useState<Record<EncodeTab, Pair>>(initialPairs)

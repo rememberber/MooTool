@@ -1,9 +1,9 @@
 import { CheckCircle2, Circle, Copy, RotateCcw, Search, Trash2, TriangleAlert, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toolCatalog } from '../../app/toolCatalog'
 import { useI18n } from '../../app/i18n'
 import { useLocalizedMessages } from '../../app/localizedMessages'
-import { historyApi } from '../../platform/api/historyApi'
+import { useHistoryApi } from './useOperationHistory'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import type { OperationHistory, OperationStatus } from '../../platform/contracts/history'
 import { errorMessage } from '../../shared/errors'
@@ -23,19 +23,31 @@ export function HistoryPanel({ limit, onClose, onRestore, toolId }: {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<OperationStatus | 'all'>('all')
   const [error, setError] = useState('')
-  const load = useCallback(async () => {
-    try {
-      setItems(await historyApi.list(limit))
-      setError('')
-    } catch (cause) { setError(errorMessage(cause)) }
-  }, [limit])
-
+  const historyApi = useHistoryApi()
   useEffect(() => {
-    void load()
-    let dispose: (() => void) | undefined
-    void historyApi.subscribe(() => void load()).then((value) => { dispose = value })
-    return () => dispose?.()
-  }, [load])
+    let disposed = false
+    let revision = 0
+    const load = async () => {
+      const request = ++revision
+      try {
+        const records = await historyApi.list(limit)
+        if (disposed || revision !== request) return
+        setItems(records)
+        setError('')
+      } catch (cause) {
+        if (!disposed && revision === request) setError(errorMessage(cause))
+      }
+    }
+    setItems([])
+    const subscription = historyApi.subscribe(() => void load())
+    void subscription.catch(cause => {
+      if (!disposed) setError(errorMessage(cause))
+    }).finally(() => { if (!disposed) void load() })
+    return () => {
+      disposed = true
+      void subscription.then(stop => stop()).catch(() => undefined)
+    }
+  }, [historyApi, limit])
 
   const visible = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
@@ -48,7 +60,9 @@ export function HistoryPanel({ limit, onClose, onRestore, toolId }: {
   }
 
   async function clearHistory(): Promise<void> {
-    if (await dialog.confirm(t('confirm.clear'), { dangerous: true })) await historyApi.clear()
+    if (await dialog.confirm(t('confirm.clear'), { dangerous: true })) {
+      await historyApi.clear().catch(cause => setError(errorMessage(cause)))
+    }
   }
 
   async function copyPayload(value: string): Promise<void> {
@@ -77,7 +91,7 @@ export function HistoryPanel({ limit, onClose, onRestore, toolId }: {
             </div>
             <div className="history-row-actions">
               <button type="button" disabled={!hasPayload} aria-label={t('action.restore')} title={hasPayload ? t('action.restore') : t('payload.empty')} onClick={() => onRestore(item)}><RotateCcw /></button>
-              <button type="button" aria-label={t('action.delete')} onClick={() => void historyApi.delete(item.id)}><Trash2 /></button>
+              <button type="button" aria-label={t('action.delete')} onClick={() => void historyApi.delete(item.id).catch(cause => setError(errorMessage(cause)))}><Trash2 /></button>
             </div>
           </article>
         }) : <div className="history-panel-empty">{t('empty')}</div>}</div>

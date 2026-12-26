@@ -85,7 +85,13 @@ pub async fn execute_http_request(
     settings: tauri::State<'_, SettingsRepository>,
     request: HttpRequestSpec,
     progress: Channel<HttpProgressEvent>,
+    workspace: Option<String>,
 ) -> AppResult<HttpResponseData> {
+    let current = repository.workspace()?;
+    if workspace.is_some_and(|key| key != current.key) {
+        return Err("The active database changed. Reopen this request.".into());
+    }
+    let repository = repository.for_workspace(Some(current.key));
     let mut request = request;
     // Reject oversized drafts before they can be written into history.
     request.normalize()?;
@@ -112,7 +118,9 @@ pub fn cancel_http_request(
 pub fn list_saved_http_requests(
     repository: tauri::State<'_, LocalDataRepository>,
     query: String,
+    workspace: Option<String>,
 ) -> AppResult<Vec<SavedHttpRequest>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.list_http_requests(&query)?)
 }
 
@@ -121,7 +129,9 @@ pub fn save_http_request(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     item: SaveHttpRequestInput,
+    workspace: Option<String>,
 ) -> AppResult<SavedHttpRequest> {
+    let repository = repository.for_workspace(workspace);
     let saved = repository.save_http_request(item)?;
     let _ = app.emit("mootool://local-data-changed", "http-saved");
     Ok(saved)
@@ -132,7 +142,9 @@ pub fn delete_saved_http_request(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
+    workspace: Option<String>,
 ) -> AppResult<bool> {
+    let repository = repository.for_workspace(workspace);
     let deleted = repository.delete_http_request(id)?;
     if deleted {
         let _ = app.emit("mootool://local-data-changed", "http-saved");
@@ -144,7 +156,9 @@ pub fn delete_saved_http_request(
 pub fn list_http_request_history(
     repository: tauri::State<'_, LocalDataRepository>,
     query: String,
+    workspace: Option<String>,
 ) -> AppResult<Vec<HttpRequestHistory>> {
+    let repository = repository.for_workspace(workspace);
     Ok(repository.list_http_history(&query)?)
 }
 
@@ -153,7 +167,9 @@ pub fn delete_http_request_history(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
+    workspace: Option<String>,
 ) -> AppResult<bool> {
+    let repository = repository.for_workspace(workspace);
     let deleted = repository.delete_http_history(id)?;
     if deleted {
         let _ = app.emit("mootool://local-data-changed", "http-history");
@@ -165,7 +181,9 @@ pub fn delete_http_request_history(
 pub fn clear_http_request_history(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
+    workspace: Option<String>,
 ) -> AppResult<usize> {
+    let repository = repository.for_workspace(workspace);
     let deleted = repository.clear_http_history()?;
     if deleted > 0 {
         let _ = app.emit("mootool://local-data-changed", "http-history");

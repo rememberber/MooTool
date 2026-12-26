@@ -1,7 +1,8 @@
+import { useSettings } from '../settings/SettingsProvider'
 import { Check, FolderPlus, MoreHorizontal, Star } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type { FavoriteFolder, NamedFavorite } from '../../platform/contracts/localData'
 import { ToolDialog } from '../../shared/ToolDialog'
@@ -31,11 +32,13 @@ export function ColorFavoritesDialog({ mode, onClose, ...props }: ColorFavorites
   mode: Mode | null
   onClose(): void
 }) {
-  const lastFolders = useRef<Partial<Record<Mode, number>>>({})
-  if (!mode) return null
-  return <ColorFavoritesWindow key={mode} {...props} mode={mode} initialFolder={lastFolders.current[mode]}
+  const { workspace } = useSettings()
+  const lastFolders = useRef<Partial<Record<Mode, { key: string; id?: number }>>>({})
+  if (!mode || !workspace) return null
+  const last = lastFolders.current[mode]
+  return <ColorFavoritesWindow key={workspace.key + mode} {...props} mode={mode} initialFolder={last?.key === workspace.key ? last.id : undefined}
     onClose={(id) => {
-      lastFolders.current[mode] = id
+      lastFolders.current[mode] = { key: workspace.key, id }
       onClose()
     }} />
 }
@@ -45,6 +48,7 @@ function ColorFavoritesWindow({ color, mode, initialFolder, onClose, onApply, on
   initialFolder?: number
   onClose(folderId?: number): void
 }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(colorMessages)
   const { t: foldersText } = useLocalizedMessages(toolFavoriteMessages)
   const [folders, setFolders] = useState<FavoriteFolder[]>([])

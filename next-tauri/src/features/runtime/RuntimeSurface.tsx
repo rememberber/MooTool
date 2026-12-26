@@ -3,7 +3,7 @@ import { CheckCircle2, CircleAlert, Eraser, FolderOpen, History, LoaderCircle, P
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { codeRuntimeApi } from '../../platform/api/codeRuntimeApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { settingsApi } from '../../platform/api/settingsApi'
 import type { CodeRunResult, CodeRuntimeId, CodeRuntimeStatus } from '../../platform/contracts/codeRuntime'
 import type { OperationHistory } from '../../platform/contracts/history'
@@ -63,6 +63,7 @@ type RuntimeEdit = Partial<RuntimeRunOption> & { code?: string }
 type RuntimeEdits = Partial<Record<CodeRuntimeId, RuntimeEdit>>
 
 function RuntimeWorkbench({ active }: { active: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(runtimeMessages)
   const { settings, save } = useSettings()
   const [primaryTab, setPrimaryTab] = useState<PrimaryTab>('java')

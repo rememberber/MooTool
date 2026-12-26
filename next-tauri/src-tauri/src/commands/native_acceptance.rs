@@ -701,6 +701,7 @@ async fn exercise_tool(
     }
     if tool_id == ManagedToolId::Calculator {
         wait_for_calculator_fixture(state.inner()).await?;
+        verify_live_database_restore(app, state.inner()).await?;
     }
     if tool_id == ManagedToolId::Cron {
         wait_for_session(state.inner(), tool_id).await?;
@@ -2805,6 +2806,50 @@ async fn evaluate_webview(
         .await
         .ok()
         .flatten())
+}
+
+// Run against the isolated acceptance database, with the real WebView still open.
+async fn verify_live_database_restore(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+) -> Result<(), String> {
+    let fixture = import_fixture_directory(app)?;
+    let original = fixture.path().join("before.sqlite");
+    let replacement = fixture.path().join("after.sqlite");
+    let repository = app.state::<LocalDataRepository>();
+    let tool = app
+        .get_webview(ManagedToolId::Calculator.webview_label())
+        .ok_or("Calculator WebView is unavailable")?;
+    let notify = || {
+        app.emit(super::local_data::LOCAL_DATA_CHANGED_EVENT, "restore")
+            .map_err(|error| error.to_string())
+    };
+    repository.backup_to(&original)?;
+    LocalDataRepository::open(replacement.clone())?
+        .save_tool_draft("calculator", r#"{"expression":"88 + 11"}"#)?;
+    repository.restore_from(&replacement)?;
+    let check = async {
+        notify()?;
+        require(
+            wait_for_webview_predicate(
+                &tool,
+                "document.querySelector('#calculator-expression')?.value === '88 + 11'",
+            )
+            .await?,
+            "Calculator did not load the restored database draft",
+        )?;
+        require(
+            repository
+                .get_tool_draft("calculator")?
+                .is_some_and(|draft| draft.contains("88 + 11")),
+            "Old editor overwrote the restored database draft",
+        )
+    }
+    .await;
+    repository.rollback_restore(&original)?;
+    notify()?;
+    check?;
+    wait_for_calculator_fixture(state).await
 }
 
 async fn wait_for_calculator_fixture(state: &ToolWebviewManager) -> Result<(), String> {

@@ -1,3 +1,4 @@
+import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import {
   ClipboardPaste,
   Copy,
@@ -15,8 +16,7 @@ import {
   type MessageValues
 } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { historyApi } from '../../platform/api/historyApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import type { FuncHistoryRecord, SaveFuncHistoryInput } from '../../platform/contracts/localData'
 import { OPERATION_HISTORY_LIMIT } from '../../platform/contracts/history'
@@ -27,7 +27,7 @@ import '../../shared/toolDialog.css'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { errorMessage } from '../../shared/errors'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
-import { useOperationHistory } from '../history/useOperationHistory'
+import { useHistoryApi, useOperationHistory } from '../history/useOperationHistory'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useSettings } from '../settings/SettingsProvider'
 import {
@@ -49,6 +49,8 @@ type QrcodeMessageKey = LocalizedMessageKey<typeof qrcodeMessages>
 type QrTab = 'generate' | 'recognize' | 'history'
 
 export function QrcodeSurface() {
+  const localDataApi = useWorkspaceData()
+  const historyApi = useHistoryApi()
   const { t } = useLocalizedMessages(qrcodeMessages)
   const { settings, ready, save } = useSettings()
   const [source, setSource] = useState('https://github.com/rememberber/MooTool')
@@ -64,6 +66,7 @@ export function QrcodeSurface() {
   const [recognitionName, setRecognitionName] = useState('')
   const [recognitionUrl, setRecognitionUrl] = useState('')
   const [history, setHistory] = useState<FuncHistoryRecord[]>([])
+  const importRevision = useProductImportRevision()
   const [historyRevision, setHistoryRevision] = useState(0)
   const hydrated = useRef(false)
   const [decoded, setDecoded] = useState('')
@@ -89,6 +92,7 @@ export function QrcodeSurface() {
 
   useEffect(() => {
     if (tab !== 'history') return
+    setHistory([])
     let active = true
     void localDataApi.listFuncHistory('qrCode').then((items) => {
       if (active) setHistory(items)
@@ -96,7 +100,7 @@ export function QrcodeSurface() {
       if (active) toast({ tone: 'error', message: errorMessage(cause) })
     })
     return () => { active = false }
-  }, [tab, historyRevision, toast])
+  }, [localDataApi, tab, historyRevision, importRevision, toast])
 
   async function run(action: () => Promise<void>): Promise<void> {
     if (running.current) return

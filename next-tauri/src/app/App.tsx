@@ -56,7 +56,7 @@ import { isCommandActionId, normalizeCommandPaletteState, syncTrayQuickActions, 
 import { HistoryPanel } from '../features/history/HistoryPanel'
 import { WebviewLab } from '../features/webviewLab/WebviewLab'
 import { runtimeApi } from '../platform/api/runtimeApi'
-import { historyApi } from '../platform/api/historyApi'
+import { useHistoryApi } from '../features/history/useOperationHistory'
 import { shellToolWindows } from '../platform/api/toolWindowApi'
 import { toolWebviewApis } from '../platform/api/toolWebviewApi'
 import { desktopApi, OPEN_COMMAND_PALETTE_EVENT } from '../platform/api/desktopApi'
@@ -126,6 +126,7 @@ function SidebarUpdateSlot({ onOverlayChange }: { onOverlayChange(overlay: { not
 }
 
 export function App() {
+  const historyApi = useHistoryApi()
   const { settings, ready: settingsReady, error: settingsError, save, updateCommandPalette } = useSettings()
   const { locale, t, toolTitle, groupTitle } = useI18n()
   const { t: commandLabel } = useLocalizedMessages(commandPaletteMessages)

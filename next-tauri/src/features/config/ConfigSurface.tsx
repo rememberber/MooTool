@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, Copy, Trash2, WandSparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { ConversionPane } from '../../shared/components/ConversionPane'
 import { ConversionToolbar } from '../../shared/components/ConversionToolbar'
 import { useToast } from '../../shared/ToastProvider'
@@ -60,6 +60,7 @@ function readLegacyPair(input: string): { yaml: string; properties: string } | u
 }
 
 export function ConfigSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(configMessages)
   const [tab, setTab] = useState<ConfigTab>('convert')
   const [stacked, setStacked] = useState(false)

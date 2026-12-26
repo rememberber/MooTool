@@ -2,7 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { listStoredHostProfiles, replaceStoredHostProfile, saveStoredHostProfile } from '../../features/host/hostProfileStore'
 import { listStoredTranslationHistory, listStoredTranslationWords, saveStoredTranslationWord } from '../../features/translation/translationRecords'
-import { clearFuncHistory, deleteFuncHistory, listFuncHistory, saveFuncHistory } from './funcHistoryStore'
+import { createFuncHistoryStore } from './funcHistoryStore'
+import { draftKey, workspaceInvoke } from './dataWorkspace'
 import {
   normalizeNoteSyntax,
   sameQuickNote,
@@ -96,7 +97,16 @@ export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi
   }
 }
 
-function createBrowserLocalDataApi(): LocalDataApi {
+function createBrowserLocalDataApi(workspace = ''): LocalDataApi {
+  const scoped = (key: string) => workspace ? key + ':' + workspace : key
+  const history = createFuncHistoryStore({
+    getItem: key => window.localStorage.getItem(scoped(key)),
+    setItem: (key, value) => window.localStorage.setItem(scoped(key), value)
+  })
+  const hosts = scoped(HOST_PROFILES_KEY)
+  const words = scoped(TRANSLATION_WORDS_KEY)
+  const translations = scoped(TRANSLATION_HISTORY_KEY)
+  const favorites = scoped(NAMED_FAVORITES_KEY)
   return {
     listNotes: async () => readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote),
     ensureNoteWorkspaceDocument: async () => null,
@@ -238,28 +248,28 @@ function createBrowserLocalDataApi(): LocalDataApi {
       writeBrowserList(TOOL_FAVORITES_KEY, [saved, ...values.filter((item) => item.id !== saved.id && !(item.toolId === saved.toolId && item.name === saved.name))])
       return saved
     },
-    listFavoriteFolders: async (kind) => listBrowserFavoriteFolders(kind),
-    createFavoriteFolder: async (kind, title) => createBrowserFavoriteFolder(kind, title),
-    renameFavoriteFolder: async (id, title) => renameBrowserFavoriteFolder(id, title),
-    deleteFavoriteFolder: async (id) => { deleteBrowserFavoriteFolder(id) },
-    listNamedFavorites: async (kind, folderId) => listBrowserNamedFavorites(kind, folderId),
-    saveNamedFavorite: async (input) => saveBrowserNamedFavorite(input),
-    deleteNamedFavorite: async (id) => deleteBrowserNamedFavorite(id),
-    moveNamedFavorite: async (id, direction) => { moveBrowserNamedFavorite(id, direction) },
+    listFavoriteFolders: async (kind) => listBrowserFavoriteFolders(favorites, kind),
+    createFavoriteFolder: async (kind, title) => createBrowserFavoriteFolder(favorites, kind, title),
+    renameFavoriteFolder: async (id, title) => renameBrowserFavoriteFolder(favorites, id, title),
+    deleteFavoriteFolder: async (id) => { deleteBrowserFavoriteFolder(favorites, id) },
+    listNamedFavorites: async (kind, folderId) => listBrowserNamedFavorites(favorites, kind, folderId),
+    saveNamedFavorite: async (input) => saveBrowserNamedFavorite(favorites, input),
+    deleteNamedFavorite: async (id) => deleteBrowserNamedFavorite(favorites, id),
+    moveNamedFavorite: async (id, direction) => { moveBrowserNamedFavorite(favorites, id, direction) },
     deleteToolFavorite: async (id) => {
       const values = readToolFavorites()
       const next = values.filter((item) => item.id !== id)
       writeBrowserList(TOOL_FAVORITES_KEY, next)
       return next.length !== values.length
     },
-    listFuncHistory: async (funcType, keyword = '') => listFuncHistory(funcType, keyword),
-    saveFuncHistory: async (input) => saveFuncHistory(input),
-    deleteFuncHistory: async (id) => deleteFuncHistory(id),
-    clearFuncHistory: async (funcType) => clearFuncHistory(funcType),
-    getToolDraft: async (kind) => window.localStorage.getItem(`mootool.${kind}.draft`),
+    listFuncHistory: async (funcType, keyword = '') => history.list(funcType, keyword),
+    saveFuncHistory: async (input) => history.save(input),
+    deleteFuncHistory: async (id) => history.delete(id),
+    clearFuncHistory: async (funcType) => history.clear(funcType),
+    getToolDraft: async (kind) => window.localStorage.getItem(draftKey(kind, workspace)),
     saveToolDraft: async (kind, value) => {
       JSON.parse(value)
-      window.localStorage.setItem(`mootool.${kind}.draft`, value)
+      window.localStorage.setItem(draftKey(kind, workspace), value)
     },
     listMessages: async () => readBrowserList<BoardMessage>(MESSAGES_KEY),
     saveMessage: async (message) => {
@@ -267,37 +277,37 @@ function createBrowserLocalDataApi(): LocalDataApi {
       return message
     },
     deleteMessage: async (id) => deleteBrowserItem<BoardMessage>(MESSAGES_KEY, id),
-    listHostProfiles: async (keyword = '', includeContent = true) => listStoredHostProfiles(readHostProfiles(), keyword, includeContent),
+    listHostProfiles: async (keyword = '', includeContent = true) => listStoredHostProfiles(readHostProfiles(hosts), keyword, includeContent),
     saveHostProfile: async (profile) => {
-      const saved = saveStoredHostProfile(readHostProfiles(), profile)
-      writeBrowserList(HOST_PROFILES_KEY, replaceStoredHostProfile(readHostProfiles(), saved))
+      const saved = saveStoredHostProfile(readHostProfiles(hosts), profile)
+      writeBrowserList(hosts, replaceStoredHostProfile(readHostProfiles(hosts), saved))
       return saved
     },
     deleteHostProfile: async (id) => {
-      const values = readHostProfiles()
-      writeBrowserList(HOST_PROFILES_KEY, values.filter((profile) => profile.id !== id))
+      const values = readHostProfiles(hosts)
+      writeBrowserList(hosts, values.filter((profile) => profile.id !== id))
       return values.some((profile) => profile.id === id)
     },
-    listTranslationWords: async (keyword = '') => listStoredTranslationWords(readTranslationWords(), keyword),
+    listTranslationWords: async (keyword = '') => listStoredTranslationWords(readTranslationWords(words), keyword),
     saveTranslationWord: async (word) => {
-      const saved = saveStoredTranslationWord(readTranslationWords(), word)
-      writeBrowserList(TRANSLATION_WORDS_KEY, listStoredTranslationWords([saved, ...readTranslationWords().filter((item) => item.id !== saved.id)]))
+      const saved = saveStoredTranslationWord(readTranslationWords(words), word)
+      writeBrowserList(words, listStoredTranslationWords([saved, ...readTranslationWords(words).filter((item) => item.id !== saved.id)]))
       return saved
     },
     deleteTranslationWord: async (id) => {
-      const values = readTranslationWords()
-      writeBrowserList(TRANSLATION_WORDS_KEY, values.filter((word) => word.id !== id))
+      const values = readTranslationWords(words)
+      writeBrowserList(words, values.filter((word) => word.id !== id))
       return values.some((word) => word.id === id)
     },
-    listTranslationHistory: async (keyword = '') => listStoredTranslationHistory(readTranslationHistory(), keyword),
+    listTranslationHistory: async (keyword = '') => listStoredTranslationHistory(readTranslationHistory(translations), keyword),
     deleteTranslationHistory: async (id) => {
-      const values = readTranslationHistory()
-      writeBrowserList(TRANSLATION_HISTORY_KEY, values.filter((item) => item.id !== id))
+      const values = readTranslationHistory(translations)
+      writeBrowserList(translations, values.filter((item) => item.id !== id))
       return values.some((item) => item.id === id)
     },
     clearTranslationHistory: async () => {
-      const count = readTranslationHistory().length
-      window.localStorage.removeItem(TRANSLATION_HISTORY_KEY)
+      const count = readTranslationHistory(translations).length
+      window.localStorage.removeItem(translations)
       return count
     }
   }
@@ -362,9 +372,9 @@ function normalizeQuickNote(note: QuickNote): QuickNote {
   }
 }
 
-function readTranslationWords(): TranslationWord[] {
+function readTranslationWords(key: string): TranslationWord[] {
   try {
-    const raw = window.localStorage.getItem(TRANSLATION_WORDS_KEY)
+    const raw = window.localStorage.getItem(key)
     const values = raw ? JSON.parse(raw) as TranslationWord[] : []
     return values.filter((word) => Number.isInteger(word.id) && typeof word.sourceText === 'string')
   } catch {
@@ -372,9 +382,9 @@ function readTranslationWords(): TranslationWord[] {
   }
 }
 
-function readTranslationHistory(): TranslationHistory[] {
+function readTranslationHistory(key: string): TranslationHistory[] {
   try {
-    const raw = window.localStorage.getItem(TRANSLATION_HISTORY_KEY)
+    const raw = window.localStorage.getItem(key)
     const values = raw ? JSON.parse(raw) as TranslationHistory[] : []
     return values.filter((item) => Number.isInteger(item.id) && typeof item.sourceText === 'string')
   } catch {
@@ -398,9 +408,9 @@ const favoriteKinds = ['regex', 'cron', 'color'] as const
 type StoredFavorite = NamedFavorite & { sortOrder: number }
 type NamedFavoriteStore = { folders: FavoriteFolder[]; favorites: StoredFavorite[] }
 
-function readNamedFavoriteStore(): NamedFavoriteStore {
+function readNamedFavoriteStore(favorites: string): NamedFavoriteStore {
   try {
-    const raw = window.localStorage.getItem(NAMED_FAVORITES_KEY)
+    const raw = window.localStorage.getItem(favorites)
     const parsed = raw ? JSON.parse(raw) as { folders?: unknown; favorites?: unknown } : {}
     return {
       folders: Array.isArray(parsed.folders) ? parsed.folders as FavoriteFolder[] : [],
@@ -411,8 +421,8 @@ function readNamedFavoriteStore(): NamedFavoriteStore {
   }
 }
 
-function writeNamedFavoriteStore(store: NamedFavoriteStore): void {
-  window.localStorage.setItem(NAMED_FAVORITES_KEY, JSON.stringify(store))
+function writeNamedFavoriteStore(favorites: string, store: NamedFavoriteStore): void {
+  window.localStorage.setItem(favorites, JSON.stringify(store))
 }
 
 function sqliteNow(): string {
@@ -421,84 +431,84 @@ function sqliteNow(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
 }
 
-function ensureBrowserFavoriteFolder(kind: NamedFavoriteKind) {
-  const store = readNamedFavoriteStore()
+function ensureBrowserFavoriteFolder(favorites: string, kind: NamedFavoriteKind) {
+  const store = readNamedFavoriteStore(favorites)
   const existing = store.folders.find((folder) => folder.kind === kind)
   if (existing) return { store, folderId: existing.id }
   const folder = { id: Math.max(0, ...store.folders.map((item) => item.id)) + 1, kind, title: '默认收藏夹', createTime: sqliteNow() }
   store.folders.push(folder)
-  writeNamedFavoriteStore(store)
+  writeNamedFavoriteStore(favorites, store)
   return { store, folderId: folder.id }
 }
 
-function listBrowserFavoriteFolders(kind: NamedFavoriteKind): FavoriteFolder[] {
+function listBrowserFavoriteFolders(favorites: string, kind: NamedFavoriteKind): FavoriteFolder[] {
   if (!favoriteKinds.includes(kind)) throw new Error('Invalid favorite kind')
-  const { store } = ensureBrowserFavoriteFolder(kind)
+  const { store } = ensureBrowserFavoriteFolder(favorites, kind)
   return store.folders.filter((folder) => folder.kind === kind).sort((left, right) => left.id - right.id)
 }
 
-function createBrowserFavoriteFolder(kind: NamedFavoriteKind, title: string): FavoriteFolder {
+function createBrowserFavoriteFolder(favorites: string, kind: NamedFavoriteKind, title: string): FavoriteFolder {
   const name = trimFavoriteField(title, 120)
   if (!favoriteKinds.includes(kind) || !name) throw new Error('Invalid favorite folder')
-  const store = readNamedFavoriteStore()
+  const store = readNamedFavoriteStore(favorites)
   if (store.folders.some((folder) => folder.kind === kind && folder.title === name)) throw new Error('Favorite folder already exists')
   const folder: FavoriteFolder = { id: Math.max(0, ...store.folders.map((item) => item.id)) + 1, kind, title: name, createTime: sqliteNow() }
   store.folders.push(folder)
-  writeNamedFavoriteStore(store)
+  writeNamedFavoriteStore(favorites, store)
   return folder
 }
 
-function renameBrowserFavoriteFolder(id: number, title: string): FavoriteFolder {
+function renameBrowserFavoriteFolder(favorites: string, id: number, title: string): FavoriteFolder {
   const name = trimFavoriteField(title, 120)
   if (!name) throw new Error('Invalid favorite folder')
-  const store = readNamedFavoriteStore()
+  const store = readNamedFavoriteStore(favorites)
   const folder = store.folders.find((item) => item.id === id)
   if (!folder) throw new Error('Favorite folder was not found')
   if (store.folders.some((item) => item.kind === folder.kind && item.title === name && item.id !== id)) throw new Error('Favorite folder already exists')
   folder.title = name
-  writeNamedFavoriteStore(store)
+  writeNamedFavoriteStore(favorites, store)
   return folder
 }
 
-function deleteBrowserFavoriteFolder(id: number): void {
-  const store = readNamedFavoriteStore()
+function deleteBrowserFavoriteFolder(favorites: string, id: number): void {
+  const store = readNamedFavoriteStore(favorites)
   const folder = store.folders.find((item) => item.id === id)
   if (!folder) return
   store.folders = store.folders.filter((item) => item.id !== id)
   store.favorites = store.favorites.filter((item) => item.folderId !== id)
-  writeNamedFavoriteStore(store)
-  ensureBrowserFavoriteFolder(folder.kind)
+  writeNamedFavoriteStore(favorites, store)
+  ensureBrowserFavoriteFolder(favorites, folder.kind)
 }
 
 function compareFavorites(left: StoredFavorite, right: StoredFavorite): number {
   return left.sortOrder - right.sortOrder || left.name.localeCompare(right.name, undefined, { sensitivity: 'accent' }) || left.id - right.id
 }
 
-function listBrowserNamedFavorites(kind: NamedFavoriteKind, folderId?: number): NamedFavorite[] {
+function listBrowserNamedFavorites(favorites: string, kind: NamedFavoriteKind, folderId?: number): NamedFavorite[] {
   if (!favoriteKinds.includes(kind)) throw new Error('Invalid favorite kind')
-  const { store } = ensureBrowserFavoriteFolder(kind)
+  const { store } = ensureBrowserFavoriteFolder(favorites, kind)
   return store.favorites
     .filter((item) => item.kind === kind && (folderId === undefined || item.folderId === folderId))
     .sort(compareFavorites)
     .map(({ sortOrder: _sortOrder, ...item }) => item)
 }
 
-function saveBrowserNamedFavorite(input: SaveNamedFavoriteInput): NamedFavorite {
+function saveBrowserNamedFavorite(favorites: string, input: SaveNamedFavoriteInput): NamedFavorite {
   const name = trimFavoriteField(input.name, 120)
   const value = trimFavoriteField(input.value, 100_000)
   const description = trimFavoriteField(input.description ?? '', 1000)
   if (!favoriteKinds.includes(input.kind) || !name || !value) throw new Error('Invalid favorite')
-  const store = readNamedFavoriteStore()
-  const folderId = input.folderId ?? ensureBrowserFavoriteFolder(input.kind).folderId
-  const folder = store.folders.find((item) => item.id === folderId) ?? ensureBrowserFavoriteFolder(input.kind).store.folders.find((item) => item.id === folderId)
+  const store = readNamedFavoriteStore(favorites)
+  const folderId = input.folderId ?? ensureBrowserFavoriteFolder(favorites, input.kind).folderId
+  const folder = store.folders.find((item) => item.id === folderId) ?? ensureBrowserFavoriteFolder(favorites, input.kind).store.folders.find((item) => item.id === folderId)
   if (!folder || folder.kind !== input.kind) throw new Error('Favorite folder does not match favorite kind')
-  const currentStore = readNamedFavoriteStore()
+  const currentStore = readNamedFavoriteStore(favorites)
   if (input.id != null) {
     const current = currentStore.favorites.find((item) => item.id === input.id && item.kind === input.kind)
     if (!current) throw new Error('Favorite was not found')
     const saved = { ...current, folderId, name, value, description }
     currentStore.favorites = currentStore.favorites.map((item) => item.id === saved.id ? saved : item)
-    writeNamedFavoriteStore(currentStore)
+    writeNamedFavoriteStore(favorites, currentStore)
     const { sortOrder: _sortOrder, ...record } = saved
     return record
   }
@@ -507,7 +517,7 @@ function saveBrowserNamedFavorite(input: SaveNamedFavoriteInput): NamedFavorite 
     ? { ...current, value, description, createTime: sqliteNow() }
     : { id: Math.max(0, ...currentStore.favorites.map((item) => item.id)) + 1, kind: input.kind, folderId, name, value, description, createTime: sqliteNow(), sortOrder: 0 }
   currentStore.favorites = [saved, ...currentStore.favorites.filter((item) => item.id !== saved.id)]
-  writeNamedFavoriteStore(currentStore)
+  writeNamedFavoriteStore(favorites, currentStore)
   const { sortOrder: _sortOrder, ...record } = saved
   return record
 }
@@ -519,8 +529,8 @@ function trimFavoriteField(value: string, limit: number): string {
   return text.slice(0, code >= 0xD800 && code <= 0xDBFF ? limit - 1 : limit)
 }
 
-function moveBrowserNamedFavorite(id: number, direction: -1 | 1): void {
-  const store = readNamedFavoriteStore()
+function moveBrowserNamedFavorite(favorites: string, id: number, direction: -1 | 1): void {
+  const store = readNamedFavoriteStore(favorites)
   const current = store.favorites.find((item) => item.id === id)
   if (!current) throw new Error('Favorite was not found')
   const items = store.favorites.filter((item) => item.folderId === current.folderId).sort(compareFavorites)
@@ -530,15 +540,15 @@ function moveBrowserNamedFavorite(id: number, direction: -1 | 1): void {
   const [moved] = items.splice(index, 1)
   items.splice(target, 0, moved)
   items.forEach((item, position) => { item.sortOrder = position })
-  writeNamedFavoriteStore(store)
+  writeNamedFavoriteStore(favorites, store)
 }
 
-function deleteBrowserNamedFavorite(id: number): boolean {
-  const store = readNamedFavoriteStore()
+function deleteBrowserNamedFavorite(favorites: string, id: number): boolean {
+  const store = readNamedFavoriteStore(favorites)
   const next = store.favorites.filter((item) => item.id !== id)
   const removed = next.length !== store.favorites.length
   store.favorites = next
-  if (removed) writeNamedFavoriteStore(store)
+  if (removed) writeNamedFavoriteStore(favorites, store)
   return removed
 }
 
@@ -551,9 +561,9 @@ function readToolFavorites(): ToolFavorite[] {
   }
 }
 
-function readHostProfiles(): HostProfile[] {
+function readHostProfiles(key: string): HostProfile[] {
   try {
-    const raw = window.localStorage.getItem(HOST_PROFILES_KEY)
+    const raw = window.localStorage.getItem(key)
     const values = raw ? JSON.parse(raw) as HostProfile[] : []
     return values.filter((profile) => Number.isInteger(profile.id) && typeof profile.name === 'string')
   } catch {
@@ -652,3 +662,8 @@ function deleteBrowserItem<T extends { id: string; pinned: boolean; updatedAt: n
 export const localDataApi: LocalDataApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__
   ? createLocalDataApi()
   : createBrowserLocalDataApi()
+
+export function workspaceLocalData(key: string): LocalDataApi {
+  if (!key) return localDataApi
+  return window.__TAURI_INTERNALS__ ? createLocalDataApi(workspaceInvoke(key)) : createBrowserLocalDataApi(key)
+}

@@ -2,7 +2,7 @@ import { ClipboardPaste, History, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { CodeEditor } from '../../shared/CodeEditor'
 import { useToast } from '../../shared/ToastProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -22,6 +22,7 @@ type UaError = { key: UaMessageKey } | { raw: string }
 const defaultUa = uaPresets[0][1]
 
 export function UaSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(uaMessages)
   const [source, setSource] = useState<string>(defaultUa)
   const [preset, setPreset] = useState('')

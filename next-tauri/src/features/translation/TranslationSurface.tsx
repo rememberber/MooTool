@@ -10,7 +10,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { credentialApi } from '../../platform/api/credentialApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { settingsApi } from '../../platform/api/settingsApi'
 import { translationApi } from '../../platform/api/translationApi'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -38,8 +38,10 @@ import './translationWorkspace.css'
 
 type TranslationTab = 'translate' | 'words' | 'history'
 export function TranslationSurface() {
-  const { settings, ready: settingsReady, save: saveSettings } = useSettings()
+  const localDataApi = useWorkspaceData()
+  const { workspace, settings, ready: settingsReady, save: saveSettings } = useSettings()
   const { t, locale } = useLocalizedMessages(translationMessages)
+  const wordDrafts = useRef(new Map<string, SaveTranslationWordInput>())
   const [tab, setTab] = useState<TranslationTab>('translate')
   const [stacked, setStacked] = useState(false)
   const [source, setSource] = useState('')
@@ -80,7 +82,10 @@ export function TranslationSurface() {
     if (requestId) void translationApi.cancel(requestId).catch(() => undefined)
   }, [])
 
-  useEffect(() => cancelActive, [cancelActive])
+  useEffect(() => {
+    setTranslating(false)
+    return cancelActive
+  }, [cancelActive, workspace?.key])
 
   // Settings can change in the main window while this tool stays mounted.
   const syncPreferences = useEffectEvent(() => {
@@ -160,13 +165,14 @@ export function TranslationSurface() {
     }
   }
 
-  const translateAutomatically = useEffectEvent(() => {
+  const translateAutomatically = useEffectEvent((scheduledWorkspace?: string) => {
+    if (scheduledWorkspace !== workspace?.key) return
     // A history entry may restore the same input while a debounce is pending.
     if (restoredSource.current !== source) void translate(source)
   })
   useEffect(() => {
     if (!settingsReady || provider === 'deepl' || !source.trim() || restoredSource.current === source) return
-    const timer = window.setTimeout(translateAutomatically, 500)
+    const timer = window.setTimeout(translateAutomatically, 500, workspace?.key)
     return () => {
       window.clearTimeout(timer)
       cancelActive()
@@ -333,9 +339,15 @@ export function TranslationSurface() {
           </ResizableColumns>
         </section>
       )}
-      {tab === 'words' && <TranslationWordBook provider={provider} timeoutMs={settings.network.translationTimeoutMs}
+      {tab === 'words' && workspace && <TranslationWordBook key={workspace.key}
+        initialDraft={wordDrafts.current.get(workspace.key)}
+        rememberDraft={draft => {
+          if (draft) wordDrafts.current.set(workspace.key, draft)
+          else wordDrafts.current.delete(workspace.key)
+        }}
+        provider={provider} timeoutMs={settings.network.translationTimeoutMs}
         onApply={applyRecord} onSaved={() => toast({ tone: 'success', message: t('notice.wordUpdated') })} />}
-      {tab === 'history' && <TranslationHistoryPanel onApply={applyRecord} />}
+      {tab === 'history' && workspace && <TranslationHistoryPanel key={workspace.key} onApply={applyRecord} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )

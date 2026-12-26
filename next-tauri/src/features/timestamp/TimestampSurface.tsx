@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { useToast } from '../../shared/ToastProvider'
 import { contentFingerprint } from '../../shared/fingerprint'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
@@ -28,6 +28,7 @@ type TimestampMessageKey = LocalizedMessageKey<typeof timestampMessages>
 type Feedback = { kind: 'success' | 'error'; key: TimestampMessageKey; values?: MessageValues }
 
 export function TimestampSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t, locale } = useLocalizedMessages(timestampMessages)
   const systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const [now, setNow] = useState(() => Date.now())

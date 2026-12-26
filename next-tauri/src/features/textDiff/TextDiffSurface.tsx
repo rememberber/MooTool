@@ -3,7 +3,7 @@ import { ArrowDownAZ, ArrowDownZA, ArrowLeftRight, ChevronDown, ChevronUp, Copy,
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { localDataApi } from '../../platform/api/localDataApi'
+import { useWorkspaceData } from '../settings/useWorkspaceData'
 import { DiffCodeEditor, type DiffEditorDecoration, type DiffEditorHandle, type DiffEditorScroll } from '../../shared/DiffCodeEditor'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { errorMessage } from '../../shared/errors'
@@ -35,6 +35,7 @@ const textDiffDraftKey = 'mootool:text-diff:draft'
 const emptyResult = compareText('', '', false)
 
 export function TextDiffSurface({ active = true }: { active?: boolean }) {
+  const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(textDiffMessages)
   const toast = useToast()
   const recordOperation = useOperationHistory('text-diff')

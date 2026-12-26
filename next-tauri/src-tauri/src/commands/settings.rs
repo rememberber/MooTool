@@ -115,6 +115,9 @@ pub fn update_settings(
         return Err(error.into());
     }
     drop(library);
+    if previous.data.directory != saved.data.directory {
+        let _ = app.emit(super::history::HISTORY_CHANGED_EVENT, ());
+    }
     app.emit(SETTINGS_CHANGED_EVENT, &saved)
         .map_err(|error| format!("settings were saved but synchronization failed: {error}"))?;
     super::desktop::sync_autostart(&app, &saved)
@@ -141,6 +144,9 @@ pub fn reset_settings(
     }
     sync_json_vault(&app, &saved);
     drop(library);
+    if previous.data.directory != saved.data.directory {
+        let _ = app.emit(super::history::HISTORY_CHANGED_EVENT, ());
+    }
     app.emit(SETTINGS_CHANGED_EVENT, &saved)
         .map_err(|error| format!("settings were reset but synchronization failed: {error}"))?;
     super::desktop::sync_autostart(&app, &saved)

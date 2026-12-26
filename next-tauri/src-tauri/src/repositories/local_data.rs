@@ -1,7 +1,12 @@
 #[cfg(test)]
 use crate::contracts::local_data::QuickNoteAttachment;
 
-use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup, params};
 
@@ -33,7 +38,8 @@ const DEFAULT_FAVORITE_FOLDER: &str = "默认收藏夹";
 const FAVORITE_LABEL_LIMIT: usize = 120;
 
 pub struct LocalDataRepository {
-    connection: Mutex<Connection>,
+    connection: Arc<Mutex<Connection>>,
+    expected_workspace: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -88,7 +94,50 @@ impl ProductImportRecords {
     }
 }
 
+#[derive(serde::Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DataWorkspace {
+    pub key: String,
+    pub restored: bool,
+}
+
+fn read_workspace(connection: &Connection) -> Result<DataWorkspace, String> {
+    use sha2::{Digest, Sha256};
+    let (identity, restored): (String, bool) = connection
+        .query_row(
+            "SELECT identity, restored FROM local_workspace WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(database_error)?;
+    // Even a byte-for-byte copy opened in another directory has its own drafts.
+    let key = Sha256::new()
+        .chain_update(connection.path().unwrap_or_default())
+        .chain_update([0])
+        .chain_update(identity)
+        .finalize();
+    Ok(DataWorkspace {
+        key: format!("{key:x}"),
+        restored,
+    })
+}
+
 impl LocalDataRepository {
+    pub fn workspace(&self) -> Result<DataWorkspace, String> {
+        let connection = self.lock()?;
+        read_workspace(&connection)
+    }
+
+    // Validate the caller's database identity under the same lock as the query.
+    // Reopening a directory or restoring a backup can happen while a dialog,
+    // autosave, translation or HTTP exchange is still pending.
+    pub fn for_workspace(&self, key: Option<String>) -> Self {
+        Self {
+            connection: Arc::clone(&self.connection),
+            expected_workspace: key,
+        }
+    }
+
     pub fn open(file_path: PathBuf) -> Result<Self, String> {
         if let Some(parent) = file_path.parent() {
             fs::create_dir_all(parent).map_err(|error| {
@@ -106,7 +155,8 @@ impl LocalDataRepository {
         })?;
         initialize(&connection)?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: Arc::new(Mutex::new(connection)),
+            expected_workspace: None,
         })
     }
 
@@ -136,7 +186,8 @@ impl LocalDataRepository {
             .map_err(|error| format!("failed to open in-memory database: {error}"))?;
         initialize(&connection)?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: Arc::new(Mutex::new(connection)),
+            expected_workspace: None,
         })
     }
 
@@ -2115,6 +2166,14 @@ impl LocalDataRepository {
     }
 
     pub fn restore_from(&self, source_path: &PathBuf) -> Result<(), String> {
+        self.replace_database(source_path, true)
+    }
+
+    pub fn rollback_restore(&self, source_path: &PathBuf) -> Result<(), String> {
+        self.replace_database(source_path, false)
+    }
+
+    fn replace_database(&self, source_path: &PathBuf, restored: bool) -> Result<(), String> {
         let source = Connection::open(source_path)
             .map_err(|error| format!("failed to open backup database: {error}"))?;
         let mut target = self.lock()?;
@@ -2125,13 +2184,25 @@ impl LocalDataRepository {
                 .run_to_completion(64, Duration::from_millis(5), None)
                 .map_err(|error| format!("failed to restore database: {error}"))?;
         }
-        initialize(&target)
+        initialize(&target)?;
+        if restored {
+            target.execute("UPDATE local_workspace SET identity = lower(hex(randomblob(16))), restored = 1 WHERE id = 1", [])
+                .map_err(database_error)?;
+        }
+        Ok(())
     }
 
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
-        self.connection
+        let connection = self
+            .connection
             .lock()
-            .map_err(|_| "local data repository state poisoned".to_string())
+            .map_err(|_| "local data repository state poisoned".to_string())?;
+        if let Some(expected) = &self.expected_workspace
+            && read_workspace(&connection)?.key != *expected
+        {
+            return Err("The active database changed. Reopen this record before saving.".into());
+        }
+        Ok(connection)
     }
 }
 
@@ -2141,6 +2212,12 @@ fn initialize(connection: &Connection) -> Result<(), String> {
             "PRAGMA journal_mode = WAL;
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 5000;
+             CREATE TABLE IF NOT EXISTS local_workspace (
+               id INTEGER PRIMARY KEY CHECK (id = 1),
+               identity TEXT NOT NULL,
+               restored INTEGER NOT NULL DEFAULT 0
+             );
+             INSERT OR IGNORE INTO local_workspace(id, identity) VALUES (1, lower(hex(randomblob(16))));
              CREATE TABLE IF NOT EXISTS quick_notes (
                id TEXT PRIMARY KEY NOT NULL,
                title TEXT NOT NULL,
@@ -4281,6 +4358,128 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn workspace_rejects_late_writes_and_deletes_after_database_switch() {
+        let temp = tempfile::tempdir().unwrap();
+        let a = temp.path().join("a.db");
+        let b = temp.path().join("b.db");
+        let repo = LocalDataRepository::open(a.clone()).unwrap();
+        let first = repo.workspace().unwrap();
+        let editor = repo.for_workspace(Some(first.key.clone()));
+        let input = |name: &str| SaveHostProfileInput {
+            id: None,
+            name: name.into(),
+            content: "127.0.0.1 example.local".into(),
+        };
+        let original = editor.save_host_profile(input("A")).unwrap();
+        repo.reopen(b).unwrap();
+        let other = repo.save_host_profile(input("B")).unwrap();
+        assert_eq!(original.id, other.id);
+        assert_ne!(first, repo.workspace().unwrap());
+        assert!(editor.delete_host_profile(original.id).is_err());
+        assert!(editor.save_host_profile(input("late")).is_err());
+        assert!(
+            editor
+                .save_tool_draft("calculator", r#"{"expression":"123"}"#)
+                .is_err()
+        );
+        assert!(editor.clear_translation_history().is_err());
+        assert!(editor.clear_http_history().is_err());
+        assert!(editor.list_func_history("regex", "").is_err());
+        assert_eq!(repo.list_host_profiles("", false).unwrap(), vec![other]);
+        assert!(repo.get_tool_draft("calculator").unwrap().is_none());
+        repo.reopen(a).unwrap();
+        assert_eq!(first, repo.workspace().unwrap());
+        assert_eq!(
+            editor.list_host_profiles("", false).unwrap(),
+            vec![original]
+        );
+    }
+
+    #[test]
+    fn restoring_rotates_workspace_even_for_the_same_database_but_rollback_keeps_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("data.db");
+        let backup = temp.path().join("copy.db");
+        let repo = LocalDataRepository::open(path.clone()).unwrap();
+        let first = repo.workspace().unwrap();
+        assert!(!first.restored);
+        let editor = repo.for_workspace(Some(first.key.clone()));
+        editor
+            .save_tool_draft("calculator", r#"{"expression":"1+1"}"#)
+            .unwrap();
+        repo.backup_to(&backup).unwrap();
+        assert_ne!(
+            first,
+            LocalDataRepository::open(backup.clone())
+                .unwrap()
+                .workspace()
+                .unwrap()
+        );
+        repo.restore_from(&backup).unwrap();
+        let second = repo.workspace().unwrap();
+        assert!(second.restored);
+        assert_ne!(first, second);
+        assert!(
+            editor
+                .save_tool_draft("calculator", r#"{"expression":"stale"}"#)
+                .is_err()
+        );
+        assert_eq!(
+            repo.get_tool_draft("calculator").unwrap().unwrap(),
+            r#"{"expression":"1+1"}"#
+        );
+        repo.reopen(path).unwrap();
+        assert_eq!(repo.workspace().unwrap(), second);
+        repo.rollback_restore(&backup).unwrap();
+        assert_eq!(repo.workspace().unwrap(), first);
+    }
+
+    #[test]
+    fn upgrades_and_restores_version_16_without_reusing_old_draft_workspaces() {
+        let folder = tempfile::tempdir().unwrap();
+        let old = folder.path().join("v16.sqlite");
+        let restored = folder.path().join("restored.sqlite");
+        let source = Connection::open(&old).unwrap();
+        source
+            .execute_batch(
+                r#"
+            CREATE TABLE t_tool_draft(kind TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO t_tool_draft VALUES ('regex', '{"pattern":"v16"}');
+            PRAGMA user_version = 16;
+        "#,
+            )
+            .unwrap();
+        drop(source);
+        let repo = LocalDataRepository::open(restored).unwrap();
+        let before = repo.workspace().unwrap();
+        repo.restore_from(&old).unwrap();
+        let after = repo.workspace().unwrap();
+        assert_ne!(before.key, after.key);
+        assert!(after.restored);
+        assert_eq!(
+            repo.get_tool_draft("regex").unwrap().unwrap(),
+            r#"{"pattern":"v16"}"#
+        );
+        let original = Connection::open(&old).unwrap();
+        assert_eq!(
+            original
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            16
+        );
+        drop(original);
+        let upgraded = LocalDataRepository::open(old.clone()).unwrap();
+        let key = upgraded.workspace().unwrap();
+        assert!(!key.restored);
+        assert_eq!(
+            upgraded.get_tool_draft("regex").unwrap(),
+            repo.get_tool_draft("regex").unwrap()
+        );
+        upgraded.reopen(old).unwrap();
+        assert_eq!(upgraded.workspace().unwrap(), key);
     }
 
     #[test]

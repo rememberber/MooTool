@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react'
-import { localDataApi } from '../platform/api/localDataApi'
+import { draftKey } from '../platform/api/dataWorkspace'
+import type { LocalDataApi } from '../platform/contracts/localData'
+import { useSettings } from './settings/SettingsProvider'
+import { useWorkspaceData } from './settings/useWorkspaceData'
 import { useProductImportRevision } from '../platform/api/useProductImportRevision'
 
 export type ToolDraftKind = 'regex' | 'calculator'
@@ -12,9 +15,9 @@ function readObject(raw: string | null): object | undefined {
   } catch { /* A malformed local copy can be recovered from SQLite. */ }
 }
 
-function readLocal(kind: ToolDraftKind): object | undefined {
+function readLocal(key: string): object | undefined {
   try {
-    return readObject(window.localStorage.getItem(`mootool.${kind}.draft`))
+    return readObject(window.localStorage.getItem(key))
   } catch {
     return undefined
   }
@@ -22,25 +25,32 @@ function readLocal(kind: ToolDraftKind): object | undefined {
 
 // Keep writes ordered across tool remounts. Only the most recent edit needs to
 // follow an outstanding write, even when the editor produces many changes.
-const pending = new Map<ToolDraftKind, string>()
-async function saveLatest(kind: ToolDraftKind, value: string): Promise<void> {
-  const writing = pending.has(kind)
-  pending.set(kind, value)
+const pending = new Map<string, string>()
+async function saveLatest(key: string, kind: ToolDraftKind, value: string, localDataApi: LocalDataApi): Promise<void> {
+  const writing = pending.has(key)
+  pending.set(key, value)
   if (writing) return
   while (true) {
-    const latest = pending.get(kind)!
+    const latest = pending.get(key)!
     try {
       await localDataApi.saveToolDraft(kind, latest)
     } catch { /* Keep the local copy and allow the next edit to retry. */ }
-    if (latest === pending.get(kind)) {
-      pending.delete(kind)
+    if (latest === pending.get(key)) {
+      pending.delete(key)
       return
     }
   }
 }
 
 export function useStoredToolDraft<T extends object>(kind: ToolDraftKind, normalize: (value: unknown) => T) {
-  const [initial] = useState(() => readObject(pending.get(kind) ?? null) ?? readLocal(kind))
+  const localDataApi = useWorkspaceData()
+  const { workspace, settings } = useSettings()
+  const key = draftKey(kind, workspace!.key)
+  const [initial] = useState(() => readObject(pending.get(key) ?? null) ?? readLocal(key))
+  // Pre-1.0 builds had just one local cache. Only use it as a fallback
+  // for the original default database, never for restored or custom data.
+  const [legacy] = useState(() => !initial && !settings.data.directory && !workspace!.restored && workspace!.key
+    ? readLocal(draftKey(kind, '')) : undefined)
   const [draft, setDraft] = useState(() => normalize(initial))
   const [ready, setReady] = useState(Boolean(initial))
   const edited = useRef(false)
@@ -52,7 +62,8 @@ export function useStoredToolDraft<T extends object>(kind: ToolDraftKind, normal
     let alive = true
     void localDataApi.getToolDraft(kind).then(raw => {
       if (!alive || edited.current) return
-      const saved = readLocal(kind) ?? readObject(raw)
+      const saved = readLocal(key) ?? readObject(raw) ?? legacy
+      if (saved && saved === legacy) edited.current = true
       if (!saved) return
       restored.current = true
       setDraft(normalize(saved))
@@ -62,17 +73,17 @@ export function useStoredToolDraft<T extends object>(kind: ToolDraftKind, normal
       if (alive) setReady(true)
     })
     return () => { alive = false }
-  }, [importRevision, kind, initial, normalize])
+  }, [importRevision, key, kind, initial, legacy, localDataApi, normalize])
 
   useLayoutEffect(() => {
     // Example content must not reserve a SQLite row and block a later import.
     if (!edited.current && !initial && !restored.current) return
     const value = JSON.stringify(draft)
     try {
-      window.localStorage.setItem(`mootool.${kind}.draft`, value)
+      window.localStorage.setItem(key, value)
     } catch { /* SQLite can still store the draft when WebView storage is full. */ }
-    if (edited.current || initial) void saveLatest(kind, value)
-  }, [draft, initial, kind])
+    if (edited.current || initial) void saveLatest(key, kind, value, localDataApi)
+  }, [draft, initial, key, kind, localDataApi])
 
   function update(action: SetStateAction<T>) {
     edited.current = true

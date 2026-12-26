@@ -261,6 +261,7 @@ pub fn run() {
             commands::local_data::save_named_favorite,
             commands::local_data::delete_named_favorite,
             commands::local_data::move_named_favorite,
+            commands::local_data::get_local_data_workspace,
             commands::local_data::get_tool_draft,
             commands::local_data::save_tool_draft,
             commands::local_data::list_board_messages,
