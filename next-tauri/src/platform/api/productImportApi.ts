@@ -15,6 +15,9 @@ export function createProductImportApi(
   chooseDirectory: ChooseDirectory = (defaultPath) => open({ directory: true, multiple: false, defaultPath })
 ): ProductImportApi {
   return {
+    openFile: (tool, relativePath, expectedTarget) => (
+      invokeCommand<void>('open_product_import_file', { tool, relativePath, expectedTarget })
+    ),
     getDefaultJavaSourceDirectory: () => invokeCommand<string>('get_default_java_import_directory'),
     chooseSourceDirectory: async (defaultPath) => {
       const selected = await chooseDirectory(defaultPath)
@@ -30,11 +33,12 @@ export function createProductImportApi(
         ...(electronLocations && { electronLocations })
       })
     ),
-    run: (sourceProduct, sourceDirectory, expectedFingerprint, electronLocations) => (
+    run: (sourceProduct, sourceDirectory, expectedFingerprint, expectedTarget, electronLocations) => (
       invokeCommand<ProductImportResult>('run_product_import', {
         sourceProduct,
         sourceDirectory,
         expectedFingerprint,
+        expectedTarget,
         ...(electronLocations && { electronLocations })
       })
     )
@@ -42,6 +46,7 @@ export function createProductImportApi(
 }
 
 const browserProductImportApi: ProductImportApi = {
+  openFile: async () => { throw new Error('Opening imported files requires the desktop application') },
   getDefaultJavaSourceDirectory: async () => null,
   chooseSourceDirectory: async () => null,
   getElectronImportLocations: async () => null,

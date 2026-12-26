@@ -39,6 +39,8 @@ struct Queue {
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedFile {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    select_only: bool,
     root_directory: String,
     relative_path: String,
 }
@@ -271,6 +273,7 @@ fn import_json(app: &AppHandle, name: &str, content: &str) -> Result<ImportedFil
         .active_files
         .remember(VaultKind::Json, &root, &relative_path);
     Ok(ImportedFile {
+        select_only: false,
         root_directory: root.to_string_lossy().into_owned(),
         relative_path,
     })
@@ -304,6 +307,7 @@ fn import_note(
         &note.relative_path,
     );
     Ok(ImportedFile {
+        select_only: false,
         root_directory: super::quick_note_files::workspace_key(&settings),
         relative_path: note.relative_path,
     })
@@ -313,6 +317,53 @@ fn validate_command_result_length(content: &str) -> Result<(), String> {
     if content.encode_utf16().count() > 1_000_000 {
         return Err("Command result exceeds 1000000 characters".into());
     }
+    Ok(())
+}
+
+// Reuse the open-file queue for both a cold start and a running detached
+// tool. This selects an existing file and must not write a second copy.
+#[tauri::command]
+pub fn open_product_import_file(
+    caller: Webview,
+    app: AppHandle,
+    expected_target: String,
+    tool: ManagedToolId,
+    relative_path: String,
+) -> AppResult<()> {
+    super::tool_webview::require_shell(&caller)?;
+    let target = super::product_import::current_target(&app, &app.state::<LocalDataRepository>())?;
+    if target.confirmation != expected_target {
+        return Err(crate::contracts::error::AppError::new(
+            "product_import_target_changed",
+            "The destination changed after import.",
+            false,
+        ));
+    }
+    let root_directory = match tool {
+        ManagedToolId::Json => {
+            let root = app.state::<VaultRepository>().root()?;
+            crate::repositories::vault::check_document(&root, &relative_path)?;
+            root.to_string_lossy().into_owned()
+        }
+        ManagedToolId::QuickNote => {
+            let settings = app.state::<SettingsRepository>().snapshot();
+            let key = super::quick_note_files::workspace_key(&settings);
+            super::quick_note_files::open_vault_in_workspace(&app, &key)?
+                .check_document(&relative_path)?;
+            key
+        }
+        _ => return Err("Expected a JSON document or Quick Note".into()),
+    };
+    publish_imported_file(
+        &app,
+        tool,
+        ImportedFile {
+            root_directory,
+            relative_path,
+            select_only: true,
+        },
+    )?;
+    super::desktop::emit_open_tool(&app, tool.as_str())?;
     Ok(())
 }
 
@@ -655,9 +706,20 @@ mod tests {
     fn delivers_all_imports_in_order_per_tool_and_preserves_the_root() {
         let mut queue = Queue::default();
         let file = |root: &str| ImportedFile {
+            select_only: false,
             root_directory: root.to_owned(),
             relative_path: "same.json".into(),
         };
+        let existing = ImportedFile {
+            select_only: true,
+            ..file("/existing")
+        };
+        assert_eq!(
+            serde_json::to_value(existing).unwrap(),
+            serde_json::json!({
+                "rootDirectory":"/existing", "relativePath":"same.json", "selectOnly":true
+            })
+        );
         queue.publish("json", file("/one"));
         queue.publish("note", file("/notes"));
         queue.publish("json", file("/two"));

@@ -16,7 +16,7 @@ describe('product import API adapter', () => {
     await expect(api.chooseSourceDirectory('/home/example/.MooTool')).resolves.toBe('/source')
     expect(chooseDirectory).toHaveBeenCalledWith('/home/example/.MooTool')
     await expect(api.preview('java', '/source')).resolves.toEqual(preview)
-    await expect(api.run('nextElectron', '/source', 'a'.repeat(64))).resolves.toEqual(result)
+    await expect(api.run('nextElectron', '/source', 'a'.repeat(64), 'target')).resolves.toEqual(result)
 
     expect(invoke.mock.calls).toEqual([
       ['get_default_java_import_directory'],
@@ -24,7 +24,7 @@ describe('product import API adapter', () => {
       ['run_product_import', {
         sourceProduct: 'nextElectron',
         sourceDirectory: '/source',
-        expectedFingerprint: 'a'.repeat(64)
+        expectedFingerprint: 'a'.repeat(64), expectedTarget: 'target'
       }]
     ])
   })
@@ -35,13 +35,21 @@ describe('product import API adapter', () => {
     const api = createProductImportApi(invoke)
     await expect(api.getElectronImportLocations('/profile')).resolves.toEqual(locations)
     await api.preview('nextElectron', '/profile', locations)
-    await api.run('nextElectron', '/profile', 'fingerprint', locations)
+    await api.run('nextElectron', '/profile', 'fingerprint', 'target', locations)
     const args = { sourceDirectory: '/profile', sourceProduct: 'nextElectron', electronLocations: locations }
     expect(invoke.mock.calls).toEqual([
       ['get_electron_import_locations', { sourceDirectory: '/profile' }],
       ['preview_product_import', args],
-      ['run_product_import', { ...args, expectedFingerprint: 'fingerprint' }]
+      ['run_product_import', { ...args, expectedFingerprint: 'fingerprint', expectedTarget: 'target' }]
     ])
+  })
+
+  it('opens an existing imported document without copying it a second time', async () => {
+    const invoke = vi.fn()
+    await createProductImportApi(invoke).openFile('json', 'Imported Next Electron-2/example.json', 'target')
+    expect(invoke).toHaveBeenCalledWith('open_product_import_file', {
+      tool: 'json', relativePath: 'Imported Next Electron-2/example.json', expectedTarget: 'target'
+    })
   })
 
   it('ignores multi-selection results at the directory boundary', async () => {

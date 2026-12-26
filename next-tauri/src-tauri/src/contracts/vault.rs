@@ -1,5 +1,22 @@
 use serde::{Deserialize, Serialize};
 
+/// Portable selection for the two included libraries. Original machine
+/// roots never participate in opening the files on the destination.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultSelections {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub json: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_note: Option<String>,
+}
+
+impl VaultSelections {
+    pub fn is_empty(&self) -> bool {
+        self.json.is_none() && self.quick_note.is_none()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultFileEntry {

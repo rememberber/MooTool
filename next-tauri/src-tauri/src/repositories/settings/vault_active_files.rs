@@ -65,6 +65,14 @@ impl ActiveFiles {
         self.update(kind, root, |_| Some(path.to_owned()));
     }
 
+    // A migration must never displace a file the user selected in this
+    // workspace, including one opened between preview and commit.
+    pub(crate) fn remember_if_empty(&self, kind: VaultKind, root: &Path, path: &str) {
+        self.update(kind, root, |previous| {
+            previous.is_none().then(|| path.to_owned())
+        });
+    }
+
     pub(crate) fn relocate(&self, kind: VaultKind, root: &Path, before: &str, after: &str) {
         self.update(kind, root, |previous| {
             let suffix = previous?.strip_prefix(before)?;

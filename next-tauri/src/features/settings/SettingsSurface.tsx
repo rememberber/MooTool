@@ -44,7 +44,7 @@ import { displayShortcut, shortcutPlatform } from '../../platform/contracts/shor
 import { accentColors, boundedInteger, normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
 import { supportedTranslationDefaults, supportsTranslationLanguage, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { errorMessage } from '../../shared/errors'
-import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import { DesktopDialogProvider, useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { accentPresets } from './appearance'
 import { SettingRow, Toggle } from './SettingsControls'
@@ -109,7 +109,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
   categoryRequest?: { category?: string; focusImport?: boolean }
   onBack?: () => void
 }) {
-  const { settings, materialStatus, ready, save, reset, error: providerError } = useSettings()
+  const { settings, workspace, materialStatus, ready, save, reset, error: providerError } = useSettings()
   const { t, toolTitle, groupTitle, locale } = useI18n()
   const dialog = useDesktopDialog()
   const [status, setStatus] = useState('')
@@ -330,6 +330,8 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
         t('settings.backupCounts', { images: manifest.imageCount, documents: manifest.vaultFileCount }),
         ...(manifest.vaultIncluded ? [] : [t('settings.backupKeepVault')]),
         manifest.quickNotes ? t('settings.backupNoteCount', { notes: manifest.quickNotes.noteCount }) : t('settings.backupKeepNotes'),
+        ...(manifest.activeFiles?.json ? [t('settings.lastJson') + ' · ' + manifest.activeFiles.json] : []),
+        ...(manifest.activeFiles?.quickNote ? [t('settings.lastQuickNote') + ' · ' + manifest.activeFiles.quickNote] : []),
         manifest.contentSha256 ? '' : t('settings.backupLegacy'),
         t('settings.backupConfirm')
       ].join('\n')
@@ -969,7 +971,9 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
               </SettingsSection>
 
               <SettingsSection active={activeCategory === 'data'}>
-                <ProductImportCard disabled={busy} active={active && ready && activeCategory === 'data'} javaDirectoryRef={javaImportDirectory} />
+                <DesktopDialogProvider key={JSON.stringify([workspace?.key, settings.data.directory, settings.vault.quickNotePath, settings.vault.jsonPath, settings.vault.rootDirectory])}>
+                  <ProductImportCard disabled={busy} active={active && ready && activeCategory === 'data'} javaDirectoryRef={javaImportDirectory} />
+                </DesktopDialogProvider>
                 <div className="settings-backup-card">
                   <div><strong>{t('settings.backupTitle')}</strong><span>{t('settings.backupBody')}</span></div>
                   <div>

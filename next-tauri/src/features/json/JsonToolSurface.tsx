@@ -320,7 +320,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
     }
   }, [vault?.rootPath, vaultDocument?.relativePath])
 
-  useExternalFileImport('json', settingsReady, async ({ rootDirectory, relativePath: path }) => {
+  useExternalFileImport('json', settingsReady, async ({ rootDirectory, relativePath: path, selectOnly }) => {
     importedRoot.current = rootDirectory
     try {
       const snapshot = await refreshVault(false)
@@ -330,7 +330,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
       }
       setVaultQuery('')
       await openVaultDocument(path)
-      recordJsonVaultActivity('Import external file')
+      if (!selectOnly) recordJsonVaultActivity('Import external file')
     } finally {
       importedRoot.current = undefined
     }

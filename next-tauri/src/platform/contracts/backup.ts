@@ -1,3 +1,5 @@
+import type { VaultSelections } from './vault'
+
 export type BackupKind = 'all' | 'database' | 'settings' | 'images'
 export type BackupLocation = 'data' | 'settings' | 'images'
 
@@ -25,6 +27,7 @@ export interface BackupPreview {
     createdAt: number
     databaseSchemaVersion: number
     imageCount: number
+    activeFiles?: VaultSelections
     vaultIncluded: boolean
     vaultFileCount: number
     quickNotes?: { noteCount: number; fileCount: number; directoryCount: number }

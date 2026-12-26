@@ -1,3 +1,4 @@
+use super::vault::VaultSelections;
 use serde::{Deserialize, Serialize};
 
 pub const BACKUP_FORMAT_VERSION: u32 = 4;
@@ -45,6 +46,8 @@ pub struct BackupManifest {
     pub image_count: usize,
     pub vault_included: bool,
     pub vault_file_count: usize,
+    #[serde(default, skip_serializing_if = "VaultSelections::is_empty")]
+    pub active_files: VaultSelections,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_notes: Option<QuickNoteBackup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

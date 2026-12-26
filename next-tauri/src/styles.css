@@ -5498,6 +5498,19 @@ main.http-workbench {
   line-height: 1.5;
 }
 
+.settings-import-locations[data-destination],
+.settings-import-selection {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.settings-import-selection {
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .settings-import-locations dd {
   margin: 0;
   overflow-wrap: anywhere;

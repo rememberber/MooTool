@@ -2010,6 +2010,9 @@ test('first launch opens Java migration at the source and scans only on request'
         if (product !== 'java' || ![defaultDirectory, '/fixtures/manual Java directory'].includes(directory)) throw Error('Wrong import source');
         return {
           sourceProduct: 'java', sourceDirectory: directory, fingerprint: 'f'.repeat(64),
+          target: { confirmation: 'tauri-target', locations: {
+            database: '/local/data/db', quickNotes: '/local/Notes', jsonVault: '/local/JSON', images: '/local/images'
+          } },
           sourceLocations: {
             database: '/external/Database/MooTool.db',
             quickNotes: '/external/Quick Notes',
@@ -2043,14 +2046,16 @@ test('first launch opens Java migration at the source and scans only on request'
   await source.fill('  /fixtures/manual Java directory  ')
   await source.press('Enter')
   await expect(preview).toContainText('/fixtures/manual Java directory')
-  await expect(preview.locator('.settings-import-locations dt')).toHaveText([
+  await expect(preview.locator('.settings-import-locations:not([data-destination]) dt')).toHaveText([
     'Source database', 'Quick Note source folder', 'JSON Vault source folder'
   ])
-  await expect(preview.locator('.settings-import-locations dd')).toHaveText([
+  await expect(preview.locator('.settings-import-locations:not([data-destination]) dd')).toHaveText([
     '/external/Database/MooTool.db', '/external/Quick Notes', '/external/JSON Vault'
   ])
   await preview.getByRole('button', { name: 'Back up and import' }).click()
   await expect(page.getByRole('dialog')).toContainText('Import 3 items from MooTool Java?')
+  await expect(page.getByRole('dialog')).toContainText('/local/Notes')
+  await expect(page.getByRole('dialog')).toContainText('/local/JSON')
   await page.keyboard.press('Escape')
   await settings.getByRole('button', { name: 'Back to workspace', exact: true }).click()
   await expect(settings).toHaveCount(0)
@@ -2125,15 +2130,21 @@ test('Electron import asks before scanning configured folders and binds the chos
         if (approved && approved !== locations) throw Error('Different scope');
         const items = approved ? { quickNotes: 1, settings: 1 } : { settings: 1 };
         return { sourceProduct: product, sourceDirectory: directory, sourceLocations: approved,
+          target: { confirmation: 'tauri-target', locations: {
+            database: '/local/data/db', quickNotes: '/local/Notes', jsonVault: '/local/JSON', images: '/local/images'
+          } },
           fingerprint: (approved ? 'b' : 'a').repeat(64), databaseFound: false, settingsFound: true,
           alreadyImported: false, items, totalItems: approved ? 2 : 1, warnings: approved ? ['imagesNotFound'] : [] };
       };
-      productImportApi.run = async (product, directory, fingerprint, approved) => {
-        if (product !== 'nextElectron' || directory !== profile || fingerprint !== 'b'.repeat(64) || approved !== locations) {
+      productImportApi.run = async (product, directory, fingerprint, target, approved) => {
+        if (product !== 'nextElectron' || directory !== profile || fingerprint !== 'b'.repeat(64) || target !== 'tauri-target' || approved !== locations) {
           throw Error('Scope did not match preview');
         }
         const items = { quickNotes: 1, settings: 1 };
         return { preview: { sourceProduct: product, sourceDirectory: directory, sourceLocations: approved,
+          target: { confirmation: 'tauri-target', locations: {
+            database: '/local/data/db', quickNotes: '/local/Notes', jsonVault: '/local/JSON', images: '/local/images'
+          } },
           fingerprint, items, totalItems: 2, warnings: [] }, imported: items, skipped: {},
           backupPath: '/fixtures/backup', reportPath: '/fixtures/report.json' };
       };
@@ -2183,6 +2194,10 @@ test('Electron import previews and reports restored files, history and favorites
       const fingerprint = 'a'.repeat(64);
       const preview = {
         sourceProduct: 'nextElectron', sourceDirectory: source, fingerprint,
+        activeFiles: { quickNote: 'Guides/工作.md', json: 'Project/example.json' },
+        target: { confirmation: 'tauri-target', locations: {
+            database: '/local/data/db', quickNotes: '/local/Notes', jsonVault: '/local/JSON', images: '/local/images'
+          } },
         databaseFound: true, settingsFound: true, alreadyImported: false,
         items: { settings: 1, customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
           quickNoteAttachments: 2, toolHistory: 3, toolDrafts: 2, runtimeDrafts: 4, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
@@ -2191,9 +2206,15 @@ test('Electron import previews and reports restored files, history and favorites
       };
       productImportApi.chooseSourceDirectory = async () => source;
       productImportApi.preview = async () => preview;
-      productImportApi.run = async (product, directory, expectedFingerprint) => {
-        if (product !== 'nextElectron' || directory !== source || expectedFingerprint !== fingerprint) throw Error('Wrong import source');
-        return { preview, imported: { settings: 1, customGroups: 1, httpRequests: 2, httpHistory: 1, quickNotes: 1, quickNoteFolders: 1,
+      productImportApi.openFile = async (tool, relativePath, target) => {
+        if (target !== 'tauri-target') throw Error('Wrong target');
+        document.body.dataset.opened = tool + ':' + relativePath;
+        if (tool === 'quick-note') throw Error('Removed');
+      };
+      productImportApi.run = async (product, directory, expectedFingerprint, target) => {
+        if (product !== 'nextElectron' || directory !== source || expectedFingerprint !== fingerprint || target !== 'tauri-target') throw Error('Wrong import source');
+        return { preview, importedFiles: { json: 'Imported Next Electron-2/Project/example.json', quickNote: 'Imported Next Electron/Guides/工作.md' },
+          imported: { settings: 1, customGroups: 1, httpRequests: 2, httpHistory: 1, quickNotes: 1, quickNoteFolders: 1,
           quickNoteAttachments: 2, toolHistory: 2, toolDrafts: 1, runtimeDrafts: 2, toolFavoriteFolders: 1, toolFavorites: 2, vaultFiles: 2, vaultFolders: 1 },
           skipped: { customGroups: 1, httpRequests: 0, httpHistory: 2, toolHistory: 1, toolDrafts: 1, runtimeDrafts: 2, toolFavoriteFolders: 1, toolFavorites: 1,
             vaultFiles: 0, vaultFolders: 0 },
@@ -2208,6 +2229,8 @@ test('Electron import previews and reports restored files, history and favorites
   await settings.getByRole('button', { name: 'Data & Backup', exact: true }).click()
   await page.getByRole('button', { name: 'Choose Electron data directory' }).click()
   const preview = page.locator('.settings-import-preview')
+  await expect(preview.locator('[data-destination] dd')).toHaveText(['/local/data/db', '/local/Notes', '/local/JSON', '/local/images'])
+  await expect(preview.locator('.settings-import-selection dd')).toHaveText(['Project/example.json', 'Guides/工作.md'])
   await expect(preview.getByText('Custom tool groups').locator('strong')).toHaveText('2')
   await expect(preview.getByText('HTTP favorites', { exact: false }).locator('strong')).toHaveText('2')
   await expect(preview.getByText('HTTP request history', { exact: false }).locator('strong')).toHaveText('3')
@@ -2251,6 +2274,11 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(page.locator('.settings-import-result')).toContainText('/fixtures/json-vault/Imported Next Electron')
   await expect(page.locator('.settings-import-result')).toContainText('JSON Vault files imported 2 · skipped 0')
   await expect(page.locator('.settings-import-result')).toContainText('JSON Vault folders imported 1 · skipped 0')
+  await settings.getByRole('button', { name: 'Open last Quick Note' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-opened', 'quick-note:Imported Next Electron/Guides/工作.md')
+  await expect(settings.getByRole('alert')).toContainText('Cannot open the imported file')
+  await settings.getByRole('button', { name: 'Open last JSON document' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-opened', 'json:Imported Next Electron-2/Project/example.json')
 })
 
 test('workspace shortcuts resolve Electron key names and reject equivalent global combinations', async ({ page }) => {

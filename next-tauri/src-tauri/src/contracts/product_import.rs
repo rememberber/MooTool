@@ -76,7 +76,21 @@ pub struct ProductImportLocations {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProductImportTarget {
+    pub locations: ProductImportLocations,
+    pub confirmation: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProductImportPreview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ProductImportTarget>,
+    #[serde(
+        default,
+        skip_serializing_if = "super::vault::VaultSelections::is_empty"
+    )]
+    pub active_files: super::vault::VaultSelections,
     pub source_product: ProductImportSource,
     pub source_directory: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,6 +107,11 @@ pub struct ProductImportPreview {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductImportResult {
+    #[serde(
+        default,
+        skip_serializing_if = "super::vault::VaultSelections::is_empty"
+    )]
+    pub imported_files: super::vault::VaultSelections,
     pub preview: ProductImportPreview,
     pub imported: ProductImportCounts,
     pub skipped: ProductImportCounts,

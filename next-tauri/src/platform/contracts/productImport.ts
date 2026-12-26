@@ -1,3 +1,5 @@
+import type { VaultSelections } from './vault'
+
 export type ProductImportSource = 'java' | 'nextElectron'
 
 export interface ProductImportCounts {
@@ -33,6 +35,8 @@ export interface ProductImportPreview {
   sourceProduct: ProductImportSource
   sourceDirectory: string
   sourceLocations?: ProductImportLocations
+  target: { locations: ProductImportLocations; confirmation: string }
+  activeFiles?: VaultSelections
   fingerprint: string
   databaseFound: boolean
   settingsFound: boolean
@@ -43,6 +47,7 @@ export interface ProductImportPreview {
 }
 
 export interface ProductImportResult {
+  importedFiles?: VaultSelections
   preview: ProductImportPreview
   imported: ProductImportCounts
   skipped: ProductImportCounts
@@ -53,6 +58,7 @@ export interface ProductImportResult {
 }
 
 export interface ProductImportApi {
+  openFile(tool: 'json' | 'quick-note', relativePath: string, expectedTarget: string): Promise<void>
   getDefaultJavaSourceDirectory(): Promise<string | null>
   chooseSourceDirectory(defaultPath?: string): Promise<string | null>
   getElectronImportLocations(sourceDirectory: string): Promise<ProductImportLocations | null>
@@ -65,6 +71,7 @@ export interface ProductImportApi {
     sourceProduct: ProductImportSource,
     sourceDirectory: string,
     expectedFingerprint: string,
+    expectedTarget: string,
     electronLocations?: ProductImportLocations
   ): Promise<ProductImportResult>
 }

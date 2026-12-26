@@ -14,6 +14,7 @@ export type CommandResultImport =
   | { kind: 'quick-note'; title: string; content: string; syntax: 'text/plain' | 'text/markdown' | 'text/html' }
 
 export interface ImportedFile {
+  selectOnly?: boolean
   rootDirectory: string
   relativePath: string
 }

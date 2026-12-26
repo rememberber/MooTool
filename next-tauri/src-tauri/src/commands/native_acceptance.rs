@@ -1777,6 +1777,8 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
             "vault":{"jsonPath":source},
             "layout":{"paneSizes":{"json-two-pane":[320,680]}},
             "editor":{"jsonFontSize":16}
+        }, "vaultActiveFiles": {
+            (serde_json::json!(["json", source]).to_string()): "Project/imported.json"
         }})
         .to_string(),
     )
@@ -1787,6 +1789,7 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
     let vault = app.state::<VaultRepository>();
     require(
         result.imported.vault_files == 1
+            && result.preview.active_files.json.as_deref() == Some("Project/imported.json")
             && result.imported.vault_folders == 2
             && result.imported_vault_path.as_deref()
                 == vault.root()?.join("Imported Next Electron").to_str(),
@@ -1830,7 +1833,24 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
         }),
         "JSON workbench did not automatically persist the formatted command result",
     )?;
-    click_vault_row(&webview, "Imported Next Electron/Project/imported.json").await?;
+    let shell = app.get_webview("main").ok_or("shell unavailable")?;
+    let target = result.preview.target.ok_or("missing JSON destination")?;
+    let selected = result
+        .imported_files
+        .json
+        .ok_or("no imported JSON selection")?;
+    require(
+        selected == "Imported Next Electron/Project/imported.json",
+        "Incorrect imported JSON selection",
+    )?;
+    super::external_files::open_product_import_file(
+        shell,
+        app.clone(),
+        target.confirmation,
+        ManagedToolId::Json,
+        selected,
+    )
+    .map_err(|error| error.to_string())?;
     require(
         wait_for_webview_predicate(&webview, r#"
             Boolean(document.querySelector('.json-statusbar [title="Imported Next Electron/Project/imported.json"]')
@@ -1839,27 +1859,6 @@ async fn verify_electron_json_vault_import(app: &AppHandle) -> Result<(), String
         "JSON workbench could not open the imported JSON",
     )?;
     verify_vault_locate(&webview, "Imported Next Electron/Project/imported.json").await
-}
-
-async fn click_vault_row(webview: &tauri::Webview, path: &str) -> Result<(), String> {
-    // A refresh can replace or disable the tree between a query and a click.
-    let path = serde_json::to_string(path).map_err(|error| error.to_string())?;
-    require(
-        wait_for_webview_predicate(
-            webview,
-            &format!(
-                r#"(() => {{
-        const row = [...document.querySelectorAll('button[data-path]:enabled')]
-            .find(button => button.dataset.path === {path});
-        if (!row) return false;
-        row.click();
-        return true;
-    }})()"#
-            ),
-        )
-        .await?,
-        "imported file row was not ready to open",
-    )
 }
 
 async fn verify_vault_locate(webview: &tauri::Webview, path: &str) -> Result<(), String> {
@@ -2137,6 +2136,10 @@ async fn verify_quick_note_import(
         format!("---\ntitle: Guide\nsyntax: text/markdown\n---\n{content}"),
     )
     .map_err(|error| error.to_string())?;
+    fs::create_dir(fixture.path().join("config")).map_err(|e| e.to_string())?;
+    fs::write(fixture.path().join("config/mootool-next.json"), serde_json::json!({
+        "vaultActiveFiles": { (serde_json::json!(["quickNote", "/old/quick-notes"]).to_string()): "Guides/Guide.md" }
+    }).to_string()).map_err(|e| e.to_string())?;
     let result = import_electron_fixture(app, fixture.path(), |items| {
         items.quick_notes == 1 && items.quick_note_folders == 1
     })?;
@@ -2150,7 +2153,23 @@ async fn verify_quick_note_import(
     let webview = app
         .get_webview(ManagedToolId::QuickNote.webview_label())
         .ok_or("Quick Note WebView is unavailable")?;
-    click_vault_row(&webview, imported).await?;
+    require(
+        result.imported_files.quick_note.as_deref() == Some(imported),
+        "Incorrect imported note selection",
+    )?;
+    let shell = app.get_webview("main").ok_or("shell unavailable")?;
+    super::external_files::open_product_import_file(
+        shell,
+        app.clone(),
+        result
+            .preview
+            .target
+            .ok_or("missing note destination")?
+            .confirmation,
+        ManagedToolId::QuickNote,
+        imported.into(),
+    )
+    .map_err(|error| error.to_string())?;
     wait_for_quick_note_fixture(state, imported, content, 2).await?;
     verify_vault_locate(&webview, imported).await
 }
@@ -2721,7 +2740,10 @@ fn import_fixture(
     super::product_import::run_product_import(
         app.clone(),
         app.state(),
-        app.state(),
+        preview
+            .target
+            .ok_or("missing migration target")?
+            .confirmation,
         product,
         source,
         preview.fingerprint,

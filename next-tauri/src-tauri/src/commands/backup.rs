@@ -22,10 +22,14 @@ use crate::{
         error::AppResult,
         local_data::OperationHistory,
         settings::{AppSettings, OPERATION_HISTORY_LIMIT, SETTINGS_SCHEMA_VERSION},
+        vault::VaultSelections,
     },
     repositories::{
         local_data::{DATABASE_FILE_NAME, LocalDataRepository},
-        settings::{SETTINGS_FILE_NAME, SettingsRepository},
+        settings::{
+            SETTINGS_FILE_NAME, SettingsRepository,
+            vault_active_files::{ActiveFiles, VaultKind},
+        },
         vault::VaultRepository,
     },
 };
@@ -162,9 +166,12 @@ fn write_product_backup(
     let result = write_backup_contents(
         local_data,
         &snapshot,
-        vault,
-        &images,
-        &notes,
+        BackupLibraries {
+            json: vault.configured_root()?,
+            images: &images,
+            notes: &notes,
+            selections: Some(&settings.active_files),
+        },
         destination,
         kind,
     )?;
@@ -176,18 +183,28 @@ fn write_product_backup(
     Ok(result)
 }
 
+struct BackupLibraries<'a> {
+    json: Option<PathBuf>,
+    images: &'a Path,
+    notes: &'a Path,
+    selections: Option<&'a ActiveFiles>,
+}
+
 fn write_backup_contents(
     local_data: &LocalDataRepository,
     settings: &AppSettings,
-    vault: &VaultRepository,
-    source_images: &Path,
-    source_quick_notes: &Path,
+    libraries: BackupLibraries<'_>,
     destination: &Path,
     kind: BackupKind,
 ) -> Result<BackupExportResult, String> {
     // Mirror Electron's destination guard for every export kind, including
     // custom library locations outside the application data directory.
-    let vault_root = vault.configured_root()?;
+    let BackupLibraries {
+        json: vault_root,
+        images: source_images,
+        notes: source_quick_notes,
+        selections,
+    } = libraries;
     if kind == BackupKind::All && vault_root.is_none() && settings.vault.json_vault_root().is_some()
     {
         return Err("configured JSON Vault is unavailable".into());
@@ -276,8 +293,8 @@ fn write_backup_contents(
     }
     if kind == BackupKind::All {
         let vault_included = vault_root.is_some();
-        if let Some(root) = vault_root {
-            vault_file_count = json_vault::copy_tree(&root, &path.join("vault"), false)?;
+        if let Some(root) = &vault_root {
+            vault_file_count = json_vault::copy_tree(root, &path.join("vault"), false)?;
         }
         let quick_notes =
             quick_notes::export(source_quick_notes, &path.join(quick_notes::DIRECTORY))?;
@@ -291,6 +308,25 @@ fn write_backup_contents(
             image_count,
             vault_included,
             vault_file_count,
+            active_files: selections
+                .map(|files| VaultSelections {
+                    json: vault_root
+                        .as_ref()
+                        .and_then(|root| files.get(VaultKind::Json, root))
+                        .filter(|name| {
+                            included_document(&path.join("vault"), name, VaultKind::Json)
+                        }),
+                    quick_note: files.get(VaultKind::QuickNote, source_quick_notes).filter(
+                        |name| {
+                            included_document(
+                                &path.join(quick_notes::DIRECTORY),
+                                name,
+                                VaultKind::QuickNote,
+                            )
+                        },
+                    ),
+                })
+                .unwrap_or_default(),
             quick_notes: Some(quick_notes),
             content_sha256: Some(integrity::checksum(
                 path,
@@ -310,6 +346,43 @@ fn write_backup_contents(
         image_count,
         vault_file_count,
     })
+}
+
+// Check paths before displaying any untrusted selection in a confirmation.
+fn valid_selection(path: &str, kind: VaultKind) -> bool {
+    if path
+        .chars()
+        .any(|c| c.is_control() || matches!(c, ':' | '\\'))
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return false;
+    }
+    match kind {
+        VaultKind::Json => crate::repositories::vault::normalize_relative_entry_path(path)
+            .is_ok_and(|p| {
+                p.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            }),
+        VaultKind::QuickNote => crate::repositories::quick_note_vault::normalize_entry(path)
+            .is_ok_and(|p| p == path && crate::repositories::quick_note_vault::is_note_file(&p)),
+    }
+}
+
+// Only inspect our freshly copied tree, never paths on the original machine.
+fn included_document(root: &Path, path: &str, kind: VaultKind) -> bool {
+    if !valid_selection(path, kind) || !root.is_dir() {
+        return false;
+    }
+    match kind {
+        VaultKind::Json => crate::repositories::vault::check_document(root, path).is_ok(),
+        VaultKind::QuickNote => {
+            crate::repositories::quick_note_vault::QuickNoteVault::open(root.to_owned())
+                .and_then(|vault| vault.check_document(path))
+                .is_ok()
+        }
+    }
 }
 
 fn require_directory(path: &Path) -> Result<(), String> {
@@ -425,6 +498,19 @@ fn stage_backup(
         && integrity::checksum(staging, staging_images, manifest.vault_included)? != *expected
     {
         return Err("backup content checksum mismatch".into());
+    }
+    if manifest
+        .active_files
+        .json
+        .as_deref()
+        .is_some_and(|name| !included_document(&staging.join("vault"), name, VaultKind::Json))
+        || manifest
+            .active_files
+            .quick_note
+            .as_deref()
+            .is_some_and(|name| !included_document(&staging_notes, name, VaultKind::QuickNote))
+    {
+        return Err("backup workspace selection is not an included document".into());
     }
     if let Some(expected) = manifest.quick_notes {
         quick_notes::mark_restored(&staging_notes, expected)?;
@@ -594,6 +680,17 @@ pub async fn import_product_backup(
         )
         .into());
     }
+    // Persist before notifying open editors, which immediately load their new selection.
+    if let Some(path) = &manifest.active_files.json
+        && let Ok(root) = vault.root()
+    {
+        settings.active_files.remember(VaultKind::Json, &root, path);
+    }
+    if let (Some(path), Some(root)) = (&manifest.active_files.quick_note, &restored_notes) {
+        settings
+            .active_files
+            .remember(VaultKind::QuickNote, root, path);
+    }
     drop(_library);
     let restored_settings = settings.snapshot();
     // The database is already committed. Notify every editor before attempting
@@ -664,6 +761,21 @@ fn set_restored_quick_note_path(
 fn validate_manifest(manifest: &BackupManifest) -> Result<(), String> {
     if manifest.product_id != BACKUP_PRODUCT_ID {
         return Err("backup belongs to a different product line".into());
+    }
+    if manifest
+        .active_files
+        .json
+        .as_deref()
+        .is_some_and(|path| !manifest.vault_included || !valid_selection(path, VaultKind::Json))
+        || manifest
+            .active_files
+            .quick_note
+            .as_deref()
+            .is_some_and(|path| {
+                manifest.quick_notes.is_none() || !valid_selection(path, VaultKind::QuickNote)
+            })
+    {
+        return Err("invalid backup workspace selection".into());
     }
     if !matches!(
         (manifest.format_version, manifest.quick_notes),
@@ -850,6 +962,7 @@ mod tests {
             image_count: 0,
             vault_included: false,
             vault_file_count: 0,
+            active_files: VaultSelections::default(),
             quick_notes: None,
             content_sha256: None,
         };
@@ -891,7 +1004,6 @@ mod tests {
                 ..image.clone()
             })
             .unwrap();
-        let vault = VaultRepository::default();
         let mut settings = AppSettings {
             command_palette: Some(crate::contracts::command_palette::CommandPaletteState {
                 pinned_action_ids: vec!["json-format".into(), "uuid".into()],
@@ -935,9 +1047,12 @@ mod tests {
             let result = write_backup_contents(
                 &local,
                 &settings,
-                &vault,
-                &images,
-                &source_notes,
+                BackupLibraries {
+                    json: None,
+                    images: &images,
+                    notes: &source_notes,
+                    selections: None,
+                },
                 directory.path(),
                 kind,
             )
@@ -1070,15 +1185,23 @@ mod tests {
             .save(images.join("one.png"))
             .unwrap();
         let local = LocalDataRepository::open_in_memory().unwrap();
-        let vault = VaultRepository::default();
-        vault.configure_without_watcher(json.clone()).unwrap();
+        let settings = SettingsRepository::open(home.join("settings.json")).unwrap();
+        settings
+            .active_files
+            .remember(VaultKind::Json, &json, "one.json");
+        settings
+            .active_files
+            .remember(VaultKind::QuickNote, &notes, "one.md");
         let export = |destination: &Path| {
             write_backup_contents(
                 &local,
                 &AppSettings::default(),
-                &vault,
-                &images,
-                &notes,
+                BackupLibraries {
+                    json: Some(json.clone()),
+                    images: &images,
+                    notes: &notes,
+                    selections: Some(&settings.active_files),
+                },
                 destination,
                 BackupKind::All,
             )
@@ -1123,7 +1246,19 @@ mod tests {
                 .join(crate::commands::quick_note_files::IMPORT_MARKER)
                 .exists()
         );
+        assert_eq!(manifest.active_files.json.as_deref(), Some("one.json"));
+        assert_eq!(manifest.active_files.quick_note.as_deref(), Some("one.md"));
+        let mut wrong = manifest.clone();
+        wrong.active_files.json = Some("../settings.json".into());
+        assert!(validate_manifest(&wrong).is_err());
+        assert!(stage(&wrong).unwrap_err().contains("selection"));
+        wrong.active_files = VaultSelections {
+            json: None,
+            quick_note: Some("missing.md".into()),
+        };
+        assert!(stage(&wrong).unwrap_err().contains("selection"));
         let mut old = manifest.clone();
+        old.active_files = VaultSelections::default();
         old.format_version = NOTES_BACKUP_FORMAT_VERSION;
         old.content_sha256 = None;
         validate_manifest(&old).unwrap();
@@ -1176,9 +1311,12 @@ mod tests {
         let output = write_backup_contents(
             &local,
             &AppSettings::default(),
-            &VaultRepository::default(),
-            &home.path().join("images"),
-            &home.path().join("notes"),
+            BackupLibraries {
+                json: None,
+                images: &home.path().join("images"),
+                notes: &home.path().join("notes"),
+                selections: None,
+            },
             home.path(),
             BackupKind::All,
         )

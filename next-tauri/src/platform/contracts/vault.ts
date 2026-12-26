@@ -1,3 +1,8 @@
+export interface VaultSelections {
+  json?: string
+  quickNote?: string
+}
+
 export interface VaultFileEntry {
   relativePath: string
   sizeBytes: number

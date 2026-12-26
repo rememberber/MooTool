@@ -295,7 +295,7 @@ for (const legacy of [false, true]) {
           sourcePath: '/backup', dataDirectory: '/projects/current', confirmation: 'preview-42',
           manifest: { appVersion: '0.1.0-rc.6', databaseSchemaVersion: 17, createdAt: 1780000000000,
             imageCount: 12, vaultFileCount: ${legacy} ? 0 : 23, vaultIncluded: !${legacy},
-            ...(${legacy} ? { formatVersion: 2 } : { formatVersion: 4, quickNotes: { noteCount: 7 }, contentSha256: 'a'.repeat(64) }) }
+            ...(${legacy} ? { formatVersion: 2 } : { formatVersion: 4, activeFiles: { json: 'Project/example.json', quickNote: 'Guides/工作.md' }, quickNotes: { noteCount: 7 }, contentSha256: 'a'.repeat(64) }) }
         });
         backupApi.importFrom = async (directory, confirmation) => {
           sessionStorage.setItem('restore', JSON.stringify([directory, confirmation]));
@@ -318,6 +318,9 @@ for (const legacy of [false, true]) {
     if (legacy) {
       await expect(dialog).toContainText('no checksum')
       await expect(dialog).toContainText('No JSON Vault included')
+    } else {
+      await expect(dialog).toContainText('Last Quick Note · Guides/工作.md')
+      await expect(dialog).toContainText('Last JSON document · Project/example.json')
     }
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await page.keyboard.press('Enter')
@@ -329,3 +332,41 @@ for (const legacy of [false, true]) {
     expect(await page.evaluate(() => sessionStorage.getItem('restore'))).toBe(JSON.stringify(['/backup', 'preview-42']))
   })
 }
+
+test('changing the destination invalidates a migration preview and dismisses its confirmation', async ({ page }) => {
+  await page.route('**/src/platform/api/productImportApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      productImportApi.chooseSourceDirectory = async () => '/profile';
+      productImportApi.preview = async () => ({
+        sourceProduct: 'nextElectron', sourceDirectory: '/profile', fingerprint: 'abc',
+        target: { confirmation: 'target', locations: {
+          database: '/data/db', quickNotes: '/data/notes', jsonVault: '/data/json', images: '/data/images'
+        } },
+        items: { quickNotes: 1 }, totalItems: 1, warnings: []
+      });
+      productImportApi.run = async () => {
+        sessionStorage.setItem('import-attempt', 'true');
+        throw { code: 'product_import_target_changed', message: 'destination changed' };
+      };
+    ` })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.settings-page').getByRole('button', { name: 'Data & Backup', exact: true }).click()
+  const choose = page.getByRole('button', { name: 'Choose Electron data directory' })
+  const start = page.getByRole('button', { name: 'Back up and import' })
+  await choose.click()
+  await start.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('/data/db')
+  await switchDatabase(page, other)
+  await expect(dialog).toHaveCount(0)
+  await expect(start).toHaveCount(0)
+  expect(await page.evaluate(() => sessionStorage.getItem('import-attempt'))).toBeNull()
+  await choose.click()
+  await start.click()
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.locator('.settings-import-status')).toHaveText('The destination changed. Scan again before importing.')
+  await expect(start).toHaveCount(0)
+})

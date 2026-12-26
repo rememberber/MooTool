@@ -156,6 +156,7 @@ pub fn run() {
             commands::runtime::get_runtime_info,
             commands::external_files::external_files_ready,
             commands::external_files::take_external_file_import,
+            commands::external_files::open_product_import_file,
             commands::external_files::send_tool_text,
             commands::external_files::import_command_result,
             commands::clipboard::read_command_clipboard,

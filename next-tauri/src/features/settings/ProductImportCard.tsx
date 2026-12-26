@@ -9,10 +9,10 @@ import type {
   ProductImportResult,
   ProductImportSource
 } from '../../platform/contracts/productImport'
-import { errorMessage } from '../../shared/errors'
+import { errorMessage, toProductError } from '../../shared/errors'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 
-type ImportPhase = 'idle' | 'choosing' | 'scanning' | 'importing'
+type ImportPhase = 'idle' | 'opening' | 'choosing' | 'scanning' | 'importing'
 
 export function ProductImportCard({ active, disabled = false, javaDirectoryRef }: {
   active: boolean
@@ -103,12 +103,38 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
     }
   }
 
+  async function openImportedFile(tool: 'json' | 'quick-note'): Promise<void> {
+    const path = tool === 'json' ? result?.importedFiles?.json : result?.importedFiles?.quickNote
+    if (busy || !result || !path) return
+    setPhase('opening')
+    setStatus('')
+    try {
+      await productImportApi.openFile(tool, path, result.preview.target.confirmation)
+    } catch (cause) {
+      setStatus(t(toProductError(cause).code === 'product_import_target_changed'
+        ? 'settings.importTargetChanged' : 'settings.importOpenError'))
+    } finally {
+      setPhase('idle')
+    }
+  }
+
   async function runImport(): Promise<void> {
     if (busy || !preview || preview.alreadyImported) return
     const product = preview.sourceProduct === 'java'
       ? t('settings.importJavaName')
       : t('settings.importElectronName')
-    if (!await dialog.confirm(t('settings.importConfirm', { product, count: preview.totalItems }))) return
+    const destination = preview.target.locations
+    const message = [
+      t('settings.importConfirm', { product, count: preview.totalItems }),
+      '',
+      t('settings.importTargetDatabase') + ' · ' + destination.database,
+      ...(preview.items.quickNotes || preview.items.quickNoteFolders || preview.items.quickNoteAttachments
+        ? [t('settings.importTargetQuickNotes') + ' · ' + destination.quickNotes] : []),
+      ...(preview.items.vaultFiles || preview.items.vaultFolders
+        ? [t('settings.importTargetJsonVault') + ' · ' + destination.jsonVault] : []),
+      ...(preview.items.images ? [t('settings.importTargetImages') + ' · ' + destination.images] : [])
+    ].join('\n')
+    if (!await dialog.confirm(message)) return
     setPhase('importing')
     setStatus('')
     try {
@@ -116,12 +142,17 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
         preview.sourceProduct,
         preview.sourceDirectory,
         preview.fingerprint,
+        preview.target.confirmation,
         approvedLocations
       )
       setResult(next)
       setPreview({ ...next.preview, alreadyImported: true })
     } catch (cause) {
-      setStatus(`${t('settings.importFailed')}: ${errorMessage(cause, 'settings.product-import.run')}`)
+      const { code } = toProductError(cause)
+      if (code === 'product_import_target_changed' || code === 'product_import_source_changed') {
+        clearPreview()
+        setStatus(t(code === 'product_import_target_changed' ? 'settings.importTargetChanged' : 'settings.importSourceChanged'))
+      } else setStatus(`${t('settings.importFailed')}: ${errorMessage(cause, 'settings.product-import.run')}`)
     } finally {
       setPhase('idle')
     }
@@ -190,6 +221,14 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
             <span>{t('settings.importItemCount', { count: preview.totalItems })}</span>
           </header>
           {preview.sourceLocations && <ImportLocations locations={preview.sourceLocations} />}
+          <ImportLocations locations={preview.target.locations} destination />
+          {preview.activeFiles && <div className="settings-import-selection">
+            <span>{t('settings.importSelectionHint')}</span>
+            <dl className="settings-import-locations">
+              {preview.activeFiles.json && <><dt>{t('settings.lastJson')}</dt><dd><code>{preview.activeFiles.json}</code></dd></>}
+              {preview.activeFiles.quickNote && <><dt>{t('settings.lastQuickNote')}</dt><dd><code>{preview.activeFiles.quickNote}</code></dd></>}
+            </dl>
+          </div>}
           {scope && !result && (
             <button className="secondary-button" type="button" disabled={busy} onClick={() => {
               setPreview(undefined)
@@ -220,6 +259,18 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
           <span>{t('settings.importReportPath')}<code>{result.reportPath}</code></span>
           {result.importedVaultPath && <span>{t('settings.importVaultPath')}<code>{result.importedVaultPath}</code></span>}
           {result.importedQuickNotePath && <span>{t('settings.importQuickNotePath')}<code>{result.importedQuickNotePath}</code></span>}
+          {result.importedFiles && (
+            <div className="settings-import-actions">
+              {result.importedFiles.json && <button type="button" disabled={busy} className="secondary-button"
+                title={result.importedFiles.json} onClick={() => void openImportedFile('json')}>
+                <FolderOpen />{t('settings.importOpenJson')}
+              </button>}
+              {result.importedFiles.quickNote && <button type="button" disabled={busy} className="secondary-button"
+                title={result.importedFiles.quickNote} onClick={() => void openImportedFile('quick-note')}>
+                <FolderOpen />{t('settings.importOpenQuickNote')}
+              </button>}
+            </div>
+          )}
           {result.preview.items.customGroups > 0 && <span>{t('settings.importGroupsResult', {
             imported: result.imported.customGroups, skipped: result.skipped.customGroups
           })}</span>}
@@ -238,14 +289,14 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
   )
 }
 
-function ImportLocations({ locations }: { locations: ProductImportLocations }) {
+function ImportLocations({ locations, destination = false }: { locations: ProductImportLocations; destination?: boolean }) {
   const { t } = useI18n()
   return (
-    <dl className="settings-import-locations">
-      <dt>{t('settings.importSourceDatabase')}</dt><dd><code>{locations.database}</code></dd>
-      <dt>{t('settings.importSourceQuickNotes')}</dt><dd><code>{locations.quickNotes}</code></dd>
-      <dt>{t('settings.importSourceJsonVault')}</dt><dd><code>{locations.jsonVault}</code></dd>
-      {locations.images && <><dt>{t('settings.importSourceImages')}</dt><dd><code>{locations.images}</code></dd></>}
+    <dl className="settings-import-locations" data-destination={destination || undefined}>
+      <dt>{t(destination ? 'settings.importTargetDatabase' : 'settings.importSourceDatabase')}</dt><dd><code>{locations.database}</code></dd>
+      <dt>{t(destination ? 'settings.importTargetQuickNotes' : 'settings.importSourceQuickNotes')}</dt><dd><code>{locations.quickNotes}</code></dd>
+      <dt>{t(destination ? 'settings.importTargetJsonVault' : 'settings.importSourceJsonVault')}</dt><dd><code>{locations.jsonVault}</code></dd>
+      {locations.images && <><dt>{t(destination ? 'settings.importTargetImages' : 'settings.importSourceImages')}</dt><dd><code>{locations.images}</code></dd></>}
     </dl>
   )
 }

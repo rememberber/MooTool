@@ -35,7 +35,7 @@ use crate::{
         },
         shortcuts::{host_platform, is_fixed_menu_shortcut, normalize_shortcut},
         translation::{TranslationProvider, language_code, normalize_language_pair},
-        vault::VaultChangedEvent,
+        vault::{VaultChangedEvent, VaultSelections},
     },
     repositories::{
         local_data::{LocalDataRepository, ProductImportRecords, database_import, tool_draft},
@@ -47,6 +47,7 @@ use crate::{
 mod electron_paths;
 mod json_vault;
 mod quick_notes;
+mod workspace;
 
 const MAX_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_JAVA_SETTINGS_BYTES: u64 = 2 * 1024 * 1024;
@@ -656,12 +657,13 @@ pub fn preview_product_import(
 pub fn run_product_import(
     app: tauri::AppHandle,
     local_data: tauri::State<'_, LocalDataRepository>,
-    settings: tauri::State<'_, SettingsRepository>,
+    expected_target: String,
     source_product: ProductImportSource,
     source_directory: String,
     expected_fingerprint: String,
     electron_locations: Option<ProductImportLocations>,
 ) -> AppResult<ProductImportResult> {
+    let settings = app.state::<SettingsRepository>();
     let vault = app.state::<VaultRepository>();
     let mut source = scan_product_source(
         &app,
@@ -679,6 +681,22 @@ pub fn run_product_import(
             true,
         ));
     }
+    let target = source
+        .preview
+        .target
+        .as_ref()
+        .ok_or("missing import destination")?;
+    let check_target = || -> AppResult<()> {
+        if expected_target != target.confirmation || current_target(&app, &local_data)? != *target {
+            return Err(AppError::new(
+                "product_import_target_changed",
+                "The destination changed after preview. Scan the source again.",
+                true,
+            ));
+        }
+        Ok(())
+    };
+    check_target()?;
     if source.preview.already_imported {
         return Err(AppError::new(
             "product_import_duplicate",
@@ -701,6 +719,7 @@ pub fn run_product_import(
     )?;
 
     let _library = super::images::lock_library()?;
+    check_target()?;
     let image_library = super::settings::images_directory(&app, &settings.snapshot())?;
     let mut installed = install_images(&image_library, &source.images, &local_data)?;
     if !source.json_vault.is_empty() {
@@ -793,6 +812,13 @@ pub fn run_product_import(
             return Err(error.into());
         }
     };
+    let imported_files = workspace::remember_import(
+        &settings.active_files,
+        &target.locations,
+        &source.preview.active_files,
+        installed.vault_path.as_deref(),
+        installed.quick_notes.directory.as_deref(),
+    );
     drop(_library);
     imported.settings = usize::from(preferences_changed);
     imported.custom_groups = added_groups;
@@ -859,6 +885,7 @@ pub fn run_product_import(
         "Imported data from another MooTool product line"
     );
     Ok(ProductImportResult {
+        imported_files,
         preview: source.preview,
         imported,
         skipped,
@@ -872,6 +899,31 @@ pub fn run_product_import(
     })
 }
 
+pub(super) fn current_target(
+    app: &tauri::AppHandle,
+    local_data: &LocalDataRepository,
+) -> Result<crate::contracts::product_import::ProductImportTarget, String> {
+    let settings = app.state::<SettingsRepository>().snapshot();
+    let data = super::settings::data_directory(app, &settings)?;
+    let json = app
+        .state::<VaultRepository>()
+        .configured_root()?
+        .unwrap_or_else(|| settings.vault.resolved_json_vault(&data));
+    workspace::target(
+        ProductImportLocations {
+            database: super::settings::database_file(app, &settings)?
+                .display()
+                .to_string(),
+            quick_notes: super::quick_note_files::vault_root(app, &settings)?
+                .display()
+                .to_string(),
+            json_vault: json.display().to_string(),
+            images: data.join("images").display().to_string(),
+        },
+        &local_data.workspace()?.key,
+    )
+}
+
 fn scan_product_source(
     app: &tauri::AppHandle,
     local_data: &LocalDataRepository,
@@ -880,6 +932,7 @@ fn scan_product_source(
     electron_locations: Option<&ProductImportLocations>,
 ) -> Result<ScannedSource, String> {
     let root = resolve_source_root(requested_directory)?;
+    let target = current_target(app, local_data)?;
     let settings = app.state::<SettingsRepository>().snapshot();
     let data = super::settings::data_directory(app, &settings)?;
     let mut destinations = vec![
@@ -900,6 +953,10 @@ fn scan_product_source(
         &destinations,
         electron_locations,
     )?;
+    if target != current_target(app, local_data)? {
+        return Err("Import destination changed while scanning".into());
+    }
+    scan.preview.target = Some(target);
     let interaction = &scan.settings_patch.interaction_preferences;
     if (interaction.search.is_some() || interaction.settings.is_some())
         && interaction.shortcuts_conflict(&settings)
@@ -992,12 +1049,12 @@ fn scan_with_locations(
     ];
     let [_, database_path, quick_note_root, vault_root, image_root] = &source_paths;
     independent_imports(destinations, &source_paths[1..])?;
-    let source_locations = Some(ProductImportLocations {
+    let source_locations = ProductImportLocations {
         database: database_path.display().to_string(),
         quick_notes: quick_note_root.display().to_string(),
         json_vault: vault_root.display().to_string(),
         images: image_root.display().to_string(),
-    });
+    };
     let has_database_migration_marker = |root: &Path| {
         source_product == ProductImportSource::Java
             && root
@@ -1140,10 +1197,22 @@ fn scan_with_locations(
         json_vault.scan_java_database(connection)?;
     }
     let mut images = scan_images(&image_files)?;
+    let mut active_files = VaultSelections::default();
     let mut settings_patch = if let Some(bytes) = &settings_bytes {
         match source_product {
             ProductImportSource::Java => parse_java_settings(&java_settings),
-            ProductImportSource::NextElectron => parse_electron_settings(bytes)?,
+            ProductImportSource::NextElectron => {
+                let document: Value = serde_json::from_slice(bytes)
+                    .map_err(|error| format!("Electron settings JSON is invalid: {error}"))?;
+                active_files = workspace::electron_selection(
+                    &document,
+                    &source_locations,
+                    settings_path == root.join("config/mootool-next.json"),
+                    &json_vault.files,
+                    &quick_notes.notes,
+                );
+                electron_settings_patch(&document)?
+            }
         }
     } else {
         SafeSettingsPatch::default()
@@ -1301,10 +1370,12 @@ fn scan_with_locations(
             ..ProductImportRecords::default()
         };
         if !repair_notes {
+            active_files.quick_note = None;
             quick_notes = quick_notes::NotesSource::default();
         }
         images.retain(|image| repair_bmp && image.mime_type == "image/bmp");
         if !repair_vault {
+            active_files.json = None;
             json_vault.files.clear();
             json_vault.folders.clear();
         }
@@ -1428,7 +1499,9 @@ fn scan_with_locations(
         preview: ProductImportPreview {
             source_product,
             source_directory,
-            source_locations,
+            source_locations: Some(source_locations),
+            target: None,
+            active_files,
             fingerprint,
             database_found,
             settings_found,
@@ -2295,6 +2368,8 @@ fn prepare_import_report(
         "sourceProduct": preview.source_product,
         "sourceDirectory": preview.source_directory,
         "sourceLocations": preview.source_locations,
+        "targetLocations": preview.target.as_ref().map(|target| &target.locations),
+        "activeFiles": preview.active_files,
         "fingerprint": preview.fingerprint,
         "createdAt": timestamp
     });
@@ -2318,6 +2393,8 @@ fn write_import_report(
         "sourceProduct": preview.source_product,
         "sourceDirectory": preview.source_directory,
         "sourceLocations": preview.source_locations,
+        "targetLocations": preview.target.as_ref().map(|target| &target.locations),
+        "activeFiles": preview.active_files,
         "fingerprint": preview.fingerprint,
         "imported": imported,
         "skipped": skipped,
@@ -2375,10 +2452,15 @@ fn parse_sectioned_settings(contents: &str) -> HashMap<String, String> {
     result
 }
 
+#[cfg(test)]
 fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
     let document: Value = serde_json::from_slice(bytes)
         .map_err(|error| format!("Electron settings JSON is invalid: {error}"))?;
-    let settings = document.get("settings").unwrap_or(&document);
+    electron_settings_patch(&document)
+}
+
+fn electron_settings_patch(document: &Value) -> Result<SafeSettingsPatch, String> {
+    let settings = document.get("settings").unwrap_or(document);
     Ok(SafeSettingsPatch {
         language: json_string(settings, &["general", "language"]).and_then(parse_language),
         auto_check_updates: json_bool(settings, &["general", "autoCheckUpdates"]),
@@ -2403,7 +2485,7 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         compact_navigation: json_bool(settings, &["layout", "compactNavigation"]),
         show_separators: json_bool(settings, &["layout", "showSeparators"]),
         show_recent: json_bool(settings, &["layout", "showRecent"]),
-        tool_preferences: ToolPreferences::from_electron(&document, settings),
+        tool_preferences: ToolPreferences::from_electron(document, settings),
         translation_preferences: TranslationPreferences::from_electron(settings),
         desktop_preferences: DesktopPreferences::from_electron(settings),
         automation_preferences: AutomationPreferences::from_electron(settings),
@@ -2418,7 +2500,7 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         custom_groups: json_value(settings, &["layout", "customGroups"])
             .map(|value| normalize_custom_groups(value, map_electron_tool_id))
             .unwrap_or_default(),
-        workspace: WorkspacePreferences::from_electron(&document, settings),
+        workspace: WorkspacePreferences::from_electron(document, settings),
         editor_font_size: json_u64(settings, &["editor", "jsonFontSize"])
             .or_else(|| json_u64(settings, &["editor", "fontSize"]))
             .and_then(import_editor_size),

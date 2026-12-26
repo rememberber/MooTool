@@ -235,7 +235,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
   const { reportError } = useToolSessionReport('quick-note', session.digest, session.summary)
   const recordOperation = useOperationHistory('quick-note')
 
-  useExternalFileImport('quick-note', settingsReady, async ({ rootDirectory, relativePath: path }) => {
+  useExternalFileImport('quick-note', settingsReady, async ({ rootDirectory, relativePath: path, selectOnly }) => {
     const current = () => {
       if (editorSnapshot.current.workspace === rootDirectory) return true
       cacheVaultSelection('quickNote', rootDirectory, path)
@@ -246,7 +246,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
     if (!current()) return
     const imported = loaded.find((note) => note.relativePath === path)
     if (!imported) return
-    recordQuickNoteActivity('Import external file')
+    if (!selectOnly) recordQuickNoteActivity('Import external file')
     setNotes(loaded)
     setFolders(loadedFolders)
     setQuery('')
