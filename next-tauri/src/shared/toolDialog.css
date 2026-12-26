@@ -176,6 +176,7 @@
 }
 
 .tool-dialog-message {
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--text-body);
   font-size: 13px;

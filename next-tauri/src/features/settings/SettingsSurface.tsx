@@ -316,13 +316,35 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
     setStatus('')
     try {
       const directory = await backupApi.chooseImportDirectory()
-      if (!directory || !await dialog.confirm(t('settings.backupConfirm'))) return
-      const result = await backupApi.importFrom(directory)
+      if (!directory) return
+      const { manifest, sourcePath, dataDirectory, confirmation } = await backupApi.preview(directory)
+      const message = [
+        t('settings.backupSummary', {
+          date: new Date(manifest.createdAt).toLocaleString(locale),
+          version: manifest.appVersion,
+          schema: manifest.databaseSchemaVersion
+        }),
+        t('settings.backupSource', { path: sourcePath }),
+        t('settings.backupTarget', { path: dataDirectory }),
+        '',
+        t('settings.backupCounts', { images: manifest.imageCount, documents: manifest.vaultFileCount }),
+        ...(manifest.vaultIncluded ? [] : [t('settings.backupKeepVault')]),
+        manifest.quickNotes ? t('settings.backupNoteCount', { notes: manifest.quickNotes.noteCount }) : t('settings.backupKeepNotes'),
+        manifest.contentSha256 ? '' : t('settings.backupLegacy'),
+        t('settings.backupConfirm')
+      ].join('\n')
+      if (!await dialog.confirm(message, { dangerous: true, confirmLabel: t('settings.backupImport') })) return
+      setStatus(t('settings.backupChecking'))
+      const result = await backupApi.importFrom(directory, confirmation)
       setStatus(result.quickNotePath
         ? t('settings.backupNotesRestored', { notes: result.quickNotePath, path: result.rollbackPath })
         : t('settings.backupRestored', { path: result.rollbackPath }))
     } catch (cause) {
-      setStatus(`${t('settings.resetError')}: ${errorMessage(cause)}`)
+      const reason = errorMessage(cause, 'backup.restore')
+      if (reason === 'backup content checksum mismatch') setStatus(t('settings.backupInvalid'))
+      else if (reason.startsWith('backup or restore destination changed') || reason.startsWith('restore destination changed')) {
+        setStatus(t('settings.backupChanged'))
+      } else setStatus(`${t('settings.backupFailed')}: ${reason}`)
     } finally {
       setBusy(false)
     }

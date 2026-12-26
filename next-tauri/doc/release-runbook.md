@@ -85,4 +85,4 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < "$HOME/.tauri/mootool-next-ta
 - 已公开但更新通道未完成时运行 `gh workflow run next-tauri-promote-update.yml --ref master -f tag=next-tauri-v{version}`，无需重新打包。
 - 已提升的版本出现问题时发布更高版本修复，不回退通道。
 - updater 私钥丢失：停止发布，执行经过评审的密钥轮换和人工安装方案；不得无提示更换公钥。
-- 数据恢复：在工作区设置页选择完整备份目录。恢复前生成的 `restore-rollbacks` 可用于人工回滚；JSON Vault 恢复到 Tauri 自有 `imported-vaults`，不会覆盖原外部 Vault。
+- 数据恢复：在工作区设置页选择完整备份目录。核对目标数据目录和备份来源。v4 会校验暂存内容，校验只能检测内容变化，请使用可信来源。仍支持 v2 和 v3。升级前保留旧版备份，旧程序无法读取 v4。恢复时在当前数据目录下生成 `restore-rollbacks`，保留原数据库、设置和图库供人工回滚。JSON 库和随手记分别恢复到应用目录下的 `imported-vaults` 和 `imported-quick-notes`，原目录保留。

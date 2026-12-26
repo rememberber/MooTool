@@ -34,7 +34,7 @@ import {
   type MessageValues
 } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { imageApi } from '../../platform/api/imageApi'
+import { workspaceImageApi } from '../../platform/api/imageApi'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { nativeDesktopApi } from '../../platform/api/nativeDesktopApi'
 import { ocrApi } from '../../platform/api/ocrApi'
@@ -46,7 +46,7 @@ import type { ImageAsset, ImageAssetSummary, ImageBatchProgress, ImageVectorizeO
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useSettings } from '../settings/SettingsProvider'
 import { useOperationHistory } from '../history/useOperationHistory'
-import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import { DesktopDialogProvider, useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
@@ -90,12 +90,16 @@ function batchCounts(progress: ImageBatchProgress) {
 }
 
 export function ImageSurface({ active = true }: { active?: boolean }) {
-  const { settings, ready } = useSettings()
-  // A same-named file in another data directory is a different asset.
-  return ready ? <ImageWorkspace key={settings.data.directory} active={active} /> : null
+  const { workspace } = useSettings()
+  // Restoring the same folder can replace an image with the same name and
+  // timestamp. Dismiss all old confirmations along with the editor.
+  return workspace ? <DesktopDialogProvider key={workspace.key}>
+    <ImageWorkspace workspace={workspace.key} active={active} />
+  </DesktopDialogProvider> : null
 }
 
-function ImageWorkspace({ active }: { active: boolean }) {
+function ImageWorkspace({ active, workspace }: { active: boolean; workspace: string }) {
+  const imageApi = useMemo(() => workspaceImageApi(workspace), [workspace])
   const dialog = useDesktopDialog()
   const { t, locale } = useLocalizedMessages(imageMessages)
   const toolbarRef = useRef<HTMLDivElement>(null)
@@ -446,7 +450,7 @@ function ImageWorkspace({ active }: { active: boolean }) {
     }).catch(() => undefined)
     void import('@tauri-apps/api/event').then(({ listen }) => Promise.all([
       listen<string>('mootool://local-data-changed', ({ payload }) => {
-        if (!disposed && (payload === 'product-import' || payload === 'restore')) void load(undefined, true).catch(fail)
+        if (!disposed && payload === 'product-import') void load(undefined, true).catch(fail)
       }),
       listen<ImageAssetSummary>('mootool://screen-capture-saved', ({ payload }) => {
         if (!disposed) void captureSaved(payload)

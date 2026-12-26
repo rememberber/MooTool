@@ -62,6 +62,7 @@ pub(crate) async fn pin_image_assets(
     caller: Webview,
     app: AppHandle,
     names: Vec<String>,
+    workspace: String,
 ) -> AppResult<()> {
     super::require_image_tool(&caller)?;
     if names.is_empty() {
@@ -81,7 +82,12 @@ pub(crate) async fn pin_image_assets(
             .into_iter()
             .filter(|name| seen.insert(name.clone()))
             .map(|name| {
-                super::read_image_asset(worker.clone(), worker.state::<LocalDataRepository>(), name)
+                super::read_image_asset(
+                    worker.clone(),
+                    worker.state::<LocalDataRepository>(),
+                    name,
+                    workspace.clone(),
+                )
             })
             .collect::<AppResult<Vec<_>>>()
     })

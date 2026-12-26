@@ -5151,7 +5151,7 @@ test('image gallery isolates data directories and discards an old delete confirm
   await expect(dialog).toBeVisible()
   await changeDirectory('')
   await expect(gallery.locator('article')).toHaveCount(3)
-  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  // A confirmation for the previous library must disappear without another click.
   await expect(dialog).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await changeDirectory('/fixtures/other')

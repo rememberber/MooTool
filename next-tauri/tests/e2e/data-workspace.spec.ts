@@ -251,3 +251,81 @@ test('a pending automatic translation does not send text from the previous datab
   await page.clock.fastForward(800)
   await expect(page.locator('body')).toHaveAttribute('data-translated', 'New input')
 })
+
+test('switching galleries cancels pending deletion and prevents late writes to the new directory', async ({ page }) => {
+  await page.goto('/?surface=image')
+  const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1])
+  const gallery = page.locator('.image-library')
+  const load = async () => {
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'shared.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')
+    })
+    await expect(gallery.locator('article')).toHaveCount(1)
+  }
+  await load()
+  await switchDatabase(page, other)
+  await expect(gallery.locator('article')).toHaveCount(0)
+  await load()
+  await gallery.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await switchDatabase(page, '')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(gallery.locator('article')).toHaveCount(1)
+  expect(await page.evaluate(async other => {
+    const { workspaceImageApi } = await import('/src/platform/api/imageApi.ts')
+    const stale = workspaceImageApi(other)
+    const results = await Promise.allSettled([
+      stale.delete(['shared.png']),
+      stale.rename('shared.png', 'unexpected.png'),
+      stale.save({ name: 'unexpected.png', width: 1, height: 1, createOnly: true, dataUrl: document.createElement('canvas').toDataURL() })
+    ])
+    return results.map(item => item.status)
+  }, other)).toEqual(['rejected', 'rejected', 'rejected'])
+  await switchDatabase(page, other)
+  await expect(gallery.getByRole('checkbox', { name: 'Select shared.png' })).toBeVisible()
+})
+
+for (const legacy of [false, true]) {
+  test('backup restore confirms the source and target before writing ' + (legacy ? 'legacy data' : 'checked data'), async ({ page }) => {
+    await page.route('**/src/platform/api/backupApi.ts', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        backupApi.chooseImportDirectory = async () => '/backup';
+        backupApi.preview = async () => ({
+          sourcePath: '/backup', dataDirectory: '/projects/current', confirmation: 'preview-42',
+          manifest: { appVersion: '0.1.0-rc.6', databaseSchemaVersion: 17, createdAt: 1780000000000,
+            imageCount: 12, vaultFileCount: ${legacy} ? 0 : 23, vaultIncluded: !${legacy},
+            ...(${legacy} ? { formatVersion: 2 } : { formatVersion: 4, quickNotes: { noteCount: 7 }, contentSha256: 'a'.repeat(64) }) }
+        });
+        backupApi.importFrom = async (directory, confirmation) => {
+          sessionStorage.setItem('restore', JSON.stringify([directory, confirmation]));
+          if (!${legacy}) throw new Error('backup content checksum mismatch');
+          return { rollbackPath: '/projects/current/restore-rollbacks/42' };
+        };
+      ` })
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.locator('.settings-page')
+    await settings.getByRole('button', { name: 'Data & Backup', exact: true }).click()
+    const restore = settings.getByRole('button', { name: 'Restore from backup' })
+    const dialog = page.getByRole('dialog')
+    await restore.click()
+    await expect(dialog).toContainText('/projects/current')
+    await expect(dialog).toContainText('/backup')
+    await expect(dialog).toContainText('Images: 12 · JSON documents: ' + (legacy ? 0 : 23))
+    await expect(dialog).toContainText(legacy ? 'No Quick Notes included' : 'Quick Notes: 7')
+    if (legacy) {
+      await expect(dialog).toContainText('no checksum')
+      await expect(dialog).toContainText('No JSON Vault included')
+    }
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    expect(await page.evaluate(() => sessionStorage.getItem('restore'))).toBeNull()
+    await restore.click()
+    await dialog.getByRole('button', { name: 'Restore from backup' }).click()
+    await expect(settings.getByRole('status')).toContainText(legacy ? '/projects/current/restore-rollbacks/42' : 'Your data was not replaced')
+    expect(await page.evaluate(() => sessionStorage.getItem('restore'))).toBe(JSON.stringify(['/backup', 'preview-42']))
+  })
+}

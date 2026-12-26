@@ -224,6 +224,7 @@ async fn capture_pin(app: &AppHandle) -> AppResult<()> {
     let Ok(_exclusive) = desktop.picker.capture_pin.try_lock() else {
         return Ok(());
     };
+    let workspace = app.state::<LocalDataRepository>().workspace()?.key;
     let Some(region) = pick_region(app).await? else {
         return Ok(());
     };
@@ -246,6 +247,7 @@ async fn capture_pin(app: &AppHandle) -> AppResult<()> {
             create_only: true,
             expected_updated_at: None,
         },
+        workspace,
     )?;
     let _ = app.emit_to(
         EventTarget::webview(ManagedToolId::Image.webview_label()),

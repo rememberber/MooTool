@@ -23,7 +23,7 @@ use crate::contracts::vault::{
 
 pub const VAULT_CHANGED_EVENT: &str = "mootool://vault-changed";
 pub(crate) const MAX_DOCUMENT_BYTES: u64 = 20 * 1024 * 1024;
-const MAX_VAULT_FILES: usize = 10_000;
+pub(crate) const MAX_VAULT_FILES: usize = 10_000;
 pub(crate) const MAX_SCAN_DEPTH: usize = 32;
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 

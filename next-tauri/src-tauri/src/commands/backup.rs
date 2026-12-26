@@ -5,6 +5,7 @@ use std::{
 };
 
 use rusqlite::{Connection, OpenFlags};
+use sha2::{Digest, Sha256};
 use tauri::{Emitter, Manager};
 
 use crate::{
@@ -15,8 +16,8 @@ use crate::{
     contracts::{
         backup::{
             BACKUP_FORMAT_VERSION, BACKUP_PRODUCT_ID, BackupExportResult, BackupImportResult,
-            BackupInfo, BackupKind, BackupLocation, BackupManifest, DATABASE_SCHEMA_VERSION,
-            LEGACY_BACKUP_FORMAT_VERSION,
+            BackupInfo, BackupKind, BackupLocation, BackupManifest, BackupPreview,
+            DATABASE_SCHEMA_VERSION, LEGACY_BACKUP_FORMAT_VERSION, NOTES_BACKUP_FORMAT_VERSION,
         },
         error::AppResult,
         local_data::OperationHistory,
@@ -29,6 +30,8 @@ use crate::{
     },
 };
 
+mod integrity;
+mod json_vault;
 mod quick_notes;
 
 const MAX_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -81,7 +84,7 @@ pub fn open_backup_location(
 }
 
 #[tauri::command]
-pub fn export_product_backup(
+pub async fn export_product_backup(
     app: tauri::AppHandle,
     local_data: tauri::State<'_, LocalDataRepository>,
     settings: tauri::State<'_, SettingsRepository>,
@@ -104,13 +107,6 @@ pub fn export_product_backup(
             "backup destination cannot be inside the Tauri application data directory".into(),
         );
     }
-    if vault
-        .configured_root()?
-        .is_some_and(|root| destination.starts_with(root))
-    {
-        return Err("backup destination cannot be inside the configured JSON Vault".into());
-    }
-
     let result = write_product_backup(
         &app,
         &local_data,
@@ -172,7 +168,11 @@ fn write_product_backup(
         destination,
         kind,
     )?;
-    record_data_operation(app, local_data, "创建备份", &result.backup_path, "success")?;
+    if let Err(error) =
+        record_data_operation(app, local_data, "创建备份", &result.backup_path, "success")
+    {
+        tracing::warn!(%error, "backup created but history synchronization failed");
+    }
     Ok(result)
 }
 
@@ -185,6 +185,32 @@ fn write_backup_contents(
     destination: &Path,
     kind: BackupKind,
 ) -> Result<BackupExportResult, String> {
+    // Mirror Electron's destination guard for every export kind, including
+    // custom library locations outside the application data directory.
+    let vault_root = vault.configured_root()?;
+    if kind == BackupKind::All && vault_root.is_none() && settings.vault.json_vault_root().is_some()
+    {
+        return Err("configured JSON Vault is unavailable".into());
+    }
+    for source in [
+        Some(source_images),
+        Some(source_quick_notes),
+        vault_root.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        match source.canonicalize() {
+            Ok(root) if destination.starts_with(&root) => {
+                return Err(format!(
+                    "backup destination cannot be inside {}",
+                    root.display()
+                ));
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+    }
     let timestamp = now_millis();
     let backup = tempfile::Builder::new()
         .prefix(&format!("MooTool-Next-Tauri-backup-{timestamp}-"))
@@ -208,6 +234,9 @@ fn write_backup_contents(
         database_bytes = fs::metadata(database)
             .map_err(|error| format!("failed to inspect backup database: {error}"))?
             .len();
+        if kind == BackupKind::All && database_bytes > MAX_DATABASE_BYTES {
+            return Err("backup database exceeds 2 GiB".into());
+        }
     }
     if matches!(kind, BackupKind::All | BackupKind::Settings) {
         let config = path.join("config");
@@ -215,6 +244,9 @@ fn write_backup_contents(
             .map_err(|error| format!("failed to create backup config directory: {error}"))?;
         let bytes = serde_json::to_vec_pretty(settings)
             .map_err(|error| format!("failed to serialize backup settings: {error}"))?;
+        if kind == BackupKind::All && bytes.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err("backup settings exceed 32 MiB".into());
+        }
         fs::write(config.join(SETTINGS_FILE_NAME), bytes)
             .map_err(|error| format!("failed to write backup settings: {error}"))?;
     }
@@ -243,8 +275,10 @@ fn write_backup_contents(
         image_count = assets.len();
     }
     if kind == BackupKind::All {
-        let (vault_included, count) = export_vault(vault, &path.join("vault"))?;
-        vault_file_count = count;
+        let vault_included = vault_root.is_some();
+        if let Some(root) = vault_root {
+            vault_file_count = json_vault::copy_tree(&root, &path.join("vault"), false)?;
+        }
         let quick_notes =
             quick_notes::export(source_quick_notes, &path.join(quick_notes::DIRECTORY))?;
         let manifest = BackupManifest {
@@ -258,6 +292,11 @@ fn write_backup_contents(
             vault_included,
             vault_file_count,
             quick_notes: Some(quick_notes),
+            content_sha256: Some(integrity::checksum(
+                path,
+                &path.join("images"),
+                vault_included,
+            )?),
         };
         let bytes = serde_json::to_vec_pretty(&manifest)
             .map_err(|error| format!("failed to serialize backup manifest: {error}"))?;
@@ -273,59 +312,87 @@ fn write_backup_contents(
     })
 }
 
+fn require_directory(path: &Path) -> Result<(), String> {
+    if !path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Err(format!(
+            "backup requires a regular directory: {}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+fn backup_preview(source: &Path, data: &Path, workspace: &str) -> Result<BackupPreview, String> {
+    let manifest: BackupManifest =
+        read_json_file(&source.join(MANIFEST_FILE_NAME), MAX_MANIFEST_BYTES)?;
+    validate_manifest(&manifest)?;
+    // Bind the confirmation to the selected backup and the live database,
+    // including same-path restores that happened in another window.
+    let source_path = source.to_string_lossy().into_owned();
+    let data_directory = data.to_string_lossy().into_owned();
+    let encoded = serde_json::to_vec(&(&source_path, &data_directory, workspace, &manifest))
+        .map_err(|e| e.to_string())?;
+    Ok(BackupPreview {
+        source_path,
+        data_directory,
+        manifest,
+        confirmation: format!("{:x}", Sha256::digest(encoded)),
+    })
+}
+
 #[tauri::command]
-pub fn import_product_backup(
+pub fn preview_product_backup(
     app: tauri::AppHandle,
     local_data: tauri::State<'_, LocalDataRepository>,
     settings: tauri::State<'_, SettingsRepository>,
-    vault: tauri::State<'_, VaultRepository>,
     source_directory: String,
-) -> AppResult<BackupImportResult> {
-    let source = existing_directory(&source_directory)?;
-    let manifest_path = source.join(MANIFEST_FILE_NAME);
-    let manifest: BackupManifest = read_json_file(&manifest_path, MAX_MANIFEST_BYTES)?;
-    validate_manifest(&manifest)?;
+) -> AppResult<BackupPreview> {
+    let data = super::settings::data_directory(&app, &settings.snapshot())?;
+    Ok(backup_preview(
+        &existing_directory(&source_directory)?,
+        &data,
+        &local_data.workspace()?.key,
+    )?)
+}
+
+fn stage_backup(
+    source: &Path,
+    manifest: &BackupManifest,
+    staging: &Path,
+    staging_images: &Path,
+) -> Result<AppSettings, String> {
+    for (section, name, limit) in [
+        ("database", DATABASE_FILE_NAME, MAX_DATABASE_BYTES),
+        ("config", SETTINGS_FILE_NAME, MAX_SETTINGS_BYTES),
+    ] {
+        require_directory(&source.join(section))?;
+        fs::create_dir(staging.join(section)).map_err(|e| e.to_string())?;
+        copy_regular_file(
+            &source.join(section).join(name),
+            &staging.join(section).join(name),
+            limit,
+        )?;
+    }
     let mut imported_settings: AppSettings = read_json_file(
-        &source.join("config").join(SETTINGS_FILE_NAME),
+        &staging.join("config").join(SETTINGS_FILE_NAME),
         MAX_SETTINGS_BYTES,
     )?;
     imported_settings.migrate_favorites();
     imported_settings.schema_version = SETTINGS_SCHEMA_VERSION;
     imported_settings.validate()?;
-    let source_database = source.join("database").join(DATABASE_FILE_NAME);
-    let database_metadata = fs::metadata(&source_database)
-        .map_err(|error| format!("backup database is missing: {error}"))?;
-    if !database_metadata.is_file() || database_metadata.len() > MAX_DATABASE_BYTES {
-        return Err("backup database is invalid or exceeds 2 GiB".into());
-    }
-    let image_entries = inspect_backup_database(&source_database)?;
+    let database = staging.join("database").join(DATABASE_FILE_NAME);
+    let image_entries = inspect_backup_database(&database, manifest.database_schema_version)?;
     if image_entries.len() != manifest.image_count {
         return Err("backup image manifest does not match the database".into());
     }
-    let vault_entries = if manifest.vault_included {
-        inspect_backup_vault(&source.join("vault"))?
+    let vault_count = if manifest.vault_included {
+        json_vault::copy_tree(&source.join("vault"), &staging.join("vault"), true)?
     } else {
-        Vec::new()
+        0
     };
-    if vault_entries.len() != manifest.vault_file_count {
+    if vault_count != manifest.vault_file_count {
         return Err("backup Vault manifest does not match the included JSON files".into());
     }
-
-    let app_data = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("failed to resolve Tauri data directory: {error}"))?;
-    fs::create_dir_all(&app_data)
-        .map_err(|error| format!("failed to initialize Tauri data directory: {error}"))?;
-    let timestamp = now_millis();
-    let temporary = tempfile::Builder::new()
-        .prefix(&format!("restore-{timestamp}-"))
-        .tempdir_in(&app_data)
-        .map_err(|error| format!("failed to create restore staging directory: {error}"))?;
-    let staging = temporary.path();
-    let restore_name = staging.file_name().ok_or("restore directory has no name")?;
-    let staging_images = staging.join("images");
-    let staging_vault = staging.join("vault");
     let staging_notes = staging.join(quick_notes::DIRECTORY);
     if let Some(expected) = manifest.quick_notes {
         quick_notes::stage_restore(
@@ -334,22 +401,10 @@ pub fn import_product_backup(
             expected,
         )?;
     }
-    fs::create_dir_all(&staging_images)
-        .map_err(|error| format!("failed to create restore staging directory: {error}"))?;
-    if manifest.vault_included {
-        fs::create_dir_all(&staging_vault)
-            .map_err(|error| format!("failed to create Vault restore staging: {error}"))?;
-        for (relative, source_file) in &vault_entries {
-            let target = staging_vault.join(relative);
-            fs::create_dir_all(
-                target
-                    .parent()
-                    .ok_or_else(|| "staged Vault path has no parent".to_string())?,
-            )
-            .map_err(|error| format!("failed to create staged Vault directory: {error}"))?;
-            copy_regular_file(source_file, &target, MAX_IMAGE_BYTES)?;
-        }
+    if !image_entries.is_empty() {
+        require_directory(&source.join("images"))?;
     }
+    fs::create_dir(staging_images).map_err(|e| e.to_string())?;
     for (name, size_bytes, updated_at) in &image_entries {
         validate_backup_name(name)?;
         let source_file = source.join("images").join(name);
@@ -362,15 +417,81 @@ pub fn import_product_backup(
             .map_err(|error| format!("failed to inspect staged image: {error}"))?
             .len();
         if actual != *size_bytes {
-            return Err(format!("backup image size mismatch: {name}").into());
+            return Err(format!("backup image size mismatch: {name}"));
         }
     }
 
-    let rollback_root = app_data.join("restore-rollbacks").join(restore_name);
-    let rollback_database = rollback_root.join("database").join(DATABASE_FILE_NAME);
-    let rollback_images = rollback_root.join("images");
+    if let Some(expected) = &manifest.content_sha256
+        && integrity::checksum(staging, staging_images, manifest.vault_included)? != *expected
+    {
+        return Err("backup content checksum mismatch".into());
+    }
+    if let Some(expected) = manifest.quick_notes {
+        quick_notes::mark_restored(&staging_notes, expected)?;
+    }
+    Ok(imported_settings)
+}
+
+#[tauri::command]
+pub async fn import_product_backup(
+    app: tauri::AppHandle,
+    local_data: tauri::State<'_, LocalDataRepository>,
+    settings: tauri::State<'_, SettingsRepository>,
+    vault: tauri::State<'_, VaultRepository>,
+    source_directory: String,
+    confirmation: String,
+) -> AppResult<BackupImportResult> {
+    let source = existing_directory(&source_directory)?;
+    let data = super::settings::data_directory(&app, &settings.snapshot())?;
+    let workspace = local_data.workspace()?.key;
+    let preview = backup_preview(&source, &data, &workspace)?;
+    if preview.confirmation != confirmation {
+        return Err("backup or restore destination changed; preview the backup again".into());
+    }
+    let manifest = preview.manifest;
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("failed to resolve Tauri data directory: {error}"))?;
+    fs::create_dir_all(&app_data)
+        .map_err(|error| format!("failed to initialize Tauri data directory: {error}"))?;
+    let timestamp = now_millis();
+    if let Ok(images) = data.join("images").canonicalize()
+        && source.starts_with(images)
+    {
+        return Err("move the backup outside the current image library before restoring".into());
+    }
+    let temporary = tempfile::Builder::new()
+        .prefix(&format!("restore-{timestamp}-"))
+        .tempdir_in(&app_data)
+        .map_err(|error| format!("failed to create restore staging directory: {error}"))?;
+    let staging = temporary.path();
+    let restore_name = staging.file_name().ok_or("restore directory has no name")?;
+    // Keep both sides of each rename on the same filesystem, even when
+    // the user's database and gallery live on an external drive.
+    let image_stage = tempfile::Builder::new()
+        .prefix(".restore-images-")
+        .tempdir_in(&data)
+        .map_err(|e| format!("cannot stage image library: {e}"))?;
+    let staging_images = image_stage.path().join("images");
+    let staging_vault = staging.join("vault");
+    let staging_notes = staging.join(quick_notes::DIRECTORY);
+    let mut imported_settings = stage_backup(&source, &manifest, staging, &staging_images)?;
+    let source_database = staging.join("database").join(DATABASE_FILE_NAME);
     let _library = super::images::lock_library()?;
     let previous_settings = settings.snapshot();
+    if local_data.workspace()?.key != workspace
+        || super::settings::data_directory(&app, &previous_settings)? != data
+    {
+        return Err("restore destination changed during preparation".into());
+    }
+    let rollback_parent = data.join("restore-rollbacks");
+    fs::create_dir_all(&rollback_parent).map_err(|e| e.to_string())?;
+    require_directory(&rollback_parent)?;
+    let rollback_root = rollback_parent.join(restore_name);
+    fs::create_dir(&rollback_root).map_err(|e| e.to_string())?;
+    let rollback_database = rollback_root.join("database").join(DATABASE_FILE_NAME);
+    let rollback_images = rollback_root.join("images");
     imported_settings
         .data
         .directory
@@ -384,14 +505,11 @@ pub fn import_product_backup(
         &previous_settings,
         restored_notes.as_deref(),
     );
-    if manifest.vault_included {
-        let path = restored_vault.to_string_lossy().into_owned();
-        imported_settings.vault.json_path.clone_from(&path);
-        imported_settings.vault.root_directory = Some(path);
-    } else {
-        imported_settings.vault.json_path.clear();
-        imported_settings.vault.root_directory = None;
-    }
+    set_restored_json_path(
+        &mut imported_settings,
+        &previous_settings,
+        manifest.vault_included.then_some(&restored_vault),
+    );
     fs::create_dir_all(rollback_root.join("config"))
         .map_err(|error| format!("failed to create restore rollback directory: {error}"))?;
     local_data.backup_to(&rollback_database)?;
@@ -403,6 +521,7 @@ pub fn import_product_backup(
     .map_err(|error| format!("failed to write rollback settings: {error}"))?;
 
     let current_images = crate::commands::settings::images_directory(&app, &imported_settings)?;
+    let mut database_started = false;
     let mut current_images_preserved = false;
     let mut staged_images_installed = false;
     let mut staged_vault_installed = false;
@@ -437,11 +556,10 @@ pub fn import_product_backup(
                 .map_err(|error| format!("failed to install restored Quick Note files: {error}"))?;
             staged_notes_installed = true;
         }
+        database_started = true;
         local_data.restore_from(&source_database)?;
         if manifest.vault_included {
             vault.configure(&app, restored_vault.clone())?;
-        } else {
-            vault.disconnect()?;
         }
         if imported_settings.command_palette.is_none() {
             imported_settings
@@ -453,9 +571,11 @@ pub fn import_product_backup(
     })();
 
     if let Err(error) = restore_result {
-        let _ = local_data.rollback_restore(&rollback_database);
-        let _ = settings.restore(previous_settings.clone());
-        super::vault::configure_from_settings(&app, &vault, &previous_settings, None);
+        if database_started {
+            let _ = local_data.rollback_restore(&rollback_database);
+            let _ = settings.restore(previous_settings.clone());
+            super::vault::configure_from_settings(&app, &vault, &previous_settings, None);
+        }
         if staged_images_installed {
             let _ = fs::remove_dir_all(&current_images);
         }
@@ -468,7 +588,11 @@ pub fn import_product_backup(
         if staged_notes_installed && let Some(path) = &restored_notes {
             let _ = fs::remove_dir_all(path);
         }
-        return Err(format!("backup restore failed and rollback was attempted: {error}").into());
+        return Err(format!(
+            "backup restore failed and rollback was attempted: {error}. Rollback files: {}",
+            rollback_root.display()
+        )
+        .into());
     }
     drop(_library);
     let restored_settings = settings.snapshot();
@@ -488,20 +612,43 @@ pub fn import_product_backup(
         }
     }
     super::global_shortcut::sync_global_shortcut(&app, &restored_settings);
-    record_data_operation(
+    if let Err(error) = record_data_operation(
         &app,
         &local_data,
         "恢复备份",
         &source.display().to_string(),
         "success",
-    )?;
+    ) {
+        tracing::warn!(%error, "backup restored but history synchronization failed");
+    }
     Ok(BackupImportResult {
         source_path: source.display().to_string(),
         rollback_path: rollback_root.display().to_string(),
-        image_count: image_entries.len(),
-        vault_file_count: vault_entries.len(),
+        image_count: manifest.image_count,
+        vault_file_count: manifest.vault_file_count,
         quick_note_path: restored_notes.map(|path| path.to_string_lossy().into_owned()),
     })
+}
+
+fn set_restored_json_path(
+    imported: &mut AppSettings,
+    previous: &AppSettings,
+    restored: Option<&Path>,
+) {
+    if let Some(root) = restored {
+        let path = root.to_string_lossy().into_owned();
+        imported.vault.json_path.clone_from(&path);
+        imported.vault.root_directory = Some(path);
+    } else {
+        imported
+            .vault
+            .json_path
+            .clone_from(&previous.vault.json_path);
+        imported
+            .vault
+            .root_directory
+            .clone_from(&previous.vault.root_directory);
+    }
 }
 
 fn set_restored_quick_note_path(
@@ -520,8 +667,15 @@ fn validate_manifest(manifest: &BackupManifest) -> Result<(), String> {
     }
     if !matches!(
         (manifest.format_version, manifest.quick_notes),
-        (LEGACY_BACKUP_FORMAT_VERSION, None) | (BACKUP_FORMAT_VERSION, Some(_))
-    ) || manifest.settings_schema_version == 0
+        (LEGACY_BACKUP_FORMAT_VERSION, None)
+            | (NOTES_BACKUP_FORMAT_VERSION | BACKUP_FORMAT_VERSION, Some(_))
+    ) || match (manifest.format_version, manifest.content_sha256.as_deref()) {
+        (BACKUP_FORMAT_VERSION, Some(hash)) => {
+            hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+        }
+        (BACKUP_FORMAT_VERSION, None) | (_, Some(_)) => true,
+        (_, None) => false,
+    } || manifest.settings_schema_version == 0
         || manifest.settings_schema_version > SETTINGS_SCHEMA_VERSION
         || !(5..=DATABASE_SCHEMA_VERSION).contains(&manifest.database_schema_version)
     {
@@ -541,15 +695,18 @@ fn set_image_time(path: &Path, millis: i64) -> Result<(), String> {
         .map_err(|error| format!("failed to restore image timestamp: {error}"))
 }
 
-fn inspect_backup_database(path: &Path) -> Result<Vec<(String, u64, i64)>, String> {
+fn inspect_backup_database(
+    path: &Path,
+    expected_schema: u32,
+) -> Result<Vec<(String, u64, i64)>, String> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("failed to inspect backup database: {error}"))?;
     let schema: u32 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|error| format!("failed to read backup database schema: {error}"))?;
-    if !(5..=DATABASE_SCHEMA_VERSION).contains(&schema) {
+    if schema != expected_schema || !(5..=DATABASE_SCHEMA_VERSION).contains(&schema) {
         return Err(format!(
-            "backup database schema {schema} is not supported (expected {DATABASE_SCHEMA_VERSION})"
+            "backup database schema {schema} is not supported (expected {expected_schema})"
         ));
     }
     let quick_check: String = connection
@@ -575,93 +732,6 @@ fn inspect_backup_database(path: &Path) -> Result<Vec<(String, u64, i64)>, Strin
         .map_err(|error| format!("failed to inspect backup image index: {error}"))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("failed to inspect backup image index: {error}"))
-}
-
-fn export_vault(vault: &VaultRepository, destination: &Path) -> Result<(bool, usize), String> {
-    if vault.configured_root()?.is_none() {
-        return Ok((false, 0));
-    }
-    fs::create_dir_all(destination)
-        .map_err(|error| format!("failed to create backup Vault directory: {error}"))?;
-    let files = vault.list_files()?;
-    for file in &files {
-        let relative = validate_vault_relative_path(&file.relative_path)?;
-        let target = destination.join(relative);
-        fs::create_dir_all(
-            target
-                .parent()
-                .ok_or_else(|| "backup Vault path has no parent".to_string())?,
-        )
-        .map_err(|error| format!("failed to create backup Vault path: {error}"))?;
-        let document = vault.read_document(&file.relative_path)?;
-        fs::write(&target, document.content)
-            .map_err(|error| format!("failed to write backup Vault document: {error}"))?;
-    }
-    Ok((true, files.len()))
-}
-
-fn inspect_backup_vault(root: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
-    let metadata = fs::symlink_metadata(root)
-        .map_err(|error| format!("backup Vault is unavailable: {error}"))?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err("backup Vault must be a regular directory".into());
-    }
-    let mut output = Vec::new();
-    let mut directories = vec![(root.to_path_buf(), 0usize)];
-    while let Some((directory, depth)) = directories.pop() {
-        if depth > 32 {
-            return Err("backup Vault nesting exceeds 32 levels".into());
-        }
-        for entry in fs::read_dir(&directory)
-            .map_err(|error| format!("failed to inspect backup Vault: {error}"))?
-        {
-            let entry =
-                entry.map_err(|error| format!("failed to inspect backup Vault: {error}"))?;
-            let path = entry.path();
-            let metadata = path
-                .symlink_metadata()
-                .map_err(|error| format!("failed to inspect backup Vault entry: {error}"))?;
-            if metadata.file_type().is_symlink() {
-                return Err("backup Vault cannot contain symbolic links".into());
-            }
-            if metadata.is_dir() {
-                directories.push((path, depth + 1));
-                continue;
-            }
-            if !metadata.is_file() || metadata.len() > MAX_IMAGE_BYTES {
-                return Err("backup Vault contains an invalid file".into());
-            }
-            let relative_text = path
-                .strip_prefix(root)
-                .map_err(|_| "backup Vault path escaped its root".to_string())?
-                .to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/");
-            let relative = validate_vault_relative_path(&relative_text)?;
-            output.push((relative, path));
-            if output.len() > 10_000 {
-                return Err("backup Vault contains more than 10000 files".into());
-            }
-        }
-    }
-    output.sort_by(|left, right| left.0.cmp(&right.0));
-    Ok(output)
-}
-
-fn validate_vault_relative_path(value: &str) -> Result<PathBuf, String> {
-    let path = Path::new(value);
-    if value.is_empty()
-        || value.len() > 1_024
-        || !path
-            .extension()
-            .and_then(|value| value.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
-        || path
-            .components()
-            .any(|component| !matches!(component, std::path::Component::Normal(_)))
-    {
-        return Err("backup contains an invalid Vault path".into());
-    }
-    Ok(path.to_path_buf())
 }
 
 fn record_data_operation(
@@ -726,9 +796,18 @@ fn copy_regular_file(source: &Path, target: &Path, max_bytes: u64) -> Result<(),
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > max_bytes {
         return Err(format!("backup source {} is invalid", source.display()));
     }
-    fs::copy(source, target)
-        .map(|_| ())
-        .map_err(|error| format!("failed to copy {}: {error}", source.display()))
+    // Never inherit read-only permissions from removable media. Create-new
+    // also prevents case collisions from overwriting a file on another OS.
+    use std::io::Read;
+    let copy = || -> std::io::Result<()> {
+        let mut input = fs::File::open(source)?.take(max_bytes + 1);
+        let mut output = fs::File::create_new(target)?;
+        if std::io::copy(&mut input, &mut output)? != metadata.len() {
+            return Err(std::io::Error::other("source size changed during copy"));
+        }
+        output.set_modified(metadata.modified()?)
+    };
+    copy().map_err(|e| format!("failed to copy {}: {e}", source.display()))
 }
 
 fn validate_backup_name(name: &str) -> Result<(), String> {
@@ -772,6 +851,7 @@ mod tests {
             vault_included: false,
             vault_file_count: 0,
             quick_notes: None,
+            content_sha256: None,
         };
         assert!(validate_manifest(&manifest).is_err());
         assert!(validate_backup_name("../electron.png").is_err());
@@ -790,7 +870,9 @@ mod tests {
     fn writes_only_the_requested_backup_sections_and_keeps_the_full_format() {
         let directory = tempfile::tempdir().unwrap();
         let local = LocalDataRepository::open_in_memory().unwrap();
-        let file = directory.path().join("fixture.png");
+        let images = directory.path().join("images");
+        fs::create_dir(&images).unwrap();
+        let file = images.join("fixture.png");
         image::RgbImage::new(1, 1).save(&file).unwrap();
         set_image_time(&file, 1_700_000_000_000).unwrap();
         let image_bytes = fs::read(&file).unwrap();
@@ -854,7 +936,7 @@ mod tests {
                 &local,
                 &settings,
                 &vault,
-                directory.path(),
+                &images,
                 &source_notes,
                 directory.path(),
                 kind,
@@ -871,7 +953,7 @@ mod tests {
                 let database = root.join("database").join(DATABASE_FILE_NAME);
                 assert!(result.database_bytes > 0);
                 assert_eq!(
-                    inspect_backup_database(&database).unwrap(),
+                    inspect_backup_database(&database, DATABASE_SCHEMA_VERSION).unwrap(),
                     [(
                         image.name.clone(),
                         image_bytes.len() as u64,
@@ -900,12 +982,17 @@ mod tests {
                     read_json_file(&root.join(MANIFEST_FILE_NAME), MAX_MANIFEST_BYTES).unwrap();
                 validate_manifest(&manifest).unwrap();
                 assert_eq!(manifest.database_schema_version, DATABASE_SCHEMA_VERSION);
+                assert_eq!(
+                    manifest.content_sha256.as_ref().unwrap(),
+                    &integrity::checksum(root, &root.join("images"), false).unwrap()
+                );
                 let notes = root.join(quick_notes::DIRECTORY);
                 assert!(!notes.join(".git").exists());
                 let restored_notes = directory.path().join("restored-notes");
                 let manifest_notes = manifest.quick_notes.unwrap();
                 assert_eq!(manifest_notes.note_count, 1);
                 quick_notes::stage_restore(&notes, &restored_notes, manifest_notes).unwrap();
+                quick_notes::mark_restored(&restored_notes, manifest_notes).unwrap();
                 assert_eq!(
                     fs::read_to_string(restored_notes.join("work/example.md")).unwrap(),
                     body
@@ -929,6 +1016,15 @@ mod tests {
                 let mut previous = settings.clone();
                 previous.vault.quick_note_path = source_notes.to_string_lossy().into_owned();
                 let mut imported = settings.clone();
+                previous.vault.json_path = "/local/json".into();
+                previous.vault.root_directory = Some("/local/legacy".into());
+                imported.vault.json_path = "/other-machine/json".into();
+                set_restored_json_path(&mut imported, &previous, None);
+                assert_eq!(imported.vault.json_path, previous.vault.json_path);
+                assert_eq!(imported.vault.root_directory, previous.vault.root_directory);
+                set_restored_json_path(&mut imported, &previous, Some(Path::new("new-vault")));
+                assert_eq!(imported.vault.json_path, "new-vault");
+                assert_eq!(imported.vault.root_directory.as_deref(), Some("new-vault"));
                 set_restored_quick_note_path(&mut imported, &previous, None);
                 assert_eq!(
                     imported.vault.quick_note_path,
@@ -959,19 +1055,177 @@ mod tests {
     }
 
     #[test]
-    fn inspects_nested_vault_files_without_accepting_unsafe_entries() {
-        let directory = tempfile::TempDir::new().expect("backup Vault");
-        fs::create_dir(directory.path().join("nested")).expect("nested directory");
-        fs::write(
-            directory.path().join("nested/example.json"),
-            "{\"ok\":true}",
-        )
-        .expect("JSON file");
-        let entries = inspect_backup_vault(directory.path()).expect("inspect Vault");
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].0, PathBuf::from("nested/example.json"));
+    fn verifies_full_restore_with_separate_image_staging_before_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let notes = home.join("notes");
+        let images = home.join("images");
+        let json = home.join("json");
+        fs::create_dir_all(json.join("empty")).unwrap();
+        fs::create_dir(&notes).unwrap();
+        fs::create_dir(&images).unwrap();
+        fs::write(json.join("one.json"), b"{ }").unwrap();
+        fs::write(notes.join("one.md"), b"hello").unwrap();
+        image::RgbImage::new(1, 1)
+            .save(images.join("one.png"))
+            .unwrap();
+        let local = LocalDataRepository::open_in_memory().unwrap();
+        let vault = VaultRepository::default();
+        vault.configure_without_watcher(json.clone()).unwrap();
+        let export = |destination: &Path| {
+            write_backup_contents(
+                &local,
+                &AppSettings::default(),
+                &vault,
+                &images,
+                &notes,
+                destination,
+                BackupKind::All,
+            )
+        };
+        for source in [&notes, &images, &json] {
+            assert!(export(source).is_err());
+        }
+        let path = PathBuf::from(export(&home).unwrap().backup_path);
+        let preview = backup_preview(&path, &home, "A").unwrap();
+        assert_ne!(
+            preview.confirmation,
+            backup_preview(&path, &home, "B").unwrap().confirmation
+        );
+        assert_ne!(
+            preview.confirmation,
+            backup_preview(&path, &json, "A").unwrap().confirmation
+        );
+        let manifest = preview.manifest;
+        let stage = |expected: &BackupManifest| -> Result<(), String> {
+            let app_stage = tempfile::tempdir_in(&home).unwrap();
+            let image_stage = tempfile::tempdir_in(&images).unwrap();
+            let gallery = image_stage.path().join("images");
+            stage_backup(&path, expected, app_stage.path(), &gallery)?;
+            assert!(app_stage.path().join("vault/empty").is_dir());
+            assert_eq!(
+                fs::read(gallery.join("one.png")).unwrap(),
+                fs::read(images.join("one.png")).unwrap()
+            );
+            assert!(
+                app_stage
+                    .path()
+                    .join("quick-notes")
+                    .join(crate::commands::quick_note_files::IMPORT_MARKER)
+                    .exists()
+            );
+            Ok(())
+        };
+        stage(&manifest).unwrap();
+        assert!(
+            !path
+                .join("quick-notes")
+                .join(crate::commands::quick_note_files::IMPORT_MARKER)
+                .exists()
+        );
+        let mut old = manifest.clone();
+        old.format_version = NOTES_BACKUP_FORMAT_VERSION;
+        old.content_sha256 = None;
+        validate_manifest(&old).unwrap();
+        stage(&old).unwrap();
+        old.format_version = LEGACY_BACKUP_FORMAT_VERSION;
+        old.quick_notes = None;
+        validate_manifest(&old).unwrap();
+        let v2 = tempfile::tempdir_in(&home).unwrap();
+        stage_backup(&path, &old, v2.path(), &v2.path().join("images")).unwrap();
+        assert!(!v2.path().join("quick-notes").exists());
+        for name in ["quick-notes/one.md", "vault/one.json", "images/one.png"] {
+            let file = path.join(name);
+            let original = fs::read(&file).unwrap();
+            let mut modified = original.clone();
+            modified[0] ^= 1;
+            fs::write(&file, modified).unwrap();
+            assert!(stage(&manifest).unwrap_err().contains("checksum"));
+            fs::write(file, original).unwrap();
+        }
+        let settings_file = path.join("config").join(SETTINGS_FILE_NAME);
+        let original = fs::read(&settings_file).unwrap();
+        let mut edited = original.clone();
+        edited.push(b' ');
+        fs::write(&settings_file, edited).unwrap();
+        assert!(stage(&manifest).unwrap_err().contains("checksum"));
+        fs::write(settings_file, original).unwrap();
 
-        fs::write(directory.path().join("unexpected.txt"), "not allowed").expect("unexpected file");
-        assert!(inspect_backup_vault(directory.path()).is_err());
+        let database = path.join("database").join(DATABASE_FILE_NAME);
+        let original = fs::read(&database).unwrap();
+        // A valid SQLite database with the same schema and image index still
+        // must not be interchangeable with the confirmed snapshot.
+        Connection::open(&database)
+            .unwrap()
+            .execute_batch("CREATE TABLE unrelated(value INTEGER)")
+            .unwrap();
+        assert!(stage(&manifest).unwrap_err().contains("checksum"));
+        fs::write(database, original).unwrap();
+        stage(&manifest).unwrap();
+        fs::remove_dir(path.join("vault/empty")).unwrap();
+        assert!(stage(&manifest).unwrap_err().contains("checksum"));
+    }
+
+    #[test]
+    fn stages_legacy_database_without_writing_to_the_source() {
+        let home = tempfile::tempdir().unwrap();
+        let local = LocalDataRepository::open_in_memory().unwrap();
+        local
+            .save_tool_draft("calculator", r#"{"expression":"25+8"}"#)
+            .unwrap();
+        let output = write_backup_contents(
+            &local,
+            &AppSettings::default(),
+            &VaultRepository::default(),
+            &home.path().join("images"),
+            &home.path().join("notes"),
+            home.path(),
+            BackupKind::All,
+        )
+        .unwrap();
+        let root = PathBuf::from(output.backup_path);
+        let db = root.join("database").join(DATABASE_FILE_NAME);
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch("DROP TABLE local_workspace; PRAGMA user_version = 16;")
+            .unwrap();
+        let original = fs::read(&db).unwrap();
+        let manifest_path = root.join(MANIFEST_FILE_NAME);
+        let mut manifest: BackupManifest =
+            read_json_file(&manifest_path, MAX_MANIFEST_BYTES).unwrap();
+        manifest.format_version = LEGACY_BACKUP_FORMAT_VERSION;
+        manifest.database_schema_version = 16;
+        manifest.content_sha256 = None;
+        manifest.quick_notes = None;
+        fs::remove_dir(root.join(quick_notes::DIRECTORY)).unwrap();
+        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let old = backup_preview(&root, home.path(), "current").unwrap();
+        let stage = tempfile::tempdir_in(home.path()).unwrap();
+        stage_backup(
+            &root,
+            &old.manifest,
+            stage.path(),
+            &stage.path().join("images"),
+        )
+        .unwrap();
+        let restored = LocalDataRepository::open_in_memory().unwrap();
+        restored
+            .restore_from(&stage.path().join("database").join(DATABASE_FILE_NAME))
+            .unwrap();
+        assert!(restored.workspace().unwrap().restored);
+        assert_eq!(
+            restored.get_tool_draft("calculator").unwrap(),
+            local.get_tool_draft("calculator").unwrap()
+        );
+        assert_eq!(original, fs::read(&db).unwrap());
+        assert_eq!(fs::read_dir(root.join("database")).unwrap().count(), 1);
+        manifest.created_at += 1;
+        fs::write(manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        assert_ne!(
+            backup_preview(&root, home.path(), "current")
+                .unwrap()
+                .confirmation,
+            old.confirmation
+        );
     }
 }

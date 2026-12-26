@@ -48,11 +48,28 @@ pub(super) fn lock_library() -> Result<std::sync::MutexGuard<'static, ()>, Strin
         .map_err(|_| "image library is unavailable".into())
 }
 
+// Data directory changes and full restores take this same lock. Check the
+// editor identity inside it, before resolving any file or changing the index.
+fn lock_workspace(
+    repository: &LocalDataRepository,
+    workspace: &str,
+) -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    let guard = lock_library()?;
+    if repository.workspace()?.key != workspace {
+        return Err(library::CHANGED.into());
+    }
+    Ok(guard)
+}
+
 #[tauri::command]
-pub async fn list_image_assets(app: tauri::AppHandle) -> AppResult<Vec<ImageAssetSummary>> {
+pub async fn list_image_assets(
+    app: tauri::AppHandle,
+    workspace: String,
+) -> AppResult<Vec<ImageAssetSummary>> {
     Ok(tauri::async_runtime::spawn_blocking(move || {
-        let _guard = lock_library()?;
-        library::refresh(&image_directory(&app)?, &app.state::<LocalDataRepository>())
+        let repository = app.state::<LocalDataRepository>();
+        let _guard = lock_workspace(&repository, &workspace)?;
+        library::refresh(&image_directory(&app)?, &repository)
     })
     .await
     .map_err(|error| format!("image library task failed: {error}"))??)
@@ -71,8 +88,9 @@ pub fn save_image_asset(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     input: ImageAssetInput,
+    workspace: String,
 ) -> AppResult<ImageAssetSummary> {
-    let _guard = lock_library()?;
+    let _guard = lock_workspace(&repository, &workspace)?;
     let (mime_type, bytes) = decode_data_url(&input.data_url)?;
     let directory = image_directory(&app)?;
     let name = if input.create_only {
@@ -103,8 +121,9 @@ pub fn import_image_files(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     paths: Vec<String>,
+    workspace: String,
 ) -> AppResult<Vec<ImageAssetSummary>> {
-    let _guard = lock_library()?;
+    let _guard = lock_workspace(&repository, &workspace)?;
     validate_image_count(paths.len())?;
     let directory = image_directory(&app)?;
     let mut imported = Vec::with_capacity(paths.len());
@@ -184,6 +203,7 @@ pub fn import_image_files(
 pub(crate) async fn select_and_import_images(
     app: tauri::AppHandle,
     caller: tauri::Webview,
+    workspace: String,
 ) -> AppResult<Vec<ImageAssetSummary>> {
     require_image_tool(&caller)?;
     let Some(selection) = app
@@ -205,7 +225,7 @@ pub(crate) async fn select_and_import_images(
         })
         .collect::<Result<Vec<_>, _>>()?;
     tauri::async_runtime::spawn_blocking(move || {
-        import_image_files(app.clone(), app.state(), paths)
+        import_image_files(app.clone(), app.state(), paths, workspace)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -326,9 +346,10 @@ pub fn read_image_asset(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     name: String,
+    workspace: String,
 ) -> AppResult<ImageAsset> {
     validate_file_name(&name)?;
-    let _guard = lock_library()?;
+    let _guard = lock_workspace(&repository, &workspace)?;
     let indexed = repository
         .get_image_asset(&name)?
         .ok_or_else(|| "image asset not found".to_string())?;
@@ -366,10 +387,12 @@ pub(crate) async fn open_image_asset(
     app: tauri::AppHandle,
     caller: tauri::Webview,
     name: String,
+    workspace: String,
 ) -> AppResult<()> {
     require_image_tool(&caller)?;
     tauri::async_runtime::spawn_blocking(move || {
         validate_file_name(&name)?;
+        let _guard = lock_workspace(&app.state::<LocalDataRepository>(), &workspace)?;
         let asset = app
             .state::<LocalDataRepository>()
             .get_image_asset(&name)?
@@ -398,10 +421,14 @@ pub async fn export_image_assets(
     repository: tauri::State<'_, LocalDataRepository>,
     settings: tauri::State<'_, SettingsRepository>,
     names: Vec<String>,
+    workspace: String,
 ) -> AppResult<Option<String>> {
     require_image_tool(&caller)?;
     validate_image_count(names.len())?;
-    let source_directory = image_directory(&app)?;
+    let source_directory = {
+        let _guard = lock_workspace(&repository, &workspace)?;
+        image_directory(&app)?
+    };
     validate_export_directory(&source_directory)?;
     let mut sources = Vec::with_capacity(names.len());
     for name in names {
@@ -425,6 +452,7 @@ pub async fn export_image_assets(
         .into_path()
         .map_err(|_| "selected export directory is not a local filesystem path")?;
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_workspace(&app.state::<LocalDataRepository>(), &workspace)?;
         export_images(&destination, sources)?;
         Ok(Some(destination.display().to_string()))
     })
@@ -460,8 +488,9 @@ pub fn rename_image_asset(
     name: String,
     next_name: String,
     expected_updated_at: Option<i64>,
+    workspace: String,
 ) -> AppResult<ImageAssetSummary> {
-    let _guard = lock_library()?;
+    let _guard = lock_workspace(&repository, &workspace)?;
     validate_file_name(&name)?;
     let current = repository
         .get_image_asset(&name)?
@@ -524,8 +553,9 @@ pub fn delete_image_assets(
     repository: tauri::State<'_, LocalDataRepository>,
     names: Vec<String>,
     expected_updates: Option<std::collections::HashMap<String, i64>>,
+    workspace: String,
 ) -> AppResult<usize> {
-    let _guard = lock_library()?;
+    let _guard = lock_workspace(&repository, &workspace)?;
     validate_image_count(names.len())?;
     let directory = image_directory(&app)?;
     validate_export_directory(&directory)?;
@@ -889,6 +919,19 @@ fn write_new_file(target: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalidates_a_pending_gallery_action_on_same_path_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = LocalDataRepository::open_in_memory().unwrap();
+        let key = db.workspace().unwrap().key;
+        let backup = dir.path().join("copy.db");
+        db.backup_to(&backup).unwrap();
+        assert!(lock_workspace(&db, &key).is_ok());
+        db.restore_from(&backup).unwrap();
+        assert_eq!(lock_workspace(&db, &key).unwrap_err(), library::CHANGED);
+        assert!(lock_workspace(&db, &db.workspace().unwrap().key).is_ok());
+    }
 
     #[test]
     fn validates_names_signatures_and_limits() {

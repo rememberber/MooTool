@@ -361,6 +361,7 @@ pub fn run() {
             commands::history::delete_operation_history,
             commands::history::clear_operation_history,
             commands::backup::export_product_backup,
+            commands::backup::preview_product_backup,
             commands::backup::import_product_backup,
             commands::backup::get_backup_info,
             commands::backup::open_backup_location,

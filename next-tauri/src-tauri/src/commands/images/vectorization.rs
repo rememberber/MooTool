@@ -4,7 +4,7 @@ use std::{
     sync::Mutex,
 };
 
-use tauri::{AppHandle, State, Webview, ipc::Channel};
+use tauri::{AppHandle, Manager, State, Webview, ipc::Channel};
 use tauri_plugin_dialog::DialogExt;
 use vtracer::CancelToken;
 
@@ -103,7 +103,7 @@ struct Source {
 pub(crate) async fn vectorize_image_assets(
     app: AppHandle,
     webview: Webview,
-    repository: State<'_, LocalDataRepository>,
+    workspace: String,
     settings: State<'_, SettingsRepository>,
     jobs: State<'_, ImageVectorizeJobs>,
     input: ImageVectorizeRequest,
@@ -124,7 +124,11 @@ pub(crate) async fn vectorize_image_assets(
         }
     }
     let job = jobs.start(webview.label(), job_id)?;
-    let source_directory = image_directory(&app)?;
+    let repository = app.state::<LocalDataRepository>();
+    let source_directory = {
+        let _guard = super::lock_workspace(&repository, &workspace)?;
+        image_directory(&app)?
+    };
     let sources = names
         .into_iter()
         .map(|name| {
@@ -142,11 +146,23 @@ pub(crate) async fn vectorize_image_assets(
     };
     let cancel = job.cancel.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        vectorize_sources(sources, destination, &options, &cancel, |update| {
-            if progress.send(update.clone()).is_err() {
-                cancel.cancel();
-            }
-        })
+        vectorize_sources(
+            sources,
+            destination,
+            &options,
+            &cancel,
+            |path| {
+                // Never hold the gallery lock during CPU-intensive tracing.
+                let _guard =
+                    super::lock_workspace(&app.state::<LocalDataRepository>(), &workspace)?;
+                super::read_stored_image(path)
+            },
+            |update| {
+                if progress.send(update.clone()).is_err() {
+                    cancel.cancel();
+                }
+            },
+        )
     })
     .await
     .map_err(|error| format!("image vectorization task failed: {error}"))?;
@@ -271,6 +287,7 @@ fn vectorize_sources(
     destination: Destination,
     options: &ImageVectorizeOptions,
     cancel: &CancelToken,
+    read_image: impl Fn(&Path) -> Result<Vec<u8>, String>,
     mut publish: impl FnMut(&ImageVectorizeProgress),
 ) -> ImageVectorizeResult {
     let mut progress = ImageVectorizeProgress {
@@ -299,7 +316,7 @@ fn vectorize_sources(
         };
         let result = target.and_then(|target| {
             export_svg(
-                &path?,
+                read_image(&path?)?,
                 &target,
                 matches!(destination, Destination::File { replace: true, .. }),
                 options,
@@ -331,13 +348,12 @@ fn vectorize_sources(
 }
 
 fn export_svg(
-    source: &Path,
+    bytes: Vec<u8>,
     target: &Path,
     replace: bool,
     options: &ImageVectorizeOptions,
     cancel: &CancelToken,
 ) -> Result<(), String> {
-    let bytes = super::read_stored_image(source)?;
     let svg = vectorize_bytes(&bytes, options, cancel)?;
     if svg.len() > MAX_IMAGE_BYTES {
         return Err("vectorized SVG exceeds the 20 MiB export limit".into());
@@ -500,6 +516,7 @@ mod tests {
                 single_svg_destination(path).unwrap(),
                 &options(),
                 &CancelToken::new(),
+                super::super::read_stored_image,
                 |_| {},
             )
         };
@@ -556,6 +573,7 @@ mod tests {
             Destination::Directory(directory.path().into()),
             &options(),
             &CancelToken::new(),
+            super::super::read_stored_image,
             |_| {},
         );
         assert_eq!(result.progress.completed, 3);
@@ -600,6 +618,7 @@ mod tests {
             Destination::Directory(directory.path().into()),
             &options(),
             &job.cancel,
+            super::super::read_stored_image,
             |progress| {
                 if progress.completed == 1 {
                     assert!(jobs.cancel("tool-image", Some("current")));

@@ -1308,6 +1308,7 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
         app.clone(),
         app.state::<LocalDataRepository>(),
         screenshot.name.clone(),
+        app.state::<LocalDataRepository>().workspace()?.key,
     )
     .map_err(|error| error.to_string())?;
     let png = STANDARD
@@ -1414,6 +1415,7 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
             invalid.display().to_string(),
             bitmap_path.display().to_string(),
         ],
+        app.state::<LocalDataRepository>().workspace()?.key,
     )
     .map_err(|error| error.to_string())?;
     require(
@@ -1425,7 +1427,7 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
             && imported[0].height == 12,
         "native image import did not preserve BMP metadata",
     )?;
-    tool.eval("void window.__TAURI_INTERNALS__.invoke('pin_image_assets', { names: ['gallery_sample.bmp'] })")
+    tool.eval("void window.__TAURI_INTERNALS__.invoke('get_local_data_workspace').then(({ key }) => window.__TAURI_INTERNALS__.invoke('pin_image_assets', { names: ['gallery_sample.bmp'], workspace: key }))")
         .map_err(|error| error.to_string())?;
     let pin = visible_window(app, "pinned-image-").await?;
     let pinned_view = app

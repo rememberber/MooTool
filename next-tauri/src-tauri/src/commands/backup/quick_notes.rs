@@ -1,8 +1,4 @@
-use std::{
-    fs::{self, File},
-    io::{self, Read},
-    path::Path,
-};
+use std::{fs, io, path::Path};
 
 use crate::{
     commands::quick_note_files::IMPORT_MARKER,
@@ -45,6 +41,11 @@ pub(super) fn stage_restore(
     if copy_tree(source, destination, true)? != expected {
         return Err("backup Quick Note manifest does not match the files and folders".into());
     }
+    Ok(())
+}
+
+// This local marker is not part of the original backup. Add it after verification.
+pub(super) fn mark_restored(destination: &Path, expected: QuickNoteBackup) -> Result<(), String> {
     if expected.note_count > 0 {
         let marker = destination.join(IMPORT_MARKER);
         if !marker.exists() {
@@ -158,22 +159,7 @@ fn create_directory(path: &Path) -> Result<(), String> {
 }
 
 fn copy_file(source: &Path, target: &Path, max_bytes: u64) -> Result<(), String> {
-    let metadata = source
-        .symlink_metadata()
-        .map_err(|error| format!("failed to inspect Quick Note backup file: {error}"))?;
-    if !metadata.is_file() || metadata.len() > max_bytes {
-        return Err("Quick Note backup contains an invalid or oversized file".into());
-    }
-    let input = File::open(source)
-        .map_err(|error| format!("failed to read Quick Note backup file: {error}"))?;
-    let mut output = File::create_new(target)
-        .map_err(|error| format!("failed to create Quick Note backup file: {error}"))?;
-    let copied = io::copy(&mut input.take(max_bytes + 1), &mut output)
-        .map_err(|error| format!("failed to copy Quick Note backup file: {error}"))?;
-    if copied > max_bytes {
-        return Err("Quick Note backup contains an oversized file".into());
-    }
-    Ok(())
+    super::copy_regular_file(source, target, max_bytes)
 }
 
 #[cfg(all(test, unix))]
