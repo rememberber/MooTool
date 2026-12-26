@@ -525,6 +525,12 @@ async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
         retried.placement == ToolWebviewPlacement::Docked && retried.visible,
         "explicit retry did not restore the tool in the workspace",
     )?;
+    verify_calculator_layout(app, &shell).await
+}
+
+async fn verify_calculator_layout(app: &AppHandle, shell: &tauri::Webview) -> Result<(), String> {
+    let state = app.state::<ToolWebviewManager>();
+    let tool = ManagedToolId::Calculator;
     let calculator = app
         .get_webview(tool.webview_label())
         .ok_or("Restored calculator is missing")?;
@@ -533,7 +539,7 @@ async fn exercise_renderer_recovery(app: &AppHandle) -> Result<(), String> {
     let started = Instant::now();
     loop {
         let measured = evaluate_webview(
-            &shell,
+            shell,
             r#"(() => {
             const r = document.querySelector('.workspace').getBoundingClientRect();
             return { x: Math.round(r.x), y: Math.round(r.y),
@@ -3110,7 +3116,7 @@ async fn exercise_isolation(app: &AppHandle) -> Result<String, String> {
     close_and_wait(app, cold_tool).await;
     verify_workspace_restore(app, &shell).await?;
     Ok(format!(
-        "isolated sessions {} and {}; cold open, window close, detached geometry, workspace restore, tool shortcuts and notifications passed",
+        "isolated sessions {} and {}; cold open, window close, detached geometry, workspace restore, zoom, tool shortcuts and notifications passed",
         calculator.session_id.unwrap_or_default(),
         json.session_id.unwrap_or_default()
     ))
@@ -3146,10 +3152,48 @@ async fn verify_workspace_restore(app: &AppHandle, shell: &tauri::Webview) -> Re
         .await?,
         "main workspace did not restore the calculator after reload",
     )?;
+    verify_calculator_layout(app, shell).await?;
+    verify_workspace_zoom(app, shell).await?;
     verify_workspace_shortcuts(app, shell).await?;
     shell
         .eval(r#"document.querySelector('.tool-nav button[aria-label="MooTool"]').click()"#)
         .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+async fn viewport_width(view: &tauri::Webview) -> Result<u32, String> {
+    evaluate_webview(view, "window.innerWidth")
+        .await?
+        .and_then(|value| value.parse::<u32>().ok())
+        .ok_or_else(|| format!("missing viewport width for {}", view.label()))
+}
+
+async fn verify_workspace_zoom(app: &AppHandle, shell: &tauri::Webview) -> Result<(), String> {
+    use super::desktop::{ZoomAction, change_window_zoom};
+    let main = app.get_window("main").ok_or("main window missing")?;
+    let width = viewport_width(shell).await?;
+    for (action, scale) in [(ZoomAction::In, 1.2), (ZoomAction::Out, 1.0 / 1.2)] {
+        change_window_zoom(&main, action)?;
+        let result = async {
+            require(
+                wait_for_webview_predicate(
+                    shell,
+                    &format!("Math.abs(window.innerWidth * {scale} - {width}) <= 2"),
+                )
+                .await?,
+                "workspace zoom did not change the shell viewport",
+            )?;
+            verify_calculator_layout(app, shell).await
+        }
+        .await;
+        change_window_zoom(&main, ZoomAction::Reset)?;
+        result?;
+        require(
+            wait_for_webview_predicate(shell, &format!("window.innerWidth === {width}")).await?,
+            "actual size did not restore the shell viewport",
+        )?;
+        verify_calculator_layout(app, shell).await?;
+    }
     Ok(())
 }
 
@@ -3161,6 +3205,9 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
         .get_webview(tool_id.webview_label())
         .ok_or("calculator WebView is unavailable")?;
     let before = state.snapshot(tool_id);
+    let workspace_bounds = state
+        .stored_bounds(tool_id)
+        .ok_or("missing calculator workspace bounds")?;
     let expression = "document.querySelector('#calculator-expression')";
     let search = "document.querySelector('.command-palette input[role=combobox]')";
     let back = "document.querySelector('.settings-page__header button')";
@@ -3334,8 +3381,24 @@ async fn verify_workspace_shortcuts(app: &AppHandle, shell: &tauri::Webview) -> 
         wait_for_webview_predicate(&tool, &format!("!({notification})")).await?,
         "detached WebView notification could not be dismissed",
     )?;
-    dock_tool_webview_with_visibility(app, state.inner(), tool_id, acceptance_bounds(), false)
+    // A detached tool owns its zoom. Docking should put it back at the
+    // workspace scale without replacing the editor session.
+    let shell_width = viewport_width(shell).await?;
+    let tool_width = viewport_width(&tool).await?;
+    super::desktop::change_window_zoom(&tool.window(), super::desktop::ZoomAction::In)?;
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            &format!("Math.abs(window.innerWidth * 1.2 - {tool_width}) <= 2"),
+        )
+        .await?
+            && viewport_width(shell).await? == shell_width,
+        "the detached calculator did not zoom independently",
+    )?;
+    dock_tool_webview_with_visibility(app, state.inner(), tool_id, workspace_bounds, false)
         .map_err(|error| error.to_string())?;
+    verify_calculator_layout(app, shell).await?;
+    assert_session_preserved(&before, &state.snapshot(tool_id), "detached zoom")?;
     Ok(())
 }
 

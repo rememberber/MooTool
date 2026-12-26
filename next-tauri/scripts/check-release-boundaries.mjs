@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 const root = new URL('../', import.meta.url)
 const packageJson = JSON.parse(await readFile(new URL('package.json', root), 'utf8'))
 const tauriConfig = JSON.parse(await readFile(new URL('src-tauri/tauri.conf.json', root), 'utf8'))
+const macConfig = JSON.parse(await readFile(new URL('src-tauri/tauri.macos.conf.json', root), 'utf8'))
+const windowsConfig = JSON.parse(await readFile(new URL('src-tauri/tauri.windows.conf.json', root), 'utf8'))
 const cargoToml = await readFile(new URL('src-tauri/Cargo.toml', root), 'utf8')
 const cargoLock = normalizeNewlines(await readFile(new URL('src-tauri/Cargo.lock', root), 'utf8'))
 const workflow = normalizeNewlines(await readFile(new URL('../.github/workflows/next-tauri-release.yml', root), 'utf8'))
@@ -38,9 +40,15 @@ if (!workflow.includes('TAURI_SIGNING_PRIVATE_KEY')) violations.push('release wo
 if (!workflow.includes('git show -s --format=%cI "${tag}^{commit}"')) {
   violations.push('release workflow must resolve annotated tags to a single commit date')
 }
-if (!workflow.includes('unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD') ||
-    !workflow.includes('unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID')) {
-  violations.push('release workflow must remove absent optional Apple signing variables')
+if (macConfig.bundle?.macOS?.signingIdentity !== '-' ||
+    !workflow.includes('node scripts/verify-macos-dmg.mjs --app=') ||
+    /secrets\.(?:APPLE_|WINDOWS_CERTIFICATE|WINDOWS_TIMESTAMP_URL)|Import-PfxCertificate|--no-sign/i.test(workflow)) {
+  violations.push('release installers must use macOS ad-hoc signing without external certificate secrets and keep updater signing enabled')
+}
+for (const config of [tauriConfig, windowsConfig]) {
+  if (config.bundle?.windows?.certificateThumbprint || config.bundle?.windows?.signCommand) {
+    violations.push('Windows installers must not require Authenticode')
+  }
 }
 if (!workflow.includes("macOS) bundles='app,dmg'") ||
     !workflow.includes("Windows) bundles='nsis'") ||

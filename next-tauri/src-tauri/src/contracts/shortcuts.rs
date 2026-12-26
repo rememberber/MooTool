@@ -44,6 +44,22 @@ pub(crate) fn normalize_shortcut(value: &str, platform: &str) -> Option<String> 
     Some(format!("{}+{key}", modifiers.join("+")))
 }
 
+// The native menu handles these combinations before the webview. Input
+// must have been normalized for the current host.
+pub(crate) fn is_fixed_menu_shortcut(accelerator: &str, platform: &str) -> bool {
+    let (primary, hide) = if platform == "darwin" {
+        ("Command+", "H")
+    } else {
+        ("Control+", "Shift+H")
+    };
+    accelerator.strip_prefix(primary).is_some_and(|key| {
+        matches!(
+            key,
+            "0" | "=" | "-" | "Q" | "Shift+M" | "A" | "C" | "V" | "X" | "Z" | "Shift+Z"
+        ) || key == hide
+    })
+}
+
 fn canonical_modifier(part: &str) -> Option<&'static str> {
     match part.to_ascii_lowercase().as_str() {
         "commandorcontrol" | "cmdorctrl" => Some("CommandOrControl"),

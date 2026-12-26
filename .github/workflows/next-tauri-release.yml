@@ -118,45 +118,10 @@ jobs:
       - run: npm run check
         env:
           RUST_TEST_THREADS: '1'
-      - name: Import optional Windows Authenticode certificate
-        if: runner.os == 'Windows'
-        env:
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
-        shell: pwsh
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)) {
-            Write-Warning 'WINDOWS_CERTIFICATE is not configured; Windows bundles will be unsigned at the operating-system layer.'
-            exit 0
-          }
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
-            throw 'WINDOWS_CERTIFICATE_PASSWORD is required when WINDOWS_CERTIFICATE is configured'
-          }
-          $encoded = Join-Path $env:RUNNER_TEMP 'mootool-next-tauri-certificate.txt'
-          $pfx = Join-Path $env:RUNNER_TEMP 'mootool-next-tauri-certificate.pfx'
-          Set-Content -Path $encoded -Value $env:WINDOWS_CERTIFICATE
-          certutil -decode $encoded $pfx | Out-Null
-          Remove-Item $encoded -Force
-          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
-          $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
-          Remove-Item $pfx -Force
-          $timestampUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_TIMESTAMP_URL)) { 'http://timestamp.digicert.com' } else { $env:WINDOWS_TIMESTAMP_URL }
-          $config = Get-Content -Path src-tauri/tauri.windows.conf.json -Raw | ConvertFrom-Json -AsHashtable
-          $config.bundle.windows.certificateThumbprint = $certificate.Thumbprint
-          $config.bundle.windows.digestAlgorithm = 'sha256'
-          $config.bundle.windows.timestampUrl = $timestampUrl
-          $config | ConvertTo-Json -Depth 5 | Set-Content -Path src-tauri/tauri.windows.conf.json -Encoding UTF8
-      - name: Build signed independent Tauri bundles
+      - name: Build installers and sign updates with the Tauri key
         shell: bash
         run: |
           set -euo pipefail
-          if test -z "${APPLE_CERTIFICATE:-}"; then
-            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
-          fi
-          if test -z "${APPLE_ID:-}"; then
-            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
-          fi
           case "${RUNNER_OS}" in
             macOS) bundles='app,dmg' ;;
             Windows) bundles='nsis' ;;
@@ -173,12 +138,6 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - name: Verify macOS updater, DMG, and first launch
         if: runner.os == 'macOS'
         shell: bash
@@ -188,25 +147,7 @@ jobs:
           dmg="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' -print -quit)"
           updater="$(find src-tauri/target/release/bundle/macos -maxdepth 1 -type f -name '*.app.tar.gz' -print -quit)"
           test -n "${app}" && test -n "${dmg}" && test -n "${updater}" && test -s "${updater}.sig"
-          codesign --verify --deep --strict --verbose=2 "${app}"
-          mount_dir="$(mktemp -d)"
-          app_pid=''
-          cleanup() {
-            if test -n "${app_pid}" && kill -0 "${app_pid}" 2>/dev/null; then kill "${app_pid}" || true; fi
-            hdiutil detach "${mount_dir}" -quiet >/dev/null 2>&1 || true
-            rmdir "${mount_dir}" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-          hdiutil attach -nobrowse -readonly -mountpoint "${mount_dir}" "${dmg}" >/dev/null
-          mounted_app="$(find "${mount_dir}" -maxdepth 1 -type d -name '*.app' -print -quit)"
-          test -n "${mounted_app}"
-          codesign --verify --deep --strict --verbose=2 "${mounted_app}"
-          "${mounted_app}/Contents/MacOS/mootool-ocr" --status | node -e 'const status = JSON.parse(require("node:fs").readFileSync(0, "utf8")); if (!status.languages?.includes("en-US")) process.exit(1)'
-          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${mounted_app}/Contents/Info.plist")"
-          "${mounted_app}/Contents/MacOS/${executable}" >"${RUNNER_TEMP}/mootool-next-tauri-first-launch.log" 2>&1 &
-          app_pid=$!
-          sleep 8
-          kill -0 "${app_pid}"
+          node scripts/verify-macos-dmg.mjs --app="${app}" --dmg="${dmg}"
       - name: Verify Windows updater, install, first launch, and uninstall
         if: runner.os == 'Windows'
         shell: powershell

@@ -53,7 +53,8 @@ export async function checkProductUpdate(): Promise<ProductUpdateCheck | undefin
   const previousPhase = state.phase
   publish({ phase: 'checking', message: undefined })
   try {
-    const result = await productUpdateApi.check()
+    const check = await productUpdateApi.check()
+    const result = { ...check, downloadFileName: check.download?.fileName ?? check.downloadFileName }
     publish({ phase: result.downloadReady ? 'ready' : 'idle', result })
     return result
   } catch (cause) {
@@ -65,7 +66,7 @@ export async function checkProductUpdate(): Promise<ProductUpdateCheck | undefin
 export async function downloadProductUpdate(): Promise<boolean> {
   if (state.phase !== 'idle' || state.result?.status !== 'available' || !state.result.downloadFileName) return false
   const result = state.result
-  publish({ phase: 'downloading', downloaded: 0, total: null, message: undefined })
+  publish({ phase: 'downloading', downloaded: 0, total: result.download?.size ?? null, message: undefined })
   try {
     await productUpdateApi.download(handleProgress)
     publish({ phase: 'ready', result: { ...result, downloadReady: true } })
@@ -82,7 +83,7 @@ export async function downloadProductUpdate(): Promise<boolean> {
 
 function handleProgress(event: ProductUpdateEvent): void {
   if (event.event === 'progress') {
-    publish({ downloaded: event.data.downloadedBytes, total: event.data.contentLength })
+    publish({ downloaded: event.data.downloadedBytes, total: event.data.contentLength ?? state.total })
   }
 }
 

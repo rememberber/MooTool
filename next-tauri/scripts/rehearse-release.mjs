@@ -12,6 +12,11 @@ const reportArgument = process.argv.find((argument) => argument.startsWith('--re
 const reportPath = reportArgument?.slice('--report='.length)
 if (reportArgument && !reportPath?.trim()) throw new Error('--report must point to a JSON file')
 
+// Match release packaging without using any developer account on the host.
+for (const name of Object.keys(process.env)) {
+  if (/^(APPLE_|TAURI_SIGNING_PRIVATE_KEY)/.test(name)) delete process.env[name]
+}
+
 run('npm', ['run', 'check:release'])
 run('npx', ['vitest', 'run', 'scripts/prepare-release-assets.test.ts'])
 
@@ -24,7 +29,7 @@ run('npx', [
   'tauri',
   'build',
   '--ci',
-  '--no-sign',
+  ...(process.platform === 'darwin' ? [] : ['--no-sign']),
   '--bundles',
   bundleTargets.join(','),
   '--config',
@@ -44,7 +49,9 @@ if (!freshArtifacts.length) {
 if (process.platform === 'darwin') {
   const dmg = freshArtifacts.find((path) => path.toLowerCase().endsWith('.dmg'))
   if (!dmg) throw new Error('Release rehearsal did not create a DMG to verify')
-  run('node', ['scripts/verify-macos-dmg.mjs', `--dmg=${dmg}`])
+  const app = freshArtifacts.find((path) => path.toLowerCase().endsWith('.app'))
+  if (!app) throw new Error('Release rehearsal did not create an application bundle')
+  run('node', ['scripts/verify-macos-dmg.mjs', '--app=' + app, `--dmg=${dmg}`])
 }
 if (reportPath) {
   run('node', [

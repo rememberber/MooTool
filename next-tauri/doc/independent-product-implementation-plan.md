@@ -939,7 +939,6 @@ Tauri 使用系统 WebView 通常能减小安装包，但多 WebView、Rust 依�
 
 估算不包含：
 
-- 购买 Apple/Windows 代码签名凭证。
 - 外部翻译服务变更。
 - 大规模重新设计 UI。
 - 移动端。
@@ -966,7 +965,7 @@ P0 结束前至少需要作出：
 8. **[ADR-008：自动更新清单](adr/008-updater-manifest.md)（已采纳）**
    根产品清单负责产品发现，Tauri 静态 `latest.json` 负责平台更新；已发布版本通过独立提升工作流建立两者关系。
 9. **[ADR-009：代码签名策略](adr/009-code-signing.md)（已采纳）**
-   Updater 签名始终强制；0.x 预览允许明确披露的操作系统层未签名/ad-hoc 包，正式受信任分发要求 Apple/Windows 代码签名材料。
+   预览与正式版均启用独立的 Tauri 更新签名。macOS 使用免费的 ad-hoc 签名，不公证。Windows 不使用 Authenticode。发布说明披露系统可能显示的信任警告。
 10. **ADR-010：跨产品备份格式**
     是否以及何时建立产品中立数据包。
 

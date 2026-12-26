@@ -356,10 +356,12 @@ pub(crate) fn open_tool_webview_owned(
         builder
     };
 
+    let zoom = super::desktop::workspace_zoom(app);
+    let native_bounds = scaled_bounds(bounds, zoom);
     let result = main.add_child(
         builder,
-        LogicalPosition::new(bounds.x, bounds.y),
-        LogicalSize::new(bounds.width, bounds.height),
+        LogicalPosition::new(native_bounds.x, native_bounds.y),
+        LogicalSize::new(native_bounds.width, native_bounds.height),
     );
     let webview = match result {
         Ok(webview) => webview,
@@ -371,8 +373,11 @@ pub(crate) fn open_tool_webview_owned(
     webview
         .set_auto_resize(false)
         .map_err(|error| format!("failed to configure tool WebView resize: {error}"))?;
+    if zoom != 1.0 {
+        webview.set_zoom(zoom).map_err(|error| error.to_string())?;
+    }
     #[cfg(target_os = "linux")]
-    gtk_layout::dock(&webview, bounds)?;
+    gtk_layout::dock(&webview, native_bounds)?;
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     if PRODUCT_TOOLS.contains(&tool_id) {
         renderer_recovery::attach_process_listener(&webview, tool_id, instance);
@@ -494,6 +499,9 @@ pub(crate) fn detach_tool_webview_owned(
     webview
         .reparent(&detached)
         .map_err(|error| format!("failed to detach tool WebView: {error}"))?;
+    if super::desktop::workspace_zoom(app) != 1.0 {
+        webview.set_zoom(1.0).map_err(|error| error.to_string())?;
+    }
     fill_window(&webview, &detached)?;
     if snapshot.renderer_status == ToolRendererStatus::Ready {
         webview
@@ -652,6 +660,9 @@ pub(crate) fn dock_tool_webview_with_visibility(
     webview
         .reparent(&main)
         .map_err(|error| format!("failed to dock tool WebView: {error}"))?;
+    webview
+        .set_zoom(super::desktop::workspace_zoom(app))
+        .map_err(|error| error.to_string())?;
     apply_docked_bounds(&webview, bounds)?;
     if let Some(detached) = detached {
         detached
@@ -1187,7 +1198,35 @@ fn fill_window(webview: &Webview, window: &tauri::Window) -> Result<(), String> 
         .map_err(|error| format!("failed to enable detached auto-resize: {error}"))
 }
 
+// The shell reports CSS pixels. Scale both edges before rounding so adjacent
+// native views share an edge, leaving the stored CSS bounds unchanged.
+fn scaled_bounds(bounds: ToolWebviewBounds, zoom: f64) -> ToolWebviewBounds {
+    let x = (bounds.x * zoom).round();
+    let y = (bounds.y * zoom).round();
+    ToolWebviewBounds {
+        x,
+        y,
+        width: ((bounds.x + bounds.width) * zoom).round() - x,
+        height: ((bounds.y + bounds.height) * zoom).round() - y,
+    }
+}
+
+#[test]
+fn zoomed_tool_bounds_preserve_the_workspace_edges() {
+    let bounds = ToolWebviewBounds {
+        x: 247.0,
+        y: 42.0,
+        width: 642.0,
+        height: 432.0,
+    };
+    assert_eq!(scaled_bounds(bounds, 1.0), bounds);
+    let scaled = scaled_bounds(bounds, 1.2);
+    assert_eq!((scaled.x, scaled.y), (296.0, 50.0));
+    assert_eq!((scaled.width, scaled.height), (771.0, 519.0));
+}
+
 fn apply_docked_bounds(webview: &Webview, bounds: ToolWebviewBounds) -> Result<(), String> {
+    let bounds = scaled_bounds(bounds, super::desktop::workspace_zoom(webview.app_handle()));
     webview
         .set_auto_resize(false)
         .map_err(|error| format!("failed to disable docked auto-resize: {error}"))?;

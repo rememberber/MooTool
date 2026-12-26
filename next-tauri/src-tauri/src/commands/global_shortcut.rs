@@ -5,7 +5,9 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::contracts::settings::AppSettings;
-use crate::contracts::shortcuts::{host_platform, native_accelerator, normalize_shortcut};
+use crate::contracts::shortcuts::{
+    host_platform, is_fixed_menu_shortcut, native_accelerator, normalize_shortcut,
+};
 
 pub const GLOBAL_SHORTCUT_STATUS_EVENT: &str = "mootool://global-shortcut-status";
 
@@ -31,9 +33,7 @@ pub struct GlobalShortcutStatus {
     pub accelerator: String,
 }
 
-const RESERVED_KEYS: [&str; 12] = [
-    "K", ",", "C", "V", "X", "A", "Z", "F", "S", "Return", "Shift+F", "Shift+Z",
-];
+const RESERVED_KEYS: [&str; 6] = ["K", ",", "F", "S", "Return", "Shift+F"];
 
 fn capture_accelerator(platform: &str) -> &'static str {
     if platform == "darwin" {
@@ -183,10 +183,11 @@ pub fn validate_global_shortcut(value: &str, platform: &str) -> GlobalShortcutSt
             accelerator: value.to_string(),
         };
     };
-    let reserved = RESERVED_KEYS.iter().any(|keys| {
-        normalize_shortcut(&format!("CommandOrControl+{keys}"), platform).as_deref()
-            == Some(accelerator.as_str())
-    });
+    let reserved = is_fixed_menu_shortcut(&accelerator, platform)
+        || RESERVED_KEYS.iter().any(|keys| {
+            normalize_shortcut(&format!("CommandOrControl+{keys}"), platform).as_deref()
+                == Some(accelerator.as_str())
+        });
     let in_app_search = accelerator.ends_with("+K")
         && accelerator
             .split('+')
@@ -269,6 +270,12 @@ mod tests {
 
     #[test]
     fn rejects_reserved_invalid_and_conflicting_shortcuts() {
+        for shortcut in ["Ctrl+0", "Ctrl+-", "Ctrl+=", "Ctrl+Shift+H"] {
+            assert_eq!(
+                validate_global_shortcut(shortcut, "win32").state,
+                GlobalShortcutState::Conflict
+            );
+        }
         assert_eq!(
             validate_global_shortcut("CommandOrControl+K", "darwin").state,
             GlobalShortcutState::Conflict

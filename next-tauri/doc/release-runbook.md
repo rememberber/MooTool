@@ -31,16 +31,21 @@ npm audit --audit-level=high
 
 演练支持设置 `CARGO_TARGET_DIR`。使用单独的输出目录时，打包、首次启动检查和体积报告都会读取该目录里的候选版。演练使用独立的应用标识，不创建发布标签。
 
-本地没有签名密钥时可运行 `npm run release:rehearse`，真实签名在 GitHub Actions 中完成。有独立签名环境时可按以下方式构建 macOS 更新包。
+本地无需私钥即可运行 `npm run release:rehearse`，演练会跳过更新包生成，在 macOS 上检查应用和 DMG 中的 ad-hoc 签名、OCR 助手及首次启动。GitHub Actions 使用已有的免费 Tauri 更新密钥。需要在本机验证更新包时，使用同一套更新密钥构建。
 
 ```bash
 TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/mootool-next-tauri.key" \
 TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(<"$HOME/.tauri/mootool-next-tauri.key.password")" \
-APPLE_SIGNING_IDENTITY=- \
 npx tauri build --bundles app,dmg
 ```
 
-私钥和密码不得进入仓库、终端日志、构建 Artifact 或诊断包。`APPLE_SIGNING_IDENTITY=-` 仅为 ad-hoc 开发预览；受信任的 macOS 发行必须配置 Developer ID 和公证。
+私钥和密码不得进入仓库、终端日志、构建 Artifact 或诊断包。
+
+## 正式版与候选版的安装包
+
+两者都无需购买证书。macOS 构建读取 `src-tauri/tauri.macos.conf.json` 的 `signingIdentity: "-"`，使用免费的 ad-hoc 签名，不使用 Developer ID 或 Apple 公证。Windows 发布未签 Authenticode 的 NSIS 安装包。工作流不导入证书，也无需配置 Apple 或 Windows 凭据。首次打开时系统可能提示开发者身份无法验证，每个版本的中、英、日发布说明均须告知用户。
+
+发布构建保留 Tauri 更新包签名，避免使用会跳过签名的 `--no-sign`。正式版本号只影响预发布标记和版本选择，无需变更证书或密钥。
 
 ## CI、Secrets 与产物
 
@@ -57,11 +62,6 @@ npx tauri build --bundles app,dmg
 - `TAURI_SIGNING_PRIVATE_KEY`
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
 
-可选于 0.x 预览、受信任正式发行必需的 Secrets：
-
-- Apple：`APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`
-- Windows：`WINDOWS_CERTIFICATE`、`WINDOWS_CERTIFICATE_PASSWORD`、`WINDOWS_TIMESTAMP_URL`
-
 将本地 updater 密钥配置到 GitHub 时使用标准输入，避免把内容放入命令参数或输出：
 
 ```bash
@@ -73,8 +73,8 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < "$HOME/.tauri/mootool-next-ta
 
 ## 发布步骤
 
-1. 同步 package.json、Cargo.toml、tauri.conf.json、两个锁文件和三语版本说明。正文首行为 `# MooTool Next Tauri {version}`，说明产品独立性与平台签名状态。
-2. 运行本地检查并确认 GitHub Actions 已配置独立更新签名密钥。正式受信任发行还需平台证书与公证材料。
+1. 同步 package.json、Cargo.toml、tauri.conf.json、两个锁文件和三语版本说明。正文首行为 `# MooTool Next Tauri {version}`，说明产品独立性与平台签名状态。三语正文合计建议控制在 5000 个 UTF-16 码元内，保证应用内可完整阅读。
+2. 运行本地检查并确认 GitHub Actions 已配置独立更新签名密钥。无需准备平台证书或公证材料。
 3. 将发布提交合入 master，创建并推送 `next-tauri-v{version}` 标签。手动运行 Release 工作流时也必须提供已有标签。
 4. 查看四个平台的构建、安装和首次启动检查，以及自动发布和提升任务。未发布前不要手动改写清单。预发布不会占用全局 Latest。
 5. 核对公开下载链接、README、兼容通道和 `master` 的 `products.next-tauri`。由上一版本验证检查、下载、取消、重试、安装和重启。相同或更低版本不应提示升级。

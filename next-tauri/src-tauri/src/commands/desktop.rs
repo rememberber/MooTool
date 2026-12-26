@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     sync::{
@@ -40,6 +40,9 @@ const MENU_SHOW: &str = "mootool-show";
 const MENU_SEARCH: &str = "mootool-search";
 const MENU_SETTINGS: &str = "mootool-settings";
 const SETTINGS_MENU_PREFIX: &str = "mootool-settings:";
+const MENU_ACTUAL_SIZE: &str = "mootool-actual-size";
+const MENU_ZOOM_IN: &str = "mootool-zoom-in";
+const MENU_ZOOM_OUT: &str = "mootool-zoom-out";
 const MENU_HIDE: &str = "mootool-hide-to-tray";
 const MENU_QUIT: &str = "mootool-quit";
 const MENU_COLOR: &str = "mootool-tray-color";
@@ -74,6 +77,7 @@ pub struct TrayQuickActionInput {
 pub struct DesktopLifecycle {
     close_prompt_active: AtomicBool,
     hidden_windows: Mutex<BTreeSet<String>>,
+    zoom_levels: Mutex<BTreeMap<String, i8>>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -101,6 +105,9 @@ struct MenuLabels {
     copy: &'static str,
     paste: &'static str,
     select_all: &'static str,
+    actual_size: &'static str,
+    zoom_in: &'static str,
+    zoom_out: &'static str,
     fullscreen: &'static str,
     minimize: &'static str,
     zoom: &'static str,
@@ -145,6 +152,9 @@ fn menu_labels(language: AppLanguage) -> MenuLabels {
             copy: "复制",
             paste: "粘贴",
             select_all: "全选",
+            actual_size: "实际大小",
+            zoom_in: "放大",
+            zoom_out: "缩小",
             fullscreen: "进入全屏幕",
             minimize: "最小化",
             zoom: "缩放",
@@ -154,7 +164,7 @@ fn menu_labels(language: AppLanguage) -> MenuLabels {
             show: "显示 MooTool",
             search: "搜索工具",
             settings: "设置…",
-            hide: "隐藏到托盘",
+            hide: "隐藏 MooTool",
             quit: "退出 MooTool Next Tauri",
             edit: "编辑",
             window: "窗口",
@@ -186,6 +196,9 @@ fn menu_labels(language: AppLanguage) -> MenuLabels {
             copy: "Copy",
             paste: "Paste",
             select_all: "Select All",
+            actual_size: "Actual Size",
+            zoom_in: "Zoom In",
+            zoom_out: "Zoom Out",
             fullscreen: "Enter Full Screen",
             minimize: "Minimize",
             zoom: "Zoom",
@@ -195,7 +208,7 @@ fn menu_labels(language: AppLanguage) -> MenuLabels {
             show: "Show MooTool",
             search: "Search Tools",
             settings: "Settings…",
-            hide: "Hide to Tray",
+            hide: "Hide MooTool",
             quit: "Quit MooTool Next Tauri",
             edit: "Edit",
             window: "Window",
@@ -227,6 +240,9 @@ fn menu_labels(language: AppLanguage) -> MenuLabels {
             copy: "コピー",
             paste: "ペースト",
             select_all: "すべてを選択",
+            actual_size: "実際のサイズ",
+            zoom_in: "拡大",
+            zoom_out: "縮小",
             fullscreen: "フルスクリーンにする",
             minimize: "しまう",
             zoom: "拡大／縮小",
@@ -236,7 +252,7 @@ fn menu_labels(language: AppLanguage) -> MenuLabels {
             show: "MooTool を表示",
             search: "ツールを検索",
             settings: "設定…",
-            hide: "トレイへ隠す",
+            hide: "MooTool を隠す",
             quit: "MooTool Next Tauri を終了",
             edit: "編集",
             window: "ウィンドウ",
@@ -655,7 +671,7 @@ fn build_application_menu_for(
             .text(link("data"), labels.backup)
             .text(link("shortcuts"), labels.shortcuts)
             .separator()
-            .item(&hide)
+            .hide_with_text(labels.hide)
             .hide_others_with_text(labels.hide_others)
             .show_all_with_text(labels.show_all)
     } else {
@@ -681,7 +697,26 @@ fn build_application_menu_for(
         .separator()
         .item(&search)
         .build()?;
+    let actual_size = MenuItem::with_id(
+        app,
+        MENU_ACTUAL_SIZE,
+        labels.actual_size,
+        true,
+        Some("CmdOrCtrl+0"),
+    )?;
+    let zoom_in = MenuItem::with_id(app, MENU_ZOOM_IN, labels.zoom_in, true, Some("CmdOrCtrl+="))?;
+    let zoom_out = MenuItem::with_id(
+        app,
+        MENU_ZOOM_OUT,
+        labels.zoom_out,
+        true,
+        Some("CmdOrCtrl+-"),
+    )?;
     let view = SubmenuBuilder::new(app, labels.view)
+        .item(&actual_size)
+        .item(&zoom_in)
+        .item(&zoom_out)
+        .separator()
         .fullscreen_with_text(labels.fullscreen)
         .separator()
         .text(link("appearance"), labels.appearance)
@@ -761,6 +796,67 @@ pub(super) fn emit_open_tool(app: &AppHandle, tool_id: &str) -> Result<(), Strin
         .map_err(|error| format!("failed to open {tool_id}: {error}"))
 }
 
+pub(super) enum ZoomAction {
+    Reset,
+    In,
+    Out,
+}
+
+impl ZoomAction {
+    fn next(self, current: i8) -> i8 {
+        // Keep enough space for a docked tool at the minimum window size.
+        match self {
+            Self::Reset => 0,
+            Self::In => (current + 1).min(3),
+            Self::Out => (current - 1).max(-3),
+        }
+    }
+}
+
+fn zoom_factor(level: i8) -> f64 {
+    1.2_f64.powi(i32::from(level))
+}
+
+impl DesktopLifecycle {
+    fn zoom_level(&self, label: &str) -> i8 {
+        self.zoom_levels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(label)
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+pub(super) fn workspace_zoom(app: &AppHandle) -> f64 {
+    zoom_factor(app.state::<DesktopLifecycle>().zoom_level("main"))
+}
+
+pub(super) fn change_window_zoom(window: &Window, action: ZoomAction) -> Result<(), String> {
+    let label = window.label();
+    if label != "main"
+        && !label.starts_with("tool-detached-")
+        && !super::http::response_window::is_response_window(label)
+    {
+        return Ok(());
+    }
+    let state = window.state::<DesktopLifecycle>();
+    let next = action.next(state.zoom_level(label));
+    // Publish the scale before the shell's resize observer sends new CSS bounds.
+    state
+        .zoom_levels
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(label.to_owned(), next);
+    let mut result = Ok(());
+    for webview in window.webviews() {
+        if let Err(error) = webview.set_zoom(zoom_factor(next)) {
+            result = Err(format!("failed to zoom {}: {error}", webview.label()));
+        }
+    }
+    result
+}
+
 pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref().to_string();
     let result = if let Some(category) = id.strip_prefix(SETTINGS_MENU_PREFIX) {
@@ -779,6 +875,16 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     } else {
         match id.as_str() {
             MENU_SHOW => show_main_window(app),
+            MENU_ACTUAL_SIZE | MENU_ZOOM_IN | MENU_ZOOM_OUT => {
+                let action = match id.as_str() {
+                    MENU_ZOOM_IN => ZoomAction::In,
+                    MENU_ZOOM_OUT => ZoomAction::Out,
+                    _ => ZoomAction::Reset,
+                };
+                app.get_focused_window()
+                    .or_else(|| app.get_window("main"))
+                    .map_or(Ok(()), |window| change_window_zoom(&window, action))
+            }
             MENU_SEARCH => open_command_palette(app),
             MENU_SETTINGS => super::settings::open_settings_window(app.clone(), None)
                 .map_err(|error| error.to_string()),
@@ -850,6 +956,15 @@ pub fn handle_tray_event(app: &AppHandle, event: TrayIconEvent) {
 
 pub fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
+    if matches!(event, WindowEvent::Destroyed)
+        && let Some(state) = app.try_state::<DesktopLifecycle>()
+    {
+        state
+            .zoom_levels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(window.label());
+    }
     if super::http::response_window::is_response_window(window.label()) {
         if matches!(event, WindowEvent::Destroyed)
             && let Some(windows) =
@@ -890,10 +1005,8 @@ pub fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) 
     match settings.general.close_behavior {
         CloseBehavior::Quit => app.exit(0),
         CloseBehavior::Hide => {
-            if !settings.general.tray_enabled {
-                app.exit(0);
-            } else if let Err(error) = hide_product_windows(app) {
-                eprintln!("MooTool Next Tauri could not minimize to tray: {error}");
+            if let Err(error) = hide_main_window(app, settings.general.tray_enabled) {
+                eprintln!("MooTool Next Tauri could not hide the main window: {error}");
             }
         }
         CloseBehavior::Ask => request_close_confirmation(app, settings.general.tray_enabled),
@@ -948,7 +1061,14 @@ pub fn resolve_close_request(
         .store(false, Ordering::Release);
     match decision {
         CloseDecision::Cancel => Ok(()),
-        CloseDecision::Hide => Ok(hide_product_windows(&app)?),
+        CloseDecision::Hide => {
+            let tray = app
+                .state::<SettingsRepository>()
+                .snapshot()
+                .general
+                .tray_enabled;
+            Ok(hide_main_window(&app, tray)?)
+        }
         CloseDecision::Quit => {
             app.exit(0);
             Ok(())
@@ -1046,6 +1166,18 @@ pub fn show_main_window(app: &AppHandle) -> Result<(), String> {
         .map_err(|error| format!("failed to show main window: {error}"))
 }
 
+// Closing the workspace leaves detached tools and pinned images alone.
+// Without a tray or Dock entry, keep a taskbar button for restoring the app.
+fn hide_main_window<R: Runtime>(app: &AppHandle<R>, tray_enabled: bool) -> Result<(), String> {
+    let main = app.get_window("main").ok_or("main window is unavailable")?;
+    if tray_enabled || cfg!(target_os = "macos") {
+        main.hide()
+    } else {
+        main.minimize()
+    }
+    .map_err(|error| format!("failed to hide main window: {error}"))
+}
+
 fn request_close_confirmation<R: Runtime>(app: &AppHandle<R>, can_minimize_to_tray: bool) {
     let Some(lifecycle) = app.try_state::<DesktopLifecycle>() else {
         return;
@@ -1056,6 +1188,9 @@ fn request_close_confirmation<R: Runtime>(app: &AppHandle<R>, can_minimize_to_tr
         .is_err()
     {
         return;
+    }
+    if let Some(shell) = app.get_webview("main") {
+        let _ = shell.set_focus();
     }
     if let Err(error) = app.emit_to(
         "main",
@@ -1098,6 +1233,17 @@ fn hide_product_windows<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_steps_are_bounded_and_reversible() {
+        assert_eq!(ZoomAction::In.next(3), 3);
+        assert_eq!(ZoomAction::Out.next(-3), -3);
+        assert_eq!(zoom_factor(ZoomAction::Reset.next(-2)), 1.0);
+        assert_eq!(
+            zoom_factor(ZoomAction::Out.next(ZoomAction::In.next(0))),
+            1.0
+        );
+    }
 
     #[test]
     fn close_prompt_is_single_flight() {

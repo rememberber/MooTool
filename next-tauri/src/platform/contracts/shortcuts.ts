@@ -89,7 +89,8 @@ export function matchesWorkspaceShortcut(
 export function validateGlobalShortcut(value: string, platform: string, workspace?: WorkspaceShortcuts): GlobalShortcutStatus {
   const accelerator = normalizeShortcut(value, platform)
   if (!accelerator) return { state: 'invalid', accelerator: value }
-  const reserved = ['K', ',', 'C', 'V', 'X', 'A', 'Z', 'F', 'S', 'Return', 'Shift+F', 'Shift+Z', 'Alt+4']
+  const reserved = ['K', ',', 'C', 'V', 'X', 'A', 'Z', 'F', 'S', 'Return', 'Shift+F', 'Shift+Z', 'Alt+4',
+    '0', '=', '-', 'Q', 'Shift+M', platform === 'darwin' ? 'H' : 'Shift+H']
     .map((keys) => normalizeShortcut(`CommandOrControl+${keys}`, platform))
   const inAppConflict = workspace && [workspace.search, workspace.settings]
     .some(shortcut => normalizeShortcut(shortcut, platform) === accelerator)

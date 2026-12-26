@@ -2060,6 +2060,49 @@ test('first launch opens Java migration at the source and scans only on request'
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).general.legacyMigrationHintDismissed)).toBe(true)
 })
 
+for (const tray of [true, false]) {
+  test('workspace close dialog respects keyboard focus and remembers only confirmed choices with tray ' + tray, async ({ page }) => {
+    await page.route(/\/src\/platform\/api\/desktopApi\.ts/, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        desktopApi.subscribeCloseRequested = async (listener) => {
+          const close = () => listener({ canMinimizeToTray: ${tray} });
+          window.addEventListener('test-close', close);
+          document.body.dataset.closeReady = 'true';
+          return () => window.removeEventListener('test-close', close);
+        };
+        desktopApi.resolveCloseRequest = async decision => {
+          document.body.dataset.closeDecision = decision;
+        };
+      ` })
+    })
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }))
+    await page.goto('/')
+    await expect(page.locator('body')).toHaveAttribute('data-close-ready', 'true')
+    const opener = page.getByRole('button', { name: 'Settings', exact: true })
+    await opener.focus()
+    const request = () => page.evaluate(() => window.dispatchEvent(new Event('test-close')))
+    const dialog = page.getByRole('dialog', { name: 'Close MooTool?' })
+    const hide = dialog.getByRole('button', { name: tray ? 'Hide' : 'Minimize', exact: true })
+    const preference = () => page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:settings')!).general.closeBehavior)
+    await request()
+    await expect(hide).toBeFocused()
+    await dialog.getByRole('checkbox').check()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator('body')).toHaveAttribute('data-close-decision', 'cancel')
+    await expect(opener).toBeFocused()
+    expect(await preference()).toBeFalsy()
+    await request()
+    await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+    await dialog.getByRole('checkbox').check()
+    await hide.click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator('body')).toHaveAttribute('data-close-decision', 'hide')
+    expect(await preference()).toBe('hide')
+  })
+}
+
 test('Electron import previews and reports restored files, history and favorites', async ({ page }) => {
   await page.route(/\/src\/platform\/api\/productImportApi\.ts(?:\?|$)/, async (route) => {
     const response = await route.fetch()
@@ -2071,7 +2114,7 @@ test('Electron import previews and reports restored files, history and favorites
         databaseFound: true, settingsFound: true, alreadyImported: false,
         items: { settings: 1, customGroups: 2, httpRequests: 2, httpHistory: 3, quickNotes: 1, quickNoteFolders: 1,
           quickNoteAttachments: 2, toolHistory: 3, toolDrafts: 2, runtimeDrafts: 4, toolFavoriteFolders: 2, toolFavorites: 3, vaultFiles: 2, vaultFolders: 1 },
-        totalItems: 29, warnings: ['workspacePreferences', 'translationPreferences', 'desktopPreferences', 'automationPreferences',
+        totalItems: 29, warnings: ['workspacePreferences', 'translationPreferences', 'desktopPreferences', 'automationPreferences', 'interactionPreferences', 'shortcutConflict',
           'runtimeDrafts', 'invalidRuntimeDraft', 'httpContents', 'invalidToolDraft']
       };
       productImportApi.chooseSourceDirectory = async () => source;
@@ -2112,6 +2155,8 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(preview.getByText('Runtime drafts', { exact: false }).locator('strong')).toHaveText('4')
   await expect(preview).toContainText('hiding the window with Esc')
   await expect(preview).toContainText('Local auto-pull and remote settings are preserved.')
+  await expect(preview).toContainText('The local global shortcut is preserved.')
+  await expect(preview).toContainText('Search and Settings will keep their local shortcuts.')
   await expect(preview).toContainText('Code drafts fill only empty editors.')
   await expect(preview).toContainText('Some runtime drafts are invalid or exceed 1,048,576 UTF-16 code units')
   await preview.getByRole('button', { name: 'Back up and import' }).click()
@@ -2119,6 +2164,9 @@ test('Electron import previews and reports restored files, history and favorites
   await expect(confirmation).toContainText('Import 29 items from MooTool Next Electron?')
   await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.locator('.settings-import-result')).toContainText('Groups imported 1 · skipped 1')
+  await expect(page.locator('.settings-import-result')).toContainText('Quick notes imported 1 · skipped 0')
+  await expect(page.locator('.settings-import-result')).toContainText('Quick Note attachments imported 2 · skipped 0')
+  await expect(page.locator('.settings-import-result')).toContainText('Safe settings imported 1 · skipped 0')
   await expect(page.locator('.settings-import-result')).toContainText('HTTP favorites imported 2 · skipped 0')
   await expect(page.locator('.settings-import-result')).toContainText('HTTP request history imported 1 · skipped 2')
   await expect(page.locator('.settings-import-result')).toContainText('/fixtures/quick-notes/Imported Next Electron')
@@ -5567,12 +5615,13 @@ test('About formats release notes and keeps download, cancellation and installat
         status: 'available', currentVersion: '0.1.0', latestVersion: '0.2.0',
         releaseNotes: ${JSON.stringify(releaseNotes)}, publishedAt: null,
         releaseUrl: 'https://github.com/rememberber/MooTool/releases/tag/next-tauri-v0.2.0',
-        downloadFileName: 'MooTool_0.2.0.app.tar.gz', downloadReady: false
+        productName: 'MooTool Next Tauri', target: { platform: 'darwin', architecture: 'arm64' },
+        download: { fileName: 'MooTool_0.2.0.app.tar.gz', size: 100 }, downloadReady: false
       });
       let rejectDownload;
       productUpdateApi.download = (onEvent) => new Promise((resolve, reject) => {
         rejectDownload = reject;
-        onEvent({ event: 'progress', data: { chunkLength: 25, downloadedBytes: 25, contentLength: 100 } });
+        onEvent({ event: 'progress', data: { chunkLength: 25, downloadedBytes: 25, contentLength: null } });
         window.addEventListener('finish-test-update', resolve, { once: true });
       });
       productUpdateApi.cancel = async () => {
@@ -5595,6 +5644,7 @@ test('About formats release notes and keeps download, cancellation and installat
 
   await settings.getByRole('button', { name: 'Check for Updates', exact: true }).click()
   await expect(settings.getByText('Version 0.2.0 is available', { exact: true })).toBeVisible()
+  await expect(settings.getByText('MooTool Next Tauri · darwin/arm64', { exact: true })).toBeVisible()
   await expect(settings.getByText('MooTool_0.2.0.app.tar.gz', { exact: true })).toBeVisible()
   const notes = settings.locator('.settings-update-result__notes')
   await expect(notes.getByRole('heading', { name: 'What changed' })).toBeVisible()

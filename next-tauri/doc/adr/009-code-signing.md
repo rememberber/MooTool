@@ -5,19 +5,18 @@
 
 ## 背景
 
-Tauri updater 签名用于验证下载内容，Apple Developer ID/公证与 Windows Authenticode 用于建立操作系统信任。三者解决的问题不同，不能互相替代。开发预览还需要在没有商业平台证书时持续生成可测试产物。
+MooTool Next Tauri 通过 GitHub Releases 独立分发，正式版和候选版均不采购平台证书。系统可能在首次安装或启动时提示无法验证开发者。应用内更新仍需验证更新包的来源与完整性。
 
 ## 决策
 
-1. 所有可更新包必须使用 Tauri 产品线独占的 updater 私钥签名；缺少私钥、密码或 `.sig` 时发布流水线立即失败。
-2. updater 私钥只保存在受限离线备份和 GitHub Actions Secrets 中。仓库只保存对应公钥；Java/Electron 不共用该密钥。
-3. macOS 0.x 开发预览允许 ad-hoc 签名，Windows 0.x 开发预览允许缺少 Authenticode，但 Release Notes 必须明确系统信任警告；Linux 继续通过包完整性与 updater 签名校验。
-4. 面向普通用户的正式受信任发行必须配置 Apple Developer ID、macOS 公证和 Windows Authenticode。工作流仅从 Secrets 注入证书，不把证书或密码写入仓库。
+1. 所有可更新包使用本产品独占的 Tauri updater 私钥签名。该密钥可以自行生成，现有用户继续使用原有公钥。缺少私钥、密码或 `.sig` 时停止发布。
+2. updater 私钥只保存在受限离线备份和 GitHub Actions Secrets 中。仓库只保存公钥，Java 和 Electron 不共用该密钥。
+3. macOS 使用免费的 ad-hoc 签名（`signingIdentity` 为 `-`），不使用 Apple Developer ID，不提交公证。Windows 不使用 Authenticode。工作流不读取平台证书或开发者账户。Linux 继续校验包完整性与更新签名。
+4. 上述方式适用于 1.0.0 及以后各版本。三语发布说明须披露平台签名状态和可能的系统警告。
 5. 发布矩阵在上传前验证 updater 签名文件，并执行 macOS DMG/签名/首次启动、Windows 安装/首次启动/卸载、Linux 包检查/AppImage 首次启动冒烟。
 6. updater 密钥丢失时不得静默更换。必须发布带旧密钥信任链的过渡版本，或通过独立安全公告和人工安装流程轮换。
 
 ## 结果
 
 - updater 完整性是不可关闭的发布门禁。
-- 开发预览不因外部证书采购阻断，但用户能明确知道操作系统层的信任限制。
-- 正式发行的证书准备属于发布运营条件，签名与验收逻辑已经在产品线代码和 CI 中独立实现。
+- 正式发行无需购买证书，用户可在下载前查看平台限制，发布演练会检查 macOS 应用和磁盘映像中的 ad-hoc 签名。

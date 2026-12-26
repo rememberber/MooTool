@@ -93,7 +93,6 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
       )
       setResult(next)
       setPreview({ ...next.preview, alreadyImported: true })
-      setStatus(t('settings.importCompleted', { count: total(next.imported) }))
     } catch (cause) {
       setStatus(`${t('settings.importFailed')}: ${errorMessage(cause, 'settings.product-import.run')}`)
     } finally {
@@ -175,14 +174,17 @@ export function ProductImportCard({ active, disabled = false, javaDirectoryRef }
           {result.preview.items.customGroups > 0 && <span>{t('settings.importGroupsResult', {
             imported: result.imported.customGroups, skipped: result.skipped.customGroups
           })}</span>}
-          {(['vaultFiles', 'vaultFolders', 'httpRequests', 'httpHistory', 'toolHistory', 'toolDrafts', 'runtimeDrafts', 'toolFavoriteFolders', 'toolFavorites'] as const).filter((key) => result.preview.items[key] > 0).map((key) => (
+          {countEntries(result.preview.items).filter(([key]) => key !== 'customGroups').map(([key]) => (
             <span key={key}>{t('settings.importCategoryResult', {
-              category: t(`settings.importCount.${key}`), imported: result.imported[key], skipped: result.skipped[key]
+              category: t(`settings.importCount.${key}`), imported: result.imported[key] ?? 0, skipped: result.skipped[key] ?? 0
             })}</span>
           ))}
         </div>
       )}
-      {status && <div className="settings-import-status" aria-live="polite">{status}</div>}
+      {status ? <div className="settings-import-status" role="alert">{status}</div>
+        : result && <div className="settings-import-status settings-import-status--success" role="status">
+          {t('settings.importCompleted', { count: total(result.imported) })}
+        </div>}
     </div>
   )
 }
@@ -201,6 +203,8 @@ function warningText(warning: string, t: ReturnType<typeof useI18n>['t']): strin
   const known: Record<string, Parameters<typeof t>[0]> = {
     secretsSkipped: 'settings.importWarningSecrets',
     workspacePreferences: 'settings.importWarningWorkspace',
+    interactionPreferences: 'settings.importWarningInteraction',
+    shortcutConflict: 'settings.importWarningShortcutConflict',
     desktopPreferences: 'settings.importWarningDesktop',
     automationPreferences: 'settings.importWarningAutomation',
     runtimeDrafts: 'settings.importWarningRuntime',

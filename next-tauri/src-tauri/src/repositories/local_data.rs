@@ -50,6 +50,7 @@ pub struct ProductImportRecords {
     pub translation_preferences: bool,
     pub desktop_preferences: bool,
     pub automation_preferences: bool,
+    pub interaction_preferences: bool,
     pub runtime_drafts: usize,
     pub imported_runtime_drafts: usize,
     pub quick_note_files: QuickNoteBackup,
@@ -1764,6 +1765,7 @@ impl LocalDataRepository {
                 translation_preferences,
                 desktop_preferences,
                 automation_preferences,
+                interaction_preferences,
                 runtime_drafts,
             } = previous_status
             {
@@ -1781,6 +1783,7 @@ impl LocalDataRepository {
                     (records.translation_preferences, translation_preferences),
                     (records.desktop_preferences, desktop_preferences),
                     (records.automation_preferences, automation_preferences),
+                    (records.interaction_preferences, interaction_preferences),
                     (repairs_runtime, runtime_drafts),
                 ];
                 (repairs_bmp || categories.iter().any(|&(requested, _)| requested))
@@ -1997,6 +2000,9 @@ impl LocalDataRepository {
             if repairs_conversions {
                 report["javaConversionHistory"] = serde_json::json!(imported_conversions);
             }
+        }
+        if records.interaction_preferences {
+            report["interactionPreferences"] = serde_json::Value::Bool(true);
         }
         if records.automation_preferences {
             report["automationPreferences"] = serde_json::Value::Bool(true);
@@ -2665,7 +2671,8 @@ fn product_import_status(
                 COALESCE(json_type(report_json, '$.translationPreferences') = 'true', 0),
                 COALESCE(json_type(report_json, '$.desktopPreferences') = 'true', 0),
                 json_type(report_json, '$.runtimeDrafts') IS NOT NULL,
-                COALESCE(json_type(report_json, '$.automationPreferences') = 'true', 0)
+                COALESCE(json_type(report_json, '$.automationPreferences') = 'true', 0),
+                COALESCE(json_type(report_json, '$.interactionPreferences') = 'true', 0)
          FROM product_import_runs WHERE fingerprint = ?1",
             [fingerprint],
             |row| {
@@ -2683,6 +2690,7 @@ fn product_import_status(
                     desktop_preferences: row.get(10)?,
                     runtime_drafts: row.get(11)?,
                     automation_preferences: row.get(12)?,
+                    interaction_preferences: row.get(13)?,
                 })
             },
         )
@@ -4182,6 +4190,7 @@ mod tests {
                 translation_preferences: false,
                 desktop_preferences: false,
                 automation_preferences: false,
+                interaction_preferences: false,
                 runtime_drafts: true,
                 tool_preferences: false,
                 tool_drafts: true,

@@ -26,13 +26,14 @@ use crate::{
             ProductImportSource, ProductImportStatus,
         },
         settings::{
-            AccentColor, AppLanguage, AppSettings, CustomToolGroup, InterfaceStyle,
+            AccentColor, AppLanguage, AppSettings, CloseBehavior, CustomToolGroup, InterfaceStyle,
             MAX_CUSTOM_GROUPS, MAX_PANE_LAYOUTS, NavigationStyle, OPERATION_HISTORY_LIMIT,
             ThemePreference, VaultTreeExpandMode, WindowMaterial, font_name_valid,
             normalize_custom_groups, normalize_editor_font_name, normalize_interface_font_family,
             normalize_pane_sizes, runtime_draft_valid, runtime_keys, sql_dialect_valid,
             suffixed_group_id,
         },
+        shortcuts::{host_platform, is_fixed_menu_shortcut, normalize_shortcut},
         translation::{TranslationProvider, language_code, normalize_language_pair},
         vault::VaultChangedEvent,
     },
@@ -103,6 +104,7 @@ struct SafeSettingsPatch {
     translation_preferences: TranslationPreferences,
     desktop_preferences: DesktopPreferences,
     automation_preferences: AutomationPreferences,
+    interaction_preferences: InteractionPreferences,
     runtime_drafts: RuntimeDrafts,
     hidden_navigation_tool_ids: Option<Vec<String>>,
     custom_groups: Vec<CustomToolGroup>,
@@ -147,6 +149,66 @@ impl DesktopPreferences {
         }
         if let Some(value) = self.request_timeout_ms {
             settings.network.request_timeout_ms = value;
+        }
+    }
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct InteractionPreferences {
+    tray_enabled: Option<bool>,
+    close_behavior: Option<CloseBehavior>,
+    search: Option<String>,
+    settings: Option<String>,
+}
+
+impl InteractionPreferences {
+    fn from_electron(settings: &Value) -> Self {
+        let shortcut = |key| {
+            json_string(settings, &["shortcuts", key])
+                .map(str::trim)
+                .filter(|value| normalize_shortcut(value, host_platform()).is_some())
+                .map(str::to_owned)
+        };
+        Self {
+            tray_enabled: json_bool(settings, &["general", "trayEnabled"]),
+            close_behavior: json_value(settings, &["general", "closeBehavior"])
+                .and_then(|value| CloseBehavior::deserialize(value).ok()),
+            search: shortcut("search"),
+            settings: shortcut("settings"),
+        }
+    }
+
+    fn shortcuts_conflict(&self, settings: &AppSettings) -> bool {
+        let current = &settings.shortcuts;
+        let normalize = |s: &str| {
+            normalize_shortcut(s, host_platform()).unwrap_or_else(|| s.to_ascii_lowercase())
+        };
+        let search = normalize(self.search.as_ref().unwrap_or(&current.search));
+        let preferences = normalize(self.settings.as_ref().unwrap_or(&current.settings));
+        let global = normalize(&current.global_search);
+        search == preferences
+            || search == global
+            || preferences == global
+            || is_fixed_menu_shortcut(&search, host_platform())
+            || is_fixed_menu_shortcut(&preferences, host_platform())
+    }
+
+    fn apply(&self, settings: &mut AppSettings) {
+        if let Some(value) = self.tray_enabled {
+            settings.general.tray_enabled = value;
+        }
+        if let Some(value) = self.close_behavior {
+            settings.general.close_behavior = value;
+        }
+        // Apply the pair together so swapping two accelerators is valid. Never
+        // replace a system-wide binding or enable it from another installation.
+        if !self.shortcuts_conflict(settings) {
+            if let Some(value) = &self.search {
+                settings.shortcuts.search.clone_from(value);
+            }
+            if let Some(value) = &self.settings {
+                settings.shortcuts.settings.clone_from(value);
+            }
         }
     }
 }
@@ -470,6 +532,7 @@ impl SafeSettingsPatch {
             && self.translation_preferences == TranslationPreferences::default()
             && self.desktop_preferences == DesktopPreferences::default()
             && self.automation_preferences == AutomationPreferences::default()
+            && self.interaction_preferences == InteractionPreferences::default()
             && self.hidden_navigation_tool_ids.is_none()
             && self.editor_font_size.is_none()
             && self.workspace == WorkspacePreferences::default()
@@ -526,6 +589,7 @@ impl SafeSettingsPatch {
         self.translation_preferences.apply(settings);
         self.desktop_preferences.apply(settings);
         self.automation_preferences.apply(settings);
+        self.interaction_preferences.apply(settings);
         self.workspace.apply(settings);
         if let Some(value) = self.editor_font_size {
             settings.editor.json_font_size = value;
@@ -715,6 +779,9 @@ pub fn run_product_import(
         if let Err(error) = app.emit(super::settings::SETTINGS_CHANGED_EVENT, saved) {
             tracing::warn!(error = %error, "import completed but settings event could not be emitted");
         }
+        if let Err(error) = super::desktop::sync_desktop_preferences(&app, saved) {
+            tracing::warn!(%error, "import completed but desktop menu synchronization failed");
+        }
         super::global_shortcut::sync_global_shortcut(&app, saved);
     }
     if let Err(error) = app.emit(
@@ -787,13 +854,20 @@ fn scan_product_source(
         destinations.push(root);
     }
     let home = app.path().home_dir().ok();
-    scan_resolved_source(
+    let mut scan = scan_resolved_source(
         &root,
         local_data,
         source_product,
         home.as_deref(),
         &destinations,
-    )
+    )?;
+    let interaction = &scan.settings_patch.interaction_preferences;
+    if (interaction.search.is_some() || interaction.settings.is_some())
+        && interaction.shortcuts_conflict(&settings)
+    {
+        scan.preview.warnings.push("shortcutConflict".into());
+    }
+    Ok(scan)
 }
 
 fn scan_resolved_source(
@@ -1061,6 +1135,15 @@ fn scan_resolved_source(
                 ..
             }
         );
+    let repair_interaction = settings_patch.interaction_preferences
+        != InteractionPreferences::default()
+        && matches!(
+            status,
+            ProductImportStatus::Imported {
+                interaction_preferences: false,
+                ..
+            }
+        );
     let repair_automation = settings_patch.automation_preferences
         != AutomationPreferences::default()
         && matches!(
@@ -1128,6 +1211,7 @@ fn scan_resolved_source(
         || repair_preferences
         || repair_translation
         || repair_desktop
+        || repair_interaction
         || repair_automation
         || repair_runtime;
     if repair {
@@ -1164,6 +1248,11 @@ fn scan_resolved_source(
             json_vault.database_documents.clear();
         }
         settings_patch = SafeSettingsPatch {
+            interaction_preferences: if repair_interaction {
+                settings_patch.interaction_preferences
+            } else {
+                InteractionPreferences::default()
+            },
             automation_preferences: if repair_automation {
                 settings_patch.automation_preferences
             } else {
@@ -1193,6 +1282,8 @@ fn scan_resolved_source(
         };
     }
 
+    records.interaction_preferences =
+        settings_patch.interaction_preferences != InteractionPreferences::default();
     records.automation_preferences =
         settings_patch.automation_preferences != AutomationPreferences::default();
     records.desktop_preferences =
@@ -1215,6 +1306,9 @@ fn scan_resolved_source(
         return Err("source contains too many importable records".into());
     }
     let mut warnings = vec!["secretsSkipped".into(), "sourceRemainsReadOnly".into()];
+    if records.interaction_preferences {
+        warnings.push("interactionPreferences".into());
+    }
     if records.automation_preferences {
         warnings.push("automationPreferences".into());
     }
@@ -2231,6 +2325,7 @@ fn parse_electron_settings(bytes: &[u8]) -> Result<SafeSettingsPatch, String> {
         translation_preferences: TranslationPreferences::from_electron(settings),
         desktop_preferences: DesktopPreferences::from_electron(settings),
         automation_preferences: AutomationPreferences::from_electron(settings),
+        interaction_preferences: InteractionPreferences::from_electron(settings),
         runtime_drafts: RuntimeDrafts::from_electron(settings),
         hidden_navigation_tool_ids: json_string_array(
             settings,
@@ -3585,6 +3680,7 @@ mod tests {
                 translation_preferences: false,
                 desktop_preferences: false,
                 automation_preferences: false,
+                interaction_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -3755,6 +3851,7 @@ mod tests {
                 translation_preferences: false,
                 desktop_preferences: false,
                 automation_preferences: false,
+                interaction_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -3853,6 +3950,7 @@ mod tests {
                 translation_preferences: false,
                 desktop_preferences: false,
                 automation_preferences: false,
+                interaction_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -3895,6 +3993,7 @@ mod tests {
                     translation_preferences: false,
                     desktop_preferences: false,
                     automation_preferences: false,
+                    interaction_preferences: false,
                     runtime_drafts: false,
                     tool_preferences: false,
                     tool_drafts: false,
@@ -4056,6 +4155,7 @@ mod tests {
                 translation_preferences: false,
                 desktop_preferences: false,
                 automation_preferences: false,
+                interaction_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -4121,6 +4221,7 @@ mod tests {
                 translation_preferences: false,
                 desktop_preferences: false,
                 automation_preferences: false,
+                interaction_preferences: false,
                 runtime_drafts: false,
                 tool_preferences: false,
                 tool_drafts: false,
@@ -4288,6 +4389,84 @@ mod tests {
     }
 
     #[test]
+    fn imports_window_preferences_once_and_preserves_system_shortcuts() {
+        let source = tempfile::tempdir().unwrap();
+        let input = r#"{"settings":{
+            "general":{"trayEnabled":false,"closeBehavior":"hide","startMaximized":true},
+            "shortcuts":{"search":"CmdOrCtrl+,","settings":"CmdOrCtrl+K",
+                         "globalSearch":"Control+U","globalSearchEnabled":true}
+        }}"#;
+        let file = source.path().join("mootool-next.json");
+        fs::write(&file, input).unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let db = target.path().join("import.sqlite");
+        let repo = LocalDataRepository::open(db.clone()).unwrap();
+        let product = ProductImportSource::NextElectron;
+        let scan = || scan_resolved_source(source.path(), &repo, product, None, &[]).unwrap();
+        let fingerprint = scan().preview.fingerprint;
+        Connection::open(db).unwrap().execute(
+            r#"INSERT INTO product_import_runs (fingerprint, source_product, source_path, imported_at, report_json)
+               VALUES (?1, 'next-electron', '/source', 1000, '{"desktopPreferences":true}')"#,
+            [&fingerprint],
+        ).unwrap();
+
+        let repair = scan();
+        let stale = scan();
+        assert_eq!(repair.preview.total_items, 1);
+        assert!(
+            repair
+                .preview
+                .warnings
+                .iter()
+                .any(|warning| warning == "interactionPreferences")
+        );
+        let mut actual = AppSettings::default();
+        let mut expected = actual.clone();
+        expected.general.tray_enabled = false;
+        expected.general.close_behavior = CloseBehavior::Hide;
+        expected.shortcuts.search = "CmdOrCtrl+,".into();
+        expected.shortcuts.settings = "CmdOrCtrl+K".into();
+        repair.settings_patch.apply(&mut actual);
+        assert_eq!(actual, expected);
+        actual.validate().unwrap();
+        let import = |records| {
+            repo.import_product_records(product.id(), "/source", &fingerprint, records, 500, 2)
+        };
+        import(repair.records).unwrap();
+        assert!(scan().preview.already_imported);
+        assert!(import(stale.records).is_err());
+        assert_eq!(fs::read_to_string(file).unwrap(), input);
+    }
+
+    #[test]
+    fn invalid_and_conflicting_shortcuts_do_not_displace_usable_bindings() {
+        for input in [
+            r#"{"shortcuts":{"search":"CmdOrCtrl+Shift+Space","settings":"Ctrl+I"}}"#,
+            r#"{"shortcuts":{"settings":"CmdOrCtrl+K"}}"#,
+            r#"{"shortcuts":{"settings":"CmdOrCtrl+="}}"#,
+            r#"{"shortcuts":{"search":"CmdOrCtrl+Q"}}"#,
+            r#"{"shortcuts":{"search":"Ctrl+P","settings":"Control+p"}}"#,
+            r#"{"shortcuts":{"search":"Ctrl+Ctrl+P","settings":"Z"}}"#,
+            r#"{"shortcuts":{"globalSearch":"Ctrl+E","globalSearchEnabled":true}}"#,
+            r#"{"general":{"closeBehavior":"unknown","trayEnabled":"false"}}"#,
+        ] {
+            let patch = parse_electron_settings(input.as_bytes()).unwrap();
+            let mut actual = AppSettings::default();
+            patch.apply(&mut actual);
+            assert_eq!(actual, AppSettings::default(), "{input}");
+        }
+        let mut actual = AppSettings::default();
+        parse_electron_settings(
+            br#"{"general":{"closeBehavior":"minimizeToTray"},"shortcuts":{"search":"Alt+P"}}"#,
+        )
+        .unwrap()
+        .apply(&mut actual);
+        assert_eq!(actual.general.close_behavior, CloseBehavior::Hide);
+        assert_eq!(actual.shortcuts.search, "Alt+P");
+        actual.validate().unwrap();
+    }
+
+    #[test]
     fn repairs_update_and_commit_timing_once_without_enabling_remote_access() {
         let source = tempfile::tempdir().unwrap();
         let config = source.path().join("mootool-next.json");
@@ -4398,7 +4577,12 @@ mod tests {
         assert_eq!(repair.preview.total_items, 5);
         assert_eq!(repair.preview.items.settings, 1);
         assert_eq!(repair.preview.items.runtime_drafts, 4);
-        for warning in ["missingDataOnly", "desktopPreferences", "runtimeDrafts"] {
+        for warning in [
+            "missingDataOnly",
+            "desktopPreferences",
+            "interactionPreferences",
+            "runtimeDrafts",
+        ] {
             assert!(repair.preview.warnings.contains(&warning.to_owned()));
         }
         let mut settings = AppSettings::default();
@@ -4408,6 +4592,7 @@ mod tests {
             .insert("java".into(), "my code".into());
         let mut expected = settings.clone();
         expected.general.start_maximized = true;
+        expected.general.tray_enabled = false;
         expected.general.escape_hides_window = false;
         expected.vault.hide_gitignored_files = false;
         expected.network.request_timeout_ms = 120_000;
@@ -4454,7 +4639,8 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Value>(&report).unwrap(),
             serde_json::json!({
-                "toolDrafts":2, "runtimeDrafts":3, "translationPreferences":true, "desktopPreferences":true
+                "toolDrafts":2, "runtimeDrafts":3, "translationPreferences":true, "desktopPreferences":true,
+                "interactionPreferences":true
             })
         );
         assert_eq!(fs::read_to_string(config).unwrap(), input);

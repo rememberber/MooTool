@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
@@ -22,17 +22,21 @@ use tokio::sync::Notify;
 
 use crate::contracts::{
     error::{AppError, AppResult},
-    update::{ProductUpdateCheck, ProductUpdateEvent, ProductUpdateStatus},
+    runtime::{PRODUCT_ID, PRODUCT_NAME},
+    update::{
+        ProductUpdateCheck, ProductUpdateEvent, ProductUpdateStatus, UpdateDownload, UpdatePlatform,
+    },
 };
 
-const PRODUCT_ID: &str = "next-tauri";
-const PRODUCT_NAME: &str = "MooTool Next Tauri";
 const UPDATE_REGISTRY_URL: &str =
     "https://raw.githubusercontent.com/rememberber/MooTool/master/update-manifest.json";
 const UPDATE_MANIFEST_URL: &str =
     "https://github.com/rememberber/MooTool/releases/download/next-tauri-updater/latest.json";
 const MAX_REGISTRY_BYTES: usize = 1024 * 1024;
-const MAX_RELEASE_NOTES_BYTES: usize = 64 * 1024;
+// Electron's limits count UTF-16 code units, including the separators.
+const MAX_RELEASE_NOTES: usize = 12_000;
+const MAX_VERSION_NOTES: usize = 5_000;
+const MAX_VERSION_TITLE: usize = 300;
 
 #[derive(Default)]
 pub struct ProductUpdateManager {
@@ -128,10 +132,11 @@ struct ProductRegistry {
 
 #[derive(Debug, Deserialize)]
 struct RegistryRelease {
-    version: String,
+    version: Version,
     prerelease: bool,
     #[serde(default)]
     title: String,
+    #[serde(default)]
     notes: String,
     #[serde(default)]
     assets: Vec<RegistryAsset>,
@@ -164,40 +169,41 @@ struct SelectedRelease {
 fn select_release(current: &Version, releases: Vec<RegistryRelease>) -> Option<SelectedRelease> {
     let mut eligible: Vec<_> = releases
         .into_iter()
-        .filter_map(|release| {
-            let version = Version::parse(&release.version).ok()?;
-            if release.prerelease == version.pre.is_empty()
-                || (current.pre.is_empty() && release.prerelease)
-                || !version.cmp_precedence(current).is_gt()
-            {
-                return None;
-            }
-            Some((version, release))
-        })
+        .filter(|release| !current.pre.is_empty() || !release.prerelease)
         .collect();
-    eligible.sort_by(|a, b| b.0.cmp_precedence(&a.0));
+    eligible.sort_by(|a, b| b.version.cmp_precedence(&a.version));
     // Keep the most recent sections within the limit, then show changes in upgrade order.
     let mut sections = Vec::new();
     let mut length = 0;
-    for (_, release) in &eligible {
-        let title = if release.title.is_empty() {
-            release.version.clone()
-        } else if release.title.contains(&release.version) {
-            release.title.clone()
-        } else {
-            format!("{} — {}", release.version, release.title)
-        };
-        let section = format!("{title}\n{}", release.notes);
-        length += section.len() + if sections.is_empty() { 0 } else { 2 };
-        if !sections.is_empty() && length > MAX_RELEASE_NOTES_BYTES {
+    for release in &eligible {
+        if !release.version.cmp_precedence(current).is_gt() {
             break;
         }
-        sections.push(limit_release_notes(&section));
+        let version = release.version.to_string();
+        let title = limit_text(&release.title, MAX_VERSION_TITLE);
+        let heading = if title.is_empty() {
+            version
+        } else if title.contains(&version) {
+            title.to_owned()
+        } else {
+            format!("{} — {title}", release.version)
+        };
+        let body = limit_text(&release.notes, MAX_VERSION_NOTES);
+        let section = if body.is_empty() {
+            heading
+        } else {
+            format!("{heading}\n{body}")
+        };
+        length += section.encode_utf16().count() + if sections.is_empty() { 0 } else { 2 };
+        if !sections.is_empty() && length > MAX_RELEASE_NOTES {
+            break;
+        }
+        sections.push(limit_text(&section, MAX_RELEASE_NOTES).to_owned());
     }
     sections.reverse();
-    let (version, release) = eligible.into_iter().next()?;
+    let release = eligible.into_iter().next()?;
     Some(SelectedRelease {
-        version,
+        version: release.version,
         notes: sections.join("\n\n"),
         assets: release.assets,
     })
@@ -295,14 +301,16 @@ impl UpdateTarget {
         asset: &RegistryAsset,
         url: &Url,
         raw: &Value,
-    ) -> AppResult<()> {
+    ) -> AppResult<UpdateDownload> {
         let name = format!("MooTool-Next-Tauri-{version}-{}", self.updater);
         let metadata = &raw["platforms"][self.key];
+        let size = metadata["size"].as_u64().unwrap_or_default();
+        let sha512 = metadata["sha512"].as_str().unwrap_or_default();
         // macOS publishes a DMG for manual installs and a separate signed application archive.
         if url.as_str() != asset_url(version, &name)
             || metadata["url"] != url.as_str()
-            || metadata["size"].as_u64().unwrap_or_default() == 0
-            || !metadata["sha512"].as_str().is_some_and(valid_digest)
+            || size == 0
+            || !valid_digest(sha512)
             || (self.installer == self.updater
                 && (metadata["size"] != asset.size || metadata["sha512"] != asset.sha512))
         {
@@ -310,7 +318,17 @@ impl UpdateTarget {
                 "Unexpected Tauri update asset or integrity metadata",
             ));
         }
-        Ok(())
+        Ok(UpdateDownload {
+            file_name: name,
+            package_type: if self.platform == "darwin" {
+                "app.tar.gz"
+            } else {
+                self.package_type
+            },
+            url: url.to_string(),
+            size,
+            sha512: sha512.to_owned(),
+        })
     }
 }
 
@@ -331,6 +349,29 @@ fn verify_download(metadata: &Value, bytes: &[u8]) -> AppResult<()> {
     Ok(())
 }
 
+fn check_result(
+    current_version: String,
+    status: ProductUpdateStatus,
+) -> AppResult<ProductUpdateCheck> {
+    Ok(ProductUpdateCheck {
+        product_id: PRODUCT_ID,
+        product_name: PRODUCT_NAME,
+        target: UpdatePlatform::current(),
+        checked_at: OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .map_err(update_error)?,
+        current_version,
+        status,
+        latest_version: None,
+        release_notes: None,
+        published_at: None,
+        release_url: None,
+        download: None,
+        download_file_name: None,
+        download_ready: false,
+    })
+}
+
 #[tauri::command]
 pub async fn check_for_product_update(
     app: AppHandle,
@@ -340,13 +381,24 @@ pub async fn check_for_product_update(
     let current_version = app.package_info().version.to_string();
     let ProductFeed::Active(releases) = fetch_product_feed().await? else {
         manager.replace_pending(None, None)?;
-        return Ok(ProductUpdateCheck::inactive(current_version));
+        return check_result(current_version, ProductUpdateStatus::Inactive);
     };
 
     let Some(release) = select_release(&app.package_info().version, releases) else {
         manager.replace_pending(None, None)?;
-        return Ok(ProductUpdateCheck::up_to_date(current_version));
+        return check_result(current_version, ProductUpdateStatus::UpToDate);
     };
+    if !release
+        .version
+        .cmp_precedence(&app.package_info().version)
+        .is_gt()
+    {
+        let mut result = check_result(current_version, ProductUpdateStatus::UpToDate)?;
+        result.latest_version = Some(release.version.to_string());
+        result.release_url = Some(update_release_url(&release.version));
+        manager.replace_pending(Some(release.version), None)?;
+        return Ok(result);
+    }
     let update = find_signed_update(&app, &release).await?;
     present_release(&manager, current_version, release, update)
 }
@@ -354,7 +406,7 @@ pub async fn check_for_product_update(
 async fn find_signed_update(
     app: &AppHandle,
     release: &SelectedRelease,
-) -> AppResult<Option<Update>> {
+) -> AppResult<Option<(Update, UpdateDownload)>> {
     let Some(target) = tauri_plugin_updater::target()
         .and_then(|base| UpdateTarget::for_bundle(&base, bundle_type()))
     else {
@@ -383,36 +435,30 @@ async fn find_signed_update(
             ));
         }
     };
-    target.validate(
+    let download = target.validate(
         &release.version,
         asset,
         &update.download_url,
         &update.raw_json,
     )?;
-    Ok(Some(update))
+    Ok(Some((update, download)))
 }
 
 fn present_release(
     manager: &ProductUpdateManager,
     current_version: String,
     release: SelectedRelease,
-    update: Option<Update>,
+    payload: Option<(Update, UpdateDownload)>,
 ) -> AppResult<ProductUpdateCheck> {
-    let result = ProductUpdateCheck {
-        status: ProductUpdateStatus::Available,
-        current_version,
-        latest_version: Some(release.version.to_string()),
-        release_notes: Some(release.notes),
-        published_at: update_publication_date(update.as_ref().and_then(|u| u.date))?,
-        release_url: Some(update_release_url(&release.version)),
-        download_file_name: update
-            .as_ref()
-            .and_then(|u| u.download_url.path_segments())
-            .and_then(Iterator::last)
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned),
-        download_ready: manager.replace_pending(Some(release.version), update)?,
-    };
+    let (update, download) = payload.unzip();
+    let mut result = check_result(current_version, ProductUpdateStatus::Available)?;
+    result.latest_version = Some(release.version.to_string());
+    result.release_notes = Some(release.notes);
+    result.published_at = update_publication_date(update.as_ref().and_then(|u| u.date))?;
+    result.release_url = Some(update_release_url(&release.version));
+    result.download_file_name = download.as_ref().map(|package| package.file_name.clone());
+    result.download = download;
+    result.download_ready = manager.replace_pending(Some(release.version), update)?;
     tracing::info!(
         product.id = PRODUCT_ID,
         update.current_version = %result.current_version,
@@ -665,6 +711,14 @@ fn product_feed_from_registry(mut registry: UpdateRegistry) -> AppResult<Product
             false,
         ));
     }
+    let mut versions = HashSet::new();
+    for entry in &product.releases {
+        if entry.prerelease == entry.version.pre.is_empty() || !versions.insert(&entry.version) {
+            return Err(update_error(
+                "Duplicate version or incorrect prerelease flag in Tauri registry",
+            ));
+        }
+    }
     Ok(ProductFeed::Active(product.releases))
 }
 
@@ -707,15 +761,15 @@ fn update_publication_date(date: Option<OffsetDateTime>) -> AppResult<Option<Str
         .map_err(update_error)
 }
 
-fn limit_release_notes(value: &str) -> String {
-    if value.len() <= MAX_RELEASE_NOTES_BYTES {
-        return value.to_owned();
+fn limit_text(value: &str, units: usize) -> &str {
+    let mut remaining = units;
+    for (offset, character) in value.char_indices() {
+        if character.len_utf16() > remaining {
+            return &value[..offset];
+        }
+        remaining -= character.len_utf16();
     }
-    let mut boundary = MAX_RELEASE_NOTES_BYTES;
-    while !value.is_char_boundary(boundary) {
-        boundary -= 1;
-    }
-    format!("{}…", &value[..boundary])
+    value
 }
 
 fn update_network_error(action: &str, error: impl std::fmt::Display) -> AppError {
@@ -769,7 +823,7 @@ mod tests {
             ["1.0.1", "1.0.0", "1.0.2-rc.9", "1.0.2-rc.10", "0.9.9"]
                 .into_iter()
                 .map(|v| RegistryRelease {
-                    version: v.into(),
+                    version: Version::parse(v).unwrap(),
                     prerelease: v.contains('-'),
                     notes: format!("changes for {v}"),
                     title: format!("MooTool {v}"),
@@ -780,7 +834,12 @@ mod tests {
         let stable = select_release(&Version::new(1, 0, 0), releases()).unwrap();
         assert_eq!(stable.version, Version::new(1, 0, 1));
         assert_eq!(stable.notes, "MooTool 1.0.1\nchanges for 1.0.1");
-        assert!(select_release(&stable.version, releases()).is_none());
+        let current = select_release(&stable.version, releases()).unwrap();
+        assert_eq!(current.version, stable.version);
+        assert!(current.notes.is_empty());
+        let ahead = select_release(&Version::new(2, 0, 0), releases()).unwrap();
+        assert_eq!(ahead.version, stable.version);
+        assert!(ahead.notes.is_empty());
         let current = Version::parse("1.0.0-rc.1").unwrap();
         let rc = select_release(&current, releases()).unwrap();
         assert_eq!(rc.version.to_string(), "1.0.2-rc.10");
@@ -842,9 +901,21 @@ mod tests {
             let mut raw = serde_json::json!({"platforms": { (key): {
                 "url": url.as_str(), "size": asset.size, "sha512": asset.sha512,
             }}});
-            target
+            let download = target
                 .validate(&release.version, asset, &url, &raw)
                 .unwrap();
+            assert_eq!(download.file_name, name);
+            assert_eq!(download.size, asset.size);
+            assert_eq!(download.sha512, asset.sha512);
+            assert_eq!(download.url, url.as_str());
+            assert_eq!(
+                download.package_type,
+                if base.starts_with("darwin") {
+                    "app.tar.gz"
+                } else {
+                    asset.package_type.as_str()
+                }
+            );
             raw["platforms"][key]["sha512"] = STANDARD.encode([1; 64]).into();
             assert_eq!(
                 target.validate(&release.version, asset, &url, &raw).is_ok(),
@@ -876,6 +947,13 @@ mod tests {
         assert_eq!(result.status, ProductUpdateStatus::Available);
         assert!(!result.download_ready);
         assert!(result.download_file_name.is_none());
+        let dto = serde_json::to_value(&result).unwrap();
+        assert_eq!(dto["productId"], "next-tauri");
+        assert_eq!(dto["productName"], "MooTool Next Tauri");
+        assert!(dto["target"]["platform"].is_string());
+        assert!(dto["target"]["architecture"].is_string());
+        assert!(dto["download"].is_null());
+        assert!(OffsetDateTime::parse(&result.checked_at, &Rfc3339).is_ok());
         assert_eq!(result.release_url.as_ref(), Some(&url));
         let state = manager.lock().unwrap();
         assert_eq!(state.release.as_ref().map(update_release_url), Some(url));
@@ -960,10 +1038,37 @@ mod tests {
 
     #[test]
     fn release_notes_are_truncated_on_a_unicode_boundary() {
-        let notes = "界".repeat(MAX_RELEASE_NOTES_BYTES);
-        let limited = limit_release_notes(&notes);
-        assert!(limited.ends_with('…'));
-        assert!(limited.len() <= MAX_RELEASE_NOTES_BYTES + '…'.len_utf8());
+        assert_eq!(limit_text("界😀abc", 2), "界");
+        assert_eq!(limit_text("界😀abc", 3), "界😀");
+        let releases = (1..=3)
+            .map(|i| RegistryRelease {
+                version: Version::new(1, 0, i),
+                prerelease: false,
+                title: "a".repeat(301),
+                notes: "界".repeat(5001),
+                assets: vec![],
+            })
+            .collect();
+        let notes = select_release(&Version::new(1, 0, 0), releases)
+            .unwrap()
+            .notes;
+        assert!(notes.starts_with("1.0.2 — "));
+        assert!(notes.contains("1.0.3 — "));
+        assert_eq!(notes.matches('界').count(), 10_000);
+        assert_eq!(notes.matches('a').count(), 600);
+    }
+
+    #[test]
+    fn rejects_duplicate_or_mislabeled_versions_before_choosing_a_download() {
+        for releases in [
+            serde_json::json!([{"version":"1.0.0","prerelease":true}]),
+            serde_json::json!([{"version":"bad","prerelease":false}]),
+            serde_json::json!([{"version":"1.0.0","prerelease":false},{"version":"1.0.0","prerelease":false}]),
+        ] {
+            let mut feed = registry("active", Some(UPDATE_MANIFEST_URL));
+            feed.products.get_mut(PRODUCT_ID).unwrap()["releases"] = releases;
+            assert!(product_feed_from_registry(feed).is_err());
+        }
     }
 
     #[test]

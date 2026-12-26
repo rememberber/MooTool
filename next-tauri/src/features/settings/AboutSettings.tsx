@@ -68,12 +68,12 @@ export function AboutSettings({ disabled }: { disabled: boolean }) {
       {result && (
         <section className="settings-update-result" aria-live="polite">
           <strong>{title}</strong>
-          {runtime && (
+          {result.target && (
             <span className="settings-update-result__target">
-              {runtime.architecture === 'browser' ? t('settings.updatePreviewTarget') : t('settings.updateTarget', {
-                product: runtime.productName,
-                platform: runtime.platform === 'macos' ? 'darwin' : runtime.platform === 'windows' ? 'win32' : runtime.platform,
-                architecture: runtime.architecture === 'aarch64' ? 'arm64' : runtime.architecture === 'x86_64' ? 'x64' : runtime.architecture
+              {result.target.architecture === 'browser' ? t('settings.updatePreviewTarget') : t('settings.updateTarget', {
+                product: result.productName,
+                platform: result.target.platform,
+                architecture: result.target.architecture
               })}
             </span>
           )}

@@ -11,6 +11,11 @@ pub enum ProductUpdateStatus {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductUpdateCheck {
+    pub product_id: &'static str,
+    pub product_name: &'static str,
+    pub target: UpdatePlatform,
+    pub checked_at: String,
+    pub download: Option<UpdateDownload>,
     pub status: ProductUpdateStatus,
     pub current_version: String,
     pub latest_version: Option<String>,
@@ -21,32 +26,37 @@ pub struct ProductUpdateCheck {
     pub download_ready: bool,
 }
 
-impl ProductUpdateCheck {
-    pub fn inactive(current_version: String) -> Self {
-        Self {
-            status: ProductUpdateStatus::Inactive,
-            current_version,
-            latest_version: None,
-            release_notes: None,
-            published_at: None,
-            release_url: None,
-            download_file_name: None,
-            download_ready: false,
-        }
-    }
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct UpdatePlatform {
+    pub platform: &'static str,
+    pub architecture: &'static str,
+}
 
-    pub fn up_to_date(current_version: String) -> Self {
+impl UpdatePlatform {
+    pub fn current() -> Self {
         Self {
-            status: ProductUpdateStatus::UpToDate,
-            current_version,
-            latest_version: None,
-            release_notes: None,
-            published_at: None,
-            release_url: None,
-            download_file_name: None,
-            download_ready: false,
+            platform: match std::env::consts::OS {
+                "macos" => "darwin",
+                "windows" => "win32",
+                platform => platform,
+            },
+            architecture: match std::env::consts::ARCH {
+                "aarch64" => "arm64",
+                "x86_64" => "x64",
+                architecture => architecture,
+            },
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDownload {
+    pub file_name: String,
+    pub package_type: &'static str,
+    pub url: String,
+    pub sha512: String,
+    pub size: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

@@ -1,6 +1,19 @@
 export type ProductUpdateStatus = 'available' | 'upToDate' | 'inactive'
 
+export interface UpdateDownload {
+  fileName: string
+  packageType: 'app.tar.gz' | 'nsis' | 'deb' | 'appimage'
+  url: string
+  sha512: string
+  size: number
+}
+
 export interface ProductUpdateCheck {
+  productId: 'next-tauri'
+  productName: string
+  target: { platform: string; architecture: string }
+  checkedAt: string
+  download: UpdateDownload | null
   status: ProductUpdateStatus
   currentVersion: string
   latestVersion: string | null

@@ -40,7 +40,7 @@ import type {
   WindowMaterial,
   ThemePreference
 } from '../../platform/contracts/settings'
-import { displayShortcut } from '../../platform/contracts/shortcuts'
+import { displayShortcut, shortcutPlatform } from '../../platform/contracts/shortcuts'
 import { accentColors, boundedInteger, normalizeNetworkSettings, sqlDialects } from '../../platform/contracts/settings'
 import { supportedTranslationDefaults, supportsTranslationLanguage, translationLanguageCodes, translationLanguageLabel } from '../../platform/contracts/translationLanguages'
 import { errorMessage } from '../../shared/errors'
@@ -425,7 +425,7 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
                     value={settings.general.closeBehavior}
                     options={[
                       ['ask', t('settings.closeAsk')],
-                      ['hide', t('settings.closeHide')],
+                      ['hide', t(settings.general.trayEnabled || shortcutPlatform() === 'darwin' ? 'settings.closeHide' : 'settings.closeMinimize')],
                       ['quit', t('settings.closeQuit')]
                     ]}
                     onChange={(closeBehavior) => commit((current) => updateGeneral(current, { closeBehavior: closeBehavior as CloseBehavior }))}

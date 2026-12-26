@@ -8,7 +8,7 @@ export function prepareReleaseAssets(options: {
   notesPath: string
   publishedAt?: string
 }): Promise<{
-  updaterManifest: { version: string; platforms: Record<string, { signature: string; url: string; sha512: string; size: number }> }
+  updaterManifest: { version: string; notes: string; pub_date: string; release_url: string; platforms: Record<string, { signature: string; url: string; sha512: string; size: number }> }
   registryRelease: { prerelease: boolean; assets: Array<{ url: string }> }
 }>
 export function updateProductManifest(options: { manifestPath: string; releasePath: string }): Promise<unknown>

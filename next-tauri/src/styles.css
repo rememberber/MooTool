@@ -5536,7 +5536,11 @@ main.http-workbench {
 .settings-import-result code {
   overflow-wrap: anywhere;
   color: var(--text);
-  font: 8px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.settings-import-status.settings-import-status--success {
+  color: var(--success, var(--text));
 }
 
 .settings-import-status {
@@ -6154,37 +6158,6 @@ main.http-workbench {
   }
 }
 
-.desktop-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgb(8 13 22 / 62%);
-  backdrop-filter: blur(8px);
-}
-
-.desktop-dialog {
-  width: min(460px, 100%);
-  padding: 24px;
-  border: 1px solid var(--border-strong);
-  border-radius: 18px;
-  background: var(--panel-strong);
-  box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
-}
-
-.desktop-dialog h2 {
-  margin: 8px 0 10px;
-  font-size: 22px;
-}
-
-.desktop-dialog p {
-  margin: 0;
-  color: var(--text-muted);
-  line-height: 1.65;
-}
-
 .desktop-dialog-remember {
   display: flex;
   gap: 9px;
@@ -6192,14 +6165,6 @@ main.http-workbench {
   margin-top: 20px;
   color: var(--text-secondary);
   font-size: 13px;
-}
-
-.desktop-dialog footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 24px;
 }
 
 /* Keep formal workbench panes flat even when feature-specific styles load later. */

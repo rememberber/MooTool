@@ -801,19 +801,6 @@ dialog > .tooltip {
   outline: 2px solid var(--desktop-control-focus);
 }
 
-:root .desktop-dialog {
-  backdrop-filter: blur(18px);
-  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
-:root .desktop-dialog-backdrop {
-  background: rgba(18, 18, 20, 0.24);
-  backdrop-filter: blur(7px);
-}
-
 :root .settings-row {
   min-height: 54px;
   color: var(--text-body);

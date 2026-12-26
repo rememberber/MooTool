@@ -32,6 +32,11 @@ export function createProductUpdateApi(
 const browserProductUpdateApi: ProductUpdateApi = {
   check: async () => ({
     status: 'inactive',
+    productId: 'next-tauri',
+    productName: 'MooTool Next Tauri',
+    target: { platform: 'browser', architecture: 'browser' },
+    checkedAt: new Date().toISOString(),
+    download: null,
     currentVersion: 'browser-preview',
     latestVersion: null,
     releaseNotes: null,

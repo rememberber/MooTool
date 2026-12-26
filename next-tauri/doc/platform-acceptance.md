@@ -39,6 +39,10 @@ RC2 原样 macOS x64 DMG 在本机完成只读挂载、代码签名校验和隔�
 | --- | --- | --- | --- |
 | 2026-09-06 | [`next-tauri-v0.1.0-rc.1`](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v0.1.0-rc.1) / `c03ef5c0` | [构建 run 34008294955](https://github.com/rememberber/MooTool/actions/runs/34008294955)、[提升 run 34022927538](https://github.com/rememberber/MooTool/actions/runs/34022927538) | macOS x64/arm64 DMG 均完成代码签名校验、只读挂载和挂载卷首次启动；Windows x64 NSIS 完成静默安装、首次启动和静默卸载；Linux x64 AppImage 完成首次启动，deb 完成实际安装、从系统路径首次启动和卸载状态检查。四平台 updater 签名文件、规范化资产、`latest.json` 和 `next-tauri-release.json` 均已生成；五个安装包逐文件 SHA-512 校验通过。RC1 已发布为不占用仓库 Latest 的 Pre-release；提升任务第 2 次执行成功，公开 URL 全部可达，`next-tauri-updater/latest.json` 与版本 Release 中的清单逐字节一致（SHA-256 `a0aac585b23aaee0f364a8114657db31f1fd7eac1c9585271a1499761b602c5a`），根清单仅将 `products.next-tauri` 激活并登记 RC1。 |
 
+## 正式版打包演练
+
+2026-12-26，在 macOS arm64 的隔离构建目录中验证了 RC6 和临时覆盖为 1.0.0 的构建。两者均使用免费的 ad-hoc 签名，未使用 Apple 开发者账户或提交公证。原始应用及只读挂载 DMG 中的副本均通过签名校验，OCR 助手可用，首次启动通过。1.0.0 演练使用一次性测试密钥生成应用更新归档和签名，并经 Tauri 使用的 minisign-verify 库验证。未使用正式私钥，未发布，也未进行线上升级或其他平台安装验证。
+
 ## 本机交互运行记录
 
 | 日期 | 构建 | 平台 | 场景 | 结果 |
@@ -83,6 +87,12 @@ RC1 是首个公开的 Tauri 版本。没有上一公开版本并不阻止升级
 ## 真实设备验收
 
 以下项目依赖窗口管理器、输入法、显示器或系统授权状态，不能由无头 CI 替代。每项必须记录操作系统版本、设备、显示协议、缩放比例和结果；未执行时标记为“未验证”，不能写成“通过”。
+
+### 各平台的窗口与迁移检查
+
+- 打开计算器并输入表达式，依次使用「显示」菜单及 Cmd/Ctrl 加 =、-、0，核对侧栏、工具区边界和点击位置。分离后单独缩放，再停靠到已放大的主窗口，检查倍率和表达式。另开 HTTP 响应窗口确认缩放互不影响。
+- 分别打开和关闭托盘，保留独立工具与贴图，关闭主窗口。先勾选记住并按 Esc，确认下次仍询问。再确认隐藏，检查独立窗口仍可操作。在 macOS 从程序坞恢复，Windows 和 Linux 无托盘时从任务栏恢复。
+- 用隔离数据导入含关闭偏好、托盘开关和快捷键的 Electron 备份。验证菜单立即更新，重启后仍生效。使用与菜单或全局热键冲突的组合，核对预览警告和原有快捷键。对旧快照补导后再次扫描，确认不会重复覆盖。
 
 ### macOS x64 与 arm64
 

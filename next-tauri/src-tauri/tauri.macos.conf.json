@@ -1,5 +1,6 @@
 {
   "bundle": {
+    "macOS": { "signingIdentity": "-" },
     "externalBin": ["native/mootool-ocr"]
   }
 }

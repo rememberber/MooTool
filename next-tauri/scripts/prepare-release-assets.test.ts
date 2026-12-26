@@ -126,7 +126,7 @@ describe('Tauri release asset preparation', () => {
     const root = await temporaryRoot()
     const artifactsDirectory = join(root, 'artifacts')
     const outputDirectory = join(root, 'output')
-    const notesPath = join(root, 'notes.md')
+    const notesPath = join(import.meta.dirname, '../release-notes/1.0.0.md')
     const manifestPath = join(root, 'update-manifest.json')
     const currentPath = join(root, 'current.json')
     const latestPath = join(outputDirectory, 'latest.json')
@@ -134,14 +134,21 @@ describe('Tauri release asset preparation', () => {
     const candidate = registryRelease('0.1.0-rc.6')
     const tag = 'next-tauri-v1.0.0'
     await createArtifacts(artifactsDirectory)
-    await writeFile(notesPath, '# MooTool Next Tauri 1.0.0\n\n## 中文\n正式版\n## English\nStable\n## 日本語\n正式版\n')
     await writeFile(currentPath, JSON.stringify({ version: candidate.version }))
     await writeFile(manifestPath, JSON.stringify({
       schemaVersion: 1,
       products: { 'next-tauri': { displayName: 'MooTool Next Tauri', status: 'active', releases: [candidate] } }
     }))
 
-    await prepareReleaseAssets({ artifactsDirectory, outputDirectory, version: '1.0.0', tag, notesPath })
+    const { updaterManifest } = await prepareReleaseAssets({ artifactsDirectory, outputDirectory, version: '1.0.0', tag, notesPath })
+    const notes = updaterManifest.notes
+    expect(notes.length).toBeLessThanOrEqual(5000)
+    const sections = notes.split(/^## (?:中文|English|日本語)$/m).slice(1)
+    expect(sections).toHaveLength(3)
+    for (const section of sections) {
+      expect(section).toContain('Apple')
+      expect(section).toContain('Authenticode')
+    }
     await expect(validatePromotion({ tag, currentPath, latestPath, releasePath, assetsDirectory: outputDirectory }))
       .resolves.toMatchObject({ release: { version: '1.0.0', prerelease: false } })
     await updateProductManifest({ manifestPath, releasePath })

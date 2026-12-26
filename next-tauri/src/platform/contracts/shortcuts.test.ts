@@ -33,6 +33,9 @@ describe('global shortcut contract', () => {
   })
 
   it('rejects reserved, shift-only, and conflicting combinations', () => {
+    for (const shortcut of ['Cmd+0', 'Cmd+-', 'Cmd+=', 'Cmd+H']) {
+      expect(validateGlobalShortcut(shortcut, 'darwin').state).toBe('conflict')
+    }
     expect(validateGlobalShortcut('CommandOrControl+K', 'darwin').state).toBe('conflict')
     expect(validateGlobalShortcut('CommandOrControl+,', 'linux').state).toBe('conflict')
     expect(validateGlobalShortcut('Shift+A', 'darwin').state).toBe('invalid')

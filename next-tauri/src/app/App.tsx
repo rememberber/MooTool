@@ -73,7 +73,7 @@ import { TOOL_TOAST_EVENT, useToast, type ToastNotice } from '../shared/ToastPro
 import { ToolDialog } from '../shared/ToolDialog'
 import { useI18n } from './i18n'
 import { useLocalizedMessages } from './localizedMessages'
-import { displayShortcut } from '../platform/contracts/shortcuts'
+import { displayShortcut, shortcutPlatform } from '../platform/contracts/shortcuts'
 import { SidebarTooltip } from './SidebarTooltip'
 import { useWorkspaceShortcuts } from './workspaceShortcuts'
 import {
@@ -149,6 +149,7 @@ export function App() {
   const [recentCollapsed, setRecentCollapsed] = useState(false)
   const [closeRequest, setCloseRequest] = useState<DesktopCloseRequest>()
   const [rememberCloseChoice, setRememberCloseChoice] = useState(false)
+  const resolvingClose = useRef(false)
   const openToolRef = useRef<(toolId: ToolId) => void>(() => undefined)
   const hasNavigated = useRef(false)
   const showToast = useToast()
@@ -416,6 +417,8 @@ export function App() {
   }
 
   async function resolveClose(decision: DesktopCloseDecision): Promise<void> {
+    if (resolvingClose.current) return
+    resolvingClose.current = true
     try {
       if (rememberCloseChoice && decision !== 'cancel') {
         await save((current) => ({
@@ -430,6 +433,8 @@ export function App() {
       setCloseRequest(undefined)
     } catch (cause) {
       reportShellError(cause)
+    } finally {
+      resolvingClose.current = false
     }
   }
 
@@ -786,34 +791,26 @@ export function App() {
         />
         {historyOpen && <HistoryPanel limit={OPERATION_HISTORY_LIMIT} onClose={() => setHistoryOpen(false)} onRestore={restoreOperation} />}
         {closeRequest && (
-          <div className="desktop-dialog-backdrop" role="presentation">
-            <section className="desktop-dialog" role="dialog" aria-modal="true" aria-labelledby="close-dialog-title">
-              <span className="eyebrow">MOOTOOL NEXT TAURI</span>
-              <h2 id="close-dialog-title">{t('closeDialog.title')}</h2>
-              <p>{t('closeDialog.body')}</p>
-              <label className="desktop-dialog-remember">
-                <input
-                  type="checkbox"
-                  checked={rememberCloseChoice}
-                  onChange={(event) => setRememberCloseChoice(event.target.checked)}
-                />
-                {t('closeDialog.remember')}
-              </label>
-              <footer>
-                <button className="secondary-button" type="button" onClick={() => void resolveClose('cancel')}>
-                  {t('closeDialog.cancel')}
-                </button>
-                {closeRequest.canMinimizeToTray && (
-                  <button className="secondary-button" type="button" onClick={() => void resolveClose('hide')}>
-                    {t('closeDialog.hide')}
-                  </button>
-                )}
-                <button className="primary-button" type="button" onClick={() => void resolveClose('quit')}>
-                  {t('closeDialog.quit')}
-                </button>
-              </footer>
-            </section>
-          </div>
+          <ToolDialog title={t('closeDialog.title')} closeLabel={t('settings.close')} width={460}
+            onClose={() => void resolveClose('cancel')}
+            footer={<>
+              <button className="tool-dialog-command" type="button" data-dialog-initial-focus onClick={() => void resolveClose('hide')}>
+                {t(closeRequest.canMinimizeToTray || shortcutPlatform() === 'darwin' ? 'closeDialog.hide' : 'settings.closeMinimize')}
+              </button>
+              <button className="tool-dialog-command tool-dialog-command--danger" type="button" onClick={() => void resolveClose('quit')}>
+                {t('closeDialog.quit')}
+              </button>
+              <button className="tool-dialog-command" type="button" onClick={() => void resolveClose('cancel')}>
+                {t('closeDialog.cancel')}
+              </button>
+            </>}>
+            <p className="tool-dialog-message">{t('closeDialog.body')}</p>
+            <label className="desktop-dialog-remember">
+              <input type="checkbox" checked={rememberCloseChoice}
+                onChange={(event) => setRememberCloseChoice(event.target.checked)} />
+              {t('closeDialog.remember')}
+            </label>
+          </ToolDialog>
         )}
       </section>
     </main>
