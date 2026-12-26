@@ -1,6 +1,5 @@
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
-    fs,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -21,8 +20,9 @@ use crate::{
 };
 
 use super::{
-    MAX_IMAGE_BYTES, atomic_write, image_directory, unique_export_path, validate_dimensions,
-    validate_export_directory, validate_export_file_target, validate_file_name, write_new_file,
+    MAX_IMAGE_BYTES, atomic_write, image_directory, inspect_image_bytes, safe_image_stem,
+    validate_export_directory, validate_export_file_target, validate_file_name,
+    validate_image_count, write_new_file,
 };
 
 #[derive(Default)]
@@ -82,14 +82,14 @@ impl ImageVectorizeJobs {
 }
 
 enum Destination {
-    File(PathBuf),
+    File { path: PathBuf, replace: bool },
     Directory(PathBuf),
 }
 
 impl Destination {
     fn path(&self) -> &Path {
         match self {
-            Self::File(path) | Self::Directory(path) => path,
+            Self::File { path, .. } | Self::Directory(path) => path,
         }
     }
 }
@@ -115,9 +115,7 @@ pub(crate) async fn vectorize_image_assets(
         job_id,
     } = input;
     validate_vectorize_options(&options)?;
-    if names.is_empty() || names.len() > 50 {
-        return Err("select between 1 and 50 images to vectorize".into());
-    }
+    validate_image_count(names.len())?;
     let mut seen = HashSet::new();
     for name in &names {
         validate_file_name(name)?;
@@ -186,17 +184,79 @@ fn choose_destination(
     let Some(selection) = selection else {
         return Ok(None);
     };
-    let mut path = selection
+    let path = selection
         .into_path()
         .map_err(|_| "selected SVG export target is not a local filesystem path")?;
     if single {
-        path.set_extension("svg");
-        validate_export_file_target(&path)?;
-        Ok(Some(Destination::File(path)))
+        Ok(Some(single_svg_destination(path)?))
     } else {
         validate_export_directory(&path)?;
         Ok(Some(Destination::Directory(path)))
     }
+}
+
+fn single_svg_destination(selection: PathBuf) -> Result<Destination, String> {
+    // The picker can only have confirmed replacement for the selected path.
+    let replace = selection
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+        && selection.exists();
+    let path = svg_file_path(selection);
+    validate_export_file_target(&path)?;
+    Ok(Destination::File { path, replace })
+}
+
+fn svg_file_path(path: PathBuf) -> PathBuf {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+    {
+        return path;
+    }
+    let mut name = path.into_os_string();
+    name.push(".svg");
+    PathBuf::from(name)
+}
+
+fn reserve_svg_path(
+    directory: &Path,
+    name: &str,
+    reserved: &mut HashSet<PathBuf>,
+) -> Result<PathBuf, String> {
+    let stem = Path::new(name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("image");
+    let safe = safe_image_stem(stem);
+    for number in 1..10_000 {
+        let suffix = if number == 1 {
+            ".svg".to_owned()
+        } else {
+            format!("_{number}.svg")
+        };
+        // Sanitized characters are one UTF-16 unit each. Leave space for
+        // the suffix on filesystems with a 255-byte component limit.
+        let base: String = safe
+            .char_indices()
+            .take(140)
+            .take_while(|(index, ch)| index + ch.len_utf8() + suffix.len() <= 255)
+            .map(|(_, ch)| ch)
+            .collect();
+        let target = directory.join(base + &suffix);
+        if reserved.contains(&target) {
+            continue;
+        }
+        match target.symlink_metadata() {
+            Ok(_) => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                reserved.insert(target.clone());
+                return Ok(target);
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Err("could not allocate a unique SVG export name".into())
 }
 
 fn svg_name(name: &str) -> String {
@@ -222,6 +282,7 @@ fn vectorize_sources(
         cancelled: false,
     };
     let mut files = Vec::with_capacity(sources.len());
+    let mut reserved = HashSet::new();
     for Source { name, path } in sources {
         if cancel.is_cancelled() {
             break;
@@ -231,7 +292,22 @@ fn vectorize_sources(
         if cancel.is_cancelled() {
             break;
         }
-        match path.and_then(|path| export_svg(&name, &path, &destination, options, cancel)) {
+        // Keep numbering stable when an earlier input with the same stem fails.
+        let target = match &destination {
+            Destination::File { path, .. } => Ok(path.clone()),
+            Destination::Directory(dir) => reserve_svg_path(dir, &name, &mut reserved),
+        };
+        let result = target.and_then(|target| {
+            export_svg(
+                &path?,
+                &target,
+                matches!(destination, Destination::File { replace: true, .. }),
+                options,
+                cancel,
+            )?;
+            Ok(target)
+        });
+        match result {
             Ok(path) => {
                 progress.succeeded += 1;
                 files.push(path.display().to_string());
@@ -255,20 +331,13 @@ fn vectorize_sources(
 }
 
 fn export_svg(
-    name: &str,
     source: &Path,
-    destination: &Destination,
+    target: &Path,
+    replace: bool,
     options: &ImageVectorizeOptions,
     cancel: &CancelToken,
-) -> Result<PathBuf, String> {
-    let metadata = source
-        .symlink_metadata()
-        .map_err(|error| format!("failed to inspect stored image: {error}"))?;
-    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_IMAGE_BYTES as u64 {
-        return Err("stored image must be a regular 1 byte to 20 MiB file".into());
-    }
-    let bytes =
-        fs::read(source).map_err(|error| format!("failed to read stored image: {error}"))?;
+) -> Result<(), String> {
+    let bytes = super::read_export_source(source)?;
     let svg = vectorize_bytes(&bytes, options, cancel)?;
     if svg.len() > MAX_IMAGE_BYTES {
         return Err("vectorized SVG exceeds the 20 MiB export limit".into());
@@ -276,17 +345,18 @@ fn export_svg(
     if cancel.is_cancelled() {
         return Err("image vectorization cancelled".into());
     }
-    match destination {
-        Destination::File(target) => {
-            atomic_write(target, svg.as_bytes())?;
-            Ok(target.clone())
-        }
-        Destination::Directory(directory) => {
-            let target = unique_export_path(directory, &svg_name(name))?;
-            write_new_file(&target, svg.as_bytes())?;
-            Ok(target)
-        }
+    if replace {
+        atomic_write(target, svg.as_bytes())
+    } else {
+        write_new_file(target, svg.as_bytes())
     }
+}
+
+fn validate_vectorize_dimensions(width: u32, height: u32) -> Result<(), String> {
+    if u64::from(width) * u64::from(height) > 16_000_000 {
+        return Err("vectorization supports images up to 16 megapixels".into());
+    }
+    Ok(())
 }
 
 fn validate_vectorize_options(options: &ImageVectorizeOptions) -> Result<(), String> {
@@ -308,14 +378,14 @@ fn vectorize_bytes(
     if cancel.is_cancelled() {
         return Err("image vectorization cancelled".into());
     }
+    // Read the header before allocating the RGBA buffer or tracing paths.
+    let (_, width, height) = inspect_image_bytes(bytes)?;
+    validate_vectorize_dimensions(width, height)?;
     let decoded = image::load_from_memory(bytes)
         .map_err(|error| format!("failed to decode image for vectorization: {error}"))?
         .to_rgba8();
     let (width, height) = decoded.dimensions();
-    validate_dimensions(width, height)?;
-    if u64::from(width) * u64::from(height) > 50_000_000 {
-        return Err("vectorization supports images up to 50 megapixels".into());
-    }
+    validate_vectorize_dimensions(width, height)?;
     let preset = match options.preset.as_str() {
         "poster" => vtracer::Preset::Poster,
         "photo" => vtracer::Preset::Photo,
@@ -328,6 +398,7 @@ fn vectorize_bytes(
     } else {
         vtracer::Hierarchical::Cutout
     };
+    config.color_precision = 8;
     config.filter_speckle = options.filter_speckle;
     config.max_colors = (options.preset != "bw").then_some(options.color_count as usize);
     config.simplify = Some(match options.detail.as_str() {
@@ -349,7 +420,12 @@ fn vectorize_bytes(
         .run_with_progress(&image, cancel, &mut |_| {})
         .map_err(|error| format!("failed to vectorize image: {error}"))?;
     let svg = pipeline.writer.write(&document);
-    if !svg.contains("<svg") || !svg.contains("<path") || svg.contains("<image") {
+    if !svg.contains("<svg")
+        || !svg.contains("http://www.w3.org/2000/svg")
+        || !svg.contains("<path")
+        || svg.contains("<image")
+        || svg.contains("data:image/")
+    {
         return Err("vectorizer returned invalid SVG path output".into());
     }
     Ok(svg)
@@ -357,7 +433,7 @@ fn vectorize_bytes(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
+    use std::{fs, io::Cursor};
 
     use super::*;
 
@@ -384,6 +460,54 @@ mod tests {
             detail: "medium".into(),
             filter_speckle: 0,
         }
+    }
+
+    #[test]
+    fn svg_targets_keep_user_extensions_and_reserve_batch_names() {
+        assert_eq!(svg_file_path("art.v2".into()), PathBuf::from("art.v2.svg"));
+        assert_eq!(svg_file_path("art.SvG".into()), PathBuf::from("art.SvG"));
+        let dir = tempfile::tempdir().unwrap();
+        let mut used = HashSet::new();
+        let mut next = |name: &str| reserve_svg_path(dir.path(), name, &mut used).unwrap();
+        assert_eq!(next("图 标.png"), dir.path().join("图_标.svg"));
+        assert_eq!(next("图_标.jpg"), dir.path().join("图_标_2.svg"));
+        let long = next(&format!("{}.jpg", "图".repeat(140)));
+        assert!(long.file_name().unwrap().to_str().unwrap().len() <= 255);
+        let latin = next(&format!("{}.jpg", "x".repeat(160)));
+        assert_eq!(latin.file_stem().unwrap().len(), 140);
+    }
+
+    #[test]
+    fn accepts_sixteen_megapixels_and_rejects_larger_bitmaps_before_tracing() {
+        assert!(validate_vectorize_dimensions(4000, 4000).is_ok());
+        assert!(validate_vectorize_dimensions(4001, 4000).is_err());
+        assert!(validate_vectorize_dimensions(50_000, 50_000).is_err());
+    }
+
+    #[test]
+    fn appending_an_svg_suffix_never_replaces_an_unconfirmed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.png");
+        fs::write(&source, fixture_png()).unwrap();
+        let target = dir.path().join("art.v2.svg");
+        fs::write(&target, "existing").unwrap();
+        let run = |path| {
+            vectorize_sources(
+                vec![Source {
+                    name: "source.png".into(),
+                    path: Ok(source.clone()),
+                }],
+                single_svg_destination(path).unwrap(),
+                &options(),
+                &CancelToken::new(),
+                |_| {},
+            )
+        };
+        let result = run(dir.path().join("art.v2"));
+        assert_eq!(result.progress.failures.len(), 1);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "existing");
+        assert_eq!(run(target.clone()).progress.succeeded, 1);
+        assert!(fs::read_to_string(&target).unwrap().contains("<path"));
     }
 
     #[test]
@@ -439,7 +563,7 @@ mod tests {
         assert_eq!(result.progress.failures.len(), 1);
         assert_eq!(result.progress.failures[0].name, "broken.png");
         assert_eq!(fs::read_to_string(existing).unwrap(), "existing");
-        let exported = ["sample-2.svg", "sample-3.svg"].map(|name| directory.path().join(name));
+        let exported = ["sample_2.svg", "sample_3.svg"].map(|name| directory.path().join(name));
         assert_eq!(
             result.files,
             exported.each_ref().map(|path| path.display().to_string())

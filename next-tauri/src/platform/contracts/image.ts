@@ -59,7 +59,7 @@ export interface ImageApi {
   closePinnedImage(): Promise<void>
   dragPinnedImage(): Promise<void>
   zoomPinnedImage(direction: 1 | -1): Promise<void>
-  export(names: string[]): Promise<string[] | null>
+  export(names: string[]): Promise<string | null>
   vectorize(names: string[], options: ImageVectorizeOptions, signal: AbortSignal,
     onProgress: (progress: ImageBatchProgress) => void): Promise<ImageVectorizeResult | null>
   rename(name: string, nextName: string): Promise<ImageAssetSummary>

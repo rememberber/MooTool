@@ -465,6 +465,15 @@
   gap: 10px;
 }
 
+.image-svg-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+
+@media (max-width: 420px) {
+  .image-option-grid.image-svg-options { grid-template-columns: 1fr; }
+}
+
 .image-resize-mode-grid {
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
 }

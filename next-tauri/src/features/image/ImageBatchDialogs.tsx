@@ -229,22 +229,26 @@ export function ImageWatermarkDialog({ open, busy, count, onClose, onConfirm }: 
 export function ImageSvgDialog({ open, busy, count, onClose, onConfirm }: BatchProps & { onConfirm(options: ImageVectorizeOptions): void }) {
   const { t } = useLocalizedMessages(imageMessages)
   const [preset, setPreset] = useState<ImageVectorizeOptions['preset']>('poster')
-  const [colorCount, setColorCount] = useState(16)
+  const [colors, setColors] = useState('16')
   const [detail, setDetail] = useState<ImageVectorizeOptions['detail']>('medium')
-  const [filterSpeckle, setFilterSpeckle] = useState(8)
+  const [speckles, setSpeckles] = useState('8')
   if (!open) return null
+  const colorCount = preset === 'bw' ? 2 : Number(colors)
+  const filterSpeckle = Number(speckles)
+  const validColors = Number.isInteger(colorCount) && colorCount >= 2 && colorCount <= 64
+  const validSpeckles = speckles !== '' && Number.isInteger(filterSpeckle) && filterSpeckle >= 0 && filterSpeckle <= 128
   return (
-    <OptionsDialog title={t('panel.svg')} width={540} count={count} busy={busy} action={t('svg.start')}
+    <OptionsDialog title={t('panel.svg')} width={540} count={count} busy={busy} valid={validColors && validSpeckles} action={t('svg.start')}
       onClose={onClose} onConfirm={() => onConfirm({ preset, colorCount, detail, filterSpeckle })}>
-      <div className="image-option-grid">
+      <div className="image-option-grid image-svg-options">
         <label><span>{t('svg.preset')}</span>
           <select value={preset} onChange={event => setPreset(event.target.value as ImageVectorizeOptions['preset'])}>
             <option value="poster">{t('svg.poster')}</option><option value="photo">{t('svg.photo')}</option><option value="bw">{t('svg.bw')}</option>
           </select>
         </label>
         <label><span>{t('svg.colors')}</span>
-          <input type="number" min={2} max={64} disabled={preset === 'bw'} value={colorCount}
-            onChange={event => setColorCount(Math.min(64, Math.max(2, Number(event.target.value) || 2)))} />
+          <input type="number" min={2} max={64} disabled={preset === 'bw'} value={preset === 'bw' ? '2' : colors}
+            aria-invalid={!validColors} onChange={event => setColors(event.target.value)} />
         </label>
         <label><span>{t('svg.detail')}</span>
           <select value={detail} onChange={event => setDetail(event.target.value as ImageVectorizeOptions['detail'])}>
@@ -252,11 +256,12 @@ export function ImageSvgDialog({ open, busy, count, onClose, onConfirm }: BatchP
           </select>
         </label>
         <label><span>{t('svg.speckle')}</span>
-          <input type="number" min={0} max={128} value={filterSpeckle}
-            onChange={event => setFilterSpeckle(Math.min(128, Math.max(0, Number(event.target.value) || 0)))} />
+          <input type="number" min={0} max={128} value={speckles}
+            aria-invalid={!validSpeckles} onChange={event => setSpeckles(event.target.value)} />
         </label>
       </div>
       <p>{t('svg.hint')}</p>
+      {(!validColors || !validSpeckles) && <p className="image-processing-error" role="alert">{t('error.vectorOptions')}</p>}
     </OptionsDialog>
   )
 }

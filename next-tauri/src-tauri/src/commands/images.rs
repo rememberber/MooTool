@@ -18,6 +18,15 @@ use crate::{
     repositories::{local_data::LocalDataRepository, settings::SettingsRepository},
 };
 
+const MAX_IMAGE_SELECTION: usize = 100;
+
+fn validate_image_count(count: usize) -> Result<(), String> {
+    if !(1..=MAX_IMAGE_SELECTION).contains(&count) {
+        return Err(format!("select between 1 and {MAX_IMAGE_SELECTION} images"));
+    }
+    Ok(())
+}
+
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
 static IMAGE_MUTATIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -75,9 +84,7 @@ pub fn import_image_files(
     let _guard = IMAGE_MUTATIONS
         .lock()
         .map_err(|_| "image library is unavailable")?;
-    if paths.is_empty() || paths.len() > 50 {
-        return Err("select between 1 and 50 image files to import".into());
-    }
+    validate_image_count(paths.len())?;
     let directory = image_directory(&app)?;
     let mut imported = Vec::with_capacity(paths.len());
     let mut skipped = None;
@@ -313,14 +320,14 @@ pub(crate) async fn open_image_asset(
 
 #[tauri::command]
 pub async fn export_image_assets(
+    caller: tauri::Webview,
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     settings: tauri::State<'_, SettingsRepository>,
     names: Vec<String>,
-) -> AppResult<Option<Vec<String>>> {
-    if names.is_empty() || names.len() > 50 {
-        return Err("select between 1 and 50 images to export".into());
-    }
+) -> AppResult<Option<String>> {
+    require_image_tool(&caller)?;
+    validate_image_count(names.len())?;
     let source_directory = image_directory(&app)?;
     let mut sources = Vec::with_capacity(names.len());
     for name in names {
@@ -329,42 +336,10 @@ pub async fn export_image_assets(
             .get_image_asset(&name)?
             .ok_or_else(|| format!("image asset not found: {name}"))?;
         let path = source_directory.join(&summary.name);
-        let metadata = fs::symlink_metadata(&path)
-            .map_err(|error| format!("failed to inspect stored image: {error}"))?;
-        if !metadata.is_file()
-            || metadata.file_type().is_symlink()
-            || metadata.len() == 0
-            || metadata.len() > MAX_IMAGE_BYTES as u64
-        {
-            return Err("stored image must be a regular 1 byte to 20 MiB file".into());
-        }
-        sources.push((summary, path));
+        sources.push((summary.name, path));
     }
 
-    if sources.len() == 1 {
-        let (summary, source) = &sources[0];
-        let mut dialog = app
-            .dialog()
-            .file()
-            .add_filter("Image", &[image_extension(&summary.mime_type)?])
-            .set_file_name(&summary.name);
-        if let Some(directory) = super::settings::configured_export_directory(&settings) {
-            dialog = dialog.set_directory(directory);
-        }
-        let selection = dialog.blocking_save_file();
-        let Some(selection) = selection else {
-            return Ok(None);
-        };
-        let mut target = selection
-            .into_path()
-            .map_err(|_| "selected export target is not a local filesystem path")?;
-        enforce_image_extension(&mut target, &summary.mime_type)?;
-        validate_export_file_target(&target)?;
-        atomic_copy(source, &target)?;
-        return Ok(Some(vec![target.display().to_string()]));
-    }
-
-    let mut dialog = app.dialog().file();
+    let mut dialog = app.dialog().file().set_parent(&caller.window());
     if let Some(directory) = super::settings::configured_export_directory(&settings) {
         dialog = dialog.set_directory(directory);
     }
@@ -375,24 +350,33 @@ pub async fn export_image_assets(
     let destination = selection
         .into_path()
         .map_err(|_| "selected export directory is not a local filesystem path")?;
-    validate_export_directory(&destination)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        export_images(&destination, sources)?;
+        Ok(Some(destination.display().to_string()))
+    })
+    .await
+    .map_err(|error| format!("image export task failed: {error}"))?
+}
+
+fn export_images(destination: &Path, sources: Vec<(String, PathBuf)>) -> Result<(), String> {
+    validate_export_directory(destination)?;
     let mut exported = Vec::with_capacity(sources.len());
-    for (summary, source) in sources {
-        let target = unique_export_path(&destination, &summary.name)?;
-        if let Err(error) = copy_new_file(&source, &target) {
-            for path in &exported {
-                let _ = fs::remove_file(path);
+    for (name, source) in sources {
+        let result = unique_export_path(destination, &name).and_then(|target| {
+            copy_new_file(&source, &target)?;
+            Ok(target)
+        });
+        match result {
+            Ok(target) => exported.push(target),
+            Err(error) => {
+                for path in exported {
+                    let _ = fs::remove_file(path);
+                }
+                return Err(error);
             }
-            return Err(error.into());
         }
-        exported.push(target);
     }
-    Ok(Some(
-        exported
-            .into_iter()
-            .map(|path| path.display().to_string())
-            .collect(),
-    ))
+    Ok(())
 }
 
 #[tauri::command]
@@ -437,9 +421,7 @@ pub fn delete_image_assets(
     let _guard = IMAGE_MUTATIONS
         .lock()
         .map_err(|_| "image library is unavailable")?;
-    if names.is_empty() || names.len() > 50 {
-        return Err("select between 1 and 50 images to delete".into());
-    }
+    validate_image_count(names.len())?;
     let directory = image_directory(&app)?;
     let mut deleted = 0;
     for name in names {
@@ -556,16 +538,7 @@ fn unique_image_name(
         .file_stem()
         .and_then(|name| name.to_str())
         .ok_or("invalid image name")?;
-    let mut safe = String::new();
-    for ch in stem.chars() {
-        if ch.is_ascii_alphanumeric()
-            || matches!(ch, '.' | '_' | '-' | '\u{4e00}'..='\u{9fff}' | '\u{3040}'..='\u{30ff}')
-        {
-            safe.push(ch);
-        } else {
-            safe.push_str(if ch.len_utf16() == 2 { "__" } else { "_" });
-        }
-    }
+    let safe = safe_image_stem(stem);
     let expected = image_extension(mime_type)?;
     let extension = path
         .extension()
@@ -592,6 +565,20 @@ fn unique_image_name(
         }
     }
     Err("could not allocate a unique image name".into())
+}
+
+fn safe_image_stem(stem: &str) -> String {
+    let mut safe = String::new();
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric()
+            || matches!(ch, '.' | '_' | '-' | '\u{4e00}'..='\u{9fff}' | '\u{3040}'..='\u{30ff}')
+        {
+            safe.push(ch);
+        } else {
+            safe.push_str(if ch.len_utf16() == 2 { "__" } else { "_" });
+        }
+    }
+    safe
 }
 
 fn numbered_image_name(stem: &str, extension: &str, index: usize) -> String {
@@ -669,21 +656,6 @@ fn image_extension(mime_type: &str) -> Result<&'static str, String> {
     }
 }
 
-fn enforce_image_extension(path: &mut PathBuf, mime_type: &str) -> Result<(), String> {
-    let expected = image_extension(mime_type)?;
-    let matches = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .is_some_and(|value| {
-            value.eq_ignore_ascii_case(expected)
-                || (mime_type == "image/jpeg" && value.eq_ignore_ascii_case("jpeg"))
-        });
-    if !matches {
-        path.set_extension(expected);
-    }
-    Ok(())
-}
-
 fn validate_export_directory(path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("image export directory must be absolute".into());
@@ -709,12 +681,6 @@ fn validate_export_file_target(path: &Path) -> Result<(), String> {
         .parent()
         .ok_or_else(|| "image export target has no parent directory".to_string())?;
     validate_export_directory(parent)
-}
-
-fn atomic_copy(source: &Path, target: &Path) -> Result<(), String> {
-    let bytes = fs::read(source)
-        .map_err(|error| format!("failed to read stored image for export: {error}"))?;
-    atomic_write(target, &bytes)
 }
 
 fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -757,10 +723,20 @@ fn unique_export_path(directory: &Path, name: &str) -> Result<PathBuf, String> {
     Err("could not allocate a unique image export name".into())
 }
 
+// Validate after the native picker returns. The library may have changed
+// while the user was choosing a destination.
+fn read_export_source(source: &Path) -> Result<Vec<u8>, String> {
+    let metadata = source
+        .symlink_metadata()
+        .map_err(|error| format!("failed to inspect stored image: {error}"))?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_IMAGE_BYTES as u64 {
+        return Err("stored image must be a regular 1 byte to 20 MiB file".into());
+    }
+    fs::read(source).map_err(|error| format!("failed to read stored image for export: {error}"))
+}
+
 fn copy_new_file(source: &Path, target: &Path) -> Result<(), String> {
-    let bytes = fs::read(source)
-        .map_err(|error| format!("failed to read stored image for export: {error}"))?;
-    write_new_file(target, &bytes)
+    write_new_file(target, &read_export_source(source)?)
 }
 
 fn write_new_file(target: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -809,12 +785,33 @@ mod tests {
         assert!(validate_image_signature("image/png", b"not png").is_err());
         assert!(validate_dimensions(0, 10).is_err());
         assert_eq!(image_extension("image/webp").unwrap(), "webp");
-        let mut target = PathBuf::from("example.jpeg");
-        enforce_image_extension(&mut target, "image/jpeg").unwrap();
-        assert_eq!(target, PathBuf::from("example.jpeg"));
-        let mut target = PathBuf::from("example.txt");
-        enforce_image_extension(&mut target, "image/png").unwrap();
-        assert_eq!(target, PathBuf::from("example.png"));
+        assert!(validate_image_count(0).is_err());
+        assert!(validate_image_count(100).is_ok());
+        assert!(validate_image_count(101).is_err());
+    }
+
+    #[test]
+    fn exports_one_or_many_to_a_directory_and_rolls_back_only_new_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let source = root.join("photo.jpg");
+        fs::write(&source, b"original").unwrap();
+        export_images(root, vec![("photo.jpg".into(), source.clone())]).unwrap();
+        let previous = root.join("photo-2.jpg");
+        assert_eq!(fs::read(&previous).unwrap(), b"original");
+        for (name, path) in [
+            ("missing.png", root.join("missing.png")),
+            ("../bad", source.clone()),
+        ] {
+            let result = export_images(
+                root,
+                vec![("photo.jpg".into(), source.clone()), (name.into(), path)],
+            );
+            assert!(result.is_err());
+            assert!(!root.join("photo-3.jpg").exists());
+            assert!(previous.is_file());
+            assert_eq!(fs::read(&source).unwrap(), b"original");
+        }
     }
 
     #[test]

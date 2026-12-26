@@ -67,6 +67,7 @@ pub(crate) async fn pin_image_assets(
     if names.is_empty() {
         return Ok(());
     }
+    super::validate_image_count(names.len())?;
     let monitor = caller
         .window()
         .current_monitor()

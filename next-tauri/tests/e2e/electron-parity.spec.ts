@@ -4844,7 +4844,7 @@ async function openImageBatchFixture(page: Page, mode?: 'fail' | 'pause' | 'svg'
     await route.fulfill({ response, body: `${await response.text()}
       if ('${mode}' === 'svg') {
         imageApi.vectorize = async (names, options, signal, publish) => {
-          if (names.join(',') !== 'first.png,second.png,third.png' || options.preset !== 'poster') {
+          if (names.join(',') !== 'first.png,second.png,third.png' || options.preset !== 'poster' || options.colorCount !== 64 || options.filterSpeckle !== 0 || options.detail !== 'high') {
             throw new Error('Unexpected SVG batch inputs');
           }
           const outputPath = '/fixtures/svg output';
@@ -5177,6 +5177,44 @@ test('image save converts the pixels, rename preserves the format and Base64 use
   await expect(gallery.locator('article')).toHaveCount(3)
 })
 
+test('image export shows the destination for several items and preserves selection on cancellation', async ({ page }) => {
+  await page.route('**/src/platform/api/imageApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: await response.text() + `
+      imageApi.export = async names => {
+        document.body.dataset.exportNames = names.join(',');
+        return names.length === 1 ? null : '/fixtures/Export folder';
+      };
+    ` })
+  })
+  const library = await openImageBatchFixture(page)
+  const action = library.getByRole('button', { name: 'Export', exact: true })
+  await action.click()
+  await expect(page.locator('body')).toHaveAttribute('data-export-names', 'first.png,second.png,third.png')
+  await expect(page.getByText('Exported to /fixtures/Export folder', { exact: true })).toBeVisible()
+  await library.getByRole('checkbox', { name: 'Select second.png' }).uncheck()
+  await library.getByRole('checkbox', { name: 'Select third.png' }).uncheck()
+  await action.click()
+  await expect(page.locator('body')).toHaveAttribute('data-export-names', 'first.png')
+  await expect(library.getByRole('checkbox', { name: 'Select first.png' })).toBeChecked()
+  await expect(action).toBeEnabled()
+})
+
+test('image import accepts 100 files and rejects larger selections without partial writes', async ({ page }) => {
+  await page.goto('/?surface=image')
+  const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1])
+  const input = page.locator('input[type=file]')
+  const files = Array.from({ length: 101 }, (_, i) => ({
+    name: 'image-' + i + '.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')
+  }))
+  const rows = page.locator('.image-library-item')
+  await input.setInputFiles(files)
+  await expect(page.getByText('Select up to 100 images at a time.', { exact: true })).toBeVisible()
+  await expect(rows).toHaveCount(0)
+  await input.setInputFiles(files.slice(0, 100))
+  await expect(rows).toHaveCount(100)
+})
+
 test('image processing shows batch results and continues after a file fails', async ({ page }) => {
   await page.route('**/src/platform/api/ocrApi.ts', async (route) => {
     const response = await route.fetch()
@@ -5191,7 +5229,7 @@ test('image processing shows batch results and continues after a file fails', as
   await expect(options).toBeVisible()
   await expect(options.getByRole('radio', { name: 'Keep original and create a new file' })).toBeChecked()
   await options.getByRole('button', { name: 'Start processing' }).click()
-  const progress = page.getByRole('dialog', { name: 'Batch processing' })
+  const progress = page.getByRole('dialog', { name: 'Image processing' })
   await expect(progress.getByText('Batch finished', { exact: true })).toBeVisible()
   await expect(progress.getByText('Processed 3/3 · 2 succeeded · 1 failed')).toBeVisible()
   await expect(progress.getByText('Cannot decode second image')).toBeVisible()
@@ -5496,13 +5534,13 @@ test('image batch cancellation keeps finished files and stops before writing the
   await page.getByRole('button', { name: 'Resize', exact: true }).click()
   const options = page.getByRole('dialog', { name: 'Batch resize images' })
   await options.getByRole('button', { name: 'Start processing', exact: true }).click()
-  const progress = page.getByRole('dialog', { name: 'Batch processing' })
+  const progress = page.getByRole('dialog', { name: 'Image processing' })
   await expect(progress.getByText('second.png', { exact: true })).toBeVisible()
   await expect(progress.getByRole('progressbar')).toHaveAttribute('value', '1')
   await progress.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(progress.getByRole('button', { name: 'Cancelling…', exact: true })).toBeDisabled()
   await page.evaluate(() => window.dispatchEvent(new Event('fixture-image-resume')))
-  await expect(progress.getByText('Batch cancelled', { exact: true })).toBeVisible()
+  await expect(progress.getByText('Cancelled. Completed results kept.', { exact: true })).toBeVisible()
   await expect(progress.getByText('Processed 1/3 · 1 succeeded · 0 failed')).toBeVisible()
   await progress.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(library.getByRole('checkbox', { name: 'Select first_resized.png', exact: true })).toBeVisible()
@@ -5514,15 +5552,33 @@ test('SVG batch shows file progress and preserves export location and failures a
   const library = await openImageBatchFixture(page, 'svg')
   const convert = page.getByRole('button', { name: 'To SVG', exact: true })
   await convert.click()
-  const options = page.getByRole('dialog', { name: 'SVG vectorization' })
-  await options.getByRole('button', { name: 'Export SVG' }).click()
-  const batch = page.getByRole('dialog', { name: 'Batch processing' })
+  const options = page.getByRole('dialog', { name: 'Image to SVG' })
+  const start = options.getByRole('button', { name: 'Start conversion' })
+  const colors = options.getByRole('spinbutton', { name: 'Maximum colors' })
+  const speckles = options.getByRole('spinbutton', { name: /Ignore speckles/ })
+  const preset = options.getByRole('combobox', { name: 'Image type' })
+  await expect(colors).toHaveValue('16')
+  await colors.fill('3.5')
+  await expect(start).toBeDisabled()
+  await expect(options.getByRole('alert')).toContainText('whole numbers')
+  await colors.fill('64')
+  await preset.selectOption('bw')
+  await expect(colors).toBeDisabled()
+  await expect(colors).toHaveValue('2')
+  await preset.selectOption('poster')
+  await expect(colors).toHaveValue('64')
+  await speckles.fill('129')
+  await expect(start).toBeDisabled()
+  await speckles.fill('0')
+  await options.getByRole('combobox', { name: 'Path detail' }).selectOption('high')
+  await start.click()
+  const batch = page.getByRole('dialog', { name: 'Image processing' })
   await expect(options).toHaveCount(0)
   await expect(batch.getByRole('progressbar')).toHaveAttribute('value', '2')
   await expect(batch.getByText('third.png', { exact: true })).toBeVisible()
   await expect(batch.getByText('Cannot decode second image')).toBeVisible()
   await batch.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(batch.getByText('Batch cancelled', { exact: true })).toBeVisible()
+  await expect(batch.getByText('Cancelled. Completed results kept.', { exact: true })).toBeVisible()
   await expect(batch.getByText('Processed 2/3 · 1 succeeded · 1 failed')).toBeVisible()
   await expect(batch.getByText('/fixtures/svg output', { exact: true })).toBeVisible()
   await batch.getByRole('button', { name: 'Close', exact: true }).click()

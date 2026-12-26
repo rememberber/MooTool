@@ -19,7 +19,7 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
       closePinnedImage: () => invoke('close_pinned_image'),
       dragPinnedImage: () => invoke('drag_pinned_image'),
       zoomPinnedImage: (direction) => invoke('zoom_pinned_image', { direction }),
-      export: (names) => invoke<string[] | null>('export_image_assets', { names }),
+      export: (names) => invoke<string | null>('export_image_assets', { names }),
       vectorize: async (names, options, signal, onProgress) => {
         signal.throwIfAborted()
         const jobId = crypto.randomUUID()
@@ -107,7 +107,8 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
           anchor.download = asset.name
           anchor.click()
         }
-        return names
+        // Browser downloads don't disclose their destination directory.
+        return ''
       },
       vectorize: async () => { throw new Error('浏览器预览不支持原生 SVG 矢量化') },
       rename: async (name, nextName) => {

@@ -70,6 +70,8 @@ import './imageWorkspace.css'
 
 type ImageMessageKey = LocalizedMessageKey<typeof imageMessages>
 type ImageNotice = { key: ImageMessageKey; values?: MessageValues } | { raw: string }
+const MAX_IMAGE_SELECTION = 100
+
 type ProcessingMode = 'compress' | 'watermark' | 'resize' | 'base64-import' | 'base64-export' | 'svg'
 
 class ImageLocalizedError extends Error {
@@ -291,7 +293,8 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
     let firstError: unknown
     const names: string[] = []
     try {
-      for (const file of files.slice(0, 50)) {
+      if (files.length > MAX_IMAGE_SELECTION) throw new ImageLocalizedError('error.selectionLimit')
+      for (const file of files) {
         let image
         try {
           if (!/\.(?:png|jpe?g|gif|webp|bmp)$/i.test(file.name)) {
@@ -424,8 +427,15 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
     return () => { disposed = true; stop?.() }
   }, [desktop])
 
+  function validSelection(): boolean {
+    if (busy || !processingNames.length) return false
+    if (processingNames.length <= MAX_IMAGE_SELECTION) return true
+    fail(new ImageLocalizedError('error.selectionLimit'))
+    return false
+  }
+
   async function pinSelectedImages() {
-    if (!processingNames.length || pinning) return
+    if (pinning || !validSelection()) return
     setPinning(true)
     try { await imageApi.pin(processingNames) }
     catch (cause) { fail(cause) }
@@ -628,24 +638,26 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   }
 
   async function deleteSelected() {
-    if (!processingNames.length || !await dialog.confirm(t('confirm.delete', { count: processingNames.length }), { dangerous: true, confirmLabel: t('action.delete') })) return
+    if (!validSelection() || !await dialog.confirm(t('confirm.delete', { count: processingNames.length }), { dangerous: true, confirmLabel: t('action.delete') })) return
+    setBusy(true)
     try {
       await imageApi.delete(processingNames)
       setCurrent(undefined)
       setSelected([])
       await load()
       succeed('notice.deleted')
-    } catch (cause) { fail(cause) }
+    } catch (cause) { fail(cause) } finally { setBusy(false) }
   }
 
   async function exportSelected() {
+    if (!validSelection()) return
+    setBusy(true)
     try {
-      const exported = await imageApi.export(processingNames)
-      if (exported) {
-        succeed(exported.length === 1 ? 'notice.exportedOne' : 'notice.exported',
-          exported.length === 1 ? { path: exported[0] ?? '' } : { count: exported.length })
-      }
-    } catch (cause) { fail(cause) }
+      const directory = await imageApi.export(processingNames)
+      if (directory === null) return
+      if (directory) succeed('notice.exportedTo', { directory })
+      else succeed('notice.exported', { count: processingNames.length })
+    } catch (cause) { fail(cause) } finally { setBusy(false) }
   }
 
   function toggleSelection(name: string, checked: boolean) {
@@ -664,7 +676,10 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
     if (cause instanceof ImageToolError) {
       return { key: `error.${cause.code}` }
     }
-    return { raw: toProductError(cause).message }
+    const message = toProductError(cause).message
+    if (message === 'select between 1 and 100 images') return { key: 'error.selectionLimit' }
+    if (message === 'vectorization supports images up to 16 megapixels') return { key: 'error.vectorSize' }
+    return { raw: message }
   }
 
   function succeed(key: ImageMessageKey, values?: MessageValues) {
@@ -673,6 +688,7 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   }
 
   function openPanel(mode: ProcessingMode) {
+    if (mode === 'svg' && !validSelection()) return
     if (failed) succeed('notice.ready')
     setPanel(mode)
   }
@@ -746,9 +762,9 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
             )) : <div className="image-library-empty">{t('library.empty')}</div>}
           </div>
           <footer>
-            <button type="button" disabled={!current} aria-label={t('action.rename')} title={t('action.rename')} onClick={() => void nameImage('rename')}><Pencil /></button>
-            <button type="button" disabled={!processingNames.length} aria-label={t('action.export')} title={t('action.export')} onClick={() => void exportSelected()}><Download /></button>
-            <button className="image-delete-button" type="button" disabled={!processingNames.length} aria-label={t('action.delete')} title={t('action.delete')} onClick={() => void deleteSelected()}><Trash2 /></button>
+            <button type="button" disabled={busy || !current} aria-label={t('action.rename')} title={t('action.rename')} onClick={() => void nameImage('rename')}><Pencil /></button>
+            <button type="button" disabled={busy || !processingNames.length} aria-label={t('action.export')} title={t('action.export')} onClick={() => void exportSelected()}><Download /></button>
+            <button className="image-delete-button" type="button" disabled={busy || !processingNames.length} aria-label={t('action.delete')} title={t('action.delete')} onClick={() => void deleteSelected()}><Trash2 /></button>
           </footer>
         </aside>
         <section className="image-preview">
@@ -782,12 +798,12 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
           width={720} onClose={closePanel} footer={base64Footer}>
           <div className="image-processing">
             {panel === 'base64-import' ? (
-              <textarea data-dialog-initial-focus aria-label={t('base64.placeholder')} value={base64Input}
+              <textarea data-dialog-initial-focus spellCheck={false} aria-label={t('base64.placeholder')} value={base64Input}
                 placeholder={t('base64.placeholder')} onChange={event => setBase64Input(event.target.value)} />
             ) : <>
               <label className="image-base64-mode"><input type="checkbox" checked={base64DataUrl}
                 onChange={event => setBase64DataUrl(event.target.checked)} />{t('base64.includePrefix')}</label>
-              <textarea readOnly value={base64ExportValue} aria-label={t('base64.output')} />
+              <textarea readOnly spellCheck={false} value={base64ExportValue} aria-label={t('base64.output')} />
             </>}
             {failed && <p className="image-processing-error" role="alert">{noticeText}</p>}
           </div>
