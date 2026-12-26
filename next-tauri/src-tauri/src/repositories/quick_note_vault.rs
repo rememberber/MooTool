@@ -482,14 +482,24 @@ impl QuickNoteVault {
     }
 
     pub fn delete_entry(&self, relative_path: &str) -> Result<(), String> {
-        let relative = normalize_entry(relative_path)?;
-        let target = self.resolve(&relative)?;
-        if target.is_dir() {
-            fs::remove_dir_all(&target)
-                .map_err(|error| format!("failed to delete note folder: {error}"))
-        } else {
-            fs::remove_file(&target).map_err(|error| format!("failed to delete note: {error}"))
+        let target = self.resolve(&normalize_note_path(relative_path)?)?;
+        fs::remove_file(&target).map_err(|error| format!("failed to delete note: {error}"))
+    }
+
+    pub fn delete_folder(&self, path: &str) -> Result<(), String> {
+        let relative = normalize_entry(path)?;
+        if relative != path
+            || relative
+                .split('/')
+                .any(|name| name.eq_ignore_ascii_case("attachments"))
+        {
+            return Err("Invalid Vault directory".into());
         }
+        let target = self.resolve_entry(&relative)?;
+        if !target.is_dir() {
+            return Err("Invalid Vault directory".into());
+        }
+        fs::remove_dir_all(target).map_err(|error| format!("failed to delete note folder: {error}"))
     }
 
     pub fn store_attachment(
@@ -501,7 +511,7 @@ impl QuickNoteVault {
         if data.is_empty() || data.len() as u64 > MAX_ATTACHMENT_BYTES {
             return Err("Attachment exceeds 20 MB limit".into());
         }
-        let directory = self.root.join("attachments");
+        let directory = self.resolve("attachments")?;
         fs::create_dir_all(&directory)
             .map_err(|error| format!("failed to create attachment folder: {error}"))?;
         let name = format!(
@@ -562,24 +572,19 @@ impl QuickNoteVault {
     }
 
     fn resolve(&self, relative: &str) -> Result<PathBuf, String> {
-        let target = if relative.is_empty() {
-            self.root.clone()
-        } else {
-            self.root.join(relative)
-        };
-        let root = self
-            .root
-            .canonicalize()
-            .unwrap_or_else(|_| self.root.clone());
-        if target.exists() {
-            let canonical = target
-                .canonicalize()
-                .map_err(|error| format!("invalid quick note path: {error}"))?;
-            if !canonical.starts_with(&root) {
+        // Check existing ancestors even when the final entry has yet to be created.
+        let mut target = self.root.clone();
+        for part in Path::new(relative).components() {
+            let std::path::Component::Normal(name) = part else {
                 return Err("Invalid Vault path".into());
+            };
+            target.push(name);
+            match target.symlink_metadata() {
+                Ok(info) if info.is_symlink() => return Err("Invalid Vault path".into()),
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("invalid quick note path: {error}")),
             }
-        } else if !target.starts_with(&self.root) {
-            return Err("Invalid Vault path".into());
         }
         Ok(target)
     }
@@ -600,11 +605,7 @@ fn serialize_note(metadata: &QuickNoteMetadata, content: &str) -> Result<String,
         yaml_scalar(&metadata.created_at),
         yaml_scalar(&metadata.modified_at)
     );
-    let separator = if content.is_empty() || content.starts_with('\n') {
-        ""
-    } else {
-        "\n"
-    };
+    let separator = if content.is_empty() { "" } else { "\n" };
     // The reader limits the entire file. Check before creating or replacing it.
     let header = format!("---\n{yaml}\n---{separator}");
     if (header.len() + content.len()) as u64 > MAX_DOCUMENT_BYTES {
@@ -862,7 +863,11 @@ fn normalize_directory(value: &str, allow_root: bool) -> Result<String, String> 
         return Ok(String::new());
     }
     let normalized = normalize_entry(value)?;
-    if is_note_file(&normalized) {
+    if is_note_file(&normalized)
+        || normalized
+            .split('/')
+            .any(|part| part.eq_ignore_ascii_case("attachments"))
+    {
         return Err("Invalid Vault directory".into());
     }
     Ok(normalized)
@@ -1215,6 +1220,72 @@ mod tests {
         std::os::unix::fs::symlink(".", dir.path().join("loop")).unwrap();
         assert_eq!(vault.note_files().unwrap().len(), 1);
         assert!(vault.directories(false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn note_round_trip_preserves_leading_blank_lines_and_crlf() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(dir.path().to_owned()).unwrap();
+        for content in ["", "\n", "\n## title\n", "\n\nindented", "\r\nfirst\r\n"] {
+            let note = vault
+                .create_with_content(NewQuickNote {
+                    title: "Copy",
+                    parent: "Work",
+                    content,
+                    syntax: "text/markdown",
+                    font_name: "Mono",
+                    font_size: 14,
+                    line_wrap: true,
+                })
+                .unwrap();
+            assert_eq!(note.content, content);
+            assert_eq!(vault.save(&note).unwrap().content, content);
+        }
+    }
+
+    #[test]
+    fn folder_removal_requires_the_exact_existing_non_reserved_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(dir.path().to_owned()).unwrap();
+        for folder in ["Work/A", "Work/AB", "attachments", ".git", "file.md"] {
+            fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        fs::write(dir.path().join("Work/A/a.md"), "body").unwrap();
+        for invalid in [
+            "",
+            ".",
+            "../Work",
+            "./Work",
+            ".git",
+            "attachments",
+            "Work/",
+            "Work/A/a.md",
+            "missing",
+        ] {
+            assert!(vault.delete_folder(invalid).is_err(), "{invalid}");
+        }
+        assert!(vault.delete_entry("file.md").is_err());
+        assert!(vault.create_folder("attachments").is_err());
+        assert!(vault.create("lost", "attachments", "", 14, true).is_err());
+        vault.delete_folder("Work/A").unwrap();
+        assert!(!dir.path().join("Work/A").exists());
+        assert!(dir.path().join("Work/AB").is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_linked_parents_for_creating_exporting_and_removing_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = QuickNoteVault::open(dir.path().to_owned()).unwrap();
+        fs::create_dir_all(dir.path().join("Work/A")).unwrap();
+        fs::write(dir.path().join("Work/A/note.md"), "keep").unwrap();
+        std::os::unix::fs::symlink("Work", dir.path().join("link")).unwrap();
+        assert!(vault.create("note", "link/new", "", 14, true).is_err());
+        assert!(vault.create_folder("link/folder").is_err());
+        assert!(vault.read("link/A/note.md").is_err());
+        assert!(vault.delete_folder("link/A").is_err());
+        assert_eq!(vault.read("Work/A/note.md").unwrap().content, "keep");
+        assert!(!dir.path().join("Work/new").exists());
     }
 
     #[test]

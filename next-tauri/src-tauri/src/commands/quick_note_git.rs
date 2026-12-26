@@ -3,20 +3,15 @@ use std::{fs, path::Path, process::Command};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
+use super::vault::{
+    VaultGitManager, diff_vault_files, ensure_gitignore, git_commit_message, parse_branch,
+    parse_counter, parse_porcelain_z, same_worktree, validate_git_relative_path,
+    validate_git_remote, vault_git_command,
+};
 use crate::contracts::error::AppResult;
+use crate::contracts::vault::{VaultGitChange, VaultGitDiffInput, VaultGitDiffResult};
 
-const DEFAULT_GITIGNORE: &str = ".DS_Store\n.idea/\n.vscode/\n*.tmp\n.migrated-from-db\n";
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickNoteGitChange {
-    pub path: String,
-    pub original_path: Option<String>,
-    pub status: String,
-    pub conflict: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickNoteGitStatus {
     pub available: bool,
@@ -25,7 +20,7 @@ pub struct QuickNoteGitStatus {
     pub remote: String,
     pub ahead: u32,
     pub behind: u32,
-    pub changes: Vec<QuickNoteGitChange>,
+    pub changes: Vec<VaultGitChange>,
     pub conflicts: u32,
     pub merging: bool,
     pub operation: String,
@@ -58,30 +53,6 @@ pub struct QuickNoteGitActionResult {
     pub message: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickNoteGitDiffInput {
-    pub path: Option<String>,
-    pub commit: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickNoteGitDiffFile {
-    pub path: String,
-    pub original_path: Option<String>,
-    pub status: String,
-    pub before: String,
-    pub after: String,
-    pub preview: String,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickNoteGitDiffResult {
-    pub files: Vec<QuickNoteGitDiffFile>,
-}
-
 impl Default for QuickNoteGitStatus {
     fn default() -> Self {
         Self {
@@ -100,15 +71,32 @@ impl Default for QuickNoteGitStatus {
 }
 
 #[tauri::command]
-pub fn quick_note_git_status(app: tauri::AppHandle) -> AppResult<QuickNoteGitStatus> {
-    let vault = super::quick_note_files::open_vault(&app)?;
-    Ok(git_status(vault.root())?)
+pub async fn quick_note_git_status(
+    app: tauri::AppHandle,
+    expected_workspace: String,
+) -> AppResult<QuickNoteGitStatus> {
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &expected_workspace)?;
+    run_worker(move || git_status(vault.root())).await
 }
 
 #[tauri::command]
-pub fn quick_note_git_history(app: tauri::AppHandle) -> AppResult<Vec<QuickNoteGitCommit>> {
-    let vault = super::quick_note_files::open_vault(&app)?;
-    let root = vault.root();
+pub async fn quick_note_git_history(
+    app: tauri::AppHandle,
+    expected_workspace: String,
+) -> AppResult<Vec<QuickNoteGitCommit>> {
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &expected_workspace)?;
+    run_worker(move || git_history(vault.root())).await
+}
+
+async fn run_worker<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> AppResult<T> {
+    Ok(tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| format!("Quick Note Git task failed: {error}"))??)
+}
+
+fn git_history(root: &Path) -> Result<Vec<QuickNoteGitCommit>, String> {
     if !git_status(root)?.repository {
         return Ok(Vec::new());
     }
@@ -117,7 +105,7 @@ pub fn quick_note_git_history(app: tauri::AppHandle) -> AppResult<Vec<QuickNoteG
         &[
             "log",
             "-n",
-            "40",
+            "50",
             "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s",
         ],
     )?;
@@ -128,288 +116,38 @@ pub fn quick_note_git_history(app: tauri::AppHandle) -> AppResult<Vec<QuickNoteG
 }
 
 #[tauri::command]
-pub fn quick_note_git_diff(
+pub async fn quick_note_git_diff(
     app: tauri::AppHandle,
-    input: QuickNoteGitDiffInput,
-) -> AppResult<QuickNoteGitDiffResult> {
-    let vault = super::quick_note_files::open_vault(&app)?;
-    Ok(diff_files(vault.root(), &input)?)
-}
-
-fn diff_files(
-    root: &Path,
-    input: &QuickNoteGitDiffInput,
-) -> Result<QuickNoteGitDiffResult, String> {
-    if let Some(commit) = input
-        .commit
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        validate_commit(commit)?;
-        let parent = run_git(root, &["rev-parse", "--verify", &format!("{commit}^")])?;
-        let parent_ref = parent
-            .status
-            .success()
-            .then(|| String::from_utf8_lossy(&parent.stdout).trim().to_string());
-        let listed = if let Some(parent_ref) = &parent_ref {
-            run_git(
-                root,
-                &[
-                    "diff",
-                    "--name-status",
-                    "-z",
-                    "-M",
-                    "-C",
-                    parent_ref,
-                    commit,
-                ],
-            )?
-        } else {
-            run_git(
-                root,
-                &[
-                    "diff-tree",
-                    "--root",
-                    "--no-commit-id",
-                    "--name-status",
-                    "-z",
-                    "-r",
-                    "-M",
-                    "-C",
-                    commit,
-                ],
-            )?
-        };
-        if !listed.status.success() {
-            return Err(command_text(&listed));
-        }
-        let changes = parse_name_status(&String::from_utf8_lossy(&listed.stdout));
-        let mut files = Vec::new();
-        for change in changes {
-            let before = if let Some(parent_ref) = &parent_ref {
-                read_blob(
-                    root,
-                    parent_ref,
-                    change.original_path.as_deref().unwrap_or(&change.path),
-                )
-            } else {
-                ContentPreview::missing()
-            };
-            let after = read_blob(root, commit, &change.path);
-            files.push(build_diff_file(change, before, after));
-        }
-        return Ok(QuickNoteGitDiffResult { files });
-    }
-    if let Some(path) = input
-        .path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        let path = validate_git_path(path)?;
-        let status = git_status(root)?;
-        let mut files = Vec::new();
-        for change in status
-            .changes
-            .into_iter()
-            .filter(|change| change.path == path)
-        {
-            let before_path = change
-                .original_path
-                .clone()
-                .unwrap_or_else(|| change.path.clone());
-            let before = if change.status.contains('?') {
-                ContentPreview::missing()
-            } else {
-                read_blob(root, "HEAD", &before_path)
-            };
-            let after = if change.status.contains('D') {
-                ContentPreview::missing()
-            } else {
-                read_worktree(root, &change.path)
-            };
-            files.push(build_diff_file(change, before, after));
-        }
-        return Ok(QuickNoteGitDiffResult { files });
-    }
-    Ok(QuickNoteGitDiffResult { files: Vec::new() })
-}
-
-struct ContentPreview {
-    text: String,
-    state: &'static str,
-}
-
-impl ContentPreview {
-    fn missing() -> Self {
-        Self {
-            text: String::new(),
-            state: "text",
-        }
-    }
-    fn binary() -> Self {
-        Self {
-            text: String::new(),
-            state: "binary",
-        }
-    }
-    fn too_large() -> Self {
-        Self {
-            text: String::new(),
-            state: "too-large",
-        }
-    }
-}
-
-fn read_blob(root: &Path, revision: &str, path: &str) -> ContentPreview {
-    let spec = format!("{revision}:{path}");
-    let Ok(size_output) = run_git(root, &["cat-file", "-s", &spec]) else {
-        return ContentPreview::missing();
-    };
-    if !size_output.status.success() {
-        return ContentPreview::missing();
-    }
-    let size: u64 = String::from_utf8_lossy(&size_output.stdout)
-        .trim()
-        .parse()
-        .unwrap_or(0);
-    if size > 512 * 1024 {
-        return ContentPreview::too_large();
-    }
-    let Ok(content) = run_git(root, &["cat-file", "blob", &spec]) else {
-        return ContentPreview::missing();
-    };
-    if !content.status.success() {
-        return ContentPreview::missing();
-    }
-    preview_bytes(&content.stdout)
-}
-
-fn read_worktree(root: &Path, path: &str) -> ContentPreview {
-    let target = root.join(path);
-    let Ok(metadata) = fs::metadata(&target) else {
-        return ContentPreview::missing();
-    };
-    if !metadata.is_file() {
-        return ContentPreview::binary();
-    }
-    if metadata.len() > 512 * 1024 {
-        return ContentPreview::too_large();
-    }
-    fs::read(&target)
-        .map(|bytes| preview_bytes(&bytes))
-        .unwrap_or_else(|_| ContentPreview::missing())
-}
-
-fn preview_bytes(bytes: &[u8]) -> ContentPreview {
-    if bytes.contains(&0) {
-        ContentPreview::binary()
-    } else {
-        ContentPreview {
-            text: String::from_utf8_lossy(bytes).into_owned(),
-            state: "text",
-        }
-    }
-}
-
-fn build_diff_file(
-    change: QuickNoteGitChange,
-    before: ContentPreview,
-    after: ContentPreview,
-) -> QuickNoteGitDiffFile {
-    let preview = if before.state == "binary" || after.state == "binary" {
-        "binary"
-    } else if before.state == "too-large" || after.state == "too-large" {
-        "too-large"
-    } else {
-        "text"
-    };
-    QuickNoteGitDiffFile {
-        before: if preview == "text" {
-            before.text
-        } else {
-            String::new()
-        },
-        after: if preview == "text" {
-            after.text
-        } else {
-            String::new()
-        },
-        preview: preview.into(),
-        path: change.path,
-        original_path: change.original_path,
-        status: change.status,
-    }
-}
-
-fn parse_name_status(output: &str) -> Vec<QuickNoteGitChange> {
-    let records: Vec<&str> = output.split('\0').collect();
-    let mut changes = Vec::new();
-    let mut index = 0;
-    while index < records.len() {
-        let record = records[index];
-        index += 1;
-        if record.is_empty() {
-            continue;
-        }
-        let (status, inline_path) = record.split_once('\t').unwrap_or((record, ""));
-        let renamed = status.starts_with('R') || status.starts_with('C');
-        let original_path = if renamed {
-            let value = if inline_path.is_empty() {
-                take_record(&records, &mut index)
-            } else {
-                inline_path
-            };
-            Some(value.to_string()).filter(|value| !value.is_empty())
-        } else {
-            None
-        };
-        let path = if renamed || inline_path.is_empty() {
-            take_record(&records, &mut index)
-        } else {
-            inline_path
-        };
-        if path.is_empty() {
-            continue;
-        }
-        changes.push(QuickNoteGitChange {
-            path: path.to_string(),
-            original_path,
-            status: status.to_string(),
-            conflict: false,
-        });
-    }
-    changes
-}
-
-fn take_record<'a>(records: &[&'a str], index: &mut usize) -> &'a str {
-    let value = records.get(*index).copied().unwrap_or("");
-    if *index < records.len() {
-        *index += 1;
-    }
-    value
+    input: VaultGitDiffInput,
+    expected_workspace: String,
+) -> AppResult<VaultGitDiffResult> {
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &expected_workspace)?;
+    Ok(diff_vault_files(vault.root(), &input).await?)
 }
 
 #[tauri::command]
-pub fn quick_note_git_action(
+pub async fn quick_note_git_action(
+    manager: tauri::State<'_, VaultGitManager>,
     app: tauri::AppHandle,
     settings: tauri::State<'_, crate::repositories::settings::SettingsRepository>,
     input: QuickNoteGitActionInput,
+    expected_workspace: String,
 ) -> AppResult<QuickNoteGitActionResult> {
-    let vault = super::quick_note_files::open_vault(&app)?;
-    let username = settings.snapshot().vault.git_username;
+    let snapshot = settings.snapshot();
+    super::quick_note_files::check_workspace(&snapshot, Some(&expected_workspace))?;
+    let root = super::quick_note_files::vault_root(&app, &snapshot)?;
+    let username = snapshot.vault.git_username;
     let runtime = app
         .path()
         .app_data_dir()
         .ok()
         .map(|path| path.join("runtime"));
-    Ok(perform_action(
-        vault.root(),
-        &input,
-        &username,
-        runtime.as_deref(),
-    )?)
+    let write = manager.begin_write(&root)?;
+    run_worker(move || {
+        let _write = write;
+        perform_action(&root, &input, &username, runtime.as_deref())
+    })
+    .await
 }
 
 fn perform_action(
@@ -494,11 +232,7 @@ fn initialize(root: &Path) -> Result<QuickNoteGitActionResult, String> {
     if !initialized.status.success() {
         return Ok(failure_output(&initialized));
     }
-    let ignore = root.join(".gitignore");
-    if !ignore.exists() {
-        fs::write(&ignore, DEFAULT_GITIGNORE)
-            .map_err(|error| format!("failed to write gitignore: {error}"))?;
-    }
+    ensure_gitignore(root)?;
     let status = git_status(root)?;
     if status.changes.is_empty() {
         return Ok(success(command_text(&initialized).trim()));
@@ -507,7 +241,7 @@ fn initialize(root: &Path) -> Result<QuickNoteGitActionResult, String> {
 }
 
 fn configure_remote(root: &Path, remote: &str) -> Result<QuickNoteGitActionResult, String> {
-    let remote = validate_remote(remote)?;
+    let remote = validate_git_remote(remote)?;
     let exists = run_git(root, &["remote", "get-url", "origin"])?
         .status
         .success();
@@ -530,10 +264,7 @@ fn commit(
     message: Option<&str>,
     username: &str,
 ) -> Result<QuickNoteGitActionResult, String> {
-    let message = message.unwrap_or("").trim();
-    if message.is_empty() || message.len() > 300 || message.contains(['\n', '\r']) {
-        return Err("Commit message is required".into());
-    }
+    let message = git_commit_message(message.unwrap_or(""))?;
     let status = git_status(root)?;
     if status.merging || status.conflicts > 0 {
         return Ok(failure(
@@ -569,7 +300,7 @@ fn pull(
 }
 
 fn discard(root: &Path, path: Option<&str>) -> Result<QuickNoteGitActionResult, String> {
-    let path = validate_git_path(path.unwrap_or(""))?;
+    let path = validate_git_relative_path(path.unwrap_or(""))?;
     let status = git_status(root)?;
     let Some(change) = status.changes.iter().find(|change| change.path == path) else {
         return Ok(success("No changes to discard"));
@@ -607,7 +338,7 @@ fn resolve_conflict(
     path: Option<&str>,
     strategy: Option<&str>,
 ) -> Result<QuickNoteGitActionResult, String> {
-    let path = validate_git_path(path.unwrap_or(""))?;
+    let path = validate_git_relative_path(path.unwrap_or(""))?;
     let strategy = match strategy {
         Some("ours" | "theirs") => strategy.unwrap_or_default(),
         _ => return Err("Invalid conflict strategy".into()),
@@ -659,17 +390,7 @@ fn git_status(root: &Path) -> Result<QuickNoteGitStatus, String> {
         return Ok(QuickNoteGitStatus::default());
     }
     let top = run_git(root, &["rev-parse", "--show-toplevel"])?;
-    if !top.status.success() {
-        return Ok(QuickNoteGitStatus {
-            available: true,
-            ..QuickNoteGitStatus::default()
-        });
-    }
-    let root_real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let top_real = Path::new(String::from_utf8_lossy(&top.stdout).trim())
-        .canonicalize()
-        .unwrap_or_default();
-    if root_real != top_real {
+    if !top.status.success() || !same_worktree(root, &top.stdout) {
         return Ok(QuickNoteGitStatus {
             available: true,
             ..QuickNoteGitStatus::default()
@@ -776,12 +497,8 @@ fn run_git_with_env(
     args: &[&str],
     env: &[(&str, &str)],
 ) -> Result<std::process::Output, String> {
-    let mut command = Command::new("git");
-    command
-        .args(args)
-        .current_dir(root)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(std::process::Stdio::null());
+    let mut command = vault_git_command(root);
+    command.args(args);
     for (key, value) in env {
         command.env(key, value);
     }
@@ -885,42 +602,14 @@ fn command_text(output: &std::process::Output) -> String {
         text.push_str(stderr.trim());
     }
     if text.len() > 1024 * 1024 {
-        text.truncate(1024 * 1024);
+        let mut end = 1024 * 1024;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
         text.push_str("\n… output truncated …");
     }
     text
-}
-
-fn parse_porcelain_z(output: &str) -> (String, Vec<QuickNoteGitChange>) {
-    let mut records = output.split('\0');
-    let branch_line = records.next().unwrap_or_default().to_string();
-    let records: Vec<&str> = records.collect();
-    let mut changes = Vec::new();
-    let mut index = 0;
-    while index < records.len() {
-        let record = records[index];
-        index += 1;
-        if record.len() < 4 {
-            continue;
-        }
-        let status = record[..2].to_string();
-        let path = record[3..].to_string();
-        let renamed = status.contains('R') || status.contains('C');
-        let original_path = if renamed {
-            let value = take_record(&records, &mut index);
-            Some(value.to_string()).filter(|value| !value.is_empty())
-        } else {
-            None
-        };
-        let conflict = status.contains('U') || status == "AA" || status == "DD";
-        changes.push(QuickNoteGitChange {
-            path,
-            original_path,
-            status,
-            conflict,
-        });
-    }
-    (branch_line, changes)
 }
 
 fn parse_history(output: &str) -> Vec<QuickNoteGitCommit> {
@@ -937,78 +626,6 @@ fn parse_history(output: &str) -> Vec<QuickNoteGitCommit> {
             })
         })
         .collect()
-}
-
-fn parse_branch(header: &str) -> String {
-    let value = header.strip_prefix("## ").unwrap_or(header);
-    if let Some(branch) = value.strip_prefix("No commits yet on ") {
-        return branch.trim().to_string();
-    }
-    value
-        .split("...")
-        .next()
-        .unwrap_or_default()
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_string()
-}
-
-fn parse_counter(header: &str, marker: &str) -> u32 {
-    header
-        .find(marker)
-        .and_then(|start| {
-            header[start + marker.len()..]
-                .split(|character: char| !character.is_ascii_digit())
-                .next()
-        })
-        .and_then(|value| value.parse().ok())
-        .unwrap_or_default()
-}
-
-fn validate_git_path(value: &str) -> Result<&str, String> {
-    if value.is_empty()
-        || value.len() > 2048
-        || value.starts_with('/')
-        || value.contains('\\')
-        || value.contains('\0')
-        || value
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        return Err("invalid quick note git path".into());
-    }
-    Ok(value)
-}
-
-fn validate_commit(value: &str) -> Result<(), String> {
-    if value.len() < 4
-        || value.len() > 64
-        || !value.chars().all(|character| character.is_ascii_hexdigit())
-    {
-        return Err("invalid quick note git commit".into());
-    }
-    Ok(())
-}
-
-fn validate_remote(value: &str) -> Result<String, String> {
-    let remote = value.trim();
-    if remote.is_empty() {
-        return Ok(String::new());
-    }
-    if remote.len() > 2048
-        || remote.contains(['\r', '\n', '\0'])
-        || !(remote.starts_with("https://")
-            || remote.starts_with("http://")
-            || remote.starts_with("ssh://")
-            || remote.starts_with("git://")
-            || remote.starts_with("git@")
-            || remote.starts_with("file://"))
-    {
-        return Err("invalid quick note git remote".into());
-    }
-    Ok(remote.to_string())
 }
 
 #[cfg(test)]
@@ -1038,9 +655,8 @@ mod tests {
         if !git_available() {
             return;
         }
-        let root = std::env::temp_dir().join(format!("mootool-checkpoint-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).expect("checkpoint directory");
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().to_path_buf();
         fs::write(root.join("note.md"), "hello\n").expect("note");
         let first =
             automatic_checkpoint(&root, "Create Quick Note", "", None).expect("first checkpoint");
@@ -1069,12 +685,12 @@ mod tests {
             skipped.message,
             "Merge/rebase in progress; checkpoint skipped"
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn parses_commit_name_status() {
-        let changes = parse_name_status("M\0Work/API ideas.md\0R100\0old.md\0new.md\0");
+        let changes =
+            super::super::vault::parse_name_status("M\0Work/API ideas.md\0R100\0old.md\0new.md\0");
         assert_eq!(changes[0].path, "Work/API ideas.md");
         assert_eq!(changes[1].original_path.as_deref(), Some("old.md"));
         assert_eq!(changes[1].path, "new.md");

@@ -71,6 +71,8 @@ export function sameQuickNote(note: QuickNote, other: QuickNote | undefined): bo
 }
 
 export interface CreateQuickNoteInput {
+  content?: string
+  syntax?: QuickNoteSyntax
   title: string
   parentPath: string
   fontName: string
@@ -162,19 +164,19 @@ export interface LocalDataApi {
   ensureNoteWorkspaceDocument(workspace: string): Promise<QuickNote | null>
   watchNotes(onChange: () => void): Promise<() => void>
   saveNote(note: QuickNote, expectedWorkspace?: string, expectedNote?: QuickNote): Promise<QuickNote>
-  createNote(input: CreateQuickNoteInput): Promise<QuickNote>
+  createNote(input: CreateQuickNoteInput, expectedWorkspace: string): Promise<QuickNote>
   duplicateNote(relativePath: string, expectedWorkspace: string): Promise<QuickNote>
   moveNoteEntry(relativePath: string, targetDirectory: string, expectedWorkspace: string): Promise<QuickNote>
   renameNoteEntry(relativePath: string, name: string, expectedWorkspace: string): Promise<QuickNote>
-  deleteNote(id: string): Promise<boolean>
-  revealNoteEntry(relativePath: string): Promise<void>
-  exportNotes(directory: string, relativePaths: string[]): Promise<number>
-  openNoteVault(): Promise<void>
+  deleteNote(expectedNote: QuickNote, expectedWorkspace: string): Promise<boolean>
+  revealNoteEntry(relativePath: string, expectedWorkspace: string): Promise<void>
+  exportNotes(relativePaths: string[], expectedWorkspace: string): Promise<number | null>
+  openNoteVault(expectedWorkspace: string): Promise<void>
   openNoteLink(href: string): Promise<void>
   listNoteFolders(): Promise<QuickNoteFolder[]>
-  saveNoteFolder(folder: QuickNoteFolder): Promise<QuickNoteFolder>
+  saveNoteFolder(folder: QuickNoteFolder, expectedWorkspace: string): Promise<QuickNoteFolder>
   renameNoteFolder(path: string, nextPath: string, updatedAt: number, expectedWorkspace: string): Promise<QuickNoteFolder[]>
-  deleteNoteFolder(path: string): Promise<number>
+  deleteNoteFolder(path: string, expectedWorkspace: string): Promise<number>
   listToolFavorites(toolId: string): Promise<ToolFavorite[]>
   saveToolFavorite(favorite: ToolFavorite): Promise<ToolFavorite>
   deleteToolFavorite(id: string): Promise<boolean>

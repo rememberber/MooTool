@@ -11,9 +11,9 @@ use tauri::{Emitter, Manager};
 use crate::{
     contracts::error::AppResult,
     contracts::local_data::{
-        BoardMessage, FavoriteFolder, FuncHistoryRecord, HostProfile, NamedFavorite, QuickNote,
-        QuickNoteAttachmentDataRequest, QuickNoteAttachmentImportRequest, QuickNoteFolder,
-        SaveFuncHistoryInput, SaveHostProfileInput, SaveNamedFavoriteInput,
+        BoardMessage, CreateQuickNoteInput, FavoriteFolder, FuncHistoryRecord, HostProfile,
+        NamedFavorite, QuickNote, QuickNoteAttachmentDataRequest, QuickNoteAttachmentImportRequest,
+        QuickNoteFolder, SaveFuncHistoryInput, SaveHostProfileInput, SaveNamedFavoriteInput,
         SaveTranslationWordInput, SystemHostsFile, ToolFavorite, TranslationHistory,
         TranslationWord,
     },
@@ -79,21 +79,11 @@ pub fn save_quick_note(
 pub fn create_quick_note(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
-    title: String,
-    parent_path: String,
-    font_name: String,
-    font_size: u16,
-    line_wrap: bool,
+    input: CreateQuickNoteInput,
+    expected_workspace: String,
 ) -> AppResult<QuickNote> {
-    let saved = super::quick_note_files::create_note(
-        &app,
-        &repository,
-        &title,
-        &parent_path,
-        &font_name,
-        font_size,
-        line_wrap,
-    )?;
+    let saved =
+        super::quick_note_files::create_note(&app, &repository, &expected_workspace, input)?;
     emit_changed(&app, "quick-note")?;
     Ok(saved)
 }
@@ -154,8 +144,8 @@ pub fn move_quick_note_entry(
 }
 
 #[tauri::command]
-pub fn open_quick_note_vault(app: tauri::AppHandle) -> AppResult<()> {
-    let vault = super::quick_note_files::open_vault(&app)?;
+pub fn open_quick_note_vault(app: tauri::AppHandle, expected_workspace: String) -> AppResult<()> {
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &expected_workspace)?;
     let path = vault.root();
     if cfg!(target_os = "windows") {
         std::process::Command::new("explorer")
@@ -178,67 +168,51 @@ pub fn open_quick_note_vault(app: tauri::AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn export_quick_note_files(
+pub async fn export_quick_note_files(
     app: tauri::AppHandle,
-    directory: String,
+    caller: tauri::Webview,
+    expected_workspace: String,
     relative_paths: Vec<String>,
-) -> AppResult<usize> {
-    let count = super::quick_note_files::export_quick_note_files(
-        &app,
-        std::path::Path::new(directory.trim()),
-        &relative_paths,
-    )?;
-    Ok(count)
+) -> AppResult<Option<usize>> {
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &expected_workspace)?;
+    let batch = super::vault_export::ExportBatch::prepare(relative_paths, |path| {
+        let note = vault.read(path)?;
+        Ok((
+            note.content,
+            Some(crate::repositories::quick_note_vault::extension_for_syntax(
+                &note.metadata.syntax,
+            )),
+        ))
+    })?;
+    Ok(batch.choose_and_write(&caller, || {
+        let settings = app.state::<SettingsRepository>().snapshot();
+        super::quick_note_files::check_workspace(&settings, Some(&expected_workspace))
+    })?)
 }
 
 #[tauri::command]
-pub fn reveal_quick_note_entry(app: tauri::AppHandle, relative_path: String) -> AppResult<()> {
-    let vault = super::quick_note_files::open_vault(&app)?;
-    let resolved = if let Ok(target) = vault.resolve_entry(&relative_path) {
-        target
-    } else {
-        let file = vault
-            .note_files()?
-            .into_iter()
-            .find(|file| file.metadata.id == relative_path || file.relative_path == relative_path)
-            .ok_or_else(|| "Vault entry does not exist".to_string())?;
-        vault.resolve_entry(&file.relative_path)?
-    };
-    reveal_in_file_manager(&resolved)
-}
-
-fn reveal_in_file_manager(path: &std::path::Path) -> AppResult<()> {
-    let target = path.to_string_lossy().to_string();
-    let mut command = if cfg!(target_os = "macos") {
-        let mut command = std::process::Command::new("open");
-        command.args(["-R", &target]);
-        command
-    } else if cfg!(target_os = "windows") {
-        let mut command = std::process::Command::new("explorer");
-        command.arg(format!("/select,{target}"));
-        command
-    } else {
-        let mut command = std::process::Command::new("xdg-open");
-        command.arg(path.parent().unwrap_or(path));
-        command
-    };
-    let status = command
-        .status()
-        .map_err(|error| format!("failed to reveal vault entry: {error}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("failed to reveal vault entry: {status}").into())
-    }
+pub fn reveal_quick_note_entry(
+    app: tauri::AppHandle,
+    relative_path: String,
+    expected_workspace: String,
+) -> AppResult<()> {
+    let vault = super::quick_note_files::open_vault_in_workspace(&app, &expected_workspace)?;
+    super::vault::reveal_path(&vault.resolve_entry(&relative_path)?)
 }
 
 #[tauri::command]
 pub fn delete_quick_note(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
-    id: String,
+    expected_note: QuickNote,
+    expected_workspace: String,
 ) -> AppResult<bool> {
-    let deleted = super::quick_note_files::delete_note(&app, &repository, &id)?;
+    let deleted = super::quick_note_files::delete_note(
+        &app,
+        &repository,
+        &expected_workspace,
+        &expected_note,
+    )?;
     if deleted {
         emit_changed(&app, "quick-note")?;
     }
@@ -263,8 +237,10 @@ pub fn save_quick_note_folder(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     folder: QuickNoteFolder,
+    expected_workspace: String,
 ) -> AppResult<QuickNoteFolder> {
-    let saved = super::quick_note_files::save_folder(&app, &repository, folder)?;
+    let saved =
+        super::quick_note_files::save_folder(&app, &repository, folder, &expected_workspace)?;
     emit_changed(&app, "quick-note-folder")?;
     Ok(saved)
 }
@@ -295,8 +271,15 @@ pub fn delete_quick_note_folder(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     path: String,
+    expected_workspace: String,
 ) -> AppResult<usize> {
-    let moved = super::quick_note_files::delete_folder(&app, &repository, &path, now_millis())?;
+    let moved = super::quick_note_files::delete_folder(
+        &app,
+        &repository,
+        &path,
+        now_millis(),
+        &expected_workspace,
+    )?;
     emit_changed(&app, "quick-note-folder")?;
     Ok(moved)
 }

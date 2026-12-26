@@ -11,12 +11,17 @@ use tauri::{Emitter, EventTarget, Manager};
 use crate::{
     contracts::tool_webview::ManagedToolId,
     contracts::{
-        local_data::{QuickNote, QuickNoteFolder},
+        local_data::{
+            CreateQuickNoteInput, QuickNote, QuickNoteFolder, validate_note_folder_path,
+            validate_note_id,
+        },
         settings::AppSettings,
     },
     repositories::{
         local_data::LocalDataRepository,
-        quick_note_vault::{QuickNoteFile, QuickNoteMetadata, QuickNoteVault, is_note_file},
+        quick_note_vault::{
+            NewQuickNote, QuickNoteFile, QuickNoteMetadata, QuickNoteVault, is_note_file,
+        },
         settings::{SettingsRepository, vault_active_files::VaultKind},
         vault::{VaultWatch, watch_directory},
         vault_filter::VaultFilter,
@@ -240,7 +245,10 @@ pub(super) fn workspace_key(settings: &AppSettings) -> String {
     }
 }
 
-fn check_workspace(settings: &AppSettings, expected: Option<&str>) -> Result<(), String> {
+pub(super) fn check_workspace(
+    settings: &AppSettings,
+    expected: Option<&str>,
+) -> Result<(), String> {
     let Some(expected) = expected else {
         return Ok(());
     };
@@ -291,14 +299,22 @@ fn ensure_starter_note(
 pub fn create_note(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
-    title: &str,
-    parent: &str,
-    font_name: &str,
-    font_size: u16,
-    line_wrap: bool,
+    expected_workspace: &str,
+    input: CreateQuickNoteInput,
 ) -> Result<QuickNote, String> {
-    let vault = open_vault_with_migration(app, sqlite)?;
-    let saved = vault.create(title, parent, font_name, font_size, line_wrap)?;
+    let settings = app.state::<SettingsRepository>().snapshot();
+    check_workspace(&settings, Some(expected_workspace))?;
+    validate_note_folder_path(&input.parent_path, true)?;
+    let vault = open_vault_for_settings(app, sqlite, &settings)?;
+    let saved = vault.create_with_content(NewQuickNote {
+        title: &input.title,
+        parent: &input.parent_path,
+        font_name: &input.font_name,
+        font_size: input.font_size,
+        line_wrap: input.line_wrap,
+        syntax: &file_syntax(&input.syntax),
+        content: &input.content,
+    })?;
     let mapped = note_from_file(saved);
     sqlite.save_note(mapped.clone())?;
     Ok(mapped)
@@ -360,23 +376,21 @@ pub fn move_note_entry(
 pub fn delete_note(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
-    id: &str,
+    expected_workspace: &str,
+    expected_note: &QuickNote,
 ) -> Result<bool, String> {
-    let vault = open_vault_with_migration(app, sqlite)?;
-    let existing = vault
-        .note_files()?
-        .into_iter()
-        .find(|file| file_matches_note(file, id, id));
-    let removed_file = existing.is_some();
-    let attachments = existing
-        .as_ref()
-        .map(|file| attachment_references(&file.content))
-        .unwrap_or_default();
-    if let Some(existing) = existing {
-        vault.delete_entry(&existing.relative_path)?;
-    }
-    remove_unreferenced_attachments(&vault, &attachments)?;
-    Ok(sqlite.delete_note(id)? || removed_file)
+    let vault = open_vault_in_workspace(app, expected_workspace)?;
+    delete_expected_note(&vault, expected_note)?;
+    sqlite.delete_note(&expected_note.id)?;
+    Ok(true)
+}
+
+fn delete_expected_note(vault: &QuickNoteVault, expected: &QuickNote) -> Result<(), String> {
+    validate_note_id(&expected.id)?;
+    let file = read_expected_note(vault, expected)?;
+    let attachments = attachment_references(&file.content);
+    vault.delete_entry(&file.relative_path)?;
+    remove_unreferenced_attachments(vault, &attachments)
 }
 
 pub fn list_folders(
@@ -408,9 +422,10 @@ pub fn save_folder(
     app: &tauri::AppHandle,
     sqlite: &LocalDataRepository,
     folder: QuickNoteFolder,
+    expected_workspace: &str,
 ) -> Result<QuickNoteFolder, String> {
     folder.validate()?;
-    let vault = open_vault(app)?;
+    let vault = open_vault_in_workspace(app, expected_workspace)?;
     vault.create_folder(&folder.path)?;
     sqlite.save_note_folder(folder.clone())?;
     Ok(folder)
@@ -452,8 +467,10 @@ pub fn delete_folder(
     sqlite: &LocalDataRepository,
     path: &str,
     updated_at: i64,
+    expected_workspace: &str,
 ) -> Result<usize, String> {
-    let vault = open_vault(app)?;
+    validate_note_folder_path(path, false)?;
+    let vault = open_vault_in_workspace(app, expected_workspace)?;
     let files = vault.note_files()?;
     let mut attachments = Vec::new();
     let mut removed = 0usize;
@@ -464,14 +481,10 @@ pub fn delete_folder(
             attachments.extend(attachment_references(&file.content));
         }
     }
-    let directory = vault.root().join(path);
-    if directory.exists() {
-        fs::remove_dir_all(&directory)
-            .map_err(|error| format!("failed to delete note folder: {error}"))?;
-    }
-    let deleted = sqlite.delete_note_folder(path, updated_at)?;
+    vault.delete_folder(path)?;
+    sqlite.delete_note_folder(path, updated_at)?;
     remove_unreferenced_attachments(&vault, &attachments)?;
-    Ok(removed.max(deleted))
+    Ok(removed)
 }
 
 fn attachment_references(content: &str) -> Vec<String> {
@@ -755,36 +768,6 @@ fn safe_title(title: &str) -> String {
     }
 }
 
-pub fn export_quick_note_files(
-    app: &tauri::AppHandle,
-    directory: &std::path::Path,
-    relative_paths: &[String],
-) -> Result<usize, String> {
-    if !directory.is_dir() {
-        return Err("Quick Note export directory does not exist".into());
-    }
-    if relative_paths.is_empty() || relative_paths.len() > 500 {
-        return Err("Invalid vault export".into());
-    }
-    let vault = open_vault(app)?;
-    let mut written = 0usize;
-    let mut seen = std::collections::HashSet::new();
-    for relative_path in relative_paths {
-        if !seen.insert(relative_path.clone()) {
-            continue;
-        }
-        let file = vault.read(relative_path)?;
-        super::vault::write_exported_vault_file(
-            directory,
-            &file.relative_path,
-            &file.content,
-            Some(extension_for_syntax(&file.metadata.syntax)),
-        )?;
-        written += 1;
-    }
-    Ok(written)
-}
-
 fn parent_folder(relative_path: &str) -> String {
     match relative_path.rsplit_once('/') {
         Some((folder, _)) => folder.to_string(),
@@ -1008,9 +991,11 @@ Original",
         };
         vault.save(&replacement).expect("replace");
         assert!(read_expected_note(&vault, &expected).is_err());
-        vault
-            .delete_entry(&replacement.relative_path)
-            .expect("delete");
+        assert!(super::delete_expected_note(&vault, &expected).is_err());
+        let changed = note_from_file(vault.read(&replacement.relative_path).unwrap());
+        assert_eq!(changed.content, "External content");
+        super::delete_expected_note(&vault, &changed).unwrap();
+        assert!(super::delete_expected_note(&vault, &changed).is_err());
         assert!(read_expected_note(&vault, &expected).is_err());
     }
 
@@ -1174,42 +1159,42 @@ Original",
             })
             .expect("save");
         let exported = tempfile::tempdir().expect("export");
-        super::super::vault::write_exported_vault_file(
+        super::super::vault_export::write_exported_vault_file(
             exported.path(),
             &saved.relative_path,
             &vault.read(&saved.relative_path).expect("read").content,
             Some(extension_for_syntax(&saved.metadata.syntax)),
         )
         .expect("export note");
-        super::super::vault::write_exported_vault_file(
+        super::super::vault_export::write_exported_vault_file(
             exported.path(),
             "notes/example.md",
             "markdown body",
             Some("md"),
         )
         .expect("markdown");
-        super::super::vault::write_exported_vault_file(
+        super::super::vault_export::write_exported_vault_file(
             exported.path(),
             "notes/legacy.txt",
             "legacy markdown",
             Some("md"),
         )
         .expect("legacy markdown");
-        super::super::vault::write_exported_vault_file(
+        super::super::vault_export::write_exported_vault_file(
             exported.path(),
             "notes/example.JSON",
             "json body",
             Some("json"),
         )
         .expect("json");
-        super::super::vault::write_exported_vault_file(
+        super::super::vault_export::write_exported_vault_file(
             exported.path(),
             "bad/a:b?.txt",
             "sanitized",
             Some("txt"),
         )
         .expect("sanitized");
-        super::super::vault::write_exported_vault_file(
+        super::super::vault_export::write_exported_vault_file(
             exported.path(),
             "Work-API ideas.txt",
             "collision",

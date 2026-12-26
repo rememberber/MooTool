@@ -29,7 +29,6 @@ import {
   X
 } from 'lucide-react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { open } from '@tauri-apps/plugin-dialog'
 import { isolateHistory } from '@codemirror/commands'
 import { EditorState } from '@codemirror/state'
 import { crosshairCursor, rectangularSelection, EditorView } from '@codemirror/view'
@@ -60,7 +59,6 @@ import { FontSelect } from '../../shared/components/FontSelect'
 import { cssFontFamily } from '../../shared/fonts/systemFonts'
 import { ResizableColumns } from '../../shared/ResizableColumns'
 import { WorkspacePanes } from '../../shared/WorkspacePanes'
-import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { useToast } from '../../shared/ToastProvider'
 import { contentFingerprint } from '../../shared/fingerprint'
@@ -69,7 +67,7 @@ import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useOperationRestore } from '../history/operationRestore'
 import { useSettings } from '../settings/SettingsProvider'
-import { recordQuickNoteActivity, setQuickNoteEditorDirty } from '../settings/vaultCheckpoints'
+import { useVaultCheckpoints } from '../settings/vaultCheckpoints'
 import { formatNoteContent, prefixSelectedLines } from './quickNoteEditing'
 import { renderQuickNoteMarkdown, sanitizeQuickNotePreview } from './quickNoteMarkdown'
 import { quickReplaceActionIds, runQuickReplace, type QuickReplaceActionId } from './quickReplace'
@@ -125,7 +123,6 @@ function QuickNoteWorkspace({ treeOpen, replaceOpen, replace, children: [tree, e
 }
 
 export function QuickNoteSurface({ active: toolActive = true }: { active?: boolean }) {
-  const dialog = useDesktopDialog()
   const showToast = useToast()
   const { settings, save, ready: settingsReady } = useSettings()
   const { t, locale } = useLocalizedMessages(quickNoteMessages)
@@ -160,6 +157,8 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
   const quickReplaceButton = useRef<HTMLButtonElement>(null)
   const [createMode, setCreateMode] = useState<'note' | 'folder' | null>(null)
   const [createName, setCreateName] = useState('')
+  const [createError, setCreateError] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<{ path: string; note?: QuickNote; session: number } | null>(null)
   const [entryAction, setEntryAction] = useState<{ mode: 'rename' | 'move'; node: NoteTreeNode; session: number; value: string; error?: string } | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [previousDrafts, setPreviousDrafts] = useState<string[]>([])
@@ -292,7 +291,9 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
     return () => observer.disconnect()
   }, [])
 
-  useEffect(() => { setQuickNoteEditorDirty(dirty) }, [dirty])
+  const recordQuickNoteActivity = useVaultCheckpoints(
+    'quickNote', workspace, settings.vault, !workspaceLoaded || dirty || busy || gitOpen || Boolean(diskConflict || deleteTarget)
+  )
 
   const preserveWorkspaceDraft = useEffectEvent(() => {
     preserveDraft(editorSnapshot.current)
@@ -301,6 +302,10 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
     if (!settingsReady) return
     if (loadedWorkspace.current !== undefined && loadedWorkspace.current !== workspace) {
       preserveWorkspaceDraft()
+      setDeleteTarget(null)
+      setGitOpen(false)
+      setInfoVisible(false)
+      setQuery('')
       setEntryAction(null)
       setCreateMode(null)
       setAttachmentUrls({})
@@ -346,7 +351,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
     if (!workspaceLoaded || !treeOpen || gitOpen) return
     let cancelled = false
     const refresh = () => {
-      void quickNoteGitApi.status().then((status) => {
+      void quickNoteGitApi.status(workspace).then((status) => {
         if (!cancelled) setGitChangeCount(status.changes.length)
       }).catch(() => { if (!cancelled) setGitChangeCount(0) })
     }
@@ -483,20 +488,25 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
     return true
   }
 
+  function workspaceCurrent(): boolean {
+    return editorSnapshot.current.workspace === workspace && loadedWorkspace.current === workspace
+  }
+
   function openCreateNote(): void {
+    setCreateError('')
     setCreateName('')
     setCreateMode('note')
   }
 
   function openCreateFolder(): void {
+    setCreateError('')
     setCreateName('')
     setCreateMode('folder')
   }
 
   async function submitCreateNote(): Promise<void> {
     const title = createName.trim()
-    if (!title || busy) return
-    if (dirty && activeNote && !await persistDraft(false)) return
+    if (!title || busy || !workspaceCurrent() || !await saveBeforeSwitch()) return
     setBusy(true)
     try {
       const created = await localDataApi.createNote({
@@ -505,7 +515,9 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
         fontName: settings.editor.quickNoteFontName,
         fontSize: settings.editor.quickNoteFontSize,
         lineWrap: settings.editor.softWrap
-      })
+      }, workspace)
+      if (!workspaceCurrent()) return
+      setQuery('')
       setNotes((items) => sortNotes([created, ...items.filter((note) => note.id !== created.id)]))
       setFolderFilter(created.folderPath)
       applyNote(created)
@@ -513,7 +525,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
       recordQuickNoteActivity('Create Quick Note')
       succeed('notice.created')
     } catch (cause) {
-      fail(cause)
+      if (workspaceCurrent()) setCreateError(toProductError(cause).message)
     } finally {
       setBusy(false)
     }
@@ -703,16 +715,6 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
     if (current) await duplicateSavedNotes([current])
   }
 
-  async function remove(): Promise<void> {
-    if (!activeNote || diskConflict || !await dialog.confirm(t('confirm.delete', { title: activeNote.title }), { dangerous: true })) return
-    setBusy(true)
-    try {
-      await localDataApi.deleteNote(activeNote.id)
-      recordQuickNoteActivity('Delete Quick Note entry')
-      await reloadWorkspaceAfterDelete()
-    } catch (cause) { fail(cause) } finally { setBusy(false) }
-  }
-
   async function reloadWorkspaceAfterDelete(message: Notice = { key: 'notice.deleted' }): Promise<void> {
     const current = () => editorSnapshot.current.workspace === workspace && loadedWorkspace.current === workspace
     const { notes, folders } = await loadWorkspaceNotes(current)
@@ -732,30 +734,21 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
       const file = await userFilesApi.pickText('note')
       if (!file) return
       if (!current()) return failMessage('notice.importChanged')
-      const now = Date.now()
-      const folderPath = folderFilter === '*' ? '' : folderFilter
-      const saved = await localDataApi.saveNote({
-        id: crypto.randomUUID(),
+      const saved = await localDataApi.createNote({
         title: file.name.replace(/\.[^.]+$/, '') || t('import.title'),
         content: file.content,
-        tags: [],
-        color: 'default',
-        folderPath,
-        editorFont: 'default',
-        lineHeight: 'normal',
+        parentPath: folderFilter === '*' ? '' : folderFilter,
         fontSize: settings.editor.quickNoteFontSize,
         fontName: settings.editor.quickNoteFontName,
-        lineSpacing: 1,
-        relativePath: '',
-        lineWrapping: settings.editor.softWrap,
-        syntax: normalizeNoteSyntax(codeFileLanguage(file.name)),
-        pinned: false,
-        createdAt: now,
-        updatedAt: now
+        lineWrap: settings.editor.softWrap,
+        syntax: normalizeNoteSyntax(codeFileLanguage(file.name))
       }, workspace)
-      if (editorSnapshot.current.workspace !== workspace) return
+      if (!workspaceCurrent()) return
       setNotes((items) => sortNotes([saved, ...items.filter((note) => note.id !== saved.id)]))
-      if (current()) applyNote(saved)
+      if (current()) {
+        setQuery('')
+        applyNote(saved)
+      }
       recordQuickNoteActivity('Create Quick Note')
       succeed('notice.imported', { file: file.name })
     } catch (cause) { fail(cause) }
@@ -763,14 +756,15 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
 
   async function submitCreateFolder(): Promise<void> {
     const name = createName.trim()
-    if (!name || busy) return
-    if (dirty && activeNote && !await persistDraft(false)) return
+    if (!name || busy || !workspaceCurrent() || !await saveBeforeSwitch()) return
     setBusy(true)
     try {
       const parent = folderFilter === '*' ? '' : folderFilter
       const path = [parent, name].filter(Boolean).join('/')
       const now = Date.now()
-      const saved = await localDataApi.saveNoteFolder({ path, createdAt: now, updatedAt: now })
+      const saved = await localDataApi.saveNoteFolder({ path, createdAt: now, updatedAt: now }, workspace)
+      if (!workspaceCurrent()) return
+      setQuery('')
       setFolders((current) => sortFolders([saved, ...current.filter((folder) => folder.path !== saved.path)]))
       setCreateMode(null)
       revisionRef.current += 1
@@ -783,7 +777,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
       recordQuickNoteActivity('Create Quick Note folder')
       succeed('notice.folderCreated', { path: saved.path })
     } catch (cause) {
-      fail(cause)
+      if (workspaceCurrent()) setCreateError(toProductError(cause).message)
     } finally {
       setBusy(false)
     }
@@ -820,18 +814,26 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
   }
 
   async function runTreeAction(node: NoteTreeNode, action: NoteTreeAction, files?: NoteTreeNode[]): Promise<void> {
+    if (!workspaceCurrent() || mutating) return
     const targets = (files ?? []).flatMap((item) => item.note ? [item.note] : [])
     if (action === 'duplicate') return duplicateSavedNotes(targets.length ? targets : node.note ? [node.note] : [])
     if (action === 'export') return exportTreeNotes(targets.length ? targets : node.note ? [node.note] : [])
     if (node.kind === 'directory') {
       if (!await selectFolder(node.path)) return
     } else if (node.note && node.note.id !== activeId && !await selectNote(node.note)) return
+    if (!workspaceCurrent()) return
     if (action === 'rename') { openRename(node); return }
     if (action === 'move') { openMove(node); return }
     if (action === 'info' && node.note) { setInfoVisible(true); return }
-    if (action === 'delete') return deleteTreeNode(node)
+    if (action === 'delete') {
+      if (diskConflict || (node.note && !await saveBeforeSwitch()) || !workspaceCurrent()) return
+      const note = node.note ? editorSnapshot.current.activeNote : undefined
+      if (node.note && !note) return
+      setDeleteTarget({ path: note?.relativePath ?? node.path, note, session: noteSession.current })
+      return
+    }
     if (action === 'reveal') {
-      try { await localDataApi.revealNoteEntry(node.path) }
+      try { await localDataApi.revealNoteEntry(node.path, workspace) }
       catch (cause) { fail(cause) }
     }
   }
@@ -933,49 +935,52 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
   }
 
   async function exportTreeNotes(targets: QuickNote[]): Promise<void> {
-    if (!targets.length) return
-    if (dirty && targets.some((note) => note.id === activeId) && !await persistDraft(false)) return
+    if (!targets.length || mutating || !workspaceCurrent() || !await saveBeforeSwitch()) return
+    const saved = editorSnapshot.current.activeNote
+    const paths = targets.map((item) => {
+      const note = item.id === activeId && saved ? saved : item
+      return note.relativePath || note.id
+    })
+    setBusy(true)
     try {
-      const listed = await localDataApi.listNotes()
-      const relativePaths = targets.map((note) => {
-        const current = listed.find((item) => item.id === note.id) ?? note
-        return current.relativePath || (current.folderPath ? `${current.folderPath}/${current.id}` : current.id)
-      })
-      const selected = await open({ directory: true, multiple: false, title: t('tree.export') })
-      const directory = Array.isArray(selected) ? selected[0] : selected
-      if (!directory) return
-      const count = await localDataApi.exportNotes(directory, relativePaths)
-      succeed('notice.exportedFiles', { count })
-    } catch (cause) { fail(cause) }
+      const count = await localDataApi.exportNotes(paths, workspace)
+      if (count !== null && workspaceCurrent()) succeed('notice.exportedFiles', { count })
+    } catch (cause) {
+      if (workspaceCurrent()) fail(cause)
+    } finally { setBusy(false) }
   }
 
-  async function deleteTreeNode(node: NoteTreeNode): Promise<void> {
-    if (node.kind === 'file') {
-      if (node.note?.id === activeId) return remove()
-      if (!node.note || !await dialog.confirm(t('confirm.delete', { title: node.note.title }), { dangerous: true })) return
-      try {
-        await localDataApi.deleteNote(node.note.id)
-        recordQuickNoteActivity('Delete Quick Note entry')
-        setNotes((items) => items.filter((item) => item.id !== node.note?.id))
-        succeed('notice.deleted')
-      } catch (cause) { fail(cause) }
+  async function confirmDelete(): Promise<void> {
+    if (!deleteTarget || busy || !workspaceCurrent()) return
+    const { note, path, session } = deleteTarget
+    if (session !== noteSession.current || diskConflict || dirty) {
+      setDeleteTarget(null)
+      failMessage('notice.deleteChanged')
       return
     }
-    if (diskConflict?.relativePath.startsWith(`${node.path}/`)) return
-    if (!await dialog.confirm(t('confirm.deleteFolder', { path: node.path }), { dangerous: true })) return
+    setBusy(true)
     try {
-      const moved = await localDataApi.deleteNoteFolder(node.path)
-      recordQuickNoteActivity('Delete Quick Note entry')
-      if (folderFilter === node.path || folderFilter.startsWith(`${node.path}/`)) {
-        await reloadWorkspaceAfterDelete({ key: 'notice.folderDeleted', values: { count: moved } })
-        return
+      let message: Notice = { key: 'notice.deleted' }
+      if (note) {
+        await localDataApi.deleteNote(note, workspace)
+      } else {
+        const count = await localDataApi.deleteNoteFolder(path, workspace)
+        message = { key: 'notice.folderDeleted', values: { count } }
       }
-      const [loadedNotes, loadedFolders] = await Promise.all([localDataApi.listNotes(), localDataApi.listNoteFolders()])
-      setNotes(loadedNotes)
-      setFolders(loadedFolders)
-      if (draft.folderPath === node.path || draft.folderPath.startsWith(`${node.path}/`)) setDraft((current) => ({ ...current, folderPath: '' }))
-      succeed('notice.folderDeleted', { count: moved })
-    } catch (cause) { fail(cause) }
+      if (!workspaceCurrent()) return
+      recordQuickNoteActivity('Delete Quick Note entry')
+      await reloadWorkspaceAfterDelete(message)
+    } catch (cause) {
+      if (workspaceCurrent()) {
+        if (toProductError(cause).code === 'conflict') {
+          setDiskRevision(value => value + 1)
+          failMessage('notice.deleteChanged')
+        } else fail(cause)
+      }
+    } finally {
+      setDeleteTarget(null)
+      setBusy(false)
+    }
   }
 
   function editorSelection(): { start: number; end: number } | null {
@@ -1070,7 +1075,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
   }
 
   async function openVault(): Promise<void> {
-    try { await localDataApi.openNoteVault() } catch (cause) { fail(cause) }
+    try { await localDataApi.openNoteVault(workspace) } catch (cause) { fail(cause) }
   }
 
   function prefixLines(prefix: 'bullet' | 'numbered'): void {
@@ -1290,7 +1295,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
           </div>
         </aside>
       )}>
-        <aside className="quick-note-sidebar">
+        <aside className="quick-note-sidebar" inert={!workspaceLoaded}>
           <div className="quick-note-search">
             <Search />
             <input aria-label={t('search.placeholder')} value={query} placeholder={t('search.placeholder')} onChange={(event) => setQuery(event.target.value)} />
@@ -1308,7 +1313,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
             folder={{ label: t('folder.create'), onClick: openCreateFolder }}
             save={{ label: t('action.save'), active: dirty, disabled: !activeNote || busy || Boolean(diskConflict), onClick: () => void persistDraft(true) }}
             remove={{ label: t('action.delete'), disabled: !selectedNode || busy || Boolean(diskConflict),
-              onClick: () => { if (selectedNode) void deleteTreeNode(selectedNode) } }}
+              onClick: () => { if (selectedNode) void runTreeAction(selectedNode, 'delete') } }}
             git={{ label: t('tree.git'), badge: gitChangeCount, onClick: (event) => {
               event.currentTarget.focus()
               setGitOpen(true)
@@ -1324,7 +1329,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
           />
           {tree.paths.length > 1 && <div className="quick-note-tree__selection">{t('tree.selected', { count: tree.paths.length })}</div>}
           <div className="quick-note-tree-scroll">
-            <QuickNoteTree
+            <QuickNoteTree key={workspace}
               nodes={noteTree}
               tree={tree}
               onOpenNote={(note) => { if (note.id !== activeId) void selectNote(note) }}
@@ -1490,7 +1495,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
         </section>
       </QuickNoteWorkspace>
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
-      {gitOpen && <QuickNoteGitPanel
+      {gitOpen && workspaceLoaded && <QuickNoteGitPanel
         key={workspace}
         onClose={() => setGitOpen(false)}
         prepareWorkspace={prepareGitAction}
@@ -1517,14 +1522,26 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
           {entryAction.error && <p className="tool-dialog-error" role="alert">{entryAction.error}</p>}
         </ToolDialog>
       )}
-      {createMode && (
+      {deleteTarget && workspaceLoaded && (
+        <ToolDialog title={t('action.delete')} closeLabel={t('info.close')}
+          width={440} onClose={() => { if (!busy) setDeleteTarget(null) }} onSubmit={() => void confirmDelete()} footer={<>
+            <button className="tool-dialog-command" type="button" disabled={busy} data-dialog-initial-focus onClick={() => setDeleteTarget(null)}>{t('note.createCancel')}</button>
+            <button className="tool-dialog-command tool-dialog-command--danger" type="submit" disabled={busy}>{t('action.delete')}</button>
+          </>}>
+          <p className="tool-dialog-message">{deleteTarget.note
+            ? t('confirm.delete', { title: deleteTarget.note.title })
+            : t('confirm.deleteFolder', { path: deleteTarget.path })}</p>
+        </ToolDialog>
+      )}
+      {createMode && workspaceLoaded && (
         <ToolDialog title={t(createMode === 'folder' ? 'folder.createTitle' : 'note.createTitle')} closeLabel={t('info.close')}
-          width={440} onClose={() => setCreateMode(null)} onSubmit={() => void (createMode === 'folder' ? submitCreateFolder() : submitCreateNote())} footer={<>
-            <button className="tool-dialog-command" type="button" onClick={() => setCreateMode(null)}>{t('note.createCancel')}</button>
+          width={440} onClose={() => { if (!busy) setCreateMode(null) }} onSubmit={() => void (createMode === 'folder' ? submitCreateFolder() : submitCreateNote())} footer={<>
+            <button className="tool-dialog-command" type="button" disabled={busy} onClick={() => setCreateMode(null)}>{t('note.createCancel')}</button>
             <button className="tool-dialog-command tool-dialog-command--primary" type="submit" disabled={busy || !createName.trim()}>{t('note.createAction')}</button>
           </>}>
           <p className="tool-dialog-message">{t('note.createName')}</p>
-          <input className="tool-dialog-field" aria-label={t('note.createName')} value={createName} onChange={(event) => setCreateName(event.target.value)} />
+          <input className="tool-dialog-field" aria-label={t('note.createName')} readOnly={busy} value={createName} onChange={(event) => { setCreateName(event.target.value); setCreateError('') }} />
+          {createError && <p className="tool-dialog-error" role="alert">{createError}</p>}
         </ToolDialog>
       )}
     </main>

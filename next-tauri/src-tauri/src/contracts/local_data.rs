@@ -2,6 +2,20 @@ use serde::{Deserialize, Serialize};
 
 use super::translation::TranslationProvider;
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateQuickNoteInput {
+    pub title: String,
+    pub parent_path: String,
+    pub font_name: String,
+    pub font_size: u16,
+    pub line_wrap: bool,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default = "default_note_syntax")]
+    pub syntax: String,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickNote {

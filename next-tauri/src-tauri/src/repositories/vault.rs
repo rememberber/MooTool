@@ -100,9 +100,14 @@ impl VaultRepository {
         Ok(scan_json(&self.root()?, None)?.directories)
     }
 
-    pub fn resolve_entry(&self, relative_path: &str) -> Result<PathBuf, String> {
-        let root = self.root()?;
-        resolve_existing_any(&root, &normalize_relative_entry_path(relative_path)?)
+    pub fn resolve_entry(
+        &self,
+        expected_root: &Path,
+        relative_path: &str,
+    ) -> Result<PathBuf, String> {
+        self.edit_workspace(expected_root, |root| {
+            resolve_existing_any(root, &normalize_relative_entry_path(relative_path)?)
+        })
     }
 
     pub fn read_document(&self, relative_path: &str) -> Result<VaultDocument, String> {
@@ -270,10 +275,6 @@ impl VaultRepository {
         self.edit_workspace(root, |root| {
             duplicate_document_at(root, relative_path, destination_path, expected_fingerprint)
         })
-    }
-
-    pub fn trash_document(&self, relative_path: &str) -> Result<VaultTrashResult, String> {
-        trash_document_at(&self.root()?, relative_path)
     }
 
     pub fn trash_entry(
@@ -701,6 +702,9 @@ fn trash_entry_at(
         }
         return trash_document_at(root, relative_path);
     }
+    if expected_fingerprint.is_some() {
+        return Err("JSON Vault document changed outside MooTool; reload before deleting".into());
+    }
     if !metadata.is_dir() {
         return Err("JSON Vault entry is not a regular file or directory".into());
     }
@@ -1040,7 +1044,11 @@ mod tests {
             unfinished.as_bytes()
         );
         let trashed = repository
-            .trash_document("example.json")
+            .trash_entry(
+                &repository.root().unwrap(),
+                "example.json",
+                Some(&updated.fingerprint),
+            )
             .expect("delete document");
         assert!(trashed.recovery_path.is_empty());
         assert!(!vault.path().join("example.json").exists());
@@ -1074,6 +1082,25 @@ mod tests {
     }
 
     #[test]
+    fn never_recursively_deletes_a_folder_replacing_a_document() {
+        let directory = tempfile::tempdir().unwrap();
+        let repository = VaultRepository::default();
+        repository
+            .configure_without_watcher(directory.path().to_path_buf())
+            .unwrap();
+        let root = repository.root().unwrap();
+        fs::create_dir(root.join("previous.json")).unwrap();
+        let child = root.join("previous.json/new.json");
+        fs::write(&child, "{}").unwrap();
+        assert!(
+            repository
+                .trash_entry(&root, "previous.json", Some("old"))
+                .is_err()
+        );
+        assert!(child.exists());
+    }
+
+    #[test]
     fn rejects_traversal_symlinks_and_stale_writes() {
         let vault = tempfile::TempDir::new().expect("vault directory");
         let repository = VaultRepository::default();
@@ -1081,7 +1108,11 @@ mod tests {
             .configure_without_watcher(vault.path().to_path_buf())
             .expect("configure vault");
         assert!(repository.read_document("../outside.json").is_err());
-        assert!(repository.resolve_entry("../outside.json").is_err());
+        assert!(
+            repository
+                .resolve_entry(&repository.root().unwrap(), "../outside.json")
+                .is_err()
+        );
         let previous_vault = tempfile::tempdir().expect("previous Vault");
         assert!(
             repository

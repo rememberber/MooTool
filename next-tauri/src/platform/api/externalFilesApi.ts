@@ -58,14 +58,15 @@ export async function importWorkspaceText(
     if (!current()) return
     rootDirectory = quickNoteWorkspaceKey(settings)
     const { editor } = settings
-    const created = await localDataApi.createNote({
+    const saved = await localDataApi.createNote({
+      content: input.content,
+      syntax: input.syntax,
       title: input.title,
       parentPath: '',
       fontName: editor.quickNoteFontName,
       fontSize: editor.quickNoteFontSize,
       lineWrap: editor.softWrap
-    })
-    const saved = await localDataApi.saveNote({ ...created, content: input.content, syntax: input.syntax }, rootDirectory)
+    }, rootDirectory)
     relativePath = saved.relativePath
   }
   if (!current()) return

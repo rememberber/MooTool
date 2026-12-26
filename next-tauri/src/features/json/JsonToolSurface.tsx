@@ -62,7 +62,6 @@ import { VaultTreeActions } from '../../shared/VaultTreeActions'
 import { useVaultTree } from '../../shared/useVaultTree'
 import type { SelectionGesture } from '../../shared/vaultSelection'
 import { collectVaultFolders, selectVaultRows, visibleVaultRows as filterExpandedRows, type VaultListRow, type VaultListSort } from './jsonVaultList'
-import { open } from '@tauri-apps/plugin-dialog'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { useToast } from '../../shared/ToastProvider'
@@ -76,7 +75,7 @@ import { useOperationHistory } from '../history/useOperationHistory'
 import { parseOperationMetadata, useOperationRestore } from '../history/operationRestore'
 import { useSettings } from '../settings/SettingsProvider'
 import { FontSelect } from '../../shared/components/FontSelect'
-import { recordJsonVaultActivity, setJsonVaultEditorDirty } from '../settings/vaultCheckpoints'
+import { useVaultCheckpoints } from '../settings/vaultCheckpoints'
 import { describeJsonSession } from './jsonSession'
 import { jsonMessages } from './jsonMessages'
 import { JsonPathPicker } from './JsonPathPicker'
@@ -216,7 +215,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
   const gitOpener = useRef<HTMLButtonElement | null>(null)
   const [gitNotice, setGitNotice] = useState<{ text: string; failed: boolean }>()
   const [gitDetails, setGitDetails] = useState<VaultGitDetails>({ diff: '', commits: [] })
-  const gitPreview = useVaultGitPreview(vaultApi.gitDiff)
+  const gitPreview = useVaultGitPreview(input => vaultApi.gitDiff(input, vault?.rootPath ?? ''))
   const [gitRemoteDraft, setGitRemoteDraft] = useState(settings.vault.gitRemote)
   const [gitCommitMessage, setGitCommitMessage] = useState(t('git.defaultMessage'))
   const [vaultMenu, setVaultMenu] = useState<{ entry: VaultSelection; paths: string[]; left: number; top: number } | null>(null)
@@ -255,7 +254,9 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
   const selectedEntry = selectedRow && { kind: selectedRow.kind, path: vaultRowPath(selectedRow) }
   const vaultLocatePath = vaultDocument?.relativePath ?? ''
 
-  useEffect(() => { setJsonVaultEditorDirty(vaultDirty) }, [vaultDirty])
+  const recordJsonVaultActivity = useVaultCheckpoints(
+    'json', vault?.rootPath, settings.vault, vaultDirty || vaultBusy || gitDetailsOpen || gitRunning || vault?.rootPath !== readyVaultRoot
+  )
 
   const saveOnIdle = useEffectEvent(() => {
     if (vaultBusy || gitDetailsOpen || !vaultDirty || !vaultDocument || editorRef.current?.composing) return
@@ -862,6 +863,8 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
     const opened = vaultDocumentRef.current
     if (previousRoot !== snapshot.rootPath) {
       setGitDetailsOpen(false)
+      setGitDetails({ diff: '', commits: [] })
+      gitPreview.clear()
       setVaultMenu(null)
       draggedVaultEntry.current = null
       setReadyVaultRoot(null)
@@ -1200,28 +1203,25 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
   }
 
   async function exportSelectedVaultFile(paths: string[] = vaultFilePaths()): Promise<void> {
-    if (!paths.length) return
-    if (vaultDirty && vaultDocument && paths.includes(vaultDocument.relativePath)) {
-      const saved = await saveVaultDocument()
-      if (!saved) return
-    }
-    const selected = await open({ directory: true, multiple: false, title: t('vault.export') })
-    const directory = Array.isArray(selected) ? selected[0] : selected
-    if (!directory) return
+    const root = vault?.rootPath
+    if (!root || !paths.length || vaultBusy) return
+    if (vaultDirty && vaultDocument && paths.includes(vaultDocument.relativePath) && !await saveVaultDocument()) return
+    if (root !== vaultSnapshotRef.current?.rootPath) return
     setVaultBusy(true)
     try {
-      const count = await vaultApi.exportFiles(directory, paths)
-      setNotice({ key: 'vault.exported', values: { count } })
+      const count = await vaultApi.exportFiles(paths, root)
+      if (count !== null && root === vaultSnapshotRef.current?.rootPath) setNotice({ key: 'vault.exported', values: { count } })
     } catch (cause) {
-      setNotice({ raw: errorMessage(cause, 'json.vault.export') })
+      if (root === vaultSnapshotRef.current?.rootPath) setNotice({ raw: errorMessage(cause, 'json.vault.export') })
     } finally {
       setVaultBusy(false)
     }
   }
 
   async function revealVaultEntry(entry: VaultSelection): Promise<void> {
+    if (!vault?.rootPath) return
     try {
-      await vaultApi.revealEntry(entry.path)
+      await vaultApi.revealEntry(entry.path, vault.rootPath)
     } catch (cause) {
       setNotice({ raw: errorMessage(cause, 'json.vault.reveal') })
     }
@@ -1287,7 +1287,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
 
   async function openVaultFolder(): Promise<void> {
     try {
-      await vaultApi.revealRoot()
+      if (vault?.rootPath) await vaultApi.revealRoot(vault.rootPath)
     } catch (cause) {
       setNotice({ raw: errorMessage(cause, 'json.vault.open') })
     }
@@ -1411,8 +1411,8 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
   }
 
   async function runGit(operation: VaultGitOperation, extra: { message?: string; path?: string; strategy?: 'ours' | 'theirs' } = {}): Promise<void> {
-    const root = vaultSnapshotRef.current?.rootPath
-    if (!root || gitBusy) return
+    const root = vault?.rootPath
+    if (!root || root !== vaultSnapshotRef.current?.rootPath || gitBusy) return
     setGitRunning(true)
     setGitNotice(undefined)
     try {
@@ -1431,7 +1431,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
       ))
       const snapshot = workingTreeChanged ? await refreshAfterGit(root, operation === 'discard' ? extra.path : undefined) : await refreshVault(false)
       if (snapshot.rootPath === root && vaultSnapshotRef.current?.rootPath === root) {
-        const details = snapshot.git.repository ? await vaultApi.gitDetails() : { diff: '', commits: [] }
+        const details = snapshot.git.repository ? await vaultApi.gitDetails(root) : { diff: '', commits: [] }
         if (vaultSnapshotRef.current?.rootPath !== root) return
         if (workingTreeChanged || (result.success && operation === 'commit')) gitPreview.clear()
         setGitRemoteDraft(snapshot.git.remote || settings.vault.gitRemote)
@@ -1455,17 +1455,21 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
   }
 
   async function loadGitDetails(open = true): Promise<void> {
-    if (!vault?.rootPath) return
+    const root = vault?.rootPath
+    if (!root) return
     if (open) setGitDetailsOpen(true)
     gitPreview.clear()
     setGitDetailsBusy(true)
     setGitNotice(undefined)
     try {
       const snapshot = await refreshVault(false)
+      if (snapshot.rootPath !== root || vaultSnapshotRef.current?.rootPath !== root) return
+      const details = snapshot.git.repository ? await vaultApi.gitDetails(root) : { diff: '', commits: [] }
+      if (vaultSnapshotRef.current?.rootPath !== root) return
       setGitRemoteDraft(snapshot.git.remote || settings.vault.gitRemote)
-      setGitDetails(snapshot.git.repository ? await vaultApi.gitDetails() : { diff: '', commits: [] })
+      setGitDetails(details)
     } catch (cause) {
-      reportGitError(cause, 'json.vault.git.details')
+      if (vaultSnapshotRef.current?.rootPath === root) reportGitError(cause, 'json.vault.git.details')
     } finally { setGitDetailsBusy(false) }
   }
 

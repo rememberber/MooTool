@@ -2253,10 +2253,23 @@ async fn verify_quick_note_workspace_bootstrap(
             vault.read("Inbox/Report.txt")?.metadata.color == "blue",
             "Quick Note lost its color after rename or move",
         )?;
+        verify_quick_note_create_delete(&webview, state).await?;
+        let original = super::quick_note_files::list_notes(app, &sqlite, false)?
+            .into_iter()
+            .find(|note| note.relative_path == "Inbox/Report.txt")
+            .ok_or("Quick Note deletion removed the original")?;
+        let old_workspace = super::quick_note_files::workspace_key(&previous);
+        require(
+            super::quick_note_files::delete_note(app, &sqlite, &old_workspace, &original).is_err()
+                && super::quick_note_files::delete_folder(app, &sqlite, "Inbox", 1, &old_workspace)
+                    .is_err(),
+            "A stale deletion was accepted in another Quick Note workspace",
+        )?;
         require(
             empty.path().join("Inbox/Report.txt").is_file()
                 && !empty.path().join("Untitled.txt").exists()
-                && !empty.path().join("Report.txt").exists(),
+                && !empty.path().join("Report.txt").exists()
+                && !empty.path().join("Inbox/Report (2).txt").exists(),
             "Quick Note relocation left the wrong files on disk",
         )
     }
@@ -2320,6 +2333,49 @@ async fn verify_quick_note_relocation(
         "#)).await?, "Quick Note selection did not follow the file")?;
     }
     Ok(())
+}
+
+async fn verify_quick_note_create_delete(
+    webview: &tauri::Webview,
+    state: &ToolWebviewManager,
+) -> Result<(), String> {
+    webview
+        .eval("document.querySelector('.quick-note-tree-actions button').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            webview,
+            "Boolean(document.querySelector('dialog[open] input.tool-dialog-field'))",
+        )
+        .await?,
+        "Quick Note create dialog did not open",
+    )?;
+    webview.eval(r#"(() => {
+        const field = document.querySelector('dialog[open] input.tool-dialog-field')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'Report')
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        document.querySelector('dialog[open] .tool-dialog-command--primary').click()
+    })()"#).map_err(|error| error.to_string())?;
+    wait_for_quick_note_fixture(state, "Inbox/Report (2).txt", "", 2).await?;
+    require(wait_for_webview_predicate(webview, r#"
+        document.querySelector('.quick-note-tree__row[aria-selected="true"]')?.dataset.path === 'Inbox/Report (2).txt' &&
+        !document.querySelectorAll('.quick-note-tree-actions button')[3].disabled
+    "#).await?, "Quick Note did not select the new numbered file")?;
+    webview
+        .eval("document.querySelectorAll('.quick-note-tree-actions button')[3].click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            webview,
+            "Boolean(document.querySelector('dialog[open] .tool-dialog-command--danger'))",
+        )
+        .await?,
+        "Quick Note delete confirmation did not open",
+    )?;
+    webview
+        .eval("document.querySelector('dialog[open] .tool-dialog-command--danger').click()")
+        .map_err(|error| error.to_string())?;
+    wait_for_quick_note_fixture(state, "Inbox/Report.txt", "", 1).await
 }
 
 async fn verify_quick_note_attachment(

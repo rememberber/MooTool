@@ -38,22 +38,18 @@ export function createVaultApi(invokeCommand: Invoke = invoke): Omit<VaultApi, '
       'duplicate_vault_document',
       { relativePath, destinationPath, expectedFingerprint, rootDirectory }
     ),
-    delete: (relativePath, expectedFingerprint) => invokeCommand<VaultTrashResult>(
-      'delete_vault_document',
-      { relativePath, expectedFingerprint }
-    ),
     deleteEntry: (relativePath, expectedFingerprint, rootDirectory) => invokeCommand<VaultTrashResult>(
       'delete_vault_entry',
       { relativePath, expectedFingerprint, rootDirectory }
     ),
-    gitStatus: () => invokeCommand<VaultGitStatus>('get_vault_git_status'),
-    gitDetails: (relativePath) => invokeCommand<VaultGitDetails>('get_vault_git_details', { relativePath }),
-    gitDiff: (input: VaultGitDiffInput) => invokeCommand<VaultGitDiffResult>('get_vault_git_diff', { input }),
-    exportFiles: (directory, relativePaths) => invokeCommand<number>('export_vault_files', { directory, relativePaths }),
-    revealRoot: () => invokeCommand<void>('reveal_vault_root'),
-    revealEntry: (relativePath) => invokeCommand<void>('reveal_vault_entry', { relativePath }),
+    gitStatus: (rootDirectory) => invokeCommand<VaultGitStatus>('get_vault_git_status', { rootDirectory }),
+    gitDetails: (rootDirectory, relativePath) => invokeCommand<VaultGitDetails>('get_vault_git_details', { rootDirectory, relativePath }),
+    gitDiff: (input: VaultGitDiffInput, rootDirectory) => invokeCommand<VaultGitDiffResult>('get_vault_git_diff', { input, rootDirectory }),
+    exportFiles: (relativePaths, rootDirectory) => invokeCommand<number | null>('export_vault_files', { relativePaths, rootDirectory }),
+    revealRoot: (rootDirectory) => invokeCommand<void>('reveal_vault_root', { rootDirectory }),
+    revealEntry: (relativePath, rootDirectory) => invokeCommand<void>('reveal_vault_entry', { relativePath, rootDirectory }),
     configureGitRemote: (remote, rootDirectory) => invokeCommand<VaultGitStatus>('configure_vault_git_remote', {
-      remote, ...(rootDirectory ? { rootDirectory } : {})
+      remote, rootDirectory
     }),
     runGit: (request: VaultGitRequest) => invokeCommand<VaultGitResult>('run_vault_git', { request }),
     cancelGit: (requestId) => invokeCommand<boolean>('cancel_vault_git', { requestId })
@@ -103,7 +99,6 @@ export const vaultApi: VaultApi = typeof window !== 'undefined' && window.__TAUR
       createDirectory: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       move: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       duplicate: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
-      delete: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       deleteEntry: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       gitStatus: async () => browserSnapshot.git,
       gitDetails: async () => ({ diff: '', commits: [] }),

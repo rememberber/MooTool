@@ -102,7 +102,7 @@ export type VaultGitOperation = 'init' | 'fetch' | 'pull' | 'commit' | 'push' | 
 
 export interface VaultGitRequest {
   requestId: string
-  rootDirectory?: string
+  rootDirectory: string
   operation: VaultGitOperation
   message?: string
   editorDirty: boolean
@@ -133,15 +133,14 @@ export interface VaultApi {
   createDirectory(relativePath: string, rootDirectory: string): Promise<string>
   move(relativePath: string, destinationPath: string, expectedFingerprint: string | null, rootDirectory: string): Promise<string>
   duplicate(relativePath: string, destinationPath: string, expectedFingerprint: string, rootDirectory: string): Promise<VaultDocument>
-  delete(relativePath: string, expectedFingerprint: string): Promise<VaultTrashResult>
   deleteEntry(relativePath: string, expectedFingerprint: string | null, rootDirectory: string): Promise<VaultTrashResult>
-  gitStatus(): Promise<VaultGitStatus>
-  gitDetails(relativePath?: string): Promise<VaultGitDetails>
-  gitDiff(input: VaultGitDiffInput): Promise<VaultGitDiffResult>
-  exportFiles(directory: string, relativePaths: string[]): Promise<number>
-  revealRoot(): Promise<void>
-  revealEntry(relativePath: string): Promise<void>
-  configureGitRemote(remote: string, rootDirectory?: string): Promise<VaultGitStatus>
+  gitStatus(rootDirectory: string): Promise<VaultGitStatus>
+  gitDetails(rootDirectory: string, relativePath?: string): Promise<VaultGitDetails>
+  gitDiff(input: VaultGitDiffInput, rootDirectory: string): Promise<VaultGitDiffResult>
+  exportFiles(relativePaths: string[], rootDirectory: string): Promise<number | null>
+  revealRoot(rootDirectory: string): Promise<void>
+  revealEntry(relativePath: string, rootDirectory: string): Promise<void>
+  configureGitRemote(remote: string, rootDirectory: string): Promise<VaultGitStatus>
   runGit(request: VaultGitRequest): Promise<VaultGitResult>
   cancelGit(requestId: string): Promise<boolean>
   subscribe(listener: (event: VaultChangedEvent) => void): Promise<() => void>

@@ -5,6 +5,7 @@ import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'
 import type { QuickNoteGitAction, QuickNoteGitCommit, QuickNoteGitStatus } from '../../platform/contracts/quickNoteGit'
 import { ToolDialog } from '../../shared/ToolDialog'
 import { toProductError } from '../../shared/errors'
+import { quickNoteWorkspaceKey } from '../../shared/vaultWorkspaceSelection'
 import { useSettings } from '../settings/SettingsProvider'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { quickNoteMessages } from './quickNoteMessages'
@@ -21,7 +22,8 @@ export function QuickNoteGitPanel({ onClose, prepareWorkspace, onWorkingTreeChan
   const { settings, save } = useSettings()
   const [status, setStatus] = useState<QuickNoteGitStatus | null>(null)
   const [history, setHistory] = useState<QuickNoteGitCommit[]>([])
-  const preview = useVaultGitPreview(quickNoteGitApi.diff)
+  const workspace = quickNoteWorkspaceKey(settings)
+  const preview = useVaultGitPreview(input => quickNoteGitApi.diff(input, workspace))
   const [remote, setRemote] = useState('')
   const [message, setMessage] = useState(() => t('git.defaultMessage'))
   const [busy, setBusy] = useState(true)
@@ -30,7 +32,7 @@ export function QuickNoteGitPanel({ onClose, prepareWorkspace, onWorkingTreeChan
   const [confirmation, setConfirmation] = useState<GitConfirmation>()
 
   async function load(configuredRemote?: string): Promise<void> {
-    const [nextStatus, nextHistory] = await Promise.all([quickNoteGitApi.status(), quickNoteGitApi.history()])
+    const [nextStatus, nextHistory] = await Promise.all([quickNoteGitApi.status(workspace), quickNoteGitApi.history(workspace)])
     setStatus(nextStatus)
     setHistory(nextHistory)
     setRemote(configuredRemote ?? (nextStatus.remote || settings.vault.gitRemote))
@@ -72,14 +74,16 @@ export function QuickNoteGitPanel({ onClose, prepareWorkspace, onWorkingTreeChan
         setNotice({ text: t('git.saveBlocked'), failed: true })
         return
       }
-      const result = await quickNoteGitApi.action({ action, ...extra })
+      const result = await quickNoteGitApi.action({ action, ...extra }, workspace)
       if (refreshNotes) {
         preview.clear()
         await onWorkingTreeChange()
       } else if (result.success && action === 'commit') preview.clear()
       const configuredRemote = result.success && action === 'configure-remote' ? extra.remote?.trim() ?? '' : undefined
       if (configuredRemote !== undefined) {
-        await save(current => ({ ...current, vault: { ...current.vault, gitRemote: configuredRemote } }))
+        await save(current => quickNoteWorkspaceKey(current) === workspace
+          ? { ...current, vault: { ...current.vault, gitRemote: configuredRemote } }
+          : current)
       }
       await load(configuredRemote)
       setNotice({ text: result.message, failed: !result.success })

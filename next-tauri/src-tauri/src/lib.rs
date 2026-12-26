@@ -190,7 +190,6 @@ pub fn run() {
             commands::vault::create_vault_directory,
             commands::vault::move_vault_entry,
             commands::vault::duplicate_vault_document,
-            commands::vault::delete_vault_document,
             commands::vault::delete_vault_entry,
             commands::vault::export_vault_files,
             commands::vault::reveal_vault_root,

@@ -16,7 +16,6 @@ import {
   type SettingsApi
 } from '../../platform/contracts/settings'
 import { errorMessage } from '../../shared/errors'
-import { configureVaultCheckpoints } from './vaultCheckpoints'
 import { accentPresets, resolveTheme } from './appearance'
 import { cssFontFamily } from '../../shared/fonts/systemFonts'
 import { useWindowMaterial } from './useWindowMaterial'
@@ -140,11 +139,6 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       throw new Error(message)
     }
   }), [accept, enqueueWrite])
-
-  useEffect(() => {
-    if (!ready) return
-    configureVaultCheckpoints(settings)
-  }, [ready, settings])
 
   const materialStatus = useWindowMaterial(ready, settings.appearance.windowMaterial)
   const value = useMemo<SettingsContextValue>(() => ({

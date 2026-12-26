@@ -34,5 +34,6 @@ pub mod translation;
 pub mod update;
 pub mod user_files;
 pub mod vault;
+mod vault_export;
 pub mod web_links;
 pub mod window_material;

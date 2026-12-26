@@ -45,7 +45,7 @@ describe('local data API', () => {
     await expect(api.listNotes()).resolves.toEqual([note])
     await expect(api.ensureNoteWorkspaceDocument('/notes')).resolves.toEqual(note)
     await api.saveNote(note)
-    await api.deleteNote(note.id)
+    await api.deleteNote(note, '/notes')
     await expect(api.listMessages()).resolves.toEqual([message])
     await api.saveMessage(message)
     await api.deleteMessage(message.id)
@@ -54,7 +54,7 @@ describe('local data API', () => {
       ['list_quick_notes'],
       ['ensure_quick_note_workspace_document', { workspace: '/notes' }],
       ['save_quick_note', { note }],
-      ['delete_quick_note', { id: 'note-1' }],
+      ['delete_quick_note', { expectedNote: note, expectedWorkspace: '/notes' }],
       ['list_board_messages'],
       ['save_board_message', { message }],
       ['delete_board_message', { id: 'message-1' }]
@@ -71,15 +71,33 @@ describe('local data API', () => {
     const api = createLocalDataApi(invoke)
 
     await api.listNoteFolders()
-    await api.saveNoteFolder(folder)
+    await api.saveNoteFolder(folder, '/notes')
     await api.renameNoteFolder('work', 'projects', 3, '/notes')
-    await api.deleteNoteFolder('projects')
+    await api.deleteNoteFolder('projects', '/notes')
 
     expect(invoke.mock.calls).toEqual([
       ['list_quick_note_folders'],
-      ['save_quick_note_folder', { folder }],
+      ['save_quick_note_folder', { folder, expectedWorkspace: '/notes' }],
       ['rename_quick_note_folder', { path: 'work', nextPath: 'projects', updatedAt: 3, expectedWorkspace: '/notes' }],
-      ['delete_quick_note_folder', { path: 'projects' }]
+      ['delete_quick_note_folder', { path: 'projects', expectedWorkspace: '/notes' }]
+    ])
+  })
+
+  it('binds note imports, exports and file manager actions to the originating workspace', async () => {
+    const invoke = vi.fn().mockResolvedValue(null)
+    const api = createLocalDataApi(invoke)
+    const expectedWorkspace = '/notes'
+    const input = { title: 'report', parentPath: 'Work', fontName: 'Mono', fontSize: 14, lineWrap: true, content: '# Hello', syntax: 'text/markdown' as const }
+    const relativePath = 'Work/report.md'
+    await api.createNote(input, expectedWorkspace)
+    await api.revealNoteEntry(relativePath, expectedWorkspace)
+    await api.openNoteVault(expectedWorkspace)
+    await expect(api.exportNotes([relativePath], expectedWorkspace)).resolves.toBeNull()
+    expect(invoke.mock.calls).toEqual([
+      ['create_quick_note', { input, expectedWorkspace }],
+      ['reveal_quick_note_entry', { relativePath, expectedWorkspace }],
+      ['open_quick_note_vault', { expectedWorkspace }],
+      ['export_quick_note_files', { relativePaths: [relativePath], expectedWorkspace }]
     ])
   })
 

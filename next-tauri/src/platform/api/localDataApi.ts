@@ -52,19 +52,19 @@ export function createLocalDataApi(invokeCommand: Invoke = invoke): LocalDataApi
       ...(expectedWorkspace === undefined ? {} : { expectedWorkspace }),
       ...(expectedNote === undefined ? {} : { expectedNote })
     }),
-    createNote: (input) => invokeCommand<QuickNote>('create_quick_note', { ...input }),
+    createNote: (input, expectedWorkspace) => invokeCommand<QuickNote>('create_quick_note', { input, expectedWorkspace }),
     duplicateNote: (relativePath, expectedWorkspace) => invokeCommand<QuickNote>('duplicate_quick_note', { relativePath, expectedWorkspace }),
     moveNoteEntry: (relativePath, targetDirectory, expectedWorkspace) => invokeCommand<QuickNote>('move_quick_note_entry', { relativePath, targetDirectory, expectedWorkspace }),
     renameNoteEntry: (relativePath, name, expectedWorkspace) => invokeCommand<QuickNote>('rename_quick_note_entry', { relativePath, name, expectedWorkspace }),
-    deleteNote: (id) => invokeCommand<boolean>('delete_quick_note', { id }),
-    revealNoteEntry: (relativePath) => invokeCommand<void>('reveal_quick_note_entry', { relativePath }),
-    exportNotes: (directory, relativePaths) => invokeCommand<number>('export_quick_note_files', { directory, relativePaths }),
-    openNoteVault: () => invokeCommand<void>('open_quick_note_vault'),
+    deleteNote: (expectedNote, expectedWorkspace) => invokeCommand<boolean>('delete_quick_note', { expectedNote, expectedWorkspace }),
+    revealNoteEntry: (relativePath, expectedWorkspace) => invokeCommand<void>('reveal_quick_note_entry', { relativePath, expectedWorkspace }),
+    exportNotes: (relativePaths, expectedWorkspace) => invokeCommand<number | null>('export_quick_note_files', { relativePaths, expectedWorkspace }),
+    openNoteVault: (expectedWorkspace) => invokeCommand<void>('open_quick_note_vault', { expectedWorkspace }),
     openNoteLink: (href) => invokeCommand<void>('open_quick_note_link', { href }),
     listNoteFolders: () => invokeCommand<QuickNoteFolder[]>('list_quick_note_folders'),
-    saveNoteFolder: (folder) => invokeCommand<QuickNoteFolder>('save_quick_note_folder', { folder }),
+    saveNoteFolder: (folder, expectedWorkspace) => invokeCommand<QuickNoteFolder>('save_quick_note_folder', { folder, expectedWorkspace }),
     renameNoteFolder: (path, nextPath, updatedAt, expectedWorkspace) => invokeCommand<QuickNoteFolder[]>('rename_quick_note_folder', { path, nextPath, updatedAt, expectedWorkspace }),
-    deleteNoteFolder: (path) => invokeCommand<number>('delete_quick_note_folder', { path }),
+    deleteNoteFolder: (path, expectedWorkspace) => invokeCommand<number>('delete_quick_note_folder', { path, expectedWorkspace }),
     listToolFavorites: (toolId) => invokeCommand<ToolFavorite[]>('list_tool_favorites', { toolId }),
     saveToolFavorite: (favorite) => invokeCommand<ToolFavorite>('save_tool_favorite', { favorite }),
     deleteToolFavorite: (id) => invokeCommand<boolean>('delete_tool_favorite', { id }),
@@ -191,7 +191,11 @@ function createBrowserLocalDataApi(workspace = ''): LocalDataApi {
       writeBrowserList(NOTES_KEY, [copy, ...notes])
       return copy
     },
-    deleteNote: async (id) => deleteBrowserItem<QuickNote>(NOTES_KEY, id),
+    deleteNote: async (expectedNote) => {
+      const current = readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote).find(note => note.id === expectedNote.id)
+      if (!sameQuickNote(expectedNote, current)) throw { code: 'conflict', message: 'Quick Note changed since it was opened' }
+      return deleteBrowserItem<QuickNote>(NOTES_KEY, expectedNote.id)
+    },
     revealNoteEntry: async () => { throw new Error('Reveal in the file manager requires the Tauri desktop app') },
     exportNotes: async () => { throw new Error('Exporting quick notes requires the Tauri desktop app') },
     openNoteVault: async () => { throw new Error('Opening the quick note vault requires the Tauri desktop app') },
@@ -606,12 +610,13 @@ function createBrowserNote(input: CreateQuickNoteInput): QuickNote {
   const sanitized = title.replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '').trim().slice(0, 180)
   if (!sanitized) throw new Error('Invalid file name')
   const notes = readBrowserList<QuickNote>(NOTES_KEY).map(normalizeQuickNote)
-  const path = uniqueBrowserNotePath(notes, [input.parentPath, `${sanitized}.txt`].filter(Boolean).join('/'))
+  const syntax = input.syntax ?? 'text/plain'
+  const path = uniqueBrowserNotePath(notes, browserNotePath({ title, folderPath: input.parentPath, relativePath: '', syntax }))
   const now = Date.now()
   const note: QuickNote = {
     id: path,
     title,
-    content: '',
+    content: input.content ?? '',
     tags: [],
     color: 'default',
     folderPath: input.parentPath,
@@ -622,7 +627,7 @@ function createBrowserNote(input: CreateQuickNoteInput): QuickNote {
     lineSpacing: 1,
     relativePath: path,
     lineWrapping: input.lineWrap,
-    syntax: 'text/plain',
+    syntax,
     pinned: false,
     createdAt: now,
     updatedAt: now

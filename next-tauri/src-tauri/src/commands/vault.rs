@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
@@ -36,6 +36,7 @@ const DEFAULT_COMMIT_MESSAGE: &str = "MooTool JSON checkpoint";
 #[derive(Default)]
 pub struct VaultGitManager {
     active: Mutex<HashMap<String, Arc<GitControl>>>,
+    writing: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 #[derive(Default)]
@@ -44,7 +45,39 @@ struct GitControl {
     notify: Notify,
 }
 
+// Both editors can point to the same directory. Keep the lock across a whole
+// action (including add + commit), without queuing commands for a stale Vault.
+pub(super) struct VaultGitWrite {
+    writing: Arc<Mutex<HashSet<PathBuf>>>,
+    root: PathBuf,
+}
+
+impl Drop for VaultGitWrite {
+    fn drop(&mut self) {
+        if let Ok(mut roots) = self.writing.lock() {
+            roots.remove(&self.root);
+        }
+    }
+}
+
 impl VaultGitManager {
+    pub(super) fn begin_write(&self, root: &Path) -> Result<VaultGitWrite, String> {
+        let root = root
+            .canonicalize()
+            .map_err(|error| format!("Invalid Vault directory: {error}"))?;
+        let mut roots = self
+            .writing
+            .lock()
+            .map_err(|_| "Vault Git manager state poisoned")?;
+        if !roots.insert(root.clone()) {
+            return Err("A Git operation is already running in this Vault".into());
+        }
+        Ok(VaultGitWrite {
+            writing: self.writing.clone(),
+            root,
+        })
+    }
+
     fn register(&self, request_id: &str) -> Result<Arc<GitControl>, String> {
         if request_id.is_empty()
             || request_id.len() > 128
@@ -326,21 +359,6 @@ pub fn duplicate_vault_document(
 }
 
 #[tauri::command]
-pub fn delete_vault_document(
-    repository: tauri::State<'_, VaultRepository>,
-    relative_path: String,
-    expected_fingerprint: String,
-) -> AppResult<VaultTrashResult> {
-    let current = repository.read_document(&relative_path)?;
-    if current.fingerprint != expected_fingerprint {
-        return Err("JSON Vault document changed outside MooTool; reload before deleting".into());
-    }
-    let result = repository.trash_document(&relative_path)?;
-    tracing::info!(vault.document = %result.relative_path, "JSON Vault document deleted");
-    Ok(result)
-}
-
-#[tauri::command]
 pub fn delete_vault_entry(
     repository: tauri::State<'_, VaultRepository>,
     root_directory: String,
@@ -357,43 +375,46 @@ pub fn delete_vault_entry(
 }
 
 #[tauri::command]
-pub fn export_vault_files(
+pub async fn export_vault_files(
     repository: tauri::State<'_, VaultRepository>,
-    directory: String,
+    caller: tauri::Webview,
+    root_directory: String,
     relative_paths: Vec<String>,
-) -> AppResult<usize> {
-    let directory = std::path::PathBuf::from(directory.trim());
-    if !directory.is_dir() {
-        return Err("Vault export directory does not exist".into());
+) -> AppResult<Option<usize>> {
+    let root = Path::new(&root_directory);
+    let batch = super::vault_export::ExportBatch::prepare(relative_paths, |path| {
+        Ok((
+            repository.read_workspace_document(root, path)?.content,
+            None,
+        ))
+    })?;
+    Ok(batch.choose_and_write(&caller, || check_export_root(&repository, root))?)
+}
+
+fn check_export_root(repository: &VaultRepository, root: &Path) -> Result<(), String> {
+    if repository.root()? != root {
+        return Err("JSON workspace changed".into());
     }
-    if relative_paths.is_empty() || relative_paths.len() > 500 {
-        return Err("Invalid vault export".into());
-    }
-    let mut written = 0usize;
-    let mut seen = std::collections::HashSet::new();
-    for relative_path in relative_paths {
-        if !seen.insert(relative_path.clone()) {
-            continue;
-        }
-        let document = repository.read_document(&relative_path)?;
-        write_exported_vault_file(&directory, &document.relative_path, &document.content, None)?;
-        written += 1;
-    }
-    Ok(written)
+    Ok(())
 }
 
 #[tauri::command]
-pub fn reveal_vault_root(repository: tauri::State<'_, VaultRepository>) -> AppResult<()> {
-    let root = repository.root()?;
-    open_directory(&root)
+pub fn reveal_vault_root(
+    repository: tauri::State<'_, VaultRepository>,
+    root_directory: String,
+) -> AppResult<()> {
+    let root = Path::new(&root_directory);
+    check_export_root(&repository, root)?;
+    open_directory(root)
 }
 
 #[tauri::command]
 pub fn reveal_vault_entry(
     repository: tauri::State<'_, VaultRepository>,
     relative_path: String,
+    root_directory: String,
 ) -> AppResult<()> {
-    reveal_path(&repository.resolve_entry(&relative_path)?)
+    reveal_path(&repository.resolve_entry(Path::new(&root_directory), &relative_path)?)
 }
 
 pub(super) fn reveal_path(path: &std::path::Path) -> AppResult<()> {
@@ -450,99 +471,21 @@ pub(super) fn open_path(path: &std::path::Path) -> AppResult<()> {
     }
 }
 
-pub(super) fn write_exported_vault_file(
-    directory: &std::path::Path,
-    relative_path: &str,
-    content: &str,
-    note_extension: Option<&str>,
-) -> Result<(), String> {
-    let path = relative_path.replace('\\', "/");
-    let leaf = path.rsplit('/').next().unwrap_or(&path);
-    let source_extension = std::path::Path::new(leaf)
-        .extension()
-        .and_then(|extension| extension.to_str());
-    let name = if note_extension.is_some() {
-        path.replace('/', "-")
-    } else {
-        leaf.to_string()
-    };
-    let stem = source_extension.map_or(name.as_str(), |extension| {
-        &name[..name.len() - extension.len() - 1]
-    });
-    let base = sanitize_export_name(stem);
-    let extension = match (source_extension, note_extension) {
-        (Some(source), Some(syntax)) if source.eq_ignore_ascii_case("txt") && syntax != "txt" => {
-            syntax
-        }
-        (Some(source), _) => source,
-        (None, Some(_)) => "txt",
-        (None, None) => "json",
-    };
-    let extension = if extension.is_empty() {
-        note_extension.unwrap_or("json").to_string()
-    } else {
-        sanitize_export_name(extension)
-    };
-    for suffix in 0..10_000 {
-        let name = if suffix == 0 {
-            format!("{base}.{extension}")
-        } else {
-            format!("{base}-{suffix}.{extension}")
-        };
-        let target = directory.join(&name);
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&target)
-        {
-            Ok(mut file) => {
-                std::io::Write::write_all(&mut file, content.as_bytes())
-                    .map_err(|error| format!("failed to export {}: {error}", target.display()))?;
-                return Ok(());
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("failed to export {}: {error}", target.display())),
-        }
-    }
-    Err("too many export name collisions".into())
-}
-
-fn sanitize_export_name(value: &str) -> String {
-    let sanitized: String = value
-        .chars()
-        .map(|character| {
-            if matches!(
-                character,
-                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
-            ) || character.is_ascii_control()
-            {
-                '_'
-            } else {
-                character
-            }
-        })
-        .collect();
-    let sanitized = sanitized.trim();
-    if sanitized.is_empty() {
-        "untitled".to_string()
-    } else {
-        sanitized.to_string()
-    }
-}
-
 #[tauri::command]
 pub async fn get_vault_git_status(
     repository: tauri::State<'_, VaultRepository>,
+    root_directory: String,
 ) -> AppResult<VaultGitStatus> {
-    Ok(inspect_git_status(&repository.root()?).await?)
+    Ok(inspect_git_status(&git_workspace_root(&repository, &root_directory)?).await?)
 }
 
 #[tauri::command]
 pub async fn get_vault_git_details(
     repository: tauri::State<'_, VaultRepository>,
+    root_directory: String,
     relative_path: Option<String>,
 ) -> AppResult<VaultGitDetails> {
-    let root = repository.root()?;
+    let root = git_workspace_root(&repository, &root_directory)?;
     if !inspect_git_status(&root).await?.repository {
         return Ok(VaultGitDetails {
             diff: String::new(),
@@ -606,18 +549,22 @@ pub async fn get_vault_git_details(
 #[tauri::command]
 pub async fn get_vault_git_diff(
     repository: tauri::State<'_, VaultRepository>,
+    root_directory: String,
     input: VaultGitDiffInput,
 ) -> AppResult<VaultGitDiffResult> {
-    Ok(diff_vault_files(&repository.root()?, &input).await?)
+    Ok(diff_vault_files(&git_workspace_root(&repository, &root_directory)?, &input).await?)
 }
 
 #[tauri::command]
 pub async fn configure_vault_git_remote(
+    manager: tauri::State<'_, VaultGitManager>,
     repository: tauri::State<'_, VaultRepository>,
     remote: String,
-    root_directory: Option<String>,
+    root_directory: String,
 ) -> AppResult<VaultGitStatus> {
-    let root = git_workspace_root(&repository, root_directory.as_deref())?;
+    let root = git_workspace_root(&repository, &root_directory)?;
+    let _write = manager.begin_write(&root)?;
+    require_repository_root(&root).await?;
     let remote = validate_git_remote(&remote)?;
     let current = run_git_unmanaged(&root, &["remote", "get-url", "origin"]).await?;
     let exists = current.status.success();
@@ -646,7 +593,7 @@ pub async fn run_vault_git(
     request: VaultGitRequest,
 ) -> AppResult<VaultGitResult> {
     validate_git_request(&request)?;
-    let root = git_workspace_root(&repository, request.root_directory.as_deref())?;
+    let root = git_workspace_root(&repository, &request.root_directory)?;
     if request.editor_dirty && request.operation == VaultGitOperation::Commit {
         return Err(
             "save or discard editor changes before running this Vault Git operation".into(),
@@ -654,6 +601,7 @@ pub async fn run_vault_git(
     }
     let username = settings.snapshot().vault.git_username;
     let request_id = request.request_id.clone();
+    let _write = manager.begin_write(&root)?;
     let control = manager.register(&request_id)?;
     let result = execute_git_operation(&root, &request, control, &username).await;
     manager.finish(&request_id);
@@ -666,12 +614,9 @@ pub async fn run_vault_git(
     Ok(result)
 }
 
-fn git_workspace_root(
-    repository: &VaultRepository,
-    expected: Option<&str>,
-) -> Result<PathBuf, String> {
+fn git_workspace_root(repository: &VaultRepository, expected: &str) -> Result<PathBuf, String> {
     let root = repository.root()?;
-    if expected.is_some_and(|directory| root != Path::new(directory)) {
+    if root != Path::new(expected) {
         return Err("JSON Vault changed before the Git operation could start".into());
     }
     Ok(root)
@@ -715,11 +660,14 @@ pub(crate) fn try_configure_from_settings(
 }
 
 async fn execute_git_operation(
-    root: &PathBuf,
+    root: &Path,
     request: &VaultGitRequest,
     control: Arc<GitControl>,
     username: &str,
 ) -> Result<VaultGitResult, String> {
+    if request.operation != VaultGitOperation::Init {
+        require_repository_root(root).await?;
+    }
     match request.operation {
         VaultGitOperation::Init => initialize_repository(root, control, username).await,
         VaultGitOperation::Fetch => {
@@ -755,8 +703,38 @@ async fn execute_git_operation(
     }
 }
 
+pub(super) fn ensure_gitignore(root: &Path) -> Result<(), String> {
+    use std::io::{ErrorKind, Write};
+
+    match std::fs::File::create_new(root.join(".gitignore")) {
+        Ok(mut file) => file.write_all(DEFAULT_GITIGNORE.as_bytes()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
+    .map_err(|error| format!("failed to write gitignore: {error}"))
+}
+
+pub(super) fn git_commit_message(value: &str) -> Result<&str, String> {
+    let message = value.trim();
+    if message.is_empty() {
+        return Err("Commit message is required".into());
+    }
+    // Electron limits messages to 300 UTF-16 units. Keep the final character intact.
+    let mut units = 0;
+    for (index, character) in message.char_indices() {
+        units += character.len_utf16();
+        if units > 300 {
+            return Ok(&message[..index]);
+        }
+        if character == '\0' {
+            return Err("Invalid Git commit message".into());
+        }
+    }
+    Ok(message)
+}
+
 async fn initialize_repository(
-    root: &PathBuf,
+    root: &Path,
     control: Arc<GitControl>,
     username: &str,
 ) -> Result<VaultGitResult, String> {
@@ -771,11 +749,7 @@ async fn initialize_repository(
     if !initialized.status.success() {
         return Ok(git_result(VaultGitOperation::Init, initialized));
     }
-    let ignore = root.join(".gitignore");
-    if !ignore.exists() {
-        std::fs::write(&ignore, DEFAULT_GITIGNORE)
-            .map_err(|error| format!("failed to write gitignore: {error}"))?;
-    }
+    ensure_gitignore(root)?;
     if !inspect_git_status(root).await?.dirty {
         return Ok(git_result(VaultGitOperation::Init, initialized));
     }
@@ -785,10 +759,7 @@ async fn initialize_repository(
     Ok(committed)
 }
 
-async fn pull_repository(
-    root: &PathBuf,
-    control: Arc<GitControl>,
-) -> Result<VaultGitResult, String> {
+async fn pull_repository(root: &Path, control: Arc<GitControl>) -> Result<VaultGitResult, String> {
     if inspect_git_status(root).await?.merging {
         return Ok(message_result(
             VaultGitOperation::Pull,
@@ -801,15 +772,12 @@ async fn pull_repository(
 }
 
 async fn commit_changes(
-    root: &PathBuf,
+    root: &Path,
     message: &str,
     username: &str,
     control: Arc<GitControl>,
 ) -> Result<VaultGitResult, String> {
-    let message: String = message.trim().chars().take(300).collect();
-    if message.is_empty() {
-        return Err("Commit message is required".into());
-    }
+    let message = git_commit_message(message)?;
     let status = inspect_git_status(root).await?;
     if !status.repository {
         return Err("Git repository is not initialized".into());
@@ -833,11 +801,11 @@ async fn commit_changes(
     if !added.status.success() {
         return Ok(git_result(VaultGitOperation::Commit, added));
     }
-    let committed = run_git(root, &["commit", "--message", &message], control).await?;
+    let committed = run_git(root, &["commit", "--message", message], control).await?;
     Ok(git_result(VaultGitOperation::Commit, committed))
 }
 
-async fn ensure_identity(root: &PathBuf, username: &str) -> Result<(), String> {
+async fn ensure_identity(root: &Path, username: &str) -> Result<(), String> {
     let name = if username.trim().is_empty() {
         "MooTool".to_string()
     } else {
@@ -860,7 +828,28 @@ async fn ensure_identity(root: &PathBuf, username: &str) -> Result<(), String> {
     Ok(())
 }
 
-async fn inspect_git_status(root: &PathBuf) -> Result<VaultGitStatus, String> {
+async fn require_repository_root(root: &Path) -> Result<(), String> {
+    let top = run_git_unmanaged(root, &["rev-parse", "--show-toplevel"]).await?;
+    if !top.status.success() || !same_worktree(root, &top.stdout) {
+        return Err("Git repository is not initialized in the Vault root".into());
+    }
+    Ok(())
+}
+
+pub(super) fn same_worktree(root: &Path, output: &[u8]) -> bool {
+    let Ok(top) = std::str::from_utf8(output) else {
+        return false;
+    };
+    let Ok(actual) = Path::new(top.trim_end_matches(['\r', '\n'])).canonicalize() else {
+        return false;
+    };
+    root.canonicalize().is_ok_and(|expected| actual == expected)
+}
+
+async fn inspect_git_status(root: &Path) -> Result<VaultGitStatus, String> {
+    if require_repository_root(root).await.is_err() {
+        return Ok(git_availability().await);
+    }
     let output = run_git_unmanaged(
         root,
         &[
@@ -919,7 +908,7 @@ async fn inspect_git_status(root: &PathBuf) -> Result<VaultGitStatus, String> {
     })
 }
 
-async fn rebase_in_progress(root: &PathBuf) -> bool {
+async fn rebase_in_progress(root: &Path) -> bool {
     for name in ["rebase-merge", "rebase-apply"] {
         let Ok(output) = run_git_unmanaged(root, &["rev-parse", "--git-path", name]).await else {
             continue;
@@ -953,7 +942,7 @@ async fn git_availability() -> VaultGitStatus {
 }
 
 async fn run_git(
-    root: &PathBuf,
+    root: &Path,
     arguments: &[&str],
     control: Arc<GitControl>,
 ) -> Result<std::process::Output, String> {
@@ -970,7 +959,7 @@ async fn run_git(
 }
 
 async fn run_git_unmanaged(
-    root: &PathBuf,
+    root: &Path,
     arguments: &[&str],
 ) -> Result<std::process::Output, String> {
     timeout(
@@ -982,13 +971,27 @@ async fn run_git_unmanaged(
     .map_err(|error| format!("failed to run system Git: {error}"))
 }
 
-fn git_command(root: &PathBuf, arguments: &[&str]) -> Command {
-    let mut command = Command::new("git");
+// Explicit .git selection prevents Git from discovering a containing project,
+// including when a Vault loses its own repository between two commands.
+pub(super) fn vault_git_command(root: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    command
+        .current_dir(root)
+        .args(["--git-dir=.git", "--literal-pathspecs"])
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null());
+    command
+}
+
+fn git_command(root: &Path, arguments: &[&str]) -> Command {
+    let mut command = Command::from(vault_git_command(root));
     command
         .args(arguments)
-        .current_dir(root)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -1091,10 +1094,16 @@ impl DiffPreview {
     }
 }
 
-async fn diff_vault_files(
-    root: &PathBuf,
+pub(super) async fn diff_vault_files(
+    root: &Path,
     input: &VaultGitDiffInput,
 ) -> Result<VaultGitDiffResult, String> {
+    let selected = input
+        .path
+        .as_deref()
+        .filter(|path| !path.is_empty())
+        .map(validate_git_relative_path)
+        .transpose()?;
     if let Some(commit) = input
         .commit
         .as_deref()
@@ -1102,19 +1111,12 @@ async fn diff_vault_files(
         .filter(|value| !value.is_empty())
     {
         validate_vault_commit(commit)?;
-        return commit_diff(root, commit).await;
+        require_repository_root(root).await?;
+        return commit_diff(root, commit, selected).await;
     }
     let status = inspect_git_status(root).await?;
     if !status.repository {
         return Err("Git repository is not initialized in the Vault root".into());
-    }
-    let selected = input
-        .path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    if let Some(path) = selected {
-        validate_git_relative_path(path)?;
     }
     let mut files = Vec::new();
     for change in status.changes {
@@ -1125,58 +1127,50 @@ async fn diff_vault_files(
             .original_path
             .clone()
             .unwrap_or_else(|| change.path.clone());
-        let before = if change.status.contains('?') {
-            DiffPreview::missing()
-        } else {
-            read_git_blob(root, "HEAD", &before_path).await
-        };
-        let after = if change.status.contains('D') {
-            DiffPreview::missing()
-        } else {
-            read_worktree_preview(root, &change.path)
-        };
+        let before = read_git_blob(root, "HEAD", &before_path).await;
+        let after = read_worktree_preview(root, &change.path);
         files.push(build_vault_diff_file(change, before, after));
     }
     Ok(VaultGitDiffResult { files })
 }
 
-async fn commit_diff(root: &PathBuf, commit: &str) -> Result<VaultGitDiffResult, String> {
+async fn commit_diff(
+    root: &Path,
+    commit: &str,
+    selected: Option<&str>,
+) -> Result<VaultGitDiffResult, String> {
     let parent = run_git_unmanaged(root, &["rev-parse", "--verify", &format!("{commit}^")]).await?;
     let parent_ref = parent
         .status
         .success()
         .then(|| bounded_output(parent.stdout).trim().to_string());
-    let listed = if let Some(parent_ref) = &parent_ref {
-        run_git_unmanaged(
-            root,
-            &[
-                "diff",
-                "--name-status",
-                "-z",
-                "-M",
-                "-C",
-                parent_ref,
-                commit,
-            ],
-        )
-        .await?
+    let mut args = if let Some(parent_ref) = parent_ref.as_deref() {
+        vec![
+            "diff",
+            "--name-status",
+            "-z",
+            "-M",
+            "-C",
+            parent_ref,
+            commit,
+        ]
     } else {
-        run_git_unmanaged(
-            root,
-            &[
-                "diff-tree",
-                "--root",
-                "--no-commit-id",
-                "--name-status",
-                "-z",
-                "-r",
-                "-M",
-                "-C",
-                commit,
-            ],
-        )
-        .await?
+        vec![
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--name-status",
+            "-z",
+            "-r",
+            "-M",
+            "-C",
+            commit,
+        ]
     };
+    if let Some(path) = selected {
+        args.extend(["--", path]);
+    }
+    let listed = run_git_unmanaged(root, &args).await?;
     if !listed.status.success() {
         return Err(bounded_output(if listed.stderr.is_empty() {
             listed.stdout
@@ -1202,7 +1196,7 @@ async fn commit_diff(root: &PathBuf, commit: &str) -> Result<VaultGitDiffResult,
     Ok(VaultGitDiffResult { files })
 }
 
-async fn read_git_blob(root: &PathBuf, revision: &str, path: &str) -> DiffPreview {
+async fn read_git_blob(root: &Path, revision: &str, path: &str) -> DiffPreview {
     let spec = format!("{revision}:{path}");
     let Ok(size_output) = run_git_unmanaged(root, &["cat-file", "-s", &spec]).await else {
         return DiffPreview::missing();
@@ -1227,8 +1221,20 @@ async fn read_git_blob(root: &PathBuf, revision: &str, path: &str) -> DiffPrevie
 }
 
 fn read_worktree_preview(root: &Path, path: &str) -> DiffPreview {
-    let target = root.join(path);
-    let Ok(metadata) = std::fs::metadata(&target) else {
+    if validate_git_relative_path(path).is_err() {
+        return DiffPreview::binary();
+    }
+    let mut target = root.to_path_buf();
+    for component in Path::new(path).components() {
+        let std::path::Component::Normal(name) = component else {
+            return DiffPreview::binary();
+        };
+        target.push(name);
+        if target.is_symlink() {
+            return DiffPreview::binary();
+        }
+    }
+    let Ok(metadata) = std::fs::symlink_metadata(&target) else {
         return DiffPreview::missing();
     };
     if !metadata.is_file() || metadata.len() > DIFF_PREVIEW_LIMIT {
@@ -1284,7 +1290,7 @@ fn build_vault_diff_file(
     }
 }
 
-fn parse_name_status(output: &str) -> Vec<VaultGitChange> {
+pub(super) fn parse_name_status(output: &str) -> Vec<VaultGitChange> {
     let records: Vec<&str> = output.split('\0').collect();
     let mut changes = Vec::new();
     let mut index = 0;
@@ -1324,7 +1330,7 @@ fn parse_name_status(output: &str) -> Vec<VaultGitChange> {
     changes
 }
 
-fn parse_porcelain_z(output: &str) -> (String, Vec<VaultGitChange>) {
+pub(super) fn parse_porcelain_z(output: &str) -> (String, Vec<VaultGitChange>) {
     let mut records = output.split('\0');
     let branch_line = records.next().unwrap_or_default().to_string();
     let records: Vec<&str> = records.collect();
@@ -1374,7 +1380,7 @@ fn validate_vault_commit(value: &str) -> Result<(), String> {
 }
 
 async fn discard_change(
-    root: &PathBuf,
+    root: &Path,
     path: Option<&str>,
     control: Arc<GitControl>,
 ) -> Result<VaultGitResult, String> {
@@ -1411,7 +1417,7 @@ async fn discard_change(
     Ok(git_result(VaultGitOperation::Discard, output))
 }
 
-async fn abort_merge(root: &PathBuf, control: Arc<GitControl>) -> Result<VaultGitResult, String> {
+async fn abort_merge(root: &Path, control: Arc<GitControl>) -> Result<VaultGitResult, String> {
     let merge = run_git(root, &["merge", "--abort"], control.clone()).await?;
     if merge.status.success() {
         return Ok(git_result(VaultGitOperation::AbortMerge, merge));
@@ -1421,7 +1427,7 @@ async fn abort_merge(root: &PathBuf, control: Arc<GitControl>) -> Result<VaultGi
 }
 
 async fn resolve_conflict(
-    root: &PathBuf,
+    root: &Path,
     path: Option<&str>,
     strategy: Option<&str>,
     control: Arc<GitControl>,
@@ -1449,7 +1455,7 @@ async fn resolve_conflict(
 }
 
 async fn continue_operation(
-    root: &PathBuf,
+    root: &Path,
     username: &str,
     control: Arc<GitControl>,
 ) -> Result<VaultGitResult, String> {
@@ -1498,7 +1504,7 @@ fn porcelain_conflict(status: &str) -> bool {
     status.contains('U') || status == "AA" || status == "DD"
 }
 
-fn parse_branch(header: &str) -> String {
+pub(super) fn parse_branch(header: &str) -> String {
     let value = header.strip_prefix("## ").unwrap_or(header);
     if let Some(branch) = value.strip_prefix("No commits yet on ") {
         return branch.trim().to_string();
@@ -1514,7 +1520,7 @@ fn parse_branch(header: &str) -> String {
         .to_string()
 }
 
-fn parse_counter(header: &str, marker: &str) -> u32 {
+pub(super) fn parse_counter(header: &str, marker: &str) -> u32 {
     header
         .find(marker)
         .and_then(|start| {
@@ -1526,7 +1532,7 @@ fn parse_counter(header: &str, marker: &str) -> u32 {
         .unwrap_or_default()
 }
 
-fn validate_git_relative_path(value: &str) -> Result<&str, String> {
+pub(super) fn validate_git_relative_path(value: &str) -> Result<&str, String> {
     if value.is_empty()
         || value.len() > 2048
         || value.starts_with('/')
@@ -1541,19 +1547,19 @@ fn validate_git_relative_path(value: &str) -> Result<&str, String> {
     Ok(value)
 }
 
-fn validate_git_remote(value: &str) -> Result<String, String> {
+pub(super) fn validate_git_remote(value: &str) -> Result<String, String> {
     let remote = value.trim();
     if remote.is_empty() {
         return Ok(String::new());
     }
-    if remote.len() > 2048
+    let schemes = ["https://", "http://", "ssh://", "git://", "git@", "file://"];
+    if remote.encode_utf16().take(2049).count() > 2048
         || remote.contains(['\r', '\n', '\0'])
-        || !(remote.starts_with("https://")
-            || remote.starts_with("http://")
-            || remote.starts_with("ssh://")
-            || remote.starts_with("git://")
-            || remote.starts_with("git@")
-            || remote.starts_with("file://"))
+        || !schemes.iter().any(|scheme| {
+            remote
+                .get(..scheme.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+        })
     {
         return Err("invalid Vault Git remote URL".into());
     }
@@ -1578,6 +1584,42 @@ fn parse_git_commits(output: &str) -> Vec<VaultGitCommit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uses_electron_message_limits_for_both_vaults() {
+        assert_eq!(
+            git_commit_message("  题目\n\n正文  ").unwrap(),
+            "题目\n\n正文"
+        );
+        assert_eq!(
+            git_commit_message(&"文".repeat(301)).unwrap(),
+            "文".repeat(300)
+        );
+        assert_eq!(
+            git_commit_message(&"🍏".repeat(151)).unwrap(),
+            "🍏".repeat(150)
+        );
+        let prefix = "文".repeat(299);
+        assert_eq!(git_commit_message(&format!("{prefix}🍏")).unwrap(), prefix);
+        assert!(git_commit_message(" \n ").is_err());
+        assert!(git_commit_message("a\0b").is_err());
+        assert_eq!(
+            validate_git_remote(" HTTPS://example.com/A ").unwrap(),
+            "HTTPS://example.com/A"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn initializing_a_vault_does_not_write_through_a_dangling_ignore_link() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("vault");
+        std::fs::create_dir(&root).unwrap();
+        let outside = directory.path().join("outside");
+        std::os::unix::fs::symlink(&outside, root.join(".gitignore")).unwrap();
+        ensure_gitignore(&root).unwrap();
+        assert!(!outside.exists());
+    }
 
     #[test]
     fn reads_nul_separated_git_paths_including_renames_and_newlines() {
@@ -1624,6 +1666,18 @@ mod tests {
     }
 
     #[test]
+    fn prevents_overlapping_git_writes_in_the_same_directory_only() {
+        let first = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let manager = VaultGitManager::default();
+        let active = manager.begin_write(first.path()).unwrap();
+        assert!(manager.begin_write(&first.path().join(".")).is_err());
+        assert!(manager.begin_write(other.path()).is_ok());
+        drop(active);
+        assert!(manager.begin_write(first.path()).is_ok());
+    }
+
+    #[test]
     fn pins_git_operations_to_the_requested_vault() {
         let previous = tempfile::tempdir().unwrap();
         let active = tempfile::tempdir().unwrap();
@@ -1633,11 +1687,11 @@ mod tests {
             .unwrap();
         let root = repository.root().unwrap();
         assert_eq!(
-            git_workspace_root(&repository, Some(root.to_str().unwrap())).unwrap(),
+            git_workspace_root(&repository, root.to_str().unwrap()).unwrap(),
             root
         );
         let previous_root = previous.path().canonicalize().unwrap();
-        assert!(git_workspace_root(&repository, previous_root.to_str()).is_err());
+        assert!(git_workspace_root(&repository, previous_root.to_str().unwrap()).is_err());
     }
 
     #[test]
@@ -1659,7 +1713,7 @@ mod tests {
         assert!(
             validate_git_request(&VaultGitRequest {
                 request_id: "request-1".into(),
-                root_directory: None,
+                root_directory: "/tmp/vault".into(),
                 operation: VaultGitOperation::Pull,
                 message: Some("not allowed".into()),
                 editor_dirty: false,
@@ -1703,6 +1757,131 @@ mod tests {
         assert!(!status.merging);
         assert_eq!(status.conflicts, 0);
         assert_eq!(status.operation, "none");
+    }
+
+    #[tokio::test]
+    async fn nested_vault_does_not_use_its_parent_repository() {
+        let directory = tempfile::tempdir().unwrap();
+        let parent = directory.path().to_path_buf();
+        let root = parent.join("Nested Vault");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(parent.join("outside.md"), "parent").unwrap();
+        let control = Arc::new(GitControl::default());
+        assert!(
+            initialize_repository(&parent, control.clone(), "")
+                .await
+                .unwrap()
+                .success
+        );
+        let head = run_git_unmanaged(&parent, &["rev-parse", "HEAD"])
+            .await
+            .unwrap()
+            .stdout;
+        let status = inspect_git_status(&root).await.unwrap();
+        assert!(status.available && !status.repository && status.changes.is_empty());
+        assert!(
+            diff_vault_files(
+                &root,
+                &VaultGitDiffInput {
+                    path: None,
+                    commit: Some(String::from_utf8(head.clone()).unwrap().trim().into())
+                }
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            !run_git_unmanaged(&root, &["status"])
+                .await
+                .unwrap()
+                .status
+                .success()
+        );
+        std::fs::write(root.join("nested.json"), "{}").unwrap();
+        assert!(
+            initialize_repository(&root, control, "")
+                .await
+                .unwrap()
+                .success
+        );
+        assert!(inspect_git_status(&root).await.unwrap().repository);
+        assert!(root.join(".git").is_dir());
+        assert_eq!(
+            run_git_unmanaged(&parent, &["rev-parse", "HEAD"])
+                .await
+                .unwrap()
+                .stdout,
+            head
+        );
+    }
+
+    #[tokio::test]
+    async fn git_paths_are_literal_for_history_worktree_and_discard() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().to_path_buf();
+        let control = Arc::new(GitControl::default());
+        let name = "report[1].md";
+        for file in [name, "report1.md"] {
+            std::fs::write(root.join(file), format!("before {file}")).unwrap();
+        }
+        assert!(
+            initialize_repository(&root, control.clone(), "")
+                .await
+                .unwrap()
+                .success
+        );
+        let hash = run_git_unmanaged(&root, &["rev-parse", "HEAD"])
+            .await
+            .unwrap()
+            .stdout;
+        let filtered = diff_vault_files(
+            &root,
+            &VaultGitDiffInput {
+                commit: Some(String::from_utf8(hash).unwrap().trim().into()),
+                path: Some(name.into()),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(filtered.files.len(), 1);
+        assert_eq!(filtered.files[0].path, name);
+        for file in [name, "report1.md"] {
+            std::fs::write(root.join(file), "edited").unwrap();
+        }
+        let changes = diff_vault_files(&root, &VaultGitDiffInput::default())
+            .await
+            .unwrap();
+        assert_eq!(changes.files.len(), 2);
+        assert!(
+            discard_change(&root, Some(name), control)
+                .await
+                .unwrap()
+                .success
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            "before report[1].md"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("report1.md")).unwrap(),
+            "edited"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_previews_do_not_follow_linked_files_or_folders() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::create_dir(root.join("nested")).unwrap();
+        std::fs::write(root.join("nested/note.md"), "body").unwrap();
+        std::os::unix::fs::symlink("nested", root.join("alias")).unwrap();
+        std::os::unix::fs::symlink("nested/note.md", root.join("link.md")).unwrap();
+        for path in ["link.md", "alias/note.md"] {
+            let preview = read_worktree_preview(root, path);
+            assert_eq!(preview.state, "binary");
+            assert!(preview.text.is_empty());
+        }
     }
 
     #[tokio::test]
@@ -1947,22 +2126,27 @@ mod tests {
         assert_eq!(historical.files[0].before, "{\"value\":1}\n");
         assert_eq!(historical.files[0].after, "{\"value\":2}\n");
         let exported = tempfile::TempDir::new().expect("export directory");
-        write_exported_vault_file(
+        super::super::vault_export::write_exported_vault_file(
             exported.path(),
             "Work/API/example.json",
             "{\"value\":1}\n",
             None,
         )
         .expect("first export");
-        write_exported_vault_file(
+        super::super::vault_export::write_exported_vault_file(
             exported.path(),
             "other/example.json",
             "{\"value\":2}\n",
             None,
         )
         .expect("second export");
-        write_exported_vault_file(exported.path(), "bad/a:b?.jsonc", "text\n", None)
-            .expect("sanitized export");
+        super::super::vault_export::write_exported_vault_file(
+            exported.path(),
+            "bad/a:b?.jsonc",
+            "text\n",
+            None,
+        )
+        .expect("sanitized export");
         assert_eq!(
             std::fs::read_to_string(exported.path().join("example.json")).expect("first"),
             "{\"value\":1}\n"

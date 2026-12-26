@@ -2808,6 +2808,107 @@ test.describe('Quick Note file operations', () => {
     await expect(editor).toHaveText('# 你好')
   })
 
+  test('imports duplicate Markdown files directly to numbered paths without changing the original', async ({ page }) => {
+    for (const index of [2, 3]) {
+      await page.getByRole('button', { name: 'More actions' }).click()
+      const picker = page.waitForEvent('filechooser')
+      await page.getByRole('dialog', { name: 'More actions' }).getByRole('button', { name: 'Import', exact: true }).click()
+      await (await picker).setFiles({ name: 'A.md', mimeType: 'text/markdown', buffer: Buffer.from('# Copy ' + index) })
+      await expect(page.locator(`[data-path="Work/Deep/A (${index}).md"]`)).toHaveAttribute('aria-selected', 'true')
+      await expect(page.locator('.quick-note-content .cm-content')).toHaveText('# Copy ' + index)
+    }
+    await page.locator('[data-path="Work/Deep/A.md"]').click()
+    await expect(page.locator('.quick-note-content .cm-content')).toHaveText('Body 0')
+    await expect(page.locator('[data-path$=".txt"]')).toHaveCount(0)
+  })
+
+  test('retries folder creation in place and deletes only the chosen subtree', async ({ page }) => {
+    await page.locator('[data-path="Work"]').click()
+    await page.getByRole('button', { name: 'New folder' }).click()
+    const create = page.getByRole('dialog', { name: 'New folder' })
+    const name = create.getByRole('textbox')
+    await name.fill('Deep')
+    await name.press('Enter')
+    await expect(create.getByRole('alert')).toContainText('already exists')
+    await expect(name).toHaveValue('Deep')
+    await name.fill('Other')
+    await name.press('Enter')
+    await expect(page.locator('[data-path="Work/Other"]')).toBeVisible()
+    await page.locator('[data-path="Work/Deep"]').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Delete' })
+    await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expect(confirm).toContainText('Work/Deep')
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(page.locator('[data-path="Work/Deep"]')).toHaveCount(0)
+    await expect(page.locator('[data-path="Work/Other"]')).toBeVisible()
+    await expect(page.locator('.quick-note-content .cm-content')).toHaveText('Body 2')
+  })
+
+  test('saves the current draft and deletes only the other note selected by context menu', async ({ page }) => {
+    const editor = page.locator('.quick-note-content .cm-content')
+    await editor.fill('Unsaved work in A')
+    const other = page.locator('[data-path="Work/Deep/B.md"]')
+    await other.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Delete' })
+    await expect(confirm).toContainText('Delete “B”')
+    await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(other).toHaveCount(0)
+    await page.reload()
+    await page.locator('[data-path="Work/Deep/A.md"]').click()
+    await expect(editor).toHaveText('Unsaved work in A')
+    await expect(other).toHaveCount(0)
+    await expect(page.locator('[data-path="Inbox/Report.md"]')).toBeVisible()
+  })
+
+  test('dismisses a pending deletion when the workspace switches', async ({ page }) => {
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    const confirm = page.getByRole('dialog', { name: 'Delete' })
+    await expect(confirm).toContainText('Delete “A”')
+    await page.evaluate(async () => {
+      const { settingsApi } = await import('/src/platform/api/settingsApi.ts')
+      const settings = await settingsApi.get()
+      await settingsApi.update({ ...settings, vault: { ...settings.vault, quickNotePath: '/other' } })
+    })
+    await expect(confirm).toHaveCount(0)
+    await expect(page.locator('[data-path="Work/Deep/A.md"]')).toBeVisible()
+  })
+
+  test('rejects a stale deletion before the file watcher reports the change', async ({ page }) => {
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    const confirm = page.getByRole('dialog', { name: 'Delete' })
+    await expect(confirm).toBeVisible()
+    await page.evaluate(() => {
+      const key = 'mootool-next-tauri:quick-notes:v1'
+      const notes = JSON.parse(localStorage.getItem(key)!)
+      notes[0].content = 'Replaced externally'
+      localStorage.setItem(key, JSON.stringify(notes))
+    })
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(page.locator('.quick-note-content .cm-content')).toHaveText('Replaced externally')
+    await expect(page.locator('[data-path="Work/Deep/A.md"]')).toBeVisible()
+  })
+
+  test('exports the saved path after a syntax change and handles cancellation', async ({ page }) => {
+    await page.evaluate(async module => {
+      const { localDataApi } = await import(module)
+      localDataApi.exportNotes = async (paths: string[], workspace: string) => {
+        sessionStorage.setItem('export-request', JSON.stringify({ paths, workspace }))
+        return null
+      }
+    }, '/src/platform/api/localDataApi.ts')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('combobox', { name: 'Syntax' }).selectOption('application/json')
+    await page.getByRole('button', { name: 'More actions' }).click()
+    await page.getByRole('dialog', { name: 'More actions' }).getByRole('button', { name: 'Export', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('export-request') ?? 'null')))
+      .toEqual({ paths: ['Work/Deep/A.json'], workspace: '/quick-notes' })
+    await expect(page.getByText('Exported 1 files')).toHaveCount(0)
+    await expect(page.locator('[data-path="Work/Deep/A.json"]')).toHaveAttribute('aria-selected', 'true')
+  })
+
   test('routes queued note imports to their own workspace without losing edits', async ({ page }) => {
     const editor = page.locator('.quick-note-content .cm-content')
     await expect(editor).toHaveText('Body 0')
@@ -3692,7 +3793,8 @@ test('Quick Note opens a starter in an empty Vault and restores the next file af
       localDataApi.listNotes = async () => [...roots[active()]];
       localDataApi.listNoteFolders = async () => active() === '/fixture/main'
         ? [{ path: 'folder', createdAt: 1, updatedAt: 1 }] : [];
-      localDataApi.deleteNote = async id => {
+      localDataApi.deleteNote = async ({ id }, workspace) => {
+        if (workspace !== active()) throw new Error('Unexpected workspace');
         roots[active()] = roots[active()].filter(note => note.id !== id);
         return true;
       };
@@ -3712,7 +3814,7 @@ test('Quick Note opens a starter in an empty Vault and restores the next file af
   await expect(title).toHaveText('Remembered')
   await page.locator('[data-path="selected.md"]').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Confirm action' }).getByRole('button', { name: 'Confirm', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(title).toHaveText('Nested file')
   await expect(editor).toHaveText('Nested note')
 
