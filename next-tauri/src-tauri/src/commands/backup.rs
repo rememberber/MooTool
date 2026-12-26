@@ -155,6 +155,11 @@ fn write_product_backup(
     destination: &Path,
     kind: BackupKind,
 ) -> AppResult<BackupExportResult> {
+    let _library = if kind != BackupKind::Settings {
+        Some(super::images::lock_library()?)
+    } else {
+        None
+    };
     let snapshot = settings.snapshot();
     let images = super::settings::images_directory(app, &snapshot)?;
     let notes = super::quick_note_files::vault_root(app, &snapshot)?;
@@ -189,6 +194,13 @@ fn write_backup_contents(
     let mut database_bytes = 0;
     let mut image_count = 0;
     let mut vault_file_count = 0;
+    // Snapshot the file index before copying SQLite, even when the image
+    // workspace has not been opened since an external edit.
+    let assets = if kind == BackupKind::Settings {
+        Vec::new()
+    } else {
+        super::images::library::refresh(source_images, local_data)?
+    };
 
     if matches!(kind, BackupKind::All | BackupKind::Database) {
         let database = path.join("database").join(DATABASE_FILE_NAME);
@@ -210,14 +222,23 @@ fn write_backup_contents(
         let images = path.join("images");
         fs::create_dir(&images)
             .map_err(|error| format!("failed to create backup image directory: {error}"))?;
-        let assets = local_data.list_image_assets()?;
+
         for asset in &assets {
             validate_backup_name(&asset.name)?;
-            copy_regular_file(
-                &source_images.join(&asset.name),
-                &images.join(&asset.name),
-                MAX_IMAGE_BYTES,
-            )?;
+            let source = source_images.join(&asset.name);
+            let target = images.join(&asset.name);
+            copy_regular_file(&source, &target, MAX_IMAGE_BYTES)?;
+            super::images::library::check_version(&source, asset, None)?;
+            if fs::metadata(&target)
+                .map_err(|error| error.to_string())?
+                .len()
+                != asset.size_bytes as u64
+            {
+                return Err(format!(
+                    "image changed while creating the backup: {}",
+                    asset.name
+                ));
+            }
         }
         image_count = assets.len();
     }
@@ -329,11 +350,14 @@ pub fn import_product_backup(
             copy_regular_file(source_file, &target, MAX_IMAGE_BYTES)?;
         }
     }
-    for (name, size_bytes) in &image_entries {
+    for (name, size_bytes, updated_at) in &image_entries {
         validate_backup_name(name)?;
         let source_file = source.join("images").join(name);
         let target_file = staging_images.join(name);
-        copy_regular_file(&source_file, &target_file, MAX_IMAGE_BYTES)?;
+        // A read-only backup must still be restorable. Create a fresh library
+        // file so the backup's permissions do not block setting its timestamp.
+        super::images::copy_new_file(&source_file, &target_file)?;
+        set_image_time(&target_file, *updated_at)?;
         let actual = fs::metadata(&target_file)
             .map_err(|error| format!("failed to inspect staged image: {error}"))?
             .len();
@@ -345,6 +369,7 @@ pub fn import_product_backup(
     let rollback_root = app_data.join("restore-rollbacks").join(restore_name);
     let rollback_database = rollback_root.join("database").join(DATABASE_FILE_NAME);
     let rollback_images = rollback_root.join("images");
+    let _library = super::images::lock_library()?;
     let previous_settings = settings.snapshot();
     imported_settings
         .data
@@ -445,6 +470,7 @@ pub fn import_product_backup(
         }
         return Err(format!("backup restore failed and rollback was attempted: {error}").into());
     }
+    drop(_library);
     let restored_settings = settings.snapshot();
     app.emit(SETTINGS_CHANGED_EVENT, &restored_settings)
         .map_err(|error| format!("backup restored but settings synchronization failed: {error}"))?;
@@ -495,7 +521,18 @@ fn validate_manifest(manifest: &BackupManifest) -> Result<(), String> {
     Ok(())
 }
 
-fn inspect_backup_database(path: &Path) -> Result<Vec<(String, u64)>, String> {
+fn set_image_time(path: &Path, millis: i64) -> Result<(), String> {
+    let time = UNIX_EPOCH
+        .checked_add(std::time::Duration::from_millis(millis.max(0) as u64))
+        .ok_or("invalid backup image timestamp")?;
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .and_then(|file| file.set_modified(time))
+        .map_err(|error| format!("failed to restore image timestamp: {error}"))
+}
+
+fn inspect_backup_database(path: &Path) -> Result<Vec<(String, u64, i64)>, String> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("failed to inspect backup database: {error}"))?;
     let schema: u32 = connection
@@ -515,12 +552,16 @@ fn inspect_backup_database(path: &Path) -> Result<Vec<(String, u64)>, String> {
         ));
     }
     let mut statement = connection
-        .prepare("SELECT name, size_bytes FROM image_assets ORDER BY name")
+        .prepare("SELECT name, size_bytes, updated_at FROM image_assets ORDER BY name")
         .map_err(|error| format!("failed to inspect backup image index: {error}"))?;
     let rows = statement
         .query_map([], |row| {
             let size: i64 = row.get(1)?;
-            Ok((row.get(0)?, u64::try_from(size).unwrap_or(u64::MAX)))
+            Ok((
+                row.get(0)?,
+                u64::try_from(size).unwrap_or(u64::MAX),
+                row.get(2)?,
+            ))
         })
         .map_err(|error| format!("failed to inspect backup image index: {error}"))?;
     rows.collect::<Result<Vec<_>, _>>()
@@ -740,16 +781,25 @@ mod tests {
     fn writes_only_the_requested_backup_sections_and_keeps_the_full_format() {
         let directory = tempfile::tempdir().unwrap();
         let local = LocalDataRepository::open_in_memory().unwrap();
+        let file = directory.path().join("fixture.png");
+        image::RgbImage::new(1, 1).save(&file).unwrap();
+        set_image_time(&file, 1_700_000_000_000).unwrap();
+        let image_bytes = fs::read(&file).unwrap();
         let image = crate::contracts::image::ImageAssetSummary {
             name: "fixture.png".into(),
             mime_type: "image/png".into(),
             width: 1,
             height: 1,
-            size_bytes: 5,
-            updated_at: 1,
+            size_bytes: image_bytes.len(),
+            updated_at: 1_700_000_000_000,
         };
-        fs::write(directory.path().join(&image.name), b"image").unwrap();
-        local.save_image_asset(&image).unwrap();
+        // Only the stale row is indexed. The backup must discover fixture.png.
+        local
+            .save_image_asset(&crate::contracts::image::ImageAssetSummary {
+                name: "removed.png".into(),
+                ..image.clone()
+            })
+            .unwrap();
         let vault = VaultRepository::default();
         let mut settings = AppSettings {
             command_palette: Some(crate::contracts::command_palette::CommandPaletteState {
@@ -813,7 +863,11 @@ mod tests {
                 assert!(result.database_bytes > 0);
                 assert_eq!(
                     inspect_backup_database(&database).unwrap(),
-                    [(image.name.clone(), 5)]
+                    [(
+                        image.name.clone(),
+                        image_bytes.len() as u64,
+                        image.updated_at
+                    )]
                 );
             }
             if matches!(kind, BackupKind::Settings | BackupKind::All) {
@@ -829,7 +883,7 @@ mod tests {
                 assert_eq!(result.image_count, 1);
                 assert_eq!(
                     fs::read(root.join("images").join(&image.name)).unwrap(),
-                    b"image"
+                    image_bytes
                 );
             }
             if kind == BackupKind::All {

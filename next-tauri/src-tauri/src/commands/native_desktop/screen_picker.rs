@@ -244,6 +244,7 @@ async fn capture_pin(app: &AppHandle) -> AppResult<()> {
             width: frame.width,
             height: frame.height,
             create_only: true,
+            expected_updated_at: None,
         },
     )?;
     let _ = app.emit_to(

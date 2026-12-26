@@ -2,7 +2,6 @@ use std::{
     fs,
     io::{Cursor, Write},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -31,6 +30,7 @@ const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
 static IMAGE_MUTATIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+pub(super) mod library;
 pub(crate) mod pinned_windows;
 pub(crate) mod vectorization;
 
@@ -42,11 +42,28 @@ pub(super) fn require_image_tool(caller: &tauri::Webview) -> AppResult<()> {
     }
 }
 
+pub(super) fn lock_library() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    IMAGE_MUTATIONS
+        .lock()
+        .map_err(|_| "image library is unavailable".into())
+}
+
 #[tauri::command]
-pub fn list_image_assets(
-    repository: tauri::State<'_, LocalDataRepository>,
-) -> AppResult<Vec<ImageAssetSummary>> {
-    Ok(repository.list_image_assets()?)
+pub async fn list_image_assets(app: tauri::AppHandle) -> AppResult<Vec<ImageAssetSummary>> {
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_library()?;
+        library::refresh(&image_directory(&app)?, &app.state::<LocalDataRepository>())
+    })
+    .await
+    .map_err(|error| format!("image library task failed: {error}"))??)
+}
+
+fn supported_extension(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        IMAGE_FILE_EXTENSIONS
+            .iter()
+            .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+    })
 }
 
 #[tauri::command]
@@ -55,23 +72,29 @@ pub fn save_image_asset(
     repository: tauri::State<'_, LocalDataRepository>,
     input: ImageAssetInput,
 ) -> AppResult<ImageAssetSummary> {
-    let _guard = IMAGE_MUTATIONS
-        .lock()
-        .map_err(|_| "image library is unavailable")?;
+    let _guard = lock_library()?;
     let (mime_type, bytes) = decode_data_url(&input.data_url)?;
+    let directory = image_directory(&app)?;
     let name = if input.create_only {
-        unique_image_name(&repository, &image_directory(&app)?, &input.name, mime_type)?
+        unique_image_name(&repository, &directory, &input.name, mime_type)?
     } else {
-        input.name.clone()
+        normalize_image_name(&input.name, mime_type)?
     };
-    Ok(persist_image_bytes(
-        &app,
+    let summary = ImageAssetSummary {
+        name,
+        mime_type: mime_type.into(),
+        width: input.width,
+        height: input.height,
+        size_bytes: bytes.len(),
+        updated_at: 0,
+    };
+    Ok(store_image(
+        &directory,
         &repository,
-        &name,
-        mime_type,
-        input.width,
-        input.height,
+        summary,
         &bytes,
+        input.create_only,
+        input.expected_updated_at,
     )?)
 }
 
@@ -81,9 +104,7 @@ pub fn import_image_files(
     repository: tauri::State<'_, LocalDataRepository>,
     paths: Vec<String>,
 ) -> AppResult<Vec<ImageAssetSummary>> {
-    let _guard = IMAGE_MUTATIONS
-        .lock()
-        .map_err(|_| "image library is unavailable")?;
+    let _guard = lock_library()?;
     validate_image_count(paths.len())?;
     let directory = image_directory(&app)?;
     let mut imported = Vec::with_capacity(paths.len());
@@ -94,12 +115,7 @@ pub fn import_image_files(
             rollback_imported_images(&app, &repository, &imported);
             return Err("dropped image paths must be absolute".into());
         }
-        let supported = path.extension().is_some_and(|ext| {
-            IMAGE_FILE_EXTENSIONS
-                .iter()
-                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
-        });
-        if !supported {
+        if !supported_extension(&path) {
             skipped.get_or_insert_with(|| "unsupported image extension".to_string());
             continue;
         }
@@ -204,34 +220,75 @@ pub(crate) fn persist_image_bytes(
     height: u32,
     bytes: &[u8],
 ) -> Result<ImageAssetSummary, String> {
-    if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
-        return Err("image must contain 1 byte to 20 MiB".into());
-    }
-    validate_dimensions(width, height)?;
-    validate_image_signature(mime_type, bytes)?;
-    let (actual_mime_type, actual_width, actual_height) = inspect_image_bytes(bytes)?;
-    if actual_mime_type != mime_type || actual_width != width || actual_height != height {
-        return Err("image metadata does not match the encoded image".into());
-    }
-    let name = normalize_image_name(requested_name, mime_type)?;
-    let directory = image_directory(app)?;
-    fs::create_dir_all(&directory)
-        .map_err(|error| format!("failed to create image library: {error}"))?;
-    let path = directory.join(&name);
-    let previous_bytes = fs::read(&path).ok();
-    fs::write(&path, bytes)
-        .map_err(|error| format!("failed to save image {}: {error}", path.display()))?;
     let summary = ImageAssetSummary {
-        name,
+        name: normalize_image_name(requested_name, mime_type)?,
         mime_type: mime_type.into(),
         width,
         height,
         size_bytes: bytes.len(),
-        updated_at: now_millis(),
+        updated_at: 0,
     };
-    if let Err(error) = repository.save_image_asset(&summary) {
-        if let Some(previous_bytes) = previous_bytes {
-            let _ = fs::write(path, previous_bytes);
+    store_image(
+        &image_directory(app)?,
+        repository,
+        summary,
+        bytes,
+        true,
+        None,
+    )
+}
+
+fn store_image(
+    directory: &Path,
+    repository: &LocalDataRepository,
+    mut summary: ImageAssetSummary,
+    bytes: &[u8],
+    create_only: bool,
+    expected: Option<i64>,
+) -> Result<ImageAssetSummary, String> {
+    if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
+        return Err("image must contain 1 byte to 20 MiB".into());
+    }
+    validate_image_signature(&summary.mime_type, bytes)?;
+    if inspect_image_bytes(bytes)? != (summary.mime_type.as_str(), summary.width, summary.height) {
+        return Err("image metadata does not match the encoded image".into());
+    }
+    fs::create_dir_all(directory)
+        .map_err(|error| format!("failed to create image library: {error}"))?;
+    validate_export_directory(directory)?;
+    let path = directory.join(&summary.name);
+    let mut temporary = tempfile::NamedTempFile::new_in(directory)
+        .map_err(|error| format!("failed to prepare image: {error}"))?;
+    temporary
+        .write_all(bytes)
+        .and_then(|_| temporary.flush())
+        .map_err(|error| format!("failed to write image: {error}"))?;
+    let previous = if create_only {
+        None
+    } else if let Some(asset) = repository.get_image_asset(&summary.name)? {
+        library::check_version(&path, &asset, expected)?;
+        let original = read_stored_image(&path)?;
+        library::check_version(&path, &asset, expected)?;
+        Some(original)
+    } else if expected.is_some() {
+        return Err(library::CHANGED.into());
+    } else {
+        None
+    };
+    if previous.is_some() {
+        temporary.persist(&path)
+    } else {
+        temporary.persist_noclobber(&path)
+    }
+    .map_err(|error| format!("failed to save image: {}", error.error))?;
+    let result = (|| {
+        summary.updated_at =
+            library::modified_millis(&fs::metadata(&path).map_err(|error| error.to_string())?)?;
+        repository.save_image_asset(&summary)
+    })();
+    if let Err(error) = result {
+        if let Some(previous) = previous {
+            let _ = atomic_write(&path, &previous);
         } else {
             let _ = fs::remove_file(path);
         }
@@ -271,14 +328,28 @@ pub fn read_image_asset(
     name: String,
 ) -> AppResult<ImageAsset> {
     validate_file_name(&name)?;
-    let summary = repository
+    let _guard = lock_library()?;
+    let indexed = repository
         .get_image_asset(&name)?
         .ok_or_else(|| "image asset not found".to_string())?;
-    let path = image_directory(&app)?.join(&summary.name);
-    let bytes = fs::read(&path)
-        .map_err(|error| format!("failed to read image {}: {error}", path.display()))?;
-    if bytes.len() > MAX_IMAGE_BYTES {
-        return Err("stored image exceeds the 20 MiB read limit".into());
+    let path = image_directory(&app)?.join(&name);
+    let bytes = read_stored_image(&path)?;
+    let (mime, width, height) = inspect_image_bytes(&bytes)?;
+    if normalize_image_name(&name, mime)? != name {
+        return Err(library::CHANGED.into());
+    }
+    let summary = ImageAssetSummary {
+        name,
+        mime_type: mime.into(),
+        width,
+        height,
+        size_bytes: bytes.len(),
+        updated_at: library::modified_millis(
+            &fs::symlink_metadata(&path).map_err(|error| error.to_string())?,
+        )?,
+    };
+    if summary != indexed {
+        repository.save_image_asset(&summary)?;
     }
     Ok(ImageAsset {
         data_url: format!(
@@ -306,7 +377,9 @@ pub(crate) async fn open_image_asset(
         if normalize_image_name(&name, &asset.mime_type)? != name {
             return Err("image name does not match its recorded format".into());
         }
-        let path = image_directory(&app)?.join(name);
+        let directory = image_directory(&app)?;
+        validate_export_directory(&directory)?;
+        let path = directory.join(name);
         let metadata = fs::symlink_metadata(&path)
             .map_err(|error| format!("failed to inspect stored image: {error}"))?;
         if !metadata.is_file() {
@@ -329,6 +402,7 @@ pub async fn export_image_assets(
     require_image_tool(&caller)?;
     validate_image_count(names.len())?;
     let source_directory = image_directory(&app)?;
+    validate_export_directory(&source_directory)?;
     let mut sources = Vec::with_capacity(names.len());
     for name in names {
         validate_file_name(&name)?;
@@ -385,10 +459,9 @@ pub fn rename_image_asset(
     repository: tauri::State<'_, LocalDataRepository>,
     name: String,
     next_name: String,
+    expected_updated_at: Option<i64>,
 ) -> AppResult<ImageAssetSummary> {
-    let _guard = IMAGE_MUTATIONS
-        .lock()
-        .map_err(|_| "image library is unavailable")?;
+    let _guard = lock_library()?;
     validate_file_name(&name)?;
     let current = repository
         .get_image_asset(&name)?
@@ -401,15 +474,48 @@ pub fn rename_image_asset(
         return Err("an image with the requested name already exists".into());
     }
     let directory = image_directory(&app)?;
-    fs::rename(directory.join(&name), directory.join(&next))
-        .map_err(|error| format!("failed to rename image: {error}"))?;
-    match repository.rename_image_asset(&name, &next, now_millis()) {
+    validate_export_directory(&directory)?;
+    let source = directory.join(&name);
+    let target = directory.join(&next);
+    library::check_version(&source, &current, expected_updated_at)?;
+    rename_no_replace(&source, &target)?;
+    match repository.rename_image_asset(&name, &next, current.updated_at) {
         Ok(summary) => Ok(summary),
         Err(error) => {
-            let _ = fs::rename(directory.join(&next), directory.join(&name));
+            let _ = rename_no_replace(&target, &source);
             Err(error.into())
         }
     }
+}
+
+fn rename_no_replace(source: &Path, target: &Path) -> Result<(), String> {
+    // A directory entry may have appeared since the last scan. A normal Unix
+    // rename would silently replace it, even if the index did not know about it.
+    match fs::hard_link(source, target) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err("an image with the requested name already exists".into());
+        }
+        Err(_) => {
+            let modified = fs::metadata(source)
+                .and_then(|metadata| metadata.modified())
+                .map_err(|error| error.to_string())?;
+            copy_new_file(source, target)?;
+            if let Err(error) = fs::File::options()
+                .write(true)
+                .open(target)
+                .and_then(|file| file.set_modified(modified))
+            {
+                let _ = fs::remove_file(target);
+                return Err(format!("failed to preserve image timestamp: {error}"));
+            }
+        }
+    }
+    if let Err(error) = fs::remove_file(source) {
+        let _ = fs::remove_file(target);
+        return Err(format!("failed to rename image: {error}"));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -417,36 +523,44 @@ pub fn delete_image_assets(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     names: Vec<String>,
+    expected_updates: Option<std::collections::HashMap<String, i64>>,
 ) -> AppResult<usize> {
-    let _guard = IMAGE_MUTATIONS
-        .lock()
-        .map_err(|_| "image library is unavailable")?;
+    let _guard = lock_library()?;
     validate_image_count(names.len())?;
     let directory = image_directory(&app)?;
-    let mut deleted = 0;
+    validate_export_directory(&directory)?;
+    let mut pending = Vec::new();
     for name in names {
         validate_file_name(&name)?;
-        if repository.get_image_asset(&name)?.is_none() {
+        let Some(asset) = repository.get_image_asset(&name)? else {
+            if expected_updates.is_some() {
+                return Err(library::CHANGED.into());
+            }
             continue;
-        }
+        };
         let path = directory.join(&name);
-        let previous_bytes = fs::read(&path).ok();
+        let expected = expected_updates
+            .as_ref()
+            .and_then(|items| items.get(&name).copied());
+        library::check_version(&path, &asset, expected)?;
+        pending.push((asset, path));
+    }
+    let mut deleted = 0;
+    for (asset, path) in pending {
+        let previous_bytes = read_stored_image(&path)?;
+        library::check_version(&path, &asset, None)?;
         match fs::remove_file(&path) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(format!("failed to delete image file: {error}").into()),
         }
-        match repository.delete_image_asset(&name) {
+        match repository.delete_image_asset(&asset.name) {
             Ok(true) => deleted += 1,
             Ok(false) => {
-                if let Some(bytes) = previous_bytes {
-                    let _ = fs::write(&path, bytes);
-                }
+                let _ = write_new_file(&path, &previous_bytes);
             }
             Err(error) => {
-                if let Some(bytes) = previous_bytes {
-                    let _ = fs::write(&path, bytes);
-                }
+                let _ = write_new_file(&path, &previous_bytes);
                 return Err(error.into());
             }
         }
@@ -472,8 +586,7 @@ fn decode_data_url(value: &str) -> Result<(&str, Vec<u8>), String> {
         .and_then(|value| value.strip_suffix(";base64"))
         .ok_or_else(|| "image must use a Base64 data URL".to_string())?;
     image_extension(mime_type)?;
-    let estimated_size = payload.len().saturating_mul(3) / 4;
-    if estimated_size > MAX_IMAGE_BYTES {
+    if payload.len() > MAX_IMAGE_BYTES.div_ceil(3) * 4 {
         return Err("image cannot exceed 20 MiB".into());
     }
     let bytes = STANDARD
@@ -502,7 +615,13 @@ fn validate_image_signature(mime_type: &str, bytes: &[u8]) -> Result<(), String>
 }
 
 pub(super) fn inspect_image_bytes(bytes: &[u8]) -> Result<(&'static str, u32, u32), String> {
-    let reader = image::ImageReader::new(Cursor::new(bytes))
+    inspect_reader(Cursor::new(bytes))
+}
+
+fn inspect_reader(
+    source: impl std::io::BufRead + std::io::Seek,
+) -> Result<(&'static str, u32, u32), String> {
+    let reader = image::ImageReader::new(source)
         .with_guessed_format()
         .map_err(|error| format!("failed to inspect image format: {error}"))?;
     let format = reader
@@ -725,18 +844,24 @@ fn unique_export_path(directory: &Path, name: &str) -> Result<PathBuf, String> {
 
 // Validate after the native picker returns. The library may have changed
 // while the user was choosing a destination.
-fn read_export_source(source: &Path) -> Result<Vec<u8>, String> {
+fn read_stored_image(source: &Path) -> Result<Vec<u8>, String> {
+    validate_export_directory(source.parent().ok_or("missing image directory")?)?;
     let metadata = source
         .symlink_metadata()
         .map_err(|error| format!("failed to inspect stored image: {error}"))?;
     if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_IMAGE_BYTES as u64 {
         return Err("stored image must be a regular 1 byte to 20 MiB file".into());
     }
-    fs::read(source).map_err(|error| format!("failed to read stored image for export: {error}"))
+    let bytes =
+        fs::read(source).map_err(|error| format!("failed to read stored image: {error}"))?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(library::CHANGED.into());
+    }
+    Ok(bytes)
 }
 
-fn copy_new_file(source: &Path, target: &Path) -> Result<(), String> {
-    write_new_file(target, &read_export_source(source)?)
+pub(super) fn copy_new_file(source: &Path, target: &Path) -> Result<(), String> {
+    write_new_file(target, &read_stored_image(source)?)
 }
 
 fn write_new_file(target: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -759,15 +884,6 @@ fn write_new_file(target: &Path, bytes: &[u8]) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-fn now_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .try_into()
-        .unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]

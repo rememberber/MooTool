@@ -1518,27 +1518,36 @@ impl LocalDataRepository {
     }
 
     pub fn save_image_asset(&self, asset: &ImageAssetSummary) -> Result<(), String> {
-        self.lock()?
-            .execute(
-                "INSERT INTO image_assets (name, mime_type, width, height, size_bytes, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(name) DO UPDATE SET
-                   mime_type = excluded.mime_type,
-                   width = excluded.width,
-                   height = excluded.height,
-                   size_bytes = excluded.size_bytes,
-                   updated_at = excluded.updated_at",
-                params![
-                    asset.name,
-                    asset.mime_type,
-                    i64::from(asset.width),
-                    i64::from(asset.height),
-                    i64::try_from(asset.size_bytes).unwrap_or(i64::MAX),
-                    asset.updated_at
-                ],
+        let connection = self.lock()?;
+        upsert_image(&connection, asset)
+    }
+
+    // Only apply a complete directory snapshot. Never remove rows incrementally
+    // while walking a directory that might become inaccessible.
+    pub fn sync_image_assets(&self, assets: &[ImageAssetSummary]) -> Result<(), String> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction().map_err(database_error)?;
+        let mut existing = transaction
+            .prepare(
+                "SELECT name, mime_type, width, height, size_bytes, updated_at FROM image_assets",
             )
-            .map(|_| ())
-            .map_err(database_error)
+            .map_err(database_error)?
+            .query_map([], image_summary_from_row)
+            .map_err(database_error)?
+            .map(|row| row.map(|asset| (asset.name.clone(), asset)))
+            .collect::<Result<std::collections::HashMap<_, _>, _>>()
+            .map_err(database_error)?;
+        for asset in assets {
+            if existing.remove(&asset.name).as_ref() != Some(asset) {
+                upsert_image(&transaction, asset)?;
+            }
+        }
+        for name in existing.keys() {
+            transaction
+                .execute("DELETE FROM image_assets WHERE name = ?1", [name])
+                .map_err(database_error)?;
+        }
+        transaction.commit().map_err(database_error)
     }
 
     pub fn rename_image_asset(
@@ -3217,6 +3226,30 @@ fn validate_tool_id(value: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn upsert_image(connection: &Connection, asset: &ImageAssetSummary) -> Result<(), String> {
+    connection
+        .execute(
+            "INSERT INTO image_assets (name, mime_type, width, height, size_bytes, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(name) DO UPDATE SET
+                   mime_type = excluded.mime_type,
+                   width = excluded.width,
+                   height = excluded.height,
+                   size_bytes = excluded.size_bytes,
+                   updated_at = excluded.updated_at",
+            params![
+                asset.name,
+                asset.mime_type,
+                i64::from(asset.width),
+                i64::from(asset.height),
+                i64::try_from(asset.size_bytes).unwrap_or(i64::MAX),
+                asset.updated_at
+            ],
+        )
+        .map(|_| ())
+        .map_err(database_error)
+}
+
 fn validate_image_asset_name(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.len() > 720
@@ -4087,6 +4120,50 @@ mod tests {
                 .delete_translation_word(saved.id)
                 .expect("delete")
         );
+    }
+
+    #[test]
+    fn gallery_refresh_skips_unchanged_rows_and_rolls_back_an_incomplete_snapshot() {
+        let repository = LocalDataRepository::open_in_memory().unwrap();
+        let initial = ImageAssetSummary {
+            name: "original.png".into(),
+            mime_type: "image/png".into(),
+            width: 20,
+            height: 10,
+            size_bytes: 128,
+            updated_at: 12,
+        };
+        let removed = ImageAssetSummary {
+            name: "removed.png".into(),
+            ..initial.clone()
+        };
+        let before = [initial.clone(), removed];
+        repository.sync_image_assets(&before).unwrap();
+        let changes = repository.lock().unwrap().total_changes();
+        repository.sync_image_assets(&before).unwrap();
+        assert_eq!(repository.lock().unwrap().total_changes(), changes);
+
+        // Fail the last part of the refresh, after both an update and an insert.
+        repository
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TEMP TRIGGER prevent_delete BEFORE DELETE ON image_assets
+             BEGIN SELECT RAISE(ABORT, 'image index unavailable'); END;",
+            )
+            .unwrap();
+        let after = [
+            ImageAssetSummary {
+                width: 40,
+                ..initial.clone()
+            },
+            ImageAssetSummary {
+                name: "new.png".into(),
+                ..initial
+            },
+        ];
+        assert!(repository.sync_image_assets(&after).is_err());
+        assert_eq!(repository.list_image_assets().unwrap(), before);
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub struct ImageAssetInput {
     pub height: u32,
     #[serde(default)]
     pub create_only: bool,
+    pub expected_updated_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

@@ -25,6 +25,9 @@ const visualScreenshotOptions = {
 
 const stableCss = `
   *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
+  /* The home snapshots use a classic scrollbar. Overlay scrollbars otherwise
+     shift the centered column by half the missing gutter on macOS. */
+  .home-page::-webkit-scrollbar { width: 15px; }
   .utility-session,
   .tool-surface-report-error, .utility-status code { visibility: hidden !important; }
 `

@@ -181,6 +181,7 @@ pub async fn capture_display_images(
 
     let repository = app.state::<LocalDataRepository>();
     let timestamp = now_millis();
+    let _library = super::images::lock_library()?;
     let mut assets = Vec::with_capacity(captured.len());
     for (index, capture) in captured.into_iter().enumerate() {
         let name = format!(

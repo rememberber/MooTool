@@ -1,9 +1,27 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { settingsApi } from './settingsApi'
 import { imageFileName } from '../../shared/imageFileName'
 import type { ImageApi, ImageAsset, ImageAssetSummary, ImageBatchProgress, ImageVectorizeResult } from '../contracts/image'
 
-const previewAssets = new Map<string, ImageAsset>()
+const previewLibraries = new Map<string, Map<string, ImageAsset>>()
+
+async function previewLibrary() {
+  const { data } = await settingsApi.get()
+  let library = previewLibraries.get(data.directory)
+  if (!library) {
+    library = new Map()
+    previewLibraries.set(data.directory, library)
+  }
+  return library
+}
+
 const pinUnavailable = async (): Promise<never> => { throw new Error('Pinned images require the desktop app') }
+
+function checkVersion(previewAssets: Map<string, ImageAsset>, name: string, expected?: number) {
+  if (expected !== undefined && previewAssets.get(name)?.updatedAt !== expected) {
+    throw new Error('image changed since it was loaded')
+  }
+}
 
 export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__
   ? {
@@ -41,8 +59,8 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
           signal.removeEventListener('abort', cancel)
         }
       },
-      rename: (name, nextName) => invoke<ImageAssetSummary>('rename_image_asset', { name, nextName }),
-      delete: (names) => invoke<number>('delete_image_assets', { names })
+      rename: (name, nextName, expectedUpdatedAt) => invoke<ImageAssetSummary>('rename_image_asset', { name, nextName, expectedUpdatedAt }),
+      delete: (names, expectedUpdates) => invoke<number>('delete_image_assets', { names, expectedUpdates })
     }
   : {
       pin: pinUnavailable,
@@ -53,6 +71,7 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
       zoomPinnedImage: pinUnavailable,
       selectAndImport: async () => [],
       open: async (name) => {
+        const previewAssets = await previewLibrary()
         const asset = previewAssets.get(name)
         if (!asset) throw new Error('Image asset not found')
         const link = document.createElement('a')
@@ -60,10 +79,11 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
         link.download = name
         link.click()
       },
-      list: async () => [...previewAssets.values()]
+      list: async () => [...(await previewLibrary()).values()]
         .map(({ dataUrl: _dataUrl, ...summary }) => summary)
         .sort((left, right) => right.updatedAt - left.updatedAt),
       save: async (input) => {
+        const previewAssets = await previewLibrary()
         const mimeType = input.dataUrl.match(/^data:([^;]+);base64,/)?.[1] ?? 'image/png'
         const extension = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1] || 'png'
         const dot = input.name.lastIndexOf('.')
@@ -80,6 +100,7 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
             name = imageFileName(stem, ext, index++)
           } while (previewAssets.has(name))
         }
+        if (!input.createOnly) checkVersion(previewAssets, name, input.expectedUpdatedAt)
         const payload = input.dataUrl.split(',')[1] ?? ''
         const summary: ImageAssetSummary = {
           name,
@@ -87,18 +108,20 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
           width: input.width,
           height: input.height,
           sizeBytes: Math.floor(payload.replace(/=+$/, '').length * 0.75),
-          updatedAt: Date.now()
+          updatedAt: Math.max(Date.now(), (previewAssets.get(name)?.updatedAt ?? 0) + 1)
         }
         previewAssets.set(summary.name, { ...summary, dataUrl: input.dataUrl })
         return summary
       },
       importPaths: async () => { throw new Error('浏览器预览不支持原生文件路径导入') },
       read: async (name) => {
+        const previewAssets = await previewLibrary()
         const asset = previewAssets.get(name)
         if (!asset) throw new Error('图片不存在')
         return asset
       },
       export: async (names) => {
+        const previewAssets = await previewLibrary()
         for (const name of names) {
           const asset = previewAssets.get(name)
           if (!asset) throw new Error('图片不存在')
@@ -111,15 +134,21 @@ export const imageApi: ImageApi = typeof window !== 'undefined' && window.__TAUR
         return ''
       },
       vectorize: async () => { throw new Error('浏览器预览不支持原生 SVG 矢量化') },
-      rename: async (name, nextName) => {
+      rename: async (name, nextName, expectedUpdatedAt) => {
+        const previewAssets = await previewLibrary()
+        checkVersion(previewAssets, name, expectedUpdatedAt)
         const asset = previewAssets.get(name)
         if (!asset) throw new Error('图片不存在')
         if (nextName !== name && previewAssets.has(nextName)) throw new Error('Image name already exists')
         previewAssets.delete(name)
-        const renamed = { ...asset, name: nextName, updatedAt: Date.now() }
+        const renamed = { ...asset, name: nextName }
         previewAssets.set(nextName, renamed)
         const { dataUrl: _dataUrl, ...summary } = renamed
         return summary
       },
-      delete: async (names) => names.reduce((count, name) => count + Number(previewAssets.delete(name)), 0)
+      delete: async (names, expectedUpdates) => {
+        const previewAssets = await previewLibrary()
+        for (const name of names) checkVersion(previewAssets, name, expectedUpdates?.[name])
+        return names.reduce((count, name) => count + Number(previewAssets.delete(name)), 0)
+      }
     }

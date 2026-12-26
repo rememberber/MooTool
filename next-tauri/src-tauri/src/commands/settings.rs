@@ -100,6 +100,9 @@ pub fn update_settings(
     settings: AppSettings,
 ) -> AppResult<AppSettings> {
     let previous = repository.snapshot();
+    let library = (previous.data.directory != settings.data.directory)
+        .then(super::images::lock_library)
+        .transpose()?;
     let saved = repository.replace(settings)?;
     if let Err(error) = reopen_data_directory(&app, &previous, &saved) {
         let _ = repository.replace(previous.clone());
@@ -111,6 +114,7 @@ pub fn update_settings(
         let _ = reopen_data_directory(&app, &saved, &previous);
         return Err(error.into());
     }
+    drop(library);
     app.emit(SETTINGS_CHANGED_EVENT, &saved)
         .map_err(|error| format!("settings were saved but synchronization failed: {error}"))?;
     super::desktop::sync_autostart(&app, &saved)
@@ -128,6 +132,7 @@ pub fn reset_settings(
     repository: tauri::State<'_, SettingsRepository>,
 ) -> AppResult<AppSettings> {
     let previous = repository.snapshot();
+    let library = super::images::lock_library()?;
     let saved = repository.reset()?;
     if let Err(error) = reopen_data_directory(&app, &previous, &saved) {
         let _ = repository.replace(previous.clone());
@@ -135,6 +140,7 @@ pub fn reset_settings(
         return Err(error.into());
     }
     sync_json_vault(&app, &saved);
+    drop(library);
     app.emit(SETTINGS_CHANGED_EVENT, &saved)
         .map_err(|error| format!("settings were reset but synchronization failed: {error}"))?;
     super::desktop::sync_autostart(&app, &saved)

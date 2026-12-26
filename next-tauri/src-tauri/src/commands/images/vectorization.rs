@@ -337,7 +337,7 @@ fn export_svg(
     options: &ImageVectorizeOptions,
     cancel: &CancelToken,
 ) -> Result<(), String> {
-    let bytes = super::read_export_source(source)?;
+    let bytes = super::read_stored_image(source)?;
     let svg = vectorize_bytes(&bytes, options, cancel)?;
     if svg.len() > MAX_IMAGE_BYTES {
         return Err("vectorized SVG exceeds the 20 MiB export limit".into());

@@ -44,6 +44,7 @@ import { ImageOcrDialog } from './ImageOcrDialog'
 import { OcrComponentDialog } from './OcrComponentDialog'
 import type { ImageAsset, ImageAssetSummary, ImageBatchProgress, ImageVectorizeOptions } from '../../platform/contracts/image'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
+import { useSettings } from '../settings/SettingsProvider'
 import { useOperationHistory } from '../history/useOperationHistory'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { ResizableColumns } from '../../shared/ResizableColumns'
@@ -89,6 +90,12 @@ function batchCounts(progress: ImageBatchProgress) {
 }
 
 export function ImageSurface({ active = true }: { active?: boolean }) {
+  const { settings, ready } = useSettings()
+  // A same-named file in another data directory is a different asset.
+  return ready ? <ImageWorkspace key={settings.data.directory} active={active} /> : null
+}
+
+function ImageWorkspace({ active }: { active: boolean }) {
   const dialog = useDesktopDialog()
   const { t, locale } = useLocalizedMessages(imageMessages)
   const toolbarRef = useRef<HTMLDivElement>(null)
@@ -123,10 +130,11 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   const [assets, setAssets] = useState<ImageAssetSummary[]>([])
   const [listVisible, setListVisible] = useState(true)
   const [current, setCurrent] = useState<ImageAsset>()
-  const currentName = useRef<string | undefined>(undefined)
-  currentName.current = current?.name
+  const currentAsset = useRef(current)
+  currentAsset.current = current
   const libraryRevision = useRef(0)
   const previewRevision = useRef(0)
+  const disposedWorkspace = useRef(false)
   const clipboardPending = useRef(false)
   const [selected, setSelected] = useState<string[]>([])
   const { canvasRef, fit, fitImage, effectiveZoom, manualZoom, zoomIn, zoomOut, actualSize } =
@@ -156,15 +164,16 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   const snapshotUrl = base64Output?.dataUrl ?? ''
   const base64ExportValue = base64DataUrl ? snapshotUrl : snapshotUrl.slice(snapshotUrl.indexOf(',') + 1)
 
-  const load = useCallback(async (preferredName?: string, preserveSelection = false) => {
+  const load = useCallback(async (preferredName?: string, preserveSelection = false, refresh = false) => {
     const library = ++libraryRevision.current
     const preview = ++previewRevision.current
-    const previousName = currentName.current
+    const previous = currentAsset.current
+    const previousName = previous?.name
     try {
       const next = await imageApi.list()
       if (library !== libraryRevision.current) return
       setAssets(next)
-      const names = new Set(next.map(item => item.name))
+      const names = new Map(next.map(item => [item.name, item]))
       const preferred = preferredName ?? previousName
       const available = preferred && names.has(preferred) ? preferred : next[0]?.name
       if (!available) {
@@ -172,7 +181,12 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
         setSelected([])
         return
       }
+      setSelected(values => values.filter(value => names.has(value)))
       if (preview !== previewRevision.current) return
+      const info = names.get(available)!
+      if (refresh && previous?.name === available && previous.updatedAt === info.updatedAt
+        && previous.sizeBytes === info.sizeBytes && previous.width === info.width && previous.height === info.height) return
+      if (refresh) setCurrent(undefined)
       const asset = await imageApi.read(available)
       if (preview !== previewRevision.current) return
       setCurrent(asset)
@@ -188,16 +202,26 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
     }
   }, [fitImage])
 
+  const refreshLibrary = useEffectEvent(() => {
+    if (!active || busy || batchController.current || panel || ocrSession || ocrComponentOpener) return
+    void load(undefined, true, true).catch(fail)
+  })
   useEffect(() => {
-    void load().catch(fail)
+    if (!active) return
+    refreshLibrary()
+    const refresh = () => refreshLibrary()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [active])
+  useLayoutEffect(() => {
+    disposedWorkspace.current = false
     return () => {
+      disposedWorkspace.current = true
       libraryRevision.current += 1
       previewRevision.current += 1
+      batchController.current?.abort()
+      batchController.current = undefined
     }
-  }, [load])
-  useEffect(() => () => {
-    batchController.current?.abort()
-    batchController.current = undefined
   }, [])
   function refreshOcrStatus() {
     void ocrApi.status().then(setOcrStatus).catch(() => setOcrStatus({ available: false, engine: null, languages: [], reason: 'component' }))
@@ -264,6 +288,8 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
       const asset = await imageApi.read(name)
       if (preview !== previewRevision.current) return
       setCurrent(asset)
+      const { dataUrl: _dataUrl, ...summary } = asset
+      setAssets(items => items.map(item => item.name === name ? summary : item))
       fitImage()
       setSelected(values => values.includes(name) ? values : [name])
     } catch (cause) {
@@ -305,6 +331,7 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
           firstError ??= cause
           continue
         }
+        if (disposedWorkspace.current) return
         const saved = await imageApi.save({ name: file.name, ...image, createOnly: true })
         names.push(saved.name)
       }
@@ -324,6 +351,7 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
       const image = file ? await readImportFile(file) : await readSystemImage()
       const name = 'Untitled-' + timestamp() + '.png'
       const snapshot = image.dataUrl.startsWith('data:image/png;') ? image : await encodeLibraryImage(image.dataUrl)
+      if (disposedWorkspace.current) return
       const saved = await imageApi.save({ name, ...snapshot, createOnly: true })
       await load(saved.name)
       succeed('notice.clipboardImported')
@@ -416,11 +444,15 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
     void nativeDesktopApi.getScreenCaptureShortcut().then((shortcut) => {
       if (!disposed) setCaptureShortcut(shortcut)
     }).catch(() => undefined)
-    void import('@tauri-apps/api/event').then(({ listen }) =>
+    void import('@tauri-apps/api/event').then(({ listen }) => Promise.all([
+      listen<string>('mootool://local-data-changed', ({ payload }) => {
+        if (!disposed && (payload === 'product-import' || payload === 'restore')) void load(undefined, true).catch(fail)
+      }),
       listen<ImageAssetSummary>('mootool://screen-capture-saved', ({ payload }) => {
         if (!disposed) void captureSaved(payload)
       })
-    ).then((unsubscribe) => {
+    ])).then((subscriptions) => {
+      const unsubscribe = () => subscriptions.forEach(stopListening => stopListening())
       if (disposed) unsubscribe()
       else stop = unsubscribe
     }).catch(() => undefined)
@@ -447,6 +479,7 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
     try {
       const name = 'Base64-' + timestamp() + '.png'
       const snapshot = await encodeLibraryImage(ensureImageDataUrl(base64Input))
+      if (disposedWorkspace.current) return
       const saved = await imageApi.save({ name, ...snapshot, createOnly: true })
       setPanel(null)
       setBase64Input('')
@@ -523,12 +556,16 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
   ) {
     if (!processingNames.length || busy || batchController.current) return
     const suffix = { compress: 'compressed', watermark: 'watermarked', resize: 'resized' } as const
+    const selectedVersions = new Map(assets.map(asset => [asset.name, asset.updatedAt]))
     const controller = beginBatch()
     let first = ''
     try {
       const result = await runImageBatch(processingNames, async (sourceName, signal) => {
         const asset = await imageApi.read(sourceName)
         signal.throwIfAborted()
+        if (outputMode === 'overwrite' && selectedVersions.get(sourceName) !== asset.updatedAt) {
+          throw new ImageLocalizedError('error.changed')
+        }
         const dataUrl = await transform(asset.dataUrl)
         signal.throwIfAborted()
         const dimensions = await imageDimensions(dataUrl)
@@ -536,9 +573,15 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
         const name = outputMode === 'overwrite'
           ? overwriteImageName(sourceName, nextFormat)
           : processedImageName(sourceName, suffix[mode], nextFormat)
-        const saved = await imageApi.save({ name, dataUrl, ...dimensions, createOnly: outputMode === 'keep' || name !== sourceName })
-        if (outputMode === 'overwrite' && saved.name !== sourceName) await imageApi.delete([sourceName])
+        const createOnly = outputMode === 'keep' || name !== sourceName
+        const saved = await imageApi.save({
+          name, dataUrl, ...dimensions, createOnly, expectedUpdatedAt: createOnly ? undefined : asset.updatedAt
+        })
         first ||= saved.name
+        if (outputMode === 'overwrite' && saved.name !== sourceName) {
+          signal.throwIfAborted()
+          await imageApi.delete([sourceName], { [sourceName]: asset.updatedAt })
+        }
       }, controller.signal, (progress) => {
         if (batchController.current === controller) setBatch(progress)
       })
@@ -622,15 +665,19 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
           const name = imageLibraryName(value, rename ? current.name : undefined)
           if (rename && name === current.name) return
           if (rename && assets.some(asset => asset.name === name)) throw new Error(t('error.nameExists'))
-          const saved = rename
-            ? await imageApi.rename(current.name, name)
-            : await imageApi.save({
-              name, ...await encodeLibraryImage(current.dataUrl, name), createOnly: name !== current.name
+          const pixels = rename ? undefined : await encodeLibraryImage(current.dataUrl, name)
+          if (disposedWorkspace.current) throw new ImageLocalizedError('error.changed')
+          const saved = pixels
+            ? await imageApi.save({
+              name, ...pixels, createOnly: name !== current.name,
+              expectedUpdatedAt: name === current.name ? current.updatedAt : undefined
             })
+            : await imageApi.rename(current.name, name, current.updatedAt)
           await load(saved.name)
           succeed(rename ? 'notice.renamed' : 'notice.saved')
         } catch (cause) {
-          if (cause instanceof ImageToolError) throw new Error(t(`error.${cause.code}`))
+          const detail = imageError(cause)
+          if (!('raw' in detail)) throw new Error(t(detail.key, detail.values))
           throw cause
         }
       }
@@ -639,9 +686,16 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
 
   async function deleteSelected() {
     if (!validSelection() || !await dialog.confirm(t('confirm.delete', { count: processingNames.length }), { dangerous: true, confirmLabel: t('action.delete') })) return
+    if (disposedWorkspace.current) return
     setBusy(true)
     try {
-      await imageApi.delete(processingNames)
+      const versions = new Map(assets.map(asset => [asset.name, asset.updatedAt]))
+      const expected = Object.fromEntries(processingNames.map(name => {
+        const version = versions.get(name)
+        if (version === undefined) throw new ImageLocalizedError('error.changed')
+        return [name, version]
+      }))
+      await imageApi.delete(processingNames, expected)
       setCurrent(undefined)
       setSelected([])
       await load()
@@ -677,6 +731,8 @@ export function ImageSurface({ active = true }: { active?: boolean }) {
       return { key: `error.${cause.code}` }
     }
     const message = toProductError(cause).message
+    if (message === 'image changed since it was loaded') return { key: 'error.changed' }
+    if (message === 'an image with the requested name already exists') return { key: 'error.nameExists' }
     if (message === 'select between 1 and 100 images') return { key: 'error.selectionLimit' }
     if (message === 'vectorization supports images up to 16 megapixels') return { key: 'error.vectorSize' }
     return { raw: message }

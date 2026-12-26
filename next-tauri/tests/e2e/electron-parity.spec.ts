@@ -4993,6 +4993,100 @@ test('pinned image keeps both zoom controls clickable at the minimum window size
   }
 })
 
+test('image gallery refreshes external changes on focus and preserves unchanged zoom and checks', async ({ page }) => {
+  const gallery = await openImageBatchFixture(page)
+  const preview = page.locator('.image-preview img')
+  const actual = page.getByRole('button', { name: 'Original size', exact: true })
+  await actual.click()
+  await expect(actual).toHaveAttribute('aria-pressed', 'true')
+  await page.evaluate(async () => {
+    const { imageApi } = await import('/src/platform/api/imageApi.ts')
+    const asset = await imageApi.read('first.png')
+    await imageApi.delete(['second.png'])
+    await imageApi.save({ ...asset, name: 'new.png', createOnly: true })
+    window.dispatchEvent(new Event('focus'))
+  })
+  await expect(gallery.getByText('new.png', { exact: true })).toBeVisible()
+  await expect(gallery.getByText('second.png', { exact: true })).toHaveCount(0)
+  await expect(gallery.locator('input:checked')).toHaveCount(2)
+  await expect(preview).toHaveAttribute('alt', 'first.png')
+  await expect(actual).toHaveAttribute('aria-pressed', 'true')
+
+  await page.evaluate(async () => {
+    const { imageApi } = await import('/src/platform/api/imageApi.ts')
+    const canvas = document.createElement('canvas')
+    canvas.width = 51
+    canvas.height = 12
+    await imageApi.save({ name: 'first.png', dataUrl: canvas.toDataURL(), width: 51, height: 12 })
+    window.dispatchEvent(new Event('focus'))
+  })
+  await expect(gallery.locator('.image-library-item--active')).toContainText('51 × 12')
+  await expect(page.locator('.image-preview footer')).toContainText('51 × 12')
+  await expect(actual).toHaveAttribute('aria-pressed', 'false')
+  await page.evaluate(async () => {
+    const { imageApi } = await import('/src/platform/api/imageApi.ts')
+    await imageApi.delete(['first.png', 'third.png'])
+    window.dispatchEvent(new Event('focus'))
+  })
+  await expect(preview).toHaveAttribute('alt', 'new.png')
+  await expect(gallery.getByRole('checkbox', { name: 'Select new.png' })).toBeChecked()
+})
+
+test('image gallery rejects stale save, rename and batch deletion without losing other images', async ({ page }) => {
+  const gallery = await openImageBatchFixture(page)
+  const dialog = page.getByRole('dialog')
+  const changeFirst = () => page.evaluate(async () => {
+    const { imageApi } = await import('/src/platform/api/imageApi.ts')
+    const asset = await imageApi.read('first.png')
+    await imageApi.save({ ...asset, createOnly: false })
+  })
+  for (const name of ['Save', 'Rename']) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(dialog).toBeVisible()
+    if (name === 'Rename') await dialog.getByRole('textbox').fill('renamed.png')
+    await changeFirst()
+    await dialog.getByRole('textbox').press('Enter')
+    await expect(dialog.getByRole('alert')).toContainText('changed on disk')
+    await page.keyboard.press('Escape')
+  }
+  await gallery.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(dialog).toContainText('Delete the selected 3 images?')
+  await changeFirst()
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('changed on disk')
+  await expect(gallery.locator('article')).toHaveCount(3)
+  expect(await page.evaluate(async () => {
+    const { imageApi } = await import('/src/platform/api/imageApi.ts')
+    return (await imageApi.list()).map((entry: { name: string }) => entry.name).sort()
+  })).toEqual(['first.png', 'second.png', 'third.png'])
+})
+
+test('image gallery isolates data directories and discards an old delete confirmation', async ({ page }) => {
+  const gallery = await openImageBatchFixture(page)
+  const changeDirectory = (directory: string) => page.evaluate(async directory => {
+    const { settingsApi } = await import('/src/platform/api/settingsApi.ts')
+    const settings = await settingsApi.get()
+    await settingsApi.update({ ...settings, data: { ...settings.data, directory } })
+  }, directory)
+  const preview = page.locator('.image-preview img')
+  await changeDirectory('/fixtures/other')
+  await expect(gallery.locator('article')).toHaveCount(0)
+  await expect(preview).toHaveCount(0)
+  await pasteGalleryImage(page.locator('body'), 46)
+  await expect(gallery.locator('article')).toContainText('46 ×')
+  await gallery.getByRole('button', { name: 'Delete', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await changeDirectory('')
+  await expect(gallery.locator('article')).toHaveCount(3)
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await changeDirectory('/fixtures/other')
+  await expect(gallery.locator('article')).toHaveCount(1)
+  await expect(gallery.locator('article')).toContainText('46 ×')
+})
+
 test('image gallery ignores a late read after another image has been selected', async ({ page }) => {
   const gallery = await openImageBatchFixture(page, 'pause')
   await gallery.getByRole('checkbox', { name: 'Select second.png' }).uncheck()
@@ -5527,6 +5621,27 @@ test('image resize overwrite preserves a different library image with the target
   await expect(library.getByRole('button', { name: /cover-2.jpg/ })).toContainText('16 × 8')
   await library.getByRole('button', { name: /cover.jpg/ }).click()
   await expect(page.locator('.image-preview img')).toHaveAttribute('src', data.jpg)
+})
+
+test('image batch overwrite skips a source changed after the size preview', async ({ page }) => {
+  const gallery = await openImageBatchFixture(page)
+  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('radio', { name: 'Overwrite original' }).check()
+  await dialog.getByRole('spinbutton', { name: 'Width (px)' }).fill('10')
+  await page.evaluate(async () => {
+    const { imageApi } = await import('/src/platform/api/imageApi.ts')
+    const canvas = document.createElement('canvas')
+    canvas.width = 45
+    canvas.height = 18
+    await imageApi.save({ name: 'second.png', dataUrl: canvas.toDataURL(), width: 45, height: 18 })
+  })
+  await dialog.getByRole('button', { name: 'Start processing' }).click()
+  await expect(dialog).toContainText('changed on disk')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(gallery.getByRole('button', { name: /first.png/ })).toContainText('10 × 10')
+  await expect(gallery.getByRole('button', { name: /second.png/ })).toContainText('45 × 18')
+  await expect(gallery.getByRole('button', { name: /third.png/ })).toContainText('10 × 10')
 })
 
 test('image batch cancellation keeps finished files and stops before writing the next input', async ({ page }) => {

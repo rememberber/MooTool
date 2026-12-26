@@ -1479,6 +1479,45 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
     require(
         saved.mime_type == "image/jpeg" && saved.width == 31 && saved.height == 17,
         "saving as JPEG did not preserve the original dimensions",
+    )?;
+
+    // Exercise a filesystem-only change with the actual WebView and SQLite.
+    let external = app
+        .state::<NativeAcceptanceConfig>()
+        .data_root
+        .join("data/images/外部 image.png");
+    let refresh = "window.dispatchEvent(new Event('focus'))";
+    for width in [21, 37] {
+        image::RgbImage::new(width, 9)
+            .save(&external)
+            .map_err(|error| error.to_string())?;
+        tool.eval(refresh).map_err(|error| error.to_string())?;
+        let predicate = format!(
+            r#"Array.from(document.querySelectorAll('.image-library-item'))
+            .some(row => row.textContent.includes('外部 image.png') && row.textContent.includes('{width} × 9'))
+            && document.querySelector('.image-preview img')?.alt === 'gallery_copy.JPEG'"#
+        );
+        require(
+            wait_for_webview_predicate(&tool, &predicate).await?,
+            "the gallery did not reflect an external change while keeping the selection",
+        )?;
+        require(
+            repository
+                .get_image_asset("外部 image.png")?
+                .is_some_and(|entry| entry.width == width),
+            "the gallery index did not match the external image",
+        )?;
+    }
+    fs::remove_file(&external).map_err(|error| error.to_string())?;
+    tool.eval(refresh).map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            "!document.querySelector('.image-library-list').textContent.includes('外部 image.png')",
+        )
+        .await?
+            && repository.get_image_asset("外部 image.png")?.is_none(),
+        "the gallery retained a deleted image",
     )
 }
 

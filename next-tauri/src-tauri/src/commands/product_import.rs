@@ -670,8 +670,9 @@ pub fn run_product_import(
         &app_data.join("migration-backups"),
     )?;
 
+    let _library = super::images::lock_library()?;
     let image_library = super::settings::images_directory(&app, &settings.snapshot())?;
-    let mut installed = install_images(&image_library, timestamp, &source.images, &local_data)?;
+    let mut installed = install_images(&image_library, &source.images, &local_data)?;
     if !source.json_vault.is_empty() {
         let result = (|| {
             let root = independent_import_destination(&vault.root()?, &source.source_paths)?;
@@ -762,6 +763,7 @@ pub fn run_product_import(
             return Err(error.into());
         }
     };
+    drop(_library);
     imported.settings = usize::from(preferences_changed);
     imported.custom_groups = added_groups;
     skipped.settings = source
@@ -2055,7 +2057,6 @@ fn scan_images(files: &[SourceFile]) -> Result<Vec<SourceImage>, String> {
 
 fn install_images(
     image_root: &Path,
-    timestamp: i64,
     images: &[SourceImage],
     local_data: &LocalDataRepository,
 ) -> Result<InstalledImportFiles, String> {
@@ -2091,13 +2092,21 @@ fn install_images(
             installed.image_paths.push(target);
             std::io::copy(&mut input, &mut output)
                 .map_err(|error| format!("failed to copy imported image: {error}"))?;
+            let modified = input
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .map_err(|error| format!("failed to inspect imported image time: {error}"))?;
+            output
+                .set_modified(modified)
+                .map_err(|error| format!("failed to preserve imported image time: {error}"))?;
+            let metadata = output.metadata().map_err(|error| error.to_string())?;
             installed.image_assets.push(ImageAssetSummary {
                 name,
                 mime_type: image.mime_type.clone(),
                 width: image.width,
                 height: image.height,
                 size_bytes: image.size_bytes,
-                updated_at: timestamp,
+                updated_at: super::images::library::modified_millis(&metadata)?,
             });
         }
         Ok::<_, String>(())
@@ -3881,7 +3890,7 @@ mod tests {
             .unwrap()
         };
         let install = |mut scanned: ScannedSource| {
-            let copied = install_images(&library, 10, &scanned.images, &repository).unwrap();
+            let copied = install_images(&library, &scanned.images, &repository).unwrap();
             scanned.records.images = copied.image_assets;
             repository
                 .import_product_records(
@@ -3897,6 +3906,12 @@ mod tests {
         };
         assert_eq!(install(scan()).images, 1);
         fixture.save(images.join("bitmap.bmp")).unwrap();
+        File::options()
+            .write(true)
+            .open(images.join("bitmap.bmp"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+            .unwrap();
 
         let supplement = scan();
         assert_eq!(supplement.preview.items.images, 1);
@@ -3910,6 +3925,7 @@ mod tests {
         assert_eq!(install(supplement).images, 1);
         assert_eq!(repository.list_image_assets().unwrap().len(), 2);
         let bmp = repository.get_image_asset("bitmap.bmp").unwrap().unwrap();
+        assert_eq!(bmp.updated_at, 1_700_000_000_000);
         assert_eq!(
             (bmp.mime_type.as_str(), bmp.width, bmp.height),
             ("image/bmp", 2, 3)

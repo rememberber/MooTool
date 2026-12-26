@@ -19,6 +19,7 @@ export interface ImageAssetInput {
   width: number
   height: number
   createOnly?: boolean
+  expectedUpdatedAt?: number
 }
 
 export type ImageVectorizePreset = 'poster' | 'photo' | 'bw'
@@ -62,6 +63,6 @@ export interface ImageApi {
   export(names: string[]): Promise<string | null>
   vectorize(names: string[], options: ImageVectorizeOptions, signal: AbortSignal,
     onProgress: (progress: ImageBatchProgress) => void): Promise<ImageVectorizeResult | null>
-  rename(name: string, nextName: string): Promise<ImageAssetSummary>
-  delete(names: string[]): Promise<number>
+  rename(name: string, nextName: string, expectedUpdatedAt?: number): Promise<ImageAssetSummary>
+  delete(names: string[], expectedUpdates?: Record<string, number>): Promise<number>
 }
