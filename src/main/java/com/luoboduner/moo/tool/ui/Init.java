@@ -391,6 +391,11 @@ public class Init {
         ((JMenuItem) App.popupMenu.getComponent(5)).setText(I18n.get("common.quit"));
     }
 
+    public static void shutdownForUpdate() {
+        // Only the normal shutdown sequence may precede replacement.
+        shutdown();
+    }
+
     public static void shutdown() {
         FrameListener.saveBeforeExit();
         DeferredServices.stop();

@@ -1,32 +1,25 @@
 package com.luoboduner.moo.tool.util;
 
+import com.luoboduner.moo.tool.update.ClassicUpdateTrust;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.File;
-
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-public class UpdateDownloadManagerTest {
-
-    @Test
-    public void pendingDirIsUnderMooToolConfigHome() {
-        File dir = UpdateDownloadManager.pendingDir();
-        assertEquals(new File(SystemUtil.CONFIG_HOME, "pending-updates"), dir);
-        assertTrue(dir.getAbsolutePath().contains(".MooTool"));
+class UpdateDownloadManagerTest {
+    @Test void exactClassicReleaseTag(){
+        assertEquals("https://github.com/rememberber/MooTool/releases/tag/v1.8.8",ClassicUpdateTrust.releasePage("v1.8.8").toString());
+        assertThrows(IllegalArgumentException.class,()->ClassicUpdateTrust.releasePage("next-electron-v1.8.8"));
     }
-
-    @Test
-    public void buildOpenCommandMatchesCurrentOs() {
-        String path = "/tmp/MooTool-update.dmg";
-        String[] command = UpdateDownloadManager.buildOpenCommand(path);
-        if (SystemUtil.isMacOs()) {
-            assertArrayEquals(new String[]{"open", path}, command);
-        } else if (SystemUtil.isWindowsOs()) {
-            assertArrayEquals(new String[]{"cmd", "/c", "start", "", path}, command);
-        } else {
-            assertArrayEquals(new String[]{"xdg-open", path}, command);
-        }
+    @Test void outdatedOrForeignVersionsNeverStartDownloadAndUnsignedDevelopmentRunRequiresManual()throws Exception{
+        var m=UpdateDownloadManager.getInstance();
+        m.startSilentDownload("v0.0.0",null);
+        m.startSilentDownload("next-tauri-v99.0.0",null);
+        assertEquals(UpdateDownloadManager.Status.IDLE,m.getStatus());
+        // Classpath/IDE runs have no installed native image; a valid newer version must
+        // enter explicit manual fallback, without attempting any network download.
+        m.startSilentDownload("v99.0.0",null);
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while(m.getStatus()==UpdateDownloadManager.Status.DOWNLOADING&&System.nanoTime()<deadline)Thread.sleep(10);
+        assertEquals(UpdateDownloadManager.Status.MANUAL,m.getStatus());
+        assertNull(m.getDownloadedFile());
     }
 }

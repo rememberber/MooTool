@@ -1,173 +1,94 @@
 // @vitest-environment node
-import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import type { UpdateCheckResult, UpdateDownloadState } from '../../src/shared/contracts/update'
-import { UpdateManager, updateFeedDirectory, updateMetadataChannel, type UpdateAdapter } from './updateManager'
+import { UpdateManager, type UpdateManagerOptions } from './updateManager'
 
-describe('UpdateManager', () => {
-  it('silently downloads by default and publishes a ready state', async () => {
-    const adapter = new FakeUpdater()
-    const states: UpdateDownloadState[] = []
-    const manager = new UpdateManager(adapter.asAdapter(), true, (state) => states.push(state))
+function result(mode: 'automatic' | 'manual' = 'automatic'): UpdateCheckResult {
+  return { status: 'available', productId: 'next-electron', productName: 'MooTool Next Electron',
+    currentVersion: '1.0.0', latestVersion: '1.1.0', releaseUrl: 'https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.1.0',
+    releaseNotes: 'Update', target: { platform: 'darwin', architecture: 'arm64' },
+    download: { fileName: 'MooTool-Next-Electron-1.1.0-mac-arm64.zip', packageType: 'zip',
+      url: 'https://github.com/rememberber/MooTool/releases/download/next-electron-v1.1.0/MooTool-Next-Electron-1.1.0-mac-arm64.zip',
+      sha512: Buffer.alloc(64).toString('base64'), size: 100 },
+    checkedAt: new Date().toISOString(), verification: 'verified', installMode: mode }
+}
+function setup(enabled = true, overrides: Partial<UpdateManagerOptions> = {}) {
+  const states: UpdateDownloadState[] = []
+  const downloadFile = vi.fn(async (_download, progress) => {
+    progress({ percent: 47.25, transferred: 47, total: 100 })
+    return '/tmp/MooTool-Next-Electron-1.1.0-mac-arm64.zip'
+  }) as unknown as UpdateManagerOptions['downloadFile']
+  const options = {
+    downloadFile, openDownloadedFile: vi.fn(), installDownloadedFile: vi.fn(async () => {}),
+    quitApp: vi.fn(), verifyFile: vi.fn(async () => {}), ...overrides
+  }
+  return { manager: new UpdateManager(enabled, state => states.push(state), options), options, states }
+}
 
-    manager.prepare(updateResult(), true)
-    await adapter.finished
-
-    expect(adapter.autoDownload).toBe(true)
-    expect(adapter.feedUrl).toBe('https://github.com/rememberber/MooTool/releases/download/next-electron-v1.1.0/')
-    expect(adapter.feedChannel).toBe('x64')
-    expect(states.map((state) => state.status)).toEqual(expect.arrayContaining(['available', 'downloading', 'ready']))
-    expect(manager.getState()).toMatchObject({ status: 'ready', version: '1.1.0', percent: 100, releaseNotes: 'Update' })
-  })
-
-  it('waits for a manual download when automatic downloads are disabled', async () => {
-    const adapter = new FakeUpdater()
-    const manager = new UpdateManager(adapter.asAdapter(), true, () => undefined)
-
-    manager.prepare(updateResult(), false)
-    await adapter.checked
-    expect(manager.getState().status).toBe('available')
-    expect(adapter.downloadCalls).toBe(0)
-
+describe('verified update manager', () => {
+  it('downloads in background only for a verified candidate; never installs on its own', async () => {
+    const { manager, options, states } = setup()
+    manager.prepare(result(), true)
     await manager.download()
-    expect(adapter.downloadCalls).toBe(1)
+    expect(states.map(state => state.status)).toEqual(expect.arrayContaining(['available', 'downloading', 'ready']))
+    expect(manager.getState()).toMatchObject({ status: 'ready', version: '1.1.0', percent: 100 })
+    expect(options.installDownloadedFile).not.toHaveBeenCalled()
+    expect(options.quitApp).not.toHaveBeenCalled()
+    await manager.install()
+    expect(options.verifyFile).toHaveBeenCalledTimes(2)
+    expect(options.installDownloadedFile).toHaveBeenCalledTimes(1)
+    expect(options.quitApp).toHaveBeenCalledTimes(1)
+  })
+  it('blocks unsigned manifest data and development builds', async () => {
+    const { manager, options } = setup()
+    manager.prepare({ ...result(), verification: undefined }, true)
+    await expect(manager.download()).rejects.toThrow('signed compatible')
+    expect(options.downloadFile).not.toHaveBeenCalled()
+    const disabled = setup(false)
+    disabled.manager.prepare(result(), true)
+    await expect(disabled.manager.download()).rejects.toThrow('packaged')
+    expect(disabled.options.downloadFile).not.toHaveBeenCalled()
+  })
+  it('reveals manual verified package without unexpectedly exiting app', async () => {
+    const { manager, options } = setup()
+    manager.prepare(result('manual'), false)
+    expect(options.downloadFile).not.toHaveBeenCalled()
+    await manager.download()
+    await manager.install()
+    expect(options.openDownloadedFile).toHaveBeenCalledTimes(1)
+    expect(options.quitApp).not.toHaveBeenCalled()
     expect(manager.getState().status).toBe('ready')
   })
-
-  it('only installs a fully downloaded update', async () => {
-    const adapter = new FakeUpdater()
-    const manager = new UpdateManager(adapter.asAdapter(), true, () => undefined)
-    await expect(manager.install()).rejects.toThrow('not ready')
-
-    manager.prepare(updateResult(), true)
-    await adapter.finished
-    await manager.install()
-
-    expect(adapter.quitAndInstall).toHaveBeenCalledWith(true, true)
-  })
-
-  it('silently downloads an unsigned macOS update and reveals it for manual installation', async () => {
-    const adapter = new FakeUpdater()
-    const openDownloadedFile = vi.fn(async () => undefined)
-    const quitApp = vi.fn()
-    const downloadFile = vi.fn(async (_download, onProgress) => {
-      onProgress({ percent: 52, transferred: 52, total: 100 })
-      return '/tmp/MooTool-1.1.0.dmg'
-    })
-    const manager = new UpdateManager(adapter.asAdapter(), true, () => undefined, {
-      installMode: 'manual',
-      downloadFile,
-      openDownloadedFile,
-      quitApp
-    })
-
-    manager.prepare(macUpdateResult(), true)
+  it('does not execute or reveal a file changed after download', async () => {
+    const verifyFile = vi.fn(async () => {}).mockRejectedValueOnce(undefined)
+    // first call succeeds; subsequent installation hash verification must reject
+    verifyFile.mockReset().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('checksum mismatch'))
+    const { manager, options } = setup(true, { verifyFile })
+    manager.prepare(result(), false)
     await manager.download()
-
-    expect(manager.getState()).toMatchObject({ status: 'ready', installMode: 'manual' })
-    await manager.install()
-    expect(downloadFile).toHaveBeenCalledOnce()
-    expect(adapter.downloadCalls).toBe(0)
-    expect(openDownloadedFile).toHaveBeenCalledWith('/tmp/MooTool-1.1.0.dmg')
-    expect(quitApp).toHaveBeenCalledOnce()
-    expect(adapter.quitAndInstall).not.toHaveBeenCalled()
+    await expect(manager.install()).rejects.toThrow('checksum mismatch')
+    expect(options.installDownloadedFile).not.toHaveBeenCalled()
+    expect(options.quitApp).not.toHaveBeenCalled()
+    expect(manager.getState().status).toBe('error')
+    await expect(manager.reveal()).rejects.toThrow('not ready')
   })
-
-  it('keeps the app running when the manual installer cannot be opened', async () => {
-    const adapter = new FakeUpdater()
-    const quitApp = vi.fn()
-    const manager = new UpdateManager(adapter.asAdapter(), true, () => undefined, {
-      installMode: 'manual',
-      downloadFile: async () => '/tmp/MooTool-1.1.0.dmg',
-      openDownloadedFile: async () => { throw new Error('Could not open installer') },
-      quitApp
-    })
-
-    manager.prepare(macUpdateResult(), false)
+  it('can retry failed helper launch and explicitly reveal the verified package', async () => {
+    const { manager, options } = setup(true, { installDownloadedFile: vi.fn(async () => { throw new Error('Helper failed') }) })
+    manager.prepare(result(), false)
     await manager.download()
-
-    await expect(manager.install()).rejects.toThrow('Could not open installer')
-    expect(quitApp).not.toHaveBeenCalled()
+    await expect(manager.install()).rejects.toThrow('Helper failed')
+    expect(options.quitApp).not.toHaveBeenCalled()
+    expect(manager.getState()).toMatchObject({ status: 'ready', message: 'Helper failed' })
+    await manager.reveal()
+    expect(options.openDownloadedFile).toHaveBeenCalledTimes(1)
+  })
+  it('does not replace an in-progress candidate during refresh', async () => {
+    let finish!: (path: string) => void
+    const { manager } = setup(true, { downloadFile: () => new Promise(resolve => { finish = resolve }) })
+    manager.prepare(result(), true)
+    manager.prepare({ ...result(), latestVersion: '1.2.0' }, true)
+    finish('/tmp/file')
+    await manager.download()
+    expect(manager.getState().version).toBe('1.1.0')
   })
 })
-
-it('derives a generic updater directory from the selected release asset', () => {
-  expect(updateFeedDirectory('https://example.test/releases/v1/MooTool-1.1.0.dmg?token=ignored')).toBe('https://example.test/releases/v1/')
-})
-
-it('derives architecture-specific metadata channels', () => {
-  expect(updateMetadataChannel('aarch64')).toBe('arm64')
-  expect(updateMetadataChannel('amd64')).toBe('x64')
-  expect(() => updateMetadataChannel('../x64')).toThrow('Invalid update architecture')
-})
-
-class FakeUpdater extends EventEmitter {
-  autoDownload = true
-  autoInstallOnAppQuit = true
-  allowDowngrade = true
-  feedUrl = ''
-  feedChannel = ''
-  downloadCalls = 0
-  checked: Promise<void> = Promise.resolve()
-  finished: Promise<void> = Promise.resolve()
-  quitAndInstall = vi.fn()
-
-  setFeedURL(options: { provider: 'generic'; url: string; channel: string }): void {
-    this.feedUrl = options.url
-    this.feedChannel = options.channel
-  }
-
-  checkForUpdates(): Promise<void> {
-    this.checked = Promise.resolve().then(() => {
-      this.emit('update-available', {})
-      if (this.autoDownload) this.finished = this.downloadUpdate().then(() => undefined)
-    })
-    return this.checked
-  }
-
-  async downloadUpdate(): Promise<string[]> {
-    this.downloadCalls += 1
-    this.emit('download-progress', { percent: 47.25, transferred: 47, total: 100 })
-    this.emit('update-downloaded', { downloadedFile: '/tmp/MooTool-1.1.0-setup.exe' })
-    return ['/tmp/MooTool-1.1.0-setup.exe']
-  }
-
-  asAdapter(): UpdateAdapter {
-    return this as unknown as UpdateAdapter
-  }
-}
-
-function updateResult(): UpdateCheckResult {
-  return {
-    status: 'available',
-    productId: 'next-electron',
-    productName: 'MooTool Next Electron',
-    currentVersion: '1.0.0',
-    latestVersion: '1.1.0',
-    releaseUrl: 'https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.1.0',
-    releaseNotes: 'Update',
-    target: { platform: 'win32', architecture: 'x64' },
-    download: {
-      fileName: 'MooTool-Next-Electron-1.1.0-win-x64-setup.exe',
-      packageType: 'nsis',
-      url: 'https://github.com/rememberber/MooTool/releases/download/next-electron-v1.1.0/MooTool-Next-Electron-1.1.0-win-x64-setup.exe',
-      sha512: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==',
-      size: 100
-    },
-    checkedAt: '2026-07-17T00:00:00.000Z'
-  }
-}
-
-function macUpdateResult(): UpdateCheckResult {
-  return {
-    ...updateResult(),
-    target: { platform: 'darwin', architecture: 'arm64' },
-    download: {
-      fileName: 'MooTool-Next-Electron-1.1.0-mac-arm64.dmg',
-      packageType: 'dmg',
-      url: 'https://github.com/rememberber/MooTool/releases/download/next-electron-v1.1.0/MooTool-Next-Electron-1.1.0-mac-arm64.dmg',
-      sha512: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==',
-      size: 100
-    }
-  }
-}

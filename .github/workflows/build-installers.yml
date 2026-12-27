@@ -26,6 +26,11 @@ on:
 permissions:
   contents: write
 
+# Serialize official and manual archive operations targeting the same historical Java tag.
+concurrency:
+  group: mootool-java-release-${{ (github.event_name == 'workflow_dispatch' && inputs.release_tag) || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   validate-release:
     name: Validate Java release metadata
@@ -62,7 +67,25 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
       - name: Test release tooling
-        run: python -m unittest scripts.test_manage_releases
+        run: python -m unittest scripts.test_manage_releases scripts.test_classic_update_package
+
+      - name: Setup Java for isolated updater tests
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Test signed updater and rollback fixtures
+        run: mvn --batch-mode --no-transfer-progress -Dtest=ClassicUpdateTest,UpdateDownloadManagerTest test
+
+      - name: Require reviewed Java Classic trust anchor for official release
+        if: github.event_name == 'push'
+        run: |
+          test -n "$(tr -d '[:space:]' < src/main/resources/classic-update-public-key.txt)" || {
+            echo "Configure MooTool Java's independent Ed25519 trust anchor before release." >&2
+            exit 1
+          }
 
   package-mac-apple-silicon:
     needs: validate-release
@@ -106,6 +129,13 @@ jobs:
           --source-dir target/mac-apple-silicon
           --output-dir dist/mac-apple-silicon
           --target-label mac-apple-silicon
+
+      - name: Build verified Classic-only OTA image
+        run: >-
+          python -u scripts/package_classic_update.py
+          --source-dir target/mac-apple-silicon
+          --output-dir dist/mac-apple-silicon
+          --platform mac-apple-silicon
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -160,6 +190,13 @@ jobs:
           --output-dir dist/windows-x64
           --target-label windows-x64
 
+      - name: Build verified Classic-only OTA image
+        run: >-
+          python -u scripts/package_classic_update.py
+          --source-dir target/windows-x64
+          --output-dir dist/windows-x64
+          --platform windows-x64
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -212,6 +249,13 @@ jobs:
           --output-dir dist/linux-x64
           --target-label linux-x64
 
+      - name: Build verified Classic-only OTA image
+        run: >-
+          python -u scripts/package_classic_update.py
+          --source-dir target/linux-x64
+          --output-dir dist/linux-x64
+          --platform linux-x64
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -263,6 +307,13 @@ jobs:
           --source-dir target/mac-intel
           --output-dir dist/mac-intel
           --target-label mac-intel
+
+      - name: Build verified Classic-only OTA image
+        run: >-
+          python -u scripts/package_classic_update.py
+          --source-dir target/mac-intel
+          --output-dir dist/mac-intel
+          --platform mac-intel
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -321,6 +372,23 @@ jobs:
             exit 1
           fi
 
+      - name: Verify tag and immutable release status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Avoid replacing any existing release or OTA by rerunning an official tag workflow.
+          status=$(gh api -i "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" 2>&1 || true)
+          if ! grep -Eq '^HTTP/[^ ]+ 404' <<< "$status"; then
+            echo "Release already exists or its absence could not be verified. Refusing replacement." >&2
+            exit 1
+          fi
+
+      - name: Sign all four exact Classic OTA assets
+        env:
+          MOOTOOL_CLASSIC_SIGNING_KEY_ID: ${{ secrets.MOOTOOL_CLASSIC_SIGNING_KEY_ID }}
+          MOOTOOL_CLASSIC_SIGNING_KEY_PKCS8_BASE64: ${{ secrets.MOOTOOL_CLASSIC_SIGNING_KEY_PKCS8_BASE64 }}
+        run: node scripts/sign_classic_update.mjs release-upload "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
+
       - name: Publish release assets
         uses: softprops/action-gh-release@v3
         with:
@@ -357,10 +425,21 @@ jobs:
             dest="release-upload/${rel}"
             mkdir -p "$(dirname "$dest")"
             cp "$file" "$dest"
-          done < <(find release-assets -type f ! -name '*.jar' -print0)
+          done < <(find release-assets -type f ! -name '*.jar' ! -name '*-classic-update-*' ! -name 'classic-update-manifest.txt*' -print0)
           find release-upload -type f -print
           if [ -z "$(find release-upload -type f -print -quit)" ]; then
             echo "No release assets found after excluding .jar files" >&2
+            exit 1
+          fi
+
+      - name: Refuse to modify signed Classic releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release view "$TARGET_TAG" --json assets --jq '.assets[].name' > existing-assets.txt
+          if grep -Eq '(^classic-update-manifest\.txt|classic-update-.*\.zip$)' existing-assets.txt; then
+            echo "Signed or staged OTA release cannot be modified by partial builder." >&2
             exit 1
           fi
 

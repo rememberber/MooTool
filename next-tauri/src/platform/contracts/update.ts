@@ -40,6 +40,7 @@ export type ProductUpdateEvent =
   | { event: 'installed' }
 
 export interface ProductUpdateApi {
+  recovery?: () => Promise<string | null>
   check(): Promise<ProductUpdateCheck>
   download(onEvent: (event: ProductUpdateEvent) => void): Promise<void>
   install(): Promise<void>

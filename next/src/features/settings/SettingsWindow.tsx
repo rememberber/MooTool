@@ -775,6 +775,11 @@ function AboutSettings() {
           <ExternalLink size={14} />{t('settings.update.project')}
         </button>
       </div>
+      {updateState.installResult && (
+        <section className="settings-update-result" aria-live="polite">
+          <strong>{t(updateState.installResult === 'success' ? 'settings.update.installSucceeded' : updateState.installResult === 'rollback' ? 'settings.update.rolledBack' : updateState.installResult === 'uncertain' ? 'settings.update.recoveryUncertain' : 'settings.update.recoveryRequired')}</strong>
+        </section>
+      )}
       {result && (
         <section className="settings-update-result" aria-live="polite">
           <strong>{result.status === 'available' ? t('settings.update.available', { version: result.latestVersion }) : t('settings.update.latest')}</strong>
@@ -794,12 +799,18 @@ function AboutSettings() {
                     {t(updateState.installMode === 'manual' ? 'settings.update.openDownloaded' : 'settings.update.installRestart')}
                   </button>
                 )}
+                {result.download && updateState.status === 'ready' && updateState.installMode === 'automatic' && (
+                  <button className="settings-command settings-command--quiet" type="button"
+                    onClick={() => { void window.mootool.revealUpdate().catch(() => toast.error(t('settings.update.installFailed'))) }}>
+                    <FolderOpen size={14} />{t('settings.update.openDownloaded')}
+                  </button>
+                )}
                 {result.download && updateState.status !== 'ready' && (
-                  <button className="settings-command" type="button" disabled={updateState.status === 'downloading'} onClick={downloadUpdate}>
+                  <button className="settings-command" type="button" disabled={updateState.status === 'downloading' || updateState.status === 'installing'} onClick={downloadUpdate}>
                     <Download size={14} />
                     {updateState.status === 'downloading'
                       ? t('settings.update.downloading', { percent: String(updateState.percent ?? 0) })
-                      : t('settings.update.download')}
+                      : updateState.status === 'installing' ? t('settings.update.installing') : t('settings.update.download')}
                   </button>
                 )}
                 <button className="settings-command settings-command--quiet" type="button" onClick={() => { void window.mootool.openReleasePage() }}>
@@ -808,8 +819,8 @@ function AboutSettings() {
               </div>
               {result.download
                 ? <code className="settings-update-result__file">{result.download.fileName}</code>
-                : <span className="settings-update-result__missing">{t('settings.update.noDownload')}</span>}
-              {updateState.status === 'error' && updateState.message && (
+                : <span className="settings-update-result__missing">{t(result.verification === 'unconfigured' ? 'settings.update.trustUnconfigured' : result.verification === 'unverified' ? 'settings.update.trustFailed' : 'settings.update.noDownload')}</span>}
+              {updateState.message && (
                 <span className="settings-update-result__error">{updateState.message}</span>
               )}
               {releaseNotesHtml && (

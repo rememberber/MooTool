@@ -97,6 +97,7 @@
                                     <platform>mac</platform>
                                     <createTarball>true</createTarball>
                                     <macConfig>
+                                        <appId>com.luoboduner.moo.tool.App</appId>
                                         <macStartup>${packaging.mac.startup}</macStartup>
                                     </macConfig>
                                     <additionalModules>jdk.crypto.ec,jdk.charsets</additionalModules>
@@ -136,6 +137,7 @@
                                     <platform>mac</platform>
                                     <createTarball>true</createTarball>
                                     <macConfig>
+                                        <appId>com.luoboduner.moo.tool.App</appId>
                                         <macStartup>${packaging.mac.startup}</macStartup>
                                     </macConfig>
                                     <additionalModules>jdk.crypto.ec,jdk.charsets</additionalModules>
@@ -175,6 +177,7 @@
                                     <platform>mac</platform>
                                     <createTarball>true</createTarball>
                                     <macConfig>
+                                        <appId>com.luoboduner.moo.tool.App</appId>
                                         <macStartup>${packaging.mac.startup}</macStartup>
                                     </macConfig>
                                     <additionalModules>jdk.crypto.ec,jdk.charsets</additionalModules>
@@ -211,6 +214,7 @@
                                 </goals>
                                 <configuration>
                                     <platform>windows</platform>
+                                    <winConfig><wrapJar>false</wrapJar></winConfig>
                                     <createZipball>true</createZipball>
                                     <additionalModules>jdk.crypto.ec,jdk.charsets</additionalModules>
                                     <additionalResources>
@@ -246,6 +250,7 @@
                                 </goals>
                                 <configuration>
                                     <platform>linux</platform>
+                                    <linuxConfig><wrapJar>false</wrapJar></linuxConfig>
                                     <createTarball>true</createTarball>
                                     <additionalModules>jdk.crypto.ec,jdk.charsets</additionalModules>
                                     <additionalResources>
@@ -718,7 +723,7 @@
                     <displayName>${project.name}</displayName>
                     <bundleJre>true</bundleJre>
                     <jdkPath>${packaging.jdkPath}</jdkPath>
-                    <mainClass>com.luoboduner.moo.tool.App</mainClass>
+                    <mainClass>com.luoboduner.moo.tool.update.ClassicBootstrap</mainClass>
                     <generateInstaller>true</generateInstaller>
                     <!-- Explicit modules skip jdeps over dependency jars (jdom/oshi JPMS issues). -->
                     <modules>

@@ -1,37 +1,21 @@
 package com.luoboduner.moo.tool.ui.dialog;
 
-import cn.hutool.core.io.FileUtil;
-import cn.hutool.core.io.StreamProgress;
-import cn.hutool.core.thread.ThreadUtil;
-import cn.hutool.http.HttpUtil;
 import com.formdev.flatlaf.util.SystemInfo;
 import com.intellij.uiDesigner.core.GridConstraints;
 import com.intellij.uiDesigner.core.GridLayoutManager;
 import com.intellij.uiDesigner.core.Spacer;
-import com.jayway.jsonpath.DocumentContext;
-import com.jayway.jsonpath.JsonPath;
 import com.luoboduner.moo.tool.App;
-import com.luoboduner.moo.tool.ui.UiConsts;
 import com.luoboduner.moo.tool.util.ComponentUtil;
 import com.luoboduner.moo.tool.util.I18n;
 import com.luoboduner.moo.tool.util.I18nUiUtil;
-import com.luoboduner.moo.tool.util.MsgUtil;
-import com.luoboduner.moo.tool.util.DownloadLinkSelector;
 import com.luoboduner.moo.tool.util.SystemUtil;
 import com.luoboduner.moo.tool.util.UpdateDownloadManager;
-import org.apache.commons.lang3.StringUtils;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.File;
-import java.io.IOException;
-import java.net.HttpURLConnection;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.URL;
 
 /**
  * <pre>
@@ -49,7 +33,8 @@ public class UpdateDialog extends JDialog {
     private JProgressBar progressBarDownload;
     private JButton buttonDownloadFromWeb;
     private JLabel statusLabel;
-    private File downLoadFile;
+    private java.util.function.Consumer<UpdateDownloadManager> updateListener;
+    private String requestedVersion;
 
     public UpdateDialog() {
         super(App.mainFrame, I18n.get("update.download.title"));
@@ -86,8 +71,8 @@ public class UpdateDialog extends JDialog {
         buttonDownloadFromWeb.addActionListener(e -> {
             Desktop desktop = Desktop.getDesktop();
             try {
-                desktop.browse(new URI("https://github.com/rememberber/MooTool/releases"));
-            } catch (IOException | URISyntaxException ex) {
+                desktop.browse(com.luoboduner.moo.tool.update.ClassicUpdateTrust.releasePage(requestedVersion));
+            } catch (Exception ex) {
                 ex.printStackTrace();
             }
         });
@@ -105,69 +90,39 @@ public class UpdateDialog extends JDialog {
 
     public void downLoad(String newVersion) {
         buttonOK.setEnabled(false);
-        ThreadUtil.execute(
-                () -> {
-                    String fileUrl = "";
-                    // 从github获取最新版本相关信息
-                    String downloadLinkInfo = HttpUtil.get(UiConsts.DOWNLOAD_LINK_INFO_URL);
-                    if (StringUtils.isEmpty(downloadLinkInfo) || downloadLinkInfo.contains("404: Not Found")) {
-                        MsgUtil.show(App.mainFrame, I18n.get("msg.downloadLinkFailed"),
-                                "msg.upgradeNetworkError", JOptionPane.INFORMATION_MESSAGE);
-                        return;
-                    } else {
-                        DocumentContext parse = JsonPath.parse(downloadLinkInfo);
-                        fileUrl = DownloadLinkSelector.select(parse);
-                    }
-
-                    String fileName = FileUtil.getName(fileUrl);
-                    URL url;
-                    try {
-                        url = new URL(fileUrl);
-                        HttpURLConnection urlConnection = (HttpURLConnection) url.openConnection();
-                        //获取相应的文件长度
-                        int fileLength = urlConnection.getContentLength();
-                        progressBarDownload.setMaximum(fileLength);
-                    } catch (IOException e) {
-                        e.printStackTrace();
-                    }
-
-                    File tempDir = new File(FileUtil.getTmpDirPath() + "MooTool");
-                    if (!tempDir.exists()) {
-                        tempDir.mkdirs();
-                    }
-                    FileUtil.clean(tempDir);
-                    downLoadFile = FileUtil.file(tempDir + File.separator + fileName);
-                    HttpUtil.downloadFile(fileUrl, FileUtil.touch(downLoadFile), new StreamProgress() {
-
-                        @Override
-                        public void start() {
-                            statusLabel.setText(I18n.get("update.starting"));
-                        }
-
-                        @Override
-                        public void progress(long totalSize, long progressSize) {
-                            progressBarDownload.setValue((int) progressSize);
-                            statusLabel.setText(I18n.format("update.downloadProgress",
-                                    FileUtil.readableFileSize(progressSize), FileUtil.readableFileSize(totalSize)));
-                        }
-
-                        @Override
-                        public void finish() {
-                            statusLabel.setText(I18n.get("update.complete"));
-                            buttonOK.setEnabled(true);
-                        }
-                    });
-                }
-        );
+        requestedVersion=com.luoboduner.moo.tool.update.ClassicUpdateTrust.version(newVersion);
+        progressBarDownload.setMaximum(100);
+        UpdateDownloadManager manager=UpdateDownloadManager.getInstance();
+        updateListener=m->{
+            if(!requestedVersion.equals(m.getVersion())){
+                progressBarDownload.setValue(0);
+                buttonOK.setEnabled(false);
+                statusLabel.setText(I18n.get("update.restart.wait"));
+                return;
+            }
+            progressBarDownload.setValue(m.getPercent());
+            var state=m.getStatus();
+            buttonOK.setEnabled(state==UpdateDownloadManager.Status.READY || state==UpdateDownloadManager.Status.MANUAL || state==UpdateDownloadManager.Status.ERROR);
+            statusLabel.setText(I18n.get(switch(state){
+                case READY->"update.restart.ready";
+                case MANUAL,ERROR->"update.restart.manual";
+                case INSTALLING->"update.restart.installing";
+                default->"update.starting";
+            }));
+            buttonOK.setText(I18n.get(state==UpdateDownloadManager.Status.MANUAL||state==UpdateDownloadManager.Status.ERROR?"update.openDownloadPage":"update.installNow"));
+        };
+        manager.startSilentDownload(newVersion,null);
+        manager.addListener(updateListener);
     }
 
     private void onOK() {
-        try {
-            UpdateDownloadManager.openPackageAndExit(downLoadFile);
-        } catch (Exception e) {
-            e.printStackTrace();
-            MsgUtil.show(this, e.getMessage(), "common.failure", JOptionPane.ERROR_MESSAGE);
-        }
+        var manager=UpdateDownloadManager.getInstance();
+        if(requestedVersion.equals(manager.getVersion()))manager.installAndExit();
+    }
+
+    @Override public void dispose(){
+        if(updateListener!=null)UpdateDownloadManager.getInstance().removeListener(updateListener);
+        super.dispose();
     }
 
     private void onCancel() {

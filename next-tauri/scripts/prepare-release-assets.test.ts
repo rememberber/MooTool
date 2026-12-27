@@ -89,6 +89,12 @@ describe('Tauri release asset preparation', () => {
     await expect(validatePromotion(options)).rejects.toThrow('downgrade')
     await writeFile(options.currentPath, JSON.stringify({ version: '1.0.0-rc.9' }))
     await expect(validatePromotion(options)).resolves.toMatchObject({ release: { version } })
+    const releaseBytes = await readFile(options.releasePath)
+    await writeFile(options.releasePath, JSON.stringify({ ...result.registryRelease, notes: 'modified registry' }))
+    await expect(validatePromotion(options)).rejects.toThrow('registry digest')
+    await writeFile(options.releasePath, releaseBytes)
+    await writeFile(options.latestPath, JSON.stringify({ ...result.updaterManifest, product_id: 'next-electron' }))
+    await expect(validatePromotion(options)).rejects.toThrow('product, tag or registry digest')
     const { platforms } = result.updaterManifest
     await writeFile(options.latestPath, JSON.stringify({
       ...result.updaterManifest, platforms: { ...platforms, 'darwin-aarch64': platforms['darwin-x86_64'] }

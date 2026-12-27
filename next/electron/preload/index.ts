@@ -237,6 +237,7 @@ contextBridge.exposeInMainWorld('mootool', {
   getUpdateState: (): Promise<UpdateDownloadState> => ipcRenderer.invoke('update:get-state'),
   downloadUpdate: (): Promise<UpdateDownloadState> => ipcRenderer.invoke('update:download'),
   installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
+  revealUpdate: (): Promise<void> => ipcRenderer.invoke('update:reveal'),
   openReleasePage: (): Promise<void> => ipcRenderer.invoke('update:open-release'),
   openProjectPage: (): Promise<void> => ipcRenderer.invoke('app:open-project'),
   openExternalPage: (pageId: ExternalPageId): Promise<void> => ipcRenderer.invoke('app:open-external', pageId),

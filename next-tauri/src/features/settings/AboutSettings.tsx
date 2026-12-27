@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../app/i18n'
 import brandLogo from '../../assets/brand/mootool-logo.png'
 import { runtimeApi } from '../../platform/api/runtimeApi'
+import { productUpdateApi } from '../../platform/api/updateApi'
 import type { RuntimeInfo } from '../../platform/contracts/runtime'
 import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { useSettings } from './SettingsProvider'
@@ -23,6 +24,7 @@ export function AboutSettings({ disabled }: { disabled: boolean }) {
   const dialog = useDesktopDialog()
   const [runtime, setRuntime] = useState<RuntimeInfo>()
   const { result, phase, downloaded, total, message } = useProductUpdate()
+  const [recovery, setRecovery] = useState<string | null>(null)
   const downloading = phase === 'downloading' || phase === 'cancelling'
   const checking = phase === 'checking'
   const busy = disabled || checking || downloading || phase === 'installing'
@@ -31,6 +33,7 @@ export function AboutSettings({ disabled }: { disabled: boolean }) {
 
   useEffect(() => {
     let active = true
+    void productUpdateApi.recovery?.().then((notice) => { if (active) setRecovery(notice) }).catch(() => undefined)
     void runtimeApi.getInfo().then((info) => { if (active) setRuntime(info) }).catch(() => undefined)
     return () => { active = false }
   }, [])
@@ -110,6 +113,8 @@ export function AboutSettings({ disabled }: { disabled: boolean }) {
           )}
         </section>
       )}
+      {recovery && <p className="settings-update-message" role="alert">{t('settings.updateRecovery')}<span>{recovery}</span></p>}
+      {result?.status === 'available' && !result.downloadFileName && <p className="settings-update-message" role="status">{t('settings.updateManualFallback')}</p>}
       {message && (
         <p className="settings-update-message" role={message.detail ? 'alert' : 'status'}>
           {t(message.key)}{message.detail && <span>{message.detail}</span>}

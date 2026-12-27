@@ -18,8 +18,13 @@ on:
     tags:
       - 'next-electron-v*'
 
+concurrency:
+  group: mootool-electron-release-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
+  MOOTOOL_ELECTRON_OTA_PUBLIC_KEY: ${{ vars.MOOTOOL_ELECTRON_OTA_PUBLIC_KEY }}
 
 permissions:
   contents: write
@@ -55,6 +60,11 @@ jobs:
         working-directory: next
         run: npm ci
 
+      - name: Require product-specific public trust anchor for official tags
+        if: github.event_name == 'push'
+        working-directory: next
+        run: node scripts/write-update-trust.mjs --require-key
+
       - name: Test Electron application
         working-directory: next
         run: npm run check
@@ -77,9 +87,9 @@ jobs:
       - name: Test release tooling
         run: python -m unittest scripts.test_manage_releases
 
-      - name: Report unsigned release mode
+      - name: Report macOS signing mode
         if: github.event_name == 'push'
-        run: echo "::warning::This workflow intentionally publishes unsigned Electron packages. macOS updates download a verified DMG in the background, then require manual installation."
+        run: echo "::notice::macOS packages use ad-hoc code signing; product-specific Ed25519 metadata authorizes OTA. No Gatekeeper bypass or Developer ID claim."
 
   package:
     name: ${{ matrix.label }}
@@ -177,6 +187,11 @@ jobs:
             --target "${{ matrix.target }}" \
             --version "${{ needs.prepare.outputs.version }}"
           node scripts/stage-ocr-component.mjs "${{ matrix.target }}"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            node scripts/stage-electron-ota.mjs "${{ matrix.target }}" "${{ needs.prepare.outputs.version }}" --require-key
+          else
+            node scripts/stage-electron-ota.mjs "${{ matrix.target }}" "${{ needs.prepare.outputs.version }}"
+          fi
 
       - name: Upload release assets
         uses: actions/upload-artifact@v4
@@ -197,6 +212,11 @@ jobs:
     steps:
       - name: Checkout release tag
         uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -219,6 +239,44 @@ jobs:
 
       - name: Validate optional OCR assets
         run: node next/scripts/stage-ocr-component.mjs --validate release-assets
+
+      - name: Sign the complete Electron update metadata
+        env:
+          MOOTOOL_ELECTRON_OTA_PRIVATE_KEY: ${{ secrets.MOOTOOL_ELECTRON_OTA_PRIVATE_KEY }}
+          MOOTOOL_ELECTRON_OTA_KEY_PASSWORD: ${{ secrets.MOOTOOL_ELECTRON_OTA_KEY_PASSWORD }}
+        run: >-
+          node next/scripts/sign-electron-release.mjs release-assets
+          "${{ needs.prepare.outputs.version }}" "${{ github.ref_name }}"
+
+      - name: Verify signed release metadata and exact assets before publication
+        run: >-
+          node next/scripts/sign-electron-release.mjs release-assets
+          "${{ needs.prepare.outputs.version }}" "${{ github.ref_name }}" --verify
+
+      - name: Upload signed Electron update metadata for promotion
+        uses: actions/upload-artifact@v4
+        with:
+          name: mootool-next-electron-signed-metadata
+          path: |
+            release-assets/next-electron-update.json
+            release-assets/next-electron-update.sig
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Refuse to overwrite an existing official Electron release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          error="$RUNNER_TEMP/electron-release-check-error"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/${{ github.ref_name }}" >/dev/null 2>"$error"; then
+            echo "::error::An official release already exists for this Electron tag; refusing to overwrite assets."
+            exit 1
+          fi
+          if ! grep -q 'HTTP 404' "$error"; then
+            cat "$error"
+            exit 1
+          fi
 
       - name: Publish release and assets
         uses: softprops/action-gh-release@v3
@@ -245,6 +303,11 @@ jobs:
           ref: master
           fetch-depth: 0
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -257,13 +320,21 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Update Electron release in product manifest
-        run: >-
-          python -u scripts/manage_releases.py update-electron-manifest
-          --project-root .
-          --manifest update-manifest.json
-          --assets-dir release-assets
-          --tag "${{ github.ref_name }}"
+      - name: Verify tag-era signature and public assets before promoting the Electron product
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          source_dir="$RUNNER_TEMP/electron-release-source"
+          git worktree add --detach "$source_dir" "${{ github.ref_name }}"
+          node "$source_dir/next/scripts/sign-electron-release.mjs" "$PWD/release-assets" "${{ needs.prepare.outputs.version }}" "${{ github.ref_name }}" --verify
+          node "$source_dir/next/scripts/verify-electron-publication.mjs" "$PWD/release-assets" "${{ needs.prepare.outputs.version }}" "${{ github.ref_name }}"
+          python -u "$source_dir/scripts/manage_releases.py" update-electron-manifest \
+            --project-root "$source_dir" \
+            --manifest "$PWD/update-manifest.json" \
+            --assets-dir "$PWD/release-assets" \
+            --tag "${{ github.ref_name }}"
+          git worktree remove "$source_dir"
 
       - name: Commit and push update manifest
         shell: bash

@@ -19,12 +19,18 @@ public final class DeferredServices {
     private static final long PERIOD_SECONDS = 60 * 60;
 
     private static final AtomicReference<ScheduledFuture<?>> UPDATE_CHECK = new AtomicReference<>();
+    private static final AtomicReference<ScheduledFuture<?>> UPDATE_CLEANUP = new AtomicReference<>();
 
     private DeferredServices() {
     }
 
     public static void start() {
         stop();
+        UPDATE_CLEANUP.set(AppExecutors.deferred().scheduleWithFixedDelay(()->{
+            var state=com.luoboduner.moo.tool.util.UpdateDownloadManager.getInstance().getStatus();
+            if(state!=com.luoboduner.moo.tool.util.UpdateDownloadManager.Status.DOWNLOADING && state!=com.luoboduner.moo.tool.util.UpdateDownloadManager.Status.INSTALLING)
+                com.luoboduner.moo.tool.update.ClassicRestartUpdate.cleanup();
+        },24,24,TimeUnit.HOURS));
         if (!App.config.isAutoCheckUpdate()) {
             log.info("Auto update check disabled by setting");
             return;
@@ -48,6 +54,8 @@ public final class DeferredServices {
     }
 
     public static void stop() {
+        ScheduledFuture<?> cleanup=UPDATE_CLEANUP.getAndSet(null);
+        if(cleanup!=null)cleanup.cancel(false);
         ScheduledFuture<?> future = UPDATE_CHECK.getAndSet(null);
         if (future != null) {
             future.cancel(false);

@@ -115,7 +115,7 @@ export async function installProductUpdate(expectedVersion: string | null | unde
     await productUpdateApi.relaunch()
     publish({ phase: 'installed' })
   } catch (cause) {
-    publish({ phase: 'installed', message: { key: 'settings.updateRestartFailed', detail: errorMessage(cause, 'settings.update.relaunch') } })
+    publish({ phase: state.result?.target.platform === 'darwin' ? 'ready' : 'installed', message: { key: 'settings.updateRestartFailed', detail: errorMessage(cause, 'settings.update.relaunch') } })
   }
 }
 

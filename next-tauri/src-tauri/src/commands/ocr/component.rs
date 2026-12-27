@@ -249,7 +249,7 @@ pub async fn restart_for_image_ocr_component(
     if manager.state.lock().await.status != Status::Restart {
         return Ok(());
     }
-    super::super::update::relaunch_after_product_update(webview.app_handle().clone())
+    super::super::update::restart_application(webview.app_handle().clone())
 }
 
 async fn read_verified(root: &Path, model: &Model) -> Result<Vec<u8>, &'static str> {

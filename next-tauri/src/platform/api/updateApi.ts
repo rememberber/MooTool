@@ -17,6 +17,7 @@ export function createProductUpdateApi(
 ): ProductUpdateApi {
   return {
     check: () => invokeCommand<ProductUpdateCheck>('check_for_product_update'),
+    recovery: () => invokeCommand<string | null>('product_update_recovery'),
     download: (onEvent) => {
       const onEventChannel = createChannel()
       onEventChannel.onmessage = onEvent

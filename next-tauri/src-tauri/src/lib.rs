@@ -14,6 +14,10 @@ fn install_tls_provider() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    if commands::mac_update::run_helper_if_requested() {
+        return;
+    }
     install_tls_provider();
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
@@ -84,6 +88,15 @@ pub fn run() {
             use tauri::Manager;
 
             let native_acceptance = commands::native_acceptance::configuration_from_environment()?;
+            #[cfg(target_os = "macos")]
+            if native_acceptance.is_none() {
+                std::thread::spawn(|| {
+                    loop {
+                        commands::mac_update::clean_completed_stages();
+                        std::thread::sleep(std::time::Duration::from_secs(24 * 60 * 60));
+                    }
+                });
+            }
             let logging_directory = native_acceptance
                 .as_ref()
                 .map(|config| config.data_root.join("logs"));
@@ -183,6 +196,7 @@ pub fn run() {
             commands::update::install_product_update,
             commands::update::open_product_update_page,
             commands::update::cancel_product_update,
+            commands::update::product_update_recovery,
             commands::update::relaunch_after_product_update,
             commands::vault::vault_active_file,
             commands::vault::get_vault_snapshot,

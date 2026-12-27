@@ -135,6 +135,8 @@ pub fn external_files_ready(caller: Webview, app: AppHandle) -> AppResult<()> {
         .map_err(|_| "External file queue is unavailable")?
         .ready = true;
     start_queue(&app);
+    #[cfg(target_os = "macos")]
+    super::mac_update::mark_ready();
     Ok(())
 }
 

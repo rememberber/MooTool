@@ -228,6 +228,7 @@ declare global {
       getUpdateState: () => Promise<UpdateDownloadState>
       downloadUpdate: () => Promise<UpdateDownloadState>
       installUpdate: () => Promise<void>
+      revealUpdate: () => Promise<void>
       openReleasePage: () => Promise<void>
       openProjectPage: () => Promise<void>
       openExternalPage: (pageId: ExternalPageId) => Promise<void>

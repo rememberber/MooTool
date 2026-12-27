@@ -90,6 +90,11 @@ if (!workflow.includes('.deb.sig') || !workflow.includes('minisign -Vm') ||
     promotionWorkflow.indexOf('update-registry') > promotionWorkflow.indexOf('gh release upload')) {
   violations.push('validate signed packages and prevent downgrade before publishing the channel')
 }
+if (!workflow.includes('latest.json.sig') || !workflow.includes('tauri signer sign ../release-assets/latest.json')
+    || !promotionWorkflow.includes('minisign -Vm') || !promotionWorkflow.includes('cmp current.json verified-current/latest.json')
+    || !promotionWorkflow.includes('tag-prepare-release-assets.mjs')) {
+  violations.push('Tauri OTA must sign and verify per-tag update metadata and authenticated promotion')
+}
 if (promotionWorkflow.includes('gh release create') || promotionWorkflow.includes('gh release edit')) {
   violations.push('promotion must only upload metadata to the existing channel')
 }

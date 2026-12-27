@@ -19,7 +19,7 @@
     "postinstall": "node scripts/install-electron.mjs",
     "electron:install": "node scripts/install-electron.mjs",
     "dev": "npm run build:native-ocr && npm run prepare:preview-pdf && electron-vite dev",
-    "build": "npm run build:native-ocr && npm run prepare:preview-pdf && tsc --noEmit && electron-vite build",
+    "build": "npm run build:native-ocr && npm run prepare:preview-pdf && tsc --noEmit && electron-vite build && node scripts/write-update-trust.mjs",
     "package": "npm run build && electron-builder",
     "package:mac": "npm run build && electron-builder --mac dmg --publish never",
     "package:win": "npm run build && electron-builder --win nsis portable --publish never",
@@ -39,7 +39,6 @@
     "buffer": "^6.0.3",
     "diff": "^9.0.0",
     "electron-store": "^11.0.2",
-    "electron-updater": "^6.8.9",
     "fast-xml-parser": "^5.10.1",
     "iconv-lite": "^0.7.3",
     "ignore": "^7.0.6",
@@ -139,6 +138,10 @@
       {
         "from": "resources/ocr",
         "to": "ocr-licenses"
+      },
+      {
+        "from": "out/ota-trust.json",
+        "to": "ota-trust.json"
       }
     ],
     "mac": {
@@ -285,7 +288,8 @@
           "role": "Editor",
           "rank": "Alternate"
         }
-      ]
+      ],
+      "identity": "-"
     },
     "win": {
       "extraResources": [

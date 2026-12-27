@@ -1,258 +1,83 @@
 package com.luoboduner.moo.tool.util;
 
-import cn.hutool.core.io.FileUtil;
-import cn.hutool.core.io.StreamProgress;
-import cn.hutool.core.thread.ThreadUtil;
-import cn.hutool.http.HttpUtil;
-import com.jayway.jsonpath.DocumentContext;
-import com.jayway.jsonpath.JsonPath;
+import com.luoboduner.moo.tool.App;
+import com.luoboduner.moo.tool.ui.Init;
 import com.luoboduner.moo.tool.ui.UiConsts;
+import com.luoboduner.moo.tool.ui.startup.StartupCoordinator;
+import com.luoboduner.moo.tool.update.ClassicRestartUpdate;
+import com.luoboduner.moo.tool.update.ClassicUpdateFiles;
+import com.luoboduner.moo.tool.update.ClassicUpdateTrust;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
-
 import javax.swing.*;
+import java.awt.Desktop;
+import java.nio.file.Path;
 import java.io.File;
-import java.io.IOException;
-import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-/**
- * 发现新版本后的静默下载与安装状态管理（对齐 Next 版 autoDownloadUpdates）。
- */
+/** Only authenticated Classic archives can enter the restart/install state. */
 @Slf4j
-public class UpdateDownloadManager {
-
-    public enum Status {
-        IDLE,
-        DOWNLOADING,
-        READY,
-        ERROR
-    }
-
+public final class UpdateDownloadManager {
+    public enum Status { IDLE, DOWNLOADING, READY, INSTALLING, MANUAL, ERROR }
     private static final UpdateDownloadManager INSTANCE = new UpdateDownloadManager();
-
-    private final List<Consumer<UpdateDownloadManager>> listeners = new CopyOnWriteArrayList<>();
-
-    @Getter
-    private volatile Status status = Status.IDLE;
-
-    @Getter
-    private volatile String version;
-
-    @Getter
-    private volatile File downloadedFile;
-
-    @Getter
-    private volatile int percent;
-
-    @Getter
-    private volatile String releaseNotesHtml;
-
-    private volatile String downloadingVersion;
-
-    public static UpdateDownloadManager getInstance() {
-        return INSTANCE;
+    private final CopyOnWriteArrayList<Consumer<UpdateDownloadManager>> listeners = new CopyOnWriteArrayList<>();
+    @Getter private volatile Status status = Status.IDLE;
+    @Getter private volatile String version, releaseNotesHtml;
+    @Getter private volatile int percent;
+    @Getter private volatile File downloadedFile;
+    private volatile ClassicUpdateTrust.Asset verifiedAsset;
+    public static UpdateDownloadManager getInstance(){return INSTANCE;}
+    private UpdateDownloadManager(){}
+    public void addListener(Consumer<UpdateDownloadManager> listener){listeners.add(listener);listener.accept(this);}
+    public void removeListener(Consumer<UpdateDownloadManager> listener){listeners.remove(listener);}
+    public synchronized void startSilentDownload(String newVersion,String notes){
+        String normalized;
+        try{normalized=ClassicUpdateTrust.version(newVersion);if(ClassicUpdateTrust.compare(normalized,UiConsts.APP_VERSION)<=0)return;}
+        catch(Exception ignored){return;}
+        if(status==Status.DOWNLOADING||status==Status.INSTALLING)return;
+        if(normalized.equals(version)&&status==Status.READY&&downloadedFile!=null&&downloadedFile.isFile()){if(notes!=null)releaseNotesHtml=notes;fire();return;}
+        version=normalized;releaseNotesHtml=notes;percent=0;downloadedFile=null;verifiedAsset=null;status=Status.DOWNLOADING;fire();
+        Thread.ofVirtual().name("classic-update-download").start(()->{
+            try{
+                if(!ClassicRestartUpdate.supported()){status=Status.MANUAL;return;}
+                var asset=ClassicUpdateTrust.fetch(normalized, UiConsts.APP_VERSION);
+                Path file=ClassicUpdateTrust.download(asset,ClassicUpdateFiles.cache(),p->{percent=p;fire();});
+                verifiedAsset=asset;downloadedFile=file.toFile();percent=100;status=Status.READY;
+            }catch(Exception e){log.warn("Signed Classic update unavailable: {}",e.getClass().getSimpleName());status=Status.MANUAL;}
+            finally{fire();}
+        });
     }
-
-    private UpdateDownloadManager() {
+    public void openReleasePage(){
+        try{Desktop.getDesktop().browse(ClassicUpdateTrust.releasePage(version));}
+        catch(Exception e){JOptionPane.showMessageDialog(App.mainFrame,"https://github.com/rememberber/MooTool/releases");}
     }
-
-    public void addListener(Consumer<UpdateDownloadManager> listener) {
-        listeners.add(listener);
-        listener.accept(this);
-    }
-
-    public void removeListener(Consumer<UpdateDownloadManager> listener) {
-        listeners.remove(listener);
-    }
-
-    /**
-     * 若尚未就绪则后台静默下载安装包；已就绪则仅通知监听者刷新提示。
-     */
-    public void startSilentDownload(String newVersion, String releaseNotesHtml) {
-        if (StringUtils.isBlank(newVersion)) {
-            return;
+    public synchronized void installAndExit(){
+        if(status==Status.MANUAL||status==Status.ERROR){openReleasePage();return;}
+        if(status!=Status.READY||verifiedAsset==null||downloadedFile==null)return;
+        if(!StartupCoordinator.getInstance().bootstrapReady().isDone()||StartupCoordinator.getInstance().bootstrapReady().isCompletedExceptionally()){
+            JOptionPane.showMessageDialog(App.mainFrame,I18n.get("update.restart.wait"));return;
         }
-        synchronized (this) {
-            if (status == Status.READY
-                    && newVersion.equals(version)
-                    && downloadedFile != null
-                    && downloadedFile.exists()) {
-                if (StringUtils.isNotBlank(releaseNotesHtml)) {
-                    this.releaseNotesHtml = releaseNotesHtml;
-                }
-                notifyListeners();
-                return;
-            }
-            if (status == Status.DOWNLOADING && newVersion.equals(downloadingVersion)) {
-                if (StringUtils.isNotBlank(releaseNotesHtml)) {
-                    this.releaseNotesHtml = releaseNotesHtml;
-                }
-                return;
-            }
-            status = Status.DOWNLOADING;
-            downloadingVersion = newVersion;
-            version = newVersion;
-            this.releaseNotesHtml = releaseNotesHtml;
-            percent = 0;
-            downloadedFile = null;
+        final Path archive=downloadedFile.toPath();final var asset=verifiedAsset;
+        status=Status.INSTALLING;fire();
+        if(JOptionPane.showConfirmDialog(App.mainFrame,I18n.get("update.restart.confirm"),I18n.get("update.installNow"),JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION){
+            status=Status.READY;fire();return;
         }
-        notifyListeners();
-        ThreadUtil.execute(() -> download(newVersion));
+        Thread.ofVirtual().name("classic-update-install").start(()->{
+            Path stage=null;
+            try{
+                stage=ClassicRestartUpdate.prepare(asset,archive);
+                ClassicRestartUpdate.startHelper(stage);
+                final Path prepared=stage;
+                SwingUtilities.invokeLater(()->{
+                    try{if(!ClassicRestartUpdate.supported())throw new IllegalStateException("Installation or data path changed");Init.shutdownForUpdate();}
+                    catch(Exception e){ClassicRestartUpdate.abandon(prepared);status=Status.READY;fire();JOptionPane.showMessageDialog(App.mainFrame,I18n.get("update.sidebar.installFailed"));}
+                });
+            }catch(Exception e){if(stage!=null)ClassicRestartUpdate.abandon(stage);log.warn("Classic update preparation failed",e);status=Status.MANUAL;fire();}
+        });
     }
-
-    public void installAndExit() {
-        openPackageAndExit(downloadedFile);
-    }
-
-    /**
-     * 打开已下载的安装包后退出应用。
-     * <p>
-     * 不使用 {@link java.awt.Desktop#open(File)} 后立刻 {@link System#exit(int)}：
-     * AWT 的 open 只是异步提交打开请求，JVM 硬退出会打断系统交接，
-     * 表现为应用已退出但安装包/DMG 未真正打开。
-     */
-    public static void openPackageAndExit(File file) {
-        if (file == null || !file.exists()) {
-            throw new IllegalStateException("update package missing");
-        }
-        try {
-            openPackage(file);
-            // open/xdg-open/start 返回后仍给系统一点交接时间，再退出 JVM
-            Thread.sleep(500);
-            System.exit(0);
-        } catch (IOException e) {
-            throw new IllegalStateException(e.getMessage(), e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            System.exit(0);
-        }
-    }
-
-    /**
-     * 用各平台原生命令打开安装包，并等待命令成功返回。
-     */
-    static void openPackage(File file) throws IOException {
-        String path = file.getAbsolutePath();
-        ProcessBuilder pb = new ProcessBuilder(buildOpenCommand(path));
-        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
-        pb.redirectError(ProcessBuilder.Redirect.DISCARD);
-        Process process = pb.start();
-        try {
-            boolean finished = process.waitFor(5, TimeUnit.SECONDS);
-            if (finished && process.exitValue() != 0) {
-                throw new IOException("open update package failed, exitCode=" + process.exitValue());
-            }
-            if (!finished) {
-                // start/open 一般会很快返回；超时则视为已提交，继续退出流程
-                log.warn("open update package still running after timeout: {}", path);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted while opening update package", e);
-        }
-    }
-
-    static String[] buildOpenCommand(String absolutePath) {
-        if (SystemUtil.isMacOs()) {
-            return new String[]{"open", absolutePath};
-        }
-        if (SystemUtil.isWindowsOs()) {
-            // start 的第一个引号参数是窗口标题；空标题可正确处理带空格路径，并脱离当前 JVM
-            return new String[]{"cmd", "/c", "start", "", absolutePath};
-        }
-        return new String[]{"xdg-open", absolutePath};
-    }
-
-    private void download(String newVersion) {
-        try {
-            String fileUrl = resolveDownloadUrl();
-            if (StringUtils.isBlank(fileUrl)) {
-                throw new IllegalStateException("empty download url");
-            }
-            String fileName = FileUtil.getName(fileUrl);
-            File pendingDir = pendingDir();
-            if (!pendingDir.exists() && !pendingDir.mkdirs()) {
-                throw new IllegalStateException("cannot create pending-updates dir");
-            }
-            FileUtil.clean(pendingDir);
-            File target = FileUtil.file(pendingDir, fileName);
-
-            HttpUtil.downloadFile(fileUrl, FileUtil.touch(target), new StreamProgress() {
-                @Override
-                public void start() {
-                    percent = 0;
-                    notifyListeners();
-                }
-
-                @Override
-                public void progress(long totalSize, long progressSize) {
-                    if (totalSize > 0) {
-                        percent = (int) Math.min(100, progressSize * 100 / totalSize);
-                    }
-                    notifyListeners();
-                }
-
-                @Override
-                public void finish() {
-                    // status updated after downloadFile returns
-                }
-            });
-
-            synchronized (this) {
-                if (!newVersion.equals(downloadingVersion)) {
-                    return;
-                }
-                downloadedFile = target;
-                version = newVersion;
-                percent = 100;
-                status = Status.READY;
-            }
-            log.info("静默下载更新完成: {} -> {}", newVersion, target.getAbsolutePath());
-            notifyListeners();
-        } catch (Exception e) {
-            log.error("静默下载更新失败: {}", newVersion, e);
-            synchronized (this) {
-                if (newVersion.equals(downloadingVersion)) {
-                    status = Status.ERROR;
-                    percent = 0;
-                }
-            }
-            notifyListeners();
-        }
-    }
-
-    static String resolveDownloadUrl() {
-        String downloadLinkInfo = HttpUtil.get(UiConsts.DOWNLOAD_LINK_INFO_URL);
-        if (StringUtils.isEmpty(downloadLinkInfo) || downloadLinkInfo.contains("404: Not Found")) {
-            throw new IllegalStateException("download links unavailable");
-        }
-        DocumentContext parse = JsonPath.parse(downloadLinkInfo);
-        return DownloadLinkSelector.select(parse);
-    }
-
-    static File pendingDir() {
-        return new File(SystemUtil.CONFIG_HOME + File.separator + "pending-updates");
-    }
-
-    private void notifyListeners() {
-        if (SwingUtilities.isEventDispatchThread()) {
-            fireListeners();
-        } else {
-            SwingUtilities.invokeLater(this::fireListeners);
-        }
-    }
-
-    private void fireListeners() {
-        for (Consumer<UpdateDownloadManager> listener : listeners) {
-            try {
-                listener.accept(this);
-            } catch (Exception e) {
-                log.warn("更新下载状态监听回调异常", e);
-            }
-        }
+    private void fire(){
+        Runnable action=()->listeners.forEach(listener->{try{listener.accept(this);}catch(Exception e){log.debug("Update listener failed",e);}});
+        if(SwingUtilities.isEventDispatchThread())action.run();else SwingUtilities.invokeLater(action);
     }
 }

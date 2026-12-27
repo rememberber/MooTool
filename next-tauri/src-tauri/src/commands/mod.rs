@@ -16,6 +16,8 @@ pub mod http;
 pub mod images;
 pub mod java_regex;
 pub mod local_data;
+#[cfg(target_os = "macos")]
+pub mod mac_update;
 pub mod native_acceptance;
 pub mod native_desktop;
 mod network_links;

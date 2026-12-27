@@ -1,5 +1,6 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { lstat, mkdir, open, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { UpdateDownload } from '../../src/shared/contracts/update'
 
@@ -18,9 +19,17 @@ export async function downloadUpdateFile(
   onProgress: (progress: DownloadProgress) => void,
   fetcher: DownloadFetch = fetch
 ): Promise<string> {
-  await mkdir(directory, { recursive: true })
+  const safeRelease = /^MooTool-Next-Electron-[A-Za-z0-9.+-]{1,170}\.(?:dmg|zip|exe|AppImage|deb)$/.test(download.fileName)
+  // Optional OCR already authenticates its own component manifest embedded in the app.
+  const safeComponent = /^MooTool-OCR-[a-f0-9]{64}-(?:win32|linux|darwin)-(?:x64|arm64)\.bin\.gz$/.test(download.fileName)
+  if ((!safeRelease && !safeComponent) ||
+      !Number.isSafeInteger(download.size) || download.size <= 0 || download.size > 2 * 1024 ** 3 ||
+      !/^[A-Za-z0-9+/]{86}==$/.test(download.sha512)) throw new Error('Invalid update artifact')
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  const directoryStat = await lstat(directory)
+  if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) throw new Error('Unsafe update directory')
   const destination = join(directory, download.fileName)
-  const temporary = join(directory, `.${download.fileName}.${process.pid}.download`)
+  const temporary = join(directory, `.${download.fileName}.${process.pid}-${randomUUID()}.download`)
   const response = await fetcher(download.url, {
     headers: { Accept: 'application/octet-stream', 'User-Agent': 'MooTool-Next' },
     redirect: 'follow',
@@ -29,7 +38,10 @@ export async function downloadUpdateFile(
   if (!response.ok) throw new Error(`Update download returned HTTP ${response.status}`)
   if (!response.body) throw new Error('Update download returned an empty response')
 
-  const file = await open(temporary, 'w', 0o600)
+  const file = await open(temporary, 'wx', 0o600).catch(async error => {
+    await response.body?.cancel().catch(() => undefined)
+    throw error
+  })
   const hash = createHash('sha512')
   const reader = response.body.getReader()
   let transferred = 0
@@ -61,6 +73,13 @@ export async function downloadUpdateFile(
     await file.sync()
     await file.close()
     closed = true
+    // Windows rename does not replace an existing file. Never follow a symlink.
+    const old = await lstat(destination).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (old && (!old.isFile() || old.isSymbolicLink())) throw new Error('Unsafe existing update file')
+    if (old && process.platform === 'win32') await rm(destination)
     await rename(temporary, destination)
     return destination
   } catch (error) {
@@ -80,4 +99,15 @@ async function writeAll(file: Awaited<ReturnType<typeof open>>, value: Uint8Arra
     if (bytesWritten <= 0) throw new Error('Could not write the downloaded update')
     offset += bytesWritten
   }
+}
+
+/** Verify again immediately before executing or extracting a previously downloaded file. */
+export async function verifyDownloadedFile(path: string, artifact: UpdateDownload): Promise<void> {
+  const info = await lstat(path)
+  if (!info.isFile() || info.isSymbolicLink() || info.size !== artifact.size) throw new Error('Downloaded update size or type changed')
+  const hash = createHash('sha512')
+  for await (const chunk of createReadStream(path)) hash.update(chunk)
+  const actual = hash.digest()
+  const expected = Buffer.from(artifact.sha512, 'base64')
+  if (expected.length !== actual.length || !timingSafeEqual(actual, expected)) throw new Error('Downloaded update checksum mismatch')
 }

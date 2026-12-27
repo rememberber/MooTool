@@ -77,12 +77,32 @@ public final class StartupCoordinator {
         bootstrapFuture.whenComplete((ignored, error) -> SwingUtilities.invokeLater(() -> {
             if (error != null) {
                 log.error("Background bootstrap failed", error);
+                if(System.getenv("MOOTOOL_CLASSIC_UPDATE_STAGE")!=null){System.exit(1);return;}
             }
             onCriticalReady();
             LazyToolManager.getInstance().ensureInitialized(initialToolId);
+            if(error==null && System.getenv("MOOTOOL_CLASSIC_UPDATE_STAGE")!=null)
+                awaitUpdateReadiness(initialToolId);
         }));
 
         AppExecutors.deferred().schedule(this::startDeferredServices, 1500, TimeUnit.MILLISECONDS);
+    }
+
+    /** A visible shell alone is insufficient: database migration and selected tool must finish. */
+    private void awaitUpdateReadiness(String toolId){
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(75);
+        javax.swing.Timer timer=new javax.swing.Timer(100,null);
+        timer.addActionListener(event->{
+            ToolLoadState state=LazyToolManager.getInstance().stateOf(toolId);
+            if(state==ToolLoadState.READY && App.mainFrame.isDisplayable()){
+                timer.stop();
+                try{com.luoboduner.moo.tool.update.ClassicRestartUpdate.markReady();}
+                catch(Exception e){log.error("Update readiness rejected",e);System.exit(1);}
+            }else if(state==ToolLoadState.FAILED || System.nanoTime()>deadline){
+                timer.stop();log.error("Updated application failed to initialize initial tool");System.exit(1);
+            }
+        });
+        timer.start();
     }
 
     /**
@@ -97,9 +117,13 @@ public final class StartupCoordinator {
         StartupMetrics.mark("bootstrap.db.begin");
         App.sqlSession = MybatisUtil.getSqlSession();
         UpgradeUtil.smoothUpgrade();
+        if(System.getenv("MOOTOOL_CLASSIC_UPDATE_STAGE")!=null &&
+                !com.luoboduner.moo.tool.ui.UiConsts.APP_VERSION.equals(App.config.getBeforeVersion()))
+            throw new IllegalStateException("Update database migration did not complete");
         StartupMetrics.mark("bootstrap.db.ready");
         prepareTempDir();
         StartupMetrics.mark("bootstrap.tempDir.ready");
+        com.luoboduner.moo.tool.update.ClassicRestartUpdate.cleanup();
     }
 
     private void prepareTempDir() {

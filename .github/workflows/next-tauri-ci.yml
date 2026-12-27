@@ -6,6 +6,7 @@ on:
       - 'next-tauri/**'
       - '.github/workflows/next-tauri-ci.yml'
       - '.github/workflows/next-tauri-release.yml'
+      - '.github/workflows/next-tauri-promote-update.yml'
   push:
     branches:
       - master
@@ -17,6 +18,7 @@ on:
       - 'next-tauri/**'
       - '.github/workflows/next-tauri-ci.yml'
       - '.github/workflows/next-tauri-release.yml'
+      - '.github/workflows/next-tauri-promote-update.yml'
   workflow_dispatch:
 
 permissions:
@@ -94,6 +96,9 @@ jobs:
           # Match the release workflow. Cold JDK startup and process lifecycle
           # tests share CPU on hosted runners and have real-time deadlines.
           RUST_TEST_THREADS: '1'
+      - name: Test isolated macOS restart replacement and rollback
+        if: runner.os == 'macOS'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib launchservices_fixture_success_and_rollback -- --ignored --test-threads=1
       - name: Test GLib string iterator safety with release optimization
         if: runner.os == 'Linux'
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --release --test glib_variant_str_iter

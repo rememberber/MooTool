@@ -48,7 +48,6 @@ import {
   type OpenDialogOptions
 } from 'electron'
 import Store from 'electron-store'
-import { autoUpdater } from 'electron-updater'
 import { randomUUID, createHash, getHashes } from 'node:crypto'
 import { createReadStream, readFileSync, watch, type FSWatcher } from 'node:fs'
 import { chmod, lstat, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -141,7 +140,9 @@ import { PdfTaskService, type PdfJob } from './pdfTaskService'
 import { PdfOutputAccess } from './pdfOutputAccess'
 import { SystemService } from './systemService'
 import { currentUpdateProductId, defaultReleaseUrl, UpdateService } from './updateService'
-import { UpdateManager, type UpdateAdapter } from './updateManager'
+import { UpdateManager } from './updateManager'
+import { authorizeUpdate, boundedBytes, getTrustedResponse, loadPinnedKey } from './updateTrust'
+import { automaticPackageType, cancelPreparedInstall, markUpdateReady, prepareInstall, readInstallResult, startInstall, type InstallConfig } from './updateInstaller'
 import { downloadUpdateFile } from './updateDownloader'
 import { cleanupUpdateFiles, UPDATE_CLEANUP_INTERVAL } from './updateCleanup'
 import { VaultGitService } from './vaultGitService'
@@ -208,6 +209,10 @@ const externalPages: Record<ExternalPageId, string> = {
 }
 
 let store: Store<PersistedStore>
+let settingsUpdates: Promise<unknown> = Promise.resolve()
+let mainWindowShownForUpdate = false
+let workbenchHydratedForUpdate = false
+let readinessAttempted = false
 const vaultWorkspaceService = new VaultWorkspaceService({
   get: () => store.get('vaultActiveFiles'),
   set: (paths) => store.set('vaultActiveFiles', paths)
@@ -257,31 +262,45 @@ const pdfTasks = new PdfTaskService()
 const pdfOutputs = new PdfOutputAccess()
 const pdfOutputOwners = new Set<number>()
 const allowedPdfPaths = new Set<string>()
-const updateService = new UpdateService(process.env.MOOTOOL_UPDATE_FEED_URL || undefined, {
+// Test feed overrides are allowed only in the unpackaged test runner, which
+// cannot download or install. Production discovery is pinned to GitHub.
+const updateTestMode = !app.isPackaged && process.env.NODE_ENV === 'test'
+const updateService = new UpdateService(updateTestMode ? process.env.MOOTOOL_UPDATE_FEED_URL || undefined : undefined, {
   productId: currentUpdateProductId,
   platform: process.platform,
   architecture: process.arch,
   packageType: detectUpdatePackageType()
+}, updateTestMode ? fetch : async (url, init) => {
+  const response = await getTrustedResponse(url, init.signal ?? AbortSignal.timeout(10_000))
+  const bytes = await boundedBytes(response, 2 * 1024 * 1024)
+  return { ok: true, status: response.status, text: async () => bytes.toString('utf8') }
 })
+function installConfig(): InstallConfig {
+  const settings = store.get('settings')
+  return { platform: process.platform, architecture: process.arch, resources: process.resourcesPath,
+    executable: app.getPath('exe'), profile: app.getPath('userData'), currentVersion: app.getVersion(), env: process.env,
+    protectedPaths: [settings.data.directory, settings.vault.quickNotePath, settings.vault.jsonPath, settings.tools.exportDirectory],
+    criticalPaths: [store.path, ...['MooToolNext.db', 'MooToolNext.db-wal', 'MooToolNext.db-shm'].map(name => join(getDataDirectory(settings), name))] }
+}
 const updateManager = new UpdateManager(
-  autoUpdater as unknown as UpdateAdapter,
   app.isPackaged && process.env.NODE_ENV !== 'test',
   (state) => broadcast('update:state-changed', state),
   {
-    installMode: process.platform === 'darwin' ? 'manual' : 'automatic',
-    downloadFile: process.platform === 'darwin'
-      ? (download, onProgress) => downloadUpdateFile(
-          download,
-          join(app.getPath('userData'), 'pending-updates'),
-          onProgress,
-          (url, init) => net.fetch(url, init)
-        )
-      : undefined,
-    openDownloadedFile: async (filePath) => {
-      const error = await shell.openPath(filePath)
-      if (error) throw new Error(error)
+    downloadFile: (download, onProgress) => downloadUpdateFile(download,
+      join(app.getPath('userData'), 'pending-updates'), onProgress,
+      (url, init) => getTrustedResponse(url, init.signal ?? AbortSignal.timeout(30 * 60 * 1000))),
+    openDownloadedFile: (filePath) => { shell.showItemInFolder(filePath) },
+    installDownloadedFile: async (filePath, result) => {
+      if (quickNoteEditorDirty || jsonVaultEditorDirty) throw new Error(messages[store.get('settings').general.language]['settings.update.saveBeforeRestart'])
+      await settingsUpdates
+      const plan = await prepareInstall(filePath, result, installConfig())
+      if (quickNoteEditorDirty || jsonVaultEditorDirty) {
+        await cancelPreparedInstall(plan)
+        throw new Error(messages[store.get('settings').general.language]['settings.update.saveBeforeRestart'])
+      }
+      await startInstall(plan)
     },
-    quitApp: () => app.quit()
+    quitApp: () => { isQuitting = true; app.quit() }
   }
 )
 const quickNoteCheckpointScheduler = new VaultGitCheckpointScheduler({
@@ -311,6 +330,7 @@ function getDevelopmentIconPath(): string {
 }
 
 function detectUpdatePackageType(): string | undefined {
+  if (process.platform === 'win32') return process.env.PORTABLE_EXECUTABLE_FILE ? 'portable' : 'nsis'
   if (process.platform !== 'linux') return undefined
   if (process.env.APPIMAGE) return 'appimage'
   try {
@@ -413,6 +433,10 @@ function createMainWindow(): BrowserWindow {
       window.maximize()
     }
     window.show()
+    // A successful startup means data repositories, IPC, renderer and the
+    // actual main window are ready, not merely a process spawn.
+    mainWindowShownForUpdate = true
+    signalUpdateReady()
   })
 
   window.on('close', (event) => {
@@ -496,10 +520,23 @@ async function confirmClose(window: BrowserWindow): Promise<void> {
   }
 }
 
+function signalUpdateReady(): void {
+  if (!app.isPackaged || !mainWindowShownForUpdate || !workbenchHydratedForUpdate || readinessAttempted) return
+  readinessAttempted = true
+  void markUpdateReady(app.getPath('userData'), app.getVersion(), process.argv).then(ready => {
+    if (ready) {
+      const timer = setTimeout(() => { void readInstallResult(app.getPath('userData')).then(result => updateManager.setInstallResult(result)) }, 2200)
+      timer.unref()
+    }
+  }).catch(() => undefined)
+}
+
 function registerIpc(): void {
   ipcMain.handle('files:external-ready', (event) => {
     assertMainRenderer(event.sender)
     externalFileQueue.setReady(true)
+    workbenchHydratedForUpdate = true
+    signalUpdateReady()
   })
   let aiIntegration: Promise<AiIntegrationService> | undefined
   const getAiIntegration = () => aiIntegration ??= import('./aiIntegrationService').then(({ AiIntegrationService }) => new AiIntegrationService({
@@ -580,7 +617,6 @@ function registerIpc(): void {
     return status
   })
   // Vault changes await access revocation; serialize patches to avoid lost settings.
-  let settingsUpdates: Promise<unknown> = Promise.resolve()
   ipcMain.handle('settings:update', (_event, patch: SettingsPatch) => {
     const update = settingsUpdates.then(async () => {
       const previous = store.get('settings')
@@ -624,15 +660,20 @@ function registerIpc(): void {
   ipcMain.handle('update:open-release', async () => {
     await shell.openExternal(lastUpdateResult?.releaseUrl ?? defaultReleaseUrl)
   })
-  ipcMain.handle('update:download', () => updateManager.download())
-  ipcMain.handle('update:install', async () => {
-    isQuitting = true
-    try {
-      await updateManager.install()
-    } catch (error) {
-      isQuitting = false
-      throw error
+  ipcMain.handle('update:download', (event) => { assertMainRenderer(event.sender); return updateManager.download() })
+  ipcMain.handle('update:reveal', (event) => { assertMainRenderer(event.sender); return updateManager.reveal() })
+  ipcMain.handle('update:install', async (event) => {
+    assertMainRenderer(event.sender)
+    const state = updateManager.getState()
+    if (state.status === 'ready' && state.installMode === 'automatic') {
+      const text = messages[store.get('settings').general.language]
+      const confirmation = await dialog.showMessageBox(mainWindow!, {
+        type: 'question', title: text['settings.update.installRestart'], message: text['settings.update.confirmRestart'],
+        buttons: [text['common.cancel'], text['settings.update.installRestart']], defaultId: 0, cancelId: 0
+      })
+      if (confirmation.response !== 1) return
     }
+    await updateManager.install()
   })
   ipcMain.handle('app:open-project', async () => {
     await shell.openExternal(externalPages.github)
@@ -1950,7 +1991,10 @@ function configureUpdateChecks(settings: AppSettings): void {
 function checkForUpdates(): Promise<UpdateCheckResult> {
   if (!updateCheckPromise) {
     updateCheckPromise = updateService.check(app.getVersion())
-      .then((result) => {
+      .then(async (discovered) => {
+        const result = updateTestMode ? discovered : await authorizeUpdate(discovered,
+          await loadPinnedKey(join(process.resourcesPath, 'ota-trust.json')),
+          app.isPackaged ? await automaticPackageType(installConfig()) : undefined)
         lastUpdateResult = result
         updateManager.prepare(result, store.get('settings').general.autoDownloadUpdates)
         return result
@@ -2703,7 +2747,7 @@ async function cleanPendingUpdates(): Promise<void> {
   try {
     await cleanupUpdateFiles(join(app.getPath('userData'), 'pending-updates'), (fileName) => {
       const state = updateManager.getState()
-      return state.status === 'downloading' || (state.status === 'ready' && state.fileName === fileName)
+      return state.status === 'downloading' || state.status === 'installing' || (state.status === 'ready' && state.fileName === fileName)
     })
   } catch (error) {
     console.warn('Could not clean pending updates:', error)
@@ -2730,7 +2774,8 @@ else {
 }
 
 if (primaryInstance) app.whenReady().then(async () => {
-  if (process.platform === 'darwin' && app.isPackaged && process.env.NODE_ENV !== 'test') {
+  if (app.isPackaged && process.env.NODE_ENV !== 'test') {
+    updateManager.setInstallResult(await readInstallResult(app.getPath('userData')))
     await cleanPendingUpdates()
     updateCleanupTimer = setInterval(() => { void cleanPendingUpdates() }, UPDATE_CLEANUP_INTERVAL)
     updateCleanupTimer.unref()

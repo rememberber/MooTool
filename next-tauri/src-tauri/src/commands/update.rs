@@ -11,6 +11,8 @@ use semver::Version;
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha512};
+#[cfg(target_os = "macos")]
+use tauri::Manager;
 use tauri::{
     AppHandle,
     ipc::Channel,
@@ -33,6 +35,141 @@ const UPDATE_REGISTRY_URL: &str =
 const UPDATE_MANIFEST_URL: &str =
     "https://github.com/rememberber/MooTool/releases/download/next-tauri-updater/latest.json";
 const MAX_REGISTRY_BYTES: usize = 1024 * 1024;
+const MAX_SIGNATURE_BYTES: usize = 16 * 1024;
+const MAX_UPDATE_BYTES: u64 = 512 * 1024 * 1024;
+
+fn trusted_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && matches!(
+            url.host_str(),
+            Some(
+                "github.com"
+                    | "raw.githubusercontent.com"
+                    | "release-assets.githubusercontent.com"
+                    | "objects.githubusercontent.com"
+            )
+        )
+}
+fn trusted_redirect() -> Policy {
+    Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 || !trusted_url(attempt.url()) {
+            attempt.error("Untrusted MooTool release redirect")
+        } else {
+            attempt.follow()
+        }
+    })
+}
+fn release_client(timeout: Duration) -> AppResult<Client> {
+    Client::builder()
+        .https_only(true)
+        .redirect(trusted_redirect())
+        .timeout(timeout)
+        .user_agent("MooTool-Next-Tauri-Updater")
+        .build()
+        .map_err(update_error)
+}
+fn pinned_key() -> AppResult<String> {
+    let config: Value =
+        serde_json::from_str(include_str!("../../tauri.conf.json")).map_err(update_error)?;
+    config["plugins"]["updater"]["pubkey"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| update_error("Missing embedded Tauri trust anchor"))
+}
+fn verify_signature_with_key(bytes: &[u8], signature: &str, public_key: &str) -> AppResult<()> {
+    if signature.len() > MAX_SIGNATURE_BYTES {
+        return Err(update_error("Update signature is too large"));
+    }
+    let key = String::from_utf8(STANDARD.decode(public_key).map_err(update_error)?)
+        .map_err(update_error)?;
+    let signature = String::from_utf8(STANDARD.decode(signature.trim()).map_err(update_error)?)
+        .map_err(update_error)?;
+    let key = minisign_verify::PublicKey::decode(&key).map_err(update_error)?;
+    let signature = minisign_verify::Signature::decode(&signature).map_err(update_error)?;
+    key.verify(bytes, &signature, true)
+        .map_err(|_| update_error("Tauri update signature verification failed"))
+}
+fn verify_signature(bytes: &[u8], signature: &str) -> AppResult<()> {
+    verify_signature_with_key(bytes, signature, &pinned_key()?)
+}
+async fn signed_manifest(
+    version: &Version,
+    expected_asset: &RegistryAsset,
+) -> AppResult<Option<Value>> {
+    let client = release_client(Duration::from_secs(30))?;
+    let signature = client
+        .get(asset_url(version, "latest.json.sig"))
+        .send()
+        .await
+        .map_err(update_error)?;
+    // Old releases remain manually installable; new clients never install an
+    // archive based on unsigned metadata.
+    if signature.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    let signature = read_limited(
+        signature.error_for_status().map_err(update_error)?,
+        MAX_SIGNATURE_BYTES,
+    )
+    .await?;
+    let response = client
+        .get(asset_url(version, "latest.json"))
+        .send()
+        .await
+        .map_err(update_error)?
+        .error_for_status()
+        .map_err(update_error)?;
+    let bytes = read_limited(response, MAX_REGISTRY_BYTES).await?;
+    verify_signature(
+        &bytes,
+        std::str::from_utf8(&signature).map_err(update_error)?,
+    )?;
+    let raw: Value = serde_json::from_slice(&bytes).map_err(update_error)?;
+    if raw["schema_version"] != 1
+        || raw["product_id"] != PRODUCT_ID
+        || raw["version"] != version.to_string()
+        || raw["release_tag"] != format!("next-tauri-v{version}")
+        || raw["release_url"] != update_release_url(version)
+        || !raw["registry_sha512"].as_str().is_some_and(valid_digest)
+    {
+        return Err(update_error(
+            "Signed update metadata has an unexpected product, version or release identity",
+        ));
+    }
+    let registry = client
+        .get(asset_url(version, "next-tauri-release.json"))
+        .send()
+        .await
+        .map_err(update_error)?
+        .error_for_status()
+        .map_err(update_error)?;
+    let registry = read_limited(registry, MAX_REGISTRY_BYTES).await?;
+    if raw["registry_sha512"] != STANDARD.encode(Sha512::digest(&registry)) {
+        return Err(update_error(
+            "Signed Tauri release registry digest mismatch",
+        ));
+    }
+    let signed_release: RegistryRelease =
+        serde_json::from_slice(&registry).map_err(update_error)?;
+    if signed_release.version != *version
+        || signed_release.prerelease != !version.pre.is_empty()
+        || raw["notes"] != signed_release.notes
+        || signed_release
+            .assets
+            .iter()
+            .filter(|asset| *asset == expected_asset)
+            .count()
+            != 1
+    {
+        return Err(update_error(
+            "Signed Tauri release registry does not match the selected product/platform installer",
+        ));
+    }
+    Ok(Some(raw))
+}
 // Electron's limits count UTF-16 code units, including the separators.
 const MAX_RELEASE_NOTES: usize = 12_000;
 const MAX_VERSION_NOTES: usize = 5_000;
@@ -49,6 +186,8 @@ struct UpdateState {
     pending: Option<Update>,
     prepared: Option<Arc<Vec<u8>>>,
     operation: UpdateOperation,
+    #[cfg(target_os = "macos")]
+    install_plan: Option<super::mac_update::InstallPlan>,
 }
 
 #[derive(Default)]
@@ -105,6 +244,10 @@ impl ProductUpdateManager {
                 });
         if !same_download {
             state.prepared = None;
+            #[cfg(target_os = "macos")]
+            {
+                state.install_plan = None;
+            }
         }
         state.release = release;
         state.pending = update;
@@ -142,7 +285,7 @@ struct RegistryRelease {
     assets: Vec<RegistryAsset>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct RegistryAsset {
     platform: String,
@@ -310,6 +453,7 @@ impl UpdateTarget {
         if url.as_str() != asset_url(version, &name)
             || metadata["url"] != url.as_str()
             || size == 0
+            || size > MAX_UPDATE_BYTES
             || !valid_digest(sha512)
             || (self.installer == self.updater
                 && (metadata["size"] != asset.size || metadata["sha512"] != asset.sha512))
@@ -415,6 +559,9 @@ async fn find_signed_update(
     let Some(asset) = target.asset(release)? else {
         return Ok(None);
     };
+    let Some(verified_manifest) = signed_manifest(&release.version, asset).await? else {
+        return Ok(None);
+    };
     // Pin the selected release. A newer RC may already be on the legacy rolling feed.
     let endpoint = Url::parse(&asset_url(&release.version, "latest.json")).map_err(update_error)?;
     let updater = app
@@ -423,6 +570,7 @@ async fn find_signed_update(
         .endpoints(vec![endpoint])
         .map_err(update_error)?
         .timeout(Duration::from_secs(30))
+        .configure_client(|builder| builder.https_only(true).redirect(trusted_redirect()))
         .build()
         .map_err(update_error)?;
     let update = match updater.check().await {
@@ -435,6 +583,11 @@ async fn find_signed_update(
             ));
         }
     };
+    if verified_manifest != update.raw_json {
+        return Err(update_error(
+            "Tauri updater metadata changed after signature verification",
+        ));
+    }
     let download = target.validate(
         &release.version,
         asset,
@@ -497,30 +650,59 @@ async fn download_signed_package(
         })?
     };
     send_event(on_event, ProductUpdateEvent::Started);
-    let mut downloaded_bytes = 0_u64;
-    let download = update.download(
-        |chunk_length, content_length| {
-            downloaded_bytes = downloaded_bytes.saturating_add(chunk_length as u64);
+    let metadata = &update.raw_json["platforms"][&update.target];
+    let expected = metadata["size"]
+        .as_u64()
+        .filter(|n| *n > 0 && *n <= MAX_UPDATE_BYTES)
+        .ok_or_else(|| update_error("Invalid signed update size"))?;
+    let download = async {
+        if !trusted_url(&update.download_url) {
+            return Err(update_error("Untrusted update asset URL"));
+        }
+        let client = release_client(Duration::from_secs(20 * 60))?;
+        let response = client
+            .get(update.download_url.clone())
+            .send()
+            .await
+            .map_err(update_error)?
+            .error_for_status()
+            .map_err(update_error)?;
+        if response
+            .content_length()
+            .is_some_and(|size| size != expected)
+        {
+            return Err(update_error("Update size differs from signed metadata"));
+        }
+        let mut bytes = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(update_error)?;
+            if bytes.len() as u64 + chunk.len() as u64 > expected {
+                return Err(update_error("Update exceeds signed size"));
+            }
+            bytes.extend_from_slice(&chunk);
             send_event(
                 on_event,
                 ProductUpdateEvent::Progress {
-                    chunk_length,
-                    downloaded_bytes,
-                    content_length,
+                    chunk_length: chunk.len(),
+                    downloaded_bytes: bytes.len() as u64,
+                    content_length: Some(expected),
                 },
             );
-        },
-        || send_event(on_event, ProductUpdateEvent::Finished),
-    );
+        }
+        verify_download(metadata, &bytes)?;
+        verify_signature(&bytes, &update.signature)?;
+        Ok::<_, AppError>(bytes)
+    };
     let bytes = tokio::select! {
         biased;
-        _ = cancel.notified() => {
-            send_event(on_event, ProductUpdateEvent::Cancelled);
-            return Err(AppError::new("cancelled", "Update download cancelled", false));
+        _=cancel.notified()=>{
+            send_event(on_event,ProductUpdateEvent::Cancelled);
+            return Err(AppError::new("cancelled","Update download cancelled",false));
         }
-        result = download => result.map_err(update_error)?,
+        result=download=>result?,
     };
-    verify_download(&update.raw_json["platforms"][&update.target], &bytes)?;
+    send_event(on_event, ProductUpdateEvent::Finished);
     manager.lock()?.prepared = Some(bytes.into());
     send_event(on_event, ProductUpdateEvent::Ready);
     Ok(())
@@ -551,19 +733,57 @@ async fn install_signed_package(app: &AppHandle, manager: &ProductUpdateManager)
             })?
     };
     commands_before_restart(app);
+    #[cfg(target_os = "macos")]
+    let (version, profile) = {
+        let settings = app.state::<crate::repositories::settings::SettingsRepository>();
+        let snapshot = settings.snapshot();
+        let data = super::settings::data_directory(app, &snapshot).map_err(update_error)?;
+        let db = super::settings::database_file(app, &snapshot).map_err(update_error)?;
+        let config = settings.file_path().to_owned();
+        let mut roots = vec![
+            data.clone(),
+            app.path().app_data_dir().map_err(update_error)?,
+            app.path().app_config_dir().map_err(update_error)?,
+            snapshot.vault.resolved_json_vault(&data),
+        ];
+        if !snapshot.vault.quick_note_path.trim().is_empty() {
+            roots.push(std::path::PathBuf::from(&snapshot.vault.quick_note_path));
+        }
+        let profile = super::mac_update::Profile { config, db, roots };
+        (app.package_info().version.to_string(), profile)
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        update.install(bytes.as_slice()).map_err(update_error)?;
-        let mut state = installing
-            .0
-            .lock()
-            .map_err(|_| AppError::new("update_state", "Update state is unavailable", true))?;
-        state.pending = None;
-        state.prepared = None;
+        verify_download(
+            &update.raw_json["platforms"][&update.target],
+            bytes.as_slice(),
+        )?;
+        verify_signature(bytes.as_slice(), &update.signature)?;
+        #[cfg(target_os = "macos")]
+        {
+            let plan =
+                super::mac_update::prepare(bytes.as_slice(), &version, &update.version, profile)
+                    .map_err(update_error)?;
+            let mut state = installing
+                .0
+                .lock()
+                .map_err(|_| update_error("Update state is unavailable"))?;
+            state.install_plan = Some(plan);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            update.install(bytes.as_slice()).map_err(update_error)?;
+            let mut state = installing
+                .0
+                .lock()
+                .map_err(|_| update_error("Update state is unavailable"))?;
+            state.pending = None;
+            state.prepared = None;
+        }
         Ok::<_, AppError>(())
     })
     .await
     .map_err(update_error)??;
-    tracing::info!(product.id = PRODUCT_ID, "Tauri product update installed");
+    tracing::info!(product.id = PRODUCT_ID, "Tauri product update prepared");
     Ok(())
 }
 
@@ -577,6 +797,18 @@ pub async fn install_product_update(
     install_signed_package(&app, &manager).await?;
     send_event(&on_event, ProductUpdateEvent::Installed);
     Ok(())
+}
+
+#[tauri::command]
+pub fn product_update_recovery() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        super::mac_update::recovery_notice()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
 }
 
 #[tauri::command]
@@ -623,11 +855,33 @@ fn update_release_url(version: &Version) -> String {
 }
 
 #[tauri::command]
-pub fn relaunch_after_product_update(app: AppHandle) -> AppResult<()> {
+pub async fn relaunch_after_product_update(
+    app: AppHandle,
+    manager: tauri::State<'_, ProductUpdateManager>,
+) -> AppResult<()> {
+    commands_before_restart(&app);
+    #[cfg(target_os = "macos")]
+    {
+        let mut plan = manager.lock()?.install_plan.take().ok_or_else(|| {
+            update_error("No verified staged macOS update. Please download again.")
+        })?;
+        tauri::async_runtime::spawn_blocking(move || plan.launch().map_err(update_error))
+            .await
+            .map_err(update_error)??;
+        app.exit(0);
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = manager;
+        app.restart()
+    }
+}
+
+pub(super) fn restart_application(app: AppHandle) -> AppResult<()> {
     commands_before_restart(&app);
     app.restart()
 }
-
 fn commands_before_restart(app: &AppHandle) {
     super::desktop::flush_window_state(app);
 }
@@ -635,7 +889,7 @@ fn commands_before_restart(app: &AppHandle) {
 async fn fetch_product_feed() -> AppResult<ProductFeed> {
     let client = Client::builder()
         .https_only(true)
-        .redirect(Policy::limited(3))
+        .redirect(trusted_redirect())
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|error| update_network_error("create update registry client", error))?;
@@ -817,6 +1071,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pinned_protocol_rejects_tampered_payload_and_wrong_key() {
+        // Public minisign-verify test vector (no release key).
+        let public_key=STANDARD.encode("untrusted comment: test public key\nRWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3");
+        let signature=STANDARD.encode("untrusted comment: signature from minisign secret key\nRWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=\ntrusted comment: timestamp:1555779966\tfile:test\nQtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==");
+        assert!(verify_signature_with_key(b"test", &signature, &public_key).is_ok());
+        assert!(verify_signature_with_key(b"tampered", &signature, &public_key).is_err());
+        assert!(verify_signature(b"test", &signature).is_err());
+    }
     #[test]
     fn selects_only_newer_versions_in_channel_and_collects_skipped_notes() {
         let releases = || {

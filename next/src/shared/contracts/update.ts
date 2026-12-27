@@ -28,13 +28,15 @@ export type UpdateCheckResult = {
   target: UpdateTarget
   download: UpdateDownload | null
   checkedAt: string
+  verification?: 'verified' | 'unconfigured' | 'unverified'
+  installMode?: UpdateInstallMode
 }
 
 export type UpdateCheckEvent =
   | { type: 'result'; result: UpdateCheckResult }
   | { type: 'error'; message: string }
 
-export type UpdateDownloadStatus = 'idle' | 'available' | 'downloading' | 'ready' | 'error'
+export type UpdateDownloadStatus = 'idle' | 'available' | 'downloading' | 'ready' | 'installing' | 'error'
 
 export type UpdateInstallMode = 'automatic' | 'manual'
 
@@ -48,4 +50,6 @@ export type UpdateDownloadState = {
   total: number | null
   message: string | null
   releaseNotes: string | null
+  installResult?: 'success' | 'rollback' | 'failed' | 'uncertain' | null
+  verification?: UpdateCheckResult['verification']
 }

@@ -52,7 +52,32 @@ jobs:
           mkdir -p promotion
           gh release download "$RELEASE_TAG" --dir promotion
           gh release download "$UPDATE_CHANNEL_TAG" --pattern latest.json --output current.json
-          node next-tauri/scripts/prepare-release-assets.mjs validate-promotion \
+          # Validate the exact signed tag-era files, rather than trusting a changed master.
+          git show "refs/tags/$RELEASE_TAG:next-tauri/src-tauri/tauri.conf.json" > tag-tauri.json
+          git show "refs/tags/$RELEASE_TAG:next-tauri/scripts/prepare-release-assets.mjs" > tag-prepare-release-assets.mjs
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          public_key="$(jq -r '.plugins.updater.pubkey' tag-tauri.json | base64 -d | tail -1)"
+          # Pin current repository trust anchor as well; no tag may silently rotate it.
+          test "$(jq -r '.plugins.updater.pubkey' tag-tauri.json)" = "$(jq -r '.plugins.updater.pubkey' next-tauri/src-tauri/tauri.conf.json)"
+          # The rolling pair can be transiently inconsistent after an interrupted
+          # upload. Use the immutable per-tag signed manifest to authenticate the
+          # current version, not a possibly mismatched rolling signature.
+          if jq -e '.schema_version == 1' current.json >/dev/null; then
+            current_tag="$(jq -er .release_tag current.json)"
+            [[ "$current_tag" =~ ^next-tauri-v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+            mkdir -p verified-current
+            gh release download "$current_tag" --pattern latest.json --pattern latest.json.sig --dir verified-current
+            base64 -d verified-current/latest.json.sig > "$RUNNER_TEMP/current.minisig"
+            minisign -Vm verified-current/latest.json -P "$public_key" -x "$RUNNER_TEMP/current.minisig"
+            cmp current.json verified-current/latest.json
+          fi
+          test -s promotion/latest.json.sig
+          for signature in promotion/*.sig; do
+            base64 -d "$signature" > "$RUNNER_TEMP/update.minisig"
+            minisign -Vm "${signature%.sig}" -P "$public_key" -x "$RUNNER_TEMP/update.minisig"
+          done
+          node tag-prepare-release-assets.mjs validate-promotion \
             --latest promotion/latest.json --release promotion/next-tauri-release.json \
             --tag "$RELEASE_TAG" --current current.json --assets promotion
           test "$(jq -r .isPrerelease release-status.json)" = "$(jq -r .prerelease promotion/next-tauri-release.json)"
@@ -85,12 +110,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          gh release upload "$UPDATE_CHANNEL_TAG" promotion/latest.json.sig --clobber
           if ! cmp -s promotion/latest.json current.json; then
             gh release upload "$UPDATE_CHANNEL_TAG" promotion/latest.json --clobber
           fi
           curl --fail --silent --show-error --location --retry 6 --retry-all-errors --connect-timeout 15 --max-time 90 \
             "${UPDATE_CHANNEL_URL}?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --output published-latest.json
           cmp promotion/latest.json published-latest.json
+          curl --fail --silent --show-error --location --retry 6 --retry-all-errors --connect-timeout 15 --max-time 90             "https://github.com/rememberber/MooTool/releases/download/${UPDATE_CHANNEL_TAG}/latest.json.sig?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --output published-latest.sig
+          cmp promotion/latest.json.sig published-latest.sig
       - name: Commit and push the Tauri registry node
         shell: bash
         run: |

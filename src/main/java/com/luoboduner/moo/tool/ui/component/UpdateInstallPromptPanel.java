@@ -30,7 +30,6 @@ public class UpdateInstallPromptPanel extends JPanel {
     private final JButton actionButton = new JButton();
     private final JLabel titleLabel = new JLabel();
     private final JLabel versionLabel = new JLabel();
-    private boolean installing;
     private Popup notesPopup;
     private Timer hideNotesTimer;
 
@@ -95,17 +94,17 @@ public class UpdateInstallPromptPanel extends JPanel {
     }
 
     private void refresh(UpdateDownloadManager manager) {
-        boolean ready = manager.getStatus() == UpdateDownloadManager.Status.READY
-                && manager.getVersion() != null
-                && manager.getDownloadedFile() != null
-                && manager.getDownloadedFile().exists();
+        boolean ready = manager.getVersion()!=null && (manager.getStatus()==UpdateDownloadManager.Status.READY
+                || manager.getStatus()==UpdateDownloadManager.Status.MANUAL
+                || manager.getStatus()==UpdateDownloadManager.Status.ERROR
+                || manager.getStatus()==UpdateDownloadManager.Status.INSTALLING);
         setVisible(ready);
         if (!ready) {
             hideNotesPopupNow();
         }
         if (ready) {
             applyI18n();
-            actionButton.setEnabled(!installing);
+            actionButton.setEnabled(manager.getStatus()!=UpdateDownloadManager.Status.INSTALLING);
         }
         revalidate();
         repaint();
@@ -117,10 +116,12 @@ public class UpdateInstallPromptPanel extends JPanel {
     }
 
     private void applyI18n() {
-        titleLabel.setText(I18n.get("update.sidebar.install"));
+        var state=UpdateDownloadManager.getInstance().getStatus();
+        boolean manual=state==UpdateDownloadManager.Status.MANUAL||state==UpdateDownloadManager.Status.ERROR;
+        titleLabel.setText(I18n.get(manual?"update.openDownloadPage":state==UpdateDownloadManager.Status.INSTALLING?"update.restart.installing":"update.sidebar.install"));
         String version = UpdateDownloadManager.getInstance().getVersion();
         if (version != null) {
-            versionLabel.setText(I18n.format("update.sidebar.ready", version));
+            versionLabel.setText(manual?I18n.get("update.restart.manualShort"):I18n.format("update.sidebar.ready", version));
         }
         actionButton.setToolTipText(null);
     }
@@ -286,22 +287,7 @@ public class UpdateInstallPromptPanel extends JPanel {
     }
 
     private void install() {
-        if (installing) {
-            return;
-        }
-        installing = true;
-        actionButton.setEnabled(false);
         hideNotesPopupNow();
-        try {
-            UpdateDownloadManager.getInstance().installAndExit();
-        } catch (Exception e) {
-            log.error("打开更新安装包失败", e);
-            installing = false;
-            actionButton.setEnabled(true);
-            MsgUtil.show(SwingUtilities.getWindowAncestor(this),
-                    I18n.get("update.sidebar.installFailed"),
-                    "common.failure",
-                    JOptionPane.ERROR_MESSAGE);
-        }
+        UpdateDownloadManager.getInstance().installAndExit();
     }
 }

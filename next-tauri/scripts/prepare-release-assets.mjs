@@ -115,13 +115,6 @@ export async function prepareReleaseAssets({ artifactsDirectory, outputDirectory
 
   releaseAssets.sort(compareAssets)
   const releaseUrl = `https://github.com/${REPOSITORY}/releases/tag/${tag}`
-  const updaterManifest = {
-    version,
-    notes,
-    pub_date: parsedDate.toISOString(),
-    release_url: releaseUrl,
-    platforms: updatePlatforms
-  }
   const registryRelease = {
     version,
     title: `${PRODUCT_NAME} ${version}`,
@@ -131,8 +124,19 @@ export async function prepareReleaseAssets({ artifactsDirectory, outputDirectory
     updaterManifestUrl: UPDATE_MANIFEST_URL,
     assets: releaseAssets
   }
-  await writeJson(join(outputDirectory, 'latest.json'), updaterManifest)
   await writeJson(join(outputDirectory, 'next-tauri-release.json'), registryRelease)
+  const updaterManifest = {
+    schema_version: 1,
+    product_id: PRODUCT_ID,
+    release_tag: tag,
+    registry_sha512: await fileSha512(join(outputDirectory, 'next-tauri-release.json')),
+    version,
+    notes,
+    pub_date: parsedDate.toISOString(),
+    release_url: releaseUrl,
+    platforms: updatePlatforms
+  }
+  await writeJson(join(outputDirectory, 'latest.json'), updaterManifest)
   return { updaterManifest, registryRelease }
 }
 
@@ -170,6 +174,10 @@ export async function validatePromotion({ latestPath, releasePath, tag, currentP
   const release = JSON.parse(await readFile(releasePath, 'utf8'))
   validateVersionAndTag(String(latest?.version ?? ''), tag)
   validateRegistryRelease(release)
+  if (latest.schema_version !== 1 || latest.product_id !== PRODUCT_ID || latest.release_tag !== tag
+    || latest.registry_sha512 !== await fileSha512(releasePath)) {
+    throw new Error('Updater product, tag or registry digest is inconsistent')
+  }
   if (release.version !== latest.version) throw new Error('Updater and registry release versions differ')
   if (latest.notes !== release.notes || !Number.isFinite(Date.parse(latest.pub_date))) {
     throw new Error('Updater release notes or publication date are inconsistent')

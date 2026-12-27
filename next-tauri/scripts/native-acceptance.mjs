@@ -28,6 +28,7 @@ async function printFrontendFailures(dataRoot) {
 
 const root = resolve(import.meta.dirname, '..')
 const skipBuild = process.argv.includes('--skip-build')
+if (process.argv.some(argument => argument.startsWith('--executable=')) && !skipBuild) throw new Error('--executable requires --skip-build')
 const collectPerformance = process.argv.includes('--performance')
 const cyclesArgument = process.argv.find((argument) => argument.startsWith('--cycles='))
 const cycles = cyclesArgument ? Number(cyclesArgument.slice('--cycles='.length)) : 1
@@ -52,7 +53,10 @@ if (!skipBuild) {
 }
 
 const executableName = process.platform === 'win32' ? 'mootool-next-tauri.exe' : 'mootool-next-tauri'
-const executable = resolve(releaseDirectory, executableName)
+const executableArgument = process.argv.find((argument) => argument.startsWith('--executable='))
+const executable = executableArgument
+  ? resolve(root, executableArgument.slice('--executable='.length))
+  : resolve(releaseDirectory, executableName)
 if (!existsSync(executable)) throw new Error(`Native acceptance binary not found: ${executable}`)
 
 const temporaryRoot = await mkdtemp(join(tmpdir(), 'mootool-next-tauri-native-'))

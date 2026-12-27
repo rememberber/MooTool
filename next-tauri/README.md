@@ -76,3 +76,10 @@ npm run dev
 日常推送和 PR 只运行 Ubuntu 快速检查。需要完整平台验收时，在 GitHub Actions 的 **MooTool Next Tauri CI** 中选择 **Run workflow**。性能基准按需执行，命令为 `npm run performance:baseline`。推送 `next-tauri-v*` 标签会触发独立发布流程。
 
 [功能清单](doc/feature-baseline.md) · [Electron 体验对照](doc/electron-parity.md) · [平台验收](doc/platform-acceptance.md) · [性能基线](doc/performance-baseline.md) · [发布手册](doc/release-runbook.md)
+
+### 重启更新安全边界
+
+- 沿用本产品现有 Tauri minisign 更新信任密钥，独立筛选稳定版和候选版。新发行签署每个 tag 的完整版 `latest.json`（包含产品、tag、版本、平台包哈希及发行注册表摘要）；使用新协议的客户端发现旧发行没有清单签名时，仅提供手动安装。兼容更新通道仍与 Classic、Electron 独立。发布使用现有 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，不需要 Apple Developer ID，也不复用其他产品密钥。
+- macOS：下载并验证应用归档大小、摘要、更新签名及 Bundle 标识、版本、架构与 ad-hoc 代码签名。明确确认后，独立助手先握手，再等待旧程序退出，快照已关闭的设置与 SQLite 数据库及日志，原位替换并通过 LaunchServices 正常启动。不会移除系统隔离属性、提升权限或绕过 Gatekeeper。工作台确认就绪后，旧 App 和私有数据快照保留七天；启动及每日仅有界清理可确认成功的本产品阶段目录。
+- 新应用未就绪且已退出、配置和数据库未变化时，恢复并重启原应用。如果新版本已经修改数据，或者仍在运行但未就绪，则保留新版、旧版备份及数据快照，不强制降级或覆盖用户文件。在 **设置 → 关于** 查看恢复提示。安装位置不可写、从 DMG 或 App Translocation 运行、自动安装无法安全完成时，请从官网选择对应安装包，退出应用后手动更新。
+- Windows NSIS 和 Linux AppImage/DEB 经过相同签名清单和下载验证后继续调用原生 Tauri 更新器，遵循系统安装权限和包管理规则；不具备 macOS 专属的启动确认与回滚保证。

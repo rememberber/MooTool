@@ -54,8 +54,8 @@ npx tauri build --bundles app,dmg
 - 每个平台在上传前检查包完整性和首次启动。Windows 的 NSIS 和 Linux 的 Debian 安装包还要通过原生 OCR 验收，从首次确认下载、校验和重启，到识别样图、接收截图选区和卸载。
 
 在带图形会话的开发机上运行 `npm run test:native-ocr` 可单独验收 OCR。传入 `-- --executable=/absolute/path/to/app` 可直接验收已安装的应用。Windows/Linux 验收的安装阶段需要访问模型下载源，测试数据和模型存放在独立临时目录。
-- 四个平台完成后统一命名安装包，生成 `latest.json` 和 `next-tauri-release.json`。校验所有安装包摘要和五个更新包的签名后，先上传草稿，确认文件齐备再自动发布。
-- `next-tauri-promote-update.yml` 由发布任务直接调用，也支持已发布事件和手动重试。它重新下载并验证公开文件，确认不会降级后更新兼容通道，最后提交根清单的 Tauri 节点。
+- 四个平台完成后统一命名安装包，生成 `latest.json` 和 `next-tauri-release.json`，用同一 Tauri 更新密钥生成 `latest.json.sig`。清单签名同时绑定注册表摘要。校验所有安装包摘要、更新包及清单签名后，先上传草稿，确认文件齐备再自动发布。
+- `next-tauri-promote-update.yml` 由发布任务直接调用，也支持已发布事件和手动重试。它重新下载并验签公开文件，以 tag 时代验证脚本和现有固定公钥核对完整清单及注册表摘要，确认不会降级后更新兼容通道的清单与签名，最后提交根清单的 Tauri 节点。
 
 必需 Secrets：
 

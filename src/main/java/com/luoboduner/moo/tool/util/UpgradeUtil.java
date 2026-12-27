@@ -124,6 +124,8 @@ public class UpgradeUtil {
 
         VersionSummary versionSummary = JSON.parseObject(versionSummaryJsonContent, VersionSummary.class);
         String newVersion = versionSummary.getCurrentVersion();
+        try{com.luoboduner.moo.tool.update.ClassicUpdateTrust.version(newVersion);}
+        catch(Exception e){if(!initCheck)showMessage(I18n.get("msg.upgradeCheckFailed"),"common.failure");return;}
         List<VersionSummary.Version> versionChanges;
         try {
             versionChanges = versionChangesAfter(versionSummary, currentVersion);
@@ -135,7 +137,7 @@ public class UpgradeUtil {
             return;
         }
 
-        if (!versionChanges.isEmpty()) {
+        if (!versionChanges.isEmpty() && com.luoboduner.moo.tool.update.ClassicUpdateTrust.compare(newVersion,currentVersion)>0) {
             // 启动时自动检查且开启静默下载：后台下载安装包，就绪后在左侧导航提示安装
             if (initCheck && App.config.isAutoDownloadUpdate()) {
                 UpdateDownloadManager.getInstance().startSilentDownload(
@@ -161,15 +163,16 @@ public class UpgradeUtil {
                 MsgUtil.show(App.mainFrame, message, titleKey, JOptionPane.INFORMATION_MESSAGE));
     }
 
+    private static String escapeHtml(String value){return value==null?"":value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;");}
     static String buildVersionChangesHtml(List<VersionSummary.Version> versionChanges, String titleKey) {
         StringBuilder versionLogBuilder = new StringBuilder();
         if (StringUtils.isNotBlank(titleKey)) {
             versionLogBuilder.append("<h1>").append(I18n.get(titleKey)).append("</h1>");
         }
         for (VersionSummary.Version version : versionChanges) {
-            versionLogBuilder.append("<h2>").append(version.getVersion()).append("</h2>");
-            versionLogBuilder.append("<b>").append(version.getTitle()).append("</b><br/>");
-            versionLogBuilder.append("<p>").append(version.getLog().replaceAll("\\n", "</p><p>")).append("</p>");
+            versionLogBuilder.append("<h2>").append(escapeHtml(version.getVersion())).append("</h2>");
+            versionLogBuilder.append("<b>").append(escapeHtml(version.getTitle())).append("</b><br/>");
+            versionLogBuilder.append("<p>").append(escapeHtml(version.getLog()).replaceAll("\\n", "</p><p>")).append("</p>");
         }
         return versionLogBuilder.toString();
     }
@@ -242,9 +245,12 @@ public class UpgradeUtil {
             App.config.save();
             log.info("平滑升级结束");
 
-            SupportMeDialog supportMeDialog = new SupportMeDialog();
-            supportMeDialog.pack();
-            supportMeDialog.setVisible(true);
+            // The helper requires bootstrap readiness before optional UI is displayed.
+            if(System.getenv("MOOTOOL_CLASSIC_UPDATE_STAGE")==null) SwingUtilities.invokeLater(() -> {
+                SupportMeDialog supportMeDialog = new SupportMeDialog();
+                supportMeDialog.pack();
+                supportMeDialog.setVisible(true);
+            });
         }
     }
 
