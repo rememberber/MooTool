@@ -2878,6 +2878,66 @@
               "size": 19084933
             }
           ]
+        },
+        {
+          "version": "1.0.1",
+          "title": "MooTool Next Tauri 1.0.1",
+          "notes": "## English\n\nThis release retains independent Tauri installation, storage and update channels, without changing MooTool Java or Electron.\n\n- Sign the complete per-release update metadata and registry digest with the existing Tauri update key; verify product, version, architecture, size, SHA-512 and package signature before installation.\n- Writable macOS app bundles support user-confirmed restart replacement, helper startup acknowledgement, workbench readiness, safe rollback protection and closed database/settings snapshots. Successful backups are retained for seven days and cleaned silently; uncertain or changed profiles are preserved.\n- Windows and Linux retain their native verified installers. Protected or unsupported placements use the official manual installer.\n- Improve compound-field focus rings and prevent field overflow. macOS uses ad-hoc signing without Apple notarization; Windows installers have no Authenticode signature. Follow normal system security prompts. Keep a pre-upgrade backup.\n\n## 中文\n\n本版本为独立的 MooTool Next Tauri 维护更新，不影响 Java 或 Electron 的安装、数据与更新通道。\n\n- 沿用已有 Tauri 更新密钥签署完整的每版本更新清单及发行注册表摘要，安装前验证产品、版本、架构、大小、SHA-512 和更新包签名。\n- 可写 macOS 应用支持确认后重启替换、助手启动握手、工作台就绪确认、安全回滚保护及数据库/配置快照。成功备份保留七天并静默清理，不确定或数据已变化的恢复内容保留。\n- Windows/Linux 沿用经过验证的原生安装器，不支持的安装位置提供官方手动安装入口。\n- 优化组合输入控件的焦点环及溢出问题。Mac 采用 ad-hoc 签名，无 Apple 公证；Windows 无 Authenticode 签名。请遵循系统安全提示并保留升级前备份。\n\n## 日本語\n\nMooTool Next Tauri の独立したメンテナンス更新です。Java 版や Electron 版のインストール、データ、更新チャネルには影響しません。\n\n- 既存の Tauri 更新鍵でリリースごとの完全な更新メタデータと登録情報のダイジェストを署名し、製品、バージョン、アーキテクチャ、サイズ、SHA-512、パッケージ署名を検証します。\n- 書き込み可能な macOS アプリでは確認後の再起動更新、ヘルパー起動確認、ワークベンチ起動確認、ロールバック保護とデータのスナップショットを追加。成功したバックアップは七日間保持し、不確実な場合やデータ変更があった場合は復旧ファイルを保存します。\n- Windows/Linux は検証済みネイティブインストーラーを継続し、非対応の場所では公式パッケージを手動でインストールできます。\n- 複合入力欄のフォーカス表示とオーバーフローを改善。macOS は ad-hoc 署名、Apple 公証なし。Windows は Authenticode 署名なし。OS のセキュリティ確認に従い、更新前のバックアップを保存してください。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.1",
+          "updaterManifestUrl": "https://github.com/rememberber/MooTool/releases/download/next-tauri-updater/latest.json",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.1-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-mac-arm64.dmg",
+              "sha512": "dzMJ3BKIwchL/HgNXnFkE/E6cCePHt3rhtG7wC/Yg/IAfz6v+OmTHl2eGEo2EjDDOZRvXYmGwv+k25zFucv1iw==",
+              "size": 19866334
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.1-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-mac-x64.dmg",
+              "sha512": "SN0/1AvvWQLq3i9S+E6VvD81RJZx1B57s4JuF60fyot8q/7vESP2c+yLPfFic3dHB+HBGQnUjxB16AL5qD/k5g==",
+              "size": 20907915
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.1-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-linux-x64.AppImage",
+              "sha512": "/plH7X3Q/PN/wwo8R6t5U/bQA2cO/pf2ygh79qabMuz64dQAXWaT+hLVJ46i4/HCxUiGOg3HUky/7tHCVfqewQ==",
+              "size": 102447608
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.1-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-linux-x64.deb",
+              "sha512": "SgBZU/TnF1SRJUp+CE7+pXCaRJSSH4fnwAbTFuL44nctByr96ZyybO7PJY55Pj07msFXUIkrNFCjxGSqja2A2A==",
+              "size": 28160222
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.1-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-win-x64-setup.exe",
+              "sha512": "nJ0JpqRaoO1P8ov7QCy4OYFeSN2YXJC1xtqGk+2E7gYY9QZ32xYQBHVXoH7c8IRDnK6mxoCLRmve6I7VW0ZGRg==",
+              "size": 19554793
+            }
+          ]
         }
       ]
     },

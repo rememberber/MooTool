@@ -39,7 +39,7 @@ MooTool には現在 7 つの独立した製品ラインがあり、コード、
 | --- | --- | --- | --- |
 | [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript。現在推奨する主力デスクトップ版。 | Windows / Linux / macOS | 安定版：[1.4.2 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2) |
 | [**MooTool Java**](src/) | Java、Swing。保守を継続している従来のデスクトップ版。 | Windows / Linux / macOS | 安定版：[1.8.9 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/v1.8.9) · [Gitee ミラー](https://gitee.com/zhoubochina/MooTool/releases) |
-| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。27 種類のツールを別ウィンドウで開けます。クイックノートと JSON 文書は Git で同期できます。 | Windows / Linux / macOS | 安定版：[1.0.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
+| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。27 種類のツールを別ウィンドウで開けます。クイックノートと JSON 文書は Git で同期できます。 | Windows / Linux / macOS | 安定版：[1.0.1 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.1) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI、AppKit、システムフレームワーク。ネイティブワークスペース、JSON ライブラリ、クイックメモ、画像添付。 | macOS 14+ | プレリリース：[0.8.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
 | [**MooTool Next Flutter**](next-flutter/README.md) | Flutter、Dart。ツールとデスクトップチャネルを実装済み。プラットフォーム検証と一部機能は対応中。 | Windows / Linux / macOS | 0.1.0 開発版。ローカル実行・未署名パッケージ作成スクリプトあり。 |
 | [**MooTool Next Compose**](next-compose/README.md) | Kotlin、Compose Multiplatform Desktop。複数のツール、クイックメモ、バックアップ・復元を実装。 | Windows / Linux / macOS | 0.1.0 開発版。JVM 同梱の macOS app-image をローカルでビルド確認済み。 |
@@ -125,7 +125,7 @@ Windows x64、macOS（Apple シリコンまたは Intel）、Linux x64（DEB ま
 
 - [MooTool Next Electron 1.4.2（推奨）](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2)
 - [MooTool Java 1.8.9](https://github.com/rememberber/MooTool/releases/tag/v1.8.9)
-- [MooTool Next Tauri 1.0.0（安定版）](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0)
+- [MooTool Next Tauri 1.0.1（安定版）](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.1)
 - [MooTool Next macOS Native 0.8.0（プレリリース）](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0)
 - [GitHub Releases 一覧](https://github.com/rememberber/MooTool/releases)
 - [Gitee の MooTool Java Releases](https://gitee.com/zhoubochina/MooTool/releases)
