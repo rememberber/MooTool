@@ -1,78 +1,78 @@
 # MooTool Next Tauri
 
-MooTool Next Tauri 是基于 Tauri 2、Rust、React 和 TypeScript 的独立桌面产品线。它与 MooTool Java、MooTool Next Electron 独立安装、独立存储、独立发布和独立演进。
+MooTool Next Tauri 是一款面向开发者的桌面工具箱，内置 **27 个工具**，支持简体中文、英语和日语。它基于 Tauri 2、Rust、React 和 TypeScript 构建，可与 MooTool Java、MooTool Next Electron 并行安装，各自保存数据和接收更新。
 
-## 本地开发
+[安装与更新](#安装与更新) · [工具与工作区](#工具与工作区) · [数据迁移与备份](#数据迁移与备份) · [AI 接入](#ai-接入) · [本地开发](#本地开发)
 
-前置条件：
+## 安装与更新
 
-- Node.js 24+
-- Rust stable
-- Tauri 对应平台的系统依赖
+[1.0.0 发布页](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) · [中英日版本说明](release-notes/1.0.0.md)
 
-```bash
-npm install
-npm run dev
-```
+| 平台 | 1.0.0 安装包 | 安装方式 |
+| --- | --- | --- |
+| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.0/MooTool-Next-Tauri-1.0.0-win-x64-setup.exe) | 运行安装程序 |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.0/MooTool-Next-Tauri-1.0.0-mac-arm64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.0/MooTool-Next-Tauri-1.0.0-mac-x64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.0/MooTool-Next-Tauri-1.0.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.0/MooTool-Next-Tauri-1.0.0-linux-x64.AppImage) | Debian / Ubuntu 可用软件安装器打开 DEB。使用 AppImage 时先赋予文件执行权限 |
 
-常用检查：
+Windows 安装包未使用 Authenticode 签名。macOS 使用 ad-hoc 签名，未经 Apple 公证。首次打开时系统可能提示无法验证开发者，请确认文件来自本仓库的 Tauri 发布页。
 
-```bash
-npm run typecheck
-npm test
-npm run check:quick
-npm run check
-npm run build:desktop
-```
-
-## AI 接入
-
-在桌面端打开「设置 → AI 接入」。Codex 和 Claude Code 支持 MCP、Skill 或两者一起安装，Cursor 支持 MCP。运行时需要本机 Node.js 20 或更高版本。若没有检测到 Node.js，请在「设置 → 运行环境」指定路径，再刷新预览。
-
-安装前可以展开文件列表检查路径和新增内容。「测试连接」会启动本地 MCP 服务、列出工具并实际调用 JSON 格式化。安装时会再次测试并备份需要修改的原文件。完成后请重新加载客户端。移动应用或更换 Node.js 路径后，可在同一页面修复配置。卸载仅移除对应客户端中由 MooTool 管理的内容。
-
-随手记与 JSON 文档库的只读授权默认关闭，两项可分别开启。授权适用于所有已接入的客户端。撤销后下一次调用即失效，更换文档库位置后需重新授权。文档内容会返回给发起调用的 AI 客户端，请按需授权。
+已安装的用户可在 **设置 → 关于与更新** 查看版本说明、下载更新并重启安装。正式版只提示升级到更高的正式版本。应用会检查更新包的 Tauri 专用签名、文件大小和 SHA-512 摘要。
 
 ## 工具与工作区
 
-Calculator 已作为首个独立工具 WebView 接入：从首页或导航打开后，可在工具栏中分离到独立原生窗口、收回、关闭/重启，并执行 100 次状态保持压力测试。
+从侧栏打开工具，或用命令面板搜索工具和常用操作。可以把常用工具加入收藏、按项目分组，也可以将工具分离到独立窗口。例如，把 HTTP 请求放到另一个窗口，在主窗口用 JSONPath 检查响应。重新停靠时会保留当前内容。
 
-JSON 已作为首个正式工作台接入独立工具 WebView，提供 CodeMirror 编辑、校验、格式化、压缩、键排序、JSONPath、结构统计、复制和字符串转义/还原。
+| 分组 | 工具 |
+| --- | --- |
+| 文本与配置 | 随手记、文本对比、格式化 |
+| 开发工具 | JSON、代码运行、配置文件转换、Protobuf、环境变量 |
+| 网络工具 | HTTP、Host、网络 / IP、UA 分析 |
+| 编码工具 | 编码解码、加解密 / 随机、Regex、Cron、二维码 |
+| 实用工具 | 时间转换、留言板、翻译、计算器、调色板、图片工具、PDF、文件预览、批量重命名 |
+| 系统工具 | 硬件与系统 |
 
-JSON 工作台现已提供 Tauri 独立 Vault：用户显式选择根目录后，可浏览、新建、读取、冲突保护保存及可恢复删除 `.json` 文件；Rust 会拒绝绝对路径、路径穿越和符号链接逃逸，并对外部文件变更去抖通知。Vault Git 只暴露 init、pull、commit、push 固定操作，禁用 shell，具备超时、取消和未保存编辑保护；完整备份 v2 会携带 Vault 快照，恢复到 Tauri 自有导入目录而不覆盖原目录。
+![JSON 工作区中的文档树、编辑器、格式化选项与 JSONPath 查询](tests/e2e/__screenshots__/json-file-inspector-zh-light.png)
 
-文本对比已作为正式独立工具 WebView 接入，提供双 CodeMirror 编辑器、Myers/Patience 差异计算、Unicode 词级高亮、忽略空白/大小写、上下文折叠、统一 Diff 复制，以及大文档降级和渲染上限。
+- **JSON 与随手记**直接读写本地文件。在 **设置 → Vault** 分别选择目录，按需开启自动提交与定时拉取。在各自的 Git 面板中查看提交历史和文件差异。随手记支持 Markdown 预览、图片附件和正文搜索。
+- **HTTP 与代码运行**支持导入 cURL 请求、查看响应历史，以及调用本机 Java、Groovy、Python 或 Node.js。可在 **设置 → 运行环境** 指定路径。正则工具的 Java 模式需要 JDK 11 或更高版本。
+- **图片与文件**支持截图、OCR、压缩、水印和批量导出。可在本地拆分或合并 PDF，批量重命名前可预览结果并检查冲突。
 
-格式化、编码解码和 Regex 已接入同一套 Tauri-owned 工具 WebView 生命周期。格式化覆盖 Nginx、Java、XML、HTML；编码解码覆盖 Unicode、URL（UTF-8/GB2312）、Base64、Hex 和 ASCII/Unicode 码点；Regex 提供五类标志、捕获组/命名组、常用表达式库及替换预览。
+## 数据迁移与备份
 
-YAML/Properties、Cron、时间转换和 UA 分析同样作为正式独立工具交付：配置转换支持嵌套对象、数组路径和 Java Properties 转义；Cron 支持 Quartz 6/7 字段、自然语言说明、IANA 时区及未来执行时间；时间转换支持秒/毫秒、ISO/RFC 和 DST；UA 分析使用 MIT 许可的解析器识别浏览器、引擎、系统、设备和 Bot。
+1. 打开 **设置 → 数据与备份**，选择 Java 或 Electron 的数据来源，先预览可导入的内容。
+2. 确认后，应用会先备份当前 Tauri 数据，再导入所选内容。来源文件保持不变。Electron 用户可以迁移 HTTP 请求、随手记、编辑器草稿、布局和应用内快捷键等。
+3. 查看迁移报告，检查常用工具和文档库。凭据、Git 远程地址和全局快捷键沿用本机配置，需要时请单独设置。
 
-加解密/随机、二维码、Protobuf 和调色板已完成下一批正式交付：密码学工作台提供摘要/HMAC、带认证的 AES-256-GCM、PBKDF2 和系统安全随机；二维码支持 SVG 生成、样式配置、图片识别与原生文件导出；Protobuf 支持 proto2/proto3、JSON 与 Base64/Hex 双向转换、64 位整数保真和 Wire 检查；调色板支持常用格式、色阶及 WCAG 对比度。
+**升级前请保留旧版备份。** 1.0.0 使用数据库结构版本 17。完整备份采用 v4 格式，包含数据库、设置、图库、JSON 文档和随手记，恢复前会校验文件内容。也可恢复 v2 和 v3 备份。恢复随手记时会切换到新目录，原目录保留。
 
-随手记使用 Vault 文件树保存笔记，支持自动保存、正文搜索、查找替换、Markdown 分栏预览、图片附件、导入导出和 Git。可在设置中分别指定随手记和 JSON 的目录。留言板提供全屏文字演示、预设、主题、对齐、自动缩放和演示期间防休眠，并复用 SQLite 中的常用消息。开发期浏览器预览使用独立 localStorage 回退。工具收藏进入版本化设置并在侧栏实时呈现。
+## AI 接入
 
-环境变量、硬件与系统、网络/IP 已作为系统侧批次交付：环境变量只读且由 Rust 在 IPC 返回前默认脱敏；系统快照提供 OS、Kernel、CPU、内存、进程和运行时长；网络工具提供 IPv4/CIDR 子网信息、地址分类、二进制与无符号整数转换。
+Codex 和 Claude Code 支持 MCP、Skill 或两者一起安装，Cursor 支持 MCP。此功能需要本机 Node.js 20 或更高版本。若未检测到 Node.js，请在 **设置 → 运行环境** 指定路径，再刷新预览。
 
-Host、HTTP 和代码运行已作为原生能力批次交付：Host 提供 SQLite 配置档案、DNS 解析、系统 hosts 读取，以及带内容冲突检查和自动备份的显式写入；HTTP 客户端由 Rust 执行请求，支持参数、Header/Cookie、正文类型、1–120 秒超时、cURL 导入导出、重定向、流式进度、响应上限和取消，收藏、响应快照及最近 500 条历史进入独立 SQLite；代码运行器支持检测并调用本机 Java、Groovy、Python、Node.js，在无 shell 的受控子进程中流式返回输出、限制执行时长并支持取消。
+在 **设置 → AI 接入** 选择客户端，预览待修改的文件并测试连接。连接测试会启动本地 MCP 服务、列出工具并调用 JSON 格式化。安装前会备份已有配置。安装后请重新加载客户端。移动应用或更换 Node.js 路径后，可在同一页面修复配置或卸载接入。
 
-翻译、图片和 PDF 已完成 1.0 正式工具闭环：翻译由 Rust 调用 Google/Bing 并自动故障切换，单词本和历史进入 SQLite；图片资产保存在 Tauri 自有目录，支持原生路径拖放、系统图片剪贴板、多显示器捕获与区域选择、压缩、水印、Base64 和原生文件/目录导出，批量导出不会覆盖已有同名文件；调色板可从隐藏窗口后的显示器快照中可视化取色；PDF 在本地 WebView 内完成页码选择、拆分和排序合并，生成结果以 512 KiB 分块写入 Rust 管理的临时文件，整批成功后再通过原生文件/目录选择提交，不上传用户文件。
+随手记与 JSON 文档库的只读授权默认关闭，可分别开启。授权适用于所有已接入的客户端，文档内容会返回给发起调用的客户端。撤销后下一次调用即失效，更换文档库位置后需重新授权。
 
-工作台现已提供统一操作历史，并按设置上限在 SQLite 中自动裁剪；用户可创建、重命名、排序和删除 Tauri 自有工具分组。设置窗口可创建包含数据库、设置、图片库和 JSON Vault 的完整备份，也可从同产品备份恢复。Java/Electron 数据仅在用户明确选择来源目录并确认后只读扫描；导入前自动备份当前 Tauri 数据，在事务中写入独立数据库，跳过凭据并生成迁移报告，不修改来源产品。
+## 本地开发
 
-日常推送和 PR 只在 Ubuntu 上运行一次 `npm run check:quick`。在 GitHub Actions 的 MooTool Next Tauri CI 中选择 Run workflow，可手动验收 macOS x64/arm64、Windows x64、Linux x64。推送 `next-tauri-v*` 标签后自动校验安装包、签署更新包、发布并更新独立通道。预发布标记由版本号决定，仓库 Latest 仍由 Electron 管理。详见[发布手册](doc/release-runbook.md)。
+准备 Node.js 24+、Rust 1.88+ 和当前平台的 Tauri 2 构建依赖。以下命令从仓库根目录开始执行。
 
-正式版与候选版均不使用付费代码签名证书。macOS 应用使用 ad-hoc 签名，未经 Apple 公证。Windows 安装包未使用 Authenticode 签名。首次打开时，系统可能提示无法验证开发者。请从本仓库对应的 Tauri 版本发布页获取安装包。应用内更新使用独立的 Tauri 密钥验证下载内容。
+```bash
+cd next-tauri
+npm ci
+npm run dev
+```
 
-桌面生命周期由 Rust Core 统一管理：主窗口几何和最大化状态写入 Tauri 独立配置文件；原生应用菜单与系统托盘支持显示主窗口、打开设置、隐藏到托盘和退出；关闭主窗口可选择每次询问、隐藏或直接退出。Windows 和 Linux 禁用托盘后，隐藏会改为最小化。登录启动使用 Tauri 自有启动项并以隐藏模式进入托盘，不读取或覆盖 Java/Electron 的窗口与启动设置。
+| 命令 | 用途 |
+| --- | --- |
+| `npm run check:quick` | 检查产品边界、三语文案、发布配置、工具清单、类型和前端单测 |
+| `npm run check` | 在快速检查基础上构建前端，运行 Rustfmt、Clippy 和 Rust 测试 |
+| `npm run test:e2e` | 运行浏览器交互与视觉回归，首次运行前执行 `npx playwright install chromium` |
+| `npm run test:native-acceptance` | 在隔离数据目录验收 27 个工具、窗口分离与回停、会话隔离和渲染恢复 |
+| `npm run build:desktop` | 构建桌面可执行文件 |
+| `npm run release:rehearse` | 在本机演练打包与启动，无需正式更新私钥 |
 
-可失败的 Tauri Command 统一返回带错误码和重试语义的结构化错误，前端会归一化并去重上报。Rust Core 按日写入 Tauri 独立日志目录中的 JSON 日志并保留 14 天；设置窗口可以导出经过主机名、凭据和用户目录脱敏的诊断快照、窗口状态及受大小限制的日志，不会读取其他产品的数据或日志。
+日常推送和 PR 只运行 Ubuntu 快速检查。需要完整平台验收时，在 GitHub Actions 的 **MooTool Next Tauri CI** 中选择 **Run workflow**。性能基准按需执行，命令为 `npm run performance:baseline`。推送 `next-tauri-v*` 标签会触发独立发布流程。
 
-“设置 → 关于与更新”从根清单的 `products.next-tauri` 选取当前通道的最新版本，汇总跨版本说明，再读取该版本发布页的 `latest.json`。后台下载支持取消，客户端检查专属签名、字节数与 SHA-512 后才允许安装。Linux 区分 DEB 和 AppImage。
-
-设置基础设施由 Rust Core 独立实现：版本化 Schema、原子保存、损坏文件保留恢复、单实例设置窗口，以及主题、强调色、密度、三语言和编辑器默认值的跨 WebView 实时同步。设置写入 Tauri 应用 ID 对应的独立目录，不读取 Java/Electron 配置。
-
-工具级三语言采用各功能独立的强类型消息目录，目录测试会校验中/英/日键集合、空文案和插值参数一致性；算法层以稳定错误码返回可本地化异常。27 个正式工具均已完成动态状态、确认提示、操作历史、示例内容及宿主加载态迁移，共享历史面板和原生 WebView 宿主也会跟随语言切换；覆盖测试会阻止新增正式工具遗漏三语目录，本地化边界检查会拒绝正式功能绕过目录写入 CJK 文案，且用户数据只保存稳定领域值，不写入某一种语言的展示文案。
-
-“系统工具 → CodeMirror 实验台”提供第二个独立 WebView，用于验证系统 WebView 下的 Unicode 选区、查找、中文拼音 IME 和 reparent 状态保持；“WebView 实验台”继续提供低层会话探针。这些实现属于 Tauri 产品自己的纵向切片，不引用 Electron 工具源码。
-
-正式 1.0 功能范围见 [`doc/feature-baseline.md`](doc/feature-baseline.md)，实现边界和分阶段计划见 [`doc/independent-product-implementation-plan.md`](doc/independent-product-implementation-plan.md)，原生桌面差异见 [`doc/adr/010-native-desktop-experience.md`](doc/adr/010-native-desktop-experience.md)，随手记数据模型见 [`doc/adr/011-quick-note-data-model.md`](doc/adr/011-quick-note-data-model.md)，发布操作见 [`doc/release-runbook.md`](doc/release-runbook.md)，兼容性实测记录见 [`doc/p0-validation.md`](doc/p0-validation.md)。
+[功能清单](doc/feature-baseline.md) · [Electron 体验对照](doc/electron-parity.md) · [平台验收](doc/platform-acceptance.md) · [性能基线](doc/performance-baseline.md) · [发布手册](doc/release-runbook.md)

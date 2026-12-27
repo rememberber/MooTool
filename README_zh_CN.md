@@ -39,13 +39,20 @@ MooTool 目前包含 7 条独立产品线，各自维护代码、构建、版本
 | --- | --- | --- | --- |
 | [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript；当前推荐的主力桌面版本。 | Windows / Linux / macOS | 稳定版：[下载 1.4.1](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.1) |
 | [**MooTool Java**](src/) | Java、Swing；持续维护的原始桌面版本。 | Windows / Linux / macOS | 稳定版：[下载 1.8.8](https://github.com/rememberber/MooTool/releases/tag/v1.8.8) · [Gitee 镜像](https://gitee.com/zhoubochina/MooTool/releases) |
-| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript；已实现 27 个工具、独立存储与更新。 | Windows / Linux / macOS | 稳定版：[下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
+| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。内置 27 个工具，支持独立窗口、随手记和 JSON 文档的 Git 同步。 | Windows / Linux / macOS | 稳定版：[下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI、AppKit、系统框架；原生工作区、JSON 文档库、随手记与图片附件。 | macOS 14+ | 预发布版：[下载 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
 | [**MooTool Next Flutter**](next-flutter/README.md) | Flutter、Dart；工具与桌面通道已实现，平台验收和部分能力仍在完善。 | Windows / Linux / macOS | 0.1.0 开发版；提供本地运行与未签名打包脚本。 |
 | [**MooTool Next Compose**](next-compose/README.md) | Kotlin、Compose Multiplatform Desktop；已实现多项工具、随手记及备份恢复。 | Windows / Linux / macOS | 0.1.0 开发版；已验证本机 macOS app-image 构建，自带 JVM 运行时。 |
 | [**MooTool Next FX**](next-fx/README.md) | OpenJDK、OpenJFX（JavaFX）；已有应用壳、JSON 文档库、编码解码和正则工具。 | Windows / Linux / macOS | 0.1.0-SNAPSHOT 早期开发版；已实现本机 macOS app-image 打包。 |
 
 点击产品名查看源码或产品 README；各产品 README 提供开发环境、运行、打包和验收说明。当前 macOS 原生产品位于 `next-macos-native/`，`macos/` 是早期 SwiftUI 原型。
+
+## 开始使用 MooTool Next Tauri
+
+按系统[选择安装包](next-tauri/README.md#安装与更新)。提供 Windows x64、macOS（Apple 芯片或 Intel）和 Linux x64（DEB 或 AppImage）版本。Tauri 可与 Java、Electron 并行安装，各自保存数据和接收更新。
+
+- **从 Java 或 Electron 迁移**　打开 **设置 → 数据与备份**，预览导入内容。Tauri 会先备份当前数据，保留原版文件。
+- **接入 Codex、Claude Code 或 Cursor**　打开 **设置 → AI 接入**。此功能需要本机 Node.js 20 或更高版本。随手记和 JSON 文档的读取权限默认关闭。
 
 ## 让 AI 使用 MooTool（Next Electron）
 

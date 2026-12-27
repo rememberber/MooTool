@@ -39,13 +39,20 @@ MooTool には現在 7 つの独立した製品ラインがあり、コード、
 | --- | --- | --- | --- |
 | [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript。現在推奨する主力デスクトップ版。 | Windows / Linux / macOS | 安定版：[1.4.1 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.1) |
 | [**MooTool Java**](src/) | Java、Swing。保守を継続している従来のデスクトップ版。 | Windows / Linux / macOS | 安定版：[1.8.8 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/v1.8.8) · [Gitee ミラー](https://gitee.com/zhoubochina/MooTool/releases) |
-| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。27 個のツールと独立したデータ保存・更新を実装。 | Windows / Linux / macOS | 安定版：[1.0.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
+| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。27 種類のツールを別ウィンドウで開けます。クイックノートと JSON 文書は Git で同期できます。 | Windows / Linux / macOS | 安定版：[1.0.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI、AppKit、システムフレームワーク。ネイティブワークスペース、JSON ライブラリ、クイックメモ、画像添付。 | macOS 14+ | プレリリース：[0.8.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
 | [**MooTool Next Flutter**](next-flutter/README.md) | Flutter、Dart。ツールとデスクトップチャネルを実装済み。プラットフォーム検証と一部機能は対応中。 | Windows / Linux / macOS | 0.1.0 開発版。ローカル実行・未署名パッケージ作成スクリプトあり。 |
 | [**MooTool Next Compose**](next-compose/README.md) | Kotlin、Compose Multiplatform Desktop。複数のツール、クイックメモ、バックアップ・復元を実装。 | Windows / Linux / macOS | 0.1.0 開発版。JVM 同梱の macOS app-image をローカルでビルド確認済み。 |
 | [**MooTool Next FX**](next-fx/README.md) | OpenJDK、OpenJFX（JavaFX）。アプリシェル、JSON ライブラリ、エンコード・デコード、正規表現ツールを実装。 | Windows / Linux / macOS | 0.1.0-SNAPSHOT 初期開発版。ローカルでの macOS app-image 作成に対応。 |
 
 製品名のリンクからソースまたは製品 README を開けます。各 README に開発環境、実行、パッケージ作成、検証の説明があります。現在の macOS ネイティブ製品は `next-macos-native/` にあり、`macos/` は初期の SwiftUI プロトタイプです。
+
+## MooTool Next Tauri を使い始める
+
+Windows x64、macOS（Apple シリコンまたは Intel）、Linux x64（DEB または AppImage）から、[お使いの環境に合うインストーラー](next-tauri/README.md#安装与更新)を選んでください。Java 版や Electron 版と併用でき、データの保存先と更新経路はそれぞれ独立しています。
+
+- **Java 版や Electron 版からの移行**　**設定 → データとバックアップ** で取り込む内容を確認できます。取り込み前に Tauri 版のデータをバックアップし、元のファイルは変更しません。
+- **Codex、Claude Code、Cursor との連携**　**設定 → AI 連携** を開きます。この機能にはローカルの Node.js 20 以降が必要です。クイックノートと JSON 文書の読み取り権限は初期状態で無効です。
 
 ## AI から MooTool を使う（Next Electron）
 

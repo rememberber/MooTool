@@ -39,13 +39,20 @@ MooTool now has 7 independent product lines, each with its own code, build, vers
 | --- | --- | --- | --- |
 | [**MooTool Next Electron**](next/README.md) | Electron, Vite, React, TypeScript; the currently recommended desktop edition. | Windows / Linux / macOS | Stable: [Download 1.4.1](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.1) |
 | [**MooTool Java**](src/) | Java, Swing; the original desktop edition, still maintained. | Windows / Linux / macOS | Stable: [Download 1.8.8](https://github.com/rememberber/MooTool/releases/tag/v1.8.8) · [Gitee mirror](https://gitee.com/zhoubochina/MooTool/releases) |
-| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2, Rust, React, TypeScript; 27 tools with independent storage and updates. | Windows / Linux / macOS | Stable release: [Download 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
+| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2, Rust, React and TypeScript. Includes 27 tools, detachable windows and Git support for notes and JSON files. | Windows / Linux / macOS | Stable release: [Download 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI, AppKit, system frameworks; native workspaces, JSON vault, quick notes, and image attachments. | macOS 14+ | Pre-release: [Download 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
 | [**MooTool Next Flutter**](next-flutter/README.md) | Flutter, Dart; tools and desktop channels are implemented, with platform acceptance and some capabilities still in progress. | Windows / Linux / macOS | 0.1.0 development build; local run and unsigned packaging scripts available. |
 | [**MooTool Next Compose**](next-compose/README.md) | Kotlin, Compose Multiplatform Desktop; multiple tools, quick notes, and backup/restore implemented. | Windows / Linux / macOS | 0.1.0 development build; local macOS app-image build verified, with its own JVM runtime. |
 | [**MooTool Next FX**](next-fx/README.md) | OpenJDK, OpenJFX (JavaFX); application shell, JSON vault, encoding/decoding, and regex tools implemented. | Windows / Linux / macOS | 0.1.0-SNAPSHOT early development build; local macOS app-image packaging implemented. |
 
 Follow the product links for source code or the product README, including development setup, running, packaging, and acceptance notes. The current macOS native product lives in `next-macos-native/`; `macos/` contains the early SwiftUI prototype.
+
+## Getting started with MooTool Next Tauri
+
+[Choose an installer](next-tauri/README.md#安装与更新) for Windows x64, macOS (Apple silicon or Intel) or Linux x64 (DEB or AppImage). Tauri can run alongside Java and Electron. Each edition keeps its own data and updates independently.
+
+- **Moving from Java or Electron?** Open **Settings → Data & Backup** to preview the import. Tauri backs up its current data first and leaves the source files untouched.
+- **Using Codex, Claude Code or Cursor?** Open **Settings → AI integration**. Tauri uses a local installation of Node.js 20 or later for this feature. Read access to Quick Notes and JSON documents is off by default.
 
 ## Use MooTool with AI (Next Electron)
 
