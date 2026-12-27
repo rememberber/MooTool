@@ -63,12 +63,12 @@ public class HttpRequestListener {
         HttpRequestForm httpRequestForm = HttpRequestForm.getInstance();
 
         httpRequestForm.getSaveButton().addActionListener(e -> {
-            if (StringUtils.isBlank(selectedName)) {
-                selectedName = NamingUtil.defaultUntitledName();
-            }
-            String name = MsgUtil.inputName(MainWindow.getInstance().getMainPanel(), selectedName);
-            if (StringUtils.isNotBlank(name)) {
+            String suggested=StringUtils.isBlank(selectedName)?NamingUtil.defaultUntitledName():selectedName;
+            String name = MsgUtil.inputName(MainWindow.getInstance().getMainPanel(), suggested);
+            if (StringUtils.isNotBlank(name) && JOptionPane.showConfirmDialog(App.mainFrame,I18n.get("httpRequest.saveSecretConfirm"),"HTTP",JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION) {
+                HttpMsgMaker.capture(); // commit any active table edit before the explicit save
                 HttpRequestForm.save(name);
+                selectedName=name;
             }
         });
 
@@ -89,9 +89,7 @@ public class HttpRequestListener {
         });
 
         // 删除按钮事件
-        httpRequestForm.getDeleteButton().addActionListener(e -> ThreadUtil.execute(() -> {
-            deleteFiles(httpRequestForm);
-        }));
+        httpRequestForm.getDeleteButton().addActionListener(e -> deleteFiles(httpRequestForm));
 
         // 添加按钮事件
         httpRequestForm.getAddButton().addActionListener(e -> {
@@ -124,10 +122,9 @@ public class HttpRequestListener {
 
                 HttpRequestForm.clearAllField();
                 HttpRequestForm.applyImportedRequest(result);
-                HttpRequestForm.splitQueryToParamTable(result.getUrl());
+                if(java.util.Set.of("GET","HEAD","OPTIONS").contains(result.getMethod()))HttpRequestForm.splitQueryToParamTable(result.getUrl());
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.importCurlFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.importCurlFailed", ex.getClass().getSimpleName());
             }
         });
 
@@ -282,75 +279,11 @@ public class HttpRequestListener {
             }
         });
 
-        httpRequestForm.getSendToWindowButton().addActionListener(e -> {
-            try {
-                HttpRequestForm.applyTimeoutFromForm();
-                HttpMsgMaker.prepare();
-                HttpMsgSender httpMsgSender = new HttpMsgSender();
-                HttpSendResult httpSendResult = httpMsgSender.send();
-
-                // clear all
-                HttpResultForm.getInstance().getResponseBodyTextArea().setText("");
-                HttpResultForm.getInstance().getHeadersTextArea().setText("");
-                HttpResultForm.getInstance().getCookiesTextArea().setText("");
-
-                if (httpSendResult.isSuccess()) {
-                    HttpResultForm.getInstance().getResponseBodyTextArea().setText(httpSendResult.getBody());
-                    HttpResultForm.getInstance().getResponseBodyTextArea().setCaretPosition(0);
-                    HttpResultForm.getInstance().getHeadersTextArea().setText(httpSendResult.getHeaders());
-                    HttpResultForm.getInstance().getHeadersTextArea().setCaretPosition(0);
-                    HttpResultForm.getInstance().getCookiesTextArea().setText(httpSendResult.getCookies());
-                    HttpResultForm.getInstance().getCookiesTextArea().setCaretPosition(0);
-                    HttpResultFrame.showResultWindow();
-
-                    if (StringUtils.isBlank(selectedName)) {
-                        selectedName = NamingUtil.defaultUntitledName();
-                    }
-                    HttpRequestForm.save(selectedName);
-                } else {
-                    MsgUtil.errorWithDetail(App.mainFrame, "msg.sendFailed", httpSendResult.getInfo());
-                }
-
-            } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.sendFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
-            }
-        });
-
+        httpRequestForm.getSendToWindowButton().addActionListener(e -> sendRequest(httpRequestForm,true));
         httpRequestForm.getSendButton().addActionListener(e -> {
-            try {
-                HttpRequestForm.applyTimeoutFromForm();
-                HttpMsgMaker.prepare();
-                HttpMsgSender httpMsgSender = new HttpMsgSender();
-                HttpSendResult httpSendResult = httpMsgSender.send();
-
-                // clear all
-                httpRequestForm.getResponseBodyTextArea().setText("");
-                httpRequestForm.getHeadersTextArea().setText("");
-                httpRequestForm.getCookiesTextArea().setText("");
-
-                if (httpSendResult.isSuccess()) {
-                    httpRequestForm.getResponseBodyTextArea().setText(httpSendResult.getBody());
-                    httpRequestForm.getResponseBodyTextArea().setCaretPosition(0);
-                    httpRequestForm.getHeadersTextArea().setText(httpSendResult.getHeaders());
-                    httpRequestForm.getHeadersTextArea().setCaretPosition(0);
-                    httpRequestForm.getCookiesTextArea().setText(httpSendResult.getCookies());
-                    httpRequestForm.getCookiesTextArea().setCaretPosition(0);
-
-                    if (StringUtils.isBlank(selectedName)) {
-                        selectedName = NamingUtil.defaultUntitledName();
-                    }
-                    HttpRequestForm.save(selectedName);
-                } else {
-                    MsgUtil.errorWithDetail(App.mainFrame, "msg.sendFailed", httpSendResult.getInfo());
-                }
-
-            } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.sendFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
-            }
+            if(activeSender!=null){activeSender.cancel();return;}
+            sendRequest(httpRequestForm,false);
         });
-
         // Body 格式化按钮事件
         if (httpRequestForm.getBodyFormatButton() != null) {
             httpRequestForm.getBodyFormatButton().addActionListener(e -> {
@@ -372,9 +305,11 @@ public class HttpRequestListener {
                     } else if ("application/xml".equalsIgnoreCase(bodyType) || "text/xml".equalsIgnoreCase(bodyType)) {
                         try {
                             // pre-validate XML
-                            javax.xml.parsers.DocumentBuilderFactory.newInstance()
-                                    .newDocumentBuilder()
-                                    .parse(new org.xml.sax.InputSource(new java.io.StringReader(text)));
+                            var factory=javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
+                            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD,"");
+                            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA,"");
+                            factory.newDocumentBuilder().parse(new org.xml.sax.InputSource(new java.io.StringReader(text)));
                         } catch (Exception ex) {
                             MsgUtil.errorWithDetail(App.mainFrame, "msg.xmlFormatFailed", ex.getMessage());
                             return;
@@ -488,6 +423,45 @@ public class HttpRequestListener {
         deleteMenuItem.addActionListener(e -> {
             deleteFiles(httpRequestForm);
         });
+    }
+
+    private static HttpMsgSender activeSender;
+    private static void sendRequest(HttpRequestForm form,boolean separate){
+        if(activeSender!=null)return;
+        try{
+            HttpRequestForm.applyTimeoutFromForm();
+            var snapshot=HttpMsgMaker.capture();
+            final long sourceEpoch=HttpRequestForm.currentDraftEpoch();
+            final String sourceName=selectedName;
+            TMsgHttp source=sourceName==null?null:msgHttpMapper.selectByMsgName(sourceName);
+            final Integer sourceId=source==null?null:source.getId();
+            var sender=new HttpMsgSender(snapshot.request(System.getenv()),
+                    HttpMsgSender.clientForRequest(App.config.isHttpUseProxy(),false));
+            activeSender=sender;
+            String oldText=form.getSendButton().getText(),oldTip=form.getSendButton().getToolTipText();
+            form.getSendButton().setText(I18n.get("httpRequest.cancel"));form.getSendButton().setToolTipText(I18n.get("httpRequest.cancel"));form.getSendToWindowButton().setEnabled(false);
+            new SwingWorker<HttpSendResult,Void>(){
+                protected HttpSendResult doInBackground(){return sender.send();}
+                protected void done(){
+                    try{
+                        HttpSendResult result=get();
+                        if(result.isCancelled()){return;}
+                        if(result.getStatusCode()==0||result.getBody()==null){MsgUtil.errorWithDetail(App.mainFrame,"msg.sendFailed",result.getInfo());return;}
+                        String title="HTTP "+result.getStatusCode()+" | "+result.getElapsedMs()+" ms | "+result.getReceivedBytes()+" bytes"+(result.isTruncated()?" ("+I18n.get("httpRequest.previewTruncated")+")":"");
+                        boolean unchanged=sourceEpoch==HttpRequestForm.currentDraftEpoch()&&snapshot.equals(HttpMsgMaker.capture())&&java.util.Objects.equals(sourceName,selectedName);
+                        boolean historySaved=HttpRequestForm.saveHistory(sourceId,snapshot,result,unchanged);
+                        if(!historySaved)title+=" | "+I18n.get("httpRequest.unsavedHistory");
+                        if(separate||!unchanged){
+                            var view=HttpResultForm.getInstance();view.getResponseBodyTextArea().setText(result.getBody());view.getResponseBodyTextArea().setCaretPosition(0);view.getHeadersTextArea().setText(title+"\n"+result.getHeaders());view.getCookiesTextArea().setText(result.getCookies());HttpResultFrame.showResultWindow();
+                        }else{
+                            form.getResponseBodyTextArea().setText(result.getBody());form.getResponseBodyTextArea().setCaretPosition(0);form.getHeadersTextArea().setText(title+"\n"+result.getHeaders());form.getCookiesTextArea().setText(result.getCookies());
+                            form.getTabbedPane2().setToolTipText(title);
+                        }
+                    }catch(Exception ex){MsgUtil.errorWithDetail(App.mainFrame,"msg.sendFailed",ex.getClass().getSimpleName());}
+                    finally{activeSender=null;form.getSendButton().setText(oldText);form.getSendButton().setToolTipText(oldTip);form.getSendToWindowButton().setEnabled(true);}
+                }
+            }.execute();
+        }catch(Exception ex){MsgUtil.errorWithDetail(App.mainFrame,"msg.sendFailed",ex.getClass().getSimpleName());}
     }
 
     private static void renameSelectedMsg(HttpRequestForm httpRequestForm) {

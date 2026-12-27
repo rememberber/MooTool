@@ -128,7 +128,7 @@ public final class QuickNoteTreeDragDrop {
                 moveNotes(notePaths, targetFolder, tree);
                 return true;
             } catch (IOException | UnsupportedFlavorException ex) {
-                log.warn("Drop import failed: {}", ex.getMessage());
+                log.warn("Drop import failed: {}", ex.getClass().getSimpleName());
                 return false;
             }
         }
@@ -175,7 +175,7 @@ public final class QuickNoteTreeDragDrop {
                         }
                     }
                 } catch (Exception e) {
-                    log.warn("Move note failed {} -> {}: {}", oldPath, normalizedTarget, e.getMessage());
+                    log.warn("Move note failed: {}", e.getClass().getSimpleName());
                 }
             }
             if (moved) {
@@ -214,7 +214,7 @@ public final class QuickNoteTreeDragDrop {
                 tree.updateUI();
             }
         } catch (Exception e) {
-            log.warn("Move folder failed {} -> {}: {}", normalizedFolder, normalizedTarget, e.getMessage());
+            log.warn("Move folder failed: {}", e.getClass().getSimpleName());
         }
     }
 

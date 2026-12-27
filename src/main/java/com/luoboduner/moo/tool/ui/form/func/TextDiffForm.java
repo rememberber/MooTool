@@ -15,6 +15,8 @@ import com.luoboduner.moo.tool.ui.FuncConsts;
 import com.luoboduner.moo.tool.ui.component.textviewer.RegexRSyntaxTextViewer;
 import com.luoboduner.moo.tool.ui.listener.func.TextDiffListener;
 import com.luoboduner.moo.tool.util.I18n;
+import com.luoboduner.moo.tool.util.StructuredDataTools;
+import com.luoboduner.moo.tool.ui.component.StructuredDataUi;
 import com.luoboduner.moo.tool.util.I18nUiUtil;
 import com.luoboduner.moo.tool.util.MybatisUtil;
 import com.luoboduner.moo.tool.util.ScrollUtil;
@@ -35,6 +37,8 @@ import javax.swing.JPanel;
 import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JOptionPane;
+import javax.swing.SwingWorker;
 import javax.swing.border.TitledBorder;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultHighlighter;
@@ -117,6 +121,8 @@ public class TextDiffForm {
     private static boolean i18nRegistered;
 
     private boolean formInitialized;
+    private boolean diffRunning, diffPending;
+    private record DiffComputation(UnifiedView unified,UIDiff segments) {}
 
     private static final Log logger = LogFactory.get();
 
@@ -374,7 +380,6 @@ public class TextDiffForm {
         // 初始化布局
         updateDisplayMode();
 
-        // 恢复上次的内容
         initContent();
     }
 
@@ -401,6 +406,7 @@ public class TextDiffForm {
      * 保存内容
      */
     public void save() {
+        if(leftTextArea.getDocument().getLength()>131072||rightTextArea.getDocument().getLength()>131072)return;
         try {
             saveLeftContent();
             saveRightContent();
@@ -479,61 +485,64 @@ public class TextDiffForm {
      * 执行文本对比
      */
     public void performDiff() {
-        String leftText = leftTextArea.getText();
-        String rightText = rightTextArea.getText();
-
-        if (leftText.isEmpty() && rightText.isEmpty()) {
-            statusLabel.setText(I18n.get("textDiff.status.enterText"));
-            return;
+        if(diffRunning){diffPending=true;return;}
+        String left=leftTextArea.getText(),right=rightTextArea.getText();
+        int displayMode=displayModeComboBox.getSelectedIndex();
+        boolean ignoreWs=ignoreWhitespaceCheckBox.isSelected();
+        HighlightMode highlight=highlightMode;
+        if(left.isEmpty()&&right.isEmpty()){
+            clearHighlights();leftNavOffsets.clear();rightNavOffsets.clear();navIndex=-1;
+            unifiedTextArea.setText("");statusLabel.setText(I18n.get("textDiff.status.enterText"));return;
         }
-
-        try {
-            // 统一差异视图（文本 + 高亮区间）
-            boolean ignoreWs = ignoreWhitespaceCheckBox != null && ignoreWhitespaceCheckBox.isSelected();
-            var unifiedView = DiffService.buildUnifiedView(leftText, rightText, 3, ignoreWs);
-            unifiedTextArea.setText(unifiedView.text());
-
-            // 获取用于UI高亮的差异信息（基于字符区间）
-            boolean charOnlyNav = (highlightMode == HighlightMode.CHAR_ONLY);
-            var diffResult = DiffService.getSegmentsForUI(leftText, rightText, ignoreWs, charOnlyNav);
-
-            // 构建导航锚点：每个差异段恰好追加一项（左/右没有则为 -1）
-            leftNavOffsets.clear();
-            rightNavOffsets.clear();
-            navIndex = -1;
-            if (diffResult.segments() != null) {
-                for (var seg : diffResult.segments()) {
-                    int lMid = (seg.leftStart() >= 0 && seg.leftEnd() >= 0)
-                            ? (seg.leftStart() + seg.leftEnd()) / 2 : -1;
-                    int rMid = (seg.rightStart() >= 0 && seg.rightEnd() >= 0)
-                            ? (seg.rightStart() + seg.rightEnd()) / 2 : -1;
-                    leftNavOffsets.add(lMid);
-                    rightNavOffsets.add(rMid);
+        diffRunning=true;diffPending=false;compareButton.setEnabled(false);
+        statusLabel.setText(StructuredDataUi.tr("Comparing…","对比中…","比較中…"));
+        new SwingWorker<DiffComputation,Void>(){
+            @Override protected DiffComputation doInBackground(){
+                validateTextDiffLimit(left);validateTextDiffLimit(right);
+                var unified=DiffService.buildUnifiedView(left,right,3,ignoreWs,highlight==HighlightMode.CHAR_ONLY);
+                var segments=DiffService.getSegmentsForUI(left,right,ignoreWs,highlight==HighlightMode.CHAR_ONLY);
+                return new DiffComputation(unified,segments);
+            }
+            @Override protected void done(){
+                boolean current=left.equals(leftTextArea.getText())&&right.equals(rightTextArea.getText())&&
+                        displayMode==displayModeComboBox.getSelectedIndex()&&highlight==highlightMode&&ignoreWs==ignoreWhitespaceCheckBox.isSelected();
+                try{
+                    if(current){
+                        DiffComputation result=get();
+                        clearHighlights();leftNavOffsets.clear();rightNavOffsets.clear();navIndex=-1;
+                            unifiedTextArea.setText(result.unified().text());
+                            var segments=result.segments();
+                            if(segments.segments()!=null) for(var seg:segments.segments()){
+                                leftNavOffsets.add(seg.leftStart()>=0&&seg.leftEnd()>=0?(seg.leftStart()+seg.leftEnd())/2:-1);
+                                rightNavOffsets.add(seg.rightStart()>=0&&seg.rightEnd()>=0?(seg.rightStart()+seg.rightEnd())/2:-1);
+                            }
+                            applyDiffHighlight(segments);applyUnifiedSpans(result.unified());
+                            statusLabel.setText(I18n.format(highlight==HighlightMode.CHAR_ONLY?"textDiff.status.charDiff":"textDiff.status.complete",
+                                    segments.segments()==null?0:segments.segments().size()));
+                    }
+                }catch(Exception e){
+                    if(current){clearHighlights();leftNavOffsets.clear();rightNavOffsets.clear();navIndex=-1;unifiedTextArea.setText("");statusLabel.setText(I18n.format("textDiff.status.failed",StructuredDataUi.detail(e)));statusLabel.setToolTipText(StructuredDataUi.detail(e));}
+                }finally{
+                    diffRunning=false;compareButton.setEnabled(true);
+                    if(diffPending){diffPending=false;performDiff();}
                 }
             }
+        }.execute();
+    }
 
-            // 左右并排的字符/行高亮
-            applyDiffHighlight(diffResult);
-            // 统一差异视图的行级/字符级高亮
-            applyUnifiedSpans(unifiedView);
-
-            // 更新状态：与可跳转点一致
-            int changes = (diffResult.segments() != null) ? diffResult.segments().size() : 0;
-            if (highlightMode == HighlightMode.CHAR_ONLY) {
-                statusLabel.setText(I18n.format("textDiff.status.charDiff", changes));
-            } else {
-                statusLabel.setText(I18n.format("textDiff.status.complete", changes));
-            }
-
-        } catch (Exception e) {
-            logger.error("执行文本对比失败", e);
-            statusLabel.setText(I18n.format("textDiff.status.failed", e.getMessage()));
+    private static void validateTextDiffLimit(String text){
+        if(text.length()>1_048_576)throw new IllegalArgumentException("Text diff limit: 1 Mi characters per side; split the text");
+        int rows=1,length=0;
+        for(int i=0;i<text.length();i++){
+            char c=text.charAt(i);
+            if(c=='\n'||c=='\r'||c=='\u0085'||c=='\u2028'||c=='\u2029'){
+                if(++rows>3500)throw new IllegalArgumentException("Text diff limit: 3500 lines per side; split the text");
+                length=0;
+                if(c=='\r'&&i+1<text.length()&&text.charAt(i+1)=='\n')i++;
+            }else if(++length>4096)throw new IllegalArgumentException("Text diff limit: 4096 characters per line; format JSON or split the text");
         }
     }
 
-    /**
-     * 清除两侧与统一视图上的所有高亮
-     */
     private void clearHighlights() {
         if (leftTextArea != null && leftTextArea.getHighlighter() != null) {
             leftTextArea.getHighlighter().removeAllHighlights();

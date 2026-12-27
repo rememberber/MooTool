@@ -213,11 +213,8 @@ public class FuncHistoryPanel extends JPanel {
 
         List<TFuncHistory> histories;
         TFuncHistoryMapper mapper = MybatisUtil.getSqlSession().getMapper(TFuncHistoryMapper.class);
-        if (StringUtils.isBlank(keyword)) {
-            histories = mapper.selectByFuncType(funcType);
-        } else {
-            histories = mapper.selectByFuncTypeAndFilter(funcType, "%" + keyword.trim() + "%");
-        }
+        histories = mapper.selectMetadataPage(funcType, StringUtils.isBlank(keyword) ? null : "%" + keyword.trim().replace("\\","\\\\").replace("%","\\%").replace("_","\\_") + "%",
+                null, FuncHistoryUtil.MAX_HISTORY_COUNT, 0);
 
         for (TFuncHistory history : histories) {
             model.addRow(new Object[]{
@@ -236,8 +233,8 @@ public class FuncHistoryPanel extends JPanel {
         }
         selectedHistoryId = id;
         TFuncHistory history = MybatisUtil.getSqlSession().getMapper(TFuncHistoryMapper.class)
-                .selectByPrimaryKey(id);
-        if (history == null) {
+                .selectBoundedByPrimaryKey(id, funcType, FuncHistoryUtil.MAX_ENTRY_BYTES);
+        if (history == null || history.isOversized()) {
             clearDetail();
             return;
         }
@@ -270,8 +267,8 @@ public class FuncHistoryPanel extends JPanel {
             return;
         }
         TFuncHistory history = MybatisUtil.getSqlSession().getMapper(TFuncHistoryMapper.class)
-                .selectByPrimaryKey(selectedHistoryId);
-        if (history != null) {
+                .selectBoundedByPrimaryKey(selectedHistoryId, funcType, FuncHistoryUtil.MAX_ENTRY_BYTES);
+        if (history != null && !history.isOversized()) {
             applyHandler.accept(history);
         }
     }

@@ -1,5 +1,7 @@
 package com.luoboduner.moo.tool.ui.form.func;
 
+import static com.luoboduner.moo.tool.util.DataSafetyText.tr;
+
 import cn.hutool.core.io.FileUtil;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -131,6 +133,7 @@ public class HostForm {
         actionToolBar.add(deleteButton);
         actionToolBar.add(exportButton);
         actionToolBar.add(switchButton);
+
         actionToolBarPanel.add(actionToolBar, BorderLayout.EAST);
 
         UndoUtil.register(this);
@@ -138,10 +141,21 @@ public class HostForm {
 
     public static void setHost(String hostName, String hostText) {
         HostForm hostForm = HostForm.getInstance();
-        hostForm.getSwitchButton().setEnabled(false);
+        if(SwingUtilities.isEventDispatchThread()) {new SwingWorker<Void,Void>(){protected Void doInBackground(){setHost(hostName,hostText);return null;}}.execute();return;}
         boolean success = false;
         try {
-            HostFileUtil.writeSystemHosts(hostText);
+            String old=HostFileUtil.readSystemHosts();
+            if(old.equals(hostText))return;
+            java.util.concurrent.atomic.AtomicBoolean confirmed=new java.util.concurrent.atomic.AtomicBoolean();
+            SwingUtilities.invokeAndWait(()->{
+                JTextArea before=new JTextArea(old,14,34),after=new JTextArea(hostText,14,34);before.setEditable(false);after.setEditable(false);
+                JPanel preview=new JPanel(new GridLayout(1,2,8,0));JPanel left=new JPanel(new BorderLayout()),right=new JPanel(new BorderLayout());
+                left.add(new JLabel(tr("Current","当前","現在")),BorderLayout.NORTH);left.add(new JScrollPane(before));right.add(new JLabel(tr("Proposed","变更后","変更後")),BorderLayout.NORTH);right.add(new JScrollPane(after));preview.add(left);preview.add(right);
+                confirmed.set(JOptionPane.showConfirmDialog(hostForm.getHostPanel(),new Object[]{tr("Review system Hosts changes. A private backup will be saved.","确认系统 Hosts 变更，保留私密恢复备份。","システム Hosts の変更を確認してください。非公開のバックアップが保存されます。"),preview},tr("Hosts preview","Hosts 预览","Hosts の確認"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.WARNING_MESSAGE)==JOptionPane.OK_OPTION);
+                if(confirmed.get())hostForm.getSwitchButton().setEnabled(false);
+            });
+            if(!confirmed.get())return;
+            HostFileUtil.applyReviewed(old,hostText);
             onHostSwitched(hostName);
             success = true;
         } catch (HostFileUtil.HostWriteException e) {

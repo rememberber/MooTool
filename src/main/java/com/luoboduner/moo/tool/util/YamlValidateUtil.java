@@ -25,13 +25,16 @@ public class YamlValidateUtil {
             return new ValidateResult(false, "YAML 内容为空", -1, -1);
         }
         try {
-            Yaml yaml = new Yaml();
+            StructuredDataTools.checkInput(yamlStr);
+            Yaml yaml = StructuredDataTools.safeYaml();
             Object loaded = yaml.load(new StringReader(yamlStr));
             if (loaded == null) {
                 return new ValidateResult(true, "YAML 格式正确（空文档）", -1, -1);
             }
             String type = loaded instanceof Map ? "映射(Map)" : loaded.getClass().getSimpleName();
             return new ValidateResult(true, "YAML 格式正确（根节点类型：" + type + "）", -1, -1);
+        } catch (StructuredDataTools.SyntaxFailure e) {
+            return new ValidateResult(false, e.getMessage(), e.line(), e.column());
         } catch (MarkedYAMLException e) {
             Mark mark = e.getProblemMark();
             if (mark != null) {
@@ -48,7 +51,7 @@ public class YamlValidateUtil {
         if (!result.valid()) {
             throw new IllegalArgumentException(formatErrorMessage(result));
         }
-        Yaml parser = new Yaml();
+        Yaml parser = StructuredDataTools.safeYaml();
         Object loaded = parser.load(new StringReader(yamlStr));
 
         DumperOptions options = new DumperOptions();

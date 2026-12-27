@@ -1,5 +1,7 @@
 package com.luoboduner.moo.tool.ui.form.func;
 
+import static com.luoboduner.moo.tool.util.DataSafetyText.tr;
+
 import cn.hutool.log.Log;
 import cn.hutool.log.LogFactory;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -40,6 +42,8 @@ public class VariablesForm {
     private JScrollPane scrollPane2;
     private JButton refreshButton;
     private JButton exportButton;
+    private boolean revealSensitive;
+    private java.nio.file.Path lastRollback;
     private JButton addButton;
     private JButton editButton;
     private JButton deleteButton;
@@ -164,28 +168,28 @@ public class VariablesForm {
             try {
                 SystemEnvResultDialog dialog = new SystemEnvResultDialog();
 
-                dialog.appendTextArea("------------Current process environment---------------");
+                dialog.appendTextArea(tr("Current process environment (values redacted)","当前进程环境（值已脱敏）","現在のプロセス環境（値は非表示）"));
                 for (EnvironmentVariableService.Entry entry
                         : EnvironmentVariableService.list(EnvironmentVariableService.Scope.CURRENT)) {
-                    dialog.appendTextArea(entry.key() + "=" + entry.value());
+                    dialog.appendTextArea(EnvironmentVariableService.redactedExport(entry.key()));
                 }
 
-                dialog.appendTextArea("------------User environment---------------");
+                dialog.appendTextArea(tr("User environment (values redacted)","用户环境（值已脱敏）","ユーザー環境（値は非表示）"));
                 for (EnvironmentVariableService.Entry entry
                         : EnvironmentVariableService.list(EnvironmentVariableService.Scope.USER)) {
-                    dialog.appendTextArea(entry.key() + "=" + entry.value());
+                    dialog.appendTextArea(EnvironmentVariableService.redactedExport(entry.key()));
                 }
 
-                dialog.appendTextArea("------------System environment---------------");
+                dialog.appendTextArea(tr("System environment (values redacted)","系统环境（值已脱敏）","システム環境（値は非表示）"));
                 for (EnvironmentVariableService.Entry entry
                         : EnvironmentVariableService.list(EnvironmentVariableService.Scope.SYSTEM)) {
-                    dialog.appendTextArea(entry.key() + "=" + entry.value());
+                    dialog.appendTextArea(EnvironmentVariableService.redactedExport(entry.key()));
                 }
 
-                dialog.appendTextArea("------------System.getProperties---------------");
+                dialog.appendTextArea(tr("Java properties (values redacted)","Java 属性（值已脱敏）","Java プロパティ（値は非表示）"));
                 Properties properties = System.getProperties();
                 for (Map.Entry<Object, Object> objectObjectEntry : properties.entrySet()) {
-                    dialog.appendTextArea(objectObjectEntry.getKey() + "=" + objectObjectEntry.getValue());
+                    dialog.appendTextArea(EnvironmentVariableService.redactedExport(String.valueOf(objectObjectEntry.getKey())));
                 }
 
                 dialog.pack();
@@ -227,7 +231,7 @@ public class VariablesForm {
         try {
             List<EnvironmentVariableService.Entry> entries = EnvironmentVariableService.list(scope);
             for (EnvironmentVariableService.Entry entry : entries) {
-                model.addRow(new Object[]{entry.key(), entry.value()});
+                model.addRow(new Object[]{entry.key(), EnvironmentVariableService.display(entry.key(),entry.value(),getInstance().revealSensitive)});
             }
         } catch (Exception error) {
             logger.error("读取系统环境变量失败", error);
@@ -248,7 +252,7 @@ public class VariablesForm {
         for (Map.Entry<Object, Object> objectObjectEntry : properties.entrySet()) {
             data = new Object[2];
             data[0] = objectObjectEntry.getKey();
-            data[1] = objectObjectEntry.getValue();
+            data[1] = EnvironmentVariableService.display(String.valueOf(data[0]),String.valueOf(objectObjectEntry.getValue()),getInstance().revealSensitive);
             model.addRow(data);
         }
 
@@ -277,9 +281,9 @@ public class VariablesForm {
         if (row < 0 || tabbedPane1.getSelectedIndex() != 0) {
             return;
         }
-        showEnvironmentEditor(new EnvironmentVariableService.Entry(
-                String.valueOf(sysEnvVarTable.getValueAt(row, 0)),
-                String.valueOf(sysEnvVarTable.getValueAt(row, 1))));
+        String key=String.valueOf(sysEnvVarTable.getValueAt(row,0));
+        try {showEnvironmentEditor(new EnvironmentVariableService.Entry(key,EnvironmentVariableService.valueOf(selectedScope(),key)));}
+        catch(Exception failure){JOptionPane.showMessageDialog(variablesPanel,tr("Cannot load selected value","无法读取所选值","選択した値を読み込めません"));}
     }
 
     private void showEnvironmentEditor(EnvironmentVariableService.Entry existing) {
@@ -289,16 +293,15 @@ public class VariablesForm {
         }
         JTextField keyField = new JTextField(existing == null ? "" : existing.key(), 34);
         keyField.setEditable(existing == null);
-        JTextArea valueArea = new JTextArea(existing == null ? "" : existing.value(), 6, 42);
-        valueArea.setLineWrap(true);
-        valueArea.setWrapStyleWord(false);
+        JPasswordField valueArea = new JPasswordField(existing == null ? "" : existing.value(), 42);
+        JCheckBox visible=new JCheckBox(tr("Show value","显示值","値を表示"));char mask=valueArea.getEchoChar();visible.addActionListener(e->valueArea.setEchoChar(visible.isSelected()?(char)0:mask));
 
         JPanel editor = new JPanel(new BorderLayout(8, 8));
         JPanel keyPanel = new JPanel(new BorderLayout(8, 0));
         keyPanel.add(new JLabel(I18n.get("variables.col.key")), BorderLayout.WEST);
         keyPanel.add(keyField, BorderLayout.CENTER);
         editor.add(keyPanel, BorderLayout.NORTH);
-        editor.add(new JScrollPane(valueArea), BorderLayout.CENTER);
+        JPanel valuePanel=new JPanel(new BorderLayout());valuePanel.add(valueArea);valuePanel.add(visible,BorderLayout.SOUTH);editor.add(valuePanel,BorderLayout.CENTER);
 
         EnvironmentVariableService.Scope selectedScope = selectedScope();
         JComboBox<EnvironmentVariableService.Scope> targetScope = null;
@@ -321,14 +324,14 @@ public class VariablesForm {
             return;
         }
         String key = keyField.getText().trim();
-        String value = valueArea.getText();
+        String value = new String(valueArea.getPassword());
         EnvironmentVariableService.Scope mutationScope = selectedScope == EnvironmentVariableService.Scope.CURRENT
                 ? (EnvironmentVariableService.Scope) targetScope.getSelectedItem()
                 : selectedScope;
-        runMutation(() -> {
-            EnvironmentVariableService.set(mutationScope, key, value);
-            return null;
-        });
+        try {String old=EnvironmentVariableService.valueOf(mutationScope,key);
+            if(JOptionPane.showConfirmDialog(variablesPanel,new Object[]{mutationScope+" · "+key, tr("Before: ","原值：","変更前：")+(old==null?tr("(absent)","（不存在）","（未設定）"):EnvironmentVariableService.display(key,old,false)),tr("After: ","新值：","変更後：")+EnvironmentVariableService.display(key,value,false),tr("Private rollback backup will be retained.","保留私密恢复备份。","非公開の復元用バックアップが保存されます。")},tr("Review change","变更预览","変更の確認"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.WARNING_MESSAGE)!=JOptionPane.OK_OPTION)return;
+            runMutation(()->{lastRollback=EnvironmentVariableService.applyReviewed(mutationScope,key,old,value);return null;});
+        }catch(Exception failure){JOptionPane.showMessageDialog(variablesPanel,tr("Cannot preview change","无法预览变更","変更を確認できません"));}
     }
 
     private void deleteSelectedEnvironmentVariable() {
@@ -343,10 +346,7 @@ public class VariablesForm {
         if (result != JOptionPane.OK_OPTION) {
             return;
         }
-        runMutation(() -> {
-            EnvironmentVariableService.delete(selectedScope(), key);
-            return null;
-        });
+        try {var scope=selectedScope();String old=EnvironmentVariableService.valueOf(scope,key);runMutation(()->{lastRollback=EnvironmentVariableService.applyReviewed(scope,key,old,null);return null;});}catch(Exception failure){JOptionPane.showMessageDialog(variablesPanel,tr("Cannot preview deletion","无法预览删除","削除を確認できません"));}
     }
 
     private void runMutation(Callable<Void> mutation) {
@@ -368,9 +368,9 @@ public class VariablesForm {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException error) {
                     Throwable cause = error.getCause() == null ? error : error.getCause();
-                    logger.error("修改系统环境变量失败", cause);
+                    logger.error("修改系统环境变量失败（详细值未记录）");
                     JOptionPane.showMessageDialog(variablesPanel,
-                            I18n.format("variables.saveFailed", cause.getMessage()),
+                            I18n.format("variables.saveFailed", tr("Operation failed; private rollback data retained if created","操作失败；已生成的恢复备份会保留","操作に失敗しました。作成済みの復元用データは保持されます。")),
                             I18n.get("msg.failedTitle"), JOptionPane.ERROR_MESSAGE);
                 } finally {
                     setBusy(false);

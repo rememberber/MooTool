@@ -1,7 +1,6 @@
 package com.luoboduner.moo.tool.ui.form;
 
 import cn.hutool.core.thread.ThreadUtil;
-import cn.hutool.http.HttpUtil;
 import com.alibaba.fastjson2.JSON;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.google.common.base.Strings;
@@ -9,7 +8,6 @@ import com.intellij.uiDesigner.core.GridConstraints;
 import com.intellij.uiDesigner.core.GridLayoutManager;
 import com.intellij.uiDesigner.core.Spacer;
 import com.luoboduner.moo.tool.bean.ContributorInfo;
-import com.luoboduner.moo.tool.bean.Dau;
 import com.luoboduner.moo.tool.bean.Grace;
 import com.luoboduner.moo.tool.ui.UiConsts;
 import com.luoboduner.moo.tool.ui.component.ImagePreviewComponent;
@@ -40,8 +38,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 /**
  * <pre>
@@ -104,8 +100,9 @@ public class AboutForm {
     private static boolean i18nRegistered;
     private static boolean viewShellInitialized;
     private static boolean pageServicesStarted;
-    private static ScheduledThreadPoolExecutor graceScheduler;
-    private static ScheduledThreadPoolExecutor dauScheduler;
+    private static SwingWorker<Void, Void> onlineWorker;
+    private static boolean onlineLoaded;
+    private static MouseAdapter graceBrowseListener;
 
     private AboutForm() {
     }
@@ -179,6 +176,7 @@ public class AboutForm {
             return;
         }
         JPanel panel = aboutForm.getContributorPanel();
+        panel.removeAll();
         for (ContributorInfo.Contributor contributor : data.contributors()) {
             try {
                 addContributorItem(panel, contributor, data.getAvatarsByName().get(contributor.getName()));
@@ -191,60 +189,57 @@ public class AboutForm {
     }
 
     public static void startPageServices() {
-        if (pageServicesStarted) {
-            return;
-        }
+        if (pageServicesStarted) return;
         pageServicesStarted = true;
-        startGraceScheduler();
-        startDauScheduler();
+        // Preserve the original Home content, but fetch once in a bounded worker instead of polling or telemetry.
+        SwingUtilities.invokeLater(AboutForm::refreshOnlineContent);
     }
 
     public static void stopPageServices() {
         pageServicesStarted = false;
-        if (graceScheduler != null) {
-            graceScheduler.shutdownNow();
-            graceScheduler = null;
-        }
-        if (dauScheduler != null) {
-            dauScheduler.shutdownNow();
-            dauScheduler = null;
+        if (onlineWorker != null) {
+            onlineWorker.cancel(true);
+            onlineWorker = null;
         }
     }
 
-    private static void startGraceScheduler() {
-        try {
-            graceScheduler = new ScheduledThreadPoolExecutor(1, r -> {
-                Thread t = new Thread(r, "mootool-about-grace");
-                t.setDaemon(true);
-                return t;
-            });
-            graceScheduler.scheduleAtFixedRate(() -> {
+    private static String homeText(String en, String zh, String ja) {
+        return switch (I18n.getLocaleTag()) {
+            case I18n.LOCALE_ZH_CN -> zh;
+            case I18n.LOCALE_JA -> ja;
+            default -> en;
+        };
+    }
+
+    private static void refreshOnlineContent() {
+        EdtGuard.assertEdt();
+        if (onlineWorker != null && !onlineWorker.isDone()) return;
+        onlineWorker = new SwingWorker<>() {
+            private AboutLoadData contributors;
+            private Grace grace;
+            private BufferedImage image;
+            @Override protected Void doInBackground() {
                 try {
-                    String graceInfoContent = HttpUtil.get(UiConsts.GRACE_INFO_URL, 10000);
-                    if (graceInfoContent == null) {
-                        return;
+                    contributors = AboutLoadData.refreshOnline();
+                } catch (Exception ignored) {}
+                try {
+                    grace = JSON.parseObject(new String(AboutLoadData.fetch(UiConsts.GRACE_INFO_URL, 128 * 1024),
+                            StandardCharsets.UTF_8), Grace.class);
+                    if (grace != null && !Strings.isNullOrEmpty(grace.getImage())) {
+                        image = AboutLoadData.readRemoteImage(grace.getImage());
                     }
-                    Grace grace = JSON.parseObject(graceInfoContent, Grace.class);
-                    if (grace == null) {
-                        return;
-                    }
-                    BufferedImage graceImage = null;
-                    if (!Strings.isNullOrEmpty(grace.getImage())) {
-                        try {
-                            graceImage = ImageDisplayUtil.readImage(new URL(grace.getImage()));
-                        } catch (IOException e) {
-                            log.error("加载 Grace 图片失败", e);
-                        }
-                    }
-                    final BufferedImage imageToShow = graceImage;
-                    SwingUtilities.invokeLater(() -> applyGrace(grace, imageToShow));
-                } catch (Exception e) {
-                    log.error("获取Grace信息失败", e);
-                }
-            }, 0, 1, TimeUnit.HOURS);
-        } catch (Exception e) {
-            log.error("获取Grace信息失败", e);
-        }
+                } catch (Exception ignored) {}
+                return null;
+            }
+            @Override protected void done() {
+                if (this != onlineWorker || isCancelled() || !pageServicesStarted) return;
+                onlineWorker = null;
+                if (contributors != null) bindLoadedData(contributors);
+                onlineLoaded = contributors != null || grace != null;
+                if (grace != null) applyGrace(grace, image);
+            }
+        };
+        onlineWorker.execute();
     }
 
     private static void applyGrace(Grace grace, BufferedImage graceImage) {
@@ -258,7 +253,12 @@ public class AboutForm {
         if (!Strings.isNullOrEmpty(grace.getTitle())) {
             aboutForm.getGraceTitleLabel().setText(grace.getTitle());
         }
-        if (!Strings.isNullOrEmpty(grace.getUrl())) {
+        if (graceBrowseListener != null) {
+            aboutForm.getGracePanel().removeMouseListener(graceBrowseListener);
+            if (aboutForm.gracePreview != null) aboutForm.gracePreview.removeMouseListener(graceBrowseListener);
+            graceBrowseListener = null;
+        }
+        if (isWebLink(grace.getUrl())) {
             MouseAdapter browseListener = new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
@@ -274,6 +274,7 @@ public class AboutForm {
                     e.getComponent().setCursor(new Cursor(Cursor.HAND_CURSOR));
                 }
             };
+            graceBrowseListener = browseListener;
             aboutForm.getGracePanel().addMouseListener(browseListener);
             if (aboutForm.gracePreview != null) {
                 aboutForm.gracePreview.addMouseListener(browseListener);
@@ -281,67 +282,13 @@ public class AboutForm {
         }
     }
 
-    private static void startDauScheduler() {
+    private static boolean isWebLink(String link) {
         try {
-            dauScheduler = new ScheduledThreadPoolExecutor(1, r -> {
-                Thread t = new Thread(r, "mootool-about-dau");
-                t.setDaemon(true);
-                return t;
-            });
-            dauScheduler.scheduleAtFixedRate(() -> {
-                try {
-                    String dauContent = HttpUtil.get(UiConsts.DAU_URL, 10000);
-                    if (dauContent == null) {
-                        return;
-                    }
-                    Dau dau = JSON.parseObject(dauContent, Dau.class);
-                    if (dau == null) {
-                        return;
-                    }
-                    String dauUrl = dau.getUrl();
-                    log.info("dau:" + HttpUtil.get(dauUrl, 10000));
-                    SwingUtilities.invokeLater(() -> attachDauLogoListener(dauUrl));
-                } catch (Exception e) {
-                    log.error("获取DAU信息失败", e);
-                }
-            }, 0, 1, TimeUnit.DAYS);
-        } catch (Exception e) {
-            log.error("获取DAU信息失败", e);
+            URI uri = new URI(link);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null;
+        } catch (Exception ignored) {
+            return false;
         }
-    }
-
-    private static void attachDauLogoListener(String dauUrl) {
-        EdtGuard.assertEdt();
-        Component logoComponent = aboutForm.logoPreview != null
-                ? aboutForm.logoPreview : aboutForm.getLogoLabel();
-        logoComponent.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                try {
-                    Desktop.getDesktop().browse(new URI(dauUrl));
-                } catch (Exception ex) {
-                    log.error("打开 DAU 链接失败", ex);
-                }
-            }
-
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                e.getComponent().setCursor(new Cursor(Cursor.HAND_CURSOR));
-            }
-        });
-    }
-
-    private static void loadContributors() {
-        try {
-            AboutLoadData data = AboutLoadData.loadInitial();
-            SwingUtilities.invokeLater(() -> bindLoadedData(data));
-        } catch (Exception e) {
-            log.error("加载贡献者列表失败", e);
-        }
-    }
-
-    private static void addContributorItem(JPanel panel, ContributorInfo.Contributor contributor) {
-        addContributorItem(panel, contributor, null);
     }
 
     private static void addContributorItem(JPanel panel, ContributorInfo.Contributor contributor, BufferedImage preloadedAvatar) {
@@ -352,24 +299,16 @@ public class AboutForm {
         contributorItem.setOpaque(false);
         contributorItem.setToolTipText(contributor.getName());
 
-        BufferedImage avatar = preloadedAvatar;
-        if (avatar == null && !Strings.isNullOrEmpty(contributor.getAvatarUrl())) {
-            try {
-                avatar = ImageDisplayUtil.readImage(new URL(contributor.getAvatarUrl()));
-            } catch (Exception e) {
-                log.warn("加载贡献者 {} 头像失败", contributor.getName(), e);
-            }
-        }
-        if (avatar != null) {
+        if (preloadedAvatar != null) {
             ImagePreviewComponent avatarPreview = new ImagePreviewComponent();
-            avatarPreview.setSourceImageInLogicalBounds(avatar, 50, 50);
+            avatarPreview.setSourceImageInLogicalBounds(preloadedAvatar, 50, 50);
             contributorItem.add(avatarPreview, BorderLayout.NORTH);
         }
 
         JLabel nameLabel = new JLabel(contributor.getName(), SwingConstants.CENTER);
         contributorItem.add(nameLabel, BorderLayout.SOUTH);
 
-        if (!Strings.isNullOrEmpty(contributor.getLink())) {
+        if (isWebLink(contributor.getLink())) {
             contributorItem.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {

@@ -92,6 +92,9 @@ public class DiffService {
                     break;
                 }
                 case CHANGE: {
+                    // A multi-line replacement does not establish one-to-one line identity.
+                    // In character-only mode, only a single paired changed line is comparable.
+                    if (charOnly && (leftLines.size() != 1 || rightLines.size() != 1)) break;
                     int pairCount = Math.min(leftLines.size(), rightLines.size());
                     // 对应行做字符级 diff
                     for (int i = 0; i < pairCount; i++) {
@@ -161,20 +164,13 @@ public class DiffService {
     }
 
     private static int[] computeLineStartOffsets(String text) {
-        int n = 1; // 至少一行
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '\n') n++;
-        }
-        int[] starts = new int[n];
-        int idx = 0;
-        starts[idx++] = 0;
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == '\n') {
-                if (idx < n) starts[idx++] = i + 1;
-            }
-        }
-        return starts;
+        // Match exactly the same line-break grammar as toLines (CRLF, CR,
+        // LF and Unicode line separators); offsets remain UTF-16 editor indices.
+        var matcher=java.util.regex.Pattern.compile("\\R").matcher(text);
+        List<Integer> starts=new ArrayList<>();
+        starts.add(0);
+        while(matcher.find()) starts.add(matcher.end());
+        return starts.stream().mapToInt(Integer::intValue).toArray();
     }
 
     private static int safeLineStart(int[] starts, int lineIndex) {
@@ -234,6 +230,10 @@ public class DiffService {
      * 构建统一差异视图（包含文本与高亮区间）
      */
     public static UnifiedView buildUnifiedView(String oldText, String newText, int context, boolean ignoreWhitespace) {
+        return buildUnifiedView(oldText,newText,context,ignoreWhitespace,false);
+    }
+
+    public static UnifiedView buildUnifiedView(String oldText,String newText,int context,boolean ignoreWhitespace,boolean charOnly) {
         List<String> oldLines = toLines(oldText);
         List<String> newLines = toLines(newText);
         Patch<String> patch = DiffUtils.diff(oldLines, newLines);
@@ -258,7 +258,7 @@ public class DiffService {
 
             if (line.startsWith("@@")) {
                 lineSpans.add(new Span(lineStart, lineEnd, UnifiedSpanTypeEnum.HUNK_LINE));
-                charEvents += addIntralineSpans(minusStarts, minusTexts, plusStarts, plusTexts, charSpans, ignoreWhitespace);
+                charEvents += addIntralineSpans(minusStarts, minusTexts, plusStarts, plusTexts, charSpans, ignoreWhitespace, charOnly);
                 minusStarts.clear();
                 minusTexts.clear();
                 plusStarts.clear();
@@ -282,14 +282,15 @@ public class DiffService {
             offset = (i < unifiedLines.size() - 1) ? (lineEnd + 1) : lineEnd;
         }
 
-        charEvents += addIntralineSpans(minusStarts, minusTexts, plusStarts, plusTexts, charSpans, ignoreWhitespace);
+        charEvents += addIntralineSpans(minusStarts, minusTexts, plusStarts, plusTexts, charSpans, ignoreWhitespace, charOnly);
 
         return new UnifiedView(unifiedText, lineSpans, charSpans, charEvents);
     }
 
     private static int addIntralineSpans(List<Integer> minusStarts, List<String> minusTexts,
                                          List<Integer> plusStarts, List<String> plusTexts,
-                                         List<Span> out, boolean ignoreWhitespace) {
+                                         List<Span> out, boolean ignoreWhitespace, boolean charOnly) {
+        if(charOnly&&(minusTexts.size()!=1||plusTexts.size()!=1))return 0;
         int events = 0;
         int pairs = Math.min(minusTexts.size(), plusTexts.size());
         for (int i = 0; i < pairs; i++) {

@@ -82,7 +82,13 @@ public class EnCodeListener {
         });
         enCodeForm.getAsciiToNativeButton().addActionListener(e -> {
             String ascii = enCodeForm.getAsciiTextArea().getText();
-            String nativeText = AsciiUtil.fromAscii(ascii);
+            String nativeText;
+            try {
+                nativeText=AsciiUtil.fromAscii(ascii,(String)enCodeForm.getAsciiFormatComboBox().getSelectedItem());
+            }catch(IllegalArgumentException error){
+                com.luoboduner.moo.tool.util.MsgUtil.errorWithDetail(com.luoboduner.moo.tool.App.mainFrame,"msg.convertFailed",error.getClass().getSimpleName());
+                return;
+            }
             enCodeForm.getNativeForAsciiTextArea().setText(nativeText);
             enCodeForm.getNativeForAsciiTextArea().setCaretPosition(0);
             enCodeForm.getNativeForAsciiTextArea().grabFocus();

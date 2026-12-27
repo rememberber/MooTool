@@ -140,10 +140,10 @@ public final class QuickNoteAutoGitScheduler {
                             lastInactiveCheckpointAt = inactiveSnapshot;
                         }
                     } else if (StringUtils.isNotBlank(result.getMessage())) {
-                        log.debug("Auto git checkpoint skipped: {}", result.getMessage());
+                        log.debug("Auto git checkpoint skipped: {}", result.getClass().getSimpleName());
                     }
                 } catch (Exception ex) {
-                    log.debug("Auto git checkpoint failed: {}", ex.getMessage());
+                    log.debug("Auto git checkpoint failed: {}", ex.getClass().getSimpleName());
                 } finally {
                     checkpointInProgress = false;
                 }

@@ -16,6 +16,8 @@ import java.util.Optional;
 
 public class CronExpressionUtil {
 
+    public enum Dialect { AUTO, UNIX, QUARTZ }
+
     private CronExpressionUtil() {
     }
 
@@ -24,16 +26,26 @@ public class CronExpressionUtil {
         return descriptor.describe(parse(cronExpression));
     }
 
+    public static String describe(String expression, Locale locale, Dialect dialect) {
+        return CronDescriptor.instance(locale).describe(parse(expression, dialect));
+    }
+
     public static List<ZonedDateTime> nextExecutions(String cronExpression, ZonedDateTime startTime, int count) {
+        return nextExecutions(cronExpression, startTime, count, Dialect.AUTO);
+    }
+
+    public static List<ZonedDateTime> nextExecutions(String cronExpression, ZonedDateTime startTime, int count, Dialect dialect) {
+        if (count > 100) throw new IllegalArgumentException("Maximum 100 executions");
         List<ZonedDateTime> nextExecutionTimes = new ArrayList<>();
         if (count <= 0) {
             return nextExecutionTimes;
         }
 
-        ExecutionTime executionTime = ExecutionTime.forCron(parse(cronExpression));
+        ExecutionTime executionTime = ExecutionTime.forCron(parse(cronExpression, dialect));
         Optional<ZonedDateTime> nextExecution = executionTime.nextExecution(startTime);
         for (int i = 0; i < count && nextExecution.isPresent(); i++) {
             ZonedDateTime execution = nextExecution.get();
+            if (!execution.toInstant().isAfter(i == 0 ? startTime.toInstant() : nextExecutionTimes.get(i - 1).toInstant())) break;
             nextExecutionTimes.add(execution);
             nextExecution = executionTime.nextExecution(execution);
         }
@@ -41,11 +53,20 @@ public class CronExpressionUtil {
     }
 
     public static Cron parse(String cronExpression) {
-        String normalizedCronExpression = normalize(cronExpression);
-        CronDefinition cronDefinition = CronDefinitionBuilder.instanceDefinitionFor(resolveCronType(normalizedCronExpression));
-        CronParser parser = new CronParser(cronDefinition);
-        return parser.parse(normalizedCronExpression);
+        return parse(cronExpression, Dialect.AUTO);
     }
+
+    public static Cron parse(String cronExpression, Dialect dialect) {
+        String normalizedCronExpression = normalize(cronExpression);
+        CronType type = resolveCronType(normalizedCronExpression);
+        if (dialect != Dialect.AUTO && type != (dialect == Dialect.UNIX ? CronType.UNIX : CronType.QUARTZ))
+            throw new IllegalArgumentException("Expression does not match the selected Cron dialect");
+        CronDefinition cronDefinition = CronDefinitionBuilder.instanceDefinitionFor(type);
+        CronParser parser = new CronParser(cronDefinition);
+        return parser.parse(normalizedCronExpression).validate();
+    }
+
+    public static CronType detectType(String expression) { return resolveCronType(normalize(expression)); }
 
     private static CronType resolveCronType(String cronExpression) {
         if (cronExpression.startsWith("@")) {
@@ -68,6 +89,7 @@ public class CronExpressionUtil {
         }
 
         String normalizedCronExpression = cronExpression.trim();
+        if (normalizedCronExpression.length() > 2048) throw new IllegalArgumentException("Cron expression is too long");
         if (normalizedCronExpression.isEmpty()) {
             throw new IllegalArgumentException("Cron表达式不能为空");
         }

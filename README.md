@@ -77,6 +77,11 @@ To get started:
 
 Other local stdio MCP clients can use **Copy MCP configuration**. See the [AI integration guide](next/doc/mootool-ai-integration.md) for installation paths, limits, standalone Skill usage and verification records.
 
+## MooTool Classic 2.0.0 development candidate
+
+The original Classic interface, navigation, and tab layout are unchanged. This candidate focuses on internal reliability and safety: asynchronous bounded HTTP, Groovy, JSON/YAML, text comparison and regex; reduced credential logging; safer file writes, SQLite export snapshots, and cross-platform regression tests. Groovy still runs with current-user permissions and is not a security sandbox. The download links remain the public stable release.
+
+
 ## Screenshots
 
 > The screenshots below show MooTool Java. See each product's README for its UI and acceptance records.

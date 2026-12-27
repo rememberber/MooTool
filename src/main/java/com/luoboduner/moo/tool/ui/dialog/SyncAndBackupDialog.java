@@ -81,7 +81,7 @@ public class SyncAndBackupDialog extends JDialog {
             gridLayoutManager.setMargin(new Insets(28, 0, 0, 0));
         }
 
-        String localDataPath = SystemUtil.CONFIG_HOME + File.separator + "MooTool.db";
+        String localDataPath = (App.config.getDbFilePath().isBlank() ? SystemUtil.CONFIG_HOME : App.config.getDbFilePath()) + File.separator + "MooTool.db";
         localDataPathTextField.setText(localDataPath);
 
         String localConfigPath = SystemUtil.CONFIG_HOME + File.separator + "config" + File.separator + "config.setting";
@@ -112,9 +112,7 @@ public class SyncAndBackupDialog extends JDialog {
                 return;
             }
 
-            File exportFile = FileUtil.touch(exportPath + File.separator + "MooTool.db");
-
-            FileUtil.copy(FileUtil.file(localDataPath), exportFile, true);
+            if (!exportSafely(java.nio.file.Path.of(localDataPath),java.nio.file.Path.of(exportPath,"MooTool.db"),true))return;
 
             MsgUtil.success(this, "msg.exportSuccess");
             try {
@@ -137,9 +135,7 @@ public class SyncAndBackupDialog extends JDialog {
                 return;
             }
 
-            File exportFile = FileUtil.touch(exportPath + File.separator + "config.setting");
-
-            FileUtil.copy(FileUtil.file(localConfigPath), exportFile, true);
+            if (!exportSafely(java.nio.file.Path.of(localConfigPath),java.nio.file.Path.of(exportPath,"config.setting"),false))return;
 
             MsgUtil.success(this, "msg.exportSuccess");
             try {
@@ -160,6 +156,20 @@ public class SyncAndBackupDialog extends JDialog {
         });
 
         applyI18n();
+    }
+
+    private boolean exportSafely(java.nio.file.Path source, java.nio.file.Path destination, boolean database) {
+        try {
+            var target=com.luoboduner.moo.tool.util.LocalFileCommit.plan(destination);
+            if(java.nio.file.Files.exists(destination)&&java.nio.file.Files.isSameFile(source,destination))throw new java.io.IOException("Source and destination are the same");
+            boolean overwrite=target.exists();
+            if(overwrite&&JOptionPane.showConfirmDialog(this,destination.toString(),I18n.get("common.confirm"),JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return false;
+            com.luoboduner.moo.tool.util.LocalFileCommit.write(target,overwrite,()->false,temp->{
+                if(database){java.nio.file.Files.delete(temp);com.luoboduner.moo.tool.util.DataBackupService.snapshot(source,temp);com.luoboduner.moo.tool.util.DataBackupService.validateDb(temp);}
+                else java.nio.file.Files.copy(source,temp,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            });
+            return true;
+        } catch(Exception failure){MsgUtil.errorWithDetail(this,"msg.exportFailed",failure.getClass().getSimpleName());return false;}
     }
 
     private void applyI18n() {

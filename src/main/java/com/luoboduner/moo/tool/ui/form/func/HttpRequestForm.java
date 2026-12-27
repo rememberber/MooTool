@@ -111,6 +111,8 @@ public class HttpRequestForm {
 
     private static boolean viewShellInitialized;
     private static HttpRequestForm httpRequestForm;
+    private static long draftEpoch;
+    public static long currentDraftEpoch(){return draftEpoch;}
     private static TMsgHttpMapper msgHttpMapper = MybatisUtil.getSqlSession().getMapper(TMsgHttpMapper.class);
     private static THttpRequestHistoryMapper httpRequestHistoryMapper = MybatisUtil.getSqlSession().getMapper(THttpRequestHistoryMapper.class);
 
@@ -488,6 +490,8 @@ public class HttpRequestForm {
         if (query.trim().isEmpty()) {
             return;
         }
+        // Move query pairs to the editable table; leaving them in the URL would send duplicates.
+        getInstance().getUrlTextField().setText(url.substring(0,qIdx)+(fragIdx>=0?url.substring(fragIdx):""));
         initParamTable();
         DefaultTableModel paramModel = (DefaultTableModel) getInstance().getParamTable().getModel();
         String[] pairs = query.split("&");
@@ -523,6 +527,11 @@ public class HttpRequestForm {
 
     public static void initMsg(Integer historyId) {
         THttpRequestHistory tHttpRequestHistory = httpRequestHistoryMapper.selectByPrimaryKey(historyId);
+        if(tHttpRequestHistory==null)return;
+        if(tHttpRequestHistory.getTitle()!=null&&tHttpRequestHistory.getTitle().startsWith("private:")){
+            JOptionPane.showMessageDialog(App.mainFrame,I18n.get("httpRequest.historyPrivateNote"));return;
+        }
+        if(JOptionPane.showConfirmDialog(App.mainFrame,I18n.get("httpRequest.historyPrivateConfirm"),"HTTP",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
         TMsgHttp tMsgHttp = new TMsgHttp();
         BeanUtil.copyProperties(tHttpRequestHistory, tMsgHttp);
         initFormInfo(tMsgHttp);
@@ -637,34 +646,22 @@ public class HttpRequestForm {
     }
 
     public static void save(String msgName) {
-        boolean existSameMsg = false;
+        persistDraft(captureDraft(msgName),true);
+    }
 
-        TMsgHttp tMsgHttp1 = msgHttpMapper.selectByMsgName(msgName);
-        if (tMsgHttp1 != null) {
-            existSameMsg = true;
-        }
-
+    public static TMsgHttp captureDraft(String msgName) {
         String method = (String) getInstance().getMethodComboBox().getSelectedItem();
         String url = getInstance().getUrlTextField().getText();
         String body = getInstance().getBodyTextArea().getText();
         String bodyType = (String) getInstance().getBodyTypeComboBox().getSelectedItem();
-        String responseBody = getInstance().getResponseBodyTextArea().getText();
-        String responseHeaders = getInstance().getHeadersTextArea().getText();
-        String responseCookies = getInstance().getCookiesTextArea().getText();
         String now = SqliteUtil.nowDateForSqlite();
 
         TMsgHttp tMsgHttp = new TMsgHttp();
-        if (existSameMsg) {
-            tMsgHttp.setId(tMsgHttp1.getId());
-        }
         tMsgHttp.setMsgName(msgName);
         tMsgHttp.setMethod(method);
         tMsgHttp.setUrl(url);
         tMsgHttp.setBody(body);
         tMsgHttp.setBodyType(bodyType);
-        tMsgHttp.setResponseBody(responseBody);
-        tMsgHttp.setResponseHeaders(responseHeaders);
-        tMsgHttp.setResponseCookies(responseCookies);
         tMsgHttp.setCreateTime(now);
         tMsgHttp.setModifiedTime(now);
 
@@ -731,45 +728,30 @@ public class HttpRequestForm {
         }
         tMsgHttp.setCookies(JSONUtil.toJsonStr(cookies));
 
-        if (existSameMsg) {
-            msgHttpMapper.updateByMsgName(tMsgHttp);
-        } else {
-            msgHttpMapper.insertSelective(tMsgHttp);
-            TMsgHttp tMsgHttpInserted = msgHttpMapper.selectByMsgName(msgName);
-            tMsgHttp.setId(tMsgHttpInserted.getId());
-            initList();
-        }
-
-        saveHistory(tMsgHttp);
+        return tMsgHttp;
     }
 
-    public static void saveHistory(TMsgHttp tMsgHttp) {
-        if (tMsgHttp == null) {
-            return;
-        }
-        THttpRequestHistory tHttpRequestHistory = new THttpRequestHistory();
-        tHttpRequestHistory.setRequestId(tMsgHttp.getId());
-        tHttpRequestHistory.setMethod(tMsgHttp.getMethod());
-        tHttpRequestHistory.setUrl(tMsgHttp.getUrl());
-        tHttpRequestHistory.setParams(tMsgHttp.getParams());
-        tHttpRequestHistory.setHeaders(tMsgHttp.getHeaders());
-        tHttpRequestHistory.setCookies(tMsgHttp.getCookies());
-        tHttpRequestHistory.setBody(tMsgHttp.getBody());
-        tHttpRequestHistory.setBodyType(tMsgHttp.getBodyType());
-        tHttpRequestHistory.setResponseBody(tMsgHttp.getResponseBody());
-        tHttpRequestHistory.setResponseHeaders(tMsgHttp.getResponseHeaders());
-        tHttpRequestHistory.setResponseCookies(tMsgHttp.getResponseCookies());
-//        tHttpRequestHistory.setStatus("200");
-//        tHttpRequestHistory.setCostTime();
-        String now = SqliteUtil.nowDateForSqlite();
-        tHttpRequestHistory.setCreateTime(now);
-        tHttpRequestHistory.setModifiedTime(now);
-        tHttpRequestHistory.setTitle(DateFormatUtils.format(new Date(), "yyyy-MM-dd_HH-mm-ss"));
+    private static void persistDraft(TMsgHttp draft,boolean refresh) {
+        TMsgHttp existing=msgHttpMapper.selectByMsgName(draft.getMsgName());
+        // Store source template, not the expansion or response credentials.
+        draft.setResponseBody(existing==null?"":existing.getResponseBody());
+        draft.setResponseHeaders(existing==null?"":existing.getResponseHeaders());
+        draft.setResponseCookies(existing==null?"":existing.getResponseCookies());
+        if(existing!=null){draft.setId(existing.getId());msgHttpMapper.updateByMsgName(draft);}
+        else{msgHttpMapper.insertSelective(draft);draft.setId(msgHttpMapper.selectByMsgName(draft.getMsgName()).getId());if(refresh)initList();}
+    }
 
+    /** Send can only write metadata, and only for a template that still exists. */
+    public static boolean saveHistory(Integer templateId,com.luoboduner.moo.tool.service.HttpMsgMaker.Snapshot request, com.luoboduner.moo.tool.service.HttpSendResult result, boolean refresh) {
+        if(templateId==null||msgHttpMapper.selectByPrimaryKey(templateId)==null)return false;
+        var tHttpRequestHistory=com.luoboduner.moo.tool.service.HttpHistoryPrivacy.metadata(templateId,request,result);
+        String now=SqliteUtil.nowDateForSqlite();
+        tHttpRequestHistory.setCreateTime(now);tHttpRequestHistory.setModifiedTime(now);
+        tHttpRequestHistory.setTitle("private:"+DateFormatUtils.format(new Date(),"yyyy-MM-dd_HH-mm-ss"));
         httpRequestHistoryMapper.insertSelective(tHttpRequestHistory);
 
-        initHistoryListTable(tMsgHttp.getId());
-
+        if(refresh)initHistoryListTable(templateId);
+        return true;
     }
 
     public static void initHistoryListTable(Integer requestId) {
@@ -788,10 +770,10 @@ public class HttpRequestForm {
         for (THttpRequestHistory tHttpRequestHistory : httpRequestHistoryList) {
             data = new Object[5];
             data[0] = tHttpRequestHistory.getId();
-            data[1] = tHttpRequestHistory.getCreateTime();
-            data[2] = tHttpRequestHistory.getParams();
-            data[3] = tHttpRequestHistory.getBody();
-            data[4] = tHttpRequestHistory.getResponseBody();
+            data[1] = tHttpRequestHistory.getCreateTime() + (tHttpRequestHistory.getStatus()==null?"":" · HTTP "+tHttpRequestHistory.getStatus()+" / "+tHttpRequestHistory.getCostTime()+" ms");
+            data[2] = "";
+            data[3] = "";
+            data[4] = "";
             model.addRow(data);
         }
         if (httpRequestHistoryList.size() > 0) {
@@ -803,6 +785,7 @@ public class HttpRequestForm {
      * 清空所有界面字段
      */
     public static void clearAllField() {
+        draftEpoch++;
         getInstance().getMethodComboBox().setSelectedIndex(0);
         getInstance().getUrlTextField().setText("");
         getInstance().getParamNameTextField().setText("");

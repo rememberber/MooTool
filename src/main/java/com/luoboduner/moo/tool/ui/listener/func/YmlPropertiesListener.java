@@ -6,6 +6,7 @@ import com.luoboduner.moo.tool.ui.FuncConsts;
 import com.luoboduner.moo.tool.ui.form.func.YmlPropertiesForm;
 import com.luoboduner.moo.tool.util.FuncHistoryUtil;
 import com.luoboduner.moo.tool.util.YamlValidateUtil;
+import com.luoboduner.moo.tool.ui.component.StructuredDataUi;
 import com.luoboduner.moo.tool.util.I18n;
 import com.luoboduner.moo.tool.util.MsgUtil;
 import com.luoboduner.moo.tool.util.YmlAndPropUtil;
@@ -48,35 +49,28 @@ public class YmlPropertiesListener {
         });
 
         ymlForm.getYamlValidateButton().addActionListener(e -> {
-            String yamlStr = ymlForm.getYamlValidateInputTextArea().getText();
-            YamlValidateUtil.ValidateResult result = YamlValidateUtil.validate(yamlStr);
-            String output;
-            if (result.valid()) {
-                output = YamlValidateUtil.formatSuccessMessage(result);
-            } else {
-                output = "✗ " + YamlValidateUtil.formatErrorMessage(result);
-            }
-            ymlForm.getYamlValidateResultTextArea().setText(output);
-            ymlForm.getYamlValidateResultTextArea().setCaretPosition(0);
-            saveHistory("YAML校验", "YamlValidate", yamlStr, output);
+            var input=ymlForm.getYamlValidateInputTextArea();
+            String text=input.getText();
+            StructuredDataUi.run(input,()->YamlValidateUtil.validate(text), result->{
+                if(!text.equals(input.getText()))return;
+                String output=result.valid()?YamlValidateUtil.formatSuccessMessage(result):"✗ "+YamlValidateUtil.formatErrorMessage(result);
+                ymlForm.getYamlValidateResultTextArea().setText(output);
+                ymlForm.getYamlValidateResultTextArea().setCaretPosition(0);
+                if(!result.valid())StructuredDataUi.locate(input,new com.luoboduner.moo.tool.util.StructuredDataTools.SyntaxFailure(result.message(),result.line(),result.column()));
+                saveHistory("YAML校验","YamlValidate",text,output);
+            },error->{if(text.equals(input.getText()))ymlForm.getYamlValidateResultTextArea().setText(StructuredDataUi.detail(error));});
         });
 
         ymlForm.getYamlFormatButton().addActionListener(e -> {
-            String yamlStr = ymlForm.getYamlValidateInputTextArea().getText();
-            if (StrUtil.isBlank(yamlStr)) {
-                return;
-            }
-            try {
-                String formatted = YamlValidateUtil.format(yamlStr);
-                ymlForm.getYamlValidateInputTextArea().setText(formatted);
-                ymlForm.getYamlValidateInputTextArea().setCaretPosition(0);
+            var input=ymlForm.getYamlValidateInputTextArea();
+            String text=input.getText();
+            if(StrUtil.isBlank(text))return;
+            StructuredDataUi.run(input,()->YamlValidateUtil.format(text),formatted->{
+                if(!text.equals(input.getText()))return;
+                input.setText(formatted);input.setCaretPosition(0);
                 ymlForm.getYamlValidateResultTextArea().setText(I18n.get("yml.formatSuccess"));
-                saveHistory("YAML格式化", "YamlFormat", yamlStr, formatted);
-            } catch (Exception ex) {
-                ymlForm.getYamlValidateResultTextArea().setText(I18n.format("yml.formatFailed", ex.getMessage()));
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.formatFailed", ex.getMessage());
-                log.error("YAML格式化失败", ex);
-            }
+                saveHistory("YAML格式化","YamlFormat",text,formatted);
+            },error->{if(text.equals(input.getText()))ymlForm.getYamlValidateResultTextArea().setText(StructuredDataUi.detail(error));});
         });
     }
 

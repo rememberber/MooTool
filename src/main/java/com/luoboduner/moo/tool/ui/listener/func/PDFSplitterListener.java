@@ -9,6 +9,15 @@ import com.luoboduner.moo.tool.ui.UiConsts;
 import com.luoboduner.moo.tool.ui.dialog.CommonTipsDialog;
 import com.luoboduner.moo.tool.ui.form.func.PdfForm;
 import com.luoboduner.moo.tool.util.I18n;
+import com.luoboduner.moo.tool.util.PdfBatchUtil;
+import com.luoboduner.moo.tool.util.LocalFileCommit;
+import com.luoboduner.moo.tool.util.ToolWorkflowText;
+import com.luoboduner.moo.tool.ui.dialog.LocalBatchDialog;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import com.luoboduner.moo.tool.util.MsgUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -38,6 +47,7 @@ public class PDFSplitterListener {
     private JButton newTask;
     private JLabel helpBtn;
     private JButton startTask;
+    private final Map<Integer,File> pending = new HashMap<>();
 
     private static Pattern compile = Pattern.compile("^[0-9]+-[0-9]+$");
     private static Pattern ruleCompile = Pattern.compile("^\\d+([-;]\\d+?)*?$");
@@ -47,33 +57,28 @@ public class PDFSplitterListener {
         this.model = model;
     }
 
-    public void selectFile(File file, int row) {
-        String fileName = file.getName().toLowerCase();
-        if (!fileName.endsWith(".pdf")) {
-            showErrorMessage("msg.pdfTypeOnly");
-        } else {
-            JLabel label = get(row, 2, JLabel.class);
-            label.setText(file.getName());
-            getPdfReader(file, reader -> {
-                int pages = reader.getNumberOfPages();
-                JTextField jTextField = get(row, 3, JTextField.class);
-                jTextField.setText("1-" + pages);
-
-                JProgressBar progressBar = get(row, 6, JProgressBar.class);
-                JLabel statusLabel = get(row, 7, JLabel.class);
-                progressBar.setValue(0);
-                progressBar.updateUI();
-                statusLabel.setText(I18n.get("pdf.status.notStarted"));
-
-                PdfParam param = getPdfParam(row);
-                param.setFile(file);
-                param.setPageRange("1-" + pages);
-                param.setRule("");
-                param.setMaxPage(pages);
-                param.setSplitType(SplitType.ODD);
-            });
-            model.fireTableDataChanged();
-        }
+    public void selectFile(File file,int row) {
+        if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) { showErrorMessage("msg.pdfTypeOnly"); return; }
+        pending.put(row,file);
+        PdfParam param=getPdfParam(row); param.setFile(null); param.setSplit(true);
+        get(row,0,JCheckBox.class).setSelected(true);
+        get(row,2,JLabel.class).setText(file.getName());
+        get(row,7,JLabel.class).setText(ToolWorkflowText.text("Reading…","读取中…","読み込み中…"));
+        model.fireTableRowsUpdated(row,row);
+        new SwingWorker<Integer,Void>() {
+            protected Integer doInBackground() throws Exception { return PdfBatchUtil.pageCount(file.toPath()); }
+            protected void done() {
+                if(!file.equals(pending.get(row))) return;
+                pending.remove(row);
+                try {
+                    int pages=get(); param.setFile(file); param.setMaxPage(pages); param.setPageRange("1-"+pages);
+                    PDFSplitterListener.this.get(row,3,JTextField.class).setText("1-"+pages);
+                    PDFSplitterListener.this.get(row,6,JProgressBar.class).setValue(0);
+                    PDFSplitterListener.this.get(row,7,JLabel.class).setText(I18n.get("pdf.status.notStarted"));
+                } catch(Exception e) { PDFSplitterListener.this.get(row,7,JLabel.class).setText(ToolWorkflowText.text("Cannot read PDF","读取失败","読み込み失敗")); }
+                model.fireTableRowsUpdated(row,row);
+            }
+        }.execute();
     }
 
     private PdfParam initParam() {
@@ -95,43 +100,7 @@ public class PDFSplitterListener {
         return param;
     }
 
-    public void changeSplitRange(String range, int row) {
-        PdfParam param = this.getPdfParam(row);
-        JTextField jTextField = get(row, 3, JTextField.class);
-        if (null == param.getFile()) {
-            return;
-        }
-
-        if (StringUtils.isBlank(range)) {
-            showErrorMessage("msg.pdfSplitRangeEmpty");
-            return;
-        }
-
-        if (!compile.matcher(range).find()) {
-            showErrorMessage("msg.pdfSplitRangeInvalid");
-            asyncRun(() -> jTextField.setText("1-" + param.getMaxPage()));
-        } else {
-            String[] split = range.split("-");
-            Integer start = NumberUtils.createInteger(split[0]);
-            Integer end = NumberUtils.createInteger(split[1]);
-            if (start > end) {
-                showErrorMessage("msg.pdfSplitRangeInvalid");
-                asyncRun(() -> jTextField.setText("1-" + param.getMaxPage()));
-                return;
-            }
-            if (start < 1 || param.getMaxPage() < start) {
-                showErrorMessage("msg.pdfSplitStartInvalid", param.getMaxPage());
-                asyncRun(() -> jTextField.setText("1-" + param.getMaxPage()));
-                return;
-            } else if (param.maxPage < end) {
-                showErrorMessage("msg.pdfSplitEndInvalid", param.getMaxPage());
-                asyncRun(() -> jTextField.setText("1-" + param.getMaxPage()));
-                return;
-            }
-            param.setPageRange(range);
-            model.fireTableDataChanged();
-        }
-    }
+    public void changeSplitRange(String range,int row) { getPdfParam(row).setPageRange(range); }
 
     public void changeSplitRuleType(String type, int row) {
         SplitType splitType = SplitType.valueOfDesc(type);
@@ -146,14 +115,7 @@ public class PDFSplitterListener {
         }
     }
 
-    public void changeSplitRule(String rule, int row) {
-        if (StringUtils.isBlank(rule)) {
-            showErrorMessage("msg.pdfCustomRuleEmpty");
-            return;
-        }
-        PdfParam param = this.getPdfParam(row);
-        param.setRule(rule);
-    }
+    public void changeSplitRule(String rule,int row) { getPdfParam(row).setRule(rule); }
 
     public void setSplit(int row, boolean split) {
         PdfParam param = this.getPdfParam(row);
@@ -165,137 +127,54 @@ public class PDFSplitterListener {
         return tClass.cast(o);
     }
 
-    private void getPdfReader(File file, Consumer<PdfReader> consumer) {
-        PdfReader reader = null;
-        try {
-            reader = new PdfReader(file.getAbsolutePath());
-            consumer.accept(reader);
-        } catch (Exception e) {
-            log.error("获取PDFReader出错！", e);
-        } finally {
-            if (null != reader) {
-                reader.close();
-            }
-        }
-    }
-
-    private String ruleChecker(String rule) {
-        if (StringUtils.isBlank(rule)) {
-            return I18n.get("msg.pdfCustomRuleEmpty");
-        }
-        if (!ruleCompile.matcher(rule).find()) {
-            return I18n.get("msg.pdfCustomRuleInvalid");
-        }
-        return null;
-    }
-
     public void startSplit() {
-        List<String> errs = new ArrayList<>(1);
-        forEachComponents((param, i) -> {
-            if (SplitType.CUSTOM == param.getSplitType()) {
-                String errorMsg = ruleChecker(param.getRule());
-                if (StringUtils.isNotBlank(errorMsg)) {
-                    errs.add(0, I18n.format("msg.pdfFileError", param.getFile().getName(), errorMsg));
-                }
+        try {
+            if(!pending.isEmpty()) throw new IllegalArgumentException("Please wait for PDF metadata to load");
+            List<PdfBatchUtil.Part> parts=new ArrayList<>();
+            List<Integer> rows=new ArrayList<>();
+            for(int i=0;i<components.size();i++) {
+                PdfParam p=getPdfParam(i);
+                if(!p.isSplit()) continue;
+                if(p.getFile()==null) throw new IllegalArgumentException("Choose a PDF for every selected queue row");
+                int kind=p.getSplitType()==SplitType.ODD?0:p.getSplitType()==SplitType.EVEN?1:2;
+                parts.add(new PdfBatchUtil.Part(p.getFile().toPath(), PdfBatchUtil.splitPages(get(i,3,JTextField.class).getText(),get(i,5,JTextField.class).getText(),p.getMaxPage(),kind)));
+                rows.add(i);
             }
-            if (param.isSplit && null == param.getFile()) {
-                errs.add(0, I18n.format("msg.pdfTaskNoFile", i + 1));
+            if(parts.isEmpty()) throw new IllegalArgumentException("Select at least one PDF");
+            Path out=PdfQueueUi.chooseDirectory(jPanel,parts.get(0).input().toFile().getParentFile());
+            if(out==null) return;
+            List<LocalFileCommit.Target> targets=new ArrayList<>();
+            Set<Path> destinations=new HashSet<>();
+            for(var part:parts) {
+                String name=part.input().getFileName().toString(); String base=name.substring(0,name.length()-4);
+                Path file=out.resolve(base+"_split.pdf"); int suffix=2;
+                while(!destinations.add(file.toAbsolutePath().normalize())) file=out.resolve(base+"_split-"+suffix++ +".pdf");
+                LocalFileCommit.Target target=LocalFileCommit.plan(file);
+                for(var source:parts) if(source.input().equals(target.path()) || target.exists() && java.nio.file.Files.isSameFile(source.input(),target.path()))
+                    throw new java.io.IOException("Output must not replace any selected input PDF");
+                targets.add(target);
             }
-        });
-
-        if (!errs.isEmpty()) {
-            showErrorText(errs.get(0));
-            return;
-        }
-
-        forEachComponents((param, i) -> {
-            JProgressBar progressBar = get(i, 6, JProgressBar.class);
-            progressBar.setValue(0);
-            model.fireTableCellUpdated(i, 6);
-            JLabel label = get(i, 7, JLabel.class);
-            label.setText(I18n.get("pdf.status.notStarted"));
-            model.fireTableCellUpdated(i, 7);
-        });
-
-        forEachComponents((param, n) -> {
-            PdfReader reader = null;
-            Document document = null;
-            PdfCopy pdfCopy = null;
-            try {
-                JProgressBar progressBar = get(n, 6, JProgressBar.class);
-                JLabel label = get(n, 7, JLabel.class);
-                label.setText(I18n.get("pdf.status.splitting"));
-                String filePath = param.getFile().getAbsolutePath();
-                String parent = param.getFile().getParent();
-                document = new Document();
-                pdfCopy = new PdfCopy(document, new FileOutputStream(parent + File.separator + newFileName(param.getFile().getName())));
-                reader = new PdfReader(filePath);
-                int numberOfPages = reader.getNumberOfPages();
-                document.open();
-                String pageRange = param.getPageRange();
-                String[] split = pageRange.split("-");
-                for (int i = 1; i <= numberOfPages; i++) {
-                    if (Integer.valueOf(split[0]) <= i && i <= Integer.valueOf(split[1])) {
-                        if (param.getSplitType().canSplit(i, param.getRule())) {
-                            document.newPage();
-                            PdfImportedPage page = pdfCopy.getImportedPage(reader, i);
-                            pdfCopy.addPage(page);
-                        }
-                    }
-                    progressBar.setValue((int)((float) i / (float) numberOfPages * 100));
-                    progressBar.updateUI();
-                    model.fireTableDataChanged();
-                }
-                label.setText(I18n.get("pdf.status.completed"));
-                model.fireTableDataChanged();
-            } catch (Exception e) {
-                log.error("拆分文件出错！", e);
-            } finally {
-                if (null != document) {
-                    document.close();
-                }
-                if (null != pdfCopy) {
-                    pdfCopy.close();
-                }
-                if (null != reader) {
-                    reader.close();
-                }
-            }
-        });
-    }
-
-    private void asyncRun(Runnable runnable) {
-        ThreadUtil.execute(runnable);
-    }
-
-    private String newFileName(String fileName) {
-        String lowerCaseName = fileName.toLowerCase();
-        lowerCaseName = lowerCaseName.replace(".pdf", "");
-        return lowerCaseName + "_split.pdf";
-    }
-
-    private void forEachComponents(BiConsumer<PdfParam, Integer> consumer) {
-        for (int i = 0; i < this.components.size(); i++) {
-            Object[] objects = this.components.get(i);
-            Object obj = objects[8];
-            if (null == obj) {
-                continue;
-            }
-            PdfParam param = (PdfParam) obj;
-            if (param.isSplit) {
-                consumer.accept(param, i);
-            }
-        }
+            if(!PdfQueueUi.confirmOverwrite(jPanel,targets)) return;
+            for(int row:rows) {get(row,6,JProgressBar.class).setValue(0);get(row,7,JLabel.class).setText(I18n.get("pdf.status.notStarted"));}
+            String title=ToolWorkflowText.text("Split PDFs","拆分 PDF","PDF を分割");
+            LocalBatchDialog.run(jPanel,title,parts.stream().map(p->p.input().getFileName().toString()).toList(),(index,cancel,progress) -> {
+                var target=targets.get(index);
+                PdfBatchUtil.write(List.of(parts.get(index)),target,target.exists(),cancel,progress);
+                return LocalBatchDialog.Outcome.ok(0);
+            }, p -> {
+                int row=rows.get(p.index());
+                get(row,6,JProgressBar.class).setValue(p.percent());
+                get(row,7,JLabel.class).setText(p.outcome()==null?I18n.get("pdf.status.splitting"):p.outcome().success()?I18n.get("pdf.status.completed"):ToolWorkflowText.text("Failed","失败","失敗"));
+                model.fireTableRowsUpdated(row,row);
+            }, result -> {
+                for(int i=result.attempted();i<rows.size();i++) { int row=rows.get(i); get(row,7,JLabel.class).setText(ToolWorkflowText.text("Not completed","未完成","未完了")); model.fireTableRowsUpdated(row,row); }
+                LocalBatchDialog.showSummary(jPanel,title,result,parts.size());
+            });
+        } catch(Exception e) { showErrorText(e.getMessage()); }
     }
 
     public void startListener() {
-        startTask.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                super.mouseClicked(e);
-                startSplit();
-            }
-        });
+        startTask.addActionListener(e -> startSplit());
 
         newTask.addMouseListener(new MouseAdapter() {
             @Override
@@ -322,7 +201,7 @@ public class PDFSplitterListener {
                 tipsBuilder.append("<li>指定页：1;5;9;10</li>");
                 tipsBuilder.append("<li>范围与指定页(指定页与指定页，范围与范围)之间，需要用英文分号“;”隔开</li>");
                 tipsBuilder.append("</ul></p>");
-                tipsBuilder.append("<p>6. 拆分后的文件在源文件的同级目录下，后缀为“_split.pdf”。<br/>");
+                tipsBuilder.append("<p>6. 选择拆分输出文件夹，文件后缀为“_split.pdf”，覆盖前需确认。<br/>");
                 tipsBuilder.append("<p>7. 本功能仅支持未加密的PDF。<br/>");
 
                 dialog.setHtmlText(tipsBuilder.toString());

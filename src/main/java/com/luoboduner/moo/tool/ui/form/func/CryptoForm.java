@@ -13,6 +13,8 @@ import com.luoboduner.moo.tool.ui.Style;
 import com.luoboduner.moo.tool.ui.component.FuncHistoryPanel;
 import com.luoboduner.moo.tool.ui.listener.func.CryptoListener;
 import com.luoboduner.moo.tool.util.FuncHistorySupport;
+import com.luoboduner.moo.tool.util.AesGcmEnvelope;
+import com.luoboduner.moo.tool.util.PrivacyText;
 import com.luoboduner.moo.tool.util.I18nUiUtil;
 import com.luoboduner.moo.tool.util.UndoUtil;
 import org.apache.commons.lang3.StringUtils;
@@ -97,7 +99,10 @@ public class CryptoForm {
     private static final Log logger = LogFactory.get();
 
     private CryptoForm() {
-        UndoUtil.register(this);
+        // Do not retain previous passphrases, private keys or generated secrets in UndoManager.
+        for (javax.swing.text.JTextComponent editor : java.util.List.of(symTextAreaLeft, symTextAreaRight,
+                asymPubKeyTextArea, asymLeftTextArea, asymRightTextArea, digestContentTextArea,
+                digestResultTextArea, base64LeftTextArea, base64RightTextArea)) UndoUtil.register(editor);
     }
 
     public static CryptoForm getInstance() {
@@ -124,8 +129,6 @@ public class CryptoForm {
     }
 
     private void applyI18n() {
-        I18nUiUtil.setToolTip(symKeyTextField, "crypto.keyTip");
-
         I18nUiUtil.setTabTitle(tabbedPane1, 0, "crypto.tab.symmetric");
         I18nUiUtil.setTabTitle(tabbedPane1, 1, "crypto.tab.asymmetric");
         I18nUiUtil.setTabTitle(tabbedPane1, 2, "crypto.tab.digest");
@@ -192,6 +195,14 @@ public class CryptoForm {
                 cryptoForm.getTabbedPane1().setSelectedIndex(i);
                 break;
             }
+        }
+        if (operation.startsWith("Sym") && !cryptoForm.symEncryptButton.isEnabled()) return;
+        if (operation.startsWith("Sym") && history.getSummary() != null) {
+            String summary = history.getSummary();
+            if (summary.startsWith(AesGcmEnvelope.MODE)) cryptoForm.symTypeComboBox.setSelectedItem(AesGcmEnvelope.MODE);
+            else if (summary.startsWith("AES")) cryptoForm.symTypeComboBox.setSelectedItem("AES");
+            else if (summary.startsWith("DES")) cryptoForm.symTypeComboBox.setSelectedItem("DES");
+            else if (summary.startsWith("SM4")) cryptoForm.symTypeComboBox.setSelectedItem("SM4");
         }
         switch (operation) {
             case "SymEncrypt" -> {

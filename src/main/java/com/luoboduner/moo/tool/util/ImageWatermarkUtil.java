@@ -73,7 +73,9 @@ public class ImageWatermarkUtil {
         }
     }
 
-    public static WatermarkResult watermark(File sourceFile, WatermarkOptions options) {
+    public static WatermarkResult watermark(File sourceFile, WatermarkOptions options) { return watermark(sourceFile, options, () -> false); }
+
+    public static WatermarkResult watermark(File sourceFile, WatermarkOptions options, java.util.function.BooleanSupplier cancelled) {
         if (sourceFile == null || !sourceFile.isFile()) {
             return WatermarkResult.fail("源文件不存在");
         }
@@ -81,25 +83,24 @@ public class ImageWatermarkUtil {
             return WatermarkResult.fail("水印文字不能为空");
         }
         try {
-            BufferedImage image = ImageIO.read(sourceFile);
+            LocalFileCommit.checkCancelled(cancelled);
+            String format = resolveFormat(sourceFile);
+            File preferred = resolveOutputFile(sourceFile, format, options.getOutputMode());
+            String ext=FileUtil.extName(sourceFile).toLowerCase(java.util.Locale.ROOT);
+            if (options.getOutputMode() == OutputMode.OVERWRITE && (ext.equals(format) || "jpg".equals(format) && "jpeg".equals(ext))) preferred = sourceFile;
+            boolean overwrite = options.getOutputMode() == OutputMode.OVERWRITE && preferred.toPath().toAbsolutePath().normalize().equals(sourceFile.toPath().toAbsolutePath().normalize());
+            LocalFileCommit.Target target = overwrite ? LocalFileCommit.plan(preferred.toPath()) : LocalFileCommit.unique(preferred.toPath());
+            BufferedImage image = BoundedImageReader.read(sourceFile);
             if (image == null) {
                 return WatermarkResult.fail("无法读取图片");
             }
 
             BufferedImage watermarked = applyWatermark(image, options);
-            String format = resolveFormat(sourceFile);
-            File outputFile = resolveOutputFile(sourceFile, format, options.getOutputMode());
-
-            if (options.getOutputMode() == OutputMode.OVERWRITE && outputFile.exists()) {
-                File tempFile = FileUtil.file(outputFile.getParent(), outputFile.getName() + ".tmp");
-                writeImage(watermarked, tempFile, format);
-                FileUtil.move(tempFile, outputFile, true);
-            } else {
-                writeImage(watermarked, outputFile, format);
-            }
+            LocalFileCommit.write(target,overwrite,cancelled,temporary -> writeImage(watermarked, temporary.toFile(), format));
+            File outputFile=target.path().toFile();
 
             return WatermarkResult.ok(outputFile);
-        } catch (IOException e) {
+        } catch (java.util.concurrent.CancellationException e) { throw e; } catch (Exception e) {
             return WatermarkResult.fail(e.getMessage());
         }
     }

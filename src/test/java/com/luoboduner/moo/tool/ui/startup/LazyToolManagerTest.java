@@ -75,7 +75,7 @@ public class LazyToolManagerTest {
         t2.join();
 
         assertTrue(ready.await(5, TimeUnit.SECONDS));
-        assertEquals(ToolLoadState.READY, manager.stateOf("demo"));
+        awaitState("demo", ToolLoadState.READY, 5);
         assertEquals(1, loadCount.get());
         assertEquals(1, createCount.get());
     }
@@ -106,10 +106,10 @@ public class LazyToolManagerTest {
         }, container));
 
         manager.ensureInitialized("flaky");
-        awaitState(ToolLoadState.FAILED, 5);
+        awaitState("flaky", ToolLoadState.FAILED, 5);
         manager.retry("flaky");
         assertTrue(ready.await(5, TimeUnit.SECONDS));
-        assertEquals(ToolLoadState.READY, manager.stateOf("flaky"));
+        awaitState("flaky", ToolLoadState.READY, 5);
         assertEquals(2, attempts.get());
     }
 
@@ -142,16 +142,17 @@ public class LazyToolManagerTest {
         assertTrue(ready.await(5, TimeUnit.SECONDS));
         assertFalse(loadOnEdt.get());
         assertTrue(bindOnEdt.get());
+        awaitState("thread-check", ToolLoadState.READY, 5);
     }
 
-    private void awaitState(ToolLoadState expected, int seconds) throws InterruptedException {
+    private void awaitState(String id, ToolLoadState expected, int seconds) throws InterruptedException {
         long deadline = System.currentTimeMillis() + seconds * 1000L;
         while (System.currentTimeMillis() < deadline) {
-            if (manager.stateOf("flaky") == expected) {
+            if (manager.stateOf(id) == expected) {
                 return;
             }
             Thread.sleep(20);
         }
-        assertEquals(expected, manager.stateOf("flaky"));
+        assertEquals(expected, manager.stateOf(id));
     }
 }

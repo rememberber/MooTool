@@ -1,30 +1,28 @@
 package com.luoboduner.moo.tool.ui.startup;
 
-import cn.hutool.http.HttpUtil;
 import com.alibaba.fastjson2.JSON;
-import com.google.common.base.Strings;
 import com.luoboduner.moo.tool.bean.ContributorInfo;
 import com.luoboduner.moo.tool.ui.UiConsts;
-import com.luoboduner.moo.tool.util.ImageDisplayUtil;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
+import java.net.HttpURLConnection;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * About 页后台加载：贡献者列表与头像预解码。
- */
+/** Offline-first Home data; online content is loaded only on a user request, never on the EDT. */
 @Slf4j
 @Getter
 public final class AboutLoadData {
-
     private final ContributorInfo contributorInfo;
     private final Map<String, BufferedImage> avatarsByName;
 
@@ -35,70 +33,94 @@ public final class AboutLoadData {
 
     public static AboutLoadData loadInitial() {
         EdtGuard.assertNotEdt();
-        ContributorInfo info = fetchContributorInfo();
+        try (InputStream in = AboutLoadData.class.getResourceAsStream("/contributor.json")) {
+            if (in != null) return new AboutLoadData(parseContributorInfo(
+                    new String(in.readNBytes(256 * 1024), StandardCharsets.UTF_8)), Map.of());
+        } catch (Exception e) {
+            log.warn("Bundled contributor list unavailable");
+        }
+        return new AboutLoadData(null, Map.of());
+    }
+
+    public static AboutLoadData refreshOnline() throws IOException {
+        EdtGuard.assertNotEdt();
+        ContributorInfo info = parseContributorInfo(new String(
+                fetch(UiConsts.CONTRIBUTOR_URL, 256 * 1024), StandardCharsets.UTF_8));
+        if (info == null) throw new IOException("Empty contributor list");
         Map<String, BufferedImage> avatars = new LinkedHashMap<>();
-        if (info != null && info.getContributorList() != null) {
-            for (ContributorInfo.Contributor contributor : info.getContributorList()) {
-                if (contributor == null || Strings.isNullOrEmpty(contributor.getName())
-                        || Strings.isNullOrEmpty(contributor.getAvatarUrl())) {
-                    continue;
-                }
-                try {
-                    BufferedImage avatar = ImageDisplayUtil.readImage(new URL(contributor.getAvatarUrl()));
-                    if (avatar != null) {
-                        avatars.put(contributor.getName(), avatar);
-                    }
-                } catch (Exception e) {
-                    log.warn("预加载贡献者 {} 头像失败", contributor.getName(), e);
-                }
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(12);
+        for (ContributorInfo.Contributor entry : info.getContributorList()) {
+            if (System.nanoTime() > deadline || Thread.currentThread().isInterrupted()) break;
+            if (entry == null || entry.getName() == null || entry.getAvatarUrl() == null) continue;
+            try {
+                BufferedImage avatar = readRemoteImage(entry.getAvatarUrl());
+                if (avatar != null) avatars.put(entry.getName(), avatar);
+            } catch (Exception ignored) {
+                // A missing avatar does not affect the contributor list.
             }
         }
         return new AboutLoadData(info, avatars);
     }
 
     public List<ContributorInfo.Contributor> contributors() {
-        if (contributorInfo == null || contributorInfo.getContributorList() == null) {
-            return List.of();
-        }
-        return new ArrayList<>(contributorInfo.getContributorList());
-    }
-
-    private static ContributorInfo fetchContributorInfo() {
-        try {
-            String remoteContent = HttpUtil.get(UiConsts.CONTRIBUTOR_URL, 10000);
-            ContributorInfo remoteInfo = parseContributorInfo(remoteContent);
-            if (remoteInfo != null) {
-                return remoteInfo;
-            }
-        } catch (Exception e) {
-            log.warn("远程获取贡献者列表失败，尝试使用内置数据", e);
-        }
-        try {
-            return parseContributorInfo(readBundledContributorJson());
-        } catch (Exception e) {
-            log.error("读取内置贡献者列表失败", e);
-            return null;
-        }
+        if (contributorInfo == null || contributorInfo.getContributorList() == null) return List.of();
+        return contributorInfo.getContributorList().stream().filter(java.util.Objects::nonNull).limit(100).toList();
     }
 
     private static ContributorInfo parseContributorInfo(String content) {
-        if (Strings.isNullOrEmpty(content)) {
-            return null;
-        }
-        ContributorInfo contributorInfo = JSON.parseObject(content, ContributorInfo.class);
-        if (contributorInfo == null || contributorInfo.getContributorList() == null
-                || contributorInfo.getContributorList().isEmpty()) {
-            return null;
-        }
-        return contributorInfo;
+        ContributorInfo info = JSON.parseObject(content, ContributorInfo.class);
+        return info == null || info.getContributorList() == null || info.getContributorList().isEmpty() ? null : info;
     }
 
-    private static String readBundledContributorJson() throws Exception {
-        try (InputStream in = AboutLoadData.class.getResourceAsStream("/contributor.json")) {
-            if (in == null) {
-                return null;
+    public static byte[] fetch(String url, int limit) throws IOException {
+        EdtGuard.assertNotEdt();
+        URI uri = URI.create(url);
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null ||
+                uri.getUserInfo() != null || (uri.getPort() != -1 && uri.getPort() != 443)
+                || !java.util.Set.of("raw.githubusercontent.com", "avatars.githubusercontent.com",
+                     "foruda.gitee.com").contains(uri.getHost().toLowerCase(java.util.Locale.ROOT))) {
+            throw new IOException("Unsupported online content host");
+        }
+        HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(2500);
+        connection.setReadTimeout(2500);
+        try {
+            if (connection.getResponseCode() != 200) throw new IOException("Online content unavailable");
+            long length = connection.getContentLengthLong();
+            if (length > limit) throw new IOException("Online content too large");
+            try (InputStream in = connection.getInputStream();
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(4);
+                byte[] buffer = new byte[8192];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    if (System.nanoTime() > deadline || Thread.currentThread().isInterrupted() ||
+                            out.size() + n > limit) throw new IOException("Online content limit exceeded");
+                    out.write(buffer, 0, n);
+                }
+                return out.toByteArray();
             }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    public static BufferedImage readRemoteImage(String url) throws IOException {
+        byte[] bytes = fetch(url, 1024 * 1024);
+        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            if (in == null) return null;
+            var readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return null;
+            var reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
+                if (pixels <= 0 || pixels > 2_000_000) return null;
+                return reader.read(0);
+            } finally {
+                reader.dispose();
+            }
         }
     }
 }

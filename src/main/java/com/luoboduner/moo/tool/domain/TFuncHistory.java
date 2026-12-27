@@ -15,6 +15,9 @@ public class TFuncHistory {
     private String extraData;
 
     private String createTime;
+    private boolean oversized;
+    public boolean isOversized() { return oversized; }
+    public void setOversized(boolean oversized) { this.oversized = oversized; }
 
     public Integer getId() {
         return id;

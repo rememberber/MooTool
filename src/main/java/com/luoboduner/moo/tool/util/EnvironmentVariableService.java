@@ -1,5 +1,7 @@
 package com.luoboduner.moo.tool.util;
 
+import static com.luoboduner.moo.tool.util.DataSafetyText.tr;
+
 import com.sun.jna.platform.win32.Advapi32Util;
 import com.sun.jna.platform.win32.WinReg;
 
@@ -75,6 +77,41 @@ public final class EnvironmentVariableService {
         writeUnix(scope, key, null);
     }
 
+    public static boolean sensitive(String key,String value) {
+        return key.toUpperCase(java.util.Locale.ROOT).matches(".*(SECRET|TOKEN|PASS|PWD|CREDENTIAL|PRIVATE[_ .-]?KEY|API[_ .-]?KEY|ACCESS[_ .-]?KEY|AUTH|COOKIE|SESSION|CERTIFICATE).*$")
+                || value.matches("(?s).*://[^/\\s]+:[^/\\s]+@.*") || value.contains("-----BEGIN PRIVATE KEY-----");
+    }
+    public static String display(String key,String value,boolean reveal) {return !reveal&&sensitive(key,value)?"••••••••":value;}
+    public static String redactedExport(String key) {return key+"=[REDACTED]";}
+    public static String valueOf(Scope scope,String key)throws IOException {return list(scope).stream().filter(e->SystemUtil.isWindowsOs()?e.key().equalsIgnoreCase(key):e.key().equals(key)).findFirst().map(Entry::value).orElse(null);}
+    /** A reviewed change is rejected if the target changed after preview. Rollback data is private and local. */
+    public static synchronized Path applyReviewed(Scope scope,String key,String expected,String value)throws IOException {
+        requirePersistentScope(scope);validateKey(key);if(value!=null)validate(key,value);
+        if(!java.util.Objects.equals(valueOf(scope,key),expected))throw new IOException("Environment changed; review again");
+        Path folder=DataBackupService.privateDirectory(Path.of(SystemUtil.CONFIG_HOME,"environment-backups"),"change-");
+        java.util.Properties saved=new java.util.Properties();saved.setProperty("scope",scope.name());saved.setProperty("key",key);saved.setProperty("previousPresent",Boolean.toString(expected!=null));if(expected!=null)saved.setProperty("previous",expected);saved.setProperty("nextPresent",Boolean.toString(value!=null));if(value!=null)saved.setProperty("nextDigest",valueDigest(value));
+        Path metadata=folder.resolve("change.properties");try(var out=Files.newOutputStream(metadata)){saved.store(out,"Private environment rollback");}
+        try { if(value==null)delete(scope,key);else set(scope,key,value);if(!java.util.Objects.equals(valueOf(scope,key),value))throw new IOException("Environment verification failed"); }
+        catch(IOException|RuntimeException failure){try{if(!java.util.Objects.equals(valueOf(scope,key),expected)){if(expected==null)delete(scope,key);else set(scope,key,expected);}}catch(Exception rollback){failure.addSuppressed(rollback);}throw new IOException("Environment update failed; private rollback backup retained",failure);}
+        return metadata;
+    }
+    public static synchronized Path rollbackReviewed(Path metadata)throws IOException {
+        java.util.Properties saved=loadBackup(metadata);
+        Scope scope=Scope.valueOf(saved.getProperty("scope"));String key=saved.getProperty("key");
+        String current=valueOf(scope,key);boolean nextPresent=Boolean.parseBoolean(saved.getProperty("nextPresent"));
+        if(nextPresent!=(current!=null)||nextPresent&&!valueDigest(current).equals(saved.getProperty("nextDigest")))throw new IOException("Environment changed after the saved operation; review again");
+        String old=Boolean.parseBoolean(saved.getProperty("previousPresent"))?saved.getProperty("previous"):null;
+        return applyReviewed(scope,key,current,old);
+    }
+
+    private static java.util.Properties loadBackup(Path metadata)throws IOException {
+        Path root=Path.of(SystemUtil.CONFIG_HOME,"environment-backups").toRealPath();Path file=metadata.toRealPath();
+        if(!file.startsWith(root)||!file.getFileName().toString().equals("change.properties")||!Files.isRegularFile(file)||Files.size(file)>256*1024)throw new IOException("Select a MooTool environment rollback backup");
+        java.util.Properties props=new java.util.Properties();try(var in=Files.newInputStream(file)){props.load(in);}validateKey(props.getProperty("key"));requirePersistentScope(Scope.valueOf(props.getProperty("scope")));return props;
+    }
+    public static String previewRollback(Path metadata)throws IOException {var props=loadBackup(metadata);return props.getProperty("scope")+" · "+props.getProperty("key")+" · "+(Boolean.parseBoolean(props.getProperty("previousPresent"))?tr("restore previous value","恢复原值","以前の値を復元"):tr("remove variable","删除变量","変数を削除"));}
+    private static String valueDigest(String value){try{return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
+
     public static boolean supportsDirectModification() {
         return SystemUtil.isWindowsOs() || SystemUtil.isMacOs() || SystemUtil.isLinuxOs();
     }
@@ -139,7 +176,8 @@ public final class EnvironmentVariableService {
         String updated = updateEnvironmentContent(current, key, value, shellExport);
         if (scope == Scope.USER) {
             Files.createDirectories(destination.getParent());
-            Files.writeString(destination, updated, StandardCharsets.UTF_8);
+            Path temp=Files.createTempFile(destination.getParent(),".environment-",".tmp");
+            try{Files.writeString(temp,updated,StandardCharsets.UTF_8);DataBackupService.restrict(temp);Files.move(temp,destination,java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);}finally{Files.deleteIfExists(temp);}
             ensureUserProfileSources(destination);
             applyToCurrentMacSession(key, value);
             return;

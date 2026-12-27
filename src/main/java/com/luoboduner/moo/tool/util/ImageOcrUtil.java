@@ -99,7 +99,7 @@ public class ImageOcrUtil {
         }
         File tempFile = null;
         try {
-            BufferedImage image = ImageIO.read(imageFile);
+            BufferedImage image = BoundedImageReader.read(imageFile);
             if (image == null) {
                 return OcrResult.fail("无法读取图片");
             }

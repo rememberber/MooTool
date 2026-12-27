@@ -18,7 +18,9 @@ public final class UiTaskCoalescer {
         if (!queued.compareAndSet(false, true)) {
             return;
         }
-        EdtGuard.runOnEdt(() -> {
+        // Always defer, including requests made from the EDT. This coalesces a burst
+        // in the same event turn and prevents recursive refresh during refresh.
+        javax.swing.SwingUtilities.invokeLater(() -> {
             // 在刷新开始前清除标记，刷新期间的新请求可再排一次。
             queued.set(false);
             refresh.run();

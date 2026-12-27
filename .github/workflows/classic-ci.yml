@@ -1,0 +1,55 @@
+name: MooTool Classic CI
+on:
+  push:
+    branches: [master, main, develop]
+    paths:
+      - 'src/**'
+      - 'pom.xml'
+      - 'scripts/classic_ui_smoke.py'
+      - 'scripts/test_classic_update_package.py'
+      - 'scripts/test_manage_releases.py'
+      - '.github/workflows/classic-ci.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'pom.xml'
+      - 'scripts/classic_ui_smoke.py'
+      - '.github/workflows/classic-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: classic-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  classic:
+    name: Classic test + UI (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test Java modules and signed updater
+        run: mvn --batch-mode --no-transfer-progress test
+      - name: Test release tooling
+        run: python -m unittest scripts.test_manage_releases scripts.test_classic_update_package
+      - name: Resolve test runtime classpath
+        run: mvn --batch-mode --no-transfer-progress dependency:build-classpath "-Dmdep.outputFile=target/classic-ui-classpath.txt" "-Dmdep.includeScope=test"
+      - name: Native UI on virtual Linux display
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1440x900x24" python scripts/classic_ui_smoke.py
+      - name: Native UI
+        if: runner.os != 'Linux'
+        run: python scripts/classic_ui_smoke.py

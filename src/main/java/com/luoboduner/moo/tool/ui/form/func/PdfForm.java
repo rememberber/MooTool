@@ -306,20 +306,18 @@ public class PdfForm {
 
         @Override
         public Object getValueAt(int rowIndex, int columnIndex) {
-            if (comps.isEmpty() || comps.size() <= rowIndex) {
-                comps.add(newRow());
-            }
+            while (comps.size() <= rowIndex) comps.add(newRow());
             return comps.get(rowIndex)[columnIndex];
         }
 
         public void add() {
-            if (count >= maxRow) {
+            if (rowCount >= maxRow) {
                 MsgUtil.show(taskPane, I18n.get("msg.pdfMaxTasks"), "common.warning", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            rowCount++;
-            getComps().add(newRow());
-            this.fireTableRowsUpdated(count - 1, count - 1);
+            int index = rowCount++;
+            while (comps.size() <= index) comps.add(newRow());
+            fireTableRowsInserted(index,index);
         }
 
         protected List<Object[]> getComps() {
@@ -417,6 +415,8 @@ public class PdfForm {
             @Override
             public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
                 JTextField textField = (JTextField) value;
+                if (textField.getClientProperty("pdf.editor.listener") != null) return textField;
+                textField.putClientProperty("pdf.editor.listener", Boolean.TRUE);
                 textField.getDocument().addDocumentListener(new DocumentListener() {
                     @Override
                     public void insertUpdate(DocumentEvent e) {
@@ -444,6 +444,8 @@ public class PdfForm {
             @Override
             public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
                 JComboBox comboBox = (JComboBox) value;
+                if (comboBox.getClientProperty("pdf.editor.listener") != null) return comboBox;
+                comboBox.putClientProperty("pdf.editor.listener", Boolean.TRUE);
                 comboBox.addItemListener(new ItemListener() {
                     @Override
                     public void itemStateChanged(ItemEvent e) {

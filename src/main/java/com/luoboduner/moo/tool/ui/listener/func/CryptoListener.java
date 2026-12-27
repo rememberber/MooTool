@@ -6,7 +6,6 @@ import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.swing.clipboard.ClipboardUtil;
 import cn.hutool.core.util.CharsetUtil;
 import cn.hutool.core.util.IdUtil;
-import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.SecureUtil;
 import cn.hutool.crypto.SmUtil;
@@ -27,10 +26,14 @@ import com.luoboduner.moo.tool.App;
 import com.luoboduner.moo.tool.ui.FuncConsts;
 import com.luoboduner.moo.tool.ui.form.func.CryptoForm;
 import com.luoboduner.moo.tool.util.AlertUtil;
+import com.luoboduner.moo.tool.util.AesGcmEnvelope;
+import com.luoboduner.moo.tool.util.SecureRandomValues;
+import com.luoboduner.moo.tool.util.PrivacyText;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import com.luoboduner.moo.tool.util.FuncHistoryUtil;
 import com.luoboduner.moo.tool.util.MsgUtil;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.exception.ExceptionUtils;
 
 import javax.swing.*;
 import java.io.File;
@@ -47,76 +50,11 @@ import java.security.KeyPair;
 public class CryptoListener {
     private static final Log logger = LogFactory.get();
 
-    private final static String RANDOM_BASE_STRING = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890`~!@#$%^&*()_+-=[]{};':,./<>?";
 
     public static void addListeners() {
         CryptoForm cryptoForm = CryptoForm.getInstance();
-        // 对称-加密按钮
-        cryptoForm.getSymEncryptButton().addActionListener(e -> {
-            try {
-                String symType = (String) cryptoForm.getSymTypeComboBox().getSelectedItem();
-                String content = cryptoForm.getSymTextAreaLeft().getText();
-                String key = cryptoForm.getSymKeyTextField().getText();
-                String encryptHex = null;
-
-                if ("AES".equals(symType)) {
-                    byte[] generatedKey = SecureUtil.generateKey(SymmetricAlgorithm.AES.getValue(), key.getBytes()).getEncoded();
-
-                    AES aes = SecureUtil.aes(generatedKey);
-                    encryptHex = aes.encryptHex(content);
-                } else if ("DES".equals(symType)) {
-                    byte[] generatedKey = SecureUtil.generateKey(SymmetricAlgorithm.DES.getValue(), key.getBytes()).getEncoded();
-
-                    DES des = SecureUtil.des(generatedKey);
-                    encryptHex = des.encryptHex(content);
-                } else if ("SM4".equals(symType)) {
-                    byte[] generatedKey = SecureUtil.generateKey("SM4", key.getBytes()).getEncoded();
-
-                    SM4 sm4 = SmUtil.sm4(generatedKey);
-                    encryptHex = sm4.encryptHex(content);
-                }
-                if (encryptHex != null) {
-                    cryptoForm.getSymTextAreaRight().setText(encryptHex);
-                    saveCryptoHistory("对称加密", "SymEncrypt", content, encryptHex, symType + " 加密");
-                }
-            } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
-            }
-        });
-
-        // 对称-解密按钮
-        cryptoForm.getSymDecryptButton().addActionListener(e -> {
-            try {
-                String symType = (String) cryptoForm.getSymTypeComboBox().getSelectedItem();
-                String content = cryptoForm.getSymTextAreaRight().getText();
-                String key = cryptoForm.getSymKeyTextField().getText();
-                String decryptStr = null;
-                if ("AES".equals(symType)) {
-                    byte[] generatedKey = SecureUtil.generateKey(SymmetricAlgorithm.AES.getValue(), key.getBytes()).getEncoded();
-
-                    AES aes = SecureUtil.aes(generatedKey);
-                    decryptStr = aes.decryptStr(content);
-                } else if ("DES".equals(symType)) {
-                    byte[] generatedKey = SecureUtil.generateKey(SymmetricAlgorithm.DES.getValue(), key.getBytes()).getEncoded();
-
-                    DES des = SecureUtil.des(generatedKey);
-                    decryptStr = des.decryptStr(content);
-                } else if ("SM4".equals(symType)) {
-                    byte[] generatedKey = SecureUtil.generateKey("SM4", key.getBytes()).getEncoded();
-
-                    SM4 sm4 = SmUtil.sm4(generatedKey);
-                    decryptStr = sm4.decryptStr(content);
-                }
-                if (decryptStr != null) {
-                    cryptoForm.getSymTextAreaLeft().setText(decryptStr);
-                    saveCryptoHistory("对称加密", "SymDecrypt", content, decryptStr, symType + " 解密");
-                }
-            } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.decryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
-            }
-        });
+        cryptoForm.getSymEncryptButton().addActionListener(e -> runSymmetric(cryptoForm, true));
+        cryptoForm.getSymDecryptButton().addActionListener(e -> runSymmetric(cryptoForm, false));
 
         // 文本摘要加密
         cryptoForm.getDigestTextButton().addActionListener(e -> {
@@ -150,8 +88,8 @@ public class CryptoListener {
                 cryptoForm.getDigestResultTextArea().setText(digestResult);
                 saveCryptoHistory("摘要", "DigestText", digestContent, digestResult, digestType + " 摘要");
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -188,8 +126,8 @@ public class CryptoListener {
                 App.config.setDigestFilePath(filePath);
                 App.config.save();
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -213,34 +151,31 @@ public class CryptoListener {
         cryptoForm.getGenerateUuidButton().addActionListener(e -> {
             String randomUUID = IdUtil.randomUUID();
             cryptoForm.getUuidTextField().setText(randomUUID);
-            saveCryptoHistory("随机", "RandomUuid", "", randomUUID, "UUID");
         });
 
         cryptoForm.getGenerateRandomNumButton().addActionListener(e -> {
             try {
                 int digit = Integer.parseInt(cryptoForm.getRandomNumDigitTextField().getText().trim());
-                String randomNumbers = RandomUtil.randomNumbers(digit);
+                String randomNumbers = SecureRandomValues.numbers(digit);
                 cryptoForm.getRandomNumTextField().setText(randomNumbers);
                 App.config.setRandomNumDigit(digit);
                 App.config.save();
-                saveCryptoHistory("随机", "RandomNum", String.valueOf(digit), randomNumbers, digit + "位随机数");
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
         cryptoForm.getGenerateRadomStringButton().addActionListener(e -> {
             try {
                 int digit = Integer.parseInt(cryptoForm.getRandomStringDigitTextField().getText().trim());
-                String randomString = RandomUtil.randomString(RandomUtil.BASE_NUMBER + RandomUtil.BASE_CHAR + RandomUtil.BASE_CHAR.toUpperCase(), digit);
+                String randomString = SecureRandomValues.alphanumeric(digit);
                 cryptoForm.getRandomStringTextField().setText(randomString);
                 App.config.setRandomStringDigit(digit);
                 App.config.save();
-                saveCryptoHistory("随机", "RandomString", String.valueOf(digit), randomString, digit + "位随机串");
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -255,14 +190,13 @@ public class CryptoListener {
         cryptoForm.getGenerateRandomPasswordButton().addActionListener(e -> {
             try {
                 int digit = Integer.parseInt(cryptoForm.getRandomPasswordDigitTextField().getText().trim());
-                String randomPassword = RandomUtil.randomString(RANDOM_BASE_STRING, digit);
+                String randomPassword = SecureRandomValues.password(digit);
                 cryptoForm.getRandomPasswordTextField().setText(randomPassword);
                 App.config.setRandomPasswordDigit(digit);
                 App.config.save();
-                saveCryptoHistory("随机", "RandomPassword", String.valueOf(digit), randomPassword, digit + "位随机密码");
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -271,7 +205,7 @@ public class CryptoListener {
                 ClipboardUtil.setStr(cryptoForm.getUuidTextField().getText());
                 AlertUtil.buttonInfo(cryptoForm.getCopyUuidButton(), "复制", "已复制", 2000);
             } catch (Exception e1) {
-                logger.error(e1);
+                logger.warn("Crypto clipboard operation failed: {}", e1.getClass().getSimpleName());
             }
         });
 
@@ -280,7 +214,7 @@ public class CryptoListener {
                 ClipboardUtil.setStr(cryptoForm.getRandomNumTextField().getText());
                 AlertUtil.buttonInfo(cryptoForm.getCopyRandomNumButton(), "复制", "已复制", 2000);
             } catch (Exception e1) {
-                logger.error(e1);
+                logger.warn("Crypto clipboard operation failed: {}", e1.getClass().getSimpleName());
             }
         });
 
@@ -289,7 +223,7 @@ public class CryptoListener {
                 ClipboardUtil.setStr(cryptoForm.getRandomStringTextField().getText());
                 AlertUtil.buttonInfo(cryptoForm.getCopyRadomStringButton(), "复制", "已复制", 2000);
             } catch (Exception e1) {
-                logger.error(e1);
+                logger.warn("Crypto clipboard operation failed: {}", e1.getClass().getSimpleName());
             }
         });
 
@@ -298,7 +232,7 @@ public class CryptoListener {
                 ClipboardUtil.setStr(cryptoForm.getRandomPasswordTextField().getText());
                 AlertUtil.buttonInfo(cryptoForm.getCopyRandomPasswordButton(), "复制", "已复制", 2000);
             } catch (Exception e1) {
-                logger.error(e1);
+                logger.warn("Crypto clipboard operation failed: {}", e1.getClass().getSimpleName());
             }
         });
 
@@ -326,8 +260,8 @@ public class CryptoListener {
                 cryptoForm.getAsymPrivateKeyTextArea().setText(privateKeyStr);
                 cryptoForm.getAsymPrivateKeyTextArea().setCaretPosition(0);
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -350,8 +284,8 @@ public class CryptoListener {
                 cryptoForm.getAsymRightTextArea().setCaretPosition(0);
                 saveCryptoHistory("非对称加密", "AsymEncryptPub", toEncryptStr, encryptStr, asymType + " 公钥加密");
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -374,8 +308,8 @@ public class CryptoListener {
                 cryptoForm.getAsymLeftTextArea().setCaretPosition(0);
                 saveCryptoHistory("非对称加密", "AsymDecryptPri", toDecryptStr, decryptStr, asymType + " 私钥解密");
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.decryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.decryptFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -397,8 +331,8 @@ public class CryptoListener {
                 cryptoForm.getAsymRightTextArea().setText(encryptStr);
                 cryptoForm.getAsymRightTextArea().setCaretPosition(0);
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -420,8 +354,8 @@ public class CryptoListener {
                 cryptoForm.getAsymLeftTextArea().setText(decryptStr);
                 cryptoForm.getAsymLeftTextArea().setCaretPosition(0);
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.decryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.decryptFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -440,8 +374,8 @@ public class CryptoListener {
                 cryptoForm.getAsymRightTextArea().setText(signStr);
                 cryptoForm.getAsymRightTextArea().setCaretPosition(0);
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.signFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.signFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -464,8 +398,8 @@ public class CryptoListener {
                     MsgUtil.error(App.mainFrame, "msg.verifyFailedResult");
                 }
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.verifyFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.verifyFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -485,8 +419,8 @@ public class CryptoListener {
                 cryptoForm.getBase64RightTextArea().setCaretPosition(0);
                 saveCryptoHistory("Base64", "Base64Encode", text, encode, type + " 编码");
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.encryptFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
 
@@ -506,14 +440,95 @@ public class CryptoListener {
                 cryptoForm.getBase64LeftTextArea().setCaretPosition(0);
                 saveCryptoHistory("Base64", "Base64Decode", text, decode, type + " 解码");
             } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.decryptFailed", ex.getMessage());
-                logger.error(ExceptionUtils.getStackTrace(ex));
+                MsgUtil.errorWithDetail(App.mainFrame, "msg.decryptFailed", safeError(ex));
+                logger.warn("Crypto operation failed: {}", ex.getClass().getSimpleName());
             }
         });
     }
 
+    private static String safeError(Exception ex) {
+        return ex.getClass().getSimpleName() + ": " + PrivacyText.text("Check the input, format and algorithm.",
+                "请检查输入、格式及所选算法。", "入力、形式、アルゴリズムを確認してください。");
+    }
+
+    private static void runSymmetric(CryptoForm form, boolean encrypt) {
+        String mode = (String) form.getSymTypeComboBox().getSelectedItem();
+        String content = encrypt ? form.getSymTextAreaLeft().getText() : form.getSymTextAreaRight().getText();
+        char[] passphrase = form.getSymKeyTextField().getText().toCharArray();
+        if (content.length() > 8 * 1024 * 1024 || passphrase.length > 4096) {
+            Arrays.fill(passphrase, '\0');
+            MsgUtil.errorWithDetail(App.mainFrame, encrypt ? "msg.encryptFailed" : "msg.decryptFailed",
+                    PrivacyText.text("Input or key exceeds the size limit.", "输入或密钥超过大小限制。", "入力または鍵がサイズ制限を超えています。"));
+            return;
+        }
+        if (passphrase.length == 0) {
+            Arrays.fill(passphrase, '\0');
+            MsgUtil.errorWithDetail(App.mainFrame, encrypt ? "msg.encryptFailed" : "msg.decryptFailed",
+                    PrivacyText.text("Enter a passphrase or key.", "请输入口令或密钥。", "パスフレーズまたは鍵を入力してください。"));
+            return;
+        }
+        form.getSymDecryptButton().setEnabled(false);
+        form.getSymEncryptButton().setEnabled(false);
+        form.getSymTypeComboBox().setEnabled(false);
+        form.getSymKeyTextField().setEditable(false);
+        form.getSymTextAreaLeft().setEditable(false);
+        form.getSymTextAreaRight().setEditable(false);
+        new SwingWorker<String, Void>() {
+            @Override protected String doInBackground() throws Exception {
+                try {
+                    if (AesGcmEnvelope.MODE.equals(mode))
+                        return encrypt ? AesGcmEnvelope.encrypt(content, passphrase) : AesGcmEnvelope.decrypt(content, passphrase);
+                    // Compatibility modes retain the original Hutool key behavior;
+                    // they are explicitly labelled legacy and are not authenticated.
+                    String legacy = mode == null ? "" : mode.split(" ", 2)[0];
+                    byte[] key = new String(passphrase).getBytes(StandardCharsets.UTF_8);
+                    try {
+                        return switch (legacy) {
+                            case "AES" -> {
+                                byte[] generated = SecureUtil.generateKey(SymmetricAlgorithm.AES.getValue(), key).getEncoded();
+                                try { AES aes = SecureUtil.aes(generated); yield encrypt ? aes.encryptHex(content) : aes.decryptStr(content); }
+                                finally { Arrays.fill(generated, (byte) 0); }
+                            }
+                            case "DES" -> {
+                                byte[] generated = SecureUtil.generateKey(SymmetricAlgorithm.DES.getValue(), key).getEncoded();
+                                try { DES des = SecureUtil.des(generated); yield encrypt ? des.encryptHex(content) : des.decryptStr(content); }
+                                finally { Arrays.fill(generated, (byte) 0); }
+                            }
+                            case "SM4" -> {
+                                byte[] generated = SecureUtil.generateKey("SM4", key).getEncoded();
+                                try { SM4 sm4 = SmUtil.sm4(generated); yield encrypt ? sm4.encryptHex(content) : sm4.decryptStr(content); }
+                                finally { Arrays.fill(generated, (byte) 0); }
+                            }
+                            default -> throw new IllegalArgumentException("Unsupported algorithm");
+                        };
+                    } finally { Arrays.fill(key, (byte) 0); }
+                } finally { Arrays.fill(passphrase, '\0'); }
+            }
+            @Override protected void done() {
+                try {
+                    String result = get();
+                    JTextArea destination = encrypt ? form.getSymTextAreaRight() : form.getSymTextAreaLeft();
+                    destination.setText(result);
+                    destination.setCaretPosition(0);
+                    saveCryptoHistory("对称加密", encrypt ? "SymEncrypt" : "SymDecrypt", content, result, mode + (encrypt ? " 加密" : " 解密"));
+                } catch (Exception failure) {
+                    MsgUtil.errorWithDetail(App.mainFrame, encrypt ? "msg.encryptFailed" : "msg.decryptFailed",
+                            PrivacyText.text("Check the passphrase, algorithm or envelope. No partial plaintext is returned.",
+                                    "请检查口令、算法或密文信封；验证失败时不会输出部分明文。", "パスフレーズ、アルゴリズム、形式を確認してください。検証失敗時は平文を出力しません。"));
+                } finally {
+                    form.getSymDecryptButton().setEnabled(true);
+                    form.getSymEncryptButton().setEnabled(true);
+                    form.getSymTypeComboBox().setEnabled(true);
+                    form.getSymKeyTextField().setEditable(true);
+                    form.getSymTextAreaLeft().setEditable(true);
+                    form.getSymTextAreaRight().setEditable(true);
+                }
+            }
+        }.execute();
+    }
+
     private static void saveCryptoHistory(String tab, String operation, String input, String output, String summary) {
-        if (StringUtils.isAllBlank(input, output)) {
+        if (operation.startsWith("Random") || StringUtils.isAllBlank(input, output)) {
             return;
         }
         FuncHistoryUtil.save(FuncConsts.CRYPTO, summary, input, output, tab + "|" + operation);

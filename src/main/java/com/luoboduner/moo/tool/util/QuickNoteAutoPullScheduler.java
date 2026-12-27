@@ -89,10 +89,10 @@ public final class QuickNoteAutoPullScheduler {
                     QuickNoteGitPullResult result = get();
                     QuickNoteVaultRefreshCoordinator.refreshAfterPull(result);
                     if (!result.isSuccess() && StringUtils.isNotBlank(result.getMessage())) {
-                        log.debug("Auto git pull skipped: {}", result.getMessage());
+                        log.debug("Auto git pull skipped: {}", result.getClass().getSimpleName());
                     }
                 } catch (Exception ex) {
-                    log.debug("Auto git pull failed: {}", ex.getMessage());
+                    log.debug("Auto git pull failed: {}", ex.getClass().getSimpleName());
                 }
             }
         }.execute();

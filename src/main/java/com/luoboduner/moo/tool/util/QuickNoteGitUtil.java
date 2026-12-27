@@ -64,7 +64,7 @@ public final class QuickNoteGitUtil {
             runGit(vaultDir, 60, "add", "-A");
             commit(vaultDir, "Initial quick note vault setup");
         } catch (Exception e) {
-            log.warn("Init git repo failed: {}", e.getMessage());
+            log.warn("Init git repo failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -84,7 +84,7 @@ public final class QuickNoteGitUtil {
             }
             return GitCommandResult.failure(result.combinedOutput());
         } catch (Exception e) {
-            log.debug("Git commit skipped: {}", e.getMessage());
+            log.debug("Git commit skipped: {}", e.getClass().getSimpleName());
             return GitCommandResult.failure(e.getMessage());
         }
     }
@@ -121,7 +121,7 @@ public final class QuickNoteGitUtil {
                         mapStatusLabel(statusCode)));
             }
         } catch (Exception e) {
-            log.debug("Git status failed: {}", e.getMessage());
+            log.debug("Git status failed: {}", e.getClass().getSimpleName());
         }
         return modified;
     }
@@ -179,7 +179,7 @@ public final class QuickNoteGitUtil {
             }
             return result.stdout();
         } catch (Exception e) {
-            log.debug("Read git blob failed: {}", e.getMessage());
+            log.debug("Read git blob failed: {}", e.getClass().getSimpleName());
             return "";
         }
     }
@@ -203,7 +203,7 @@ public final class QuickNoteGitUtil {
                 }
             }
         } catch (Exception e) {
-            log.debug("List commit files failed: {}", e.getMessage());
+            log.debug("List commit files failed: {}", e.getClass().getSimpleName());
         }
         return lines;
     }
@@ -218,7 +218,7 @@ public final class QuickNoteGitUtil {
                 return result.stdout().trim();
             }
         } catch (Exception e) {
-            log.debug("Read git remote failed: {}", e.getMessage());
+            log.debug("Read git remote failed: {}", e.getClass().getSimpleName());
         }
         return "";
     }
@@ -569,7 +569,7 @@ public final class QuickNoteGitUtil {
         try {
             runGit(vaultDir, 10, "config", "core.quotePath", "false");
         } catch (Exception e) {
-            log.debug("Unable to disable core.quotePath: {}", e.getMessage());
+            log.debug("Unable to disable core.quotePath: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -652,7 +652,7 @@ public final class QuickNoteGitUtil {
                 }
             }
         } catch (Exception e) {
-            log.debug("Git conflict scan failed: {}", e.getMessage());
+            log.debug("Git conflict scan failed: {}", e.getClass().getSimpleName());
         }
         return new ArrayList<>(conflicts);
     }
@@ -820,7 +820,7 @@ public final class QuickNoteGitUtil {
                 counts[0] = Integer.parseInt(parts[1]);
             }
         } catch (Exception e) {
-            log.debug("Read ahead/behind failed: {}", e.getMessage());
+            log.debug("Read ahead/behind failed: {}", e.getClass().getSimpleName());
         }
         return counts;
     }
@@ -857,7 +857,7 @@ public final class QuickNoteGitUtil {
                 commits.add(new QuickNoteGitCommit(parts[0], parts[1], parts[2], date, parts[4]));
             }
         } catch (Exception e) {
-            log.debug("Git log failed: {}", e.getMessage());
+            log.debug("Git log failed: {}", e.getClass().getSimpleName());
         }
         return commits;
     }

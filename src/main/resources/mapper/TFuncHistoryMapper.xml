@@ -71,6 +71,71 @@
                          limit #{maxCount,jdbcType=INTEGER})
     </delete>
 
+    <sql id="PayloadBytes">
+        (length(CAST(coalesce(summary, '') AS BLOB)) +
+         length(CAST(coalesce(input_text, '') AS BLOB)) +
+         length(CAST(coalesce(output_text, '') AS BLOB)) +
+         length(CAST(coalesce(extra_data, '') AS BLOB)))
+    </sql>
+
+    <sql id="VisibleHistoryWhere">
+        func_type = #{funcType}
+        <if test="cutoff != null">
+            and create_time &gt;= #{cutoff}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            and (summary like #{keyword} escape '\' or extra_data like #{keyword} escape '\'
+                 or input_text like #{keyword} escape '\' or output_text like #{keyword} escape '\')
+        </if>
+    </sql>
+
+    <select id="selectMetadataPage" resultMap="BaseResultMap">
+        select id, func_type, substr(summary, 1, 256) as summary,
+               substr(extra_data, 1, 128) as extra_data, create_time,
+               null as input_text, null as output_text
+        from t_func_history where <include refid="VisibleHistoryWhere"/>
+        order by create_time desc, id desc
+        limit #{pageSize} offset #{offset}
+    </select>
+
+    <select id="countVisible" resultType="int">
+        select count(*) from t_func_history where <include refid="VisibleHistoryWhere"/>
+    </select>
+
+    <resultMap id="BoundedResultMap" type="com.luoboduner.moo.tool.domain.TFuncHistory" extends="BaseResultMap">
+        <result column="oversized" property="oversized" jdbcType="BOOLEAN"/>
+    </resultMap>
+    <select id="selectBoundedByPrimaryKey" resultMap="BoundedResultMap">
+        select id, func_type, substr(summary, 1, 256) as summary, create_time,
+               case when <include refid="PayloadBytes"/> &lt;= #{maxBytes} then input_text else null end as input_text,
+               case when <include refid="PayloadBytes"/> &lt;= #{maxBytes} then output_text else null end as output_text,
+               case when <include refid="PayloadBytes"/> &lt;= #{maxBytes} then extra_data else null end as extra_data,
+               case when <include refid="PayloadBytes"/> &gt; #{maxBytes} then 1 else 0 end as oversized
+        from t_func_history where id = #{id} and func_type = #{funcType}
+    </select>
+
+    <select id="countExpired" resultType="int">
+        select count(*) from t_func_history
+        where func_type = #{funcType} and length(create_time) = 19 and datetime(create_time) is not null
+              and create_time &lt; #{cutoff}
+    </select>
+
+    <delete id="deleteExpired">
+        delete from t_func_history
+        where func_type = #{funcType} and length(create_time) = 19 and datetime(create_time) is not null
+              and create_time &lt; #{cutoff}
+    </delete>
+
+    <insert id="insertWithinLimits">
+        insert into t_func_history (func_type, summary, input_text, output_text, extra_data, create_time)
+        select #{record.funcType}, #{record.summary}, #{record.inputText}, #{record.outputText},
+               #{record.extraData}, #{record.createTime}
+        where (select count(*) from t_func_history where func_type = #{record.funcType}) &lt; #{maxCount}
+          and (select coalesce(sum(<include refid="PayloadBytes"/>), 0) from t_func_history
+                 where func_type = #{record.funcType}) + #{entryBytes} &lt;= #{maxToolBytes}
+          and (select coalesce(sum(<include refid="PayloadBytes"/>), 0) from t_func_history) + #{entryBytes} &lt;= #{maxTotalBytes}
+    </insert>
+
     <insert id="insert" parameterType="com.luoboduner.moo.tool.domain.TFuncHistory">
         insert into t_func_history (func_type, summary, input_text, output_text, extra_data, create_time)
         values (#{funcType,jdbcType=VARCHAR}, #{summary,jdbcType=VARCHAR}, #{inputText,jdbcType=VARCHAR},

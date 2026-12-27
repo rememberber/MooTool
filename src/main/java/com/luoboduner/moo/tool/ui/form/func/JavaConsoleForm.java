@@ -14,6 +14,7 @@ import com.luoboduner.moo.tool.util.FuncHistorySupport;
 import com.luoboduner.moo.tool.util.FuncHistoryUtil;
 import com.luoboduner.moo.tool.util.I18n;
 import com.luoboduner.moo.tool.util.I18nUiUtil;
+import com.luoboduner.moo.tool.util.PrivacyText;
 import com.luoboduner.moo.tool.util.codeformatter.CodeFormatterFactory;
 import org.apache.commons.lang3.StringUtils;
 import lombok.Getter;
@@ -45,6 +46,7 @@ public class JavaConsoleForm {
 
     private JavaRSyntaxTextViewer textArea;
     private JavaRTextScrollPane scrollPane;
+    private JavaConsoleListener consoleListener;
 
     public JavaConsoleForm() {
         init();
@@ -62,10 +64,12 @@ public class JavaConsoleForm {
         scrollPane = new JavaRTextScrollPane(textArea);
         leftPanel.add(scrollPane, BorderLayout.CENTER);
         splitPane.setDividerLocation((int) (App.mainFrame.getWidth() / 2));
-        new JavaConsoleListener(getRun(), getClean(), getTextArea(), getResultArea())
-                .addListener();
+        consoleListener = new JavaConsoleListener(getRun(), getClean(), getTextArea(), getResultArea());
+        consoleListener.addListener();
+        Runtime.getRuntime().addShutdownHook(Thread.ofPlatform().unstarted(consoleListener::cancelOnShutdown));
 
         formatButton.addActionListener(e -> {
+            if (consoleListener.isRunning()) return;
             String code = textArea.getText();
             textArea.setText(CodeFormatterFactory.getFormatter(CodeFormatterFactory.FormatterType.JAVA).format(code));
         });
@@ -91,7 +95,7 @@ public class JavaConsoleForm {
 
     private void applyI18n() {
         I18nUiUtil.setText(hintLabel, "java.hint");
-        I18nUiUtil.setText(run, "java.run");
+        consoleListener.refreshRunLabel();
         I18nUiUtil.setText(clean, "java.clean");
         I18nUiUtil.setText(formatButton, "common.format");
     }
@@ -117,7 +121,7 @@ public class JavaConsoleForm {
     }
 
     public static void applyHistory(TFuncHistory history) {
-        if (history == null) {
+        if (history == null || javaConsoleForm.consoleListener.isRunning()) {
             return;
         }
         javaConsoleForm.getTextArea().setText(history.getInputText());

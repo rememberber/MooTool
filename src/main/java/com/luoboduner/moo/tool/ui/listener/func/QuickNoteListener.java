@@ -506,7 +506,7 @@ public class QuickNoteListener {
 
                 docInfoDialog.setVisible(true);
             } catch (Exception e1) {
-                log.error("InfoButton error", e1);
+                log.error("InfoButton error: {}", e1.getClass().getSimpleName());
             }
         });
 
@@ -525,7 +525,7 @@ public class QuickNoteListener {
         try {
             QuickNoteForm.showNote(note);
         } catch (Exception ex) {
-            log.error("Switch quick note failed: {}", note.getRelativePath(), ex);
+            log.error("Switch quick note failed: {}", ex.getClass().getSimpleName());
         } finally {
             QuickNoteRSyntaxTextViewer.ignoreQuickSave = false;
         }
@@ -715,11 +715,11 @@ public class QuickNoteListener {
                 Desktop desktop = Desktop.getDesktop();
                 desktop.open(new File(exportPath));
             } catch (Exception e2) {
-                log.error(ExceptionUtils.getStackTrace(e2));
+                log.error("Quick note operation failed: {}", e2.getClass().getSimpleName());
             }
         } catch (Exception e1) {
             MsgUtil.errorWithDetail(quickNoteForm.getQuickNotePanel(), "msg.exportFailed", e1.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e1));
+            log.error("Quick note operation failed: {}", e1.getClass().getSimpleName());
         }
     }
 
@@ -961,7 +961,7 @@ public class QuickNoteListener {
 
         } catch (Exception e) {
             MsgUtil.errorWithDetail(App.mainFrame, "msg.convertFailed", e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            log.error("Quick note operation failed: {}", e.getClass().getSimpleName());
         } finally {
             QuickNoteRSyntaxTextViewer.ignoreQuickSave = false;
         }
@@ -1003,7 +1003,7 @@ public class QuickNoteListener {
         } catch (Exception e) {
             MsgUtil.info(App.mainFrame, "msg.renameFolderFailed");
             QuickNoteForm.initNoteList();
-            log.error(ExceptionUtils.getStackTrace(e));
+            log.error("Quick note operation failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -1043,7 +1043,7 @@ public class QuickNoteListener {
         } catch (Exception e) {
             MsgUtil.info(App.mainFrame, "msg.renameNoteFailed");
             QuickNoteForm.initNoteList();
-            log.error(ExceptionUtils.getStackTrace(e));
+            log.error("Quick note operation failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -1101,7 +1101,7 @@ public class QuickNoteListener {
             }
         } catch (Exception e1) {
             MsgUtil.errorWithDetail(App.mainFrame, "msg.deleteFailed", e1.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e1));
+            log.error("Quick note operation failed: {}", e1.getClass().getSimpleName());
         }
     }
 
@@ -1145,12 +1145,12 @@ public class QuickNoteListener {
                 String now = SqliteUtil.nowDateForSqlite();
                 if (path != null) {
                     if (!QuickNoteVaultUtil.toAbsoluteFile(path).isFile()) {
-                        log.debug("Skip save for deleted or moved note: {}", path);
+                        log.debug("Skip save for deleted or moved note");
                         return;
                     }
                     TQuickNote existingNote = QuickNoteVaultUtil.loadByPath(path);
                     if (existingNote == null) {
-                        log.debug("Skip save for unreadable note: {}", path);
+                        log.debug("Skip save for unreadable note");
                         return;
                     }
                     String oldContent = existingNote.getContent();
@@ -1163,7 +1163,7 @@ public class QuickNoteListener {
 
                     String text = capturedText;
                     if (writeLog) {
-                        log.info("save note: " + path + ", content: " + text);
+                        log.info("Quick note save requested");
                     }
                     tQuickNote.setContent(text);
                     if (refreshModifiedTime) {
@@ -1197,7 +1197,7 @@ public class QuickNoteListener {
         try {
             quickSave(refreshModifiedTime, writeLog, notifyUser).get(60, TimeUnit.SECONDS);
         } catch (Exception e) {
-            log.error("Quick note save failed: {}", ExceptionUtils.getStackTrace(e));
+            log.error("Quick note save failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -1205,7 +1205,7 @@ public class QuickNoteListener {
         try {
             executorService.submit(() -> {}).get(60, TimeUnit.SECONDS);
         } catch (Exception e) {
-            log.warn("Drain pending quick-note saves failed: {}", e.getMessage());
+            log.warn("Drain pending quick-note saves failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -1385,7 +1385,7 @@ public class QuickNoteListener {
                             try {
                                 formatted = JSONUtil.toJsonPrettyStr(text);
                             } catch (Exception e1) {
-                                log.error(ExceptionUtils.getStackTrace(e1));
+                                log.error("Quick note operation failed: {}", e1.getClass().getSimpleName());
                                 formatted = JSONUtil.formatJsonStr(text);
                             }
                             break;
@@ -1416,17 +1416,17 @@ public class QuickNoteListener {
                                     QuickNoteIndicatorTools.TipsLevel.SUCCESS);
                         } catch (Exception ex) {
                             MsgUtil.errorWithDetail(App.mainFrame, "msg.formatFailed", ex.getMessage());
-                            log.error(ExceptionUtils.getStackTrace(ex));
+                            log.error("Quick note operation failed: {}", ex.getClass().getSimpleName());
                         }
                     });
                 } catch (Exception e) {
                     SwingUtilities.invokeLater(() -> MsgUtil.errorWithDetail(App.mainFrame, "msg.formatFailed", e.getMessage()));
-                    log.error(ExceptionUtils.getStackTrace(e));
+                    log.error("Quick note operation failed: {}", e.getClass().getSimpleName());
                 }
             });
         } catch (Exception e) {
             MsgUtil.errorWithDetail(App.mainFrame, "msg.formatFailed", e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            log.error("Quick note operation failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -1486,7 +1486,7 @@ public class QuickNoteListener {
             applyLines(view, start, end, selectedText, result);
             view.setCaretPosition(0);
         } catch (Exception e1) {
-            log.error("UnOrderListButton error", e1);
+            log.error("UnOrderListButton error: {}", e1.getClass().getSimpleName());
         }
     }
 
@@ -1561,7 +1561,7 @@ public class QuickNoteListener {
             applyLines(view, start, end, selectedText, result);
             view.setCaretPosition(0);
         } catch (Exception e1) {
-            log.error("OrderListButton error", e1);
+            log.error("OrderListButton error: {}", e1.getClass().getSimpleName());
         }
     }
 
@@ -1657,7 +1657,7 @@ public class QuickNoteListener {
             return selectedSyntax != null
                     && SyntaxConstants.SYNTAX_STYLE_MARKDOWN.substring(5).equals(selectedSyntax.toString());
         } catch (Exception e1) {
-            log.warn("isCurrentSyntaxMarkdown check failed", e1);
+            log.warn("isCurrentSyntaxMarkdown check failed: {}", e1.getClass().getSimpleName());
             return false;
         }
     }

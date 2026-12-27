@@ -14,6 +14,8 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.util.Iterator;
+import java.util.function.BooleanSupplier;
+import java.util.concurrent.CancellationException;
 
 /**
  * 图片压缩工具
@@ -74,34 +76,33 @@ public class ImageCompressUtil {
         }
     }
 
-    public static CompressResult compress(File sourceFile, CompressOptions options) {
+    public static CompressResult compress(File sourceFile, CompressOptions options) { return compress(sourceFile, options, () -> false); }
+
+    public static CompressResult compress(File sourceFile, CompressOptions options, BooleanSupplier cancelled) {
         if (sourceFile == null || !sourceFile.isFile()) {
             return CompressResult.fail("源文件不存在");
         }
         long originalSize = sourceFile.length();
         try {
-            BufferedImage image = ImageIO.read(sourceFile);
+            LocalFileCommit.checkCancelled(cancelled);
+            String format = resolveFormat(sourceFile, options.getOutputFormat());
+            File preferred = resolveOutputFile(sourceFile, format, options.getOutputMode());
+            // A format change gets a new file; never unlink the original to replace its extension.
+            String ext=FileUtil.extName(sourceFile).toLowerCase(java.util.Locale.ROOT);
+            if (options.getOutputMode() == OutputMode.OVERWRITE && (ext.equals(format) || "jpg".equals(format) && "jpeg".equals(ext))) preferred = sourceFile;
+            boolean overwrite = options.getOutputMode() == OutputMode.OVERWRITE && preferred.toPath().toAbsolutePath().normalize().equals(sourceFile.toPath().toAbsolutePath().normalize());
+            LocalFileCommit.Target target = overwrite ? LocalFileCommit.plan(preferred.toPath()) : LocalFileCommit.unique(preferred.toPath());
+            BufferedImage image = BoundedImageReader.read(sourceFile);
             if (image == null) {
                 return CompressResult.fail("无法读取图片");
             }
 
             BufferedImage processed = scaleImage(image, options.getScale());
-            String format = resolveFormat(sourceFile, options.getOutputFormat());
-            File outputFile = resolveOutputFile(sourceFile, format, options.getOutputMode());
-
-            if (options.getOutputMode() == OutputMode.OVERWRITE && outputFile.exists()) {
-                File tempFile = FileUtil.file(outputFile.getParent(), outputFile.getName() + ".tmp");
-                writeImage(processed, tempFile, format, options.getQuality());
-                if (!sourceFile.equals(outputFile) && sourceFile.exists()) {
-                    FileUtil.del(sourceFile);
-                }
-                FileUtil.move(tempFile, outputFile, true);
-            } else {
-                writeImage(processed, outputFile, format, options.getQuality());
-            }
+            LocalFileCommit.write(target, overwrite, cancelled, temporary -> writeImage(processed, temporary.toFile(), format, options.getQuality()));
+            File outputFile=target.path().toFile();
 
             return CompressResult.ok(outputFile, originalSize, outputFile.length());
-        } catch (IOException e) {
+        } catch (CancellationException e) { throw e; } catch (Exception e) {
             return CompressResult.fail(e.getMessage());
         }
     }
@@ -154,7 +155,7 @@ public class ImageCompressUtil {
 
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName(format);
         if (!writers.hasNext()) {
-            ImageIO.write(toWrite, format, outputFile);
+            if (!ImageIO.write(toWrite, format, outputFile)) throw new IOException("Unsupported output format: " + format);
             return;
         }
 

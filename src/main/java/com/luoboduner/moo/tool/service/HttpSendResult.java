@@ -14,8 +14,11 @@ import lombok.ToString;
  */
 @Getter
 @Setter
-@ToString
 public class HttpSendResult extends SendResult {
+    private int statusCode;
+    private long elapsedMs;
+    private int receivedBytes;
+    private boolean truncated, cancelled;
     private String headers;
 
     private String body;

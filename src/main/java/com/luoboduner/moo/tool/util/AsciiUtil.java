@@ -32,30 +32,33 @@ public class AsciiUtil {
         return sb.toString();
     }
 
+    /** Compatibility auto-detection: a bare hexadecimal letter makes the whole unprefixed sequence hex.
+     *  Digits-only sequences remain decimal unless the caller specifies the format.
+     */
     public static String fromAscii(String ascii) {
-        if (ascii == null || ascii.trim().isEmpty()) {
-            return "";
-        }
-        String[] parts = ascii.trim().split("[\\s,;]+");
-        StringBuilder sb = new StringBuilder();
-        for (String part : parts) {
-            if (part.isEmpty()) {
-                continue;
-            }
-            int codePoint = parseCodePoint(part);
-            sb.appendCodePoint(codePoint);
-        }
-        return sb.toString();
+        if(ascii==null||ascii.isBlank())return "";
+        boolean hex=java.util.Arrays.stream(ascii.trim().split("[\\s,;]+"))
+                .anyMatch(part->part.matches("(?i)[0-9a-f]+")&&part.matches(".*[a-fA-F].*"));
+        return fromAscii(ascii,hex?FORMAT_HEX:FORMAT_DECIMAL);
     }
 
-    private static int parseCodePoint(String part) {
-        String value = part.trim();
-        if (value.startsWith("0x") || value.startsWith("0X")) {
-            return Integer.parseInt(value.substring(2), 16);
+    /** Use the selected radix consistently, even for ambiguous digit-only hexadecimal strings. */
+    public static String fromAscii(String ascii,String format) {
+        if(ascii==null||ascii.isBlank())return "";
+        int radix=FORMAT_HEX.equals(format)?16:10;
+        StringBuilder result=new StringBuilder();
+        for(String part:ascii.trim().split("[\\s,;]+")){
+            if(part.isEmpty())continue;
+            boolean prefixed=part.startsWith("0x")||part.startsWith("0X");
+            String digits=prefixed?part.substring(2):part;
+            int effectiveRadix=prefixed?16:radix;
+            if(!digits.matches(effectiveRadix==16?"(?i)[0-9a-f]+":"[0-9]+"))
+                throw new IllegalArgumentException("Invalid character code");
+            int code=Integer.parseInt(digits,effectiveRadix);
+            if(!Character.isValidCodePoint(code)||code>=Character.MIN_SURROGATE&&code<=Character.MAX_SURROGATE)
+                throw new IllegalArgumentException("Invalid Unicode code point");
+            result.appendCodePoint(code);
         }
-        if (value.matches("(?i)[0-9a-f]+") && value.matches(".*[a-fA-F].*")) {
-            return Integer.parseInt(value, 16);
-        }
-        return Integer.parseInt(value, 10);
+        return result.toString();
     }
 }

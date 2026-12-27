@@ -3,7 +3,7 @@ package com.luoboduner.moo.tool.ui.listener.func;
 import com.luoboduner.moo.tool.ui.form.func.TextDiffForm;
 import lombok.extern.slf4j.Slf4j;
 
-import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
@@ -75,62 +75,25 @@ public class TextDiffListener {
             textDiffForm.performDiff();
         });
 
-        // 文本变化监听器 - 实时对比
-        DocumentListener realTimeDocumentListener = new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                if (textDiffForm.getRealTimeCheckBox().isSelected()) {
-                    // 延迟执行，避免频繁对比
-                    javax.swing.SwingUtilities.invokeLater(textDiffForm::performDiff);
-                }
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                if (textDiffForm.getRealTimeCheckBox().isSelected()) {
-                    javax.swing.SwingUtilities.invokeLater(textDiffForm::performDiff);
-                }
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                if (textDiffForm.getRealTimeCheckBox().isSelected()) {
-                    javax.swing.SwingUtilities.invokeLater(textDiffForm::performDiff);
-                }
-            }
+        // Debounce both operations: no queue of expensive diffs or repeated database writes.
+        Timer diffTimer=new Timer(300,e->{if(textDiffForm.getRealTimeCheckBox().isSelected())textDiffForm.performDiff();});
+        diffTimer.setRepeats(false);
+        DocumentListener realTimeDocumentListener=new DocumentListener(){
+            @Override public void insertUpdate(DocumentEvent e){changed();}
+            @Override public void removeUpdate(DocumentEvent e){changed();}
+            @Override public void changedUpdate(DocumentEvent e){changed();}
+            private void changed(){if(textDiffForm.getRealTimeCheckBox().isSelected())diffTimer.restart();}
         };
-
-        // 为左右文本区域添加文档监听器
         textDiffForm.getLeftTextArea().getDocument().addDocumentListener(realTimeDocumentListener);
         textDiffForm.getRightTextArea().getDocument().addDocumentListener(realTimeDocumentListener);
-
-        // 内容保存监听器
-        DocumentListener saveDocumentListener = new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                saveContent();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                saveContent();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                saveContent();
-            }
-
-            private void saveContent() {
-                // 延迟保存，避免频繁IO操作
-                SwingUtilities.invokeLater(() -> {
-                    try {
-                        textDiffForm.save();
-                    } catch (Exception ex) {
-                        log.error("保存文本对比内容失败", ex);
-                    }
-                });
-            }
+        Timer saveTimer=new Timer(500,e->{
+            try{textDiffForm.save();}catch(Exception ex){log.error("保存文本对比内容失败",ex);}
+        });
+        saveTimer.setRepeats(false);
+        DocumentListener saveDocumentListener=new DocumentListener(){
+            @Override public void insertUpdate(DocumentEvent e){saveTimer.restart();}
+            @Override public void removeUpdate(DocumentEvent e){saveTimer.restart();}
+            @Override public void changedUpdate(DocumentEvent e){saveTimer.restart();}
         };
 
         // 为左右文本区域添加保存监听器

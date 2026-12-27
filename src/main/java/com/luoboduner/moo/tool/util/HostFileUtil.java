@@ -57,6 +57,22 @@ public class HostFileUtil {
         throw new HostWriteException(getNotSupportedTips(), HostWriteException.Reason.NOT_SUPPORTED);
     }
 
+    /** Confirmed content is compared again before write; the original is retained privately. */
+    public static synchronized java.nio.file.Path applyReviewed(String expected,String replacement)throws Exception {
+        return applyReviewed(expected,replacement,HostFileUtil::readSystemHosts,HostFileUtil::writeSystemHosts,
+                java.nio.file.Path.of(SystemUtil.CONFIG_HOME,"hosts-backups"));
+    }
+    @FunctionalInterface interface Writer {void write(String content)throws Exception;}
+    static java.nio.file.Path applyReviewed(String expected,String replacement,java.util.function.Supplier<String> reader,Writer writer,java.nio.file.Path backupRoot)throws Exception {
+        if(!java.util.Objects.equals(expected,reader.get()))throw new IllegalStateException("Hosts changed since preview; review again");
+        if(expected.equals(replacement))return null;
+        java.nio.file.Path folder=DataBackupService.privateDirectory(backupRoot,"change-");
+        java.nio.file.Path backup=folder.resolve("hosts");java.nio.file.Files.writeString(backup,expected);
+        try {writer.write(replacement);if(!replacement.equals(reader.get()))throw new IllegalStateException("Hosts verification failed");}
+        catch(Exception failure){try{if(!expected.equals(reader.get()))writer.write(expected);}catch(Exception rollback){failure.addSuppressed(rollback);}throw failure;}
+        return backup;
+    }
+
     public static String getMacPermissionHintHtml() {
         return I18n.get("host.macPermissionHintHtml");
     }

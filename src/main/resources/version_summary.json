@@ -1,5 +1,5 @@
 {
-  "currentVersion": "v1.8.9",
+  "currentVersion": "v2.0.0",
   "versionIndex": {
     "v0.0.0": "0",
     "v1.0.0": "1",
@@ -60,7 +60,8 @@
     "v1.8.6": "56",
     "v1.8.7": "57",
     "v1.8.8": "58",
-    "v1.8.9": "59"
+    "v1.8.9": "59",
+    "v2.0.0": "60"
   },
   "versionDetailList": [
     {
@@ -406,6 +407,15 @@
       "logEn": "● Independent Ed25519 update signatures and SHA-256 verification bind the product, version and platform.\n● Supported writable macOS and portable installations can restart to update, with readiness checks, rollback protection and profile snapshots.\n● Bounded silent cleanup, with manual installation for unsupported placements.\n● Install this release from the official installer once to enable the new trusted update channel; keep a pre-upgrade backup.\n",
       "titleJa": "安全な再起動アップデート",
       "logJa": "● 独立した Ed25519 更新署名と SHA-256 検証により製品・バージョン・プラットフォームを分離。\n● 対応する書き込み可能な macOS／ポータブル版で再起動更新、起動確認、ロールバック保護、データのスナップショットを追加。\n● 安全な期限に基づく静かなクリーンアップと非対応環境の手動インストール案内。\n● 新しい信頼済み更新経路を有効にするには、初回のみ公式インストーラーを使用し、事前バックアップを保存してください。\n"
+    },
+    {
+      "version": "v2.0.0",
+      "title": "Classic 稳定性与安全性升级",
+      "log": "● 保留 Classic 原有界面、布局及安全重启更新机制。\n● 改善 HTTP、Groovy、JSON/YAML、正则和文本对比的处理稳定性。\n● 强化凭据隐私、文件写入保护、SQLite 导出一致性和跨平台测试。\n",
+      "titleEn": "Classic reliability and security",
+      "logEn": "● Retain the original Classic interface, layout and secure restart updates.\n● Improve HTTP, Groovy, JSON/YAML, regex and text comparison reliability.\n● Improve credential privacy, file write safety, SQLite export consistency and cross-platform tests.\n",
+      "titleJa": "Classic の安定性と安全性の改善",
+      "logJa": "● 従来の画面、レイアウト、安全な再起動アップデートを維持。\n● HTTP、Groovy、JSON/YAML、正規表現、テキスト比較の安定性を改善。\n● 機密情報保護、ファイル出力、SQLite エクスポートの整合性と回帰テストを改善。\n"
     }
   ]
 }

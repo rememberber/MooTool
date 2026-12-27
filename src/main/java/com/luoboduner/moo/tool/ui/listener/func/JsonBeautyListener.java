@@ -10,6 +10,7 @@ import com.luoboduner.moo.tool.domain.TJsonBeauty;
 import com.luoboduner.moo.tool.ui.component.FindReplaceBar;
 import com.luoboduner.moo.tool.ui.component.JsonBeautyTreeDragDrop;
 import com.luoboduner.moo.tool.ui.component.SplitPaneUtil;
+import com.luoboduner.moo.tool.ui.component.StructuredDataUi;
 import com.luoboduner.moo.tool.ui.dialog.JsonPathPickerDialog;
 import com.luoboduner.moo.tool.ui.dialog.JsonResultDialog;
 import com.luoboduner.moo.tool.ui.dialog.JsonBeautyGitDialog;
@@ -61,9 +62,7 @@ public class JsonBeautyListener {
 
         // 格式化按钮事件
         jsonBeautyForm.getBeautifyButton().addActionListener(e -> {
-            String jsonText = jsonBeautyForm.getTextArea().getText();
-            jsonBeautyForm.getTextArea().setText(formatJson(jsonText));
-            jsonBeautyForm.getTextArea().setCaretPosition(0);
+            formatInEditor(jsonBeautyForm, true);
         });
 
         // 保存按钮事件
@@ -143,9 +142,7 @@ public class JsonBeautyListener {
                     quickSave(true);
                 } else if (((evt.isControlDown() || evt.isMetaDown()) && evt.isShiftDown() && evt.getKeyCode() == KeyEvent.VK_F) ||
                         evt.isMetaDown() && evt.isAltDown() && evt.getKeyCode() == KeyEvent.VK_L) {
-                    String jsonText = jsonBeautyForm.getTextArea().getText();
-                    jsonBeautyForm.getTextArea().setText(formatJson(jsonText));
-                    jsonBeautyForm.getTextArea().setCaretPosition(0);
+                    formatInEditor(jsonBeautyForm, true);
                 } else if ((evt.isControlDown() || evt.isMetaDown()) && evt.getKeyCode() == KeyEvent.VK_F) {
                     showFindPanel();
                 } else if ((evt.isControlDown() || evt.isMetaDown()) && evt.getKeyCode() == KeyEvent.VK_R) {
@@ -275,9 +272,7 @@ public class JsonBeautyListener {
         });
 
         jsonBeautyForm.getCompressButton().addActionListener(e -> {
-            String jsonText = jsonBeautyForm.getTextArea().getText();
-            jsonBeautyForm.getTextArea().setText(JSONUtil.toJsonStr(JSONUtil.isTypeJSONArray(jsonText) ? JSONUtil.parseArray(jsonText) : JSONUtil.parseObj(jsonText), 0));
-            jsonBeautyForm.getTextArea().setCaretPosition(0);
+            formatInEditor(jsonBeautyForm, false);
         });
 
         jsonBeautyForm.getCustomFormatButton().addActionListener(e -> {
@@ -944,20 +939,24 @@ public class JsonBeautyListener {
         }
     }
 
-    static String formatJson(String jsonText) {
-        try {
-            jsonText = JSONUtil.toJsonPrettyStr(jsonText);
-        } catch (Exception e1) {
-            MsgUtil.errorWithDetail(App.mainFrame, "msg.formatFailed", e1.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e1));
-            try {
-                jsonText = JSONUtil.formatJsonStr(jsonText);
-            } catch (Exception e) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.formatFailed", e.getMessage());
-                log.error(ExceptionUtils.getStackTrace(e));
+    private static void formatInEditor(JsonBeautyForm form, boolean pretty) {
+        var editor=form.getTextArea();
+        String snapshot=editor.getText();
+        String path=selectedPathJson;
+        StructuredDataUi.run(editor,()->StructuredDataTools.formatJson(snapshot,pretty), result->{
+            if(java.util.Objects.equals(path,selectedPathJson)&&snapshot.equals(editor.getText())){
+                editor.setText(result);editor.setCaretPosition(0);
             }
-        }
-        return jsonText;
+        },error->{
+            if(java.util.Objects.equals(path,selectedPathJson)&&snapshot.equals(editor.getText())){
+                MsgUtil.errorWithDetail(App.mainFrame,"msg.formatFailed",StructuredDataUi.detail(error));
+                StructuredDataUi.locate(editor,error);
+            }
+        });
+    }
+
+    static String formatJson(String jsonText) {
+        return StructuredDataTools.formatJson(jsonText,true);
     }
 
     public static void showFindPanel() {

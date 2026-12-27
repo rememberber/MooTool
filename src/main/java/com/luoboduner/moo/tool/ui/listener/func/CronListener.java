@@ -1,6 +1,8 @@
 package com.luoboduner.moo.tool.ui.listener.func;
 
-import cn.hutool.core.date.DateUtil;
+import com.luoboduner.moo.tool.util.ToolWorkflowText;
+import com.luoboduner.moo.tool.util.I18nUiUtil;
+import com.cronutils.model.CronType;
 import cn.hutool.log.Log;
 import cn.hutool.log.LogFactory;
 import com.luoboduner.moo.tool.App;
@@ -20,6 +22,10 @@ import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import java.awt.event.ActionListener;
 import java.time.ZonedDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.awt.*;
+import java.util.Objects;
 import java.util.List;
 import java.util.Locale;
 
@@ -36,6 +42,7 @@ public class CronListener {
 
     public static void addListeners() {
         CronForm cronForm = CronForm.getInstance();
+        CronPreview preview = new CronPreview(cronForm);
         // cron转自然语言按钮
         cronForm.getCronToHumanReadableButton().addActionListener(e -> {
             try {
@@ -43,15 +50,13 @@ public class CronListener {
 
                 String selectedLocaleStr = cronForm.getLocalComboBox().getSelectedItem().toString();
 
-                Locale selectedLocale = Locale.getDefault();
-                switch (selectedLocaleStr) {
-                    case "中文" -> selectedLocale = Locale.CHINESE;
-                    case "英文" -> selectedLocale = Locale.ENGLISH;
-                    case "日文" -> selectedLocale = Locale.JAPANESE;
-                    default -> {
-                    }
-                }
-                String description = CronExpressionUtil.describe(cronExpression, selectedLocale);
+                Locale selectedLocale = switch (cronForm.getLocalComboBox().getSelectedIndex()) {
+                    case 0 -> Locale.CHINESE;
+                    case 1 -> Locale.ENGLISH;
+                    case 2 -> Locale.JAPANESE;
+                    default -> Locale.getDefault();
+                };
+                String description = CronExpressionUtil.describe(cronExpression, selectedLocale, preview.dialect());
 
                 cronForm.getHumanReadableTextField().setText(description);
                 if (StringUtils.isNotBlank(cronExpression)) {
@@ -81,40 +86,12 @@ public class CronListener {
             favoriteCronDialog.setVisible(true);
         });
 
-        // cronExpressionTextField变更事件
         cronForm.getCronExpressionTextField().getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                updateCronExpression();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                updateCronExpression();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                updateCronExpression();
-            }
-
-            private void updateCronExpression() {
-                try {
-                    String cronExpression = cronForm.getCronExpressionTextField().getText();
-
-                    // 获取未来10次运行时间：
-                    List<String> nextExecutionTimes = CronExpressionUtil.nextExecutions(cronExpression, ZonedDateTime.now(), 10)
-                            .stream()
-                            .map(ZonedDateTime::toLocalDateTime)
-                            .map(localDateTime -> DateUtil.format(localDateTime, "yyyy-MM-dd HH:mm:ss"))
-                            .toList();
-                    cronForm.getNextExecutionTimeTextArea().setText(
-                            I18n.get("cron.nextRuns") + String.join("\n", nextExecutionTimes));
-                } catch (Exception ex) {
-                    cronForm.getNextExecutionTimeTextArea().setText(I18n.format("cron.parseFailed", ex.getMessage()));
-                }
-            }
+            public void insertUpdate(DocumentEvent e) { preview.request(); }
+            public void removeUpdate(DocumentEvent e) { preview.request(); }
+            public void changedUpdate(DocumentEvent e) { preview.request(); }
         });
+        preview.request();
 
         // 秒
         cronForm.getSecPerRadioButton().addActionListener(e -> {
@@ -371,6 +348,10 @@ public class CronListener {
         // 将cron表达式解析到UI
         cronForm.getResolveToUIButton().addActionListener(e -> {
             try {
+                if (CronExpressionUtil.detectType(cronForm.getCronExpressionTextField().getText()) != CronType.QUARTZ) {
+                    cronForm.getNextExecutionTimeTextArea().setText(ToolWorkflowText.text("The visual builder is Quartz (6/7 fields); Unix expressions can still be previewed.", "可视化生成器使用 Quartz 6/7 段格式；Unix 表达式仍可预览。", "ビジュアル作成は Quartz（6/7 フィールド）用です。Unix 式もプレビューできます。"));
+                    return;
+                }
                 CronForm.resolveToUI();
             } catch (Exception ex) {
                 cronForm.getNextExecutionTimeTextArea().setText("解析失败：\n" + ex.getMessage());
@@ -378,5 +359,48 @@ public class CronListener {
             }
         });
 
+    }
+
+    private static final class CronPreview {
+        private final CronForm form;
+        private final Timer debounce;
+        private boolean busy;
+        private long generation;
+        CronPreview(CronForm form) {
+            this.form = form;
+            debounce = new Timer(250, e -> launch()); debounce.setRepeats(false);
+        }
+        CronExpressionUtil.Dialect dialect() { return CronExpressionUtil.Dialect.AUTO; }
+        void request() {
+            generation++;
+            debounce.restart();
+        }
+        private void launch() {
+            if (busy) return;
+            long ticket = generation;
+            final String expression = form.getCronExpressionTextField().getText();
+            final String selectedZone = ZoneId.systemDefault().getId();
+            final CronExpressionUtil.Dialect selectedDialect = dialect();
+            busy = true;
+            new SwingWorker<String, Void>() {
+                @Override protected String doInBackground() {
+                    try {
+                        ZoneId id = ZoneId.of(selectedZone.trim());
+                        CronType type = CronExpressionUtil.detectType(expression);
+                        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss XXX '['VV']'");
+                        List<ZonedDateTime> times = CronExpressionUtil.nextExecutions(expression, ZonedDateTime.now(id), 10, selectedDialect);
+                        String head = I18n.get("cron.nextRuns") + type + " · " + id + "\n";
+                        return head + (times.isEmpty() ? ToolWorkflowText.text("No next execution", "无后续执行时间", "次回実行なし") : String.join("\n", times.stream().map(fmt::format).toList()));
+                    } catch (RuntimeException ex) { return I18n.format("cron.parseFailed", ex.getMessage()); }
+                }
+                @Override protected void done() {
+                    busy = false;
+                    if (ticket == generation) {
+                        try { form.getNextExecutionTimeTextArea().setText(get()); }
+                        catch (Exception ignored) { form.getNextExecutionTimeTextArea().setText(I18n.format("cron.parseFailed", "")); }
+                    } else debounce.restart();
+                }
+            }.execute();
+        }
     }
 }

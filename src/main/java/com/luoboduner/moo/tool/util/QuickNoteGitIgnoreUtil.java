@@ -4,9 +4,9 @@ import com.luoboduner.moo.tool.App;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.File;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -100,58 +100,84 @@ public final class QuickNoteGitIgnoreUtil {
 
     static Set<String> findIgnoredPaths(File vaultDir, List<String> relativePaths) {
         List<String> candidates = relativePaths.stream()
-                .map(QuickNoteGitIgnoreUtil::normalizeRelativePath)
+                .map(QuickNoteGitIgnoreUtil::gitCandidate)
                 .filter(StringUtils::isNotBlank)
+                .filter(path -> path.indexOf('\0') < 0)
                 .distinct()
                 .sorted()
-                .collect(Collectors.toList());
-        if (candidates.isEmpty()) {
-            return Set.of();
+                .toList();
+        if (candidates.isEmpty()) return Set.of();
+        Set<String> ignored = new LinkedHashSet<>();
+        // Keep the directory slash for gitignore "folder/" rules, even if
+        // that directory is not on disk yet. Use NUL framing for odd filenames.
+        for (int start = 0; start < candidates.size(); start += 1000) {
+            Set<String> result = checkBatch(vaultDir, candidates.subList(start, Math.min(start + 1000, candidates.size())));
+            if (result == null) return Set.of(); // never pretend a partial batch is complete
+            ignored.addAll(result);
         }
+        return ignored;
+    }
+
+    private static String gitCandidate(String path) {
+        String normalized = normalizeRelativePath(path);
+        if (StringUtils.isBlank(normalized)) return "";
+        return path != null && path.replace('\\', '/').trim().endsWith("/") ? normalized + "/" : normalized;
+    }
+
+    private static Set<String> checkBatch(File vaultDir, List<String> candidates) {
+        Process process = null;
+        Thread writer = null, reader = null;
         try {
-            ProcessBuilder builder = new ProcessBuilder("git", "check-ignore", "--no-index", "--stdin");
+            ProcessBuilder builder = new ProcessBuilder("git", "check-ignore", "--no-index", "--stdin", "-z");
             builder.directory(vaultDir);
-            builder.redirectErrorStream(false);
-            Process process = builder.start();
-            try (OutputStream stdin = process.getOutputStream()) {
-                for (String path : candidates) {
-                    stdin.write((path + "\n").getBytes(StandardCharsets.UTF_8));
-                }
-            }
-            StringBuilder stdout = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (!stdout.isEmpty()) {
-                        stdout.append('\n');
+            builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+            Process child = builder.start();
+            process = child;
+            java.util.concurrent.atomic.AtomicBoolean ioFailed = new java.util.concurrent.atomic.AtomicBoolean();
+            ByteArrayOutputStream result = new ByteArrayOutputStream();
+            // Concurrent read/write avoids filling either pipe on larger lists.
+            writer = Thread.ofVirtual().start(() -> {
+                try (OutputStream stdin = child.getOutputStream()) {
+                    for (String path : candidates) {
+                        stdin.write(path.getBytes(StandardCharsets.UTF_8));
+                        stdin.write(0);
                     }
-                    stdout.append(line);
-                }
-            }
-            boolean finished = process.waitFor(30, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                return Set.of();
-            }
-            int exitCode = process.exitValue();
-            if (exitCode != 0 && exitCode != 1) {
-                return Set.of();
-            }
+                } catch (java.io.IOException e) { ioFailed.set(true); }
+            });
+            reader = Thread.ofVirtual().start(() -> {
+                try (InputStream stdout = child.getInputStream()) {
+                    byte[] bytes = new byte[4096];
+                    for (int count; (count = stdout.read(bytes)) != -1;) {
+                        if (result.size() + count > 16 * 1024 * 1024) {
+                            ioFailed.set(true);
+                            child.destroyForcibly();
+                            return;
+                        }
+                        result.write(bytes, 0, count);
+                    }
+                } catch (java.io.IOException e) { ioFailed.set(true); }
+            });
+
+            if (!child.waitFor(30, TimeUnit.SECONDS)) return null;
+            writer.join(1000);
+            reader.join(1000);
+            if (writer.isAlive() || reader.isAlive() || ioFailed.get()) return null;
+            int exit = child.exitValue();
+            if (exit != 0 && exit != 1) return null;
             Set<String> ignored = new LinkedHashSet<>();
-            for (String line : stdout.toString().split("\n")) {
-                String normalized = normalizeRelativePath(line);
-                if (StringUtils.isNotBlank(normalized)) {
-                    ignored.add(normalized);
-                    if (normalized.endsWith("/")) {
-                        ignored.add(normalized.substring(0, normalized.length() - 1));
-                    }
-                }
+            for (String path : result.toString(StandardCharsets.UTF_8).split("\u0000")) {
+                String normalized = normalizeRelativePath(path);
+                if (StringUtils.isNotBlank(normalized)) ignored.add(normalized);
             }
             return ignored;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
         } catch (Exception e) {
-            log.debug("git check-ignore failed: {}", e.getMessage());
-            return Set.of();
+            log.debug("git check-ignore failed: {}", e.getClass().getSimpleName());
+            return null;
+        } finally {
+            if (process != null && process.isAlive()) process.destroyForcibly();
         }
     }
 

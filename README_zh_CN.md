@@ -77,6 +77,11 @@ MooTool 目前包含 7 条独立产品线，各自维护代码、构建、版本
 
 其他支持本地 stdio MCP 的客户端可使用 **复制 MCP 配置**。安装位置、调用限制、独立 Skill 用法及验收记录见 [AI 接入指南](next/doc/mootool-ai-integration.md)。
 
+## MooTool Classic 2.0.0 开发候选版
+
+保留 Classic 原有界面、导航和标签布局。本次仅优化底层稳定性与安全性：HTTP、Groovy、JSON/YAML、文本对比和正则的异步及处理限制，减少凭据日志，文件写入保护、SQLite 一致性导出及跨平台回归测试。Groovy 仍以当前用户权限执行，不是安全沙箱。下载链接仍指向公开稳定版。
+
+
 ## 截图速览
 
 > 以下截图来自 MooTool Java；其他产品的界面与验收记录请查看各自 README。

@@ -8,6 +8,9 @@ import com.luoboduner.moo.tool.App;
 import com.luoboduner.moo.tool.ui.Init;
 import com.luoboduner.moo.tool.ui.dialog.Base64Dialog;
 import com.luoboduner.moo.tool.ui.dialog.ImageCompressDialog;
+import com.luoboduner.moo.tool.ui.dialog.LocalBatchDialog;
+import com.luoboduner.moo.tool.util.LocalFileCommit;
+import com.luoboduner.moo.tool.util.ToolWorkflowText;
 import com.luoboduner.moo.tool.ui.dialog.ImageOcrDialog;
 import com.luoboduner.moo.tool.ui.dialog.ImageOcrResultDialog;
 import com.luoboduner.moo.tool.ui.dialog.ImageSvgDialog;
@@ -415,238 +418,93 @@ public class ImageListener {
             deleteFiles(imageForm);
         });
 
-        exportMenuItem.addActionListener(e -> {
-            int[] selectedIndices = imageForm.getImageList().getSelectedIndices();
+        exportMenuItem.addActionListener(e -> exportImages(imageForm));
 
-            try {
-                if (selectedIndices.length > 0) {
-                    SystemFileChooser fileChooser = new SystemFileChooser(App.config.getImageExportPath());
-                    fileChooser.setFileSelectionMode(SystemFileChooser.DIRECTORIES_ONLY);
-                    int approve = fileChooser.showOpenDialog(imageForm.getImagePanel());
-                    String exportPath;
-                    if (approve == SystemFileChooser.APPROVE_OPTION) {
-                        exportPath = fileChooser.getSelectedFile().getAbsolutePath();
-                        App.config.setImageExportPath(exportPath);
-                        App.config.save();
-                    } else {
-                        return;
-                    }
 
-                    DefaultListModel<String> listModel = (DefaultListModel<String>) imageForm.getImageList().getModel();
-                    for (int index : selectedIndices) {
-                        String fileName = listModel.getElementAt(index);
-                        File exportFile = FileUtil.touch(exportPath + File.separator + fileName);
-                        FileUtil.copy(FileUtil.file(IMAGE_PATH_PRE_FIX + fileName), exportFile, true);
-                    }
-                    MsgUtil.success(imageForm.getImagePanel(), "msg.exportSuccess");
-                    try {
-                        Desktop desktop = Desktop.getDesktop();
-                        desktop.open(new File(exportPath));
-                    } catch (Exception e2) {
-                        log.error(ExceptionUtils.getStackTrace(e2));
-                    }
-                } else {
-                    MsgUtil.info(imageForm.getImagePanel(), "msg.selectAtLeastOne");
-                }
+    }
 
-            } catch (Exception e1) {
-                MsgUtil.errorWithDetail(imageForm.getImagePanel(), "msg.exportFailed", e1.getMessage());
-                log.error(ExceptionUtils.getStackTrace(e1));
+    private static List<File> selectedFiles(ImageForm form) {
+        DefaultListModel<String> model=(DefaultListModel<String>)form.getImageList().getModel();
+        List<File> files=new ArrayList<>();
+        for(int index:form.getImageList().getSelectedIndices()) files.add(FileUtil.file(IMAGE_PATH_PRE_FIX+model.getElementAt(index)));
+        return List.copyOf(files);
+    }
+
+    private static boolean confirmImageOverwrite(ImageForm form,int count) {
+        Object[] choices={ToolWorkflowText.text("Replace","覆盖","上書き"),ToolWorkflowText.text("Cancel","取消","キャンセル")};
+        return JOptionPane.showOptionDialog(form.getImagePanel(),I18n.format("msg.confirmOverwrite",count)+"\n"+
+                ToolWorkflowText.text("A different output format will keep the original file.","输出格式变化时将保留原文件。","出力形式が異なる場合は元ファイルを保持します。"),
+                I18n.get("msg.confirmOverwriteTitle"),JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,choices,choices[1])==0;
+    }
+
+    private static void refreshProcessedImage(ImageForm form,String name) {
+        ImageForm.initList();
+        if(name==null) return;
+        DefaultListModel<String> model=(DefaultListModel<String>)form.getImageList().getModel();
+        for(int i=0;i<model.size();i++) {
+            String file=model.getElementAt(i), base=FileUtil.mainName(file);
+            if(name.equals(base)||base.startsWith(name+"_compressed")||base.startsWith(name+"_watermarked")) {
+                form.getImageList().setSelectedIndex(i); showImageByFileName(form,file); break;
             }
-
-        });
-
+        }
     }
 
     private static void compressImages(ImageForm imageForm) {
-        int[] selectedIndices = imageForm.getImageList().getSelectedIndices();
-        if (selectedIndices.length == 0) {
-            MsgUtil.info(imageForm.getImagePanel(), "msg.selectAtLeastOneImage");
-            return;
-        }
+        List<File> files=selectedFiles(imageForm);
+        if(files.isEmpty()) { MsgUtil.info(imageForm.getImagePanel(),"msg.selectAtLeastOneImage"); return; }
+        ImageCompressDialog dialog=new ImageCompressDialog(files.size()); dialog.setVisible(true);
+        if(!dialog.isConfirmed()) return;
+        ImageCompressUtil.CompressOptions options=dialog.getOptions();
+        if(options.getOutputMode()==ImageCompressUtil.OutputMode.OVERWRITE&&!confirmImageOverwrite(imageForm,files.size())) return;
+        String refresh=selectedName, title=I18n.get("msg.compressCompleteTitle");
+        LocalBatchDialog.run(imageForm.getImagePanel(),title,files.stream().map(File::getName).toList(),(index,cancel,progress)->{
+            var result=ImageCompressUtil.compress(files.get(index),options,cancel);
+            return result.isSuccess()?LocalBatchDialog.Outcome.ok(result.getSavedBytes()):LocalBatchDialog.Outcome.failed(result.getErrorMessage());
+        },null,result->{refreshProcessedImage(imageForm,refresh);LocalBatchDialog.showSummary(imageForm.getImagePanel(),title,result,files.size());});
+    }
 
-        ImageCompressDialog dialog = new ImageCompressDialog(selectedIndices.length);
-        dialog.setVisible(true);
-        if (!dialog.isConfirmed()) {
-            return;
-        }
-
-        ImageCompressUtil.CompressOptions options = dialog.getOptions();
-        if (options.getOutputMode() == ImageCompressUtil.OutputMode.OVERWRITE) {
-            int confirm = JOptionPane.showConfirmDialog(imageForm.getImagePanel(),
-                    I18n.format("msg.confirmOverwrite", selectedIndices.length),
-                    I18n.get("msg.confirmOverwriteTitle"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-            if (confirm != JOptionPane.YES_OPTION) {
-                return;
+    private static void exportImages(ImageForm form) {
+        List<File> files=selectedFiles(form);
+        if(files.isEmpty()){MsgUtil.info(form.getImagePanel(),"msg.selectAtLeastOne");return;}
+        SystemFileChooser chooser=new SystemFileChooser(App.config.getImageExportPath());
+        chooser.setFileSelectionMode(SystemFileChooser.DIRECTORIES_ONLY);
+        if(chooser.showOpenDialog(form.getImagePanel())!=SystemFileChooser.APPROVE_OPTION)return;
+        File output=chooser.getSelectedFile();
+        try {
+            List<LocalFileCommit.Target> targets=new ArrayList<>();
+            for(File file:files) {
+                var target=LocalFileCommit.plan(output.toPath().resolve(file.getName()));
+                if(file.toPath().toAbsolutePath().normalize().equals(target.path())||target.exists()&&java.nio.file.Files.isSameFile(file.toPath(),target.path()))
+                    throw new IOException("Export destination must differ from source");
+                targets.add(target);
             }
-        }
-
-        DefaultListModel<String> listModel = (DefaultListModel<String>) imageForm.getImageList().getModel();
-        int successCount = 0;
-        long savedBytes = 0;
-        StringBuilder errorMessages = new StringBuilder();
-
-        for (int index : selectedIndices) {
-            String fileName = listModel.getElementAt(index);
-            File sourceFile = FileUtil.file(IMAGE_PATH_PRE_FIX + fileName);
-            ImageCompressUtil.CompressResult result = ImageCompressUtil.compress(sourceFile, options);
-            if (result.isSuccess()) {
-                successCount++;
-                savedBytes += result.getSavedBytes();
-                if (options.getOutputMode() == ImageCompressUtil.OutputMode.OVERWRITE
-                        && !fileName.equals(result.getOutputFile().getName())) {
-                    FileUtil.del(sourceFile);
-                }
-            } else {
-                errorMessages.append(fileName).append("：").append(result.getErrorMessage()).append("\n");
-            }
-        }
-
-        String refreshBaseName = selectedName;
-        ImageForm.initList();
-
-        if (refreshBaseName != null) {
-            DefaultListModel<String> refreshedModel = (DefaultListModel<String>) imageForm.getImageList().getModel();
-            for (int i = 0; i < refreshedModel.size(); i++) {
-                String name = refreshedModel.getElementAt(i);
-                String baseName = FileUtil.mainName(name);
-                if (refreshBaseName.equals(baseName) || baseName.equals(refreshBaseName + "_compressed")) {
-                    imageForm.getImageList().setSelectedIndex(i);
-                    showImageByFileName(imageForm, name);
-                    break;
-                }
-            }
-        }
-
-        String suffix = "";
-        if (savedBytes > 0) {
-            suffix = I18n.format("msg.compressSavedSuffix", FileUtil.readableFileSize(savedBytes));
-        } else if (successCount > 0) {
-            suffix = I18n.get("msg.compressNoReduction");
-        }
-        String message = I18n.format("msg.compressResult", successCount, selectedIndices.length, suffix);
-        if (errorMessages.length() > 0) {
-            message += I18n.format("msg.compressFailedList", errorMessages);
-        }
-        MsgUtil.show(imageForm.getImagePanel(), message, "msg.compressCompleteTitle",
-                errorMessages.length() > 0 ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
+            if(!PdfQueueUi.confirmOverwrite(form.getImagePanel(),targets))return;
+            App.config.setImageExportPath(output.getAbsolutePath()); App.config.save();
+            String title=ToolWorkflowText.text("Export images","导出图像","画像をエクスポート");
+            LocalBatchDialog.run(form.getImagePanel(),title,files.stream().map(File::getName).toList(),(index,cancel,progress)->{
+                var target=targets.get(index);
+                LocalFileCommit.write(target,target.exists(),cancel,temp->java.nio.file.Files.copy(files.get(index).toPath(),temp,java.nio.file.StandardCopyOption.REPLACE_EXISTING));
+                return LocalBatchDialog.Outcome.ok(0);
+            },null,result->LocalBatchDialog.showSummary(form.getImagePanel(),title,result,files.size()));
+        } catch(Exception e){MsgUtil.errorWithDetail(form.getImagePanel(),"msg.exportFailed",e.getMessage());}
     }
 
     private static void convertImagesToSvg(ImageForm imageForm) {
-        int[] selectedIndices = imageForm.getImageList().getSelectedIndices();
-        if (selectedIndices.length == 0) {
-            MsgUtil.info(imageForm.getImagePanel(), "msg.selectAtLeastOneImage");
-            return;
-        }
-
-        ImageSvgDialog optionsDialog = new ImageSvgDialog(selectedIndices.length);
-        optionsDialog.setVisible(true);
-        if (!optionsDialog.isConfirmed()) {
-            return;
-        }
-        ImageSvgUtil.SvgOptions svgOptions = optionsDialog.getOptions();
-
-        SystemFileChooser fileChooser = new SystemFileChooser(App.config.getImageExportPath());
-        fileChooser.setDialogTitle(I18n.get("imageSvg.outputDirectory"));
-        fileChooser.setFileSelectionMode(SystemFileChooser.DIRECTORIES_ONLY);
-        if (fileChooser.showOpenDialog(imageForm.getImagePanel()) != SystemFileChooser.APPROVE_OPTION) {
-            return;
-        }
-        File outputDirectory = fileChooser.getSelectedFile();
-        App.config.setImageExportPath(outputDirectory.getAbsolutePath());
-        App.config.save();
-
-        DefaultListModel<String> listModel = (DefaultListModel<String>) imageForm.getImageList().getModel();
-        List<File> sourceFiles = new ArrayList<>();
-        for (int index : selectedIndices) {
-            sourceFiles.add(FileUtil.file(IMAGE_PATH_PRE_FIX + listModel.getElementAt(index)));
-        }
-
-        JDialog progressDialog = new JDialog(App.mainFrame, I18n.get("imageSvg.progressTitle"), true);
-        progressDialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
-        JPanel progressPanel = new JPanel(new BorderLayout(12, 12));
-        progressPanel.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
-        JLabel progressLabel = new JLabel(I18n.format("imageSvg.progress", 0, sourceFiles.size()));
-        JProgressBar progressBar = new JProgressBar(0, sourceFiles.size());
-        progressBar.setStringPainted(true);
-        JButton cancelButton = new JButton(I18n.get("common.cancel"));
-        JPanel progressButtonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        progressButtonPanel.add(cancelButton);
-        progressPanel.add(progressLabel, BorderLayout.NORTH);
-        progressPanel.add(progressBar, BorderLayout.CENTER);
-        progressPanel.add(progressButtonPanel, BorderLayout.SOUTH);
-        progressDialog.setContentPane(progressPanel);
-        progressDialog.pack();
-        progressDialog.setMinimumSize(new Dimension(380, progressDialog.getPreferredSize().height));
-        progressDialog.setLocationRelativeTo(imageForm.getImagePanel());
-
-        imageForm.getToSvgButton().setEnabled(false);
-        SwingWorker<SvgBatchResult, Integer> worker = new SwingWorker<>() {
-            @Override
-            protected SvgBatchResult doInBackground() {
-                int successCount = 0;
-                StringBuilder errors = new StringBuilder();
-                for (int index = 0; index < sourceFiles.size() && !isCancelled(); index++) {
-                    File source = sourceFiles.get(index);
-                    ImageSvgUtil.ConversionResult result = ImageSvgUtil.convert(
-                            source, outputDirectory, svgOptions);
-                    if (result.success()) {
-                        successCount++;
-                    } else {
-                        errors.append(source.getName()).append("：")
-                                .append(result.errorMessage()).append("\n");
-                    }
-                    publish(index + 1);
-                }
-                return new SvgBatchResult(successCount, errors.toString());
-            }
-
-            @Override
-            protected void process(List<Integer> chunks) {
-                int completed = chunks.get(chunks.size() - 1);
-                progressBar.setValue(completed);
-                progressLabel.setText(I18n.format("imageSvg.progress", completed, sourceFiles.size()));
-            }
-
-            @Override
-            protected void done() {
-                progressDialog.dispose();
-                imageForm.getToSvgButton().setEnabled(true);
-                if (isCancelled()) {
-                    return;
-                }
-                try {
-                    SvgBatchResult result = get();
-                    String message = I18n.format("msg.svgResult", result.successCount(), sourceFiles.size(),
-                            outputDirectory.getAbsolutePath());
-                    if (!result.errors().isBlank()) {
-                        message += I18n.format("msg.svgFailedList", result.errors());
-                    }
-                    MsgUtil.show(imageForm.getImagePanel(), message, "msg.svgCompleteTitle",
-                            result.errors().isBlank() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
-                    if (result.successCount() > 0 && Desktop.isDesktopSupported()) {
-                        try {
-                            Desktop.getDesktop().open(outputDirectory);
-                        } catch (Exception openException) {
-                            log.warn("无法打开 SVG 输出目录", openException);
-                        }
-                    }
-                } catch (Exception exception) {
-                    MsgUtil.errorWithDetail(imageForm.getImagePanel(), "msg.svgFailed", exception.getMessage());
-                    log.error(ExceptionUtils.getStackTrace(exception));
-                }
-            }
-        };
-        cancelButton.addActionListener(event -> {
-            worker.cancel(true);
-            progressDialog.dispose();
-            imageForm.getToSvgButton().setEnabled(true);
-        });
-        worker.execute();
-        progressDialog.setVisible(true);
-    }
-
-    private record SvgBatchResult(int successCount, String errors) {
+        List<File> files=selectedFiles(imageForm);
+        if(files.isEmpty()){MsgUtil.info(imageForm.getImagePanel(),"msg.selectAtLeastOneImage");return;}
+        ImageSvgDialog optionsDialog=new ImageSvgDialog(files.size()); optionsDialog.setVisible(true);
+        if(!optionsDialog.isConfirmed())return;
+        ImageSvgUtil.SvgOptions options=optionsDialog.getOptions();
+        SystemFileChooser chooser=new SystemFileChooser(App.config.getImageExportPath());
+        chooser.setDialogTitle(I18n.get("imageSvg.outputDirectory")); chooser.setFileSelectionMode(SystemFileChooser.DIRECTORIES_ONLY);
+        if(chooser.showOpenDialog(imageForm.getImagePanel())!=SystemFileChooser.APPROVE_OPTION)return;
+        File output=chooser.getSelectedFile();
+        App.config.setImageExportPath(output.getAbsolutePath());App.config.save();
+        String title=I18n.get("imageSvg.progressTitle");
+        LocalBatchDialog.run(imageForm.getImagePanel(),title,files.stream().map(File::getName).toList(),(index,cancel,progress)->{
+            var result=ImageSvgUtil.convert(files.get(index),output,options,cancel);
+            return result.success()?LocalBatchDialog.Outcome.ok(0):LocalBatchDialog.Outcome.failed(result.errorMessage());
+        },null,result->LocalBatchDialog.showSummary(imageForm.getImagePanel(),title,result,files.size()));
     }
 
     private static void ocrImages(ImageForm imageForm) {
@@ -663,60 +521,23 @@ public class ImageListener {
         }
 
         ImageOcrUtil.OcrOptions options = dialog.getOptions();
-        JDialog progressDialog = new JDialog(App.mainFrame, "正在识别", true);
-        progressDialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
-        JPanel progressPanel = new JPanel(new BorderLayout(12, 12));
-        progressPanel.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
-        progressPanel.add(new JLabel("正在识别文字，请稍候…"), BorderLayout.NORTH);
-        progressPanel.add(new JProgressBar(), BorderLayout.CENTER);
-        JPanel progressButtonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        JButton cancelButton = new JButton("取消");
-        progressButtonPanel.add(cancelButton);
-        progressPanel.add(progressButtonPanel, BorderLayout.SOUTH);
-        progressDialog.add(progressPanel);
-        progressDialog.pack();
-        progressDialog.setLocationRelativeTo(imageForm.getImagePanel());
-
-        SwingWorker<String, Void> worker = new SwingWorker<>() {
-            @Override
-            protected String doInBackground() {
-                return ImageOcrUtil.recognizeFiles(imageFiles, options);
-            }
-
-            @Override
-            protected void done() {
-                progressDialog.dispose();
-                if (isCancelled()) {
-                    return;
-                }
-                try {
-                    String result = get();
-                    if (StringUtils.isBlank(result)) {
-                        MsgUtil.show(imageForm.getImagePanel(), I18n.get("msg.ocrNoText"), "msg.ocrTitle",
-                                JOptionPane.INFORMATION_MESSAGE);
-                        return;
-                    }
-                    ImageOcrResultDialog resultDialog = new ImageOcrResultDialog(result);
-                    resultDialog.setVisible(true);
-                } catch (Exception ex) {
-                    String message = ex.getMessage();
-                    Throwable cause = ex.getCause();
-                    if (cause instanceof UnsatisfiedLinkError
-                            || StringUtils.containsIgnoreCase(message, "UnsatisfiedLinkError")
-                            || StringUtils.containsIgnoreCase(message, "libtesseract")) {
-                        message = TesseractEnvUtil.getInstallHint();
-                    }
-                    MsgUtil.errorWithDetail(imageForm.getImagePanel(), "msg.ocrFailed", message);
-                    log.error(ExceptionUtils.getStackTrace(ex));
-                }
-            }
-        };
-        cancelButton.addActionListener(ev -> {
-            worker.cancel(true);
-            progressDialog.dispose();
+        String title=I18n.get("msg.ocrTitle");
+        List<File> files=List.copyOf(imageFiles);
+        StringBuilder recognized=new StringBuilder();
+        LocalBatchDialog.run(imageForm.getImagePanel(),title,files.stream().map(File::getName).toList(),(index,cancel,progress)->{
+            File file=files.get(index);
+            var result=ImageOcrUtil.recognize(file,options);
+            LocalFileCommit.checkCancelled(cancel);
+            if(files.size()>1) recognized.append("===== ").append(file.getName()).append(" =====\n");
+            if(result.isSuccess()) { recognized.append(result.getText()).append("\n\n"); return LocalBatchDialog.Outcome.ok(0); }
+            recognized.append("[OCR failed] ").append(result.getErrorMessage()).append("\n\n");
+            return LocalBatchDialog.Outcome.failed(result.getErrorMessage());
+        },null,result->{
+            if(!result.errors().isEmpty()||result.cancelled())LocalBatchDialog.showSummary(imageForm.getImagePanel(),title,result,files.size());
+            if(recognized.toString().isBlank()) {
+                if(!result.cancelled())MsgUtil.show(imageForm.getImagePanel(),I18n.get("msg.ocrNoText"),"msg.ocrTitle",JOptionPane.INFORMATION_MESSAGE);
+            } else new ImageOcrResultDialog(recognized.toString().trim()).setVisible(true);
         });
-        worker.execute();
-        progressDialog.setVisible(true);
     }
 
     private static File resolveCurrentImageFile(ImageForm imageForm) {
@@ -763,65 +584,17 @@ public class ImageListener {
     }
 
     private static void watermarkImages(ImageForm imageForm) {
-        int[] selectedIndices = imageForm.getImageList().getSelectedIndices();
-        if (selectedIndices.length == 0) {
-            MsgUtil.info(imageForm.getImagePanel(), "msg.selectAtLeastOneImage");
-            return;
-        }
-
-        ImageWatermarkDialog dialog = new ImageWatermarkDialog(selectedIndices.length);
-        dialog.setVisible(true);
-        if (!dialog.isConfirmed()) {
-            return;
-        }
-
-        ImageWatermarkUtil.WatermarkOptions options = dialog.getOptions();
-        if (options.getOutputMode() == ImageWatermarkUtil.OutputMode.OVERWRITE) {
-            int confirm = JOptionPane.showConfirmDialog(imageForm.getImagePanel(),
-                    I18n.format("msg.confirmOverwrite", selectedIndices.length),
-                    I18n.get("msg.confirmOverwriteTitle"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-            if (confirm != JOptionPane.YES_OPTION) {
-                return;
-            }
-        }
-
-        DefaultListModel<String> listModel = (DefaultListModel<String>) imageForm.getImageList().getModel();
-        int successCount = 0;
-        StringBuilder errorMessages = new StringBuilder();
-
-        for (int index : selectedIndices) {
-            String fileName = listModel.getElementAt(index);
-            File sourceFile = FileUtil.file(IMAGE_PATH_PRE_FIX + fileName);
-            ImageWatermarkUtil.WatermarkResult result = ImageWatermarkUtil.watermark(sourceFile, options);
-            if (result.isSuccess()) {
-                successCount++;
-            } else {
-                errorMessages.append(fileName).append("：").append(result.getErrorMessage()).append("\n");
-            }
-        }
-
-        String refreshBaseName = selectedName;
-        ImageForm.initList();
-
-        if (refreshBaseName != null) {
-            DefaultListModel<String> refreshedModel = (DefaultListModel<String>) imageForm.getImageList().getModel();
-            for (int i = 0; i < refreshedModel.size(); i++) {
-                String name = refreshedModel.getElementAt(i);
-                String baseName = FileUtil.mainName(name);
-                if (refreshBaseName.equals(baseName) || baseName.equals(refreshBaseName + "_watermarked")) {
-                    imageForm.getImageList().setSelectedIndex(i);
-                    showImageByFileName(imageForm, name);
-                    break;
-                }
-            }
-        }
-
-        String message = I18n.format("msg.watermarkResult", successCount, selectedIndices.length, "");
-        if (errorMessages.length() > 0) {
-            message += I18n.format("msg.watermarkFailedList", errorMessages);
-        }
-        MsgUtil.show(imageForm.getImagePanel(), message, "msg.watermarkCompleteTitle",
-                errorMessages.length() > 0 ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
+        List<File> files=selectedFiles(imageForm);
+        if(files.isEmpty()){MsgUtil.info(imageForm.getImagePanel(),"msg.selectAtLeastOneImage");return;}
+        ImageWatermarkDialog dialog=new ImageWatermarkDialog(files.size()); dialog.setVisible(true);
+        if(!dialog.isConfirmed())return;
+        ImageWatermarkUtil.WatermarkOptions options=dialog.getOptions();
+        if(options.getOutputMode()==ImageWatermarkUtil.OutputMode.OVERWRITE&&!confirmImageOverwrite(imageForm,files.size()))return;
+        String refresh=selectedName,title=I18n.get("msg.watermarkCompleteTitle");
+        LocalBatchDialog.run(imageForm.getImagePanel(),title,files.stream().map(File::getName).toList(),(index,cancel,progress)->{
+            var result=ImageWatermarkUtil.watermark(files.get(index),options,cancel);
+            return result.isSuccess()?LocalBatchDialog.Outcome.ok(0):LocalBatchDialog.Outcome.failed(result.getErrorMessage());
+        },null,result->{refreshProcessedImage(imageForm,refresh);LocalBatchDialog.showSummary(imageForm.getImagePanel(),title,result,files.size());});
     }
 
     public static void showImageByFileName(ImageForm imageForm, String fileName) {

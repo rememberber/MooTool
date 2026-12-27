@@ -58,5 +58,6 @@ public class QuickNoteVaultUtilTest {
         Assert.assertEquals("a_b_c", QuickNoteVaultUtil.sanitizeFileName("a/b\\c"));
         Assert.assertEquals("_hidden", QuickNoteVaultUtil.sanitizeFileName(".hidden"));
         Assert.assertEquals("__", QuickNoteVaultUtil.sanitizeFileName(".."));
+        Assert.assertEquals("___notes", QuickNoteVaultUtil.sanitizeFileName("...notes"));
     }
 }

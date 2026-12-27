@@ -1,6 +1,5 @@
 package com.luoboduner.moo.tool.ui.form.func;
 
-import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.swing.clipboard.ClipboardUtil;
 import cn.hutool.extra.qrcode.QrCodeUtil;
@@ -18,6 +17,7 @@ import com.luoboduner.moo.tool.domain.TQrCode;
 import com.luoboduner.moo.tool.ui.FuncConsts;
 import com.luoboduner.moo.tool.ui.Style;
 import com.luoboduner.moo.tool.ui.component.ImagePreviewComponent;
+import com.luoboduner.moo.tool.ui.component.StructuredDataUi;
 import com.luoboduner.moo.tool.ui.listener.func.QrCodeListener;
 import com.luoboduner.moo.tool.util.I18n;
 import com.luoboduner.moo.tool.util.I18nUiUtil;
@@ -84,7 +84,10 @@ public class QrCodeForm {
 
     private static final int DEFAULT_PRIMARY_KEY = 1;
 
-    public static File qrCodeImageTempFile = null;
+    private BufferedImage lastGeneratedImage;
+    public boolean mayPersist(){return false;}
+    public BufferedImage generatedImage(){return lastGeneratedImage;}
+
 
     private QrCodeForm() {
         UndoUtil.register(this);
@@ -101,8 +104,10 @@ public class QrCodeForm {
     public static void applyRecognitionResult(String recognitionImagePath, String decode) {
         qrCodeForm = getInstance();
         qrCodeForm.getRecognitionContentTextArea().setText(decode);
-        App.config.setQrCodeRecognitionImagePath(recognitionImagePath);
-        App.config.save();
+        if(qrCodeForm.mayPersist()){
+            App.config.setQrCodeRecognitionImagePath(recognitionImagePath);
+            App.config.save();
+        }
         qrCodeForm.getQrCodePanel().updateUI();
         QrCodeListener.output("从文件识别:\n" + decode);
     }
@@ -148,13 +153,15 @@ public class QrCodeForm {
         private final int size;
         private final String logoPath;
         private final String errorCorrectionLevel;
+        private final int errorCorrectionIndex;
         private final boolean save;
 
-        private GenerateRequest(String content, int size, String logoPath, String errorCorrectionLevel, boolean save) {
+        private GenerateRequest(String content, int size, String logoPath, String errorCorrectionLevel,int errorCorrectionIndex, boolean save) {
             this.content = content;
             this.size = size;
             this.logoPath = logoPath;
             this.errorCorrectionLevel = errorCorrectionLevel;
+            this.errorCorrectionIndex=errorCorrectionIndex;
             this.save = save;
         }
     }
@@ -162,70 +169,74 @@ public class QrCodeForm {
     public static GenerateRequest collectGenerateRequest(boolean save) {
         qrCodeForm = getInstance();
         int size = Integer.parseInt(qrCodeForm.getSizeTextField().getText().trim());
+        String content=qrCodeForm.getToGenerateContentTextArea().getText();
+        if(size<64||size>2048)throw new IllegalArgumentException("QR size must be 64–2048 pixels");
+        if(content==null||content.isEmpty()||content.length()>4096)throw new IllegalArgumentException("Enter QR content up to 4096 characters");
         return new GenerateRequest(
                 qrCodeForm.getToGenerateContentTextArea().getText(),
                 size,
                 qrCodeForm.getLogoPathTextField().getText(),
                 (String) qrCodeForm.getErrorCorrectionLevelComboBox().getSelectedItem(),
+                qrCodeForm.getErrorCorrectionLevelComboBox().getSelectedIndex(),
                 save
         );
     }
 
     public static BufferedImage generateImage(GenerateRequest request) throws Exception {
-        String nowTime = DateUtil.now().replace(":", "-").replace(" ", "-");
-        qrCodeImageTempFile = FileUtil.file(App.tempDir + File.separator + "qrCode-" + nowTime + ".jpg");
-
-        QrConfig config = new QrConfig(request.getSize(), request.getSize());
-        if (StringUtils.isNotBlank(request.getLogoPath())) {
-            try {
-                config.setImg(request.getLogoPath());
-            } catch (Exception e) {
-                logger.error("生成二维码设置log异常{}", ExceptionUtils.getStackTrace(e));
+        QrConfig config=new QrConfig(request.getSize(),request.getSize());
+        if(StringUtils.isNotBlank(request.getLogoPath())){
+            java.nio.file.Path path=java.nio.file.Path.of(request.getLogoPath());
+            if(!java.nio.file.Files.isRegularFile(path)||java.nio.file.Files.size(path)>8*1024*1024)
+                throw new IOException("Logo must be a local image of at most 8 MiB");
+            try(var stream=ImageIO.createImageInputStream(path.toFile())){
+                if(stream==null)throw new IOException("Invalid logo image");
+                var readers=ImageIO.getImageReaders(stream);
+                if(!readers.hasNext())throw new IOException("Invalid logo image");
+                var reader=readers.next();
+                try{
+                    reader.setInput(stream,true,true);
+                    if(reader.getWidth(0)>2048||reader.getHeight(0)>2048)throw new IOException("Logo dimensions exceed 2048 pixels");
+                    config.setImg(reader.read(0));
+                }finally{reader.dispose();}
             }
         }
-        applyErrorCorrection(config, request.getErrorCorrectionLevel());
-        QrCodeUtil.generate(request.getContent(), config, qrCodeImageTempFile);
-        BufferedImage image = ImageIO.read(qrCodeImageTempFile);
-        if (image == null) {
-            throw new IOException("无法读取生成的二维码图片");
-        }
-        return image;
+        ErrorCorrectionLevel[] levels={ErrorCorrectionLevel.L,ErrorCorrectionLevel.M,ErrorCorrectionLevel.Q,ErrorCorrectionLevel.H};
+        int i=request.getErrorCorrectionIndex();
+        config.setErrorCorrection(i>=0&&i<levels.length?levels[i]:ErrorCorrectionLevel.M);
+        // Render only to memory. User chooses whether/where to export.
+        return QrCodeUtil.generate(request.getContent(),config);
     }
 
-    public static void showGeneratedImage(BufferedImage image, GenerateRequest request) {
-        qrCodeForm = getInstance();
-        ImagePreviewComponent preview = qrCodeForm.getQrCodeImagePreview();
-        preview.setCrispPixels(true);
-        preview.setSourceImage(image, 1.0, true);
-        qrCodeForm.getQrCodePanel().revalidate();
-        qrCodeForm.getQrCodePanel().repaint();
-        if (request.isSave()) {
-            saveConfig();
-            QrCodeListener.output("生成:\n" + request.getContent());
-        }
-    }
-
-    public static void generate(Boolean save) {
-        try {
-            GenerateRequest request = collectGenerateRequest(save);
-            showGeneratedImage(generateImage(request), request);
-        } catch (Exception ex) {
-            MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", ex.getMessage());
-            logger.error(ExceptionUtils.getStackTrace(ex));
+    public static void showGeneratedImage(BufferedImage image,GenerateRequest request){
+        qrCodeForm=getInstance();
+        GenerateRequest current;
+        try{current=collectGenerateRequest(false);}catch(RuntimeException e){return;}
+        if(!java.util.Objects.equals(current.content,request.content)||current.size!=request.size||
+                !java.util.Objects.equals(current.logoPath,request.logoPath)||current.errorCorrectionIndex!=request.errorCorrectionIndex)return;
+        qrCodeForm.lastGeneratedImage=image;
+        qrCodeForm.saveAsButton.setEnabled(true);
+        ImagePreviewComponent preview=qrCodeForm.getQrCodeImagePreview();
+        preview.setCrispPixels(true);preview.setSourceImage(image,1.0,true);
+        qrCodeForm.getQrCodePanel().revalidate();qrCodeForm.getQrCodePanel().repaint();
+        if(request.isSave()){
+            if(qrCodeForm.mayPersist())saveConfig();
+            QrCodeListener.output("生成:\n"+request.getContent());
         }
     }
 
-    private static void applyErrorCorrection(QrConfig config, String errorCorrectionLevel) {
-        int index = qrCodeForm.getErrorCorrectionLevelComboBox().getSelectedIndex();
-        if (index == 0) {
-            config.setErrorCorrection(ErrorCorrectionLevel.L);
-        } else if (index == 1) {
-            config.setErrorCorrection(ErrorCorrectionLevel.M);
-        } else if (index == 2) {
-            config.setErrorCorrection(ErrorCorrectionLevel.Q);
-        } else if (index == 3) {
-            config.setErrorCorrection(ErrorCorrectionLevel.H);
-        }
+    public static void generate(Boolean save){
+        try{
+            GenerateRequest request=collectGenerateRequest(Boolean.TRUE.equals(save));
+            QrCodeForm form=getInstance();
+            if(Boolean.TRUE.equals(form.qrCodePanel.getClientProperty("structured.running")))return;
+            form.generateButton.setEnabled(false);
+            StructuredDataUi.run(form.qrCodePanel,()->generateImage(request),image->{
+                form.generateButton.setEnabled(true);showGeneratedImage(image,request);
+            },error->{
+                form.generateButton.setEnabled(true);
+                MsgUtil.errorWithDetail(App.mainFrame,"msg.generateFailed",StructuredDataUi.detail(error));
+            });
+        }catch(RuntimeException ex){MsgUtil.errorWithDetail(App.mainFrame,"msg.generateFailed",StructuredDataUi.detail(ex));}
     }
 
     /**
@@ -252,7 +263,9 @@ public class QrCodeForm {
 
     public static int saveContent() {
         qrCodeForm = getInstance();
+        if(!qrCodeForm.mayPersist())return 0;
         String text = qrCodeForm.getHistoryTextArea().getText();
+        if(text.length()>131072)return 0;
         String now = SqliteUtil.nowDateForSqlite();
 
         TFuncContent tFuncContent = funcContentMapper.selectByFunc(FuncConsts.QR_CODE);
@@ -283,12 +296,9 @@ public class QrCodeForm {
 
         initUi();
 
-        TFuncContent tFuncContent = funcContentMapper.selectByFunc(FuncConsts.QR_CODE);
-        if (tFuncContent != null) {
-            qrCodeForm.getHistoryTextArea().setText(tFuncContent.getContent());
-            // 滚动到最后一行
-            qrCodeForm.getHistoryTextArea().setCaretPosition(qrCodeForm.getHistoryTextArea().getText().length());
-        }
+        TFuncContent legacyHistory=funcContentMapper.selectByFunc(FuncConsts.QR_CODE);
+        if(legacyHistory!=null&&legacyHistory.getContent()!=null&&legacyHistory.getContent().length()<=131072)qrCodeForm.getHistoryTextArea().setText(legacyHistory.getContent());
+        qrCodeForm.installQrPrivacy();
 
         generate(false);
 
@@ -301,6 +311,25 @@ public class QrCodeForm {
             I18nUiUtil.register(QrCodeForm::applyI18nStatic);
             i18nRegistered = true;
         }
+    }
+
+    private void installQrPrivacy(){
+        saveAsButton.setEnabled(false);
+        javax.swing.event.DocumentListener invalidate=new javax.swing.event.DocumentListener(){
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e){invalidateQrImage();}
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e){invalidateQrImage();}
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e){invalidateQrImage();}
+        };
+        toGenerateContentTextArea.getDocument().addDocumentListener(invalidate);
+        sizeTextField.getDocument().addDocumentListener(invalidate);
+        logoPathTextField.getDocument().addDocumentListener(invalidate);
+        errorCorrectionLevelComboBox.addActionListener(e->invalidateQrImage());
+    }
+
+    private void invalidateQrImage(){
+        lastGeneratedImage=null;
+        saveAsButton.setEnabled(false);
+        if(qrCodeImagePreview!=null)qrCodeImagePreview.clear();
     }
 
     private void applyI18n() {
@@ -367,12 +396,7 @@ public class QrCodeForm {
         qrCodeForm.getErrorCorrectionLevelComboBox().setSelectedItem(App.config.getQrCodeErrorCorrectionLevel());
         qrCodeForm.getLogoPathTextField().setText(App.config.getQrCodeLogoPath());
         qrCodeForm.getRecognitionImagePathTextField().setText(App.config.getQrCodeRecognitionImagePath());
-        TQrCode tQrCode = qrCodeMapper.selectByPrimaryKey(DEFAULT_PRIMARY_KEY);
-        if (tQrCode != null && StringUtils.isNotEmpty(tQrCode.getContent())) {
-            qrCodeForm.getToGenerateContentTextArea().setText(tQrCode.getContent());
-        } else {
-            qrCodeForm.getToGenerateContentTextArea().setText("https://github.com/rememberber/MooTool");
-        }
+        qrCodeForm.getToGenerateContentTextArea().setText("https://github.com/rememberber/MooTool");
 
         // 设置滚动条速度
         ScrollUtil.smoothPane(qrCodeForm.getGenerateScrollPane());

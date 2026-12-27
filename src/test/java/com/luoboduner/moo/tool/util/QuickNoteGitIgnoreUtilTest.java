@@ -51,6 +51,19 @@ class QuickNoteGitIgnoreUtilTest {
     }
 
     @Test
+    void findIgnoredPaths_preservesLiteralSpacesAndNonAsciiNames() throws Exception {
+        runGit(tempDir, "init");
+        Files.writeString(new File(tempDir, ".gitignore").toPath(), "private/\n", StandardCharsets.UTF_8);
+        Files.createDirectories(new File(tempDir, "private").toPath());
+        String path = "private/示例 note.txt";
+        Files.writeString(new File(tempDir, path).toPath(), "fixture", StandardCharsets.UTF_8);
+        Set<String> ignored = QuickNoteGitIgnoreUtil.findIgnoredPaths(tempDir, List.of("private/", path, "public.txt"));
+        assertTrue(ignored.contains(path));
+        assertTrue(ignored.contains("private"));
+        assertFalse(ignored.contains("public.txt"));
+    }
+
+    @Test
     void normalizeRelativePath_stripsLeadingNoise() {
         assertEquals("notes/a.txt", QuickNoteGitIgnoreUtil.normalizeRelativePath("./notes/a.txt"));
         assertEquals("notes", QuickNoteGitIgnoreUtil.normalizeRelativePath("notes/"));

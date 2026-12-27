@@ -76,8 +76,8 @@ jobs:
           java-version: '25'
           cache: maven
 
-      - name: Test signed updater and rollback fixtures
-        run: mvn --batch-mode --no-transfer-progress -Dtest=ClassicUpdateTest,UpdateDownloadManagerTest test
+      - name: Test Classic modules, signed updater and rollback fixtures
+        run: mvn --batch-mode --no-transfer-progress test
 
       - name: Require reviewed Java Classic trust anchor for official release
         if: github.event_name == 'push'
@@ -122,6 +122,9 @@ jobs:
 
       - name: Build installer
         run: mvn --batch-mode --no-transfer-progress clean package -Pmac-apple-silicon -Dmaven.test.skip=true
+
+      - name: Require a verified DMG (recover if Finder held the staging image)
+        run: python -u scripts/ensure_classic_dmg.py --source-dir target/mac-apple-silicon --platform mac-apple-silicon
 
       - name: Stage release assets
         run: >-
@@ -300,6 +303,9 @@ jobs:
 
       - name: Build installer
         run: mvn --batch-mode --no-transfer-progress clean package -Pmac-intel -Dmaven.test.skip=true
+
+      - name: Require a verified DMG (recover if Finder held the staging image)
+        run: python -u scripts/ensure_classic_dmg.py --source-dir target/mac-intel --platform mac-intel
 
       - name: Stage release assets
         run: >-

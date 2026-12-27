@@ -10,6 +10,14 @@ import com.luoboduner.moo.tool.ui.UiConsts;
 import com.luoboduner.moo.tool.ui.dialog.CommonTipsDialog;
 import com.luoboduner.moo.tool.ui.form.func.PdfForm;
 import com.luoboduner.moo.tool.util.I18n;
+import com.luoboduner.moo.tool.util.PdfBatchUtil;
+import com.luoboduner.moo.tool.util.LocalFileCommit;
+import com.luoboduner.moo.tool.util.ToolWorkflowText;
+import com.luoboduner.moo.tool.ui.dialog.LocalBatchDialog;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.HashMap;
 import com.luoboduner.moo.tool.util.MsgUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -37,7 +45,7 @@ public class PDFMergerListener {
     private JLabel helpMerge;
     private JButton addFile;
 
-    private String outputDir;
+    private final Map<Integer, File> pending = new HashMap<>();
 
     public PDFMergerListener(JPanel jPanel, AbstractTableModel model) {
         this.jPanel = jPanel;
@@ -49,13 +57,7 @@ public class PDFMergerListener {
     }
 
     public void startListener() {
-        startMerge.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                super.mouseClicked(e);
-                startMerge();
-            }
-        });
+        startMerge.addActionListener(e -> startMerge());
 
         addFile.addMouseListener(new MouseAdapter() {
             @Override
@@ -81,7 +83,7 @@ public class PDFMergerListener {
                 tipsBuilder.append("<li>指定页：1;5;9;10</li>");
                 tipsBuilder.append("<li>范围与指定页(指定页与指定页，范围与范围)之间，需要用英文分号“;”隔开</li>");
                 tipsBuilder.append("</ul></p>");
-                tipsBuilder.append("<p>5. 合并后的文件在桌面目录下，文件名为“merge.pdf”。<br/>");
+                tipsBuilder.append("<p>5. 可选择合并输出位置；已存在文件需明确确认覆盖。<br/>");
                 tipsBuilder.append("<p>6. 本功能仅支持未加密的PDF。<br/>");
 
                 dialog.setHtmlText(tipsBuilder.toString());
@@ -109,31 +111,28 @@ public class PDFMergerListener {
     }
 
     public void selectFile(File file, int row) {
-        String fileName = file.getName().toLowerCase();
-        if (!fileName.endsWith(".pdf")) {
-            showErrorMessage("msg.pdfTypeOnly");
-        } else {
-            getPdfReader(file, reader -> {
-                JLabel label = get(row, 2, JLabel.class);
-                label.setText(file.getName());
-
-                int pages = reader.getNumberOfPages();
-                JTextField jTextField = get(row, 3, JTextField.class);
-                jTextField.setText("1-" + pages);
-
-                JProgressBar progressBar = get(row, 4, JProgressBar.class);
-                JLabel statusLabel = get(row, 5, JLabel.class);
-                progressBar.setValue(0);
-                progressBar.updateUI();
-                statusLabel.setText(I18n.get("pdf.status.notStarted"));
-
-                PdfParam param = getPdfParam(row);
-                param.setFile(file);
-                param.setPageRange("1-" + pages);
-                param.setMaxPage(pages);
-            });
-            model.fireTableRowsUpdated(row, row);
-        }
+        if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) { showErrorMessage("msg.pdfTypeOnly"); return; }
+        pending.put(row,file);
+        PdfParam param = getPdfParam(row); param.setFile(null); param.setMerge(true);
+        get(row,0,JCheckBox.class).setSelected(true);
+        get(row,2,JLabel.class).setText(file.getName());
+        get(row,5,JLabel.class).setText(ToolWorkflowText.text("Reading…","读取中…","読み込み中…"));
+        model.fireTableRowsUpdated(row,row);
+        new SwingWorker<Integer, Void>() {
+            protected Integer doInBackground() throws Exception { return PdfBatchUtil.pageCount(file.toPath()); }
+            protected void done() {
+                if (!file.equals(pending.get(row))) return;
+                pending.remove(row);
+                try {
+                    int pages = get();
+                    param.setFile(file); param.setMaxPage(pages); param.setPageRange("1-"+pages);
+                    PDFMergerListener.this.get(row,3,JTextField.class).setText("1-"+pages);
+                    PDFMergerListener.this.get(row,4,JProgressBar.class).setValue(0);
+                    PDFMergerListener.this.get(row,5,JLabel.class).setText(I18n.get("pdf.status.notStarted"));
+                } catch(Exception e) { PDFMergerListener.this.get(row,5,JLabel.class).setText(ToolWorkflowText.text("Cannot read PDF","读取失败","読み込み失敗")); }
+                model.fireTableRowsUpdated(row,row);
+            }
+        }.execute();
     }
 
     public void setStartMerge(JButton startMerge) {
@@ -149,57 +148,42 @@ public class PDFMergerListener {
     }
 
     private void startMerge() {
-        Document document= null;
-        PdfCopy pdfCopy = null;
-        int i = 0;
         try {
-            checker();
-            document = new Document();
-            pdfCopy = new PdfCopy(document, new FileOutputStream(getOutputDir() + File.separator + "merge.pdf"));
-            document.open();
-            for (; i < this.components.size(); i++) {
-                PdfParam pdfParam = getPdfParam(i);
-                if (pdfParam.isMerge) {
-                    copyPdf(pdfParam, document, pdfCopy);
-
-                    JProgressBar progressBar = get(i, 4, JProgressBar.class);
-                    progressBar.setValue(100);
-                    JLabel label = get(i, 5, JLabel.class);
-                    label.setText(I18n.get("pdf.status.completed"));
-                    model.fireTableRowsUpdated(i, i);
+            if (!pending.isEmpty()) throw new IllegalArgumentException("Please wait for PDF metadata to load");
+            List<PdfBatchUtil.Part> parts = new ArrayList<>();
+            List<Integer> rows = new ArrayList<>();
+            for (int i=0;i<components.size();i++) {
+                PdfParam param=getPdfParam(i);
+                if(!param.isMerge()) continue;
+                if(param.getFile()==null) throw new IllegalArgumentException("Choose a PDF for every selected queue row");
+                parts.add(new PdfBatchUtil.Part(param.getFile().toPath(),PdfBatchUtil.pages(get(i,3,JTextField.class).getText(),param.getMaxPage())));
+                rows.add(i);
+            }
+            if(parts.size()<2) throw new IllegalArgumentException("At least two PDFs are required");
+            Path output=PdfQueueUi.chooseMerge(jPanel,parts.get(0).input().toFile().getParentFile());
+            if(output==null) return;
+            LocalFileCommit.Target target=LocalFileCommit.plan(output);
+            if(!PdfQueueUi.confirmOverwrite(jPanel,List.of(target))) return;
+            for(int row:rows) { get(row,4,JProgressBar.class).setValue(0); get(row,5,JLabel.class).setText(I18n.get("pdf.status.notStarted")); }
+            String title=ToolWorkflowText.text("Merge PDFs","合并 PDF","PDF を結合");
+            LocalBatchDialog.run(jPanel,title,List.of(output.getFileName().toString()),(index,cancel,progress) -> {
+                PdfBatchUtil.write(parts,target,target.exists(),cancel,progress);
+                return LocalBatchDialog.Outcome.ok(0);
+            }, p -> {
+                for(int row:rows) { get(row,4,JProgressBar.class).setValue(p.percent()); model.fireTableRowsUpdated(row,row); }
+            }, result -> {
+                for(int row:rows) {
+                    get(row,5,JLabel.class).setText(result.succeeded()>0?I18n.get("pdf.status.completed"):ToolWorkflowText.text("Not completed","未完成","未完了"));
+                    model.fireTableRowsUpdated(row,row);
                 }
-            }
-        } catch (IllegalArgumentException e) {
-            showErrorMessage("msg.exceptionWithDetail", e.getMessage());
-            JTextField jTextField = get(i, 3, JTextField.class);
-            PdfParam pdfParam = getPdfParam(i);
-            ThreadUtil.execute(() -> jTextField.setText("1-" + pdfParam.getMaxPage()));
-        } catch (Exception e) {
-            log.error("合并文件错误！", e);
-        } finally {
-            if (null != document) {
-                document.close();
-            }
-            if (null != pdfCopy) {
-                pdfCopy.close();
-            }
-        }
+                LocalBatchDialog.showSummary(jPanel,title,result,1);
+            });
+        } catch(Exception e) { showErrorMessage("msg.exceptionWithDetail", e.getMessage()); }
     }
 
     private <T> T get(int row, int column, Class<T> tClass) {
         Object o = this.components.get(row)[column];
         return tClass.cast(o);
-    }
-
-    private String getOutputDir() {
-        if (StringUtils.isBlank(this.outputDir)) {
-            synchronized (this) {
-                if (StringUtils.isBlank(this.outputDir)) {
-                    this.outputDir = System.getProperty("user.home") + File.separator + "Desktop";
-                }
-            }
-        }
-        return this.outputDir;
     }
 
     private PdfParam getPdfParam(int row) {
@@ -223,96 +207,14 @@ public class PDFMergerListener {
         MsgUtil.error(jPanel, messageKey, args);
     }
 
-    private void getPdfReader(File file, Consumer<PdfReader> consumer) {
-        PdfReader reader = null;
-        try {
-            reader = new PdfReader(file.getAbsolutePath());
-            consumer.accept(reader);
-        } catch (Exception e) {
-            log.error("获取PDFReader出错！", e);
-        } finally {
-            if (null != reader) {
-                reader.close();
-            }
-        }
-    }
-
     public void changeMergeRange(String text, int row) {
         PdfParam pdfParam = getPdfParam(row);
         pdfParam.setPageRange(text);
     }
 
-    private void checker() throws IllegalArgumentException {
-        int mergeCount = 0;
-        for (int i = 0; i < this.components.size(); i++) {
-            PdfParam pdfParam = getPdfParam(i);
-            if (pdfParam.isMerge) {
-                if (null == pdfParam.getFile()) {
-                    throw new IllegalArgumentException(String.format("第%d个没有选择PDF文件！", i + 1));
-                }
-                if (!rangeCompile.matcher(pdfParam.getPageRange()).find()) {
-                    throw new IllegalArgumentException("PDF合并范围格式输入错误！");
-                }
-                validRange(pdfParam.getPageRange());
-                if (pdfParam.outOfRange()) {
-                    throw new IllegalArgumentException(String.format("第%d个PDF文件合并范围有误，该PDF最大页数是%d！", i + 1, pdfParam.getMaxPage()));
-                }
-                mergeCount++;
-            }
-        }
-
-        if (mergeCount < 2) {
-            throw new IllegalArgumentException("待合并的PDF最少是2个！");
-        }
-    }
-
     public void setMerge(boolean isSelected, int row) {
         PdfParam pdfParam = getPdfParam(row);
         pdfParam.setMerge(isSelected);
-    }
-
-    public void copyPdf(PdfParam param, Document document, PdfCopy pdfCopy) throws Exception {
-        getPdfReader(param.getFile(), reader -> {
-            int pages = reader.getNumberOfPages();
-            if (0 == pages) {
-                return;
-            }
-            Predicate<Integer> predicate = num -> {
-                String[] ranges = param.pageRange.split(";");
-                for (String range : ranges) {
-                    if (range.contains("-")) {
-                        String[] split = range.split("-");
-                        if (Integer.valueOf(split[0]) <= num && num <= Integer.valueOf(split[1])) {
-                            return true;
-                        }
-                    }
-                }
-                return false;
-            };
-
-            for (int i = 1; i <= pages; i++) {
-                if (predicate.test(i)) {
-                    document.newPage();
-                    try {
-                        pdfCopy.addPage(pdfCopy.getImportedPage(reader, i));
-                    } catch (Exception e) {
-                        log.error("PDF拷贝出错！", e);
-                    }
-                }
-            }
-        });
-    }
-
-    private void validRange(String pageRange) {
-        String[] ranges = pageRange.split(";");
-        for (String range : ranges) {
-            if (range.contains("-")) {
-                String[] split = range.split("-");
-                if (Integer.valueOf(split[0]) > Integer.valueOf(split[1])) {
-                    throw new IllegalArgumentException("PDF合并范围格式输入错误！");
-                }
-            }
-        }
     }
 
     public static class PdfParam {

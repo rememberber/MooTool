@@ -145,16 +145,16 @@ public class QuickNoteAttachmentUtil {
             }
             File attachmentsDir = getAttachmentsDir().getCanonicalFile();
             if (!file.getCanonicalFile().toPath().startsWith(attachmentsDir.toPath())) {
-                log.warn("拒绝删除 attachments 目录外的文件: {}", file);
+                log.warn("Refused attachment cleanup outside attachments directory");
                 return false;
             }
             boolean deleted = FileUtil.del(file);
             if (deleted) {
-                log.info("已删除未引用附件: {}", normalized);
+                log.info("Removed unreferenced attachment");
             }
             return deleted;
         } catch (IOException e) {
-            log.error("删除附件失败: {}, {}", normalized, ExceptionUtils.getStackTrace(e));
+            log.error("Attachment cleanup failed: {}", e.getClass().getSimpleName());
             return false;
         }
     }

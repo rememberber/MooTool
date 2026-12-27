@@ -560,7 +560,7 @@ public final class QuickNoteVaultUtil {
             }
             log.info("Migrated {} quick notes from database to vault", dbNotes.size());
         } catch (Exception e) {
-            log.warn("Quick note DB migration failed: {}", e.getMessage());
+            log.warn("Quick note DB migration failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -691,10 +691,9 @@ public final class QuickNoteVaultUtil {
             return NamingUtil.defaultUntitledName();
         }
         String sanitized = trimmed.replaceAll("[\\\\/:*?\"<>|]", "_");
-        while (sanitized.startsWith(".")) {
-            sanitized = "_" + sanitized.substring(1);
-        }
-        return sanitized;
+        int leadingDots = 0;
+        while (leadingDots < sanitized.length() && sanitized.charAt(leadingDots) == '.') leadingDots++;
+        return "_".repeat(leadingDots) + sanitized.substring(leadingDots);
     }
 
     private static File resolveVaultChild(String relativePath) {
@@ -747,7 +746,7 @@ public final class QuickNoteVaultUtil {
                 Desktop.getDesktop().open(file.getParentFile());
             }
         } catch (Exception e) {
-            log.warn("Reveal file failed: {}", e.getMessage());
+            log.warn("Reveal file failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -757,7 +756,7 @@ public final class QuickNoteVaultUtil {
                 Desktop.getDesktop().open(dir);
             }
         } catch (Exception e) {
-            log.warn("Open directory failed: {}", e.getMessage());
+            log.warn("Open directory failed: {}", e.getClass().getSimpleName());
         }
     }
 

@@ -68,22 +68,25 @@ public final class ImageSvgUtil {
         }
     }
 
-    public static ConversionResult convert(File sourceFile, File outputDirectory, SvgOptions options) {
+    public static ConversionResult convert(File sourceFile, File outputDirectory, SvgOptions options) { return convert(sourceFile,outputDirectory,options,()->false); }
+
+    public static ConversionResult convert(File sourceFile,File outputDirectory,SvgOptions options,java.util.function.BooleanSupplier cancelled) {
         try {
             if (sourceFile == null || !sourceFile.isFile()) {
                 throw new IOException("Source image does not exist");
             }
             Files.createDirectories(outputDirectory.toPath());
-            BufferedImage image = ImageIO.read(sourceFile);
+            BufferedImage image = BoundedImageReader.read(sourceFile);
             if (image == null) {
                 throw new IOException("Unsupported or invalid image");
             }
             String svg = convertToSvg(image, options);
             File outputFile = availableOutputFile(outputDirectory, FileUtil.mainName(sourceFile.getName()));
-            Files.writeString(outputFile.toPath(), svg, StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            LocalFileCommit.Target target = LocalFileCommit.unique(outputFile.toPath());
+            LocalFileCommit.write(target,false,cancelled,tmp -> Files.writeString(tmp,svg,StandardCharsets.UTF_8));
+            outputFile=target.path().toFile();
             return ConversionResult.success(outputFile);
-        } catch (Exception exception) {
+        } catch (java.util.concurrent.CancellationException e) { throw e; } catch (Exception exception) {
             String message = exception.getMessage();
             return ConversionResult.failure(message == null || message.isBlank()
                     ? exception.getClass().getSimpleName() : message);

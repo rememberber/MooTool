@@ -29,31 +29,7 @@ public class QrCodeListener {
 
     public static void addListeners() {
         QrCodeForm qrCodeForm = QrCodeForm.getInstance();
-        qrCodeForm.getGenerateButton().addActionListener(e -> {
-            try {
-                QrCodeForm.GenerateRequest request = QrCodeForm.collectGenerateRequest(true);
-                SwingWorker<BufferedImage, Void> worker = new SwingWorker<>() {
-                    @Override
-                    protected BufferedImage doInBackground() throws Exception {
-                        return QrCodeForm.generateImage(request);
-                    }
-
-                    @Override
-                    protected void done() {
-                        try {
-                            QrCodeForm.showGeneratedImage(get(), request);
-                        } catch (Exception ex) {
-                            MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", ex.getMessage());
-                            logger.error(ex);
-                        }
-                    }
-                };
-                worker.execute();
-            } catch (Exception ex) {
-                MsgUtil.errorWithDetail(App.mainFrame, "msg.generateFailed", ex.getMessage());
-                logger.error(ex);
-            }
-        });
+        qrCodeForm.getGenerateButton().addActionListener(e -> QrCodeForm.generate(true));
         qrCodeForm.getExploreButton().addActionListener(e -> {
             File beforeFile = new File(qrCodeForm.getLogoPathTextField().getText());
             SystemFileChooser fileChooser;
@@ -89,18 +65,16 @@ public class QrCodeListener {
                 return;
             }
 
-            if (QrCodeForm.qrCodeImageTempFile.exists()) {
-                FileUtil.copy(QrCodeForm.qrCodeImageTempFile.getAbsolutePath(), exportPath, true);
-                MsgUtil.success(qrCodeForm.getQrCodePanel(), "msg.saveSuccess");
-                App.config.setQrCodeSaveAsPath(exportPath);
-                App.config.save();
-                try {
-                    Desktop desktop = Desktop.getDesktop();
-                    desktop.open(new File(exportPath));
-                } catch (Exception e2) {
-                    logger.error(e2);
-                }
-            }
+            BufferedImage image=qrCodeForm.generatedImage();
+            if(image==null){JOptionPane.showMessageDialog(qrCodeForm.getQrCodePanel(),
+                    com.luoboduner.moo.tool.ui.component.StructuredDataUi.tr("Generate a QR code first.","请先生成二维码。","QR コードを先に生成してください。"));return;}
+            try{
+                java.nio.file.Path output=java.nio.file.Files.createTempFile(java.nio.file.Path.of(exportPath),"qrCode-",".png");
+                if(!javax.imageio.ImageIO.write(image,"png",output.toFile()))throw new java.io.IOException("Cannot export PNG");
+                MsgUtil.success(qrCodeForm.getQrCodePanel(),"msg.saveSuccess");
+                App.config.setQrCodeSaveAsPath(exportPath);App.config.save();
+                if(Desktop.isDesktopSupported())Desktop.getDesktop().open(new File(exportPath));
+            }catch(Exception ex){MsgUtil.errorWithDetail(App.mainFrame,"msg.generateFailed","Cannot save QR image");}
         });
         qrCodeForm.getRecognitionExploreButton().addActionListener(e -> {
             File beforeFile = new File(qrCodeForm.getRecognitionImagePathTextField().getText());
@@ -149,7 +123,7 @@ public class QrCodeListener {
 
     public static void output(String text) {
         QrCodeForm qrCodeForm = QrCodeForm.getInstance();
-        ConsoleUtil.consoleOnly(qrCodeForm.getHistoryTextArea(), text);
-        QrCodeForm.saveContent();
+        if(qrCodeForm.getHistoryTextArea().getDocument().getLength()+text.length()>131072)qrCodeForm.getHistoryTextArea().setText("");
+        ConsoleUtil.consoleOnly(qrCodeForm.getHistoryTextArea(),text);if(qrCodeForm.mayPersist())QrCodeForm.saveContent();
     }
 }

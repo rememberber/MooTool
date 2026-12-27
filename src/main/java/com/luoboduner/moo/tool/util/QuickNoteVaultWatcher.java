@@ -86,7 +86,7 @@ public final class QuickNoteVaultWatcher {
                 Thread.currentThread().interrupt();
                 return;
             } catch (Exception e) {
-                log.debug("Vault watcher error: {}", e.getMessage());
+                log.debug("Vault watcher error: {}", e.getClass().getSimpleName());
                 sleepQuietly(3000);
             }
         }
@@ -107,7 +107,7 @@ public final class QuickNoteVaultWatcher {
                                     StandardWatchEventKinds.ENTRY_DELETE,
                                     StandardWatchEventKinds.ENTRY_MODIFY);
                         } catch (IOException ex) {
-                            log.debug("Cannot watch {}: {}", path, ex.getMessage());
+                            log.debug("Could not watch vault directory: {}", ex.getClass().getSimpleName());
                         }
                     }
                 });

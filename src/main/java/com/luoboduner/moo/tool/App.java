@@ -1,5 +1,7 @@
 package com.luoboduner.moo.tool;
 
+import static com.luoboduner.moo.tool.util.DataSafetyText.tr;
+
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.extras.FlatDesktop;
 import com.formdev.flatlaf.fonts.jetbrains_mono.FlatJetBrainsMonoFont;
@@ -37,6 +39,20 @@ import java.io.File;
 @Slf4j
 public class App {
 
+    static {
+        try {
+            java.nio.file.Path home=java.nio.file.Path.of(com.luoboduner.moo.tool.util.SystemUtil.CONFIG_HOME);
+            if(java.nio.file.Files.isDirectory(home.resolve("pending-restore"),java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                if(!com.luoboduner.moo.tool.update.ClassicUpdateFiles.acquireInstance())throw new java.io.IOException("MooTool already running; restore must wait until it exits");
+                com.luoboduner.moo.tool.util.DataBackupService.applyPendingRestore(home);
+            }
+        } catch (Exception restoreFailure) {
+            log.error("Staged restore failed; pending data and rollback backup retained", restoreFailure);
+            JOptionPane.showMessageDialog(null, tr("Restore failed. The pending backup and rollback copy were retained. Please resolve the restore before restarting.","恢复失败，待恢复文件与回滚备份已保留。请处理后再重启。","復元に失敗しました。保留データと復元前のコピーは保持されています。対処後に再起動してください。"), "MooTool", JOptionPane.ERROR_MESSAGE);
+            throw new ExceptionInInitializerError(restoreFailure);
+        }
+    }
+
     public static ConfigUtil config = ConfigUtil.getInstance();
 
     public static MainFrame mainFrame;
@@ -56,6 +72,17 @@ public class App {
 
     public static void main(String[] args) {
         StartupMetrics.mark("app.main.enter");
+        try {if(!com.luoboduner.moo.tool.update.ClassicUpdateFiles.acquireInstance()) {JOptionPane.showMessageDialog(null,tr("MooTool is already running.","MooTool 已在运行。","MooTool はすでに実行中です。"),"MooTool",JOptionPane.INFORMATION_MESSAGE);return;}}
+        catch(java.io.IOException lockFailure) {
+            // Preserve support for linked/custom legacy profiles. A signed updater or
+            // pending restore still requires a verified lock; neither may proceed.
+            if (System.getenv("MOOTOOL_CLASSIC_UPDATE_STAGE") != null) {
+                log.error("Cannot acquire Classic update profile lock", lockFailure);
+                System.exit(1);
+                return;
+            }
+            log.warn("Profile lock unavailable; automatic replacement and staged restore are unavailable");
+        }
         I18n.init();
         TesseractEnvUtil.ensureConfigured();
         StartupMetrics.mark("bootstrap.config.ready");

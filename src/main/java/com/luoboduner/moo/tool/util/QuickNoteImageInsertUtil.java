@@ -59,7 +59,7 @@ public class QuickNoteImageInsertUtil {
             insertImageFromFile(textArea, selectedFile);
         } catch (IOException e) {
             MsgUtil.errorWithDetail(MainWindow.getInstance().getMainPanel(), "msg.insertImageFailed", e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            log.error("Quick note operation failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -92,7 +92,7 @@ public class QuickNoteImageInsertUtil {
                 }
             }
         } catch (IOException | UnsupportedFlavorException e) {
-            log.error("粘贴图片失败: {}", ExceptionUtils.getStackTrace(e));
+            log.error("粘贴图片失败: {}", e.getClass().getSimpleName());
         }
 
         Image hutoolImage = ClipboardUtil.getImage();
@@ -101,7 +101,7 @@ public class QuickNoteImageInsertUtil {
                 insertBufferedImage(textArea, ImageListener.toBufferedImage(hutoolImage));
                 return true;
             } catch (IOException e) {
-                log.error("粘贴图片失败: {}", ExceptionUtils.getStackTrace(e));
+                log.error("粘贴图片失败: {}", e.getClass().getSimpleName());
             }
         }
 

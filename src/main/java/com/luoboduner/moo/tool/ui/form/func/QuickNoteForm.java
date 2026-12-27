@@ -961,7 +961,7 @@ public class QuickNoteForm {
                 showNote(selectedNote);
             }
         } catch (Exception e1) {
-            log.error(e1.toString());
+            log.error("Quick note operation failed: {}", e1.getClass().getSimpleName());
         } finally {
             QuickNoteRSyntaxTextViewer.ignoreQuickSave = false;
         }
