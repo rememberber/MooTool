@@ -15,6 +15,7 @@ interface ResizableColumnsProps {
   id?: string
   legacyId?: string
   className: string
+  minimumWidth?: number
   stacked?: boolean
   primaryCollapsed?: boolean
   secondaryCollapsed?: boolean
@@ -43,7 +44,7 @@ function resizePair(widths: number[], minimums: readonly number[], index: number
 
 export function ResizableColumns({
   id, legacyId, className, stacked = false, primaryCollapsed, secondaryCollapsed,
-  defaultSizes, minPaneWidths, workspace, children
+  defaultSizes, minPaneWidths, minimumWidth = 720, workspace, children
 }: ResizableColumnsProps) {
   const { t } = useI18n()
   const { settings, save } = useSettings()
@@ -63,7 +64,9 @@ export function ResizableColumns({
   const count = layout.minimums.length
   const single = primaryCollapsed || secondaryCollapsed || count === 1
   const vertical = !single && (stacked || (isWorkspace && width < layout.minimums.reduce((a, b) => a + b, 0)))
-  const enabled = !single && !vertical && !!key
+  // WorkspacePanes already switches to a dedicated compact layout. Its
+  // remaining two columns can still be resized down to their actual minimums.
+  const enabled = !single && !vertical && !!key && (isWorkspace || width >= minimumWidth)
   const saved = key ? storedPaneSizes(settings.layout.paneSizes, key, layout.legacyId, count) : null
   // Reserve room for the overlay without overriding a user-resized sidebar.
   const defaults = normalizePaneSizeList(layout.sizes)
@@ -71,23 +74,23 @@ export function ResizableColumns({
   const initial = limit && count === 2 && width * defaults[0] > limit
     ? normalizePaneSizeList([limit, width - limit])
     : defaults
-  const ratios = preview && preview.id === key ? preview.ratios : saved ?? initial
+  const ratios = enabled && preview && preview.id === key ? preview.ratios : enabled ? saved ?? initial : initial
 
   useLayoutEffect(() => {
-    if (!isWorkspace || !host.current) return
+    if (!host.current) return
     const element = host.current
     const measure = () => setWidth(element.clientWidth)
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     measure()
     return () => observer.disconnect()
-  }, [isWorkspace])
+  }, [])
 
   useLayoutEffect(() => {
     drag.current = null
     setActive(null)
     setPreview(undefined)
-  }, [key, enabled])
+  }, [key, enabled, width])
 
   function widths() {
     return Array.from(host.current!.children).slice(0, count).map(pane => pane.getBoundingClientRect().width)
@@ -109,6 +112,13 @@ export function ResizableColumns({
     drag.current = null
     setActive(null)
     setPreview(undefined)
+  }
+
+  function resize(index: number, delta: number) {
+    const sizes = widths()
+    if (sizes.length === count && sizes.every(value => value > 0)) {
+      persist(resizePair(sizes, layout.minimums, index, delta))
+    }
   }
 
   const classes = [
@@ -138,8 +148,10 @@ export function ResizableColumns({
           onPointerDown={event => {
             if (event.button !== 0 || drag.current) return
             event.preventDefault()
+            const sizes = widths()
+            if (sizes.length !== count || sizes.some(value => value <= 0)) return
             event.currentTarget.setPointerCapture(event.pointerId)
-            drag.current = { pointerId: event.pointerId, index, startX: event.clientX, widths: widths() }
+            drag.current = { pointerId: event.pointerId, index, startX: event.clientX, widths: sizes }
             setActive(index)
           }}
           onPointerMove={event => {
@@ -160,7 +172,7 @@ export function ResizableColumns({
           onKeyDown={event => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
             event.preventDefault()
-            persist(resizePair(widths(), layout.minimums, index, event.key === 'ArrowLeft' ? -16 : 16))
+            resize(index, event.key === 'ArrowLeft' ? -16 : 16)
           }} />
       ))}
     </section>

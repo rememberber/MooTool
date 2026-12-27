@@ -101,7 +101,7 @@ export const vaultApi: VaultApi = typeof window !== 'undefined' && window.__TAUR
       duplicate: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       deleteEntry: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       gitStatus: async () => browserSnapshot.git,
-      gitDetails: async () => ({ diff: '', commits: [] }),
+      gitDetails: async () => ({ commits: [] }),
       gitDiff: async () => ({ files: [] }),
       exportFiles: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },
       revealRoot: async () => { throw new Error('JSON Vault 需要在 Tauri 桌面应用中运行') },

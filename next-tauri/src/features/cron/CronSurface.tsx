@@ -189,7 +189,7 @@ export function CronSurface({ active = true }: { active?: boolean }) {
   return (
     <main className="expression-workbench cron-workbench">
       <h1 className="visually-hidden">Cron</h1>
-      <ResizableColumns id="cron-builder" className="cron-content" defaultSizes={[660, 340]} minPaneWidths={[460, 260]}>
+      <ResizableColumns minimumWidth={900} id="cron-builder" className="cron-content" defaultSizes={[660, 340]} minPaneWidths={[460, 260]}>
         <section className="cron-builder">
           <header className="cron-builder__header">
             <h2>{t('builder.title')}</h2>

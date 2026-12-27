@@ -324,7 +324,7 @@ export function QrcodeSurface() {
               <button className="tool-dialog-command tool-dialog-command--primary" type="button" disabled={!recognitionUrl || busy}
                 onClick={() => void run(() => scan(recognitionUrl, recognitionName))}><ScanLine size={14} />{t('scan.title')}</button>
             </div>
-            {recognitionUrl ? <img src={recognitionUrl} alt={recognitionName} /> : <div className="qrcode-placeholder"><ScanLine size={42} /><span>{t('action.chooseImage')}</span></div>}
+            {recognitionUrl ? <img src={recognitionUrl} alt={recognitionName || t('scan.sourceImage')} /> : <div className="qrcode-placeholder"><ScanLine size={42} /><span>{t('action.chooseImage')}</span></div>}
             <span>{recognitionName}</span>
           </section>
           <section className="qrcode-result">

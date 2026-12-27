@@ -41,6 +41,8 @@ struct Queue {
 pub struct ImportedFile {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     select_only: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    command_result: bool,
     root_directory: String,
     relative_path: String,
 }
@@ -236,7 +238,7 @@ pub(crate) fn import_command_result_owned(
     app: &AppHandle,
     input: CommandResultImport,
 ) -> AppResult<()> {
-    let (tool, path) = match input {
+    let (tool, mut path) = match input {
         CommandResultImport::Json { content } => {
             validate_command_result_length(&content)?;
             serde_json::from_str::<serde::de::IgnoredAny>(&content)
@@ -261,6 +263,7 @@ pub(crate) fn import_command_result_owned(
             )
         }
     };
+    path.command_result = true;
     publish_imported_file(app, tool, path)?;
     Ok(())
 }
@@ -274,6 +277,7 @@ fn import_json(app: &AppHandle, name: &str, content: &str) -> Result<ImportedFil
         .remember(VaultKind::Json, &root, &relative_path);
     Ok(ImportedFile {
         select_only: false,
+        command_result: false,
         root_directory: root.to_string_lossy().into_owned(),
         relative_path,
     })
@@ -308,6 +312,7 @@ fn import_note(
     );
     Ok(ImportedFile {
         select_only: false,
+        command_result: false,
         root_directory: super::quick_note_files::workspace_key(&settings),
         relative_path: note.relative_path,
     })
@@ -360,6 +365,7 @@ pub fn open_product_import_file(
         ImportedFile {
             root_directory,
             relative_path,
+            command_result: false,
             select_only: true,
         },
     )?;
@@ -707,6 +713,7 @@ mod tests {
         let mut queue = Queue::default();
         let file = |root: &str| ImportedFile {
             select_only: false,
+            command_result: false,
             root_directory: root.to_owned(),
             relative_path: "same.json".into(),
         };

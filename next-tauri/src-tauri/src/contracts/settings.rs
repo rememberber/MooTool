@@ -5,6 +5,18 @@ use serde_json::Value;
 
 use super::shortcuts::validate_shortcut;
 
+pub(crate) fn valid_git_remote(remote: &str) -> bool {
+    const SCHEMES: [&str; 6] = ["https://", "http://", "ssh://", "git://", "git@", "file://"];
+    remote.is_empty()
+        || (remote.encode_utf16().take(2049).count() <= 2048
+            && !remote.chars().any(char::is_control)
+            && SCHEMES.iter().any(|scheme| {
+                remote
+                    .get(..scheme.len())
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+            }))
+}
+
 pub const SETTINGS_SCHEMA_VERSION: u32 = 13;
 pub(crate) const MAX_PANE_LAYOUTS: usize = 64;
 pub const MAX_CUSTOM_GROUPS: usize = 32;
@@ -1052,10 +1064,10 @@ impl AppSettings {
                 self.schema_version, SETTINGS_SCHEMA_VERSION
             ));
         }
-        if !(10..=24).contains(&self.editor.json_font_size)
-            || !(10..=24).contains(&self.editor.quick_note_font_size)
+        if !(11..=24).contains(&self.editor.json_font_size)
+            || !(11..=24).contains(&self.editor.quick_note_font_size)
         {
-            return Err("tool editor font sizes must be between 10 and 24".into());
+            return Err("tool editor font sizes must be between 11 and 24".into());
         }
         if !font_name_valid(&self.editor.json_font_name)
             || !font_name_valid(&self.editor.quick_note_font_name)
@@ -1115,17 +1127,9 @@ impl AppSettings {
         {
             return Err("vault git schedule is outside the supported range".into());
         }
-        if self.vault.git_remote.len() > 2048
-            || self.vault.git_username.len() > 120
-            || self.vault.git_remote.chars().any(char::is_control)
+        if !valid_git_remote(&self.vault.git_remote)
+            || self.vault.git_username.encode_utf16().count() > 120
             || self.vault.git_username.chars().any(char::is_control)
-            || !(self.vault.git_remote.is_empty()
-                || self.vault.git_remote.starts_with("https://")
-                || self.vault.git_remote.starts_with("http://")
-                || self.vault.git_remote.starts_with("ssh://")
-                || self.vault.git_remote.starts_with("git://")
-                || self.vault.git_remote.starts_with("git@")
-                || self.vault.git_remote.starts_with("file://"))
         {
             return Err("vault git remote or username is invalid".into());
         }
@@ -1491,7 +1495,7 @@ mod tests {
         settings.editor.json_font_size = 40;
         assert_eq!(
             settings.validate(),
-            Err("tool editor font sizes must be between 10 and 24".into())
+            Err("tool editor font sizes must be between 11 and 24".into())
         );
 
         settings.editor.json_font_size = 14;

@@ -9,9 +9,7 @@ export type {
 
 export type QuickNoteGitDiffPreview = VaultGitDiffFile['preview']
 
-export interface QuickNoteGitCommit extends VaultGitHistoryEntry {
-  date: string
-}
+export type QuickNoteGitCommit = VaultGitHistoryEntry
 
 export type QuickNoteGitAction = 'init' | 'configure-remote' | 'commit' | 'fetch' | 'pull' | 'push' | 'discard' | 'abort-merge' | 'resolve-conflict' | 'continue-operation' | 'automatic-checkpoint'
 

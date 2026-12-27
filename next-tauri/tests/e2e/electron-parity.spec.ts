@@ -136,6 +136,38 @@ test('main workspace restores the selected tool and remembers returning home', a
   await expect(home).toHaveAttribute('aria-current', 'page')
 })
 
+test('a late settings read cannot undo a newer change from a second window', async ({ page }) => {
+  await page.route('**/src/platform/api/settingsApi.ts', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${await response.text()}
+      const initial = settingsApi.get();
+      const subscribe = settingsApi.subscribe;
+      settingsApi.subscribe = async listener => {
+        const dispose = await subscribe(listener);
+        document.documentElement.dataset.settingsSubscription = 'ready';
+        return dispose;
+      };
+      const resume = new Promise(resolve => window.addEventListener('resume-settings', resolve, { once: true }));
+      settingsApi.get = async () => {
+        await resume;
+        setTimeout(() => document.documentElement.dataset.settingsRead = 'done', 0);
+        return initial;
+      };` })
+  })
+  await page.goto('/')
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-settings-subscription', 'ready')
+  await page.evaluate(settings => {
+    window.dispatchEvent(new CustomEvent('mootool://settings-changed', {
+      detail: { ...settings, revision: 2, general: { ...settings.general, language: 'ja-JP' } }
+    }))
+  }, defaultAppSettings())
+  await expect(root).toHaveAttribute('lang', 'ja-JP')
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-settings')))
+  await expect(root).toHaveAttribute('data-settings-read', 'done')
+  await expect(root).toHaveAttribute('lang', 'ja-JP')
+})
+
 test('main workspace keeps explicit navigation when a saved tool finishes loading late', async ({ page }) => {
   await page.route('**/src/platform/api/desktopApi.ts', async (route) => {
     const response = await route.fetch()
@@ -155,6 +187,22 @@ test('main workspace keeps explicit navigation when a saved tool finishes loadin
   await page.evaluate(() => window.dispatchEvent(new Event('load-saved-workspace')))
   await expect(page.locator('html')).toHaveAttribute('data-saved-workspace-loaded', 'true')
   await expect(calculator).toHaveAttribute('aria-current', 'page')
+})
+
+test('pane controls track available width inside a wider window without losing the saved split', async ({ page }) => {
+  await page.goto('/?surface=qrcode')
+  const layout = page.locator('.qrcode-generate-layout')
+  const divider = layout.getByRole('separator')
+  await expect(divider).toBeVisible()
+  await divider.press('ArrowRight')
+  const left = layout.locator(':scope > :first-child')
+  const initial = (await left.boundingBox())!.width
+  await layout.evaluate(node => { node.style.width = '719px' })
+  await expect(divider).toHaveCount(0)
+  await layout.evaluate(node => { node.style.width = '720px' })
+  await expect(divider).toHaveCount(1)
+  await layout.evaluate(node => { node.style.removeProperty('width') })
+  await expect.poll(async () => (await left.boundingBox())!.width).toBeCloseTo(initial, 0)
 })
 
 test('three-pane dividers move only adjacent panels, persist ratios and reset on double-click', async ({ page }) => {
@@ -6461,6 +6509,27 @@ test('Network workspace keeps the Electron split, conversion fields and output a
   await expect.poll(split).toBe(875)
 })
 
+test('Network submits a command with Enter and reports cancellation without an error toast', async ({ page }) => {
+  await page.route('**/src/platform/api/networkToolsApi.ts', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export const networkToolsApi = {
+      interfaces: async () => [],
+      resolve: async host => [host + ' result'],
+      whois: async () => { throw new Error('ABORTED') }
+    }`
+  }))
+  await page.goto('/?surface=network')
+  const commands = page.locator('.network-command-row')
+  const output = page.locator('.network-output-panel pre')
+  const dns = commands.nth(3).getByRole('textbox')
+  await dns.fill('example.test')
+  await dns.press('Enter')
+  await expect(output).toHaveText('example.test result')
+  await commands.last().getByRole('textbox').press('Enter')
+  await expect(output).toHaveText('Command stopped')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 test('Network local address editors show the latest refresh without replacing the output', async ({ page }) => {
   await page.route('**/src/platform/api/networkToolsApi.ts', route => route.fulfill({
     contentType: 'application/javascript',
@@ -6680,8 +6749,8 @@ test('HTTP imports multiline cURL with editable validation and keeps a late resp
   await expect(dialog).toHaveCount(0)
   await expect(opener).toBeFocused()
   await expect(url).toHaveValue(endpoint)
-  await expect(page.getByRole('combobox', { name: 'HTTP method' })).toHaveValue('POST')
-  await expect(page.getByRole('combobox', { name: 'Request body type' })).toHaveValue('application/json; charset=UTF-8')
+  await expect(page.getByRole('combobox', { name: 'Method', exact: true })).toHaveValue('POST')
+  await expect(page.getByRole('combobox', { name: 'Body type', exact: true })).toHaveValue('application/json; charset=UTF-8')
   const body = page.getByRole('textbox', { name: 'HTTP request body' })
   await expect(body).toHaveText('{"ok":true}')
   await expect(body).toHaveAttribute('data-language', 'json')
@@ -10077,7 +10146,7 @@ test.describe('JSON Vault Git modal', () => {
           remember('save');
           return vaultApi.read(request.relativePath);
         };
-        vaultApi.gitDetails = async () => ({ diff: '', commits: [] });
+        vaultApi.gitDetails = async () => ({ commits: [] });
         vaultApi.gitDiff = async () => ({ files: [{ path, originalPath: null, status: ' M', before: '{"version":"committed"}', after: content, preview: 'text' }] });
         vaultApi.runGit = async ({ operation, rootDirectory, path: selected, requestId }) => {
           if (rootDirectory !== root) throw new Error('Unexpected Git workspace');

@@ -40,6 +40,7 @@ import { QuickNoteHost } from '../features/quickNote/QuickNoteHost'
 import { ReformatHost } from '../features/reformat/ReformatHost'
 import { RegexHost } from '../features/regex/RegexHost'
 import { RuntimeHost } from '../features/runtime/RuntimeHost'
+import { useUnopenedVaultPulls } from '../features/settings/vaultCheckpoints'
 import { useSettings } from '../features/settings/SettingsProvider'
 import { TextDiffHost } from '../features/textDiff/TextDiffHost'
 import { TimestampHost } from '../features/timestamp/TimestampHost'
@@ -128,6 +129,7 @@ function SidebarUpdateSlot({ onOverlayChange }: { onOverlayChange(overlay: { not
 export function App() {
   const historyApi = useHistoryApi()
   const { settings, ready: settingsReady, error: settingsError, save, updateCommandPalette } = useSettings()
+  useUnopenedVaultPulls(settings, settingsReady)
   const { locale, t, toolTitle, groupTitle } = useI18n()
   const { t: commandLabel } = useLocalizedMessages(commandPaletteMessages)
   const { t: windowLabel } = useLocalizedMessages(toolWebviewMessages)

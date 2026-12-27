@@ -159,7 +159,7 @@ function CalculatorPageWorkspace({ active = true, onStateChange }: CalculatorPro
       <h1 className="visually-hidden">{t('title')}</h1>
 
       <div className="local-tool-shell calculator-workspace">
-      <ResizableColumns id="calculator-panels" className="calculator-layout" defaultSizes={[1, 1]} minPaneWidths={[360, 320]}>
+      <ResizableColumns minimumWidth={680} id="calculator-panels" className="calculator-layout" defaultSizes={[1, 1]} minPaneWidths={[360, 320]}>
         <div className="calculator-controls">
           <section className="calculator-section calculator-arithmetic">
             <div className="embedded-tool-heading">

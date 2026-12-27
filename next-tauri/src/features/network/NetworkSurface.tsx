@@ -153,7 +153,7 @@ export function NetworkSurface() {
       const ports = parsePortSpec(portSpec)
       const budgetMs = commandTimeout(settings.network.requestTimeoutMs)
       const loaded = await networkToolsApi.scanPorts(requestId, portHost.trim(), ports, Math.min(budgetMs, 500), budgetMs)
-      setOutput(formatOpenPorts(portHost.trim(), ports, loaded.openPorts))
+      setOutput(loaded.cancelled ? t('error.ABORTED') : formatOpenPorts(portHost.trim(), ports, loaded.openPorts))
     } catch (cause) {
       reportCommandFailure(cause)
     } finally { setBusy(''); setTaskId('') }
@@ -167,7 +167,7 @@ export function NetworkSurface() {
     try {
       parseIpv4Range(ipRange)
       const loaded = await networkToolsApi.pingRange(requestId, ipRange.trim(), commandTimeout(settings.network.requestTimeoutMs))
-      setOutput(formatPingRange(loaded.reachableHosts, loaded.scannedHosts))
+      setOutput(loaded.cancelled ? t('error.ABORTED') : formatPingRange(loaded.reachableHosts, loaded.scannedHosts))
     } catch (cause) {
       reportCommandFailure(cause)
     } finally { setBusy(''); setTaskId('') }
@@ -175,8 +175,8 @@ export function NetworkSurface() {
 
   function reportCommandFailure(cause: unknown): void {
     const message = cause instanceof Error ? cause.message : String(cause)
-    setOutput(message || t('layout.noOutput'))
     const code = classifyNetworkCommandError(message)
+    setOutput(code === 'ABORTED' ? t('error.ABORTED') : message || t('layout.noOutput'))
     if (code !== 'ABORTED') toast({ tone: 'error', message: t(`error.${code}`) })
   }
 
@@ -238,11 +238,26 @@ export function NetworkSurface() {
             </div>
             <label><span>Long</span><input value={longValue} onChange={(event) => setLongValue(event.target.value)} /></label>
           </section>
-          <section><h2>{t('layout.ping')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.ping')} value={pingTarget} onChange={(event) => setPingTarget(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void runPing()}><Play size={13} />PING</button></div></section>
-          <section><h2>{t('layout.ipRange')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.ipRange')} placeholder={t('layout.ipRangePlaceholder')} value={ipRange} onChange={(event) => setIpRange(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void probeRange()}><Play size={13} />{t('layout.scan')}</button></div><p>{t('layout.ipRangeHint')}</p></section>
-          <section><h2>{t('layout.portScan')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.portHostPlaceholder')} placeholder={t('layout.portHostPlaceholder')} value={portHost} onChange={(event) => setPortHost(event.target.value)} /><input aria-label={t('layout.portSpecPlaceholder')} placeholder={t('layout.portSpecPlaceholder')} value={portSpec} onChange={(event) => setPortSpec(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void scanTarget()}><Play size={13} />{t('layout.scan')}</button></div><p>{t('layout.portScanHint')}</p></section>
-          <section><h2>{t('layout.resolve')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.resolve')} value={resolveHost} onChange={(event) => setResolveHost(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void resolveTarget()}><Play size={13} />{t('layout.resolveAction')}</button></div></section>
-          <section><h2>{t('layout.whois')}</h2><div className="network-command-row"><Search size={14} /><input aria-label={t('layout.whois')} value={whoisTarget} onChange={(event) => setWhoisTarget(event.target.value)} /><button type="button" disabled={Boolean(busy)} onClick={() => void queryWhois()}><Play size={13} />{t('layout.query')}</button></div></section>
+          <section><h2>{t('layout.ping')}</h2><form className="network-command-row" onSubmit={(event) => {
+            event.preventDefault()
+            if (!busy) void runPing()
+          }}><Search size={14} /><input aria-label={t('layout.ping')} value={pingTarget} onChange={(event) => setPingTarget(event.target.value)} /><button type="submit" disabled={Boolean(busy)}><Play size={13} />PING</button></form></section>
+          <section><h2>{t('layout.ipRange')}</h2><form className="network-command-row" onSubmit={(event) => {
+            event.preventDefault()
+            if (!busy) void probeRange()
+          }}><Search size={14} /><input aria-label={t('layout.ipRange')} placeholder={t('layout.ipRangePlaceholder')} value={ipRange} onChange={(event) => setIpRange(event.target.value)} /><button type="submit" disabled={Boolean(busy)}><Play size={13} />{t('layout.scan')}</button></form><p>{t('layout.ipRangeHint')}</p></section>
+          <section><h2>{t('layout.portScan')}</h2><form className="network-command-row" onSubmit={(event) => {
+            event.preventDefault()
+            if (!busy) void scanTarget()
+          }}><Search size={14} /><input aria-label={t('layout.portHostPlaceholder')} placeholder={t('layout.portHostPlaceholder')} value={portHost} onChange={(event) => setPortHost(event.target.value)} /><input aria-label={t('layout.portSpecPlaceholder')} placeholder={t('layout.portSpecPlaceholder')} value={portSpec} onChange={(event) => setPortSpec(event.target.value)} /><button type="submit" disabled={Boolean(busy)}><Play size={13} />{t('layout.scan')}</button></form><p>{t('layout.portScanHint')}</p></section>
+          <section><h2>{t('layout.resolve')}</h2><form className="network-command-row" onSubmit={(event) => {
+            event.preventDefault()
+            if (!busy) void resolveTarget()
+          }}><Search size={14} /><input aria-label={t('layout.resolve')} value={resolveHost} onChange={(event) => setResolveHost(event.target.value)} /><button type="submit" disabled={Boolean(busy)}><Play size={13} />{t('layout.resolveAction')}</button></form></section>
+          <section><h2>{t('layout.whois')}</h2><form className="network-command-row" onSubmit={(event) => {
+            event.preventDefault()
+            if (!busy) void queryWhois()
+          }}><Search size={14} /><input aria-label={t('layout.whois')} value={whoisTarget} onChange={(event) => setWhoisTarget(event.target.value)} /><button type="submit" disabled={Boolean(busy)}><Play size={13} />{t('layout.query')}</button></form></section>
           <section><h2>{t('layout.dns')}</h2><button type="button" disabled={Boolean(busy)} onClick={() => void flushDns()}><RefreshCw size={14} />{t('action.flushDns')}</button></section>
           <section>
             <h2>{t('layout.localAddresses')}</h2>

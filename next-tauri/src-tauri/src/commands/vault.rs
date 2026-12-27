@@ -28,7 +28,7 @@ use crate::{
     repositories::{vault::scan_json, vault_filter::VaultFilter},
 };
 
-const GIT_TIMEOUT: Duration = Duration::from_secs(120);
+const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_GIT_OUTPUT_BYTES: usize = 1024 * 1024;
 const DEFAULT_GITIGNORE: &str = ".DS_Store\n.idea/\n.vscode/\n*.tmp\n.migrated-from-db\n";
 const DEFAULT_COMMIT_MESSAGE: &str = "MooTool JSON checkpoint";
@@ -40,9 +40,19 @@ pub struct VaultGitManager {
 }
 
 #[derive(Default)]
-struct GitControl {
+pub(super) struct GitControl {
+    credential_origin: Option<String>,
     cancelled: AtomicBool,
     notify: Notify,
+}
+
+impl GitControl {
+    pub(super) fn for_remote(remote: &str) -> Arc<Self> {
+        Arc::new(Self {
+            credential_origin: https_origin(remote),
+            ..Self::default()
+        })
+    }
 }
 
 // Both editors can point to the same directory. Keep the lock across a whole
@@ -78,7 +88,7 @@ impl VaultGitManager {
         })
     }
 
-    fn register(&self, request_id: &str) -> Result<Arc<GitControl>, String> {
+    fn register(&self, request_id: &str, remote: &str) -> Result<Arc<GitControl>, String> {
         if request_id.is_empty()
             || request_id.len() > 128
             || !request_id
@@ -94,7 +104,7 @@ impl VaultGitManager {
         if active.contains_key(request_id) {
             return Err("Vault Git request ID is already active".into());
         }
-        let control = Arc::new(GitControl::default());
+        let control = GitControl::for_remote(remote);
         active.insert(request_id.into(), control.clone());
         Ok(control)
     }
@@ -471,6 +481,73 @@ pub(super) fn open_path(path: &std::path::Path) -> AppResult<()> {
     }
 }
 
+// Before the editors exist there is no unsaved draft to guard. As soon as
+// either editor for the same directory exists, defer to its own scheduler.
+fn unopened_root(app: &tauri::AppHandle, root: &Path, roots: &[(ManagedToolId, PathBuf)]) -> bool {
+    roots
+        .iter()
+        .all(|(tool, path)| path != root || app.get_webview(tool.webview_label()).is_none())
+}
+
+fn can_auto_pull(status: &VaultGitStatus) -> bool {
+    status.repository
+        && !status.remote.is_empty()
+        && !status.dirty
+        && !status.merging
+        && status.conflicts == 0
+}
+
+#[tauri::command]
+pub async fn pull_unopened_vaults(
+    caller: tauri::Webview,
+    app: tauri::AppHandle,
+    settings: tauri::State<'_, SettingsRepository>,
+    repository: tauri::State<'_, VaultRepository>,
+    manager: tauri::State<'_, VaultGitManager>,
+    revision: u64,
+) -> AppResult<()> {
+    super::tool_webview::require_shell(&caller)?;
+    let snapshot = settings.snapshot();
+    if snapshot.revision != revision || snapshot.vault.auto_pull_minutes == 0 {
+        return Ok(());
+    }
+    let roots: Vec<_> = [
+        (
+            ManagedToolId::QuickNote,
+            super::quick_note_files::vault_root(&app, &snapshot),
+        ),
+        (ManagedToolId::Json, repository.root()),
+    ]
+    .into_iter()
+    .filter_map(|(tool, path)| Some((tool, path.ok()?.canonicalize().ok()?)))
+    .collect();
+    let mut seen = HashSet::new();
+    for (_, root) in &roots {
+        if !seen.insert(root) || !root.join(".git").exists() || !unopened_root(&app, root, &roots) {
+            continue;
+        }
+        let Ok(_write) = manager.begin_write(root) else {
+            continue;
+        };
+        let Ok(status) = inspect_git_status(root).await else {
+            continue;
+        };
+        if can_auto_pull(&status)
+            && settings.snapshot().revision == revision
+            && unopened_root(&app, root, &roots)
+        {
+            // Failed background pulls will be retried on the next interval.
+            let _ = pull_repository(
+                root,
+                GitControl::for_remote(&snapshot.vault.git_remote),
+                &snapshot.vault.git_username,
+            )
+            .await;
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn get_vault_git_status(
     repository: tauri::State<'_, VaultRepository>,
@@ -486,64 +563,35 @@ pub async fn get_vault_git_details(
     relative_path: Option<String>,
 ) -> AppResult<VaultGitDetails> {
     let root = git_workspace_root(&repository, &root_directory)?;
-    if !inspect_git_status(&root).await?.repository {
-        return Ok(VaultGitDetails {
-            diff: String::new(),
-            commits: Vec::new(),
-        });
+    Ok(VaultGitDetails {
+        commits: git_history(&root, relative_path.as_deref()).await?,
+    })
+}
+
+// Opening the panel needs only the log. Read file contents on demand through
+// get_vault_git_diff, never an unbounded working-tree patch just to show history.
+pub(super) async fn git_history(
+    root: &Path,
+    path: Option<&str>,
+) -> Result<Vec<VaultGitCommit>, String> {
+    if require_repository_root(root).await.is_err() {
+        return Ok(Vec::new());
     }
-    let selected = relative_path
-        .as_deref()
-        .map(validate_git_relative_path)
-        .transpose()?;
-    let mut diff_arguments = vec!["diff", "--no-ext-diff", "--no-color"];
-    if let Some(path) = selected {
-        diff_arguments.extend(["--", path]);
-    }
-    let diff_output = run_git_unmanaged(&root, &diff_arguments).await?;
-    if !diff_output.status.success() {
-        return Err(bounded_output(diff_output.stderr).into());
-    }
-    let mut staged_arguments = vec!["diff", "--cached", "--no-ext-diff", "--no-color"];
-    if let Some(path) = selected {
-        staged_arguments.extend(["--", path]);
-    }
-    let staged_output = run_git_unmanaged(&root, &staged_arguments).await?;
-    if !staged_output.status.success() {
-        return Err(bounded_output(staged_output.stderr).into());
-    }
-    let mut combined_diff = Vec::new();
-    if !diff_output.stdout.is_empty() {
-        combined_diff.extend_from_slice(b"Unstaged changes\n\n");
-        combined_diff.extend_from_slice(&diff_output.stdout);
-    }
-    if !staged_output.stdout.is_empty() {
-        if !combined_diff.is_empty() {
-            combined_diff.extend_from_slice(b"\n");
-        }
-        combined_diff.extend_from_slice(b"Staged changes\n\n");
-        combined_diff.extend_from_slice(&staged_output.stdout);
-    }
-    let mut log_arguments = vec![
+    let mut args = vec![
         "log",
         "-n",
         "50",
-        "--date-order",
-        "--pretty=format:%H%x1f%an%x1f%ct%x1f%s%x1e",
+        "-z",
+        "--format=%H%x00%h%x00%an%x00%aI%x00%s",
     ];
-    if let Some(path) = selected {
-        log_arguments.extend(["--", path]);
+    if let Some(path) = path {
+        args.extend(["--", validate_git_relative_path(path)?]);
     }
-    let log_output = run_git_unmanaged(&root, &log_arguments).await?;
-    let commits = if log_output.status.success() {
-        parse_git_commits(&String::from_utf8_lossy(&log_output.stdout))
-    } else {
-        Vec::new()
-    };
-    Ok(VaultGitDetails {
-        diff: bounded_output(combined_diff),
-        commits,
-    })
+    let log = run_git_unmanaged(root, &args).await?;
+    if !log.status.success() {
+        return Ok(Vec::new());
+    }
+    Ok(parse_git_commits(&String::from_utf8_lossy(&log.stdout)))
 }
 
 #[tauri::command]
@@ -564,25 +612,30 @@ pub async fn configure_vault_git_remote(
 ) -> AppResult<VaultGitStatus> {
     let root = git_workspace_root(&repository, &root_directory)?;
     let _write = manager.begin_write(&root)?;
-    require_repository_root(&root).await?;
-    let remote = validate_git_remote(&remote)?;
-    let current = run_git_unmanaged(&root, &["remote", "get-url", "origin"]).await?;
+    set_origin(&root, &remote).await?;
+    Ok(inspect_git_status(&root).await?)
+}
+
+pub(super) async fn set_origin(root: &Path, remote: &str) -> Result<(), String> {
+    require_repository_root(root).await?;
+    let remote = validate_git_remote(remote)?;
+    let current = run_git_unmanaged(root, &["remote", "get-url", "origin"]).await?;
     let exists = current.status.success();
     let output = if remote.is_empty() {
         if exists {
-            run_git_unmanaged(&root, &["remote", "remove", "origin"]).await?
+            run_git_unmanaged(root, &["remote", "remove", "origin"]).await?
         } else {
-            return Ok(inspect_git_status(&root).await?);
+            return Ok(());
         }
     } else if exists {
-        run_git_unmanaged(&root, &["remote", "set-url", "origin", &remote]).await?
+        run_git_unmanaged(root, &["remote", "set-url", "origin", &remote]).await?
     } else {
-        run_git_unmanaged(&root, &["remote", "add", "origin", &remote]).await?
+        run_git_unmanaged(root, &["remote", "add", "origin", &remote]).await?
     };
     if !output.status.success() {
-        return Err(bounded_output(output.stderr).into());
+        return Err(bounded_output(output.stderr));
     }
-    Ok(inspect_git_status(&root).await?)
+    Ok(())
 }
 
 #[tauri::command]
@@ -599,11 +652,11 @@ pub async fn run_vault_git(
             "save or discard editor changes before running this Vault Git operation".into(),
         );
     }
-    let username = settings.snapshot().vault.git_username;
+    let preferences = settings.snapshot().vault;
     let request_id = request.request_id.clone();
     let _write = manager.begin_write(&root)?;
-    let control = manager.register(&request_id)?;
-    let result = execute_git_operation(&root, &request, control, &username).await;
+    let control = manager.register(&request_id, &preferences.git_remote)?;
+    let result = execute_git_operation(&root, &request, control, &preferences.git_username).await;
     manager.finish(&request_id);
     let result = result?;
     tracing::info!(
@@ -659,7 +712,7 @@ pub(crate) fn try_configure_from_settings(
     Ok(())
 }
 
-async fn execute_git_operation(
+pub(super) async fn execute_git_operation(
     root: &Path,
     request: &VaultGitRequest,
     control: Arc<GitControl>,
@@ -671,14 +724,12 @@ async fn execute_git_operation(
     match request.operation {
         VaultGitOperation::Init => initialize_repository(root, control, username).await,
         VaultGitOperation::Fetch => {
-            let output = run_git(root, &["fetch", "--prune", "origin"], control).await?;
+            let output =
+                run_remote_git(root, &["fetch", "--prune", "origin"], control, username).await?;
             Ok(git_result(VaultGitOperation::Fetch, output))
         }
-        VaultGitOperation::Pull => pull_repository(root, control).await,
-        VaultGitOperation::Push => {
-            let output = run_git(root, &["push", "-u", "origin", "HEAD"], control).await?;
-            Ok(git_result(VaultGitOperation::Push, output))
-        }
+        VaultGitOperation::Pull => pull_repository(root, control, username).await,
+        VaultGitOperation::Push => push_repository(root, control, username).await,
         VaultGitOperation::Commit => {
             commit_changes(
                 root,
@@ -733,7 +784,7 @@ pub(super) fn git_commit_message(value: &str) -> Result<&str, String> {
     Ok(message)
 }
 
-async fn initialize_repository(
+pub(super) async fn initialize_repository(
     root: &Path,
     control: Arc<GitControl>,
     username: &str,
@@ -759,7 +810,20 @@ async fn initialize_repository(
     Ok(committed)
 }
 
-async fn pull_repository(root: &Path, control: Arc<GitControl>) -> Result<VaultGitResult, String> {
+pub(super) async fn push_repository(
+    root: &Path,
+    control: Arc<GitControl>,
+    username: &str,
+) -> Result<VaultGitResult, String> {
+    let output = run_remote_git(root, &["push", "-u", "origin", "HEAD"], control, username).await?;
+    Ok(git_result(VaultGitOperation::Push, output))
+}
+
+async fn pull_repository(
+    root: &Path,
+    control: Arc<GitControl>,
+    username: &str,
+) -> Result<VaultGitResult, String> {
     if inspect_git_status(root).await?.merging {
         return Ok(message_result(
             VaultGitOperation::Pull,
@@ -767,11 +831,12 @@ async fn pull_repository(root: &Path, control: Arc<GitControl>) -> Result<VaultG
             "Finish or abort the current merge/rebase before pulling",
         ));
     }
-    let output = run_git(root, &["pull", "--no-rebase", "origin"], control).await?;
+    let output =
+        run_remote_git(root, &["pull", "--no-rebase", "origin"], control, username).await?;
     Ok(git_result(VaultGitOperation::Pull, output))
 }
 
-async fn commit_changes(
+pub(super) async fn commit_changes(
     root: &Path,
     message: &str,
     username: &str,
@@ -846,7 +911,7 @@ pub(super) fn same_worktree(root: &Path, output: &[u8]) -> bool {
     root.canonicalize().is_ok_and(|expected| actual == expected)
 }
 
-async fn inspect_git_status(root: &Path) -> Result<VaultGitStatus, String> {
+pub(super) async fn inspect_git_status(root: &Path) -> Result<VaultGitStatus, String> {
     if require_repository_root(root).await.is_err() {
         return Ok(git_availability().await);
     }
@@ -941,15 +1006,112 @@ async fn git_availability() -> VaultGitStatus {
     }
 }
 
+// The helper is a constant shell fragment interpreted by Git (including Git
+// for Windows). Only the credential "get" operation needs an answer. Neither
+// credential goes into a command line, a script on disk or repository config.
+fn configure_https_credentials(
+    command: &mut Command,
+    origin: &str,
+    username: &str,
+    token: &str,
+) -> Result<(), String> {
+    if token.is_empty() {
+        return Ok(());
+    }
+    if username.contains(['\r', '\n', '\0']) || token.contains(['\r', '\n', '\0']) {
+        return Err("Invalid Git credential".into());
+    }
+    let helper = r#"!f() { if test "$1" = get; then printf 'username=%s\npassword=%s\n' "$MOOTOOL_GIT_USERNAME" "$MOOTOOL_GIT_TOKEN"; fi; }; f"#;
+    command
+        .args(["-c", "credential.helper=", "-c"])
+        .arg(format!("credential.{origin}.helper={helper}"))
+        .env("MOOTOOL_GIT_USERNAME", username)
+        .env("MOOTOOL_GIT_TOKEN", token);
+    Ok(())
+}
+
+fn https_origin(remote: &str) -> Option<String> {
+    let url = tauri::Url::parse(remote.trim()).ok()?;
+    (url.scheme() == "https" && url.host().is_some()).then(|| url.origin().ascii_serialization())
+}
+
+async fn run_remote_git(
+    root: &Path,
+    arguments: &[&str],
+    control: Arc<GitControl>,
+    username: &str,
+) -> Result<std::process::Output, String> {
+    let mut command = git_command(root, &[]);
+    let mut query = vec!["remote", "get-url"];
+    if arguments.first() == Some(&"push") {
+        query.push("--push");
+    }
+    query.push("origin");
+    let remote = run_git_unmanaged(root, &query).await?;
+    // Keep SSH, local mirrors and plain HTTP on their own Git credentials.
+    let token = if remote.status.success()
+        && let Some(origin) = &control.credential_origin
+        && https_origin(&String::from_utf8_lossy(&remote.stdout)).as_ref() == Some(origin)
+    {
+        let token = tauri::async_runtime::spawn_blocking(super::secure_credentials::load_git_token)
+            .await
+            .map_err(|error| format!("Git credential task failed: {error}"))??
+            .unwrap_or_default();
+        configure_https_credentials(&mut command, origin, username, &token)?;
+        token
+    } else {
+        String::new()
+    };
+    command.args(arguments);
+    let mut output = run_controlled(command, control).await?;
+    if !token.is_empty() {
+        for bytes in [&mut output.stdout, &mut output.stderr] {
+            *bytes = String::from_utf8_lossy(bytes)
+                .replace(&token, "[redacted]")
+                .into_bytes();
+        }
+    }
+    Ok(output)
+}
+
 async fn run_git(
     root: &Path,
     arguments: &[&str],
     control: Arc<GitControl>,
 ) -> Result<std::process::Output, String> {
+    let output = run_controlled(git_command(root, arguments), control.clone()).await?;
+    if !is_index_lock_failure(&output) {
+        return Ok(output);
+    }
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let retry = run_controlled(git_command(root, arguments), control.clone()).await?;
+    if is_index_lock_failure(&retry)
+        && !control.cancelled.load(Ordering::SeqCst)
+        && super::vault_index::clear_stale_lock(root).await
+    {
+        return run_controlled(git_command(root, arguments), control).await;
+    }
+    Ok(retry)
+}
+
+fn is_index_lock_failure(output: &std::process::Output) -> bool {
+    !output.status.success()
+        && String::from_utf8_lossy(&output.stderr).lines().any(|line| {
+            let line = line.to_ascii_lowercase();
+            line.contains("unable to create")
+                && line.contains("index.lock")
+                && line.contains("file exists")
+        })
+}
+
+async fn run_controlled(
+    mut command: Command,
+    control: Arc<GitControl>,
+) -> Result<std::process::Output, String> {
     if control.cancelled.load(Ordering::SeqCst) {
         return Err("Vault Git operation cancelled".into());
     }
-    let future = git_command(root, arguments).output();
+    let future = command.output();
     tokio::pin!(future);
     tokio::select! {
         result = &mut future => result.map_err(|error| format!("failed to run system Git: {error}")),
@@ -958,7 +1120,7 @@ async fn run_git(
     }
 }
 
-async fn run_git_unmanaged(
+pub(super) async fn run_git_unmanaged(
     root: &Path,
     arguments: &[&str],
 ) -> Result<std::process::Output, String> {
@@ -975,6 +1137,11 @@ async fn run_git_unmanaged(
 // including when a Vault loses its own repository between two commands.
 pub(super) fn vault_git_command(root: &Path) -> std::process::Command {
     let mut command = std::process::Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     command
         .current_dir(root)
         .args(["--git-dir=.git", "--literal-pathspecs"])
@@ -983,6 +1150,9 @@ pub(super) fn vault_git_command(root: &Path) -> std::process::Command {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("MOOTOOL_GIT_TOKEN")
+        .env_remove("MOOTOOL_GIT_USERNAME")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null());
     command
@@ -1035,7 +1205,7 @@ fn bounded_output(bytes: Vec<u8>) -> String {
     value
 }
 
-fn validate_git_request(request: &VaultGitRequest) -> Result<(), String> {
+pub(super) fn validate_git_request(request: &VaultGitRequest) -> Result<(), String> {
     if request.message.as_ref().is_some_and(|message| {
         let trimmed = message.trim();
         trimmed.is_empty() || trimmed.contains('\0')
@@ -1549,36 +1719,24 @@ pub(super) fn validate_git_relative_path(value: &str) -> Result<&str, String> {
 
 pub(super) fn validate_git_remote(value: &str) -> Result<String, String> {
     let remote = value.trim();
-    if remote.is_empty() {
-        return Ok(String::new());
-    }
-    let schemes = ["https://", "http://", "ssh://", "git://", "git@", "file://"];
-    if remote.encode_utf16().take(2049).count() > 2048
-        || remote.contains(['\r', '\n', '\0'])
-        || !schemes.iter().any(|scheme| {
-            remote
-                .get(..scheme.len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
-        })
-    {
+    if !crate::contracts::settings::valid_git_remote(remote) {
         return Err("invalid Vault Git remote URL".into());
     }
     Ok(remote.to_string())
 }
 
 fn parse_git_commits(output: &str) -> Vec<VaultGitCommit> {
-    output
-        .split('\x1e')
-        .filter_map(|record| {
-            let fields = record.trim().split('\x1f').collect::<Vec<_>>();
-            (fields.len() == 4).then(|| VaultGitCommit {
-                hash: fields[0].to_string(),
-                author: fields[1].to_string(),
-                timestamp: fields[2].parse().unwrap_or_default(),
-                subject: fields[3].to_string(),
-            })
+    let mut fields = output.split_terminator('\0');
+    std::iter::from_fn(|| {
+        Some(VaultGitCommit {
+            hash: fields.next()?.into(),
+            short_hash: fields.next()?.into(),
+            author: fields.next()?.into(),
+            date: fields.next()?.into(),
+            message: fields.next()?.into(),
         })
-        .collect()
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -1666,6 +1824,122 @@ mod tests {
     }
 
     #[test]
+    fn background_pulls_require_a_clean_worktree_and_an_origin() {
+        let mut status = VaultGitStatus {
+            available: true,
+            repository: true,
+            remote: "origin".into(),
+            ..Default::default()
+        };
+        assert!(can_auto_pull(&status));
+        status.dirty = true;
+        assert!(!can_auto_pull(&status));
+        status.dirty = false;
+        status.merging = true;
+        assert!(!can_auto_pull(&status));
+        status.merging = false;
+        status.conflicts = 1;
+        assert!(!can_auto_pull(&status));
+        status.conflicts = 0;
+        status.remote.clear();
+        assert!(!can_auto_pull(&status));
+    }
+
+    #[tokio::test]
+    async fn git_helper_is_ephemeral_and_scoped_to_the_saved_https_origin() {
+        use std::io::Write;
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let origin = https_origin("HTTPS://Example.invalid:443/project.git").unwrap();
+        assert_eq!(origin, "https://example.invalid");
+        for remote in [
+            "https://example.invalid:8443/path",
+            "https://example.invalid.other.test",
+            "http://example.invalid",
+            "ssh://example.invalid",
+            "file:///local",
+        ] {
+            assert_ne!(https_origin(remote).as_ref(), Some(&origin));
+        }
+        let mut command = git_command(root, &[]);
+        assert!(
+            configure_https_credentials(&mut command, &origin, "name\nother", "dummy").is_err()
+        );
+        configure_https_credentials(&mut command, &origin, "sample", "fake-$-&-token").unwrap();
+        assert!(
+            !command
+                .as_std()
+                .get_args()
+                .any(|arg| arg.to_string_lossy().contains("fake-$-&-token"))
+        );
+        // Use only the supplied test values and local Git plumbing. No network
+        // request, OS credential store or user Git configuration is involved.
+        let mut input = tempfile::tempfile().unwrap();
+        writeln!(input, "protocol=https\nhost=example.invalid\n").unwrap();
+        std::io::Seek::rewind(&mut input).unwrap();
+        let result = command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", root.join("absent"))
+            .args(["credential", "fill"])
+            .stdin(input)
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let values = String::from_utf8_lossy(&result.stdout);
+        assert!(values.lines().any(|line| line == "username=sample"));
+        assert!(values.lines().any(|line| line == "password=fake-$-&-token"));
+        assert_eq!(std::fs::read_dir(root).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn transient_index_lock_is_retried_and_history_uses_git_abbreviations() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let control = Arc::new(GitControl::default());
+        assert!(
+            initialize_repository(root, control.clone(), "")
+                .await
+                .unwrap()
+                .success
+        );
+        let lock = root.join(".git/index.lock");
+        std::fs::write(&lock, b"").unwrap();
+        std::fs::write(root.join("item[1].md"), "first").unwrap();
+        let released = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            std::fs::remove_file(lock).unwrap();
+        });
+        let result = commit_changes(root, "保存\u{1f}编辑", "", control)
+            .await
+            .unwrap();
+        released.await.unwrap();
+        assert!(result.success, "{}", result.stderr);
+        run_git_unmanaged(root, &["config", "core.abbrev", "12"])
+            .await
+            .unwrap();
+        let log = git_history(root, None).await.unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].short_hash.len(), 12);
+        assert_eq!(log[0].message, "保存\u{1f}编辑");
+        assert!(log[0].date.contains('T'));
+        assert_eq!(
+            git_history(root, Some("item[1].md")).await.unwrap(),
+            log[..1]
+        );
+        assert!(
+            git_history(root, Some("item1.md"))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn prevents_overlapping_git_writes_in_the_same_directory_only() {
         let first = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
@@ -1735,11 +2009,11 @@ mod tests {
         assert!(validate_git_relative_path("folder/example.json").is_ok());
         assert!(validate_git_relative_path("../example.json").is_err());
 
-        let commits = parse_git_commits("abc123\x1fMoo\x1f42\x1fInitial commit\x1e");
+        let commits = parse_git_commits("abc123\0abc\0Moo\0date\0Initial commit\0");
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].hash, "abc123");
-        assert_eq!(commits[0].timestamp, 42);
-        assert_eq!(commits[0].subject, "Initial commit");
+        assert_eq!(commits[0].short_hash, "abc");
+        assert_eq!(commits[0].message, "Initial commit");
     }
 
     #[tokio::test]
@@ -1980,7 +2254,9 @@ mod tests {
             skipped.stderr,
             "Finish or abort the current merge/rebase before creating a checkpoint"
         );
-        let pulled = pull_repository(&root, control).await.expect("merge pull");
+        let pulled = pull_repository(&root, control, "")
+            .await
+            .expect("merge pull");
         assert!(!pulled.success);
         assert_eq!(
             pulled.stderr,

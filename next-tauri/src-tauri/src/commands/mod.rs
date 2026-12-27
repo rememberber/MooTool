@@ -35,5 +35,6 @@ pub mod update;
 pub mod user_files;
 pub mod vault;
 mod vault_export;
+mod vault_index;
 pub mod web_links;
 pub mod window_material;

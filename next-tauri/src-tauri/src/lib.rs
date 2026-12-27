@@ -194,6 +194,7 @@ pub fn run() {
             commands::vault::export_vault_files,
             commands::vault::reveal_vault_root,
             commands::vault::reveal_vault_entry,
+            commands::vault::pull_unopened_vaults,
             commands::vault::get_vault_git_status,
             commands::vault::get_vault_git_details,
             commands::vault::get_vault_git_diff,

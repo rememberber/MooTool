@@ -108,15 +108,15 @@ impl Default for VaultGitStatus {
 #[serde(rename_all = "camelCase")]
 pub struct VaultGitCommit {
     pub hash: String,
+    pub short_hash: String,
     pub author: String,
-    pub timestamp: i64,
-    pub subject: String,
+    pub date: String,
+    pub message: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultGitDetails {
-    pub diff: String,
     pub commits: Vec<VaultGitCommit>,
 }
 

@@ -284,7 +284,7 @@ export function ProtobufSurface({ active = true }: { active?: boolean }) {
         stacked={stacked} onLayoutChange={setStacked} historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)} />
       <span className="protobuf-notice visually-hidden" role="status">{notice && t(notice)}</span>
 
-      {tab === 'json' && <ResizableColumns id="protobuf-json" stacked={stacked} className="protobuf-grid"
+      {tab === 'json' && <ResizableColumns minimumWidth={760} id="protobuf-json" stacked={stacked} className="protobuf-grid"
         defaultSizes={[0.34, 0.66]} minPaneWidths={[240, 420]}>
         <section className="protobuf-schema">
           <header>

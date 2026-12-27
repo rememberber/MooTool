@@ -214,7 +214,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
   const [gitDetailsOpen, setGitDetailsOpen] = useState(false)
   const gitOpener = useRef<HTMLButtonElement | null>(null)
   const [gitNotice, setGitNotice] = useState<{ text: string; failed: boolean }>()
-  const [gitDetails, setGitDetails] = useState<VaultGitDetails>({ diff: '', commits: [] })
+  const [gitDetails, setGitDetails] = useState<VaultGitDetails>({ commits: [] })
   const gitPreview = useVaultGitPreview(input => vaultApi.gitDiff(input, vault?.rootPath ?? ''))
   const [gitRemoteDraft, setGitRemoteDraft] = useState(settings.vault.gitRemote)
   const [gitCommitMessage, setGitCommitMessage] = useState(t('git.defaultMessage'))
@@ -321,7 +321,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
     }
   }, [vault?.rootPath, vaultDocument?.relativePath])
 
-  useExternalFileImport('json', settingsReady, async ({ rootDirectory, relativePath: path, selectOnly }) => {
+  useExternalFileImport('json', settingsReady && Boolean(vault?.rootPath), async ({ rootDirectory, relativePath: path, selectOnly, commandResult }) => {
     importedRoot.current = rootDirectory
     try {
       const snapshot = await refreshVault(false)
@@ -331,7 +331,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
       }
       setVaultQuery('')
       await openVaultDocument(path)
-      if (!selectOnly) recordJsonVaultActivity('Import external file')
+      if (!selectOnly) recordJsonVaultActivity(commandResult ? 'Import command result' : 'Import external file')
     } finally {
       importedRoot.current = undefined
     }
@@ -863,7 +863,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
     const opened = vaultDocumentRef.current
     if (previousRoot !== snapshot.rootPath) {
       setGitDetailsOpen(false)
-      setGitDetails({ diff: '', commits: [] })
+      setGitDetails({ commits: [] })
       gitPreview.clear()
       setVaultMenu(null)
       draggedVaultEntry.current = null
@@ -1431,7 +1431,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
       ))
       const snapshot = workingTreeChanged ? await refreshAfterGit(root, operation === 'discard' ? extra.path : undefined) : await refreshVault(false)
       if (snapshot.rootPath === root && vaultSnapshotRef.current?.rootPath === root) {
-        const details = snapshot.git.repository ? await vaultApi.gitDetails(root) : { diff: '', commits: [] }
+        const details = snapshot.git.repository ? await vaultApi.gitDetails(root) : { commits: [] }
         if (vaultSnapshotRef.current?.rootPath !== root) return
         if (workingTreeChanged || (result.success && operation === 'commit')) gitPreview.clear()
         setGitRemoteDraft(snapshot.git.remote || settings.vault.gitRemote)
@@ -1464,7 +1464,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
     try {
       const snapshot = await refreshVault(false)
       if (snapshot.rootPath !== root || vaultSnapshotRef.current?.rootPath !== root) return
-      const details = snapshot.git.repository ? await vaultApi.gitDetails(root) : { diff: '', commits: [] }
+      const details = snapshot.git.repository ? await vaultApi.gitDetails(root) : { commits: [] }
       if (vaultSnapshotRef.current?.rootPath !== root) return
       setGitRemoteDraft(snapshot.git.remote || settings.vault.gitRemote)
       setGitDetails(details)
@@ -1484,12 +1484,15 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
       if (vaultSnapshotRef.current?.rootPath !== root) return
       setVault((current) => current?.rootPath === root ? { ...current, git } : current)
       setGitRemoteDraft(git.remote)
-      await save((current) => ({ ...current, vault: { ...current.vault, gitRemote: value } }))
+      await save(current => current.data.directory === settings.data.directory && current.vault.jsonPath === settings.vault.jsonPath
+        ? { ...current, vault: { ...current.vault, gitRemote: value } }
+        : current)
+      if (vaultSnapshotRef.current?.rootPath !== root) return
       const key = value ? 'notice.remoteSaved' : 'notice.remoteRemoved'
       setGitNotice({ text: t(key), failed: false })
       setNotice({ key })
     } catch (cause) {
-      reportGitError(cause, 'json.vault.git.remote')
+      if (vaultSnapshotRef.current?.rootPath === root) reportGitError(cause, 'json.vault.git.remote')
     } finally {
       setGitDetailsBusy(false)
     }
@@ -1788,10 +1791,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
         footer={<button className="tool-dialog-command" type="button" disabled={gitRunning} onClick={closeGit}>{t('git.close')}</button>}>
         <VaultGitPanel
           status={vault.git}
-          history={gitDetails.commits.map(commit => ({
-            hash: commit.hash, shortHash: commit.hash.slice(0, 7), message: commit.subject,
-            author: commit.author, date: commit.timestamp * 1000
-          }))}
+          history={gitDetails.commits}
           busy={gitBusy}
           preview={gitPreview}
           notice={gitNotice}

@@ -2,6 +2,7 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const networkMessages = defineMessages({
   'zh-CN': {
+    'error.ABORTED': '命令已停止',
     'title': '网络 / IP',
     'notice.copied': '已复制',
     'error.clipboard': '复制失败，请检查剪贴板权限',
@@ -43,6 +44,7 @@ export const networkMessages = defineMessages({
     'host.loading': '正在加载网络 / IP 工具…'
   },
   'en-US': {
+    'error.ABORTED': 'Command stopped',
     'title': 'Network / IP',
     'notice.copied': 'Copied',
     'error.clipboard': 'Copy failed; check clipboard permission',
@@ -84,6 +86,7 @@ export const networkMessages = defineMessages({
     'host.loading': 'Loading Network / IP tools…'
   },
   'ja-JP': {
+    'error.ABORTED': 'コマンドを停止しました',
     'title': 'ネットワーク / IP',
     'notice.copied': 'コピーしました',
     'error.clipboard': 'コピーに失敗しました。クリップボード権限を確認してください',

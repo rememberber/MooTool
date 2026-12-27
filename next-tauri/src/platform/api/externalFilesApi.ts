@@ -15,6 +15,7 @@ export type CommandResultImport =
 
 export interface ImportedFile {
   selectOnly?: boolean
+  commandResult?: boolean
   rootDirectory: string
   relativePath: string
 }
@@ -70,7 +71,7 @@ export async function importWorkspaceText(
     relativePath = saved.relativePath
   }
   if (!current()) return
-  queuePreviewFileImport(input.kind, { rootDirectory, relativePath })
+  queuePreviewFileImport(input.kind, { rootDirectory, relativePath, commandResult: true })
   if (source === 'tool') window.dispatchEvent(new CustomEvent(previewOpenToolEvent, { detail: input.kind }))
 }
 

@@ -57,20 +57,12 @@ export interface VaultGitHistoryEntry {
   hash: string
   shortHash: string
   author: string
-  date: string | number
+  date: string
   message: string
 }
 
-export interface VaultGitCommit {
-  hash: string
-  author: string
-  timestamp: number
-  subject: string
-}
-
 export interface VaultGitDetails {
-  diff: string
-  commits: VaultGitCommit[]
+  commits: VaultGitHistoryEntry[]
 }
 
 export interface VaultGitDiffInput {

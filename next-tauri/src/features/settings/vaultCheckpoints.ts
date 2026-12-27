@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { useEffect, useMemo, useRef } from 'react'
 import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'
 import { vaultApi } from '../../platform/api/vaultApi'
@@ -7,6 +9,30 @@ import { VaultGitCheckpointScheduler, type VaultGitCheckpointResult } from '../.
 
 type VaultKind = 'quickNote' | 'json'
 type Preferences = AppSettings['vault']
+
+// One shell timer covers configured repositories before the editor WebViews
+// have loaded. Rust checks ownership again after reading the Git status.
+export function useUnopenedVaultPulls(settings: AppSettings, ready: boolean) {
+  const revision = useRef(settings.revision)
+  revision.current = settings.revision
+  const minutes = settings.vault.autoPullMinutes
+  useEffect(() => {
+    if (!ready || !window.__TAURI_INTERNALS__ || !minutes) return
+    let running = false
+    const timer = window.setInterval(async () => {
+      if (running) return
+      running = true
+      try {
+        await invoke('pull_unopened_vaults', { revision: revision.current })
+      } catch {
+        // A transient error is retried at the next interval.
+      } finally {
+        running = false
+      }
+    }, minutes * 60_000)
+    return () => window.clearInterval(timer)
+  }, [minutes, ready, settings.data.directory, settings.vault.jsonPath, settings.vault.quickNotePath])
+}
 
 // Only the editor WebView knows whether its draft is safe to synchronize.
 // Each workspace owns its pending activity and releases its timers on switch.
@@ -21,16 +47,13 @@ export function useVaultCheckpoints(kind: VaultKind, root: string | null | undef
 
   useEffect(() => {
     if (!controller) return
-    const update = () => controller.scheduler.setWindowActive(!document.hidden && document.hasFocus())
-    window.addEventListener('focus', update)
-    window.addEventListener('blur', update)
-    document.addEventListener('visibilitychange', update)
+    const unsubscribe = listen<boolean>('mootool://application-active', ({ payload }) => {
+      controller.scheduler.setWindowActive(payload)
+    }).catch(() => undefined)
     controller.start()
     return () => {
       controller.stop()
-      window.removeEventListener('focus', update)
-      window.removeEventListener('blur', update)
-      document.removeEventListener('visibilitychange', update)
+      void unsubscribe.then(stop => stop?.())
     }
   }, [controller])
 

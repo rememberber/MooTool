@@ -75,6 +75,7 @@ pub struct TrayQuickActionInput {
 
 #[derive(Default)]
 pub struct DesktopLifecycle {
+    focused_windows: Mutex<BTreeSet<String>>,
     close_prompt_active: AtomicBool,
     hidden_windows: Mutex<BTreeSet<String>>,
     zoom_levels: Mutex<BTreeMap<String, i8>>,
@@ -954,8 +955,34 @@ pub fn handle_tray_event(app: &AppHandle, event: TrayIconEvent) {
     }
 }
 
+fn update_focus(windows: &mut BTreeSet<String>, label: &str, focused: bool) -> Option<bool> {
+    let was_active = !windows.is_empty();
+    if focused {
+        windows.insert(label.to_owned());
+    } else {
+        windows.remove(label);
+    }
+    let active = !windows.is_empty();
+    (active != was_active).then_some(active)
+}
+
 pub fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
+    if matches!(event, WindowEvent::Focused(_) | WindowEvent::Destroyed)
+        && let Some(state) = app.try_state::<DesktopLifecycle>()
+    {
+        let changed = update_focus(
+            &mut state
+                .focused_windows
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()),
+            window.label(),
+            matches!(event, WindowEvent::Focused(true)),
+        );
+        if let Some(active) = changed {
+            let _ = app.emit("mootool://application-active", active);
+        }
+    }
     if matches!(event, WindowEvent::Destroyed)
         && let Some(state) = app.try_state::<DesktopLifecycle>()
     {
@@ -1232,6 +1259,19 @@ fn hide_product_windows<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn moving_between_windows_keeps_the_application_active() {
+        let mut windows = std::collections::BTreeSet::new();
+        assert_eq!(super::update_focus(&mut windows, "main", true), Some(true));
+        assert_eq!(super::update_focus(&mut windows, "detached", true), None);
+        assert_eq!(super::update_focus(&mut windows, "main", false), None);
+        assert_eq!(
+            super::update_focus(&mut windows, "detached", false),
+            Some(false)
+        );
+        assert_eq!(super::update_focus(&mut windows, "detached", false), None);
+    }
+
     use super::*;
 
     #[test]

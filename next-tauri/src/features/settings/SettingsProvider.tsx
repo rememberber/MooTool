@@ -52,18 +52,22 @@ export function SettingsProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     let unlisten: (() => void) | undefined
     let cancelled = false
+    let receivedUpdate = false
     void settingsApi.get()
       .then((next) => {
-        if (!cancelled) accept(next)
+        if (!cancelled && next.revision >= settingsRef.current.revision) accept(next)
       })
       .catch((cause: unknown) => {
-        if (!cancelled) {
+        if (!cancelled && !receivedUpdate) {
           setReady(true)
           setError(errorMessage(cause))
         }
       })
     void settingsApi.subscribe((next) => {
-      if (!cancelled && next.revision >= settingsRef.current.revision) accept(next)
+      if (!cancelled && next.revision >= settingsRef.current.revision) {
+        receivedUpdate = true
+        accept(next)
+      }
     }).then((dispose) => {
       if (cancelled) dispose()
       else unlisten = dispose
