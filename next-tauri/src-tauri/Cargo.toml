@@ -32,7 +32,7 @@ notify = "8"
 regex = "1"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json", "form"] }
 rusqlite = { version = "=0.39.0", features = ["bundled", "backup"] }
-rustls = { version = "0.23.43", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -45,7 +45,9 @@ tauri-plugin-autostart = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
-tauri-plugin-updater = "2"
+# Windows and Linux receive signed EXE/AppImage/DEB files directly. The macOS
+# updater handles .app.tar.gz independently of the optional ZIP extractor.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
 tempfile = "3"
 time = { version = "=0.3.47", features = ["formatting", "local-offset", "parsing"] }
 tokio = { version = "1.53.1", features = ["process", "io-util", "time", "sync", "fs", "net", "macros"] }

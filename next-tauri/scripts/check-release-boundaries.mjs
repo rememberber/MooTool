@@ -17,9 +17,14 @@ if (packageJson.version !== tauriConfig.version) violations.push('package.json a
 if (!new RegExp(`^version = "${escapeRegExp(packageJson.version)}"$`, 'm').test(cargoToml)) {
   violations.push('Cargo.toml package version differs from package.json')
 }
-const cargoPackage = cargoLock.split('[[package]]').find(entry => /^name = "mootool-next-tauri"$/m.test(entry))
+const packages = cargoLock.split('[[package]]')
+const cargoPackage = packages.find(entry => /^name = "mootool-next-tauri"$/m.test(entry))
 if (cargoPackage?.match(/^version = "([^"]+)"/m)?.[1] !== packageJson.version) {
   violations.push('Cargo.lock package version differs from package.json')
+}
+// Check the lockfile so a macOS quick check also sees Windows-only dependencies.
+if (packages.some(entry => /^name = "tauri-plugin-updater"$/m.test(entry) && /^\s*"zip(?: [^"]+)?",/m.test(entry))) {
+  violations.push('The updater must accept direct Windows installers without the optional ZIP extractor')
 }
 if (tauriConfig.identifier !== 'com.rememberber.mootool.next.tauri') violations.push('independent Tauri bundle identifier changed')
 if (tauriConfig.productName !== 'MooTool Next Tauri') violations.push('independent Tauri product name changed')

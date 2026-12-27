@@ -706,7 +706,7 @@ mod tests {
     }
 
     async fn fixture() -> (tokio::net::TcpListener, HttpRequestSpec) {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::install_tls_provider();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let draft = request(&format!("http://{}/", listener.local_addr().unwrap()));
         (listener, draft)
