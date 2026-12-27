@@ -37,7 +37,7 @@ MooTool now has 7 independent product lines, each with its own code, build, vers
 
 | Product / source | Technology and overview | Target platforms | Status / download |
 | --- | --- | --- | --- |
-| [**MooTool Next Electron**](next/README.md) | Electron, Vite, React, TypeScript; the currently recommended desktop edition. | Windows / Linux / macOS | Stable: [Download 1.4.1](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.1) |
+| [**MooTool Next Electron**](next/README.md) | Electron, Vite, React, TypeScript; the currently recommended desktop edition. | Windows / Linux / macOS | Stable: [Download 1.4.2](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2) |
 | [**MooTool Java**](src/) | Java, Swing; the original desktop edition, still maintained. | Windows / Linux / macOS | Stable: [Download 1.8.9](https://github.com/rememberber/MooTool/releases/tag/v1.8.9) · [Gitee mirror](https://gitee.com/zhoubochina/MooTool/releases) |
 | [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2, Rust, React and TypeScript. Includes 27 tools, detachable windows and Git support for notes and JSON files. | Windows / Linux / macOS | Stable release: [Download 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI, AppKit, system frameworks; native workspaces, JSON vault, quick notes, and image attachments. | macOS 14+ | Pre-release: [Download 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
@@ -56,7 +56,7 @@ Follow the product links for source code or the product README, including develo
 
 ## Use MooTool with AI (Next Electron)
 
-**MooTool Next Electron 1.4.1** lets local AI clients use MooTool through MCP or a standalone Skill. Tools use the bundled runtime, so no separate Node.js installation is needed and calls work with the MooTool window closed.
+**MooTool Next Electron 1.4.2** lets local AI clients use MooTool through MCP or a standalone Skill. Tools use the bundled runtime, so no separate Node.js installation is needed and calls work with the MooTool window closed.
 
 | Client | One-click integration |
 | --- | --- |
@@ -123,7 +123,7 @@ Other local stdio MCP clients can use **Copy MCP configuration**. See the [AI in
 
 ## Download
 
-- [MooTool Next Electron 1.4.1 (recommended)](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.1)
+- [MooTool Next Electron 1.4.2 (recommended)](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2)
 - [MooTool Java 1.8.9](https://github.com/rememberber/MooTool/releases/tag/v1.8.9)
 - [MooTool Next Tauri 1.0.0 (stable release)](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0)
 - [MooTool Next macOS Native 0.8.0 (pre-release)](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0)

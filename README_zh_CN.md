@@ -37,7 +37,7 @@ MooTool 目前包含 7 条独立产品线，各自维护代码、构建、版本
 
 | 产品 / 源码 | 技术与介绍 | 目标平台 | 当前状态 / 下载 |
 | --- | --- | --- | --- |
-| [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript；当前推荐的主力桌面版本。 | Windows / Linux / macOS | 稳定版：[下载 1.4.1](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.1) |
+| [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript；当前推荐的主力桌面版本。 | Windows / Linux / macOS | 稳定版：[下载 1.4.2](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2) |
 | [**MooTool Java**](src/) | Java、Swing；持续维护的原始桌面版本。 | Windows / Linux / macOS | 稳定版：[下载 1.8.9](https://github.com/rememberber/MooTool/releases/tag/v1.8.9) · [Gitee 镜像](https://gitee.com/zhoubochina/MooTool/releases) |
 | [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。内置 27 个工具，支持独立窗口、随手记和 JSON 文档的 Git 同步。 | Windows / Linux / macOS | 稳定版：[下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI、AppKit、系统框架；原生工作区、JSON 文档库、随手记与图片附件。 | macOS 14+ | 预发布版：[下载 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
@@ -56,7 +56,7 @@ MooTool 目前包含 7 条独立产品线，各自维护代码、构建、版本
 
 ## 让 AI 使用 MooTool（Next Electron）
 
-**MooTool Next Electron 1.4.1** 支持通过 MCP 或独立 Skill 向本地 AI 客户端提供工具能力。复用应用自带运行时，无需另装 Node.js，关闭 MooTool 窗口后仍可调用。
+**MooTool Next Electron 1.4.2** 支持通过 MCP 或独立 Skill 向本地 AI 客户端提供工具能力。复用应用自带运行时，无需另装 Node.js，关闭 MooTool 窗口后仍可调用。
 
 | 客户端 | 一键接入方式 |
 | --- | --- |
@@ -123,7 +123,7 @@ MooTool 目前包含 7 条独立产品线，各自维护代码、构建、版本
 
 ## 下载
 
-- [MooTool Next Electron 1.4.1（推荐）](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.1)
+- [MooTool Next Electron 1.4.2（推荐）](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2)
 - [MooTool Java 1.8.9](https://github.com/rememberber/MooTool/releases/tag/v1.8.9)
 - [MooTool Next Tauri 1.0.0（稳定版）](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0)
 - [MooTool Next macOS Native 0.8.0（预发布版）](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0)
