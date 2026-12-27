@@ -155,7 +155,7 @@ async fn signed_manifest(
     let signed_release: RegistryRelease =
         serde_json::from_slice(&registry).map_err(update_error)?;
     if signed_release.version != *version
-        || signed_release.prerelease != !version.pre.is_empty()
+        || signed_release.prerelease == version.pre.is_empty()
         || raw["notes"] != signed_release.notes
         || signed_release
             .assets
