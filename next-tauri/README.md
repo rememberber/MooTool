@@ -73,7 +73,7 @@ npm run dev
 | `npm run build:desktop` | 构建桌面可执行文件 |
 | `npm run release:rehearse` | 在本机演练打包与启动，无需正式更新私钥 |
 
-日常推送和 PR 只运行 Ubuntu 快速检查。需要完整平台验收时，在 GitHub Actions 的 **MooTool Next Tauri CI** 中选择 **Run workflow**。性能基准按需执行，命令为 `npm run performance:baseline`。推送 `next-tauri-v*` 标签会触发独立发布流程。
+日常推送和 PR 运行 Ubuntu 快速检查与严格 Rust lint。需要完整平台验收时，在 GitHub Actions 的 **MooTool Next Tauri CI** 中选择 **Run workflow**。性能基准按需执行，命令为 `npm run performance:baseline`。发布前推荐在 **MooTool Next Tauri Release** 选择 `mode=prepare`（tag 留空），提前构建并验证四平台签名候选；推送指向同一精确提交的 `next-tauri-v*` 标签时复用该候选，不提前公开更新。如候选缺失或不可验证，则完整重建。
 
 [功能清单](doc/feature-baseline.md) · [Electron 体验对照](doc/electron-parity.md) · [平台验收](doc/platform-acceptance.md) · [性能基线](doc/performance-baseline.md) · [发布手册](doc/release-runbook.md)
 

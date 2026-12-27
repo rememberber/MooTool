@@ -49,8 +49,10 @@ npx tauri build --bundles app,dmg
 
 ## CI、Secrets 与产物
 
-- `next-tauri-ci.yml` 在推送和 PR 时只执行 Ubuntu 快速检查。需要四平台原生验收时，从 GitHub Actions 手动运行该工作流。版本发布独立触发，保留完整构建与安装检查。
-- `next-tauri-release.yml` 对现有 `next-tauri-v*` 标签构建 macOS x64/arm64、Windows x64、Linux x64。
+- `next-tauri-ci.yml` 在推送和 PR 时执行 Ubuntu 快速检查及 Rust 1.88 严格 Clippy 预检，提前阻止语法、编译、lint 问题。需要完整四平台原生验收时，从 GitHub Actions 手动运行该工作流。
+- `next-tauri-release.yml` 的手动 `mode=prepare` 模式提前验证并构建四平台签名安装包及更新包，不要求 tag，**不会发布 Release、修改兼容通道或根清单**。仅允许本仓库受信维护分支（master/main/develop/develop-*、codex/*）显式手动运行，PR 不接触发布密钥。
+- 生产前端只构建两次：Mac 原生 OCR 版、Windows/Linux PP-OCR 版。通过编译时标记和文件收据绑定提交、版本、平台后，四个原生任务下载正确前端，不再重复 Vite 构建。仍在每个平台运行 JS 测试、严格 Rustfmt/Clippy/Rust 测试、Mac 重启回滚、原生包签名和安装启动检查。实测最慢的 Intel Mac 将 debug 检查/回滚和 release 签名打包拆成两个并行任务、使用独立缓存键；两者均通过才可发布，实际提速取决于 Intel runner 排队及缓存情况。
+- 正式 `next-tauri-v*` 标签优先复用同一 **精确提交 SHA**、同一版本、同仓库、该工作流成功的完整候选 run。校验所有必需 job 成功、两个前端及四个平台 artifact 完整未过期、GitHub 归档 SHA-256/大小、每个平台收据及文件摘要，再重新验签发行元数据和包签名。若找不到可信候选（包括过期、无完整摘要或 GitHub API 不可用），自动执行完整重建；若复用过程中内容损坏则停止发布。绝不使用其它提交或失败 run 的缓存作为发布证据。候选 artifact 保留 14 天；每平台共享 Rust 依赖缓存键，正式完整重建只恢复不保存缓存，缓存保存移到候选或常规 CI。
 - 每个平台在上传前检查包完整性和首次启动。Windows 的 NSIS 和 Linux 的 Debian 安装包还要通过原生 OCR 验收，从首次确认下载、校验和重启，到识别样图、接收截图选区和卸载。
 
 在带图形会话的开发机上运行 `npm run test:native-ocr` 可单独验收 OCR。传入 `-- --executable=/absolute/path/to/app` 可直接验收已安装的应用。Windows/Linux 验收的安装阶段需要访问模型下载源，测试数据和模型存放在独立临时目录。
@@ -75,9 +77,20 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < "$HOME/.tauri/mootool-next-ta
 
 1. 同步 package.json、Cargo.toml、tauri.conf.json、两个锁文件和三语版本说明。正文首行为 `# MooTool Next Tauri {version}`，说明产品独立性与平台签名状态。三语正文合计建议控制在 5000 个 UTF-16 码元内，保证应用内可完整阅读。
 2. 运行本地检查并确认 GitHub Actions 已配置独立更新签名密钥。无需准备平台证书或公证材料。
-3. 将发布提交合入 master，创建并推送 `next-tauri-v{version}` 标签。手动运行 Release 工作流时也必须提供已有标签。
-4. 查看四个平台的构建、安装和首次启动检查，以及自动发布和提升任务。未发布前不要手动改写清单。预发布不会占用全局 Latest。
+3. **推荐提前准备：**先提交并推送已对齐版本的最终源码到维护分支；在 GitHub Actions 手动运行 `MooTool Next Tauri Release`，选择 `mode=prepare`，tag 留空（命令示例见下）。确认 `Release candidate ready` 和所有平台为成功；不要先打 tag。候选完成后若源码/版本发生变化，必须为新提交重新准备。
+4. 将源码按正常维护流程同步到主分支，将 `next-tauri-v{version}` 标签指向候选对应的**精确提交**并推送；若提交发生合并变化，先准备那个实际 tag 提交。正式发布自动复用符合门禁的 artifact 并验签、提升更新通道；没有可信候选自动完整构建。手动重试 Release 工作流选择 `mode=release` 并提供已有标签。未公开前不手动改写清单，预发布不占用全局 Latest。
 5. 核对公开下载链接、README、兼容通道和 `master` 的 `products.next-tauri`。由上一版本验证检查、下载、取消、重试、安装和重启。相同或更低版本不应提示升级。
+
+提前准备示例（先推送最终版本提交，再运行）：
+
+```bash
+gh workflow run next-tauri-release.yml --ref master -f mode=prepare
+# 完整候选成功之后，确认标签指向候选的精确 commit，再推送版本标签。
+# 若需要重试正式发布：
+gh workflow run next-tauri-release.yml --ref master -f mode=release -f tag=next-tauri-v{version}
+```
+
+正式标签阶段命中候选后只执行提交识别、下载与收据验证、发行清单签名、Release 和自动提升，不会重新编译四平台。没有候选时仍需等待完整 Rust 原生构建。候选构建耗时应单独记录；不能把提前的 CI 时间说成全部消失。
 
 ## 回滚与故障处理
 

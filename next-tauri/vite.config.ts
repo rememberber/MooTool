@@ -2,10 +2,27 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { ocrOpenCv } from './scripts/ocr-opencv'
 
+const usesPpOcr = !process.env.TAURI_ENV_TARGET_TRIPLE?.endsWith('-apple-darwin')
+
 export default defineConfig({
-  plugins: [react(), ocrOpenCv()],
+  plugins: [
+    react(), ocrOpenCv(),
+    {
+      // Record the actual compile-time OCR branch so a shared frontend cannot
+      // accidentally be attached to the wrong native platform.
+      name: 'mootool-frontend-variant',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'mootool-frontend-variant.json',
+          source: JSON.stringify({ schema: 1, variant: usesPpOcr ? 'desktop' : 'macos' })
+        })
+      }
+    }
+  ],
   define: {
-    __MOOTOOL_PP_OCR__: !process.env.TAURI_ENV_TARGET_TRIPLE?.endsWith('-apple-darwin')
+    __MOOTOOL_PP_OCR__: usesPpOcr
   },
   worker: { plugins: () => [ocrOpenCv()] },
   assetsInclude: ['**/*.wasm'],

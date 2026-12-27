@@ -8,6 +8,8 @@ const windowsConfig = JSON.parse(await readFile(new URL('src-tauri/tauri.windows
 const cargoToml = await readFile(new URL('src-tauri/Cargo.toml', root), 'utf8')
 const cargoLock = normalizeNewlines(await readFile(new URL('src-tauri/Cargo.lock', root), 'utf8'))
 const workflow = normalizeNewlines(await readFile(new URL('../.github/workflows/next-tauri-release.yml', root), 'utf8'))
+const candidatePolicy = normalizeNewlines(await readFile(new URL('scripts/release-candidate.py', root), 'utf8'))
+const ciWorkflow = normalizeNewlines(await readFile(new URL('../.github/workflows/next-tauri-ci.yml', root), 'utf8'))
 const promotionWorkflow = normalizeNewlines(await readFile(new URL('../.github/workflows/next-tauri-promote-update.yml', root), 'utf8'))
 const productManifest = JSON.parse(await readFile(new URL('../update-manifest.json', root), 'utf8'))
 const violations = []
@@ -60,7 +62,7 @@ if (!workflow.includes("macOS) bundles='app,dmg'") ||
     !workflow.includes("Linux) bundles='appimage,deb'")) {
   violations.push('release workflow must build the supported platform-specific bundle set')
 }
-if (!workflow.includes('.app.tar.gz.sig') || !workflow.includes('.AppImage.sig') || !workflow.includes('.exe.sig')) {
+if (!candidatePolicy.includes('.app.tar.gz.sig') || !candidatePolicy.includes('.AppImage.sig') || !candidatePolicy.includes('.exe.sig') || !workflow.includes('stage-bundle') || !workflow.includes('verify-bundles')) {
   violations.push('release workflow must retain every primary updater signature')
 }
 if (!workflow.includes('Verify macOS updater, DMG, and first launch') ||
@@ -85,7 +87,7 @@ if (!workflow.includes('--draft=false') || !workflow.includes('uses: ./.github/w
     || !promotionWorkflow.includes('workflow_call:') || !promotionWorkflow.includes('workflow_dispatch:')) {
   violations.push('tag releases must publish automatically and support retrying promotion')
 }
-if (!workflow.includes('.deb.sig') || !workflow.includes('minisign -Vm') ||
+if (!candidatePolicy.includes('.deb.sig') || !workflow.includes('minisign -Vm') ||
     !promotionWorkflow.includes('--current current.json --assets promotion') ||
     promotionWorkflow.indexOf('update-registry') > promotionWorkflow.indexOf('gh release upload')) {
   violations.push('validate signed packages and prevent downgrade before publishing the channel')
@@ -94,6 +96,26 @@ if (!workflow.includes('latest.json.sig') || !workflow.includes('tauri signer si
     || !promotionWorkflow.includes('minisign -Vm') || !promotionWorkflow.includes('cmp current.json verified-current/latest.json')
     || !promotionWorkflow.includes('tag-prepare-release-assets.mjs')) {
   violations.push('Tauri OTA must sign and verify per-tag update metadata and authenticated promotion')
+}
+if (!workflow.includes('Release candidate ready') || !workflow.includes('CANDIDATE_PLAN')
+    || !workflow.includes("needs.prepare.outputs.candidate == 'false'")
+    || !workflow.includes('Download exact candidate archives and verify GitHub digests')
+    || !candidatePolicy.includes('Artifact archive size or SHA-256')
+    || !candidatePolicy.includes('head_sha') || !candidatePolicy.includes('full_job_success')) {
+  violations.push('promotable release candidates must be exact-commit, verified and independent from publication')
+}
+if (!workflow.includes('variant: macos') || !workflow.includes('variant: desktop')
+    || !workflow.includes('Restore and verify prebuilt frontend') || !workflow.includes('beforeBuildCommand":null')
+    || !candidatePolicy.includes('verify_frontend_variant')) {
+  violations.push('shared frontend builds must preserve distinct platform OCR variants and verify the selected artifact')
+}
+if (!workflow.includes('Intel Mac strict checks') || !workflow.includes("needs.intel-check.result == 'success'")
+    || !workflow.includes("needs.intel-check.result == 'skipped'") || !candidatePolicy.includes('"Intel Mac strict checks"')) {
+  violations.push('parallel Intel native tests must be required by both fresh publication and exact candidate policy')
+}
+if (!ciWorkflow.includes('Early Rust release lint') || !ciWorkflow.includes('--locked --all-targets -- -D warnings')
+    || !workflow.includes("save-if: ${{ needs.prepare.outputs.candidate == 'true' }}")) {
+  violations.push('strict Rust lint must run before tags and cache saving must stay off the fallback release critical path')
 }
 if (promotionWorkflow.includes('gh release create') || promotionWorkflow.includes('gh release edit')) {
   violations.push('promotion must only upload metadata to the existing channel')

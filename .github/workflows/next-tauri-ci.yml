@@ -46,6 +46,44 @@ jobs:
           cache-dependency-path: next-tauri/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run check:quick
+      - name: Test exact-commit release candidate policy
+        run: python3 scripts/test-release-candidate.py
+
+  rust-lint:
+    # Run the strict native lint on ordinary commits/PRs instead of discovering
+    # compilation/lint failures for the first time after tagging a release.
+    if: github.event_name != 'workflow_dispatch'
+    name: Early Rust release lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: next-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next-tauri/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.88'
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: next-tauri/src-tauri
+          shared-key: next-tauri-linux-x86_64-rust-1.88
+          save-if: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}
+      - run: npm ci --no-audit --no-fund
+      - name: Build frontend required by Tauri code generation
+        run: npm run prepare:preview-pdf && npx --no-install vite build
+      - run: npm run rust:fmt
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 
   check:
     if: github.event_name == 'workflow_dispatch'
@@ -55,12 +93,16 @@ jobs:
       matrix:
         include:
           - name: macOS x64
+            target: darwin-x86_64
             os: macos-15-intel
           - name: macOS arm64
+            target: darwin-aarch64
             os: macos-15
           - name: Windows x64
+            target: windows-x86_64
             os: windows-2022
           - name: Linux x64
+            target: linux-x86_64
             os: ubuntu-24.04
     runs-on: ${{ matrix.os }}
     defaults:
@@ -90,6 +132,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: next-tauri/src-tauri
+          shared-key: next-tauri-${{ matrix.target }}-rust-1.88${{ matrix.target == 'darwin-x86_64' && '-check' || '' }}
       - run: npm ci
       - run: npm run check
         env:

@@ -6,16 +6,24 @@ on:
       - 'next-tauri-v*'
   workflow_dispatch:
     inputs:
+      mode:
+        description: Prepare fully verified candidate artifacts, or publish an existing tag
+        type: choice
+        options:
+          - release
+          - prepare
+        default: release
       tag:
-        description: Existing next-tauri-v* tag to build
-        required: true
+        description: Existing next-tauri-v* tag (release mode only; leave empty in prepare mode)
+        required: false
         type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: next-tauri-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  group: next-tauri-release-${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'prepare' && format('candidate-{0}', github.sha) || (github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name) }}
   cancel-in-progress: false
 
 jobs:
@@ -27,53 +35,245 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       notes: ${{ steps.release.outputs.notes }}
       pub_date: ${{ steps.release.outputs.pub_date }}
+      commit: ${{ steps.release.outputs.commit }}
+      candidate: ${{ steps.release.outputs.candidate }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'prepare' && github.sha || format('refs/tags/{0}', github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name) }}
           fetch-depth: 0
       - id: release
         name: Validate tag, versions, and release notes
         shell: bash
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          CANDIDATE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'prepare' }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="${RELEASE_TAG}"
+          commit="$(git rev-parse HEAD)"
+          package_version="$(node -p "require('./next-tauri/package.json').version")"
+          if [[ "$CANDIDATE" == true ]]; then
+            test "$GITHUB_REPOSITORY" = rememberber/MooTool
+            [[ "$GITHUB_REF" =~ ^refs/heads/(master|main|develop(-[A-Za-z0-9._/-]+)?|codex/[A-Za-z0-9._/-]+)$ ]]
+            test -z "$REQUESTED_TAG"
+            test "$commit" = "$GITHUB_SHA"
+            tag="next-tauri-v$package_version"
+          else
+            tag="${RELEASE_TAG}"
+            test "$commit" = "$(git rev-parse "refs/tags/${tag}^{commit}")"
+          fi
           case "${tag}" in
             next-tauri-v*) ;;
             *) echo "Release tag must use next-tauri-v*: ${tag}" >&2; exit 1 ;;
           esac
           version="${tag#next-tauri-v}"
-          package_version="$(node -p "require('./next-tauri/package.json').version")"
           test "${version}" = "${package_version}" || { echo "Tag version ${version} differs from package ${package_version}" >&2; exit 1; }
           test -f "next-tauri/release-notes/${version}.md"
-          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${tag}^{commit}")"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
           node next-tauri/scripts/check-release-boundaries.mjs
+          if [[ "$CANDIDATE" != true ]]; then
+            # A published immutable tag needs no expensive new platform build.
+            if draft="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" --jq '.draft' 2>"$RUNNER_TEMP/release-status.err")"; then
+              test "$draft" = true || { echo "Refusing to overwrite published release $tag" >&2; exit 1; }
+            else
+              grep -Eq 'HTTP 404' "$RUNNER_TEMP/release-status.err" || { echo 'Could not verify release absence' >&2; exit 1; }
+            fi
+          fi
           printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
           printf 'version=%s\n' "${version}" >> "${GITHUB_OUTPUT}"
           printf 'notes=next-tauri/release-notes/%s.md\n' "${version}" >> "${GITHUB_OUTPUT}"
-          printf 'pub_date=%s\n' "$(git show -s --format=%cI "${tag}^{commit}")" >> "${GITHUB_OUTPUT}"
+          if [[ "$CANDIDATE" == true ]]; then
+            pub_date="$(git show -s --format=%cI "$commit")"
+          else
+            pub_date="$(git show -s --format=%cI "${tag}^{commit}")"
+          fi
+          printf 'pub_date=%s\n' "$pub_date" >> "${GITHUB_OUTPUT}"
+          printf 'commit=%s\n' "$commit" >> "${GITHUB_OUTPUT}"
+          printf 'candidate=%s\n' "$CANDIDATE" >> "${GITHUB_OUTPUT}"
+
+  reuse:
+    name: Resolve exact release candidate
+    needs: prepare
+    runs-on: ubuntu-24.04
+    outputs:
+      reused: ${{ steps.resolve.outputs.reused }}
+      plan: ${{ steps.resolve.outputs.plan }}
+      source-run: ${{ steps.resolve.outputs.source-run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - name: Run candidate policy tests
+        run: python3 next-tauri/scripts/test-release-candidate.py
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CANDIDATE" == true ]]; then
+            echo 'reused=false' >> "$GITHUB_OUTPUT"
+          else
+            python3 next-tauri/scripts/release-candidate.py --commit "$COMMIT" --version "$VERSION" --run-id "$GITHUB_RUN_ID" resolve
+          fi
+
+  check-frontend:
+    name: Check shared frontend
+    needs: [prepare, reuse]
+    if: needs.reuse.outputs.reused != 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: next-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next-tauri/package-lock.json
+      - run: npm ci
+      - run: npm run check:quick
+
+  web:
+    name: Frontend (${{ matrix.variant }})
+    needs: [prepare, reuse, check-frontend]
+    if: needs.reuse.outputs.reused != 'true'
+    strategy:
+      matrix:
+        include:
+          - variant: macos
+            triple: x86_64-apple-darwin
+          - variant: desktop
+            triple: x86_64-unknown-linux-gnu
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: next-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next-tauri/package-lock.json
+      - run: npm ci
+      # macOS uses its native OCR helper; Windows/Linux share PP-OCR web assets.
+      - name: Build one frontend per OCR variant
+        env:
+          TAURI_ENV_TARGET_TRIPLE: ${{ matrix.triple }}
+        run: npm run prepare:preview-pdf && npx --no-install vite build
+      - name: Bind frontend artifact to commit, version and variant
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          VARIANT: ${{ matrix.variant }}
+        run: python3 scripts/release-candidate.py --commit "$COMMIT" --version "$VERSION" --run-id "$GITHUB_RUN_ID" stage-web --target "$VARIANT" --source dist --destination web-candidate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MooTool-Tauri-Web-${{ matrix.variant }}
+          path: next-tauri/web-candidate/
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  intel-check:
+    # Intel was the measured critical path: run its debug/lint/test profile
+    # independently of release-profile compilation instead of serializing them.
+    name: Intel Mac strict checks
+    needs: [prepare, reuse, web]
+    if: needs.reuse.outputs.reused != 'true'
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        working-directory: next-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next-tauri/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.88'
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: next-tauri/src-tauri
+          shared-key: next-tauri-darwin-x86_64-rust-1.88-check
+          save-if: ${{ needs.prepare.outputs.candidate == 'true' }}
+      - run: npm ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: MooTool-Tauri-Web-macos
+          path: next-tauri/web-candidate
+      - name: Restore and verify prebuilt frontend
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python scripts/release-candidate.py --commit "$COMMIT" --version "$VERSION" --run-id "$GITHUB_RUN_ID" restore-web --target macos --source web-candidate --destination dist
+      - name: Check Java source launcher on Intel macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          result="$(printf 'bW9v\nbW9v\n0\nfalse\n' | java -Xmx128m -XX:TieredStopAtLevel=1 src-tauri/src/commands/MooToolRegex.java)"
+          test "$result" = $'M\t0\tbW9v'
+      - name: Check Intel JS and Rust without rebuilding frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run test
+          npm run rust:fmt
+          cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
+        env:
+          RUST_TEST_THREADS: '1'
+      - name: Test isolated macOS restart replacement and rollback
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib launchservices_fixture_success_and_rollback -- --ignored --test-threads=1
 
   build:
     name: Bundle (${{ matrix.name }})
-    needs: prepare
+    needs: [prepare, reuse, web]
+    if: needs.reuse.outputs.reused != 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: macOS-x64
             target: darwin-x86_64
+            variant: macos
             os: macos-15-intel
           - name: macOS-arm64
             target: darwin-aarch64
+            variant: macos
             os: macos-15
           - name: Windows-x64
             target: windows-x86_64
+            variant: desktop
             os: windows-2022
           - name: Linux-x64
             target: linux-x86_64
+            variant: desktop
             os: ubuntu-24.04
     runs-on: ${{ matrix.os }}
     defaults:
@@ -82,7 +282,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.commit }}
       - name: Require the independent updater signing key
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -114,21 +314,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: next-tauri/src-tauri
+          shared-key: next-tauri-${{ matrix.target }}-rust-1.88${{ matrix.target == 'darwin-x86_64' && '-bundle' || '' }}
+          save-if: ${{ needs.prepare.outputs.candidate == 'true' }}
       - run: npm ci
-      # Intel macOS can spend the entire five-second regex deadline on the
-      # first launch of a newly installed JDK. Exercise source mode up front.
-      - name: Check Java source launcher on Intel macOS
-        if: runner.os == 'macOS' && runner.arch == 'X64'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: MooTool-Tauri-Web-${{ matrix.variant }}
+          path: next-tauri/web-candidate
+      - name: Restore and verify prebuilt frontend
+        shell: bash
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          VARIANT: ${{ matrix.variant }}
+        run: python scripts/release-candidate.py --commit "$COMMIT" --version "$VERSION" --run-id "$GITHUB_RUN_ID" restore-web --target "$VARIANT" --source web-candidate --destination dist
+      - name: Check platform JS and Rust without rebuilding frontend
+        if: matrix.target != 'darwin-x86_64'
         shell: bash
         run: |
           set -euo pipefail
-          result="$(printf 'bW9v\nbW9v\n0\nfalse\n' | java -Xmx128m -XX:TieredStopAtLevel=1 src-tauri/src/commands/MooToolRegex.java)"
-          test "$result" = $'M\t0\tbW9v'
-      - run: npm run check
+          npm run test
+          npm run rust:fmt
+          cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
         env:
           RUST_TEST_THREADS: '1'
       - name: Test isolated macOS restart replacement and rollback
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.target != 'darwin-x86_64'
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib launchservices_fixture_success_and_rollback -- --ignored --test-threads=1
       - name: Build installers and sign updates with the Tauri key
         shell: bash
@@ -140,7 +355,9 @@ jobs:
             Linux) bundles='appimage,deb' ;;
             *) echo "Unsupported release runner: ${RUNNER_OS}" >&2; exit 1 ;;
           esac
-          npx tauri build --bundles "${bundles}"
+          # The verified variant-specific dist is already present. Skip only the
+          # beforeBuildCommand, not Cargo compilation, linking, bundling or signatures.
+          npx --no-install tauri build --config '{"build":{"beforeBuildCommand":null}}' --bundles "${bundles}"
           if [[ "$RUNNER_OS" == Linux ]]; then
             deb="$(find src-tauri/target/release/bundle/deb -name '*.deb' -type f -print -quit)"
             test -n "$deb"
@@ -223,40 +440,96 @@ jobs:
           package_status="$(dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null || true)"
           test "${package_status}" != 'install ok installed'
           package_name=''
+      - name: Stage verified platform bundle with exact-commit receipt
+        shell: bash
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: python scripts/release-candidate.py --commit "$COMMIT" --version "$VERSION" --run-id "$GITHUB_RUN_ID" stage-bundle --target "$TARGET" --source src-tauri/target/release/bundle --destination verified-bundle
       - uses: actions/upload-artifact@v4
         with:
           name: MooTool-Next-Tauri-${{ matrix.target }}
-          path: |
-            next-tauri/src-tauri/target/release/bundle/**/*.dmg
-            next-tauri/src-tauri/target/release/bundle/**/*.app.tar.gz
-            next-tauri/src-tauri/target/release/bundle/**/*.app.tar.gz.sig
-            next-tauri/src-tauri/target/release/bundle/**/*.AppImage
-            next-tauri/src-tauri/target/release/bundle/**/*.AppImage.sig
-            next-tauri/src-tauri/target/release/bundle/**/*.deb
-            next-tauri/src-tauri/target/release/bundle/**/*.deb.sig
-            next-tauri/src-tauri/target/release/bundle/**/*.rpm
-            next-tauri/src-tauri/target/release/bundle/**/*.msi
-            next-tauri/src-tauri/target/release/bundle/**/*.msi.sig
-            next-tauri/src-tauri/target/release/bundle/**/*.exe
-            next-tauri/src-tauri/target/release/bundle/**/*.exe.sig
+          path: next-tauri/verified-bundle/
           if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 14
 
-  publish:
-    name: Verify and publish independent release
-    needs:
-      - prepare
-      - build
+  candidate-ready:
+    name: Release candidate ready
+    needs: [prepare, reuse, web, intel-check, build]
+    if: needs.prepare.outputs.candidate == 'true'
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.commit }}
       - uses: actions/download-artifact@v4
         with:
           pattern: MooTool-Next-Tauri-*
           path: artifacts
+      - name: Confirm all four candidate receipts and native checks
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_NOTES: ${{ needs.prepare.outputs.notes }}
+          PUBLICATION_DATE: ${{ needs.prepare.outputs.pub_date }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 next-tauri/scripts/release-candidate.py --commit "$COMMIT" --version "$VERSION" --run-id "$GITHUB_RUN_ID" verify-bundles --source artifacts
+          node next-tauri/scripts/prepare-release-assets.mjs prepare --artifacts artifacts --output candidate-assets --version "$VERSION" --tag "$RELEASE_TAG" --notes "$RELEASE_NOTES" --pub-date "$PUBLICATION_DATE"
+          node next-tauri/scripts/prepare-release-assets.mjs validate-promotion --latest candidate-assets/latest.json --release candidate-assets/next-tauri-release.json --tag "$RELEASE_TAG" --assets candidate-assets
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          public_key="$(jq -r '.plugins.updater.pubkey' next-tauri/src-tauri/tauri.conf.json | base64 -d | tail -1)"
+          for signature in candidate-assets/*.sig; do
+            base64 -d "$signature" > "$RUNNER_TEMP/update.minisig"
+            minisign -Vm "${signature%.sig}" -P "$public_key" -x "$RUNNER_TEMP/update.minisig"
+          done
+          echo "Candidate $COMMIT ready; no Release or update feed was changed." >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Verify and publish independent release
+    needs: [prepare, reuse, check-frontend, web, intel-check, build]
+    if: >-
+      ${{ always() && needs.prepare.result == 'success' && needs.prepare.outputs.candidate == 'false'
+          && needs.reuse.result == 'success'
+          && ((needs.reuse.outputs.reused == 'true' && needs.check-frontend.result == 'skipped' && needs.web.result == 'skipped' && needs.intel-check.result == 'skipped' && needs.build.result == 'skipped')
+          || (needs.reuse.outputs.reused == 'false' && needs.check-frontend.result == 'success' && needs.web.result == 'success' && needs.intel-check.result == 'success' && needs.build.result == 'success')) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+      - name: Ensure the unpublished tag still points at the checked commit
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
+      - uses: actions/download-artifact@v4
+        if: needs.reuse.outputs.reused != 'true'
+        with:
+          pattern: MooTool-Next-Tauri-*
+          path: artifacts
+      - name: Download exact candidate archives and verify GitHub digests
+        if: needs.reuse.outputs.reused == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_PLAN: ${{ needs.reuse.outputs.plan }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python3 next-tauri/scripts/release-candidate.py --commit "$COMMIT" --version "$VERSION" --run-id "$GITHUB_RUN_ID" download --destination artifacts
+      - name: Revalidate all bundle receipts before signing release metadata
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_RUN: ${{ needs.reuse.outputs.source-run || github.run_id }}
+        run: python3 next-tauri/scripts/release-candidate.py --commit "$COMMIT" --version "$VERSION" --run-id "$SOURCE_RUN" verify-bundles --source artifacts
       - name: Normalize assets and generate signed updater metadata
         run: >-
           node next-tauri/scripts/prepare-release-assets.mjs prepare
@@ -307,9 +580,15 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_NOTES: ${{ needs.prepare.outputs.notes }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
+          remote_commit="$(git ls-remote origin "refs/tags/$RELEASE_TAG^{}" | cut -f1)"
+          if [[ -z "$remote_commit" ]]; then
+            remote_commit="$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)"
+          fi
+          test "$remote_commit" = "$COMMIT"
           prerelease="$(jq -r '.prerelease' release-assets/next-tauri-release.json)"
           if gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' > existing-draft 2>/dev/null; then
             test "$(cat existing-draft)" = 'true' || { echo "Refusing to overwrite published release $RELEASE_TAG" >&2; exit 1; }
