@@ -109,6 +109,9 @@ if (!workflow.includes('variant: macos') || !workflow.includes('variant: desktop
     || !candidatePolicy.includes('verify_frontend_variant')) {
   violations.push('shared frontend builds must preserve distinct platform OCR variants and verify the selected artifact')
 }
+if (!/promote:\s*\n\s*needs: \[prepare, publish\][\s\S]*?if: \$\{\{ always\(\) && !cancelled\(\) && needs\.prepare\.result == 'success' && needs\.publish\.result == 'success' && needs\.prepare\.outputs\.candidate == 'false' \}\}/.test(workflow)) {
+  violations.push('successful publication must explicitly promote despite intentionally skipped ancestor jobs, never promote a candidate')
+}
 if (!workflow.includes('Intel Mac strict checks') || !workflow.includes("needs.intel-check.result == 'success'")
     || !workflow.includes("needs.intel-check.result == 'skipped'") || !candidatePolicy.includes('"Intel Mac strict checks"')) {
   violations.push('parallel Intel native tests must be required by both fresh publication and exact candidate policy')

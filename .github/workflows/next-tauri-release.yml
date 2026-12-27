@@ -603,6 +603,10 @@ jobs:
   # A release published by GITHUB_TOKEN does not trigger a separate release workflow.
   promote:
     needs: [prepare, publish]
+    # GitHub normally propagates transitive skipped jobs through a DAG. Exact
+    # candidate reuse intentionally skips the build matrix, but publication
+    # must still promote only after this run actually published successfully.
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.publish.result == 'success' && needs.prepare.outputs.candidate == 'false' }}
     permissions:
       contents: write
     uses: ./.github/workflows/next-tauri-promote-update.yml
