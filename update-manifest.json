@@ -2562,6 +2562,75 @@
               "size": 109785820
             }
           ]
+        },
+        {
+          "version": "1.4.2",
+          "title": "MooTool Next Electron 1.4.2",
+          "notes": "## English\n\n> Product: MooTool Next Electron. This release installs and updates independently from Java and Tauri.\n\n- Independent Ed25519 signed update metadata binds the exact product, version, channel, architecture and asset; SHA-512 and file size are checked before installation.\n- Supported writable macOS apps, Linux AppImage and official-name Windows portable builds support user-confirmed restart replacement, startup readiness, conservative rollback and bounded profile snapshots. System-managed NSIS/DEB and unsupported locations retain a verified manual installation path.\n- Keep proven successful backups for seven days, with bounded silent cleanup; uncertain recovery files and user data are not deleted.\n- Mac packages use ad-hoc signing (no Developer ID or notarization); normal OS security prompts still apply. Install this first trusted release once from the official package to enable the new restart update channel.\n\n## 中文\n\n> 产品线：MooTool Next Electron。本版本与 Java、Tauri 独立安装、独立更新。\n\n- 独立 Ed25519 签名更新元数据，绑定产品、版本、通道、架构以及具体文件；安装前复验 SHA-512 与大小。\n- 可写 macOS 应用、Linux AppImage、符合官方命名的 Windows 便携版支持用户确认后重启替换、就绪确认、谨慎回滚和有界数据快照；系统管理 NSIS/DEB 及不支持的安装位置提供已验证安装包的手动更新方式。\n- 成功备份保留七天并定期静默清理，不删除不确定的恢复文件及用户数据。\n- Mac 使用 ad-hoc 签名，不需要 Apple Developer ID 或公证，遵循系统安全提示。请先手动安装一次本次可信版本，之后才能使用新重启更新通道。\n\n## 日本語\n\n> 製品ライン：MooTool Next Electron。Java 版と Tauri 版とは独立してインストール・更新します。\n\n- 独立した Ed25519 署名付き更新メタデータで製品、バージョン、チャネル、アーキテクチャ、ファイルを特定。インストール前に SHA-512 とサイズを再検証します。\n- 対応する書き込み可能な macOS アプリ、Linux AppImage、公式名の Windows ポータブル版では、確認後の再起動更新、起動確認、慎重なロールバック、容量制限付きデータスナップショットを追加。システム管理の NSIS/DEB などは検証済み手動インストールに対応します。\n- 成功したバックアップは七日間保持し、安全に自動クリーンアップします。不確実な復旧ファイルやユーザーデータは削除しません。\n- macOS は ad-hoc 署名で、Developer ID や公証は不要ですが、OS のセキュリティ確認には従ってください。新しい更新経路には初回のみ公式パッケージを手動でインストールしてください。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.4.2-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.2/MooTool-Next-Electron-1.4.2-mac-arm64.dmg",
+              "sha512": "g0pB5nQKEaDSHe0k4RFEprdKDCzVQ9Vuu2KSFnLCaEwI0dohYvjQTGm8rTP19CTDUc5JE36sFsARrMNb6NfdGQ==",
+              "size": 134583999
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.4.2-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.2/MooTool-Next-Electron-1.4.2-mac-x64.dmg",
+              "sha512": "AkN17z6DkkHfqpltwPiInGlh1U69TyfZj2kBj8unTktwrkkYvddYHH4x3xaCFQQ2s4TjlABsoxg1Rh5PjEVhLw==",
+              "size": 139296309
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.4.2-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.2/MooTool-Next-Electron-1.4.2-win-x64-setup.exe",
+              "sha512": "d02oA9pArwNa0S/rimKPs27nAvR5zP5PihquTtZ7XEiv8pDSic0dq7THNyJ7rzJn0ref0mU3snycmR9tUyWing==",
+              "size": 109432165
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "portable",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.4.2-win-x64-portable.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.2/MooTool-Next-Electron-1.4.2-win-x64-portable.exe",
+              "sha512": "XnUv3KjrEmxjV6y7MqW3RvViHztJmb6j0Lph7TpwS0972AzbqUmNffoZ20m8gqLalOXG4Jt/u2wqID2bylMy4w==",
+              "size": 109243205
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.4.2-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.2/MooTool-Next-Electron-1.4.2-linux-x64.AppImage",
+              "sha512": "94aw1stV8BFBkO8TxqdibcPLdi/TVLJcTEpziUvW7eLV/hXekK800DsFvkMBQBbGkRwAMwxoIilGV8qKdwC7cQ==",
+              "size": 142699537
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.4.2-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.2/MooTool-Next-Electron-1.4.2-linux-x64.deb",
+              "sha512": "CuiPs1pcPil+ee+vXl1L0qdqs7BxfDP25awyfTY7WW/8A3bbwnoRPzur2bloBnaKqMtIkIlvcxKBwcusv8KmFw==",
+              "size": 109344560
+            }
+          ]
         }
       ]
     },
