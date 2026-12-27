@@ -39,7 +39,7 @@ MooTool 目前包含 7 条独立产品线，各自维护代码、构建、版本
 | --- | --- | --- | --- |
 | [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript；当前推荐的主力桌面版本。 | Windows / Linux / macOS | 稳定版：[下载 1.4.2](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2) |
 | [**MooTool Java**](src/) | Java、Swing；持续维护的原始桌面版本。 | Windows / Linux / macOS | 稳定版：[下载 1.8.9](https://github.com/rememberber/MooTool/releases/tag/v1.8.9) · [Gitee 镜像](https://gitee.com/zhoubochina/MooTool/releases) |
-| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。内置 27 个工具，支持独立窗口、随手记和 JSON 文档的 Git 同步。 | Windows / Linux / macOS | 稳定版：[下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0) |
+| [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。内置 27 个工具，支持独立窗口、随手记和 JSON 文档的 Git 同步。 | Windows / Linux / macOS | 稳定版：[下载 1.0.1](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.1) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI、AppKit、系统框架；原生工作区、JSON 文档库、随手记与图片附件。 | macOS 14+ | 预发布版：[下载 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
 | [**MooTool Next Flutter**](next-flutter/README.md) | Flutter、Dart；工具与桌面通道已实现，平台验收和部分能力仍在完善。 | Windows / Linux / macOS | 0.1.0 开发版；提供本地运行与未签名打包脚本。 |
 | [**MooTool Next Compose**](next-compose/README.md) | Kotlin、Compose Multiplatform Desktop；已实现多项工具、随手记及备份恢复。 | Windows / Linux / macOS | 0.1.0 开发版；已验证本机 macOS app-image 构建，自带 JVM 运行时。 |
@@ -125,7 +125,7 @@ MooTool 目前包含 7 条独立产品线，各自维护代码、构建、版本
 
 - [MooTool Next Electron 1.4.2（推荐）](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2)
 - [MooTool Java 1.8.9](https://github.com/rememberber/MooTool/releases/tag/v1.8.9)
-- [MooTool Next Tauri 1.0.0（稳定版）](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.0)
+- [MooTool Next Tauri 1.0.1（稳定版）](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.1)
 - [MooTool Next macOS Native 0.8.0（预发布版）](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0)
 - [全部 GitHub Releases](https://github.com/rememberber/MooTool/releases)
 - [MooTool Java Gitee Releases](https://gitee.com/zhoubochina/MooTool/releases)
