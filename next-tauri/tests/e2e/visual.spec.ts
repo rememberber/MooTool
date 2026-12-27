@@ -557,6 +557,61 @@ async function mockJsonFile(page: Page) {
   })
 }
 
+async function expectSingleFieldFocus(page: Page, selector: string) {
+  const field = page.locator(selector)
+  const input = field.locator('input')
+  await input.blur() // History dialogs focus the search field on open.
+  for (const style of ['modern', 'quiet', 'smartisan', 'miui-v5', 'hero', 'claude']) {
+    await test.step(`${selector} · ${style}`, async () => {
+      await page.evaluate(value => { document.documentElement.dataset.interfaceStyle = value }, style)
+      await input.hover()
+      const restingShadow = await field.evaluate(element => getComputedStyle(element).boxShadow)
+      await expect(input).toHaveCSS('box-shadow', 'none')
+      await input.click()
+      await expect(input).toBeFocused()
+      await expect(field).not.toHaveCSS('box-shadow', restingShadow)
+      await expect(input).toHaveCSS('box-shadow', 'none')
+      await expect(input).toHaveCSS('outline-style', 'none')
+      await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(input).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)')
+      expect(await input.evaluate(el => el.offsetHeight <= el.parentElement!.clientHeight)).toBe(true)
+      await input.press('Tab')
+      await expect(field).toHaveCSS('box-shadow', restingShadow)
+    })
+  }
+}
+
+for (const [surface, selector, tab] of [
+  ['quick-note', '.quick-note-search'],
+  ['json', '.json-vault__search'],
+  ['host', '.host-profile-search'],
+  ['variables', '.variables-search'],
+  ['regex', '.regex-common__search', 'Common patterns'],
+  ['translation', '.translation-record-search', 'History']
+] as const) {
+  test(`${surface} search draws one focus ring around the icon and input`, async ({ page }) => {
+    if (surface === 'json') await mockJsonFile(page)
+    await open(page, `/?surface=${surface}`, 760, 800, { locale: 'en-US', theme: 'dark' })
+    if (tab) await page.getByRole('tab', { name: tab }).click()
+    await expectSingleFieldFocus(page, selector)
+  })
+}
+
+test('HTTP search and timeout fields draw one focus ring and contain their inputs', async ({ page }) => {
+  await open(page, '/?surface=http', 1192, 900, { locale: 'en-US', theme: 'light' })
+  await expectSingleFieldFocus(page, '.http-collection-panel > header label')
+  await expectSingleFieldFocus(page, '.http-timeout')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await expectSingleFieldFocus(page, '.http-history-search')
+})
+
+test('operation history search draws one focus ring around the icon and input', async ({ page }) => {
+  await open(page, '/', 1192, 900, { locale: 'en-US', theme: 'light' })
+  await page.locator('.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByRole('button', { name: 'Operation history', exact: true }).click()
+  await expectSingleFieldFocus(page, '.history-toolbar label')
+})
+
 test('JSON file workspace with the inspector open', async ({ page }) => {
   await mockJsonFile(page)
   await open(page, '/?surface=json', 1192, 900)

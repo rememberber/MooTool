@@ -100,18 +100,6 @@
   color: var(--text-muted);
   background: var(--surface);
   border: 1px solid var(--border-control);
-  border-radius: var(--desktop-control-radius, 9px);
-  box-shadow: var(--desktop-control-shadow);
-}
-
-.variables-search:hover {
-  border-color: var(--desktop-control-border-hover);
-}
-
-.variables-search:focus-within {
-  color: var(--text-strong);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--desktop-control-focus);
 }
 
 .variables-search svg {
@@ -121,15 +109,9 @@
 
 :root .variables-search input {
   width: 100%;
-  min-width: 0;
   height: 30px;
-  padding: 0;
   color: var(--editor-text);
   font-family: inherit;
-  background: transparent;
-  border: 0;
-  outline: 0;
-  box-shadow: none;
   font-size: 12px;
 }
 

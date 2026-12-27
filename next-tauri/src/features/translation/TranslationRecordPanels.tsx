@@ -57,7 +57,7 @@ function useTranslationCollection<T extends { id: number }>(read: (query: string
 }
 
 function TranslationSearch({ label, value, onChange }: { label: string; value: string; onChange(value: string): void }) {
-  return <label className="translation-record-search">
+  return <label className="translation-record-search compound-field">
     <Search size={13} aria-hidden="true" />
     <input aria-label={label} value={value} placeholder={label} onChange={(event) => onChange(event.currentTarget.value)} />
   </label>

@@ -26,38 +26,18 @@
   color: var(--text-muted);
   background: var(--surface);
   border: 1px solid var(--border-control);
-  border-radius: var(--desktop-control-radius, 6px);
-  box-shadow: var(--desktop-control-shadow);
 }
 
 .translation-record-search svg {
   flex: 0 0 13px;
 }
 
-.translation-record-search:focus-within {
-  color: var(--text-strong);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--desktop-control-focus);
-}
-
 .translation-record-search input {
   width: 100%;
-  min-width: 0;
   height: 30px;
-  padding: 0;
   color: var(--text-body);
-  background: transparent;
-  border: 0;
-  outline: 0;
-  box-shadow: none;
   font: inherit;
   font-size: 12px;
-}
-
-.translation-record-search input:focus {
-  background: transparent;
-  outline: none;
-  box-shadow: none;
 }
 
 .translation-record-list,

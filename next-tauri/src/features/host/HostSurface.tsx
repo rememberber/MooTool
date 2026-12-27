@@ -416,7 +416,7 @@ export function HostSurface({ active: toolActive = true }: { active?: boolean })
         layout={{ id: 'host-workspace', sizes: [220, 780], minimums: [170, 360] }}
         left={<aside className="host-profiles">
           <header data-tauri-drag-region>
-            <label className="host-profile-search">
+            <label className="host-profile-search compound-field">
               <Search size={13} />
               <input value={query} aria-label={t('search.placeholder')} placeholder={t('search.short')} onChange={(event) => {
                 searchVersion.current += 1

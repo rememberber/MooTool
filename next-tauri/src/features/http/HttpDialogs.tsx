@@ -174,7 +174,7 @@ export function HttpHistoryDialog({ httpApi, importRevision, onClose, onApply }:
       <button className="tool-dialog-command" type="button" onClick={onClose}>{closeLabel}</button>
     </>
   }>
-    <label className="http-history-search">
+    <label className="http-history-search compound-field">
       <Search size={14} />
       <input data-dialog-initial-focus value={query} aria-label={t('history.search')} placeholder={t('history.search')} disabled={busy}
         onChange={(event) => {

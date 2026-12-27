@@ -2244,7 +2244,6 @@ input:focus {
   margin: 7px 7px 5px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
   background: var(--surface);
 }
 
@@ -2260,13 +2259,8 @@ input:focus {
 .quick-note-search input {
   font-family: inherit;
   flex: 1;
-  min-width: 0;
   min-height: 0;
   height: 100%;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
   color: var(--text);
   font-size: 13px;
 }
@@ -4435,7 +4429,6 @@ input:focus {
   gap: 6px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
   background: var(--panel-strong);
 }
 
@@ -4447,8 +4440,6 @@ input:focus {
 .history-toolbar label input {
   width: 100%;
   min-height: 30px;
-  border: 0;
-  background: transparent;
 }
 
 .history-list {
@@ -4623,17 +4614,12 @@ input:focus {
   height: 29px;
   padding: 0 7px;
   border: 1px solid var(--border);
-  border-radius: 6px;
   background: var(--surface);
 }
 
 .http-collection-panel input,
 .http-history-search input {
-  min-width: 0;
   flex: 1;
-  border: 0;
-  outline: 0;
-  background: transparent;
   color: var(--text);
 }
 
@@ -4771,9 +4757,6 @@ input:focus {
 
 .http-timeout input {
   width: 68px;
-  border: 0;
-  outline: 0;
-  background: transparent;
   color: var(--text);
 }
 
@@ -5047,10 +5030,6 @@ input:focus {
   border: 1px solid var(--border-control);
   border-radius: 6px;
   font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace;
-}
-
-.http-history-search:focus-within {
-  border-color: var(--accent);
 }
 
 .http-history-list {

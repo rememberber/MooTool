@@ -1510,7 +1510,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
           {vault?.rootPath ? (
             <>
               <code className="json-vault__root visually-hidden">{vault.rootPath}</code>
-              <label className="json-vault__search" title={vault.rootPath}><Search /><input aria-label={t('vault.search')} value={vaultQuery} placeholder={t('vault.search')} onChange={(event) => setVaultQuery(event.target.value)} /></label>
+              <label className="json-vault__search compound-field" title={vault.rootPath}><Search /><input aria-label={t('vault.search')} value={vaultQuery} placeholder={t('vault.search')} onChange={(event) => setVaultQuery(event.target.value)} /></label>
               <div className="json-vault__list-controls">
                 <label><input type="checkbox" checked={vaultIncludeContent} onChange={(event) => setVaultIncludeContent(event.target.checked)} />{t('vault.searchContent')}</label>
                 <select aria-label={t('vault.sort')} value={vaultSort} onChange={(event) => setVaultSort(event.target.value as VaultListSort)}>

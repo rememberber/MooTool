@@ -233,7 +233,7 @@ function RegexSurfaceWorkspace({ active = true }: RegexProps) {
         labels={{ test: t('tab.test'), common: t('tab.common') }}
         historyLabel={t('action.history')} onHistory={() => setHistoryOpen(true)}
         leadingAction={<>
-          {tab === 'common' && <label className="regex-common__search">
+          {tab === 'common' && <label className="regex-common__search compound-field">
             <Search size={14} />
             <input type="search" value={patternFilter} aria-label={t('search.placeholder')}
               placeholder={t('search.placeholder')} onChange={(event) => setPatternFilter(event.target.value)} />

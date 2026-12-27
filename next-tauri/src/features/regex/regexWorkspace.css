@@ -45,8 +45,7 @@
 
 .regex-expression input:focus,
 .regex-replace input:focus,
-.regex-engine select:focus,
-.regex-common__search:focus-within {
+.regex-engine select:focus {
   border-color: var(--accent);
 }
 
@@ -267,7 +266,6 @@
   padding: 0 9px;
   height: 32px;
   border: 1px solid var(--border-control);
-  border-radius: 6px;
   color: var(--text-muted);
 }
 
@@ -275,13 +273,7 @@
   height: 100%;
   width: 100%;
   font-family: inherit;
-  box-shadow: none;
-  min-width: 0;
-  padding: 0;
   font-size: 12px;
-  border: 0;
-  outline: none;
-  background: transparent;
   color: var(--text-body);
 }
 

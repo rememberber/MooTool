@@ -74,30 +74,17 @@
   height: var(--desktop-control-height);
   padding: 0 8px;
   border: 1px solid var(--border-control);
-  border-radius: var(--desktop-control-radius);
   background: var(--surface);
-  box-shadow: var(--desktop-control-shadow);
   color: var(--text-muted);
 }
 
 :root .host-profile-search input {
   width: 100%;
-  min-width: 0;
   height: 30px;
   min-height: 0;
-  padding: 0;
-  border: 1px solid transparent;
-  outline: 0;
-  background: transparent;
-  box-shadow: none;
   color: var(--editor-text);
   font: inherit;
   font-size: var(--desktop-font-size-control);
-}
-
-.host-profile-search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--desktop-control-focus);
 }
 
 .host-search-content {

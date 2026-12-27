@@ -156,7 +156,7 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
               </select>
             </label>
           )}
-          <label className="variables-search"><Search size={13} /><input aria-label={t('search.placeholder')} value={query}
+          <label className="variables-search compound-field"><Search size={13} /><input aria-label={t('search.placeholder')} value={query}
             placeholder={t('search.placeholder')} onChange={(event) => setQuery(event.target.value)} /></label>
           <div className="variables-header-actions">
             {canEdit && <button ref={addButton} className="variables-toolbar-button" type="button" disabled={loading || saving} onClick={(event) => {

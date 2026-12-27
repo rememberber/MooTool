@@ -375,7 +375,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
       <h1 className="visually-hidden">{t('title')}</h1>
       <ResizableColumns id="http-workspace" legacyId="http-collection" className="http-workspace-layout" defaultSizes={[230, 770]} minPaneWidths={[180, 420]}>
         <aside className="http-collection-panel">
-          <header><label><Search /><input aria-label={t('search.saved')} value={savedQuery} placeholder={t('search.saved')} onChange={(event) => setSavedQuery(event.target.value)} /></label><button type="button" title={t('action.new')} onClick={createNew}><Plus /></button></header>
+          <header><label className="compound-field"><Search /><input aria-label={t('search.saved')} value={savedQuery} placeholder={t('search.saved')} onChange={(event) => setSavedQuery(event.target.value)} /></label><button type="button" title={t('action.new')} onClick={createNew}><Plus /></button></header>
           <div>{saved.length ? saved.map((item) => <button className={item.id === activeSavedId ? 'http-saved-request http-saved-request--active' : 'http-saved-request'} type="button" key={item.id} onClick={() => openSaved(item)}><strong>{item.name}</strong><span><em>{item.method}</em>{item.url || t('saved.noUrl')}</span></button>) : <p>{t('saved.empty')}</p>}</div>
           <footer><button type="button" title={t('action.history')} onClick={(event) => { event.currentTarget.focus(); setHistoryOpen(true) }}><History /></button><button type="button" title={t('action.importCurl')} onClick={(event) => { event.currentTarget.focus(); setCurlOpen(true) }}><FileInput /></button><button type="button" title={t('action.copyCurl')} onClick={() => void copyCurl()}>{copied ? <Clipboard /> : <Code2 />}</button><button type="button" title={t('action.save')} onClick={(event) => { event.currentTarget.focus(); setSaveOpen(true) }}><Save /></button><button type="button" title={t('action.delete')} disabled={!activeSavedId} onClick={() => void removeSaved()}><Trash2 /></button></footer>
         </aside>
@@ -383,7 +383,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
           <div className="http-url-line">
             <select aria-label={t('aria.method')} value={request.method} onChange={(event) => setRequest({ ...request, method: event.target.value as HttpMethod })}>{['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((item) => <option key={item}>{item}</option>)}</select>
             <input aria-label="URL" value={request.url} placeholder="https://api.example.com" spellCheck={false} onChange={(event) => setRequest({ ...request, url: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && !running) void send() }} />
-            <div className="http-timeout" title={t('option.timeoutHint')}>
+            <div className="http-timeout compound-field" title={t('option.timeoutHint')}>
               <button type="button" aria-label={t('option.follow')} aria-pressed={request.followRedirects} title={t('option.follow')}
                 onClick={() => setRequest({ ...request, followRedirects: !request.followRedirects })}><Clock3 size={13} /></button>
               <input type="number" aria-label={t('aria.timeout')} min="1000" max="120000" step="1000" value={Number.isFinite(request.timeoutMs) ? request.timeoutMs : ''}

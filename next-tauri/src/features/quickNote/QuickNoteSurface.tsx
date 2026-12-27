@@ -1296,7 +1296,7 @@ export function QuickNoteSurface({ active: toolActive = true }: { active?: boole
         </aside>
       )}>
         <aside className="quick-note-sidebar" inert={!workspaceLoaded}>
-          <div className="quick-note-search">
+          <div className="quick-note-search compound-field">
             <Search />
             <input aria-label={t('search.placeholder')} value={query} placeholder={t('search.placeholder')} onChange={(event) => setQuery(event.target.value)} />
           </div>
