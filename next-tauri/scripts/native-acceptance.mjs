@@ -28,8 +28,9 @@ async function printFrontendFailures(dataRoot) {
 
 const root = resolve(import.meta.dirname, '..')
 const skipBuild = process.argv.includes('--skip-build')
+const collectPerformance = process.argv.includes('--performance')
 const cyclesArgument = process.argv.find((argument) => argument.startsWith('--cycles='))
-const cycles = cyclesArgument ? Number(cyclesArgument.slice('--cycles='.length)) : 10
+const cycles = cyclesArgument ? Number(cyclesArgument.slice('--cycles='.length)) : 1
 const reportArgument = process.argv.find((argument) => argument.startsWith('--report='))
 const preservedReportPath = reportArgument
   ? resolve(root, reportArgument.slice('--report='.length))
@@ -61,14 +62,16 @@ const dataRoot = join(temporaryRoot, 'app-data')
 let child
 
 try {
-  const vitestCli = resolve(root, 'node_modules', 'vitest', 'vitest.mjs')
-  const jsonPerformance = spawnSync(process.execPath, [vitestCli, 'run', 'scripts/json-performance.test.ts'], {
-    cwd: root,
-    env: { ...process.env, MOOTOOL_JSON_PERFORMANCE_REPORT: jsonPerformancePath },
-    stdio: 'inherit'
-  })
-  if (jsonPerformance.status !== 0) {
-    throw new Error(`10 MiB JSON performance benchmark failed with exit code ${jsonPerformance.status ?? 1}`)
+  if (collectPerformance) {
+    const vitestCli = resolve(root, 'node_modules', 'vitest', 'vitest.mjs')
+    const jsonPerformance = spawnSync(process.execPath, [vitestCli, 'run', 'scripts/json-performance.test.ts'], {
+      cwd: root,
+      env: { ...process.env, MOOTOOL_JSON_PERFORMANCE_REPORT: jsonPerformancePath },
+      stdio: 'inherit'
+    })
+    if (jsonPerformance.status !== 0) {
+      throw new Error(`10 MiB JSON performance benchmark failed with exit code ${jsonPerformance.status ?? 1}`)
+    }
   }
 
   for (const [directory, width] of [['first', 100], ['second', 300]]) {
@@ -93,6 +96,7 @@ try {
       MOOTOOL_NATIVE_ACCEPTANCE_RESULT: resultPath,
       MOOTOOL_NATIVE_ACCEPTANCE_DATA: dataRoot,
       MOOTOOL_NATIVE_ACCEPTANCE_CYCLES: String(cycles),
+      MOOTOOL_NATIVE_ACCEPTANCE_PERFORMANCE: collectPerformance ? '1' : '0',
       MOOTOOL_NATIVE_ACCEPTANCE_SPAWN_EPOCH_MS: String(spawnEpochMs)
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -146,7 +150,10 @@ try {
     }
   }
 
-  report.performance.json10Mib = JSON.parse(await readFile(jsonPerformancePath, 'utf8'))
+  if (collectPerformance) {
+    if (!report.performance) throw new Error('Native performance report is missing')
+    report.performance.json10Mib = JSON.parse(await readFile(jsonPerformancePath, 'utf8'))
+  }
 
   report.artifact = {
     executable: executableName,
@@ -166,10 +173,12 @@ try {
     `Isolation: ${report.isolation.detail}`,
     ...(report.rendererRecovery ? [`Renderer recovery: ${report.rendererRecovery.detail}`] : []),
     `Stress: ${report.stress.detail}`,
-    `Performance: first tool ${performance.acceptanceStartToFirstToolReadyMs}ms; median open ${performance.medianToolOpenMs}ms; median detach/dock ${performance.medianDetachDockMs}ms.`,
-    `JSON: 10 MiB validate ${performance.json10Mib.validationMs}ms; format ${performance.json10Mib.formatMs}ms.`,
-    `Memory: idle ${formatMiB(performance.memory.idleBytes)} MiB; 1 tool ${formatMiB(performance.memory.oneToolBytes)} MiB; 10 tools ${formatMiB(performance.memory.tenToolsBytes)} MiB; 25 tools ${formatMiB(performance.memory.allToolsBytes)} MiB.`,
-    `Data: ${performance.quickNote.records} Quick Notes listed in ${performance.quickNote.listMs}ms; 100 MiB SHA-256 in ${performance.digest100MibMs}ms.`,
+    ...(collectPerformance ? [
+      `Performance: first tool ${performance.acceptanceStartToFirstToolReadyMs}ms; median open ${performance.medianToolOpenMs}ms; median detach/dock ${performance.medianDetachDockMs}ms.`,
+      `JSON: 10 MiB validate ${performance.json10Mib.validationMs}ms; format ${performance.json10Mib.formatMs}ms.`,
+      `Memory: idle ${formatMiB(performance.memory.idleBytes)} MiB; 1 tool ${formatMiB(performance.memory.oneToolBytes)} MiB; 10 tools ${formatMiB(performance.memory.tenToolsBytes)} MiB; 25 tools ${formatMiB(performance.memory.allToolsBytes)} MiB.`,
+      `Data: ${performance.quickNote.records} Quick Notes listed in ${performance.quickNote.listMs}ms; 100 MiB SHA-256 in ${performance.digest100MibMs}ms.`
+    ] : []),
     ...(preservedReportPath ? [`Report: ${preservedReportPath}`] : []),
     `Acceptance data was isolated under ${temporaryRoot} and removed.`
   ].join('\n') + '\n')

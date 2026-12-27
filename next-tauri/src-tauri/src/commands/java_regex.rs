@@ -86,7 +86,13 @@ pub async fn match_java_regex(
 ) -> AppResult<JavaRegexRun> {
     let stdin = request.stdin()?;
     let cancelled = manager.start(&request.request_id)?;
-    let result = run_java(&settings.snapshot().runtime, &stdin, cancelled).await;
+    let result = run_java(
+        &settings.snapshot().runtime,
+        &stdin,
+        cancelled,
+        Duration::from_secs(5),
+    )
+    .await;
     manager.finish(&request.request_id);
     Ok(result?)
 }
@@ -100,6 +106,7 @@ async fn run_java(
     settings: &RuntimeSettings,
     stdin: &str,
     mut cancelled: oneshot::Receiver<()>,
+    deadline: Duration,
 ) -> Result<JavaRegexRun, String> {
     let environment = runtime_environment(false).await;
     let java = environment
@@ -150,7 +157,7 @@ async fn run_java(
     };
     let timed_out = tokio::select! {
         _ = &mut cancelled => false,
-        _ = tokio::time::sleep(Duration::from_secs(5)) => true,
+        _ = tokio::time::sleep(deadline) => true,
         (status, (), stdout, stderr) = execute => {
             let (stdout, exceeded) = stdout?;
             if exceeded { return Err("REGEX_OUTPUT_LIMIT".into()); }
@@ -301,10 +308,17 @@ mod tests {
             return;
         }
         let (_send, cancel) = oneshot::channel();
-        let result = run_java(&settings, &request().stdin().unwrap(), cancel)
-            .await
-            .unwrap();
-        assert!(!result.timed_out, "Java regex exceeded the 5s deadline");
+        // Verify the full input and capture offsets even on a cold CI JVM.
+        // Only guard against a hung child here. The desktop command keeps its 5s limit.
+        let result = run_java(
+            &settings,
+            &request().stdin().unwrap(),
+            cancel,
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+        assert!(!result.timed_out, "Java regex process did not finish");
         assert!(!result.cancelled, "Java regex was unexpectedly cancelled");
         assert_eq!(result.exit_code, Some(0), "{}", result.stderr);
         assert_eq!(result.stdout.trim_end(), "M\t999997\tTU9P\tTU9P");

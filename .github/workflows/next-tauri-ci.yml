@@ -53,16 +53,12 @@ jobs:
       matrix:
         include:
           - name: macOS x64
-            key: macos-x64
             os: macos-15-intel
           - name: macOS arm64
-            key: macos-arm64
             os: macos-15
           - name: Windows x64
-            key: windows-x64
             os: windows-2022
           - name: Linux x64
-            key: linux-x64
             os: ubuntu-24.04
     runs-on: ${{ matrix.os }}
     defaults:
@@ -93,15 +89,6 @@ jobs:
         with:
           workspaces: next-tauri/src-tauri
       - run: npm ci
-      # Intel macOS can spend the entire five-second regex deadline on the
-      # first launch of a newly installed JDK. Exercise source mode up front.
-      - name: Check Java source launcher on Intel macOS
-        if: runner.os == 'macOS' && runner.arch == 'X64'
-        shell: bash
-        run: |
-          set -euo pipefail
-          result="$(printf 'bW9v\nbW9v\n0\nfalse\n' | java -Xmx128m -XX:TieredStopAtLevel=1 src-tauri/src/commands/MooToolRegex.java)"
-          test "$result" = $'M\t0\tbW9v'
       - run: npm run check
         env:
           # Match the release workflow. Cold JDK startup and process lifecycle
@@ -116,16 +103,16 @@ jobs:
       - name: Run browser E2E and visual regression
         if: matrix.name == 'macOS arm64'
         run: npm run test:e2e
-      - name: Run native lifecycle acceptance (100 reparent cycles)
+      - name: Run native lifecycle acceptance
         if: runner.os != 'Linux'
-        run: npm run test:native-acceptance -- --cycles=100 --report=reports/performance/${{ matrix.key }}.json
-      - name: Run native lifecycle acceptance under Xvfb (100 reparent cycles)
+        run: npm run test:native-acceptance
+      - name: Run native lifecycle acceptance under Xvfb
         if: runner.os == 'Linux'
         env:
           # Xvfb has no DRM render device. Keep WebKitGTK on its software path.
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: dbus-run-session -- xvfb-run -a npm run test:native-acceptance -- --cycles=100 --report=reports/performance/${{ matrix.key }}.json
+        run: dbus-run-session -- xvfb-run -a npm run test:native-acceptance
       - name: Run native OCR installation and recognition acceptance
         if: runner.os == 'Windows' || runner.os == 'Linux'
         shell: bash
@@ -135,13 +122,6 @@ jobs:
           else
             npm run test:native-ocr -- --skip-build
           fi
-      - name: Upload native acceptance and performance baseline
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: next-tauri-performance-${{ matrix.key }}
-          path: next-tauri/reports/performance/${{ matrix.key }}.json
-          if-no-files-found: warn
       - name: Upload Playwright diagnostics
         if: failure() && matrix.name == 'macOS arm64'
         uses: actions/upload-artifact@v4

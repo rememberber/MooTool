@@ -220,8 +220,6 @@ jobs:
           package_status="$(dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null || true)"
           test "${package_status}" != 'install ok installed'
           package_name=''
-      - name: Record bundle size baseline
-        run: node scripts/report-bundle-sizes.mjs --report=reports/release/${{ matrix.target }}.json
       - uses: actions/upload-artifact@v4
         with:
           name: MooTool-Next-Tauri-${{ matrix.target }}
@@ -238,7 +236,6 @@ jobs:
             next-tauri/src-tauri/target/release/bundle/**/*.msi.sig
             next-tauri/src-tauri/target/release/bundle/**/*.exe
             next-tauri/src-tauri/target/release/bundle/**/*.exe.sig
-            next-tauri/reports/release/${{ matrix.target }}.json
           if-no-files-found: error
 
   publish:

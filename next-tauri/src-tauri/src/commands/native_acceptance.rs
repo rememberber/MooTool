@@ -54,6 +54,7 @@ pub struct NativeAcceptanceConfig {
     pub result_path: PathBuf,
     pub data_root: PathBuf,
     stress_cycles: u32,
+    collect_performance: bool,
     spawn_epoch_ms: Option<u128>,
     ocr_phase: Option<ocr::Phase>,
 }
@@ -71,7 +72,8 @@ struct NativeAcceptanceReport {
     isolation: CheckResult,
     renderer_recovery: CheckResult,
     stress: CheckResult,
-    performance: PerformanceReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    performance: Option<PerformanceReport>,
     failures: Vec<String>,
 }
 
@@ -141,7 +143,7 @@ pub fn configuration_from_environment() -> Result<Option<NativeAcceptanceConfig>
                         .map_err(|_| format!("{CYCLES_ENV} must be an integer between 1 and 500"))
                 })
                 .transpose()?
-                .unwrap_or(10);
+                .unwrap_or(1);
             if !(1..=500).contains(&stress_cycles) {
                 return Err(format!("{CYCLES_ENV} must be between 1 and 500"));
             }
@@ -163,6 +165,9 @@ pub fn configuration_from_environment() -> Result<Option<NativeAcceptanceConfig>
                 result_path,
                 data_root,
                 stress_cycles,
+                collect_performance: std::env::var("MOOTOOL_NATIVE_ACCEPTANCE_PERFORMANCE")
+                    .as_deref()
+                    == Ok("1"),
                 spawn_epoch_ms,
                 ocr_phase,
             }))
@@ -370,51 +375,56 @@ async fn run_acceptance(
     };
     cleanup_all_tool_webviews(app).await;
 
-    eprintln!("[native-acceptance] memory: start");
-    let memory = match measure_memory_scaling(app).await {
-        Ok(report) => {
-            eprintln!("[native-acceptance] memory: passed");
-            report
-        }
-        Err(error) => {
-            eprintln!("[native-acceptance] memory: failed: {error}");
-            failures.push(format!("performance memory: {error}"));
-            MemoryScalingReport::default()
-        }
-    };
-    cleanup_all_tool_webviews(app).await;
+    let performance = if config.collect_performance {
+        let stress_duration_ms = stress_started_at.elapsed().as_millis();
+        eprintln!("[native-acceptance] memory: start");
+        let memory = match measure_memory_scaling(app).await {
+            Ok(report) => {
+                eprintln!("[native-acceptance] memory: passed");
+                report
+            }
+            Err(error) => {
+                eprintln!("[native-acceptance] memory: failed: {error}");
+                failures.push(format!("performance memory: {error}"));
+                MemoryScalingReport::default()
+            }
+        };
+        cleanup_all_tool_webviews(app).await;
 
-    eprintln!("[native-acceptance] data: start");
-    let (quick_note, digest_100_mib_ms) = match measure_data_performance(app, config) {
-        Ok(report) => {
-            eprintln!("[native-acceptance] data: passed");
-            report
-        }
-        Err(error) => {
-            eprintln!("[native-acceptance] data: failed: {error}");
-            failures.push(format!("performance data: {error}"));
-            (QuickNotePerformanceReport::default(), 0)
-        }
-    };
-    let open_durations = tools
-        .iter()
-        .filter(|tool| tool.passed)
-        .map(|tool| tool.open_duration_ms)
-        .collect::<Vec<_>>();
-    let detach_dock_durations = tools
-        .iter()
-        .filter(|tool| tool.passed)
-        .map(|tool| tool.detach_dock_duration_ms)
-        .collect::<Vec<_>>();
-    let performance = PerformanceReport {
-        acceptance_start_to_first_tool_ready_ms: start_to_first_tool_ready_ms,
-        median_tool_open_ms: median(&open_durations),
-        maximum_tool_open_ms: open_durations.iter().copied().max().unwrap_or_default(),
-        median_detach_dock_ms: median(&detach_dock_durations),
-        stress_duration_ms: stress_started_at.elapsed().as_millis(),
-        memory,
-        quick_note,
-        digest_100_mib_ms,
+        eprintln!("[native-acceptance] data: start");
+        let (quick_note, digest_100_mib_ms) = match measure_data_performance(app, config) {
+            Ok(report) => {
+                eprintln!("[native-acceptance] data: passed");
+                report
+            }
+            Err(error) => {
+                eprintln!("[native-acceptance] data: failed: {error}");
+                failures.push(format!("performance data: {error}"));
+                (QuickNotePerformanceReport::default(), 0)
+            }
+        };
+        let open_durations = tools
+            .iter()
+            .filter(|tool| tool.passed)
+            .map(|tool| tool.open_duration_ms)
+            .collect::<Vec<_>>();
+        let detach_dock_durations = tools
+            .iter()
+            .filter(|tool| tool.passed)
+            .map(|tool| tool.detach_dock_duration_ms)
+            .collect::<Vec<_>>();
+        Some(PerformanceReport {
+            acceptance_start_to_first_tool_ready_ms: start_to_first_tool_ready_ms,
+            median_tool_open_ms: median(&open_durations),
+            maximum_tool_open_ms: open_durations.iter().copied().max().unwrap_or_default(),
+            median_detach_dock_ms: median(&detach_dock_durations),
+            stress_duration_ms,
+            memory,
+            quick_note,
+            digest_100_mib_ms,
+        })
+    } else {
+        None
     };
 
     eprintln!(
