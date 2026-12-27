@@ -2493,6 +2493,75 @@
               "size": 109559528
             }
           ]
+        },
+        {
+          "version": "1.4.1",
+          "title": "MooTool Next Electron 1.4.1",
+          "notes": "## English\n\n> Product: MooTool Next Electron<br>\n> Version: 1.4.1<br>\n> This release is installed and updated independently from MooTool Java and does not overwrite the Java edition.\n\n### Fixes and improvements\n\n- Tools can be favorited from the sidebar and stay there after restart. Search lists each tool once. ⌘D on macOS, or Ctrl+D on Windows and Linux, favorites or unfavorites the selected tool and can pin a command. Regex, Cron, and Color favorites can be searched; while a search is active, items cannot be reordered and actions apply to the visible matches.\n- Search opens the matching page directly. Encode switches to the matching conversion, and Crypto selects the matching algorithm. A detached tool window stays detached and switches to that item.\n- In a narrow window, toolbars and menus stay inside their own panes.\n- Text can be sent to the JSON workspace or Quick Notes. Sending creates a new copy and leaves the original unchanged. Text that is not valid JSON can only be added to Quick Notes. More than 1,000,000 characters cannot be sent.\n- In a command result preview, Enter copies, ⌘Enter or Ctrl+Enter imports, ⌘S or Ctrl+S saves, and Esc goes back.\n- JSON format and minify keep large integers and long decimals as written. Duplicate keys are reported, and the snippet is left unchanged.\n- Each Encode tab keeps its own draft. Clearing one tab does not clear the others. ASCII conversion uses the selected base.\n- When the Calculator window becomes active again, the expression restores its previous caret or selection. A click or keystroke made before that takes precedence.\n- Dialogs use a circled close button. Help dialogs keep only that button in the header.\n\n### Notes\n\n- Installers remain unsigned. On macOS, the app downloads and verifies the new DMG, then asks the user to open it and drag the app into Applications.\n- The Java product line continues to use `v*` tags and its existing update manifest.\n\n## 中文\n\n> 产品线：MooTool Next Electron<br>\n> 版本：1.4.1<br>\n> 本版本与 MooTool Java 独立安装、独立更新，不会覆盖 Java 版本。\n\n### 修复与改进\n\n- 可以在侧边栏收藏工具，重启后仍然保留。搜索里同一个工具只出现一次。macOS 用 ⌘D，Windows 和 Linux 用 Ctrl+D，可以收藏或取消收藏当前工具，也可以固定一条命令。正则、Cron 和颜色的收藏可以搜索；搜索时不能调整顺序，操作只作用于当前可见项。\n- 搜索会直接打开对应页面。编码解码会切到匹配的转换，加解密会选中匹配的算法。已经分离的工具窗口保持分离，并切换到该项。\n- 窗口较窄时，工具栏和菜单会留在各自的窗格内。\n- 可以把当前文本发送到 JSON 工作台或随手记。发送会新建一份副本，原来的内容保持不变。不是合法 JSON 时只能加入随手记。超过 100 万字符不能发送。\n- 命令结果预览中，Enter 复制，⌘Enter 或 Ctrl+Enter 导入，⌘S 或 Ctrl+S 保存，Esc 返回。\n- JSON 格式化和压缩会保留大整数和长小数的原文。出现重复键时会提示，并且不会改写片段。\n- 编码解码的每个页签各自保留草稿，清空当前页签不会清掉其他页签。ASCII 转换使用所选进制。\n- 计算器窗口重新激活后，会恢复表达式里原来的光标或选区。在此之前的点击或按键优先。\n- 对话框使用圆形关闭按钮。帮助说明只保留标题栏上的这个按钮。\n\n### 说明\n\n- 安装包仍未签名。macOS 会下载并校验新版 DMG，随后提示用户打开 DMG 并将应用拖入“应用程序”。\n- Java 产品线继续使用 `v*` tag 和原有更新清单，不受本次发布影响。\n\n## 日本語\n\n> 製品ライン：MooTool Next Electron<br>\n> バージョン：1.4.1<br>\n> このリリースは MooTool Java とは独立してインストール・更新され、Java 版を上書きしません。\n\n### 修正と改善\n\n- サイドバーでツールをお気に入りに追加でき、再起動後も残ります。検索では同じツールが一度だけ表示されます。macOS は ⌘D、Windows と Linux は Ctrl+D で、選択中のツールをお気に入りに追加または解除でき、コマンドを固定することもできます。正規表現、Cron、色のお気に入りは検索できます。検索中は並べ替えできず、操作は表示中の項目だけに適用されます。\n- 検索は対応するページを直接開きます。エンコードは一致する変換へ切り替わり、暗号化は一致するアルゴリズムを選択します。分離済みのツールウィンドウは分離したまま、その項目へ切り替わります。\n- ウィンドウが狭いとき、ツールバーとメニューはそれぞれのペイン内に収まります。\n- 現在のテキストを JSON ワークスペースまたはクイックノートへ送れます。送信は新しいコピーを作り、元の内容はそのまま残します。有効な JSON でないテキストはクイックノートにのみ追加できます。100 万文字を超える内容は送信できません。\n- コマンド結果のプレビューでは、Enter でコピー、⌘Enter または Ctrl+Enter で取り込み、⌘S または Ctrl+S で保存、Esc で戻ります。\n- JSON の整形と圧縮は、大きな整数と長い小数を書いたとおり保持します。重複キーは報告され、スニペットは変更されません。\n- エンコードの各タブは個別の下書きを保持します。現在のタブを消去しても、他のタブは消去されません。ASCII 変換は選択した基数を使います。\n- 電卓ウィンドウが再びアクティブになると、式の以前のキャレットまたは選択範囲を復元します。それより前のクリックやキー入力が優先されます。\n- ダイアログは円形の閉じるボタンを使います。ヘルプはタイトルバーのこのボタンだけを残します。\n\n### 補足\n\n- インストーラーは引き続き未署名です。macOS では新しい DMG をダウンロードして検証し、その後 DMG を開いてアプリを「アプリケーション」へドラッグするよう案内します。\n- Java 製品ラインは引き続き `v*` タグと従来の更新マニフェストを使用し、このリリースの影響を受けません。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.1",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.4.1-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.1/MooTool-Next-Electron-1.4.1-mac-arm64.dmg",
+              "sha512": "wp7hZlxBuv9l4bu8OnEmixIPqVngPsLQdU4muKI17SG3HUjhMtUJqshOSElNLO12PcyShY1Za9NkUciFh0m0UA==",
+              "size": 136216371
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.4.1-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.1/MooTool-Next-Electron-1.4.1-mac-x64.dmg",
+              "sha512": "6nv7SB60fEoLXtngNG8/r8ZJTMll4k7gPe67jF8Ud8PDyHxYx4xKHDP68zJcZ7P+hqTr8QrJ020099YIvYanIg==",
+              "size": 137989364
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.4.1-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.1/MooTool-Next-Electron-1.4.1-win-x64-setup.exe",
+              "sha512": "VOjjnAldocf7Mief8cISfAPJB390NrDvvTRdEKkLqYS1VglzPNJODRN6cNCfKnDV1584x8cty7zxKWIm6hkcUA==",
+              "size": 109805542
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "portable",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.4.1-win-x64-portable.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.1/MooTool-Next-Electron-1.4.1-win-x64-portable.exe",
+              "sha512": "nvxFBTL19uqq6aHb1amLrIC9L2hHd4tiW3OmbsIswdg/pe5H6ERV9cmx0RS8hbzxQfgtQdxJk+IPWq3fl7TOMg==",
+              "size": 109616599
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.4.1-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.1/MooTool-Next-Electron-1.4.1-linux-x64.AppImage",
+              "sha512": "CXAphul71kxMWCadi0TT5aAxcyCQqJDSPOp5qqEE81crHrEyXbjLoRiKhwYTvOJ2spkfUlFHJ9l0f4ZgOAgv3A==",
+              "size": 143202943
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.4.1-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.4.1/MooTool-Next-Electron-1.4.1-linux-x64.deb",
+              "sha512": "R5IvWJpAq9l9FqIfJ3Tkx+rf6/WMxCgWN03z5FD/5CmzUT+XD0LM+hvOIC3jKDkoK/AraSv9mHyZvaXiodxn8g==",
+              "size": 109785820
+            }
+          ]
         }
       ]
     },
