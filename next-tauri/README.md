@@ -6,14 +6,14 @@ MooTool Next Tauri 是一款面向开发者的桌面工具箱，内置 **27 个�
 
 ## 安装与更新
 
-[1.0.1 发布页](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.1) · [中英日版本说明](release-notes/1.0.1.md)
+[1.0.2 发布页](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.2) · [中英日版本说明](release-notes/1.0.2.md)
 
-| 平台 | 1.0.1 安装包 | 安装方式 |
+| 平台 | 1.0.2 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-win-x64-setup.exe) | 运行安装程序 |
-| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-mac-arm64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
-| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-mac-x64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.1/MooTool-Next-Tauri-1.0.1-linux-x64.AppImage) | Debian / Ubuntu 可用软件安装器打开 DEB。使用 AppImage 时先赋予文件执行权限 |
+| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-win-x64-setup.exe) | 运行安装程序 |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-mac-arm64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-mac-x64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-linux-x64.AppImage) | Debian / Ubuntu 可用软件安装器打开 DEB。使用 AppImage 时先赋予文件执行权限 |
 
 Windows 安装包未使用 Authenticode 签名。macOS 使用 ad-hoc 签名，未经 Apple 公证。首次打开时系统可能提示无法验证开发者，请确认文件来自本仓库的 Tauri 发布页。
 
@@ -44,7 +44,7 @@ Windows 安装包未使用 Authenticode 签名。macOS 使用 ad-hoc 签名，�
 2. 确认后，应用会先备份当前 Tauri 数据，再导入所选内容。来源文件保持不变。Electron 用户可以迁移 HTTP 请求、随手记、编辑器草稿、布局和应用内快捷键等。
 3. 查看迁移报告，检查常用工具和文档库。凭据、Git 远程地址和全局快捷键沿用本机配置，需要时请单独设置。
 
-**升级前请保留旧版备份。** 1.0.1 使用数据库结构版本 17。完整备份采用 v4 格式，包含数据库、设置、图库、JSON 文档和随手记，恢复前会校验文件内容。也可恢复 v2 和 v3 备份。恢复随手记时会切换到新目录，原目录保留。
+**升级前请保留旧版备份。** 1.0.2 使用数据库结构版本 17。完整备份采用 v4 格式，包含数据库、设置、图库、JSON 文档和随手记，恢复前会校验文件内容。也可恢复 v2 和 v3 备份。恢复随手记时会切换到新目录，原目录保留。
 
 ## AI 接入
 
