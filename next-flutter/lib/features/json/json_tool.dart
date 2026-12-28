@@ -72,6 +72,8 @@ class JsonToolPage extends StatelessWidget {
                   final showInspector =
                       session.inspectorOpen && !result && c.maxWidth >= 1030;
                   final editor = MooCodeEditor(
+                    boundedViewport: true,
+                    language: controller.settings.language,
                     key: const ValueKey('json-source-editor'),
                     document: session.document,
                     documentIdentity: session.documentId,

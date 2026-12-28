@@ -335,6 +335,8 @@ class QuickNotePage extends StatelessWidget {
   Widget _center(MooTokens tokens, bool compact) {
     final session = controller.note;
     final editor = MooCodeEditor(
+      boundedViewport: true,
+      language: controller.settings.language,
       document: session.document,
       documentIdentity: session.documentId,
       onViewChanged: controller.scheduleSave,

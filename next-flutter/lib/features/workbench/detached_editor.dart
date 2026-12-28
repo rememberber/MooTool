@@ -247,6 +247,8 @@ class _DetachedEditorAppState extends State<DetachedEditorApp> {
                 Expanded(
                     child: QuietPanel(
                         child: MooCodeEditor(
+                  boundedViewport: true,
+                  language: language,
                   document: doc,
                   onChanged: (_) => _changed(),
                   onViewChanged: _changed,

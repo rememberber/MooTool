@@ -5,9 +5,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../core/editor/editor_document.dart';
+import '../app/settings.dart';
+import 'studio.dart';
 import 'theme.dart';
 import 'quiet_canvas.dart';
 import 'surfaces.dart';
+
+part 'large_document_editor.dart';
 
 class MooCodeEditor extends StatefulWidget {
   const MooCodeEditor({
@@ -23,6 +27,8 @@ class MooCodeEditor extends StatefulWidget {
     this.fontFamily,
     this.autofocus = false,
     this.motif = QuietMotif.none,
+    this.boundedViewport = false,
+    this.language = AppLanguage.enUS,
   });
 
   final EditorDocument document;
@@ -36,6 +42,8 @@ class MooCodeEditor extends StatefulWidget {
   final String? fontFamily;
   final bool autofocus;
   final QuietMotif motif;
+  final bool boundedViewport;
+  final AppLanguage language;
 
   @override
   State<MooCodeEditor> createState() => _MooCodeEditorState();
@@ -54,6 +62,28 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
   TextStyle? _measuredStyle;
   TextScaler? _measuredScaler;
   double _measuredWidth = 0;
+  EditorDocument? _largeDocument;
+  Object? _largeIdentity;
+  int _largeRevision = -1;
+  bool _largeMode = false;
+  bool _useLargeViewport() {
+    if (!widget.boundedViewport) return false;
+    if (!identical(_largeDocument, widget.document) ||
+        _largeIdentity != widget.documentIdentity) {
+      _largeDocument = widget.document;
+      _largeIdentity = widget.documentIdentity;
+      _largeRevision = -1;
+      _largeMode = false;
+    }
+    if (_largeRevision != widget.document.revision) {
+      _largeRevision = widget.document.revision;
+      // Do not switch back to full layout mid-keystroke when a large file is
+      // shortened. Document identity changes reset the decision.
+      _largeMode = _largeMode ||
+          _LargeSegmentIndex.requiresViewport(widget.document.text);
+    }
+    return _largeMode;
+  }
 
   bool get _hasComposition =>
       _controller.value.composing.isValid &&
@@ -186,6 +216,9 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
 
   @override
   Widget build(BuildContext context) {
+    if (_useLargeViewport())
+      return _LargeDocumentEditor(
+          editor: widget, requestInitialFocus: _focus.hasFocus);
     final tokens = tokensOf(context);
     return Shortcuts(
       shortcuts: {
@@ -341,12 +374,14 @@ class _EditorGutterPainter extends CustomPainter {
       required this.fieldKey,
       required this.gutterKey,
       required this.index,
-      required this.color})
+      required this.color,
+      this.lineOffset = 0})
       : super(repaint: Listenable.merge([controller, scroll]));
   final TextEditingController controller;
   final GlobalKey fieldKey, gutterKey;
   final _EditorLineIndex index;
   final Color color;
+  final int lineOffset;
   RenderEditable? _editable(RenderObject? object) {
     if (object is RenderEditable) return object;
     RenderEditable? result;
@@ -390,7 +425,7 @@ class _EditorGutterPainter extends CustomPainter {
       if (y > size.height + 14) break;
       final label = TextPainter(
           text: TextSpan(
-              text: '${i + 1}',
+              text: '${lineOffset + i + 1}',
               style: TextStyle(
                   fontSize: 11, color: color, fontFamily: 'monospace')),
           textDirection: TextDirection.ltr)

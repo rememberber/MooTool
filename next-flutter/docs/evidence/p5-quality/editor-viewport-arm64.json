@@ -1,0 +1,154 @@
+[
+  {
+    "phase": "passed",
+    "linesPerTool": 2000,
+    "wrap": true,
+    "baselineMiB": 170.25,
+    "bothResidentMiB": 276.875,
+    "idle1sMiB": 277.140625,
+    "idle10sMiB": 276.90625,
+    "tools": [
+      {
+        "tool": "quickNote",
+        "lines": 2000,
+        "utf8Bytes": 102889,
+        "renderMs": 32,
+        "visibleCodeUnits": 14290,
+        "rssAfterRenderMiB": 218.3125,
+        "rssAfterUndoPersistMiB": 261.46875,
+        "allSelectionMs": 13,
+        "editMs": 9,
+        "undo": true,
+        "retainedCodeUnits": 145892
+      },
+      {
+        "tool": "json",
+        "lines": 2002,
+        "utf8Bytes": 80892,
+        "renderMs": 27,
+        "visibleCodeUnits": 14256,
+        "rssAfterRenderMiB": 270.203125,
+        "rssAfterUndoPersistMiB": 267.75,
+        "allSelectionMs": 16,
+        "editMs": 17,
+        "undo": true,
+        "retainedCodeUnits": 145936
+      }
+    ],
+    "resident": true
+  },
+  {
+    "phase": "passed",
+    "linesPerTool": 5000,
+    "wrap": true,
+    "baselineMiB": 170.046875,
+    "bothResidentMiB": 271.859375,
+    "idle1sMiB": 283.109375,
+    "idle10sMiB": 282.84375,
+    "tools": [
+      {
+        "tool": "quickNote",
+        "lines": 5000,
+        "utf8Bytes": 258889,
+        "renderMs": 30,
+        "visibleCodeUnits": 14290,
+        "rssAfterRenderMiB": 219.359375,
+        "rssAfterUndoPersistMiB": 265.34375,
+        "allSelectionMs": 11,
+        "editMs": 14,
+        "undo": true,
+        "retainedCodeUnits": 367892
+      },
+      {
+        "tool": "json",
+        "lines": 5002,
+        "utf8Bytes": 203892,
+        "renderMs": 38,
+        "visibleCodeUnits": 14256,
+        "rssAfterRenderMiB": 274.65625,
+        "rssAfterUndoPersistMiB": 271.53125,
+        "allSelectionMs": 16,
+        "editMs": 18,
+        "undo": true,
+        "retainedCodeUnits": 367936
+      }
+    ],
+    "resident": true
+  },
+  {
+    "phase": "passed",
+    "linesPerTool": 20000,
+    "wrap": true,
+    "baselineMiB": 168.84375,
+    "bothResidentMiB": 286.015625,
+    "idle1sMiB": 287.09375,
+    "idle10sMiB": 286.78125,
+    "tools": [
+      {
+        "tool": "quickNote",
+        "lines": 20000,
+        "utf8Bytes": 1048889,
+        "renderMs": 40,
+        "visibleCodeUnits": 14290,
+        "rssAfterRenderMiB": 252.59375,
+        "rssAfterUndoPersistMiB": 274.578125,
+        "allSelectionMs": 14,
+        "editMs": 12,
+        "undo": true,
+        "retainedCodeUnits": 1497892
+      },
+      {
+        "tool": "json",
+        "lines": 20002,
+        "utf8Bytes": 828892,
+        "renderMs": 41,
+        "visibleCodeUnits": 14256,
+        "rssAfterRenderMiB": 291.1875,
+        "rssAfterUndoPersistMiB": 296.984375,
+        "allSelectionMs": 16,
+        "editMs": 19,
+        "undo": true,
+        "retainedCodeUnits": 1497936
+      }
+    ],
+    "resident": true
+  },
+  {
+    "phase": "passed",
+    "linesPerTool": 20000,
+    "wrap": false,
+    "baselineMiB": 170.09375,
+    "bothResidentMiB": 308.734375,
+    "idle1sMiB": 324.875,
+    "idle10sMiB": 324.578125,
+    "tools": [
+      {
+        "tool": "quickNote",
+        "lines": 20000,
+        "utf8Bytes": 1048889,
+        "renderMs": 40,
+        "visibleCodeUnits": 14290,
+        "rssAfterRenderMiB": 263.765625,
+        "rssAfterUndoPersistMiB": 298.046875,
+        "allSelectionMs": 14,
+        "editMs": 8,
+        "undo": true,
+        "retainedCodeUnits": 1497892
+      },
+      {
+        "tool": "json",
+        "lines": 20002,
+        "utf8Bytes": 828892,
+        "renderMs": 51,
+        "visibleCodeUnits": 14256,
+        "rssAfterRenderMiB": 319.96875,
+        "rssAfterUndoPersistMiB": 319.125,
+        "allSelectionMs": 17,
+        "editMs": 20,
+        "undo": true,
+        "retainedCodeUnits": 1497936
+      }
+    ],
+    "resident": true
+  }
+]
