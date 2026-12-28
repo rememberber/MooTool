@@ -9,3 +9,29 @@ pub mod pdf_worker;
 pub mod task;
 
 pub mod media;
+
+pub mod signature;
+
+#[cfg(target_os = "macos")]
+pub mod update_package;
+
+pub mod update_manifest;
+
+#[cfg(target_os = "macos")]
+pub mod update_lock;
+
+#[cfg(target_os = "macos")]
+pub mod update_transaction;
+
+#[cfg(target_os = "macos")]
+pub mod update_profile;
+
+#[cfg(target_os = "macos")]
+pub mod update_coordinator;
+#[cfg(target_os = "macos")]
+pub mod update_readiness;
+
+#[cfg(target_os = "macos")]
+pub mod update_handoff;
+#[cfg(target_os = "macos")]
+pub mod update_runtime;

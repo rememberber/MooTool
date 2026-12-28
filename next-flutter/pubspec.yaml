@@ -1,7 +1,7 @@
 name: mootool_next_flutter
 description: Independent MooTool Next Flutter desktop toolbox.
 publish_to: "none"
-version: 0.5.0+5
+version: 0.6.0+6
 
 environment:
   sdk: ">=3.6.0 <4.0.0"

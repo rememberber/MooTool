@@ -2,7 +2,7 @@
 
 独立 Flutter 桌面工具工作台。正在进行「静默工坊 / Quiet Precision」体验重构：保留 Dart 工具引擎和数据格式，构建独立、现代、精致的桌面交互。产品身份、数据、安装和更新与 Java / Electron / Tauri / macOS Native / CPUI 隔离。
 
-当前本地源码阶段 **0.5.0**（尚未发行）：在获认可的 Capsule/HeroUI 风格基础上完善本地 PDF 压缩/整理、图片与二维码、色板、精确计算器、时间/Cron、正则、加密和 Protobuf；独立安全处理、隐私持久化边界与明确无覆盖保存。[阶段进度](docs/FLUTTER-REDESIGN-PROGRESS.md) · [0.5.0 验收](docs/verification-0.5.0.md)。
+当前本地源码阶段 **0.6.0**（尚未发行）：在获认可的 Capsule/HeroUI 风格基础上加入 macOS 真实 JSON / 随手记分离编辑窗口、独立签名更新、重启确认、可逆应用与资料事务和真实签名包成功升级/失败回滚。生产信任根暂未配置；Windows/Linux 自动替换仍为手工升级。继续保留 0.5.0 的本地媒体和开发工具能力。[阶段进度](docs/FLUTTER-REDESIGN-PROGRESS.md) · [0.6.0 验收](docs/verification-0.6.0.md)。
 
 历史 **0.1.0**：P0–P6 工具与桌面通道已在代码侧落地；P7 更新只读 `next-flutter`，安装包脚本未签名。其余缺口见 [差异审查](docs/p7-gap-review.md)。页面不会提供假成功操作。
 

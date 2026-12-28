@@ -15,6 +15,7 @@ class MooCodeEditor extends StatefulWidget {
     required this.document,
     required this.onChanged,
     this.onViewChanged,
+    this.onCompositionChanged,
     this.documentIdentity,
     this.readOnly = false,
     this.wrap = true,
@@ -27,6 +28,7 @@ class MooCodeEditor extends StatefulWidget {
   final EditorDocument document;
   final ValueChanged<String> onChanged;
   final VoidCallback? onViewChanged;
+  final ValueChanged<bool>? onCompositionChanged;
   final Object? documentIdentity;
   final bool readOnly;
   final bool wrap;
@@ -143,7 +145,10 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
 
   void _onController() {
     if (_syncing) return;
+    final wasComposing = _compositionActive;
     _compositionActive = _hasComposition;
+    if (wasComposing != _compositionActive)
+      widget.onCompositionChanged?.call(_compositionActive);
     // Flutter's marked text is an IME preview, not a committed edit. Do not
     // write autosave/undo/history or publish a changing selection until commit.
     if (_compositionActive) {
@@ -168,6 +173,7 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
 
   @override
   void dispose() {
+    if (_compositionActive) widget.onCompositionChanged?.call(false);
     _controller.removeListener(_onController);
     _vertical.removeListener(_recordScroll);
     _horizontal.removeListener(_recordScroll);

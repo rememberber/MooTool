@@ -304,7 +304,7 @@ void main() {
     expect(File('${root.path}/bad.dmg').existsSync(), isFalse);
   });
 
-  test('controller check and download stay on next-flutter and stay unsigned',
+  test('legacy feed is informational only; unsigned install is denied',
       () async {
     final current = Product.version.split('.').map(int.parse).toList();
     final nextVersion = '${current[0]}.${current[1]}.${current[2] + 1}';
@@ -352,10 +352,10 @@ void main() {
     expect(controller.updateResult?.productId, Product.id);
     expect(controller.updateNotice, contains(nextVersion));
     await controller.downloadUpdate();
-    expect(controller.updateDownloadStatus, UpdateDownloadStatus.ready);
-    expect(controller.updateNotice, contains('不签名'));
+    expect(controller.updateDownloadStatus, isNot(UpdateDownloadStatus.ready));
+    expect(controller.updateLocalPath, isNull);
     await controller.openDownloadedUpdate();
-    expect(opened, endsWith(fileName));
+    expect(opened, isEmpty);
   });
 
   test('searching 26 tools stays within the local budget', () {

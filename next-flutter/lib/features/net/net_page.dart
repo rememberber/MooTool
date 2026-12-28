@@ -59,7 +59,9 @@ class _NetToolPageState extends State<NetToolPage> {
     super.dispose();
   }
 
-  Future<void> run({String? server}) async {
+  Future<void> run({String? server}) =>
+      widget.controller.updateProtectedJob(() => _run(server: server));
+  Future<void> _run({String? server}) async {
     if (job != null || reviewing) return;
     final selected = mode, raw = target;
     if (selected == 'ipv4') {

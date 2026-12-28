@@ -61,7 +61,9 @@ class _HostToolPageState extends State<HostToolPage> {
                         child: Text(tr('确认', 'Confirm', '確認')))
                   ])) ??
       false;
-  Future<void> readOriginal({bool system = true}) async {
+  Future<void> readOriginal({bool system = true}) => widget.controller
+      .updateProtectedJob(() => readOriginalImpl(system: system));
+  Future<void> readOriginalImpl({bool system = true}) async {
     if (busy) return;
     final token = ++generation;
     setState(() => busy = true);
@@ -116,7 +118,9 @@ class _HostToolPageState extends State<HostToolPage> {
     }
   }
 
-  Future<void> saveReview() async {
+  Future<void> saveReview() =>
+      widget.controller.updateProtectedJob(() => saveReviewImpl());
+  Future<void> saveReviewImpl() async {
     final frozen = review;
     if (frozen == null || !frozen.check.valid || !currentReview) return;
     final location =

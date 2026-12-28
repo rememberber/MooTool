@@ -218,7 +218,7 @@ class SettingsPage extends StatelessWidget {
                                                   'tools' => _tools(),
                                                   'shortcuts' => _shortcuts(),
                                                   'about' => _about(tokens),
-                                                  _ => _general(),
+                                                  _ => _general(context),
                                                 },
                                               ),
                                             ),
@@ -241,7 +241,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _general() {
+  Widget _general(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -306,15 +306,48 @@ class SettingsPage extends StatelessWidget {
           runSpacing: 8,
           children: [
             FilledButton(
-              onPressed: () => controller.checkForUpdates(),
+              onPressed: controller.trustedUpdatesConfigured
+                  ? () => controller.checkForUpdates()
+                  : null,
               child: Text(controller.t('settings.updateCheck')),
             ),
             OutlinedButton(
-              onPressed: controller.updateResult?.download == null
+              onPressed: controller.updateResult?.download?.signed != true ||
+                      !controller.trustedUpdatesConfigured
                   ? null
                   : () => controller.downloadUpdate(),
               child: Text(controller.t('settings.updateDownload')),
             ),
+            if (Platform.isMacOS)
+              FilledButton.tonal(
+                onPressed: controller.canRestartToInstall
+                    ? () async {
+                        final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (dialog) => AlertDialog(
+                                  title: Text(
+                                      controller.t('settings.updateRestart')),
+                                  content: Text(controller
+                                      .t('settings.updateRestartConfirm')),
+                                  actions: [
+                                    TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialog, false),
+                                        child: Text(
+                                            controller.t('common.cancel'))),
+                                    FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialog, true),
+                                        child: Text(controller.t(
+                                            'settings.updateRestartConfirmButton'))),
+                                  ],
+                                ));
+                        if (confirmed == true)
+                          await controller.restartToInstall();
+                      }
+                    : null,
+                child: Text(controller.t('settings.updateRestart')),
+              ),
             OutlinedButton(
               onPressed: controller.updateLocalPath == null
                   ? null
@@ -996,7 +1029,9 @@ class SettingsPage extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         FilledButton(
-          onPressed: () => controller.checkForUpdates(),
+          onPressed: controller.trustedUpdatesConfigured
+              ? () => controller.checkForUpdates()
+              : null,
           child: Text(controller.t('settings.updateCheck')),
         ),
       ],

@@ -65,8 +65,8 @@ class AppSettings {
     this.navigationStyle = NavigationStyle.grouped,
     this.closeBehavior = CloseBehavior.ask,
     this.trayEnabled = true,
-    this.autoCheckUpdates = false,
-    this.autoDownloadUpdates = false,
+    this.autoCheckUpdates = true,
+    this.autoDownloadUpdates = true,
     this.startMaximized = false,
     this.showSidebarDivider = true,
     this.sqlDialect = 'mysql',
@@ -315,9 +315,8 @@ class AppSettings {
       CloseBehavior.ask,
     );
     settings.trayEnabled = json['trayEnabled'] as bool? ?? true;
-    settings.autoCheckUpdates = json['autoCheckUpdates'] as bool? ?? false;
-    settings.autoDownloadUpdates =
-        json['autoDownloadUpdates'] as bool? ?? false;
+    settings.autoCheckUpdates = json['autoCheckUpdates'] as bool? ?? true;
+    settings.autoDownloadUpdates = json['autoDownloadUpdates'] as bool? ?? true;
     settings.startMaximized = json['startMaximized'] as bool? ?? false;
     settings.showSidebarDivider = json['showSidebarDivider'] as bool? ?? true;
     settings.sqlDialect = json['sqlDialect'] as String? ?? 'mysql';

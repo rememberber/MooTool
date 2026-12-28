@@ -212,8 +212,12 @@ abstract class _PrivateJobState<T extends StatefulWidget> extends State<T> {
   String tr(String zh, String en, String ja) =>
       studioText(controller.settings.language, zh, en, ja);
   Future<void> runJob(String operation, Map<String, String> args,
-      {bool toLeft = false,
-      Duration timeout = const Duration(seconds: 12)}) async {
+          {bool toLeft = false,
+          Duration timeout = const Duration(seconds: 12)}) =>
+      controller.updateProtectedJob(
+          () => _runJob(operation, args, toLeft: toLeft, timeout: timeout));
+  Future<void> _runJob(String operation, Map<String, String> args,
+      {required bool toLeft, required Duration timeout}) async {
     if (busy) return;
     final frozen = session, worker = LocalJob(timeout: timeout);
     setState(() {

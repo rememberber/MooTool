@@ -114,7 +114,9 @@ class _QrCodeToolPageState extends State<QrCodeToolPage> {
     _cancel?.cancel();
   }
 
-  Future<void> generate() async {
+  Future<void> generate() =>
+      widget.controller.updateProtectedJob(() => generateImpl());
+  Future<void> generateImpl() async {
     if (busy) return;
     final text = input.text;
     if (text.trim().isEmpty || utf8.encode(text).length > 2953) {
@@ -147,7 +149,9 @@ class _QrCodeToolPageState extends State<QrCodeToolPage> {
     }
   }
 
-  Future<void> recognize() async {
+  Future<void> recognize() =>
+      widget.controller.updateProtectedJob(() => recognizeImpl());
+  Future<void> recognizeImpl() async {
     if (busy || !service.available) return;
     final path = await widget.chooseImage();
     if (!mounted || path == null || busy) return;
@@ -175,7 +179,8 @@ class _QrCodeToolPageState extends State<QrCodeToolPage> {
     }
   }
 
-  Future<void> save() async {
+  Future<void> save() => widget.controller.updateProtectedJob(() => saveImpl());
+  Future<void> saveImpl() async {
     final bytes = prepared;
     if (bytes == null || busy || !service.available) return;
     final path = await widget.chooseExport();

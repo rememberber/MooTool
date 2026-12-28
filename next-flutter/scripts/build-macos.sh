@@ -83,6 +83,11 @@ hdiutil create \
   -ov -format UDZO \
   "$OUT"
 
-python3 "$ROOT/scripts/verify-package.py" --root "$ROOT" "$OUT"
+# A ZIP preserves the signed framework layout for the future independent
+# updater. It does not activate distribution or a trusted update feed.
+ZIP="$DIST/MooTool-Next-Flutter-${VERSION}-mac-${ARCH}.zip"
+rm -f "$ZIP"
+(cd "$(dirname "$APP")" && COPYFILE_DISABLE=1 /usr/bin/zip -qry -y "$ZIP" "$(basename "$APP")")
+python3 "$ROOT/scripts/verify-package.py" --root "$ROOT" "$OUT" "$ZIP"
 echo "ad-hoc sealed (not notarized) dmg: $OUT"
 echo "Gatekeeper will warn; users must open the app from Finder. This product does not auto-install."

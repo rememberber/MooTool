@@ -107,7 +107,8 @@ class _PdfToolPageState extends State<PdfToolPage> {
     });
   }
 
-  Future<void> _choose() async {
+  Future<void> _choose() => c.updateProtectedJob(() => _chooseImpl());
+  Future<void> _chooseImpl() async {
     if (_busy) return;
     final paths = await widget.chooseSources();
     if (!mounted || _busy || paths.isEmpty) return;
@@ -184,7 +185,8 @@ class _PdfToolPageState extends State<PdfToolPage> {
     }
   }
 
-  Future<void> _prepare() async {
+  Future<void> _prepare() => c.updateProtectedJob(() => _prepareImpl());
+  Future<void> _prepareImpl() async {
     if (_busy || _rows.isEmpty || !_available) return;
     final mode = _mode;
     PdfCompressionRequest? request;
@@ -267,7 +269,9 @@ class _PdfToolPageState extends State<PdfToolPage> {
     return 'MooTool-${index == null ? '' : '${index + 1}-'}$safe-$suffix.pdf';
   }
 
-  Future<void> _saveOne(_PreparedItem item) async {
+  Future<void> _saveOne(_PreparedItem item) =>
+      c.updateProtectedJob(() => _saveOneImpl(item));
+  Future<void> _saveOneImpl(_PreparedItem item) async {
     final bytes = item.data;
     if (bytes == null || _busy) return;
     final path = await widget.chooseOutput(_suggested(item));
@@ -275,7 +279,8 @@ class _PdfToolPageState extends State<PdfToolPage> {
     await _export([(path, bytes)]);
   }
 
-  Future<void> _saveBatch() async {
+  Future<void> _saveBatch() => c.updateProtectedJob(() => _saveBatchImpl());
+  Future<void> _saveBatchImpl() async {
     if (_busy) return;
     final frozen = _results.where((r) => r.data != null).toList();
     if (frozen.isEmpty) return;

@@ -338,6 +338,8 @@ class QuickNotePage extends StatelessWidget {
       document: session.document,
       documentIdentity: session.documentId,
       onViewChanged: controller.scheduleSave,
+      onCompositionChanged: (value) =>
+          controller.setEditorComposing('quickNote', value),
       motif: QuietMotif.both,
       wrap: session.wrap,
       fontSize: session.metadata.fontSize.clamp(9.0, 36.0),

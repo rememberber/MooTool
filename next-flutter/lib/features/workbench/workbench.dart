@@ -244,7 +244,7 @@ class _WorkbenchState extends State<Workbench> {
               child: InkWell(
                 customBorder: const StadiumBorder(),
                 onTap: () => controller.openTool(tool.id),
-                onLongPress: tool.id == 'mootool'
+                onLongPress: !controller.canDetach(tool.id)
                     ? null
                     : () {
                         if (detached) {
@@ -266,9 +266,22 @@ class _WorkbenchState extends State<Workbench> {
                               color: active ? t.textPrimary : t.textSecondary,
                               fontWeight:
                                   active ? FontWeight.w600 : FontWeight.w400)),
-                      if (detached) ...[
+                      if (detached ||
+                          (active && controller.canDetach(tool.id))) ...[
                         const SizedBox(width: 5),
-                        const Icon(Icons.open_in_new, size: 12)
+                        InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => detached
+                              ? controller.focusDetachedTool(tool.id)
+                              : controller.detachTool(tool.id),
+                          child: Tooltip(
+                              message: detached
+                                  ? controller.t('tool.detached')
+                                  : controller.t('tool.detach'),
+                              child: const Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: Icon(Icons.open_in_new, size: 13))),
+                        ),
                       ],
                     ])),
               ),
@@ -589,6 +602,10 @@ class _WorkbenchState extends State<Workbench> {
             Text(controller.t('tool.detached')),
             const SizedBox(height: 12),
             CompactButton(
+                label: controller.t('tool.detached'),
+                onPressed: () => controller.focusDetachedTool(tool.id)),
+            const SizedBox(height: 8),
+            CompactButton(
               label: controller.t('tool.dock'),
               onPressed: () => controller.dockTool(tool.id),
             ),
@@ -602,7 +619,8 @@ class _WorkbenchState extends State<Workbench> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        for (final id in _visitedEditors)
+        for (final id in _visitedEditors
+            .where((id) => !controller.detachedToolIds.contains(id)))
           Offstage(
             key: ValueKey('resident-$id'),
             offstage: id != active,

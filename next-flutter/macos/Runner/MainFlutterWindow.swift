@@ -4,6 +4,120 @@ import FlutterMacOS
 import Security
 import IOKit.pwr_mgt
 
+
+/// A child engine has no workspace storage/credential plugins. Only the
+/// acknowledged, token-bound editor session is accessible through this channel.
+final class DetachedEditorWindow: NSObject, NSWindowDelegate {
+  let id: String
+  let token: String
+  let initial: [String: Any]
+  let engine: FlutterEngine
+  let window: NSWindow
+  let channel: FlutterMethodChannel
+  private(set) var ready = false
+  private var allowClose = false
+  private var closing = false
+
+  init(id: String, token: String, initial: [String: Any]) {
+    self.id = id
+    self.token = token
+    self.initial = initial
+    engine = FlutterEngine(name: "editor-\(id)", project: nil, allowHeadlessExecution: true)
+    window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    channel = FlutterMethodChannel(name: "com.rememberber.mootool.next.flutter/detached",
+      binaryMessenger: engine.binaryMessenger)
+    super.init()
+    window.isReleasedWhenClosed = false
+    window.title = id == "json" ? "MooTool · JSON" : "MooTool · Quick Note"
+    window.contentMinSize = NSSize(width: 640, height: 480)
+    window.center()
+    window.delegate = self
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(false); return }
+      self.receive(call, result)
+    }
+  }
+
+  func start() -> Bool {
+    guard engine.run(withEntrypoint: "detachedWindowMain") else { return false }
+    let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+    window.contentViewController = controller
+    if let visible = (DesktopRuntime.shared.window?.screen ?? NSScreen.main)?.visibleFrame {
+      let width = min(900.0, visible.width)
+      let height = min(680.0, visible.height)
+      let shift: CGFloat = id == "quickNote" ? 28 : -28
+      let x = max(visible.minX, min(visible.maxX - width, visible.midX - width / 2 + shift))
+      let y = max(visible.minY, min(visible.maxY - height, visible.midY - height / 2 - shift))
+      window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+    }
+    return true
+  }
+
+  private func receive(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    guard DesktopRuntime.shared.detached[id] === self else { result(false); return }
+    if call.method == "initial" { result(initial); return }
+    let allowed = ["ready", "edit", "save", "close"]
+    guard allowed.contains(call.method), let parent = DesktopRuntime.shared.channel,
+      (call.method == "ready" ? !ready : ready), !closing else {
+      result(false); return
+    }
+    var event = call.arguments as? [String: Any] ?? [:]
+    event["type"] = call.method
+    event["id"] = id
+    event["token"] = token
+    if call.method == "ready" {
+      // Present a real native window before transferring ownership. Avoid
+      // activating the entire app when a background acceptance run starts.
+      if NSApp.isActive { window.makeKeyAndOrderFront(nil) }
+      else { window.orderFront(nil) }
+      guard window.isVisible, window.frame.width >= 640, window.frame.height >= 480 else {
+        result(false); return
+      }
+    }
+    let isClose = call.method == "close"
+    if isClose { closing = true }
+    parent.invokeMethod("detachedEvent", arguments: event) { [weak self] reply in
+      guard let self, DesktopRuntime.shared.detached[self.id] === self else { result(false); return }
+      let accepted = reply as? Bool == true
+      if call.method == "ready" && accepted {
+        self.ready = true
+        if NSApp.isActive { self.window.makeKeyAndOrderFront(nil) }
+      }
+      result(accepted)
+      if isClose {
+        if accepted {
+          DispatchQueue.main.async { self.finish() }
+        } else { self.closing = false }
+      }
+    }
+  }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if allowClose { return true }
+    requestClose()
+    return false
+  }
+
+  func requestClose() {
+    if ready && !closing { channel.invokeMethod("closeRequested", arguments: nil) }
+  }
+
+  func finish() {
+    guard DesktopRuntime.shared.detached[id] === self else { return }
+    DesktopRuntime.shared.detached.removeValue(forKey: id)
+    allowClose = true
+    window.orderOut(nil)
+    window.close()
+    channel.setMethodCallHandler(nil)
+    // Deliver the final method reply before disconnecting the engine.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+      self.window.contentViewController = nil
+      self.engine.shutDownEngine()
+    }
+  }
+}
+
 final class DesktopRuntime {
   static let shared = DesktopRuntime()
 
@@ -13,6 +127,8 @@ final class DesktopRuntime {
   weak var window: MainFlutterWindow?
   var channel: FlutterMethodChannel?
   var statusItem: NSStatusItem?
+  var detached: [String: DetachedEditorWindow] = [:]
+  var allowTermination = false
 
   var trayAvailable: Bool { statusItem != nil }
 
@@ -105,6 +221,12 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         return
       }
       switch call.method {
+      case "updateTrialWindowReady":
+        // Dart calls only after the actual Home frame; verify the native
+        // Flutter view belongs to this visible, non-minimized main window.
+        let view = controller.view
+        result(self.isVisible && !self.isMiniaturized && view.window === self &&
+               !view.isHiddenOrHasHiddenAncestor && view.bounds.width >= 100 && view.bounds.height >= 100)
       case "readSystemHosts":
         // Read only after an explicit UI request. Isolated preview bundles and
         // profiles may not read this real system record.
@@ -114,13 +236,43 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         do{result(try self.readHosts())}catch{result(FlutterError(code:"HOSTS_READ_FAILED",message:"Cannot read system hosts",details:nil))}
       case "credentialWrite", "credentialRead", "credentialDelete":
         self.credential(call, result)
+      case "openDetached":
+        guard let args = call.arguments as? [String: Any], let id = args["id"] as? String,
+          ["json", "quickNote"].contains(id), let token = args["token"] as? String,
+          token.range(of: "^[0-9a-f]{48}$", options: .regularExpression) != nil,
+          let text = args["text"] as? String, text.utf8.count <= 2 * 1024 * 1024,
+          DesktopRuntime.shared.detached[id] == nil else { result(false); return }
+        let child = DetachedEditorWindow(id: id, token: token, initial: args)
+        DesktopRuntime.shared.detached[id] = child
+        let started = child.start()
+        if !started { child.finish() }
+        result(started)
+      case "detachedWindowState":
+        result(DesktopRuntime.shared.detached.values.map { child in
+          ["id": child.id, "visible": child.window.isVisible, "ready": child.ready,
+           "width": child.window.frame.width, "height": child.window.frame.height,
+           "windowNumber": child.window.windowNumber] as [String: Any]
+        })
+      case "requestDock", "focusDetached", "abortDetached":
+        guard let args = call.arguments as? [String: Any], let id = args["id"] as? String,
+          let token = args["token"] as? String, let child = DesktopRuntime.shared.detached[id],
+          child.token == token else { result(false); return }
+        switch call.method {
+        case "requestDock": child.requestClose()
+        case "focusDetached": if child.ready { child.window.makeKeyAndOrderFront(nil) }
+        default:
+          guard !child.ready else { result(false); return }
+          child.finish()
+        }
+        result(true)
       case "capabilities":
         result([
           "preventDisplaySleep": true,
           "screenshot": true,
           "screenColor": true,
           "tray": DesktopRuntime.shared.trayAvailable,
-          "clipboardImage": true
+          "clipboardImage": true,
+          "detachedEditors": true
         ])
       case "setPreventDisplaySleep":
         result(self.setPreventDisplaySleep(call.arguments as? Bool ?? false))
@@ -218,17 +370,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    switch DesktopRuntime.shared.effectiveClose {
-    case "quit":
-      return true
-    case "hide":
-      orderOut(nil)
-      DesktopRuntime.shared.windowHidden = true
-      return false
-    default:
-      DesktopRuntime.shared.channel?.invokeMethod("closeRequested", arguments: nil)
-      return false
-    }
+    DesktopRuntime.shared.channel?.invokeMethod("closeRequested", arguments: nil)
+    return false
   }
 
   @objc func showFromTray() {
@@ -246,7 +389,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   }
 
   @objc func quitFromTray() {
-    NSApp.terminate(nil)
+    DesktopRuntime.shared.channel?.invokeMethod("trayAction", arguments: "quit")
   }
 
   private func captureScreenPng() -> Data? {
@@ -302,6 +445,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       DesktopRuntime.shared.windowHidden = true
       return true
     case "quit":
+      guard DesktopRuntime.shared.detached.isEmpty else { return false }
+      DesktopRuntime.shared.allowTermination = true
       NSApp.terminate(nil)
       return true
     default:

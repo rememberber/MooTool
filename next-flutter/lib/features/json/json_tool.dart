@@ -76,6 +76,8 @@ class JsonToolPage extends StatelessWidget {
                     document: session.document,
                     documentIdentity: session.documentId,
                     onViewChanged: controller.scheduleSave,
+                    onCompositionChanged: (value) =>
+                        controller.setEditorComposing('json', value),
                     motif: QuietMotif.sprig,
                     wrap: session.wrap,
                     fontSize: controller.settings.editorFontSize,

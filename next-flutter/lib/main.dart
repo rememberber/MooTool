@@ -8,36 +8,85 @@ import 'app/app_paths.dart';
 import 'app/product.dart';
 import 'app/settings.dart';
 import 'core/desktop/window_policy.dart';
+import 'core/update/update_trial.dart';
+import 'core/update/update_maintenance.dart';
 import 'design/theme.dart';
 import 'design/studio.dart';
 import 'features/workbench/workbench.dart';
+import 'features/workbench/detached_editor.dart';
+
+@pragma('vm:entry-point')
+Future<void> detachedWindowMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final raw =
+      await detachedChannel.invokeMethod<Map<Object?, Object?>>('initial');
+  if (raw == null) return;
+  runApp(DetachedEditorApp(initial: Map<String, Object?>.from(raw)));
+}
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final launch = LaunchArgs.parse(args);
+  UpdateTrialClient? trial;
+  try {
+    trial = UpdateTrialClient.fromEnvironment();
+    if (trial != null) {
+      if (launch.dataDir != null) exit(4);
+      // Fail before opening any profile if the helper cannot independently
+      // recognize this exact signed trial.
+      if (await trial.probe(painted: false) != UpdateTrialState.waiting)
+        exit(4);
+    }
+  } catch (_) {
+    exit(4);
+  }
   final paths = AppPaths.resolve(override: launch.dataDir);
   final controller = AppController(paths,
+      guardSingleWriter: true,
+      updateTrialMode: trial != null,
       credentialStore: Platform.isMacOS && launch.dataDir == null
           ? MacCredentialStore()
           : UnavailableCredentialStore());
-  runApp(MooToolBoot(controller: controller));
+  runApp(MooToolBoot(controller: controller, trial: trial));
 }
 
 /// Start rendering immediately while the local workspace is being validated.
 /// Never expose raw filesystem paths or exception strings in the first-launch UI.
 class MooToolBoot extends StatefulWidget {
-  const MooToolBoot({super.key, required this.controller});
+  const MooToolBoot({super.key, required this.controller, this.trial});
   final AppController controller;
+  final UpdateTrialClient? trial;
   @override
   State<MooToolBoot> createState() => _MooToolBootState();
 }
 
 class _MooToolBootState extends State<MooToolBoot> {
   late Future<void> _load;
+  bool _trialScheduled = false;
   @override
   void initState() {
     super.initState();
     _load = widget.controller.load();
+  }
+
+  Future<void> _acceptTrial() async {
+    final trial = widget.trial!;
+    final watch = Stopwatch()..start();
+    try {
+      // This callback follows the actual workbench frame, not merely the
+      // loading screen. The native host also checks a visible Flutter view.
+      while (watch.elapsed < const Duration(seconds: 20)) {
+        if (await trial.nativeWindowReady()) {
+          final result = await trial.probe(painted: true);
+          if (result == UpdateTrialState.accepted) {
+            await widget.controller.completeUpdateTrial();
+            return;
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 160));
+      }
+    } catch (_) {}
+    exit(4);
   }
 
   @override
@@ -47,8 +96,22 @@ class _MooToolBootState extends State<MooToolBoot> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.done &&
             !snapshot.hasError) {
+          if (widget.trial != null && !_trialScheduled) {
+            _trialScheduled = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _acceptTrial();
+            });
+          }
           return MooToolApp(controller: widget.controller);
         }
+        if (widget.trial != null && snapshot.hasError) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            exit(4);
+          });
+        }
+        final recovery = snapshot.error is UpdateRecoveryRequired
+            ? snapshot.error as UpdateRecoveryRequired
+            : null;
         final language = widget.controller.settings.language;
         String t(String zh, String en, String ja) =>
             studioText(language, zh, en, ja);
@@ -75,17 +138,20 @@ class _MooToolBootState extends State<MooToolBoot> {
                       const StudioMark(size: 70),
                       const SizedBox(height: 14),
                       Text(
-                        snapshot.hasError
-                            ? t(
-                                '无法打开工作区',
-                                'Unable to open workspace',
-                                'ワークスペースを開けません',
-                              )
-                            : t(
-                                '正在准备工作台',
-                                'Preparing your workspace',
-                                'ワークスペースを準備中',
-                              ),
+                        recovery != null
+                            ? t('需要恢复更新', 'Update recovery required',
+                                '更新の復元が必要です')
+                            : snapshot.hasError
+                                ? t(
+                                    '无法打开工作区',
+                                    'Unable to open workspace',
+                                    'ワークスペースを開けません',
+                                  )
+                                : t(
+                                    '正在准备工作台',
+                                    'Preparing your workspace',
+                                    'ワークスペースを準備中',
+                                  ),
                         style: const TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w600,
@@ -93,20 +159,31 @@ class _MooToolBootState extends State<MooToolBoot> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        snapshot.hasError
+                        recovery != null
                             ? t(
-                                '检查本地目录与访问权限后重试。原始数据不会自动删除。',
-                                'Check the local directory and permissions, then retry. Original data is not automatically deleted.',
-                                'ローカルディレクトリと権限を確認して再試行してください。元のデータは自動削除されません。',
-                              )
-                            : t(
-                                '正在读取本地设置',
-                                'Reading local settings',
-                                'ローカル設定を読み込み中',
-                              ),
+                                '检测到未完成或无法验证的更新。原资料与候选副本仍保留，不会继续写入工作区。',
+                                'An interrupted or unverifiable update was found. Original and candidate copies are protected; the workspace will not be written.',
+                                '未完了または確認できない更新を検出しました。元の資料と候補コピーを保護し、ワークスペースには書き込みません。')
+                            : snapshot.hasError
+                                ? t(
+                                    '检查本地目录与访问权限后重试。原始数据不会自动删除。',
+                                    'Check the local directory and permissions, then retry. Original data is not automatically deleted.',
+                                    'ローカルディレクトリと権限を確認して再試行してください。元のデータは自動削除されません。',
+                                  )
+                                : t(
+                                    '正在读取本地设置',
+                                    'Reading local settings',
+                                    'ローカル設定を読み込み中',
+                                  ),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 24),
+                      if (recovery != null)
+                        OutlinedButton(
+                            onPressed: () => Clipboard.setData(
+                                ClipboardData(text: recovery.detail)),
+                            child: Text(t('复制恢复信息', 'Copy recovery details',
+                                '復元情報をコピー'))),
                       if (snapshot.hasError)
                         FilledButton(
                           onPressed: () => setState(() {
@@ -164,82 +241,175 @@ class MooToolApp extends StatelessWidget {
             ThemePreference.dark => ThemeMode.dark,
             ThemePreference.system => ThemeMode.system,
           },
-          home: CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-                  controller.openSearch,
-              const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-                  controller.openSearch,
-            },
-            child: Stack(
-              children: [
-                Scaffold(
-                  body: SafeArea(child: Workbench(controller: controller)),
-                ),
-                if (controller.closePrompt)
-                  ColoredBox(
-                    color: const Color(0x66000000),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 420),
-                        child: Material(
-                          borderRadius: BorderRadius.circular(24),
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  controller.t('settings.closeBehavior'),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 16,
+          home: controller.updateTrialMode
+              ? _TrialWorkbench(controller: controller)
+              : CallbackShortcuts(
+                  bindings: {
+                    const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+                        controller.openSearch,
+                    const SingleActivator(LogicalKeyboardKey.keyK,
+                        control: true): controller.openSearch,
+                  },
+                  child: Stack(
+                    children: [
+                      Scaffold(
+                        body: SafeArea(
+                            child: ExcludeFocus(
+                                excluding: controller.updateRestartBusy,
+                                child: AbsorbPointer(
+                                    absorbing: controller.updateRestartBusy,
+                                    child: Workbench(controller: controller)))),
+                      ),
+                      if (controller.updateRestartBusy)
+                        Positioned.fill(
+                            child: ColoredBox(
+                                color: const Color(0x66000000),
+                                child: Center(
+                                    child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 440),
+                                  child: Material(
+                                      borderRadius: BorderRadius.circular(24),
+                                      elevation: 10,
+                                      child: Padding(
+                                          padding: const EdgeInsets.all(22),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                  controller.t(
+                                                      'settings.updateRestartBusy'),
+                                                  style: const TextStyle(
+                                                      fontSize: 17,
+                                                      fontWeight:
+                                                          FontWeight.w600)),
+                                              const SizedBox(height: 14),
+                                              const LinearProgressIndicator(),
+                                              const SizedBox(height: 12),
+                                              Text(controller.updateNotice),
+                                              const SizedBox(height: 12),
+                                              OutlinedButton(
+                                                  onPressed: controller
+                                                          .updateRestartCommitting
+                                                      ? null
+                                                      : controller
+                                                          .cancelUpdateRestart,
+                                                  child: Text(controller
+                                                      .t('common.cancel'))),
+                                            ],
+                                          ))),
+                                )))),
+                      if (controller.closePrompt)
+                        ColoredBox(
+                          color: const Color(0x66000000),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 420),
+                              child: Material(
+                                borderRadius: BorderRadius.circular(24),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        controller.t('settings.closeBehavior'),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(controller
+                                          .t('settings.close.askBody')),
+                                      const SizedBox(height: 16),
+                                      Wrap(
+                                        spacing: 8,
+                                        children: [
+                                          TextButton(
+                                            onPressed:
+                                                controller.cancelClosePrompt,
+                                            child: Text(
+                                              controller.t('common.cancel'),
+                                            ),
+                                          ),
+                                          TextButton(
+                                            onPressed: () =>
+                                                controller.confirmClose(
+                                              CloseDecision.hide,
+                                            ),
+                                            child: Text(
+                                              controller
+                                                  .t('settings.close.hide'),
+                                            ),
+                                          ),
+                                          FilledButton(
+                                            onPressed: () =>
+                                                controller.confirmClose(
+                                              CloseDecision.quit,
+                                            ),
+                                            child: Text(
+                                              controller
+                                                  .t('settings.close.quit'),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(height: 8),
-                                Text(controller.t('settings.close.askBody')),
-                                const SizedBox(height: 16),
-                                Wrap(
-                                  spacing: 8,
-                                  children: [
-                                    TextButton(
-                                      onPressed: controller.cancelClosePrompt,
-                                      child: Text(
-                                        controller.t('common.cancel'),
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () => controller.confirmClose(
-                                        CloseDecision.hide,
-                                      ),
-                                      child: Text(
-                                        controller.t('settings.close.hide'),
-                                      ),
-                                    ),
-                                    FilledButton(
-                                      onPressed: () => controller.confirmClose(
-                                        CloseDecision.quit,
-                                      ),
-                                      child: Text(
-                                        controller.t('settings.close.quit'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
-              ],
-            ),
-          ),
+                ),
         );
       },
     );
+  }
+}
+
+class _TrialWorkbench extends StatelessWidget {
+  const _TrialWorkbench({required this.controller});
+  final AppController controller;
+  @override
+  Widget build(BuildContext context) {
+    final lang = controller.settings.language;
+    return Stack(children: [
+      Positioned.fill(
+          child: ExcludeFocus(
+              child: AbsorbPointer(
+                  child: Scaffold(
+                      body: SafeArea(
+                          child: Workbench(controller: controller)))))),
+      SafeArea(
+          child: Align(
+              alignment: Alignment.topCenter,
+              child: Material(
+                  elevation: 4,
+                  borderRadius: BorderRadius.circular(24),
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 12),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                        const SizedBox(width: 12),
+                        Text(studioText(
+                            lang,
+                            '正在验证更新后的工作区…',
+                            'Verifying the updated workspace…',
+                            '更新後のワークスペースを確認中…')),
+                      ])))))
+    ]);
   }
 }
 

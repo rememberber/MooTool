@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -15,10 +16,14 @@ import '../core/desktop/window_policy.dart';
 import '../core/update/update_downloader.dart';
 import '../core/update/update_models.dart';
 import '../core/update/update_service.dart';
+import '../core/update/signed_update_service.dart';
+import '../core/update/update_install_client.dart';
+import '../core/update/update_maintenance.dart';
 import '../core/editor/editor_document.dart';
 import '../core/editor/find_replace.dart';
 import '../core/git/git_service.dart';
 import '../core/storage/atomic_file.dart';
+import '../core/storage/workspace_lock.dart';
 import '../core/storage/document_vault.dart';
 import '../core/storage/credential_store.dart';
 import '../core/storage/snapshot_backup.dart';
@@ -191,22 +196,55 @@ class JsonSession {
   }
 }
 
+class _DetachedLease {
+  _DetachedLease(this.id, this.token, this.document, this.documentId)
+      : initialRevision = document.revision,
+        expectedRevision = document.revision;
+  final String id, token;
+  final EditorDocument document;
+  final String? documentId;
+  final int initialRevision;
+  int expectedRevision, sequence = 0;
+  bool ready = false, ending = false;
+  Timer? startupTimer;
+}
+
 class AppController extends ChangeNotifier {
   AppController(this.paths,
       {DesktopHost? desktopHost,
       UpdateService? updateService,
       CredentialStore? credentialStore,
-      TranslationClient? translationClient})
+      TranslationClient? translationClient,
+      this.guardSingleWriter = false,
+      this.updateTrialMode = false})
       : translationClient = translationClient ?? TranslationClient(),
         credentials = credentialStore ?? UnavailableCredentialStore(),
         desktopHost = desktopHost ?? ChannelDesktopHost(),
-        updateService = updateService ?? UpdateService() {
+        updateService = updateService ?? SignedUpdateService(paths) {
+    this.desktopHost.onDetachedEvent = _receiveDetached;
     this.desktopHost.onCloseRequested = () {
+      if (updateTrialMode) {
+        exit(4);
+      }
+      if (updateRestartBusy) {
+        cancelUpdateRestart();
+        return;
+      }
       unawaited(handleNativeCloseRequested());
     };
     this.desktopHost.onTrayAction = (action) {
+      if (updateTrialMode) {
+        if (action == "quit") exit(4);
+        return;
+      }
+      if (updateRestartBusy) {
+        if (action == "quit") cancelUpdateRestart();
+        return;
+      }
       if (action == 'screenshot') {
         unawaited(captureScreenshotToLibrary());
+      } else if (action == 'quit') {
+        unawaited(confirmClose(CloseDecision.quit));
       } else if (action == 'color') {
         openTool('colorBoard');
         unawaited(pickScreenColorInto('colorBoard'));
@@ -240,7 +278,27 @@ class AppController extends ChangeNotifier {
   String searchQuery = '';
   String toast = '';
   String? storeError;
+  final bool guardSingleWriter;
+  bool updateTrialMode;
+  String? _trialPreviousTool;
+  WorkspaceLock? _workspaceLock;
+  Timer? _updateMaintenanceTimer;
+  bool _maintenanceFault = false;
+  bool _maintenanceRunning = false;
+  final Set<String> _composingEditors = {};
+  void setEditorComposing(String id, bool composing) {
+    if (composing) {
+      _composingEditors.add(id);
+    } else {
+      _composingEditors.remove(id);
+    }
+  }
+
   final Set<String> detachedToolIds = {};
+  final Map<String, _DetachedLease> _detachedLeases = {};
+  static const _detachedLimit = 2 * 1024 * 1024;
+  bool canDetach(String id) =>
+      desktopCaps.detachedEditors && ['json', 'quickNote'].contains(id);
   final Map<String, EditorDocument> drafts = {};
   final Map<String, LocalSession> locals = {};
   final List<FavoriteRecord> favorites = [];
@@ -343,9 +401,36 @@ class AppController extends ChangeNotifier {
   void refresh() => notifyListeners();
 
   Future<void> load() async {
-    await paths.verifyIsolation();
-    await paths.ensure();
-    await _hydrateFromDisk(createProduct: true, launch: true);
+    if (_detachedLeases.isNotEmpty) return;
+    if (guardSingleWriter && _workspaceLock == null) {
+      // Read only the product marker/path before creating any lock in a
+      // possibly foreign workspace. Acquire both locks before hydrating or
+      // creating/modifying application directory contents.
+      await paths.verifyIsolation();
+      final lock = await WorkspaceLock.acquire(paths.dataRoot);
+      try {
+        await lock.root.create(recursive: false);
+        await lock.lockLegacy();
+        await paths.verifyIsolation();
+        if (!updateTrialMode &&
+            trustedUpdatesConfigured &&
+            await UpdateMaintenance.applies(paths)) {
+          await UpdateMaintenance.check(paths);
+        }
+        await paths.ensure();
+        _workspaceLock = lock;
+        await _hydrateFromDisk(createProduct: true, launch: true);
+        await _startMaintenanceTimer();
+      } catch (_) {
+        _workspaceLock = null;
+        await lock.close();
+        rethrow;
+      }
+    } else {
+      await paths.verifyIsolation();
+      await paths.ensure();
+      await _hydrateFromDisk(createProduct: true, launch: true);
+    }
   }
 
   Future<void> _hydrateFromDisk(
@@ -377,6 +462,8 @@ class AppController extends ChangeNotifier {
         settingsJson.remove('proxyPassword');
         settings = AppSettings.fromJson(settingsJson);
         if (legacy.isNotEmpty) {
+          if (updateTrialMode)
+            throw StateError("Legacy credentials require manual update");
           // Preserve legacy embedded secrets privately before removing the
           // active fields. Never read them back on startup or send them.
           final dir =
@@ -418,11 +505,62 @@ class AppController extends ChangeNotifier {
     detachedToolIds.clear();
     coordinator.claim('json');
     coordinator.claim('quickNote');
+    if (updateTrialMode) {
+      if (storeError != null)
+        throw StateError("Trial workspace could not load");
+      _trialPreviousTool = activeToolId;
+      activeToolId = 'mootool';
+      notifyListeners();
+      return;
+    }
     await applyDesktopPolicy(launch: launch);
-    if (launch && settings.autoCheckUpdates) {
+    if (launch &&
+        settings.autoCheckUpdates &&
+        updateService.trustedChannelConfigured) {
       unawaited(checkForUpdates(quiet: true));
     }
     notifyListeners();
+  }
+
+  Future<void> completeUpdateTrial() async {
+    if (!updateTrialMode) return;
+    activeToolId = _trialPreviousTool ?? 'mootool';
+    _trialPreviousTool = null;
+    updateTrialMode = false;
+    await applyDesktopPolicy(launch: true);
+    await _startMaintenanceTimer();
+    notifyListeners();
+  }
+
+  Future<void> _startMaintenanceTimer() async {
+    if (updateTrialMode ||
+        !guardSingleWriter ||
+        !trustedUpdatesConfigured ||
+        !await UpdateMaintenance.applies(paths)) return;
+    _updateMaintenanceTimer?.cancel();
+    _updateMaintenanceTimer = Timer.periodic(const Duration(days: 1), (_) {
+      unawaited(_runUpdateMaintenance());
+    });
+  }
+
+  Future<void> _runUpdateMaintenance() async {
+    if (_closed ||
+        updateTrialMode ||
+        updateRestartBusy ||
+        _maintenanceRunning ||
+        !restartTasksIdle) return;
+    _maintenanceRunning = true;
+    try {
+      await UpdateMaintenance.check(paths);
+    } on UpdateRecoveryRequired catch (e) {
+      _maintenanceFault = true;
+      _pauseAutosave = true;
+      storeError = e.toString();
+      if (!_closed) notifyListeners();
+    } finally {
+      _maintenanceRunning = false;
+      if (!_closed) notifyListeners();
+    }
   }
 
   void _restoreWorkspace(Map<String, Object?> workspace) {
@@ -597,7 +735,7 @@ class AppController extends ChangeNotifier {
       };
 
   void scheduleSave() {
-    if (_pauseAutosave) return;
+    if (_pauseAutosave || updateTrialMode || updateRestartBusy) return;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 400), () {
       unawaited(persist());
@@ -607,7 +745,7 @@ class AppController extends ChangeNotifier {
   Future<void> persist() {
     _saveTimer?.cancel();
     _saveTimer = null;
-    if (_pauseAutosave) return Future.value();
+    if (_pauseAutosave || updateTrialMode) return Future.value();
     final run = _writeQueue.catchError((_) {}).then((_) => _persistNow());
     _writeQueue = run.then((_) {
       if (storeError != null) {
@@ -622,6 +760,14 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> retryPersist() async {
+    if (_maintenanceFault) {
+      dataNotice = _windowText(
+          "请先退出并完成更新恢复。",
+          "Close the app and complete update recovery before saving.",
+          "終了して更新の復元を完了してから保存してください。");
+      notifyListeners();
+      return;
+    }
     storeError = null;
     _pauseAutosave = false;
     try {
@@ -686,6 +832,7 @@ class AppController extends ChangeNotifier {
   }
 
   void openTool(String id) {
+    if (updateRestartBusy || updateTrialMode) return;
     if (!isToolId(id)) return;
     settingsCategory = null;
     searchOpen = false;
@@ -743,11 +890,13 @@ class AppController extends ChangeNotifier {
   }
 
   void openSearch() {
+    if (updateRestartBusy || updateTrialMode) return;
     searchOpen = true;
     notifyListeners();
   }
 
   void closeOverlays() {
+    if (updateRestartBusy || updateTrialMode) return;
     if (messageBoard.presenting) {
       unawaited(setMessageBoardPresenting(false));
       return;
@@ -759,6 +908,7 @@ class AppController extends ChangeNotifier {
   }
 
   void openSettings([String category = 'general']) {
+    if (updateRestartBusy || updateTrialMode) return;
     if (['regex', 'crypto', 'protobuf'].contains(activeToolId)) {
       locals.remove(activeToolId);
       drafts.remove(activeToolId);
@@ -865,6 +1015,7 @@ class AppController extends ChangeNotifier {
 
   void setJsonText(String value,
       {int? selectionStart, int? selectionEnd, bool recordUndo = true}) {
+    if (detachedToolIds.contains('json')) return;
     json.document.apply(value,
         selectionStart: selectionStart ?? json.document.selectionStart,
         selectionEnd: selectionEnd ?? json.document.selectionEnd,
@@ -875,6 +1026,7 @@ class AppController extends ChangeNotifier {
   }
 
   void runJson(void Function() action) {
+    if (detachedToolIds.contains('json')) return;
     try {
       action();
     } catch (error) {
@@ -967,7 +1119,7 @@ class AppController extends ChangeNotifier {
       json.previewSource == json.document.text;
 
   void applyJsonPreview() {
-    if (!canApplyJsonPreview) return;
+    if (detachedToolIds.contains('json') || !canApplyJsonPreview) return;
     final value = json.outputBody;
     final source = json.document.text;
     json.document.apply(value, selectionStart: 0, selectionEnd: 0);
@@ -1020,6 +1172,7 @@ class AppController extends ChangeNotifier {
 
   void restoreHistory(HistoryRecord record) {
     if (record.toolId == 'json') {
+      if (detachedToolIds.contains('json')) return;
       json.document.apply(record.input);
       json.previewSource = null;
       json.previewDocumentId = null;
@@ -1104,6 +1257,8 @@ class AppController extends ChangeNotifier {
   }
 
   String createJsonDocument({String name = 'untitled.json', String? parent}) {
+    if (detachedToolIds.contains('json'))
+      throw StateError('Editor is detached');
     final old = _document(json.documentId);
     if (old != null && old.toolId == 'json') _saveJsonState(old);
     final oldEditor = json.document;
@@ -1131,6 +1286,8 @@ class AppController extends ChangeNotifier {
   }
 
   String newBlankJson({String? parent}) {
+    if (detachedToolIds.contains('json'))
+      throw StateError('Editor is detached');
     _preserveCurrentJson();
     json.documentId = null;
     json.document = EditorDocument(text: '');
@@ -1153,6 +1310,7 @@ class AppController extends ChangeNotifier {
   }
 
   void openJsonDocument(String id) {
+    if (detachedToolIds.contains('json')) return;
     final file = _document(id);
     if (file == null || file.toolId != 'json' || json.documentId == id) return;
     _preserveCurrentJson();
@@ -1196,6 +1354,7 @@ class AppController extends ChangeNotifier {
   }
 
   void saveJsonDocument() {
+    if (detachedToolIds.contains('json')) return;
     if (json.documentId == null) {
       createJsonDocument(name: vault.uniqueName('untitled.json', 'json', null));
       return;
@@ -1208,6 +1367,7 @@ class AppController extends ChangeNotifier {
   }
 
   void deleteVaultEntry(String id) {
+    if (detachedToolIds.isNotEmpty) return;
     final removed = vault.delete(id);
     _jsonEditors.removeWhere((key, _) => removed.contains(key));
     if (json.documentId != null && removed.contains(json.documentId)) {
@@ -1230,6 +1390,8 @@ class AppController extends ChangeNotifier {
   }
 
   String createNoteDocument({String name = 'untitled.md', String? parent}) {
+    if (detachedToolIds.contains('quickNote'))
+      throw StateError('Editor is detached');
     if (note.documentId != null && note.document.dirty) {
       saveNoteDocument();
     }
@@ -1262,6 +1424,7 @@ class AppController extends ChangeNotifier {
   }
 
   void openNoteDocument(String id) {
+    if (detachedToolIds.contains('quickNote')) return;
     final file = _document(id);
     if (file == null || file.toolId != 'quickNote' || note.documentId == id)
       return;
@@ -1303,6 +1466,7 @@ class AppController extends ChangeNotifier {
   }
 
   void saveNoteDocument() {
+    if (detachedToolIds.contains('quickNote')) return;
     if (note.documentId == null) {
       createNoteDocument(
           name: vault.uniqueName('untitled.md', 'quickNote', null));
@@ -1325,6 +1489,7 @@ class AppController extends ChangeNotifier {
 
   void setNoteText(String value,
       {int? selectionStart, int? selectionEnd, bool recordUndo = true}) {
+    if (detachedToolIds.contains('quickNote')) return;
     note.document.apply(value,
         selectionStart: selectionStart ?? note.document.selectionStart,
         selectionEnd: selectionEnd ?? note.document.selectionEnd,
@@ -1334,6 +1499,7 @@ class AppController extends ChangeNotifier {
   }
 
   void applyQuickReplace(String action) {
+    if (detachedToolIds.contains('quickNote')) return;
     try {
       note.document
           .transformSelectionOrAll((value) => runQuickReplace(value, action));
@@ -1346,14 +1512,19 @@ class AppController extends ChangeNotifier {
   }
 
   bool _noteUnchanged(String? id, int revision) =>
-      note.documentId == id && note.document.revision == revision;
+      !detachedToolIds.contains('quickNote') &&
+      note.documentId == id &&
+      note.document.revision == revision;
 
   void _noteAttachmentChanged() {
     note.notice = t('note.attachmentChanged');
     notifyListeners();
   }
 
-  Future<void> importNoteImage(File source) async {
+  Future<void> importNoteImage(File source) =>
+      updateProtectedJob(() => _importNoteImage(source));
+  Future<void> _importNoteImage(File source) async {
+    if (detachedToolIds.contains('quickNote')) return;
     final id = note.documentId ?? createNoteDocument();
     final revision = note.document.revision;
     try {
@@ -1373,7 +1544,10 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> pasteNoteImageFromClipboard() async {
+  Future<void> pasteNoteImageFromClipboard() =>
+      updateProtectedJob(() => _pasteNoteImageFromClipboard());
+  Future<void> _pasteNoteImageFromClipboard() async {
+    if (detachedToolIds.contains('quickNote')) return;
     final originalId = note.documentId;
     final originalRevision = note.document.revision;
     try {
@@ -1430,6 +1604,8 @@ class AppController extends ChangeNotifier {
   /// New is distinct from Save/Save As. Preserve prior work before starting
   /// a blank note; never duplicate a previous note's attachment references.
   String newBlankNote() {
+    if (detachedToolIds.contains('quickNote'))
+      throw StateError('Editor is detached');
     _preserveUntitledNote();
     if (note.documentId != null && note.document.dirty) saveNoteDocument();
     note.documentId = null;
@@ -1445,6 +1621,7 @@ class AppController extends ChangeNotifier {
   }
 
   void importNoteMarkdown(String source, {String name = 'imported.md'}) {
+    if (detachedToolIds.contains('quickNote')) return;
     _preserveUntitledNote();
     if (note.documentId != null && note.document.dirty) saveNoteDocument();
     // Validate the filename before replacing any active editor state.
@@ -1469,6 +1646,7 @@ class AppController extends ChangeNotifier {
   }
 
   void wrapNoteLines(String prefix) {
+    if (detachedToolIds.contains('quickNote')) return;
     note.document.transformSelectionOrAll((value) => value
         .split('\n')
         .map((line) => line.trim().isEmpty ? line : '$prefix$line')
@@ -1478,6 +1656,7 @@ class AppController extends ChangeNotifier {
   }
 
   void insertNoteColumn(String insertion) {
+    if (detachedToolIds.contains('quickNote')) return;
     if (note.document.column == null) {
       note.document.setColumnFromSelection();
     }
@@ -1487,6 +1666,7 @@ class AppController extends ChangeNotifier {
   }
 
   void deleteNoteColumn() {
+    if (detachedToolIds.contains('quickNote')) return;
     if (note.document.column == null) {
       note.document.setColumnFromSelection();
     }
@@ -1496,6 +1676,7 @@ class AppController extends ChangeNotifier {
   }
 
   void markNoteColumn() {
+    if (detachedToolIds.contains('quickNote')) return;
     note.document.setColumnFromSelection();
     notifyListeners();
   }
@@ -1678,7 +1859,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> saveProxyCredential() async {
+  Future<void> saveProxyCredential() =>
+      updateProtectedJob(() => _saveProxyCredential());
+  Future<void> _saveProxyCredential() async {
     final account = currentProxyAccount, secret = currentProxyPassword;
     if (account == null || secret.isEmpty || !credentials.available) {
       credentialNotice = 'CREDENTIAL_UNAVAILABLE';
@@ -1694,7 +1877,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadProxyCredential() async {
+  Future<void> loadProxyCredential() =>
+      updateProtectedJob(() => _loadProxyCredential());
+  Future<void> _loadProxyCredential() async {
     final account = currentProxyAccount;
     if (account == null || !credentials.available) {
       credentialNotice = 'CREDENTIAL_UNAVAILABLE';
@@ -1718,7 +1903,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteProxyCredential() async {
+  Future<void> deleteProxyCredential() =>
+      updateProtectedJob(() => _deleteProxyCredential());
+  Future<void> _deleteProxyCredential() async {
     final account = currentProxyAccount;
     if (account == null || !credentials.available) {
       credentialNotice = 'CREDENTIAL_UNAVAILABLE';
@@ -1756,6 +1943,9 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setHttpAuthorization(String alias, String value,
+          {bool save = false}) =>
+      updateProtectedJob(() => _setHttpAuthorization(alias, value, save: save));
+  Future<void> _setHttpAuthorization(String alias, String value,
       {bool save = false}) async {
     try {
       final uri = _httpCredentialUri(),
@@ -1781,7 +1971,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadHttpAuthorization(String alias) async {
+  Future<void> loadHttpAuthorization(String alias) =>
+      updateProtectedJob(() => _loadHttpAuthorization(alias));
+  Future<void> _loadHttpAuthorization(String alias) async {
     try {
       final uri = _httpCredentialUri(),
           account = originCredentialAccount(uri, alias);
@@ -1803,7 +1995,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteHttpAuthorization(String alias) async {
+  Future<void> deleteHttpAuthorization(String alias) =>
+      updateProtectedJob(() => _deleteHttpAuthorization(alias));
+  Future<void> _deleteHttpAuthorization(String alias) async {
     try {
       final uri = _httpCredentialUri(),
           account = originCredentialAccount(uri, alias);
@@ -1836,7 +2030,9 @@ class AppController extends ChangeNotifier {
 
   /// No implicit send from a mutable draft. UI must first prepare the snapshot
   /// and obtain a separate confirmation. The exact snapshot is passed here.
-  Future<void> sendHttp({PreparedHttpRequest? confirmed}) async {
+  Future<void> sendHttp({PreparedHttpRequest? confirmed}) =>
+      updateProtectedJob(() => _sendHttp(confirmed: confirmed));
+  Future<void> _sendHttp({PreparedHttpRequest? confirmed}) async {
     if (http.sending) return;
     var valid = false;
     if (confirmed != null) {
@@ -1905,7 +2101,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> refreshEnvironment() async {
+  Future<void> refreshEnvironment() =>
+      updateProtectedJob(() => _refreshEnvironment());
+  Future<void> _refreshEnvironment() async {
     environmentProcess = await environmentStore.processEntries();
     environmentRuntime = environmentStore.runtimeEntries();
     final user = await environmentStore.readUser();
@@ -1931,7 +2129,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> saveUserVariable() async {
+  Future<void> saveUserVariable() =>
+      updateProtectedJob(() => _saveUserVariable());
+  Future<void> _saveUserVariable() async {
     final session = localFor('variables');
     final key = (session.options['userKey'] ?? '').trim();
     if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]{0,127}$').hasMatch(key)) {
@@ -1948,7 +2148,9 @@ class AppController extends ChangeNotifier {
     scheduleSave();
   }
 
-  Future<void> deleteUserVariable(String key) async {
+  Future<void> deleteUserVariable(String key) =>
+      updateProtectedJob(() => _deleteUserVariable(key));
+  Future<void> _deleteUserVariable(String key) async {
     final values = await environmentStore.readUser();
     values.remove(key);
     await environmentStore.writeUser(values);
@@ -1956,7 +2158,8 @@ class AppController extends ChangeNotifier {
     scheduleSave();
   }
 
-  Future<void> detectRuntimes() async {
+  Future<void> detectRuntimes() => updateProtectedJob(() => _detectRuntimes());
+  Future<void> _detectRuntimes() async {
     runtime.statuses = await runtimeService.detect(
       javaPath: settings.javaPath,
       groovyPath: settings.groovyPath,
@@ -1976,7 +2179,9 @@ class AppController extends ChangeNotifier {
       groovyPath: settings.groovyPath,
       pythonPath: settings.pythonPath,
       nodePath: settings.nodePath);
-  Future<void> runRuntime({PreparedRuntime? confirmed}) async {
+  Future<void> runRuntime({PreparedRuntime? confirmed}) =>
+      updateProtectedJob(() => _runRuntime(confirmed: confirmed));
+  Future<void> _runRuntime({PreparedRuntime? confirmed}) async {
     final session = runtime;
     if (session.running) return;
     if (confirmed == null || !confirmed.matches(prepareRuntime())) {
@@ -2023,7 +2228,8 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> stopRuntime() async {
+  Future<void> stopRuntime() => updateProtectedJob(() => _stopRuntime());
+  Future<void> _stopRuntime() async {
     final id = runtime.requestId;
     runtime.requestId = '';
     runtime.running = false;
@@ -2045,7 +2251,9 @@ class AppController extends ChangeNotifier {
           port: settings.proxyPort,
           username: settings.proxyUsername,
           password: currentProxyPassword));
-  Future<void> translateText({PreparedTranslation? confirmed}) async {
+  Future<void> translateText({PreparedTranslation? confirmed}) =>
+      updateProtectedJob(() => _translateText(confirmed: confirmed));
+  Future<void> _translateText({PreparedTranslation? confirmed}) async {
     final session = translation;
     if (session.translating) return;
     var valid = false;
@@ -2187,7 +2395,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> importImageFiles(List<File> files) async {
+  Future<void> importImageFiles(List<File> files) =>
+      updateProtectedJob(() => _importImageFiles(files));
+  Future<void> _importImageFiles(List<File> files) async {
     if (imageBusy) return;
     if (files.length > 20) {
       imageNotice = 'Choose at most 20 images at once.';
@@ -2214,7 +2424,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> importImageBase64(String value) async {
+  Future<void> importImageBase64(String value) =>
+      updateProtectedJob(() => _importImageBase64(value));
+  Future<void> _importImageBase64(String value) async {
     try {
       if (value.length > ImageLibrary.maxBytes * 2)
         throw const FormatException('Base64 exceeds size limit');
@@ -2252,7 +2464,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> renameCurrentImage() async {
+  Future<void> renameCurrentImage() =>
+      updateProtectedJob(() => _renameCurrentImage());
+  Future<void> _renameCurrentImage() async {
     final current = imageCurrentName,
         next = (localFor('image').options['rename'] ?? '').trim();
     if (current == null || next.isEmpty || imageBusy) return;
@@ -2265,7 +2479,10 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> deleteSelectedImages({List<String>? confirmedNames}) async {
+  Future<void> deleteSelectedImages({List<String>? confirmedNames}) =>
+      updateProtectedJob(
+          () => _deleteSelectedImages(confirmedNames: confirmedNames));
+  Future<void> _deleteSelectedImages({List<String>? confirmedNames}) async {
     // UI supplies the exact frozen selection after explicit confirmation.
     if (confirmedNames == null || confirmedNames.isEmpty || imageBusy) return;
     try {
@@ -2280,7 +2497,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> exportImages(Directory directory) async {
+  Future<void> exportImages(Directory directory) =>
+      updateProtectedJob(() => _exportImages(directory));
+  Future<void> _exportImages(Directory directory) async {
     final frozen = List<String>.of(imageTargets);
     try {
       imageNotice = await imageLibrary.exportTo(frozen, directory);
@@ -2321,6 +2540,14 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> restoreBackup(Directory snapshot) async {
+    if (detachedToolIds.isNotEmpty) {
+      dataNotice = _windowText(
+          '请先合并独立编辑窗口。',
+          'Dock detached editors before restoring a backup.',
+          'バックアップ復元前に編集ウィンドウを戻してください。');
+      notifyListeners();
+      return;
+    }
     if (dataOperationBusy) return;
     dataOperationBusy = true;
     lastRecoveryPath = null;
@@ -2350,7 +2577,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> captureScreenshotToLibrary() async {
+  Future<void> captureScreenshotToLibrary() =>
+      updateProtectedJob(() => _captureScreenshotToLibrary());
+  Future<void> _captureScreenshotToLibrary() async {
     final bytes = await desktopHost.captureScreenRegion();
     if (bytes == null) {
       noteImageDesktopGap(desktopCaps.screenshot
@@ -2377,7 +2606,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> confirmScreenshotDraft({required bool crop}) async {
+  Future<void> confirmScreenshotDraft({required bool crop}) =>
+      updateProtectedJob(() => _confirmScreenshotDraft(crop: crop));
+  Future<void> _confirmScreenshotDraft({required bool crop}) async {
     final draft = screenshotDraft;
     if (draft == null) return;
     try {
@@ -2407,7 +2638,9 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> pickScreenColorInto(String toolId) async {
+  Future<void> pickScreenColorInto(String toolId) =>
+      updateProtectedJob(() => _pickScreenColorInto(toolId));
+  Future<void> _pickScreenColorInto(String toolId) async {
     final color = await desktopHost.pickScreenColor();
     if (color == null) {
       toast = desktopCaps.screenColor
@@ -2421,7 +2654,9 @@ class AppController extends ChangeNotifier {
     });
   }
 
-  Future<void> importClipboardImageToLibrary() async {
+  Future<void> importClipboardImageToLibrary() =>
+      updateProtectedJob(() => _importClipboardImageToLibrary());
+  Future<void> _importClipboardImageToLibrary() async {
     final bytes = await desktopHost.readClipboardImage();
     if (bytes == null || bytes.isEmpty) {
       noteImageDesktopGap(t('image.clipboardEmpty'));
@@ -2458,6 +2693,10 @@ class AppController extends ChangeNotifier {
       );
 
   Future<void> handleNativeCloseRequested() async {
+    if (updateRestartBusy) {
+      cancelUpdateRestart();
+      return;
+    }
     switch (effectiveCloseBehavior) {
       case CloseBehavior.ask:
         closePrompt = true;
@@ -2470,6 +2709,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> confirmClose(CloseDecision decision) async {
+    if (updateRestartBusy) {
+      cancelUpdateRestart();
+      return;
+    }
     closePrompt = false;
     if (decision == CloseDecision.cancel) {
       await desktopHost.performCloseAction('cancel');
@@ -2488,7 +2731,35 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    await persist();
+    if (decision == CloseDecision.quit && _composingEditors.isNotEmpty) {
+      toast = _windowText(
+          '请先完成输入法候选文字。',
+          'Finish the marked IME text before quitting.',
+          '入力中の文字を確定してから終了してください。');
+      notifyListeners();
+      return;
+    }
+    if (decision == CloseDecision.quit && detachedToolIds.isNotEmpty) {
+      for (final id in detachedToolIds.toList()) {
+        unawaited(dockTool(id));
+      }
+      toast = _windowText(
+          '请先完成独立窗口保存，再退出应用。',
+          'Return detached editors before quitting.',
+          '別の編集ウィンドウを戻してから終了してください。');
+      notifyListeners();
+      return;
+    }
+    try {
+      await persist();
+      if (storeError != null || _pauseAutosave)
+        throw StateError('Workspace not saved');
+    } catch (_) {
+      toast = _windowText('保存失败，应用保持打开。', 'Save failed; app remains open.',
+          '保存失敗。アプリは開いたままです。');
+      notifyListeners();
+      return;
+    }
     await desktopHost.performCloseAction(decision.name);
     notifyListeners();
   }
@@ -2582,7 +2853,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> savePreparedImages() async {
+  Future<void> savePreparedImages() =>
+      updateProtectedJob(() => _savePreparedImages());
+  Future<void> _savePreparedImages() async {
     if (imageBusy || imagePrepared.isEmpty) return;
     final frozen = List<PreparedImageVariant>.of(imagePrepared);
     imageBusy = true;
@@ -2620,32 +2893,212 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void detachTool(String id) {
-    if (id == 'mootool') return;
-    toast = t('window.detachUnavailable');
-    notifyListeners();
+  EditorDocument _editorFor(String id) =>
+      id == 'json' ? json.document : note.document;
+  String? _activeDocumentFor(String id) =>
+      id == 'json' ? json.documentId : note.documentId;
+  String _windowText(String zh, String en, String ja) =>
+      switch (settings.language) {
+        AppLanguage.zhCN => zh,
+        AppLanguage.jaJP => ja,
+        _ => en
+      };
+  String _leaseToken() {
+    final random = Random.secure();
+    return List.generate(
+            24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'))
+        .join();
   }
 
-  void dockTool(String id) {
-    final session = id == 'json'
-        ? json.document
-        : id == 'quickNote'
-            ? note.document
-            : draftFor(id);
+  Future<void> detachTool(String id) async {
+    if (id == 'mootool') return;
+    if (_composingEditors.contains(id)) {
+      toast = _windowText(
+          '请先确认输入法候选文字。',
+          'Finish the marked IME text before detaching.',
+          '入力中の文字を確定してから分離してください。');
+      notifyListeners();
+      return;
+    }
+    if (!canDetach(id) || dataOperationBusy || storeError != null) {
+      toast = t('window.detachUnavailable');
+      notifyListeners();
+      return;
+    }
+    if (_detachedLeases.containsKey(id)) {
+      final lease = _detachedLeases[id]!;
+      if (lease.ready) await desktopHost.focusDetached(id, lease.token);
+      return;
+    }
+    final document = _editorFor(id);
+    if (utf8.encode(document.text).length > _detachedLimit) {
+      toast = _windowText(
+          '文档过大，保持在主窗口编辑。',
+          'Document exceeds detached editor limit; keep it in the main window.',
+          '文書が大きすぎるためメインで編集してください。');
+      notifyListeners();
+      return;
+    }
+    final lease =
+        _DetachedLease(id, _leaseToken(), document, _activeDocumentFor(id));
     final begin = coordinator.beginTransfer(TransferRequest(
-      sessionId: id,
-      sourceWindowId: 'detached-$id',
-      targetWindowId: 'main',
-      revision: session.revision,
-      text: session.text,
-      selectionStart: session.selectionStart,
-      selectionEnd: session.selectionEnd,
-      undoDepth: 0,
-    ));
-    if (begin.ok) coordinator.ack(id, 'main', session.revision);
-    detachedToolIds.remove(id);
-    scheduleSave();
+        sessionId: id,
+        sourceWindowId: 'main',
+        targetWindowId: 'detached-$id',
+        revision: document.revision,
+        text: document.text,
+        selectionStart: document.selectionStart,
+        selectionEnd: document.selectionEnd,
+        undoDepth: 0));
+    if (!begin.ok) return;
+    _detachedLeases[id] = lease;
+    detachedToolIds.add(id);
     notifyListeners();
+    lease.startupTimer = Timer(const Duration(seconds: 15), () {
+      if (identical(_detachedLeases[id], lease) && !lease.ready)
+        unawaited(_abortDetached(lease));
+    });
+    try {
+      final payload = <String, Object?>{
+        'id': id,
+        'token': lease.token,
+        'revision': lease.initialRevision,
+        'text': document.text,
+        'selectionStart': document.selectionStart,
+        'selectionEnd': document.selectionEnd,
+        'scrollX': document.scrollX,
+        'scrollY': document.scrollY,
+        'language': settings.language.name,
+        'theme': settings.theme.name,
+        'fontSize':
+            id == 'quickNote' ? settings.noteFontSize : settings.editorFontSize,
+        'style': settings.interfaceStyle.name,
+        'accent': settings.accentColor,
+        'quietTextures': settings.quietTextures,
+        'frostedSurfaces': settings.frostedSurfaces,
+        'wrap': settings.softWrap
+      };
+      if (!await desktopHost.openDetached(payload) &&
+          identical(_detachedLeases[id], lease)) await _abortDetached(lease);
+    } catch (_) {
+      if (identical(_detachedLeases[id], lease)) await _abortDetached(lease);
+    }
+  }
+
+  Future<void> _abortDetached(_DetachedLease lease) async {
+    lease.startupTimer?.cancel();
+    if (!identical(_detachedLeases[lease.id], lease) ||
+        lease.ready ||
+        lease.ending) return;
+    lease.ending = true; // reject readiness while native startup is revoked
+    await desktopHost.abortDetached(lease.id, lease.token);
+    coordinator.abort(lease.id);
+    _detachedLeases.remove(lease.id);
+    detachedToolIds.remove(lease.id);
+    toast = _windowText(
+        '独立窗口未能启动，原会话已保留。',
+        'Detached window did not start; original session retained.',
+        '別ウィンドウ起動失敗。元のセッションは保持。');
+    if (!_closed) notifyListeners();
+  }
+
+  Future<bool> _receiveDetached(Map<String, Object?> event) async {
+    if (_closed || event['id'] is! String || event['token'] is! String)
+      return false;
+    final id = event['id'] as String, lease = _detachedLeases[id];
+    if (lease == null ||
+        lease.token != event['token'] ||
+        !identical(lease.document, _editorFor(id)) ||
+        lease.documentId != _activeDocumentFor(id) ||
+        lease.document.revision != lease.expectedRevision ||
+        dataOperationBusy) return false;
+    final type = event['type'];
+    if (type == 'ready') {
+      if (lease.ready ||
+          lease.ending ||
+          event['revision'] != lease.initialRevision) return false;
+      final ack = coordinator.ack(id, 'detached-$id', lease.initialRevision);
+      if (!ack.ok) return false;
+      lease.ready = true;
+      lease.startupTimer?.cancel();
+      notifyListeners();
+      return true;
+    }
+    if (!lease.ready ||
+        lease.ending ||
+        coordinator.ownerOf(id) != 'detached-$id') return false;
+    if (type == 'edit') {
+      final text = event['text'],
+          start = event['selectionStart'],
+          end = event['selectionEnd'],
+          seq = event['sequence'];
+      if (text is! String ||
+          start is! int ||
+          end is! int ||
+          seq != lease.sequence + 1 ||
+          start < 0 ||
+          end < 0 ||
+          start > text.length ||
+          end > text.length ||
+          utf8.encode(text).length > _detachedLimit) return false;
+      if (text != lease.document.text) {
+        lease.document.apply(text, selectionStart: start, selectionEnd: end);
+      } else {
+        lease.document.restoreView(start: start, end: end);
+      }
+      final sx = event['scrollX'], sy = event['scrollY'];
+      if (sx is num &&
+          sy is num &&
+          sx.isFinite &&
+          sy.isFinite &&
+          sx >= 0 &&
+          sy >= 0) {
+        lease.document.scrollX = sx.toDouble();
+        lease.document.scrollY = sy.toDouble();
+      }
+      lease.expectedRevision = lease.document.revision;
+      lease.sequence++;
+      scheduleSave();
+      notifyListeners();
+      return true;
+    }
+    if (type == 'save' || type == 'close') {
+      if (event['sequence'] != lease.sequence || _pauseAutosave) return false;
+      lease.ending = true;
+      try {
+        await persist();
+        if (storeError != null ||
+            lease.document.revision != lease.expectedRevision) return false;
+        if (type == 'close') {
+          coordinator.forceOwner(id, 'main');
+          _detachedLeases.remove(id);
+          detachedToolIds.remove(id);
+          scheduleSave();
+        }
+        if (!_closed) notifyListeners();
+        return true;
+      } catch (_) {
+        return false;
+      } finally {
+        lease.ending = false;
+      }
+    }
+    return false;
+  }
+
+  Future<void> focusDetachedTool(String id) async {
+    final lease = _detachedLeases[id];
+    if (lease?.ready == true) await desktopHost.focusDetached(id, lease!.token);
+  }
+
+  Future<void> dockTool(String id) async {
+    final lease = _detachedLeases[id];
+    if (lease == null) return;
+    if (!lease.ready) {
+      await _abortDetached(lease);
+      return;
+    }
+    await desktopHost.requestDock(id, lease.token);
   }
 
   void addCustomGroup() {
@@ -2673,14 +3126,17 @@ class AppController extends ChangeNotifier {
 
   Future<GitStatus> jsonGitStatus() => git.status(paths.jsonVaultDir);
 
-  Future<void> initJsonGit() async {
+  Future<void> initJsonGit() => updateProtectedJob(() => _initJsonGit());
+  Future<void> _initJsonGit() async {
     await persist();
     await _exportVaultFiles();
     await git.init(paths.jsonVaultDir);
     notifyListeners();
   }
 
-  Future<void> commitJsonGit(String message) async {
+  Future<void> commitJsonGit(String message) =>
+      updateProtectedJob(() => _commitJsonGit(message));
+  Future<void> _commitJsonGit(String message) async {
     await persist();
     await _exportVaultFiles();
     final owned = [
@@ -2693,7 +3149,142 @@ class AppController extends ChangeNotifier {
 
   Future<GitStatus> noteGitStatus() => git.status(paths.noteVaultDir);
 
+  bool updateRestartBusy = false, updateRestartCommitting = false;
+  bool _restartCancelled = false;
+  UpdateInstallClient? _installClient;
+  int _privateJobs = 0;
+
+  /// Local worker, file dialog/export and credential actions hold a barrier
+  /// even after their view is disposed, until the actual future completes.
+  Future<void> updateProtectedJob(Future<void> Function() operation) async {
+    if (updateRestartBusy || updateTrialMode) return;
+    _privateJobs++;
+    try {
+      await operation();
+    } finally {
+      _privateJobs--;
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  bool get restartTasksIdle =>
+      _privateJobs == 0 &&
+      !_maintenanceRunning &&
+      !_maintenanceFault &&
+      !_checkingUpdate &&
+      updateDownloadStatus != UpdateDownloadStatus.downloading &&
+      !hardwareBusy &&
+      !imageBusy &&
+      !_imageRefreshing &&
+      !dataOperationBusy &&
+      !http.sending &&
+      http.activeRequestId.isEmpty &&
+      !runtime.running &&
+      !translation.translating &&
+      _detachedLeases.isEmpty &&
+      detachedToolIds.isEmpty &&
+      _composingEditors.isEmpty;
+  bool get canRestartToInstall =>
+      Platform.isMacOS &&
+      trustedUpdatesConfigured &&
+      updateService is SignedUpdateService &&
+      updateResult?.download?.packageType == 'app_zip' &&
+      updateResult?.download?.signed == true &&
+      updateLocalPath != null &&
+      updateDownloadStatus == UpdateDownloadStatus.ready &&
+      !updateRestartBusy &&
+      !updateTrialMode;
+  void cancelUpdateRestart() {
+    if (!updateRestartBusy || updateRestartCommitting) return;
+    _restartCancelled = true;
+    _installClient?.cancel();
+    updateNotice =
+        _windowText("正在取消安全重启…", "Cancelling safe restart…", "安全な再起動を中止中…");
+    notifyListeners();
+  }
+
+  /// Only called after the user has explicitly reviewed the restart dialog.
+  Future<void> restartToInstall() async {
+    if (!canRestartToInstall) return;
+    if (!restartTasksIdle) {
+      updateNotice = _windowText(
+          "请先完成输入法候选文字，归回独立窗口并等待本地任务结束。",
+          "Finish marked input, return detached windows, and wait for active jobs.",
+          "入力を確定し、別ウィンドウを戻して処理の終了を待ってください。");
+      notifyListeners();
+      return;
+    }
+    final candidate = updateResult!.download!,
+        latest = updateResult!.latestVersion;
+    final path = updateLocalPath!,
+        service = updateService as SignedUpdateService;
+    updateRestartBusy = true;
+    updateRestartCommitting = false;
+    _restartCancelled = false;
+    updateNotice = _windowText(
+        "保存工作区并重新验证签名包…",
+        "Saving workspace and verifying signed package…",
+        "作業内容を保存し署名済みパッケージを再検証中…");
+    notifyListeners();
+    UpdateInstallSession? session;
+    try {
+      // Explicit persist ignores the transient restart overlay; no other
+      // view may save/edit while this reservation is active.
+      await persist();
+      if (storeError != null || _pauseAutosave || !restartTasksIdle)
+        throw StateError("Workspace not safely ready");
+      if (_restartCancelled) throw StateError("Restart cancelled");
+      final client = UpdateInstallClient(paths, service);
+      _installClient = client;
+      session = await client.prepare(candidate, File(path), latest);
+      if (_restartCancelled || !restartTasksIdle) {
+        await session.abort();
+        throw StateError("Restart cancelled or workspace changed");
+      }
+      await persist();
+      if (storeError != null ||
+          _pauseAutosave ||
+          _restartCancelled ||
+          !restartTasksIdle) {
+        await session.abort();
+        throw StateError("Workspace not safely ready");
+      }
+      updateRestartCommitting = true;
+      notifyListeners();
+      await session.commitAndExitHandoff();
+      // Helper still refuses replacement until exact current PID exits.
+      final quitting = await desktopHost.performCloseAction('quit');
+      if (!quitting)
+        throw StateError("Native quit unavailable; application remains open");
+      // Native termination normally ends this process immediately. If the
+      // OS refuses or stalls, keep edits disabled until the old helper must
+      // have timed out waiting for this exact PID, then restore the UI.
+      await Future<void>.delayed(const Duration(seconds: 32));
+      throw StateError("Restart did not complete; application remains open");
+    } catch (error) {
+      await session?.abort();
+      updateNotice = _restartCancelled
+          ? _windowText("已取消，应用保持打开。", "Cancelled; application remains open.",
+              "中止しました。アプリは開いたままです。")
+          : t("settings.updateError", {"error": "$error"});
+    } finally {
+      updateRestartBusy = false;
+      updateRestartCommitting = false;
+      _installClient = null;
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  bool get trustedUpdatesConfigured => updateService.trustedChannelConfigured;
+  bool _checkingUpdate = false;
   Future<void> checkForUpdates({bool quiet = false}) async {
+    if (updateRestartBusy ||
+        _checkingUpdate ||
+        updateDownloadStatus == UpdateDownloadStatus.downloading) return;
+    _checkingUpdate = true;
+    updateResult = null;
+    updateLocalPath = null;
+    updateDownloadStatus = UpdateDownloadStatus.idle;
     updateNotice = '';
     notifyListeners();
     try {
@@ -2718,27 +3309,37 @@ class AppController extends ChangeNotifier {
         };
       }
       if (result.status == UpdateCheckStatus.available &&
-          result.download != null &&
+          result.download?.signed == true &&
           settings.autoDownloadUpdates) {
         await downloadUpdate();
       }
     } catch (error) {
       updateDownloadStatus = UpdateDownloadStatus.error;
       updateNotice = t('settings.updateError', {'error': '$error'});
+    } finally {
+      _checkingUpdate = false;
     }
-    notifyListeners();
+    if (!_closed) notifyListeners();
   }
 
   Future<void> downloadUpdate() async {
+    if (updateRestartBusy ||
+        updateDownloadStatus == UpdateDownloadStatus.downloading) return;
     final download = updateResult?.download;
-    if (download == null) {
-      updateNotice = t('settings.updateNoAsset');
+    if (download == null || !download.signed || !trustedUpdatesConfigured) {
+      updateNotice = t('settings.updateUnsignedHint');
       notifyListeners();
       return;
     }
     _updateDownloader = UpdateDownloader(
       directory: paths.updatesDir,
-      fetcher: updateBytesFetcher ?? defaultUpdateBytesFetcher,
+      fetcher: updateBytesFetcher,
+      revalidate: (candidate) async {
+        final service = updateService;
+        if (service is! SignedUpdateService)
+          throw const FormatException('Independent update service required');
+        await service.revalidate(candidate, Product.version);
+      },
       opener: updateOpener ?? openLocalPath,
     );
     updateDownloadStatus = UpdateDownloadStatus.downloading;
@@ -2753,7 +3354,7 @@ class AppController extends ChangeNotifier {
       });
       updateLocalPath = file.path;
       updateDownloadStatus = UpdateDownloadStatus.ready;
-      updateNotice = t('settings.updateReadyUnsigned');
+      updateNotice = t('settings.updateReadySigned');
     } on UpdateCancelled {
       updateDownloadStatus = UpdateDownloadStatus.available;
       updateLocalPath = null;
@@ -2772,27 +3373,46 @@ class AppController extends ChangeNotifier {
 
   Future<void> openDownloadedUpdate() async {
     final path = updateLocalPath;
-    if (path == null) {
+    if (path == null ||
+        updateResult?.download?.signed != true ||
+        !trustedUpdatesConfigured) {
       updateNotice = t('settings.updateNotReady');
       notifyListeners();
       return;
     }
-    final opened = await (_updateDownloader ??
-            UpdateDownloader(directory: paths.updatesDir))
-        .openInstaller(File(path));
-    updateNotice =
-        opened ? t('settings.updateOpened') : t('settings.updateOpenFailed');
+    try {
+      final opened = await (_updateDownloader ??
+              UpdateDownloader(
+                  directory: paths.updatesDir,
+                  revalidate: (candidate) async {
+                    final service = updateService;
+                    if (service is! SignedUpdateService)
+                      throw const FormatException(
+                          'Independent update service required');
+                    await service.revalidate(candidate, Product.version);
+                  }))
+          .openInstaller(File(path), expected: updateResult?.download);
+      updateNotice =
+          opened ? t('settings.updateOpened') : t('settings.updateOpenFailed');
+    } catch (error) {
+      updateDownloadStatus = UpdateDownloadStatus.error;
+      updateLocalPath = null;
+      updateNotice = t('settings.updateError', {'error': '$error'});
+    }
     notifyListeners();
   }
 
-  Future<void> initNoteGit() async {
+  Future<void> initNoteGit() => updateProtectedJob(() => _initNoteGit());
+  Future<void> _initNoteGit() async {
     await persist();
     await _exportNoteFiles();
     await git.init(paths.noteVaultDir);
     notifyListeners();
   }
 
-  Future<void> commitNoteGit(String message) async {
+  Future<void> commitNoteGit(String message) =>
+      updateProtectedJob(() => _commitNoteGit(message));
+  Future<void> _commitNoteGit(String message) async {
     await persist();
     await _exportNoteFiles();
     final owned = <String>[];
@@ -2826,6 +3446,15 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _updateMaintenanceTimer?.cancel();
+    for (final lease in _detachedLeases.values) {
+      lease.startupTimer?.cancel();
+    }
+    desktopHost.onDetachedEvent = null;
+    final lock = _workspaceLock;
+    _workspaceLock = null;
+    if (lock != null)
+      unawaited(_writeQueue.catchError((_) {}).then((_) => lock.close()));
     cancelImageTask();
     _saveTimer?.cancel();
     if (http.activeRequestId.isNotEmpty)

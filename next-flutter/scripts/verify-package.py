@@ -11,7 +11,7 @@ import sys
 
 NAME = re.compile(
     r"^MooTool-Next-Flutter-(?P<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)-"
-    r"(?:mac-(?P<mac>arm64|x64)\.dmg|"
+    r"(?:mac-(?P<mac>arm64|x64)\.(?:dmg|zip)|"
     r"win-x64-(?P<win>setup\.exe|portable\.zip)|"
     r"linux-x64\.(?P<linux>AppImage|deb))$"
 )
