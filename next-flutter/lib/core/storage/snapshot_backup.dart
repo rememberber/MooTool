@@ -6,6 +6,7 @@ import '../../app/app_paths.dart';
 import '../../app/product.dart';
 import 'document_vault.dart';
 import '../../features/http/http_session.dart';
+import '../../features/translation/translation_client.dart';
 
 const backupNames = [
   'product.json',
@@ -142,6 +143,8 @@ class SnapshotBackup {
     try {
       final inventory = _Inventory();
       for (final name in backupNames) {
+        if (name == 'environment')
+          continue; // app-local variables may contain secrets
         if (name == 'settings.json' || name == 'workspace.json') {
           final file = File(p.join(source, name));
           if (await FileSystemEntity.type(file.path, followLinks: false) ==
@@ -173,10 +176,43 @@ class SnapshotBackup {
                 ..restore(Map<String, Object?>.from(json['http'] as Map));
               json['http'] = session.toJson(includeLegacy: false);
             }
+            json.remove('privateLegacy');
+            if (json['translation'] is Map) {
+              final session = TranslationSession()
+                ..restore(
+                    Map<String, Object?>.from(json['translation'] as Map));
+              json['translation'] = session.toJson(includeLegacy: false);
+            }
+            bool privateTool(Object? id) => [
+                  'net',
+                  'hardware',
+                  'variables',
+                  'translation',
+                  'java'
+                ].contains('$id'.split(':').first);
+            for (final key in ['drafts', 'locals']) {
+              if (json[key] is Map)
+                json[key] = {
+                  for (final entry in (json[key] as Map).entries)
+                    if (!privateTool(entry.key)) entry.key: entry.value
+                };
+            }
+            if (json['runtime'] is Map) {
+              final saved = json['runtime'] as Map;
+              json['runtime'] = {
+                'privacySchema': 2,
+                'tab': saved['tab'],
+                'javaMode': saved['javaMode']
+              };
+            }
+
             if (json['histories'] is List)
               json['histories'] = [
                 for (final item in json['histories'] as List)
-                  if (item is! Map || item['toolId'] != 'http') item,
+                  if (item is! Map ||
+                      (item['toolId'] != 'http' &&
+                          !privateTool(item['toolId'])))
+                    item,
               ];
           }
           final bytes =
@@ -327,9 +363,10 @@ class SnapshotBackup {
       final moved = <String>[], installed = <String>[], gitMoved = <String>[];
       final available = [
         for (final name in backupNames)
-          if (FileSystemEntity.typeSync(p.join(stage.path, name),
-                  followLinks: false) !=
-              FileSystemEntityType.notFound)
+          if (name != 'environment' &&
+              FileSystemEntity.typeSync(p.join(stage.path, name),
+                      followLinks: false) !=
+                  FileSystemEntityType.notFound)
             name
       ];
       // Preflight the entire publication before moving anything.

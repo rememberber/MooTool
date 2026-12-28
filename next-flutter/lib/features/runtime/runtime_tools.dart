@@ -1,3 +1,4 @@
+import 'dart:convert';
 import '../reformat/reformat_engine.dart';
 
 const runtimeIds = ['java', 'groovy', 'python', 'node'];
@@ -133,38 +134,72 @@ class RuntimeSession {
   String get code => codes[runtime] ?? '';
   set code(String value) => codes[runtime] = value;
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?>? _legacy;
+  bool get hasLegacy => _legacy != null;
+  Object? get legacy => _legacy;
+  Map<String, Object?> toJson({bool includeLegacy = true}) => {
+        'privacySchema': 2,
         'tab': tab,
         'javaMode': javaMode,
-        'codes': codes,
-        'arguments': arguments,
-        'workingDirectories': workingDirectories,
-        'stdout': stdout,
-        'stderr': stderr,
+        if (includeLegacy && _legacy != null) 'frozenLegacy': _legacy,
       };
-
   void restore(Map<String, Object?> json) {
-    tab = json['tab'] as String? ?? 'java';
-    javaMode = json['javaMode'] as String? ?? 'java';
-    final storedCodes = json['codes'];
-    if (storedCodes is Map) {
-      storedCodes.forEach((key, value) {
-        codes['$key'] = '$value';
-      });
-    }
-    final storedArgs = json['arguments'];
-    if (storedArgs is Map) {
-      storedArgs.forEach((key, value) {
-        arguments['$key'] = '$value';
-      });
-    }
-    final storedDirs = json['workingDirectories'];
-    if (storedDirs is Map) {
-      storedDirs.forEach((key, value) {
-        workingDirectories['$key'] = '$value';
-      });
-    }
-    stdout = json['stdout'] as String? ?? '';
-    stderr = json['stderr'] as String? ?? '';
+    tab = ['java', 'python', 'node'].contains(json['tab'])
+        ? json['tab'] as String
+        : 'java';
+    javaMode = ['java', 'groovy'].contains(json['javaMode'])
+        ? json['javaMode'] as String
+        : 'java';
+    codes
+      ..clear()
+      ..addAll(runtimeSamples);
+    arguments
+      ..clear()
+      ..addAll({for (final id in runtimeIds) id: ''});
+    workingDirectories
+      ..clear()
+      ..addAll({for (final id in runtimeIds) id: ''});
+    stdout = '';
+    stderr = '';
+    notice = '';
+    running = false;
+    requestId = '';
+    result = null;
+    _legacy = json['privacySchema'] == 2
+        ? (json['frozenLegacy'] is Map
+            ? Map<String, Object?>.from(json['frozenLegacy'] as Map)
+            : null)
+        : json.isNotEmpty
+            ? Map<String, Object?>.from(jsonDecode(jsonEncode(json)) as Map)
+            : null;
   }
+}
+
+class PreparedRuntime {
+  const PreparedRuntime(
+      {required this.runtime,
+      required this.code,
+      required this.rawArguments,
+      required this.cwd,
+      required this.javaPath,
+      required this.groovyPath,
+      required this.pythonPath,
+      required this.nodePath});
+  final String runtime,
+      code,
+      rawArguments,
+      cwd,
+      javaPath,
+      groovyPath,
+      pythonPath,
+      nodePath;
+  bool matches(PreparedRuntime o) =>
+      runtime == o.runtime &&
+      code == o.code &&
+      rawArguments == o.rawArguments &&
+      cwd == o.cwd &&
+      javaPath == o.javaPath &&
+      groovyPath == o.groovyPath &&
+      pythonPath == o.pythonPath &&
+      nodePath == o.nodePath;
 }

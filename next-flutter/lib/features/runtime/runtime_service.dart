@@ -36,13 +36,35 @@ class RuntimeExecutionService {
   Future<RuntimeStatus> _detect(
       String id, String command, List<String> args) async {
     try {
-      final result = await Process.run(command, args, runInShell: false)
-          .timeout(const Duration(seconds: 3));
-      final output =
-          '${result.stdout}\n${result.stderr}'.trim().split('\n').first;
+      final proc = await Process.start(command, args,
+          runInShell: false,
+          includeParentEnvironment: false,
+          environment: _runtimeEnvironment(Directory.systemTemp.path));
+      final outputBuffer = StringBuffer();
+      int count = 0;
+      Future<void> collect(Stream<List<int>> input) async {
+        await for (final chunk in input) {
+          count += chunk.length;
+          if (count > 65536) {
+            proc.kill(ProcessSignal.sigkill);
+            throw const FormatException('VERSION_LIMIT');
+          }
+          outputBuffer.write(utf8.decode(chunk, allowMalformed: true));
+        }
+      }
+
+      try {
+        await Future.wait(
+                [collect(proc.stdout), collect(proc.stderr), proc.exitCode])
+            .timeout(const Duration(seconds: 3));
+      } finally {
+        proc.kill(ProcessSignal.sigkill);
+      }
+      final exitCode = await proc.exitCode;
+      final output = outputBuffer.toString().trim().split('\n').first;
       return RuntimeStatus(
           id: id,
-          available: result.exitCode == 0 || output.isNotEmpty,
+          available: exitCode == 0 || output.isNotEmpty,
           command: command,
           version: output);
     } catch (_) {
@@ -78,40 +100,52 @@ class RuntimeExecutionService {
       throw const FormatException('Invalid runtime arguments');
     }
     await tempRoot.create(recursive: true);
-    final directory =
-        await Directory(p.join(tempRoot.path, 'run-$requestId')).create();
-    final definition = _definition(runtime, directory.path, code,
-        javaPath: javaPath,
-        groovyPath: groovyPath,
-        pythonPath: pythonPath,
-        nodePath: nodePath);
-    await File(definition.file).writeAsString(code);
-    final cwd = workingDirectory.trim().isEmpty
-        ? directory.path
-        : Directory(workingDirectory.trim()).resolveSymbolicLinksSync();
-    if (!Directory(cwd).existsSync()) {
-      throw const FormatException(
-          'Runtime working directory is not a directory');
-    }
-    final args = [...definition.args, ...arguments];
-    final started = DateTime.now();
-    _cancelled.remove(requestId);
-    _timedOut.remove(requestId);
-    _truncated.remove(requestId);
-    var stdout = '';
-    var stderr = '';
-    var outputBytes = 0;
-    late Process process;
+    if (await FileSystemEntity.type(tempRoot.path, followLinks: false) !=
+        FileSystemEntityType.directory)
+      throw const FormatException('Unsafe runtime temporary root');
+    final directory = await tempRoot.createTemp('run-');
     try {
+      final definition = _definition(runtime, directory.path, code,
+          javaPath: javaPath,
+          groovyPath: groovyPath,
+          pythonPath: pythonPath,
+          nodePath: nodePath);
+      final script = File(definition.file);
+      await script.create(exclusive: true);
+      if (!Platform.isWindows) {
+        final mode = await Process.run('/bin/chmod', ['600', script.path]);
+        if (mode.exitCode != 0)
+          throw const FormatException('Cannot protect runtime script');
+      }
+      await script.writeAsString(code, flush: true);
+      final cwd = workingDirectory.trim().isEmpty
+          ? directory.path
+          : Directory(workingDirectory.trim()).resolveSymbolicLinksSync();
+      if (!Directory(cwd).existsSync()) {
+        throw const FormatException(
+            'Runtime working directory is not a directory');
+      }
+      final args = [...definition.args, ...arguments];
+      final started = DateTime.now();
+      if (_cancelled.contains(requestId)) {
+        throw const FormatException('CANCELLED');
+      }
+      _timedOut.remove(requestId);
+      _truncated.remove(requestId);
+      var stdout = '';
+      var stderr = '';
+      var outputBytes = 0;
+      late Process process;
       process = await Process.start(
         definition.command,
         args,
         workingDirectory: cwd,
-        environment: _runtimeEnvironment(),
+        environment: _runtimeEnvironment(directory.path),
         includeParentEnvironment: false,
         runInShell: false,
       );
       _active[requestId] = process;
+      if (_cancelled.contains(requestId)) await cancel(requestId);
       final timeout =
           Timer(Duration(milliseconds: timeoutMs.clamp(1000, 120000)), () {
         _timedOut.add(requestId);
@@ -143,14 +177,26 @@ class RuntimeExecutionService {
 
       final stdoutDone = Completer<void>();
       final stderrDone = Completer<void>();
-      process.stdout.listen((chunk) => append('stdout', chunk),
-          onDone: stdoutDone.complete, onError: (_) => stdoutDone.complete());
-      process.stderr.listen((chunk) => append('stderr', chunk),
-          onDone: stderrDone.complete, onError: (_) => stderrDone.complete());
+      final stdoutSub = process.stdout.listen(
+          (chunk) => append('stdout', chunk),
+          onDone: stdoutDone.complete,
+          onError: (_) => stdoutDone.complete());
+      final stderrSub = process.stderr.listen(
+          (chunk) => append('stderr', chunk),
+          onDone: stderrDone.complete,
+          onError: (_) => stderrDone.complete());
       process.stdin.close();
       final exitCode = await process.exitCode;
-      timeout.cancel();
-      await Future.wait([stdoutDone.future, stderrDone.future]);
+      try {
+        await Future.wait([stdoutDone.future, stderrDone.future])
+            .timeout(const Duration(seconds: 2));
+      } on TimeoutException {
+        _timedOut.add(requestId);
+        await stdoutSub.cancel();
+        await stderrSub.cancel();
+      } finally {
+        timeout.cancel();
+      }
       return RuntimeExecutionResult(
         requestId: requestId,
         runtime: runtime,
@@ -167,6 +213,9 @@ class RuntimeExecutionService {
       throw FormatException('Unable to start $runtime: ${error.message}');
     } finally {
       _active.remove(requestId);
+      _cancelled.remove(requestId);
+      _timedOut.remove(requestId);
+      _truncated.remove(requestId);
       if (await directory.exists()) {
         await directory.delete(recursive: true);
       }
@@ -179,19 +228,25 @@ class RuntimeExecutionService {
     if (process == null) return false;
     await _killProcessTree(process.pid);
     process.kill(ProcessSignal.sigterm);
-    Future<void>.delayed(const Duration(milliseconds: 1200), () {
-      process.kill(ProcessSignal.sigkill);
-      unawaited(_killProcessTree(process.pid));
-    });
+    process.kill(ProcessSignal.sigkill);
     return true;
   }
 
   Future<void> _killProcessTree(int pid) async {
     if (Platform.isWindows) {
-      await Process.run('taskkill', ['/T', '/F', '/PID', '$pid']);
+      await Process.run(
+          '${Platform.environment['SystemRoot'] ?? r'C:\Windows'}${r'\System32\taskkill.exe'}',
+          ['/T', '/F', '/PID', '$pid'],
+          includeParentEnvironment: false,
+          environment: {
+            if (Platform.environment['SystemRoot'] != null)
+              'SystemRoot': Platform.environment['SystemRoot']!
+          });
       return;
     }
-    final children = await Process.run('pgrep', ['-P', '$pid']);
+    final children = await Process.run('/usr/bin/pgrep', ['-P', '$pid'],
+        includeParentEnvironment: false,
+        environment: {'LANG': 'C', 'PATH': '/usr/bin:/bin'});
     for (final line in '${children.stdout}'.split(RegExp(r'\s+'))) {
       final child = int.tryParse(line.trim());
       if (child != null && child > 1) {
@@ -246,24 +301,25 @@ class RuntimeExecutionService {
     );
   }
 
-  Map<String, String> _runtimeEnvironment() {
+  Map<String, String> _runtimeEnvironment(String temporary) {
     const allowed = [
-      'PATH',
-      'HOME',
-      'USERPROFILE',
-      'TMPDIR',
-      'TMP',
-      'TEMP',
       'SystemRoot',
       'WINDIR',
       'LANG',
       'LC_ALL',
       'JAVA_HOME',
-      'GROOVY_HOME',
+      'GROOVY_HOME'
     ];
     return {
       for (final key in allowed)
-        if (Platform.environment[key] != null) key: Platform.environment[key]!
+        if (Platform.environment[key] != null) key: Platform.environment[key]!,
+      'PATH': Platform.isWindows
+          ? r'C:\Windows\System32;C:\Windows'
+          : '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+      if (Platform.isWindows) 'USERPROFILE': temporary else 'HOME': temporary,
+      'TMPDIR': temporary,
+      'TMP': temporary,
+      'TEMP': temporary,
     };
   }
 }

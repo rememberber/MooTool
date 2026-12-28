@@ -7,8 +7,8 @@ class Product {
   static const macosAppName = 'MooTool Next Flutter.app';
   static const executableMacWin = 'MooToolNextFlutter';
   static const executableLinux = 'mootool-next-flutter';
-  static const version = '0.3.0';
-  static const buildNumber = 3;
+  static const version = '0.4.0';
+  static const buildNumber = 4;
   static const schemaVersion = 1;
   static const tagPrefix = 'next-flutter-v';
 }

@@ -375,9 +375,9 @@ class _HttpToolPageState extends State<HttpToolPage> {
         tr('复制含实际值的 cURL？', 'Copy cURL with actual values?',
             '実際の値を含む cURL をコピーしますか？'),
         tr(
-            '命令可能含认证、Cookie、查询与正文。剪贴板可被其他软件访问。',
-            'This command may contain credentials, cookies, query values and body. Other software can access the clipboard.',
-            '認証情報、Cookie、クエリ、本文が含まれる場合があります。クリップボードは他のソフトウェアから参照可能です。'),
+            '命令可能含手动输入的认证、Cookie、查询与正文，不导出钥匙串或代理凭据；外部终端的代理规则可能不同。剪贴板可被其他软件访问。',
+            'This command may contain manually entered credentials, cookies, query values and body. Keychain and proxy credentials are not exported; your shell may use a different proxy. Other software can access the clipboard.',
+            '手入力した認証情報、Cookie、クエリ、本文を含む場合があります。Keychain とプロキシ認証は含めず、シェルのプロキシは異なる場合があります。クリップボードは他ソフトから参照可能です。'),
         action: tr('复制', 'Copy', 'コピー'))) {
       await Clipboard.setData(ClipboardData(text: command));
       c.toast = c.t('json.action.copied');

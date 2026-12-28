@@ -71,7 +71,7 @@ void main() {
     first.localFor('variables').options['userValue'] = 'ok';
     await first.saveUserVariable();
     first.runtime.tab = 'python';
-    first.runtime.code = 'print(40 + 2)';
+    first.runtime.code = 'print("private-fixture-123")';
     first.translation.source = 'hello';
     first.translation.targetLang = 'zh-CN';
     await first.persist();
@@ -81,12 +81,13 @@ void main() {
     await second.load();
     await second.refreshEnvironment();
     expect(
-        second.environmentUser
-            .any((item) => item.key == 'FLUTTER_P5' && item.value == 'ok'),
+        second.environmentUser.any(
+            (item) => item.key == 'FLUTTER_P5' && item.value == '[hidden]'),
         isTrue);
     expect(second.runtime.tab, 'python');
-    expect(second.runtime.code, 'print(40 + 2)');
-    expect(second.translation.source, 'hello');
+    expect(await second.revealEnvironmentValue('user', 'FLUTTER_P5'), 'ok');
+    expect(second.runtime.code, isNot('print("private-fixture-123")'));
+    expect(second.translation.source, isEmpty);
     expect(File('${root.path}/environment/user.json').readAsStringSync(),
         contains('FLUTTER_P5'));
   });
@@ -161,7 +162,9 @@ void main() {
     expect(calls, 1);
   });
 
-  test('WHOIS rejects invalid targets and follows IANA referral', () async {
+  test(
+      'WHOIS rejects invalid targets and requires separate IANA referral review',
+      () async {
     expect(() => normalizeWhoisTarget(''), throwsA(isA<FormatException>()));
     expect(() => normalizeWhoisTarget('bad host'),
         throwsA(isA<FormatException>()));
@@ -172,9 +175,9 @@ void main() {
       if (server == 'whois.iana.org') return 'refer: whois.example.net\n';
       return 'Domain Name: EXAMPLE.COM';
     });
-    expect(
-        calls, ['whois.iana.org:example.com', 'whois.example.net:example.com']);
-    expect(result, contains('EXAMPLE.COM'));
+    expect(calls, ['whois.iana.org:example.com']);
+    expect(reviewedWhoisReferral(result), 'whois.example.net');
+    expect(reviewedWhoisReferral('refer: 127.0.0.1'), isNull);
   });
 
   test('system info reports the current platform and does not invent CPU %',

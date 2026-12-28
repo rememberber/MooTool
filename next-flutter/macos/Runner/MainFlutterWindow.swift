@@ -105,6 +105,13 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         return
       }
       switch call.method {
+      case "readSystemHosts":
+        // Read only after an explicit UI request. Isolated preview bundles and
+        // profiles may not read this real system record.
+        guard Bundle.main.bundleIdentifier=="com.rememberber.mootool.next.flutter",
+              !CommandLine.arguments.contains(where:{$0=="--data-dir" || $0.hasPrefix("--data-dir=")})
+        else{result(FlutterError(code:"HOSTS_UNAVAILABLE",message:"System hosts unavailable in isolation",details:nil));return}
+        do{result(try self.readHosts())}catch{result(FlutterError(code:"HOSTS_READ_FAILED",message:"Cannot read system hosts",details:nil))}
       case "credentialWrite", "credentialRead", "credentialDelete":
         self.credential(call, result)
       case "capabilities":
@@ -145,6 +152,25 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private func readHosts() throws -> String {
+    let fd=open("/private/etc/hosts",O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)
+    guard fd>=0 else{throw NSError(domain:"MooToolHosts",code:1)}
+    let file=FileHandle(fileDescriptor:fd,closeOnDealloc:true);defer{try? file.close()}
+    var before=stat(),after=stat()
+    guard fstat(fd,&before)==0,before.st_mode&S_IFMT==S_IFREG,before.st_size>=0,before.st_size<=512*1024
+    else{throw NSError(domain:"MooToolHosts",code:2)}
+    var data=Data()
+    while data.count<=Int(before.st_size){
+      guard let chunk=try file.read(upToCount:min(65536,Int(before.st_size)+1-data.count)),!chunk.isEmpty else{break}
+      data.append(chunk)
+      if data.count>Int(before.st_size){throw NSError(domain:"MooToolHosts",code:3)}
+    }
+    guard fstat(fd,&after)==0,before.st_dev==after.st_dev,before.st_ino==after.st_ino,before.st_size==after.st_size,
+      before.st_mtimespec.tv_sec==after.st_mtimespec.tv_sec,before.st_mtimespec.tv_nsec==after.st_mtimespec.tv_nsec,
+      data.count==Int(before.st_size),let text=String(data:data,encoding:.utf8)else{throw NSError(domain:"MooToolHosts",code:4)}
+    return text
   }
 
   /// Fixed service and account namespace, never run in an isolated preview.

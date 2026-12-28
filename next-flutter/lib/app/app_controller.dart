@@ -196,8 +196,10 @@ class AppController extends ChangeNotifier {
   AppController(this.paths,
       {DesktopHost? desktopHost,
       UpdateService? updateService,
-      CredentialStore? credentialStore})
-      : credentials = credentialStore ?? UnavailableCredentialStore(),
+      CredentialStore? credentialStore,
+      TranslationClient? translationClient})
+      : translationClient = translationClient ?? TranslationClient(),
+        credentials = credentialStore ?? UnavailableCredentialStore(),
         desktopHost = desktopHost ?? ChannelDesktopHost(),
         updateService = updateService ?? UpdateService() {
     this.desktopHost.onCloseRequested = () {
@@ -253,7 +255,23 @@ class AppController extends ChangeNotifier {
   final HostSession host = HostSession();
   final RuntimeSession runtime = RuntimeSession();
   final TranslationSession translation = TranslationSession();
-  final TranslationClient translationClient = TranslationClient();
+  final TranslationClient translationClient;
+  final Map<String, Object?> _privateLegacy = {};
+  static bool _privateTool(String id) => [
+        'net',
+        'hardware',
+        'variables',
+        'translation',
+        'java'
+      ].contains(id.split(':').first);
+  bool get hasPrivateLegacy =>
+      _privateLegacy.isNotEmpty || translation.hasLegacy || runtime.hasLegacy;
+  String exportPrivateLegacy() => const JsonEncoder.withIndent('  ').convert({
+        'legacy': _privateLegacy,
+        if (translation.hasLegacy)
+          'translation': jsonDecode(translation.exportLegacy()),
+        if (runtime.hasLegacy) 'runtime': runtime.legacy,
+      });
   late final EnvironmentStore environmentStore =
       EnvironmentStore(File('${paths.dataRoot.path}/environment/user.json'));
   late final RuntimeExecutionService runtimeService =
@@ -262,6 +280,8 @@ class AppController extends ChangeNotifier {
   List<EnvironmentEntry> environmentRuntime = [];
   List<EnvironmentEntry> environmentUser = [];
   HardwareSnapshot? hardwareSnapshot;
+  bool hardwareBusy = false;
+  int _hardwareGeneration = 0;
   final MessageBoardSession messageBoard = MessageBoardSession();
   final PdfSession pdf = PdfSession();
   late final ImageLibrary imageLibrary = ImageLibrary(paths.imagesDir);
@@ -393,6 +413,10 @@ class AppController extends ChangeNotifier {
   }
 
   void _restoreWorkspace(Map<String, Object?> workspace) {
+    _privateLegacy.clear();
+    if (workspace['privateLegacy'] is Map)
+      _privateLegacy
+          .addAll(Map<String, Object?>.from(workspace['privateLegacy'] as Map));
     _jsonEditors.clear();
     drafts.clear();
     locals.clear();
@@ -413,11 +437,15 @@ class AppController extends ChangeNotifier {
         workspace['http'] is Map ? workspace['http'] as Map : const {}));
     if (workspace['host'] is Map)
       host.restore(Map<String, Object?>.from(workspace['host'] as Map));
-    if (workspace['runtime'] is Map)
-      runtime.restore(Map<String, Object?>.from(workspace['runtime'] as Map));
-    if (workspace['translation'] is Map)
-      translation
-          .restore(Map<String, Object?>.from(workspace['translation'] as Map));
+    if (runtime.requestId.isNotEmpty)
+      unawaited(runtimeService.cancel(runtime.requestId));
+    runtime.restore(Map<String, Object?>.from(
+        workspace['runtime'] is Map ? workspace['runtime'] as Map : const {}));
+    translationClient.cancel(translation.requestId);
+    translation.restore(Map<String, Object?>.from(
+        workspace['translation'] is Map
+            ? workspace['translation'] as Map
+            : const {}));
     if (workspace['messageBoard'] is Map)
       messageBoard
           .restore(Map<String, Object?>.from(workspace['messageBoard'] as Map));
@@ -436,14 +464,36 @@ class AppController extends ChangeNotifier {
       ..clear()
       ..addAll([
         for (final item in workspace['histories'] as List? ?? const [])
-          if (item is Map && item['toolId'] != 'http')
+          if (item is Map &&
+              item['toolId'] != 'http' &&
+              !_privateTool('${item['toolId']}'))
             HistoryRecord.fromJson(Map<String, Object?>.from(item)),
       ]);
     http.preserveLegacyHistory((workspace['histories'] as List? ?? const [])
         .where((item) => item is Map && item['toolId'] == 'http'));
+    final privateHistory = (workspace['histories'] as List? ?? const [])
+        .where((item) => item is Map && _privateTool('${item['toolId']}'))
+        .toList();
+    if (privateHistory.isNotEmpty)
+      _privateLegacy['histories'] = [
+        if (_privateLegacy['histories'] is List)
+          ..._privateLegacy['histories'] as List,
+        ...privateHistory
+      ];
+    drafts.removeWhere((id, _) => _privateTool(id));
+    locals.removeWhere((id, _) => _privateTool(id));
     if (workspace['drafts'] is Map) {
       final raw = Map<String, Object?>.from(workspace['drafts'] as Map);
       raw.forEach((id, value) {
+        if (_privateTool(id)) {
+          final old = _privateLegacy['drafts'];
+          _privateLegacy['drafts'] = {
+            if (old is Map) ...old,
+            if (old != null && old is! Map) 'unparsed': old,
+            id: value
+          };
+          return;
+        }
         if (value is Map) {
           drafts[id] =
               EditorDocument(id: id, text: value['text'] as String? ?? '');
@@ -453,6 +503,15 @@ class AppController extends ChangeNotifier {
     if (workspace['locals'] is Map) {
       final raw = Map<String, Object?>.from(workspace['locals'] as Map);
       raw.forEach((id, value) {
+        if (_privateTool(id)) {
+          final old = _privateLegacy['locals'];
+          _privateLegacy['locals'] = {
+            if (old is Map) ...old,
+            if (old != null && old is! Map) 'unparsed': old,
+            id: value
+          };
+          return;
+        }
         if (value is Map) {
           locals[id] = LocalSession.fromJson(Map<String, Object?>.from(value));
         }
@@ -487,13 +546,18 @@ class AppController extends ChangeNotifier {
         'vault': vault.toJson(),
         'jsonVaultPrefs': jsonVaultPrefs.toJson(),
         'noteVaultPrefs': noteVaultPrefs.toJson(),
-        'histories': [for (final item in histories.take(100)) item.toJson()],
+        if (_privateLegacy.isNotEmpty) 'privateLegacy': _privateLegacy,
+        'histories': [
+          for (final item in histories.take(100))
+            if (!_privateTool(item.toolId)) item.toJson()
+        ],
         'drafts': {
           for (final entry in drafts.entries)
-            entry.key: {'text': entry.value.text},
+            if (!_privateTool(entry.key)) entry.key: {'text': entry.value.text},
         },
         'locals': {
-          for (final entry in locals.entries) entry.key: entry.value.toJson(),
+          for (final entry in locals.entries)
+            if (!_privateTool(entry.key)) entry.key: entry.value.toJson(),
         },
         'favorites': [for (final item in favorites) item.toJson()],
         'detachedToolIds': detachedToolIds.toList(),
@@ -600,15 +664,6 @@ class AppController extends ChangeNotifier {
     }
     if (id != 'messageBoard' && messageBoard.presenting) {
       unawaited(setMessageBoardPresenting(false));
-    }
-    if (id == 'java' && runtime.statuses.isEmpty) {
-      unawaited(detectRuntimes());
-    }
-    if (id == 'hardware' && hardwareSnapshot == null) {
-      unawaited(refreshHardware());
-    }
-    if (id == 'variables' && environmentProcess.isEmpty) {
-      unawaited(refreshEnvironment());
     }
     if (id == 'image' && imageAssets.isEmpty) {
       unawaited(refreshImages());
@@ -722,6 +777,7 @@ class AppController extends ChangeNotifier {
       required String title,
       required String input,
       required String output}) {
+    if (_privateTool(toolId) || toolId == 'http') return;
     histories.insert(
         0,
         HistoryRecord(
@@ -1805,10 +1861,17 @@ class AppController extends ChangeNotifier {
     final user = await environmentStore.readUser();
     environmentUser = [
       for (final entry in user.entries)
-        EnvironmentEntry(key: entry.key, value: entry.value, scope: 'user')
+        EnvironmentEntry(key: entry.key, value: '[hidden]', scope: 'user')
     ]..sort((a, b) => a.key.compareTo(b.key));
     if (_closed) return;
     notifyListeners();
+  }
+
+  Future<String?> revealEnvironmentValue(String scope, String key) async {
+    if (scope == 'process') return environmentStore.processValue(key);
+    if (scope == 'runtime') return environmentStore.runtimeValue(key);
+    if (scope == 'user') return (await environmentStore.readUser())[key];
+    return null;
   }
 
   void editUserVariable(String key, String value) {
@@ -1821,7 +1884,7 @@ class AppController extends ChangeNotifier {
   Future<void> saveUserVariable() async {
     final session = localFor('variables');
     final key = (session.options['userKey'] ?? '').trim();
-    if (key.isEmpty || key.contains('\u0000') || key.contains('=')) {
+    if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]{0,127}$').hasMatch(key)) {
       session.notice = t('variables.invalidKey');
       notifyListeners();
       return;
@@ -1829,6 +1892,8 @@ class AppController extends ChangeNotifier {
     final values = await environmentStore.readUser();
     values[key] = session.options['userValue'] ?? '';
     await environmentStore.writeUser(values);
+    session.options['userValue'] = '';
+    session.options['userKey'] = '';
     await refreshEnvironment();
     scheduleSave();
   }
@@ -1852,109 +1917,128 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> runRuntime() async {
+  PreparedRuntime prepareRuntime() => PreparedRuntime(
+      runtime: runtime.runtime,
+      code: runtime.code,
+      rawArguments: runtime.arguments[runtime.runtime] ?? '',
+      cwd: runtime.workingDirectories[runtime.runtime] ?? '',
+      javaPath: settings.javaPath,
+      groovyPath: settings.groovyPath,
+      pythonPath: settings.pythonPath,
+      nodePath: settings.nodePath);
+  Future<void> runRuntime({PreparedRuntime? confirmed}) async {
     final session = runtime;
-    final requestId =
-        'run-${DateTime.now().millisecondsSinceEpoch}-${session.runtime}';
-    session.requestId = requestId;
+    if (session.running) return;
+    if (confirmed == null || !confirmed.matches(prepareRuntime())) {
+      session.notice = 'REVIEW_REQUIRED';
+      notifyListeners();
+      return;
+    }
+    final id =
+        'run-${DateTime.now().microsecondsSinceEpoch}-${confirmed.runtime}';
+    session.requestId = id;
     session.running = true;
     session.notice = '';
     session.stdout = '';
     session.stderr = '';
+    session.result = null;
     notifyListeners();
     try {
-      final args =
-          parseRuntimeArguments(session.arguments[session.runtime] ?? '');
       final result = await runtimeService.run(
-        requestId: requestId,
-        runtime: session.runtime,
-        code: session.code,
-        arguments: args,
-        workingDirectory: session.workingDirectories[session.runtime] ?? '',
-        javaPath: settings.javaPath,
-        groovyPath: settings.groovyPath,
-        pythonPath: settings.pythonPath,
-        nodePath: settings.nodePath,
-      );
-      if (session.requestId != requestId) return;
+          requestId: id,
+          runtime: confirmed.runtime,
+          code: confirmed.code,
+          arguments: parseRuntimeArguments(confirmed.rawArguments),
+          workingDirectory: confirmed.cwd,
+          javaPath: confirmed.javaPath,
+          groovyPath: confirmed.groovyPath,
+          pythonPath: confirmed.pythonPath,
+          nodePath: confirmed.nodePath);
+      if (session.requestId != id || _closed) return;
       session.result = result;
       session.stdout = result.stdout;
       session.stderr = result.stderr;
-      if (result.timedOut ||
-          result.cancelled ||
-          result.truncated ||
-          result.exitCode != 0) {
-        session.notice = [
-          if (result.timedOut) 'TIMEOUT',
-          if (result.cancelled) 'CANCELLED',
-          if (result.truncated) 'TRUNCATED',
-          if (result.exitCode != 0) 'exit ${result.exitCode}',
-        ].join(' ');
-      }
-      recordToolHistory(
-          toolId: 'java',
-          title: '${session.runtime} ${result.exitCode}',
-          input: session.code,
-          output: '${result.stdout}\n${result.stderr}');
-    } catch (error) {
-      if (session.requestId == requestId) {
-        session.notice = error.toString();
-      }
+      session.notice = [
+        if (result.timedOut) 'TIMEOUT',
+        if (result.cancelled) 'CANCELLED',
+        if (result.truncated) 'TRUNCATED',
+        if (result.exitCode != 0) 'exit ${result.exitCode}'
+      ].join(' ');
+    } catch (_) {
+      if (session.requestId == id && !_closed)
+        session.notice = 'RUNTIME_FAILED';
     } finally {
-      if (session.requestId == requestId) session.running = false;
-      if (!_closed) {
-        scheduleSave();
-        notifyListeners();
-      }
+      if (session.requestId == id) session.running = false;
+      if (!_closed) notifyListeners();
     }
   }
 
   Future<void> stopRuntime() async {
-    await runtimeService.cancel(runtime.requestId);
+    final id = runtime.requestId;
     runtime.requestId = '';
     runtime.running = false;
-    runtime.notice = 'CANCELLED';
-    notifyListeners();
+    await runtimeService.cancel(id);
+    if (runtime.requestId.isEmpty && !_closed) {
+      runtime.notice = 'CANCELLED';
+      notifyListeners();
+    }
   }
 
-  Future<void> translateText() async {
+  PreparedTranslation prepareTranslation() => PreparedTranslation(
+      text: translation.source,
+      sourceLang: translation.sourceLang,
+      targetLang: translation.targetLang,
+      timeoutMs: settings.translationTimeoutMs,
+      proxy: HttpProxyConfig(
+          enabled: settings.proxyEnabled,
+          host: settings.proxyHost,
+          port: settings.proxyPort,
+          username: settings.proxyUsername,
+          password: currentProxyPassword));
+  Future<void> translateText({PreparedTranslation? confirmed}) async {
     final session = translation;
-    final requestId = 'tr-${DateTime.now().millisecondsSinceEpoch}';
-    session.requestId = requestId;
+    if (session.translating) return;
+    var valid = false;
+    if (confirmed != null) {
+      try {
+        valid = confirmed.matches(prepareTranslation());
+      } catch (_) {}
+    }
+    if (!valid || confirmed == null) {
+      session.notice = 'REVIEW_REQUIRED';
+      notifyListeners();
+      return;
+    }
+    final id = 'tr-${DateTime.now().microsecondsSinceEpoch}';
+    session.requestId = id;
     session.translating = true;
     session.notice = '';
+    session.target = '';
     notifyListeners();
     try {
       final result = await translationClient.translate(
-        requestId: requestId,
-        text: session.source,
-        sourceLang: session.sourceLang,
-        targetLang: session.targetLang,
-        timeoutMs: settings.translationTimeoutMs,
-      );
-      if (session.requestId != requestId) return;
+          requestId: id,
+          text: confirmed.text,
+          sourceLang: confirmed.sourceLang,
+          targetLang: confirmed.targetLang,
+          timeoutMs: confirmed.timeoutMs,
+          proxy: confirmed.proxy);
+      if (session.requestId != id || _closed) return;
+      if (session.source != confirmed.text ||
+          session.sourceLang != confirmed.sourceLang ||
+          session.targetLang != confirmed.targetLang) {
+        session.notice = 'STALE_RESULT';
+        return;
+      }
       session.target = result.text;
       session.provider = result.provider;
-      session.history.insert(0, {
-        'source': session.source,
-        'target': result.text,
-        'from': session.sourceLang,
-        'to': session.targetLang,
-      });
-      if (session.history.length > 50) {
-        session.history.removeRange(50, session.history.length);
-      }
-    } catch (error) {
-      if (session.requestId == requestId) {
-        session.notice = error.toString();
-        session.target = '';
-      }
+    } catch (e) {
+      if (session.requestId == id && !_closed)
+        session.notice =
+            e is FormatException ? e.message.toString() : 'TRANSLATION_FAILED';
     } finally {
-      if (session.requestId == requestId) session.translating = false;
-      if (!_closed) {
-        scheduleSave();
-        notifyListeners();
-      }
+      if (session.requestId == id) session.translating = false;
+      if (!_closed) notifyListeners();
     }
   }
 
@@ -1966,9 +2050,29 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> refreshHardware() async {
-    hardwareSnapshot = await collectSystemInfo();
-    if (_closed) return;
+  Future<void> refreshHardware({bool includeIdentities = false}) async {
+    final token = ++_hardwareGeneration;
+    hardwareBusy = true;
+    hardwareSnapshot = null;
+    notifyListeners();
+    try {
+      final result =
+          await collectSystemInfo(includeIdentities: includeIdentities)
+              .timeout(const Duration(seconds: 8));
+      if (!_closed && token == _hardwareGeneration) hardwareSnapshot = result;
+    } catch (_) {
+    } finally {
+      if (!_closed && token == _hardwareGeneration) {
+        hardwareBusy = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void clearHardware() {
+    _hardwareGeneration++;
+    hardwareSnapshot = null;
+    hardwareBusy = false;
     notifyListeners();
   }
 
@@ -2627,6 +2731,9 @@ class AppController extends ChangeNotifier {
       httpSender.cancel(http.activeRequestId);
     http.activeRequestId = '';
     http.sending = false;
+    translationClient.cancel(translation.requestId);
+    if (runtime.requestId.isNotEmpty)
+      unawaited(runtimeService.cancel(runtime.requestId));
     super.dispose();
   }
 }

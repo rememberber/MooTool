@@ -12,6 +12,7 @@ import 'package:mootool_next_flutter/app/settings.dart';
 import 'package:mootool_next_flutter/core/desktop/desktop_host.dart';
 import 'package:mootool_next_flutter/main.dart';
 import 'package:mootool_next_flutter/features/http/http_models.dart';
+import 'package:mootool_next_flutter/features/host/host_session.dart';
 
 void main() {
   final output = Platform.environment['MOOTOOL_STUDIO_CAPTURE_DIR'];
@@ -63,7 +64,13 @@ void main() {
           'diff',
           'reformat',
           'config',
-          'http'
+          'http',
+          'host',
+          'net',
+          'hardware',
+          'variables',
+          'translation',
+          'java'
         ]) {
           controller.activeToolId = 'mootool';
           controller.closeOverlays();
@@ -89,6 +96,24 @@ void main() {
                 'server {listen 8080; location / {return 200 "hello";}}';
             controller.localFor('reformat').right =
                 'server {\n  listen 8080;\n  location / {\n    return 200 "hello";\n  }\n}';
+          }
+          if (['host', 'net', 'hardware', 'variables', 'translation', 'java']
+              .contains(route)) {
+            controller.activeToolId = route;
+            if (route == 'host') {
+              controller.host.profiles
+                ..clear()
+                ..add(HostProfile(
+                    id: 'synthetic',
+                    name: 'Local test',
+                    content:
+                        '127.0.0.1 localhost\n::1 localhost\n192.0.2.20 example.invalid'));
+              controller.host.selectedId = 'synthetic';
+            }
+            if (route == 'translation')
+              controller.translation.source =
+                  'A quiet workspace for local tools.';
+            if (route == 'java') controller.runtime.tab = 'python';
           }
           if (route == 'http') {
             controller.activeToolId = 'http';

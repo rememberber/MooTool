@@ -743,6 +743,68 @@ class SettingsPage extends StatelessWidget {
             ),
           ],
         ),
+        if (controller.hasPrivateLegacy) ...[
+          const SizedBox(height: 10),
+          Text(studioText(
+              controller.settings.language,
+              '旧私密工具内容已冻结，不自动打开或备份。',
+              'Old private tool data is frozen, not automatically opened or backed up.',
+              '旧プライベートツールのデータは固定され、自動で開いたりバックアップしたりしません。')),
+          CompactButton(
+              label: studioText(controller.settings.language, '另存旧工具会话',
+                  'Export old private sessions', '旧セッションを書出'),
+              onPressed: () async {
+                final frozen = controller.exportPrivateLegacy();
+                final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                            title: Text(studioText(
+                                controller.settings.language,
+                                '另存含隐私的旧会话？',
+                                'Export old private sessions?',
+                                '旧プライベートセッションを書き出しますか？')),
+                            content: Text(studioText(
+                                controller.settings.language,
+                                '可能含旧代码、请求、翻译、诊断或变量值。仅另存明确选择的新本地文件。',
+                                'May contain old code, translation, diagnostics or variable values. Saves only to a new local file you choose.',
+                                '旧コード・翻訳・診断・変数値を含む可能性があります。選んだ新規ローカルファイルにのみ保存します。')),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: Text(controller.t('common.cancel'))),
+                              FilledButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: Text(controller.t('common.confirm')))
+                            ]));
+                if (ok != true || !context.mounted) return;
+                final selected = await getSaveLocation(
+                    suggestedName: 'MooTool-private-legacy.json');
+                if (selected == null) return;
+                try {
+                  final file = File(selected.path);
+                  await file.create(exclusive: true);
+                  if (!Platform.isWindows) {
+                    final mode =
+                        await Process.run('/bin/chmod', ['600', file.path]);
+                    if (mode.exitCode != 0)
+                      throw const FormatException('Permission failed');
+                  }
+                  await file.writeAsString(frozen, flush: true);
+                  controller.dataNotice = studioText(
+                      controller.settings.language,
+                      '已保存新副本',
+                      'New copy saved',
+                      '新規コピーを保存');
+                } catch (_) {
+                  controller.dataNotice = studioText(
+                      controller.settings.language,
+                      '请选择新文件名',
+                      'Choose a new filename',
+                      '新しいファイル名を選択');
+                }
+                controller.refresh();
+              }),
+        ],
         if (controller.lastBackupPath != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
