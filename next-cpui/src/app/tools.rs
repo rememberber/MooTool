@@ -16,7 +16,13 @@ impl Moo {
             "MooTool CPUI 実験版。ローカル処理、HTTP/DNS は明示操作のみ。",
         ))
         .muted();
-        let columns = if ui.available_width() >= 820.0 { 3 } else { 2 };
+        let columns = if ui.available_width() >= 820.0 {
+            3
+        } else if ui.available_width() >= 530.0 {
+            2
+        } else {
+            1
+        };
         ui.grid_cols(columns).gap(12).children(|ui| {
             for tool in TOOLS.into_iter().skip(1) {
                 ui.key(tool.key(), |ui| {
@@ -26,8 +32,16 @@ impl Moo {
                             ui.heading(tool.name(l));
                         });
                         ui.text(tool.description(l)).muted();
+                        let availability = tool.availability(l);
+                        if let Some(status) = availability {
+                            ui.badge(status);
+                        }
                         if ui
-                            .button(tr(l, "打开工具", "Open tool", "開く"))
+                            .button(if availability.is_some() {
+                                tr(l, "查看支持范围", "View support", "対応範囲を見る")
+                            } else {
+                                tr(l, "打开工具", "Open tool", "開く")
+                            })
                             .outline()
                             .w_fill()
                             .clicked()
@@ -40,7 +54,7 @@ impl Moo {
         });
         ui.card().children(|ui|{
             ui.heading(tr(l,"实验版本说明","Experimental edition","実験版について"));
-            ui.text(tr(l,"这个版本与 Classic / Electron / Tauri 完全独立，不自动读取旧版数据。已支持常用开发工具、快捷搜索与多份笔记；独立签名更新将在验证后加入。","This edition is independent of Classic, Electron and Tauri. It never reads prior editions automatically. Includes local developer tools, quick navigation and multiple notes; a separate signed updater is planned.","Classic / Electron / Tauri とは完全に独立しています。ローカルツールと複数ノートに対応。署名付き更新は今後の予定です。")).muted();
+            ui.text(tr(l,"这个版本与 Classic / Electron / Tauri 完全独立，可明确选择只读迁移并创建副本。部分系统工具有平台限制；自动更新需独立受信签名源，实验源码暂未开放。","Independent of Classic, Electron and Tauri. Explicit read-only migration creates a separate copy. Some system tools are platform-specific; the signed update feed is disabled in experimental source.","Classic / Electron / Tauri とは独立。明示的な読み取り専用移行で別コピーを作成できます。一部は OS 限定。実験ソースでは署名更新フィードは無効です。")).muted();
         });
     }
     pub(super) fn notes(&mut self, ui: &mut Ui<'_>) {

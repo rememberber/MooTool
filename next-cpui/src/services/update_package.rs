@@ -102,6 +102,11 @@ fn unzip(mut file: File, root: &Path, c: &Cancel) -> Result<PathBuf, String> {
     if zip.is_empty() || zip.len() > MAX_ENTRIES {
         return Err("Archive entry count exceeds limits".into());
     }
+    // Opt into the maintained ZIP parser's full local/central header, overlap,
+    // duplicate and unlisted-key validation. Defaults are not strict enough.
+    zip.validate_header_consistency()
+        .map_err(|_| "Inconsistent ZIP headers")?;
+    c.check()?;
     // First validate the entire directory, including implicit directories,
     // before creating files. Case-folded NFC collisions are rejected.
     let mut actual = BTreeSet::new();
@@ -391,6 +396,45 @@ mod tests {
             assert!(unzip(file, out.path(), &Cancel::default()).is_err());
             assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
         }
+    }
+    #[test]
+    fn inconsistent_local_header_is_rejected() {
+        let input = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let mut file = make(
+            input.path(),
+            &[(
+                "MooTool Next CPUI.app/Contents/Resources/safe.txt",
+                b"fixture",
+                0o644,
+            )],
+        );
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        let path = b"MooTool Next CPUI.app/Contents/Resources/safe.txt";
+        let offset = bytes.windows(path.len()).position(|b| b == path).unwrap();
+        // The first path is in the local header; preserve the central directory.
+        bytes[offset + path.len() - 8] = b'x';
+        let broken = input.path().join("inconsistent.zip");
+        fs::write(&broken, bytes).unwrap();
+        assert!(unzip(File::open(broken).unwrap(), out.path(), &Cancel::default()).is_err());
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "Requires exact signed local candidate ZIP from packaging script"]
+    fn exact_macos_candidate_zip() {
+        let path = std::env::var_os("MOOTOOL_CPUI_PACKAGE_FIXTURE").expect("fixture ZIP");
+        let out = tempfile::tempdir().unwrap();
+        let file = File::open(&path).unwrap();
+        let app = validate_frozen(
+            file,
+            out.path(),
+            env!("CARGO_PKG_VERSION"),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert!(app.join("Contents/MacOS/MooToolNextCPUI").is_file());
+        assert!(verify_app(&app, "99.0.0").is_err());
     }
     #[test]
     fn zip_symlink_and_cancel_rejected() {

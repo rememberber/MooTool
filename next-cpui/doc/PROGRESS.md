@@ -100,3 +100,11 @@ ZIP 4.6.1 受限解析（仅 deflate/stored）、签名后二次冻结与大小/
 接入更新确认/后台路径：保留所有未关闭的 JSON 会话、保存笔记和设置、活跃任务/DNS/凭据操作阻断，用户明确确认后才簇拥旧 helper；取消不会确认。启动检测不明确事务时挡住普通资料写入，接受后可幂等补记；仅准确确认健康且7天已过才清理旧 app/助手，资料恢复副本不删除。生产信任根 **仍为空**，不会对真实服务器请求或执行真实更新；保护安装及 Windows/Linux 仍为手工路径。未创建、读取、复用生产秘钥。
 
 0.8.0 精确本机回归：112 主程序＋9 独立 helper 测试通过，6 个内部合成子进程/单独实包入口标为忽略并由对应验收独立运行；strict Clippy、rustfmt 和差异检查通过。P6 0.8.0 仍是源码阶段，无正式 tag 或生产信任根。
+
+### 06:37 · P7 安全、跨平台和可用性中间检查（仍为 0.8.0，不是 0.9.0 完成）
+
+精确 P6 CI Ubuntu 通过，Windows strict Clippy 仅两处 Unix-only mutable 声明失败，macOS-14 无步骤即取消；修正两个 cfg 分支并在本机 strict Clippy、112+9 测试、0.8.0 封印 ARM 包通过。P7 四平台候选 workflow 增 macos-15/macOS Intel（GitHub 官方 runner 文档），Mac 原生 ZIP 验证、Windows portable ZIP 和 Linux CI tar（不是 AppImage）、SHA256/512、每目标依赖清单，未公开 release。全工具图标区分、搜索中英日跨语言及 PDF/二维码/文件等别名、空搜索提示、按平台标签、Win/Linux Ctrl+K 正确提示、小窗工作台列数和 P6 过期说明修正。完整对照见 [CAPABILITY-MATRIX](CAPABILITY-MATRIX.md)。
+
+[安全依赖检查](P7-SECURITY-REVIEW.md)：ZIP 4.6.1 九通报，升级 9.10.1 并明确要求全档双头一致性；升级后实际目标 397 组件（396 公共）OSV 查询仅 6 维护状态通报，源代码和具体许可仍待审核。待最终双头实测、全部测试与实际 ZIP seal，P7 未完成、未推送。
+
+06:38 双头回归明确拒绝，实际0.8.0 ARM 6.7MiB ZIP 深度封印与精确版本/架构校验通过；strict Clippy 及114主程序+9集成测试通过。准备独立 P7 检查分支触发四平台 CI，尚未完成P7/合并master/发布。

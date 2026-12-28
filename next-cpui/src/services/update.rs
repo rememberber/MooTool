@@ -473,14 +473,14 @@ fn update_dir(store: &Store) -> Result<PathBuf, String> {
         Ok(m) if m.is_dir() && !m.file_type().is_symlink() => (),
         Ok(_) => return Err("Unsafe local updates directory".into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let mut b = fs::DirBuilder::new();
+            #[cfg(not(unix))]
+            let created = fs::create_dir(&path);
             #[cfg(unix)]
-            {
+            let created = {
                 use std::os::unix::fs::DirBuilderExt;
-                b.mode(0o700);
-            }
-            b.create(&path)
-                .map_err(|_| "Cannot create private updates directory")?;
+                fs::DirBuilder::new().mode(0o700).create(&path)
+            };
+            created.map_err(|_| "Cannot create private updates directory")?;
         }
         Err(_) => return Err("Cannot inspect updates directory".into()),
     }

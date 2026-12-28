@@ -177,13 +177,16 @@ pub fn stop_failed(child: &mut Child) -> Result<(), String> {
 mod tests {
     use super::*;
     fn private_temp() -> tempfile::TempDir {
-        let mut b = tempfile::Builder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            b.permissions(fs::Permissions::from_mode(0o700));
+            tempfile::Builder::new()
+                .permissions(fs::Permissions::from_mode(0o700))
+                .tempdir()
+                .unwrap()
         }
-        b.tempdir().unwrap()
+        #[cfg(not(unix))]
+        tempfile::tempdir().unwrap()
     }
     #[test]
     fn exact_token_version_pid_and_no_clobber() {

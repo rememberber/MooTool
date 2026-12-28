@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-latest, ubuntu-latest]
+        os: [macos-15, macos-15-intel, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -43,3 +43,55 @@ jobs:
       - name: Local macOS Vision synthetic recognition
         if: runner.os == 'macOS'
         run: bash scripts/verify-ocr-macos.sh
+
+      - name: Local macOS QR synthetic recognition
+        if: runner.os == 'macOS'
+        run: bash scripts/verify-qr-macos.sh
+      - name: Build and verify sealed macOS ZIP candidate
+        if: runner.os == 'macOS'
+        run: bash scripts/package-candidate-macos.sh
+      - name: Prepare Windows x64 portable CI candidate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = 'dist/portable'
+          New-Item -Path $stage,'dist/candidate' -ItemType Directory -Force | Out-Null
+          Copy-Item target/release/mootool-next-cpui.exe "$stage/MooToolNextCPUI.exe"
+          Copy-Item LICENSE.txt,THIRD_PARTY_NOTICES.md $stage
+          Copy-Item licenses $stage -Recurse
+          Compress-Archive -Path "$stage/*" -DestinationPath 'dist/candidate/MooTool-CPUI-Windows-x64-ci.zip' -Force
+          $file = Get-Item 'dist/candidate/MooTool-CPUI-Windows-x64-ci.zip'
+          foreach ($algorithm in @('SHA256','SHA512')) {
+            $hash = (Get-FileHash $file -Algorithm $algorithm).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)" | Set-Content "$($file.FullName).$($algorithm.ToLowerInvariant())"
+          }
+      - name: Prepare Linux x64 CI archive (not an AppImage)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/portable dist/candidate
+          cp target/release/mootool-next-cpui LICENSE.txt THIRD_PARTY_NOTICES.md dist/portable/
+          cp -R licenses dist/portable/
+          tar -C dist/portable -czf dist/candidate/MooTool-CPUI-Linux-x64-ci.tar.gz .
+          cd dist/candidate
+          sha256sum MooTool-CPUI-Linux-x64-ci.tar.gz > MooTool-CPUI-Linux-x64-ci.tar.gz.sha256
+          sha512sum MooTool-CPUI-Linux-x64-ci.tar.gz > MooTool-CPUI-Linux-x64-ci.tar.gz.sha512
+      - name: CPUI target inventory
+        shell: bash
+        run: |
+          case '${{ matrix.os }}' in
+            macos-15) triple=aarch64-apple-darwin ;;
+            macos-15-intel) triple=x86_64-apple-darwin ;;
+            windows-latest) triple=x86_64-pc-windows-msvc ;;
+            ubuntu-latest) triple=x86_64-unknown-linux-gnu ;;
+          esac
+          python3 scripts/dependency-inventory.py --target "$triple" --output dist/candidate/dependency-inventory.json
+      - name: Upload CI candidate (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpui-${{ matrix.os }}-${{ github.sha }}
+          path: next-cpui/dist/candidate/*
+          if-no-files-found: error
+          retention-days: 14
