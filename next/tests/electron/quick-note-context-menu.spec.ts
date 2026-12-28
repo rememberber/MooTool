@@ -143,53 +143,61 @@ for (const native of [true, false]) {
   })
 }
 
-test('Quick Note body text is regular while syntax emphasis, markdown headings, and other editors keep their styling', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'mootool-quick-note-typography-'))
-  let app: ElectronApplication | undefined
-  try {
-    await mkdir(join(root, 'notes'))
-    await writeFile(join(root, 'notes', 'Typography.md'), '# Heading\n\nPlain body with **bold** and *italic*.')
-    app = await electron.launch({
-      args: ['.', `--user-data-dir=${join(root, 'user')}`], cwd: process.cwd(),
-      env: { ...process.env, NODE_ENV: 'test', MOOTOOL_TOOL_VIEWS: '0', HOME: root, USERPROFILE: root }
-    })
-    const page = await app.firstWindow()
-    await page.evaluate(async (root) => {
-      await window.mootool.updateSettings({
-        general: { language: 'zh-CN' },
-        vault: { quickNotePath: `${root}/notes`, jsonPath: `${root}/json` },
-        editor: { quickNoteFontSize: 17 }
+for (const width of [1080, 1440]) {
+  test(`Quick Note body text is regular while syntax emphasis, markdown headings, and other editors keep their styling (${width}px)`, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mootool-quick-note-typography-'))
+    let app: ElectronApplication | undefined
+    try {
+      await mkdir(join(root, 'notes'))
+      await writeFile(join(root, 'notes', 'Typography.md'), '# Heading\n\nPlain body with **bold** and *italic*.')
+      app = await electron.launch({
+        args: ['.', `--user-data-dir=${join(root, 'user')}`], cwd: process.cwd(),
+        env: { ...process.env, NODE_ENV: 'test', MOOTOOL_TOOL_VIEWS: '0', HOME: root, USERPROFILE: root }
       })
-    }, root)
-    await page.locator('.tool-button').filter({ hasText: '随手记' }).click()
-    const editor = page.locator(editorSelector)
-    await expect(editor).toContainText('Plain body')
-    // Explicit note font-size settings survive the weight change.
-    const size = page.getByRole('spinbutton', { name: '字号', exact: true })
-    await size.fill('17')
-    await size.press('Tab')
-    await expect(editor).toHaveCSS('font-size', '17px')
-    await page.getByRole('tab', { name: '分栏' }).click()
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate(theme => window.mootool.updateSettings({ appearance: { theme } }), theme)
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-      await expect(editor).toHaveCSS('font-weight', '400')
-      await expect(editor.locator('.cm-line').filter({ hasText: 'Plain body' })).toHaveCSS('font-weight', '400')
-      const heading = editor.locator('.cm-line span').filter({ hasText: 'Heading' }).first()
-      await expect(heading).toHaveCSS('font-weight', '600')
-      await expect(editor.locator('.cm-line span').filter({ hasText: /bold/ }).first()).toHaveCSS('font-weight', '600')
-      await expect(editor.locator('.cm-line span').filter({ hasText: /italic/ }).first()).toHaveCSS('font-style', 'italic')
-      await expect(page.locator('.quick-note-preview p')).toHaveCSS('font-weight', '400')
-      const headingWeight = await page.locator('.quick-note-preview h1').evaluate(element => Number(getComputedStyle(element).fontWeight))
-      const strongWeight = await page.locator('.quick-note-preview strong').evaluate(element => Number(getComputedStyle(element).fontWeight))
-      expect(headingWeight).toBeGreaterThan(400)
-      expect(strongWeight).toBeGreaterThan(400)
-      await expect(page.locator('.quick-note-preview em')).toHaveCSS('font-style', 'italic')
+      const page = await app.firstWindow()
+      await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 720), width)
+      await page.evaluate(async (root) => {
+        await window.mootool.updateSettings({
+          general: { language: 'zh-CN' },
+          vault: { quickNotePath: `${root}/notes`, jsonPath: `${root}/json` },
+          editor: { quickNoteFontSize: 17 }
+        })
+      }, root)
+      await page.locator('.tool-button').filter({ hasText: '随手记' }).click()
+      const editor = page.locator(editorSelector)
+      await expect(editor).toContainText('Plain body')
+      // Explicit note font-size settings survive the weight change.
+      // Smaller CI displays use the responsive overflow toolbar. Open its
+      // real menu before changing the font-size control.
+      const more = page.locator('.quick-note-more > summary')
+      if (await more.isVisible()) await more.click()
+      const size = page.getByRole('spinbutton', { name: '字号', exact: true })
+      await expect(size).toBeVisible()
+      await size.fill('17')
+      await size.press('Tab')
+      await expect(editor).toHaveCSS('font-size', '17px')
+      await page.getByRole('tab', { name: '分栏' }).click()
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate(theme => window.mootool.updateSettings({ appearance: { theme } }), theme)
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+        await expect(editor).toHaveCSS('font-weight', '400')
+        await expect(editor.locator('.cm-line').filter({ hasText: 'Plain body' })).toHaveCSS('font-weight', '400')
+        const heading = editor.locator('.cm-line span').filter({ hasText: 'Heading' }).first()
+        await expect(heading).toHaveCSS('font-weight', '600')
+        await expect(editor.locator('.cm-line span').filter({ hasText: /bold/ }).first()).toHaveCSS('font-weight', '600')
+        await expect(editor.locator('.cm-line span').filter({ hasText: /italic/ }).first()).toHaveCSS('font-style', 'italic')
+        await expect(page.locator('.quick-note-preview p')).toHaveCSS('font-weight', '400')
+        const headingWeight = await page.locator('.quick-note-preview h1').evaluate(element => Number(getComputedStyle(element).fontWeight))
+        const strongWeight = await page.locator('.quick-note-preview strong').evaluate(element => Number(getComputedStyle(element).fontWeight))
+        expect(headingWeight).toBeGreaterThan(400)
+        expect(strongWeight).toBeGreaterThan(400)
+        await expect(page.locator('.quick-note-preview em')).toHaveCSS('font-style', 'italic')
+      }
+      await page.locator('.tool-button').filter({ hasText: 'JSON' }).click()
+      await expect(page.locator('.json-editor .cm-content')).toHaveCSS('font-weight', '550')
+    } finally {
+      await app?.close()
+      await rm(root, { recursive: true, force: true })
     }
-    await page.locator('.tool-button').filter({ hasText: 'JSON' }).click()
-    await expect(page.locator('.json-editor .cm-content')).toHaveCSS('font-weight', '550')
-  } finally {
-    await app?.close()
-    await rm(root, { recursive: true, force: true })
-  }
-})
+  })
+}
