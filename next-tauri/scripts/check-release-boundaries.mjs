@@ -79,7 +79,8 @@ if (!workflow.includes('node scripts/native-ocr-acceptance.mjs "--executable=$($
   violations.push('release workflow must run native OCR against the installed NSIS and Debian executables')
 }
 if ((workflow.match(/scripts\/native-acceptance\.mjs --skip-build/g) ?? []).length !== 3 ||
-    !workflow.includes('Upload native product verification report')) {
+    !workflow.includes('Upload native product verification report\n        if: failure()') ||
+    !workflow.includes('Record successful native product verification')) {
   violations.push('release candidate must pass native product acceptance on all three desktop OS families')
 }
 if (/electron/i.test(workflow)) violations.push('Tauri release workflow must not invoke Electron build or release steps')

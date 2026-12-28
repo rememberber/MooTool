@@ -445,8 +445,16 @@ jobs:
           package_status="$(dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null || true)"
           test "${package_status}" != 'install ok installed'
           package_name=''
+      # Successful candidates must retain exactly the six provenanced web and
+      # package archives. The native checks are required before the bundle
+      # receipt is issued. Publish their success evidence in the job summary;
+      # keep diagnostic files separately only when a job fails.
+      - name: Record successful native product verification
+        shell: bash
+        run: |
+          python -c 'import json,sys; r=json.load(open(sys.argv[1], encoding="utf-8")); assert r["passed"] and r["idleCache"]["passed"] and len(r["tools"]) == 27 and all(x["passed"] for x in r["tools"]); print("Native product verification: 27/27 tools, idle cache and full acceptance passed.")' "reports/release/native-${{ matrix.target }}.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload native product verification report
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: MooTool-Tauri-Native-${{ matrix.target }}
