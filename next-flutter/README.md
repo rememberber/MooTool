@@ -1,6 +1,6 @@
 # MooTool Next Flutter
 
-独立桌面产品线，使用 Flutter 实现。功能与布局以 `next/` Electron 1.1.4 为参照，产品身份、数据、安装和更新与 Java / Electron / Tauri / macOS Native 隔离。
+独立 Flutter 桌面工具工作台。正在进行「静默工坊 / Quiet Precision」体验重构：保留 Dart 工具引擎和数据格式，构建独立、现代、精致的桌面交互。产品身份、数据、安装和更新与 Java / Electron / Tauri / macOS Native / CPUI 隔离。
 
 当前版本 **0.1.0**：P0–P6 工具与桌面通道已在代码侧落地；P7 更新只读 `next-flutter`，安装包脚本未签名。其余缺口见 [差异审查](docs/p7-gap-review.md)。页面不会提供假成功操作。
 
@@ -8,6 +8,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
+| [Flutter 重构路线图](docs/FLUTTER-REDESIGN-ROADMAP.md) | 视觉系统、P0–P5、稳定版门禁 |
 | [Cursor 开发主指南](docs/cursor-development-guide.md) | 产品边界、阶段、架构 |
 | [逐工具功能规格](docs/feature-parity.md) | 26 个入口 |
 | [验收](docs/acceptance.md) | 状态与检查 |
