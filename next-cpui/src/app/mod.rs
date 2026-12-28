@@ -1,4 +1,5 @@
 mod developer_ui;
+mod file_ui;
 mod network;
 mod settings;
 mod tools;
@@ -18,7 +19,7 @@ use store::{Language, Mode, Settings, Store};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const ACCENTS: [u32; 5] = [0x3976dc, 0x168475, 0x815ac0, 0xd07828, 0xc94d75];
-const TOOLS: [Tool; 18] = [
+const TOOLS: [Tool; 19] = [
     Tool::Home,
     Tool::Note,
     Tool::Json,
@@ -37,6 +38,7 @@ const TOOLS: [Tool; 18] = [
     Tool::Config,
     Tool::Cron,
     Tool::Crypto,
+    Tool::Files,
 ];
 const SECTIONS: [Section; 6] = [
     Section::General,
@@ -107,6 +109,7 @@ enum Tool {
     Config,
     Cron,
     Crypto,
+    Files,
 }
 impl Tool {
     fn key(self) -> &'static str {
@@ -129,6 +132,7 @@ impl Tool {
             Self::Config => "config",
             Self::Cron => "cron",
             Self::Crypto => "crypto",
+            Self::Files => "files",
         }
     }
     fn name(self, l: Language) -> &'static str {
@@ -151,6 +155,7 @@ impl Tool {
             Self::Config => tr(l, "配置转换", "Config Conversion", "設定変換"),
             Self::Cron => tr(l, "Cron 表达式", "Cron", "Cron 式"),
             Self::Crypto => tr(l, "加密 / QR", "Crypto / QR", "暗号・QR"),
+            Self::Files => tr(l, "文件工作台", "File Workbench", "ファイル作業台"),
         }
     }
     fn description(self, l: Language) -> &'static str {
@@ -251,6 +256,12 @@ impl Tool {
                 "Five-field UTC schedule preview",
                 "UTC 5フィールド",
             ),
+            Self::Files => tr(
+                l,
+                "本地文件预览、摘要及安全批量重命名",
+                "Local file preview, digest and safe batch rename",
+                "ローカルファイルの検査・ハッシュ・名前変更",
+            ),
             Self::Crypto => tr(
                 l,
                 "AES-GCM、HMAC、随机密码及二维码",
@@ -283,6 +294,7 @@ impl Tool {
             }
             Self::Cron => IconName::Clock,
             Self::Crypto => IconName::Shield,
+            Self::Files => IconName::Folder,
         }
     }
 }
@@ -409,6 +421,7 @@ struct Moo {
     calculator: Work,
     http: network::HttpUi,
     developer: developer_ui::DeveloperUi,
+    files: file_ui::FileUi,
     uuid_count: u32,
     uuid_uppercase: bool,
     uuid_hyphens: bool,
@@ -511,6 +524,7 @@ impl Moo {
             calculator: Work::default(),
             http: network::HttpUi::new(),
             developer: developer_ui::DeveloperUi::new(),
+            files: file_ui::FileUi::new(),
             uuid_count: 5,
             uuid_uppercase: false,
             uuid_hyphens: true,
@@ -782,6 +796,7 @@ impl App for Moo {
         self.backup_poll(ui);
         self.http.poll(ui);
         self.developer.poll(ui);
+        self.files.poll(ui);
         if ui.window() == Window::named("mootool-settings") {
             self.settings_ui(ui);
         } else {
@@ -789,6 +804,16 @@ impl App for Moo {
         }
     }
     fn close_requested(&mut self, window: Window) -> bool {
+        if window != Window::named("mootool-settings") && self.files.cancel_if_active() {
+            self.save_error = tr(
+                self.settings.language,
+                "正在安全取消文件操作，请待任务结束再关闭。",
+                "Waiting for safe file cancellation; close after the task finishes.",
+                "ファイル操作の安全な取消を待ってから閉じてください。",
+            )
+            .into();
+            return false;
+        }
         if window != Window::named("mootool-settings") && self.http.cancel_if_active() {
             self.save_error = tr(
                 self.settings.language,
@@ -868,10 +893,26 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     {
         app.tool = tool;
     }
+    // An explicit isolated data root is required for the developer visual
+    // acceptance switches. They never open or alter production data.
+    let mut window_size = (1120, 740);
+    if std::env::var_os("MOOTOOL_CPUI_DATA_DIR").is_some() {
+        if let Some(name) = args.iter().find_map(|s| s.strip_prefix("--file-section=")) {
+            app.files.set_preview_section(name);
+        }
+        if let Some(raw) = args.iter().find_map(|s| s.strip_prefix("--preview-size="))
+            && let Some((w, h)) = raw.split_once('x')
+            && let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>())
+            && (820..=1800).contains(&w)
+            && (580..=1100).contains(&h)
+        {
+            window_size = (w, h);
+        }
+    }
     let (light, dark) = themes(&app.settings);
     cpui::run(
         Options::new("MooTool Next CPUI")
-            .size(1120, 740)
+            .size(window_size.0, window_size.1)
             .min_size(820, 580)
             .themes(light, dark)
             .appearance(appearance(app.settings.mode)),

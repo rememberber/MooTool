@@ -1,8 +1,8 @@
-# MooTool Next CPUI · 0.5.0 (Experimental)
+# MooTool Next CPUI · 0.6.0 (Experimental)
 
 一种独立的 Rust + [CPUI](https://github.com/DEEIX-AI/cpui) 原生桌面工具箱。受 [Winc](https://github.com/DEEIX-AI/Winc) 的低开销桌面体验、搜索式双栏设置窗口启发，采用 CPU 渲染，不嵌入 WebView、Chromium 或 Node.js。
 
-0.5.0 是 P3 开发工具源码迭代：HTTP 工作台、Hosts 差异审阅、网络/IP、环境变量、User-Agent、配置转换、Cron、加密与二维码。保留 P2 原生笔记/JSON 工作区和 P1 数据安全机制。17 个工具。本版本仍是实验性本地预览，并非公开发行。
+0.6.0 是 P4 文件与文档源码迭代：文件摘要、图片转换与压缩、二维码识读和取色、PDF 压缩与拆分合并、批量重命名。保留 P3 开发工具、P2 笔记/JSON 和 P1 数据安全机制。18 个工具入口（文件工作台含五组任务）。本版本仍是实验性本地预览，并非公开发行。
 
 [完整产品路线图：0.2.0 → 1.0.0](doc/ROADMAP.md) · [阶段进度](doc/PROGRESS.md)
 
@@ -34,6 +34,13 @@
 - Hosts：只读读取、检查冲突，冻结系统差异后确认，私有原件和草稿，安全条件下原子交换；系统目录受保护或元数据复杂时不提权，保留手动文件；不明确结果时先检查系统文件。自动应用只在受支持的私有、当前用户所有路径，不假设有管理员权限。
 - CIDR / DNS、环境变量名列表与单项显式临时揭示、UA 启发式解析、严格 JSON↔TOML、UTC 五字段 Cron、HMAC-SHA256、AES-256-GCM（随机 nonce、认证失败拒绝）、OS 安全随机、二维码本地 bitmap/SVG；拒绝超限和不支持的语义。
 
+### P4 文件工作台
+- 文件选定后有界读取：SHA-256（最多 512 MiB）和文本/十六进制预览，只另存摘要。批量重命名前审阅原名/目标名及冲突，冻结文件身份，原子不覆盖，保留恢复日志和明确撤销。
+- PNG、JPEG、WebP（无损）、BMP 静态图片，尺寸/质量/透明处理、EXIF 方向、图片水印五位置、编码结果预览；本地二维码识读与最多 8 色取色，不打开链接。动画图片和超限尺寸明确拒绝。
+- PDF 压缩：每份最大 50 MiB / 500 页，批量 1–20 份；轻度、标准、高强度、自定义 JPEG 质量及 DPI、目标体积多轮选择。仅在可验证的直接图片放置中降低 DPI；未知布局保持像素。保留文字、矢量和未支持的图片，原文件不改，明确未达目标。
+- PDF 整理：按指定页码范围（如 `3,1-2`、`5-3`）及文件顺序拆分、合并、重排；1–20 份合计 50 MiB/500 页。复制原页内容与资源、保留页框/旋转，拒绝签名/加密、书签/表单/附件等复杂结构；选中页注释或其他无法验证的结构拒绝。文档级元数据不转移。
+- 不可信 PDF 在独立本地 helper 解析，引入输入/输出上限、取消、超时、采样内存监控；Mac/Windows 的内存采样不是硬隔离。所有另存不覆盖现有文件。
+
 ## 本地构建和运行
 
 Rust 1.89+，当前验证工具链 Rust 1.99.1，CPUI 锁定 0.4.3。
@@ -63,21 +70,21 @@ open -n --env "MOOTOOL_CPUI_DATA_DIR=$preview" "dist/MooTool Next CPUI.app" --ar
 
 ## 验证状态
 
-- Apple Silicon 上 0.5.0 完整 53 项 Rust release 测试、严格 Clippy、12 MiB ARM ad-hoc 签名包通过。真实 GUI 操作验收仍开放（独立预览进程运行，但窗口读取不可用）；不把本地构建视为真实 GUI 验收。
+- Apple Silicon 上 0.6.0 锁定 67 主程序测试＋9 helper 测试（7 项共享重复，2 项是真实独立进程）、严格 Clippy 与独立 ARM ad-hoc 包通过；全壳三语/双主题/两宽度/五任务 60 组 CPUI 离屏实际渲染；CPUI 离屏宿主通过真实按钮/对话框结果送入、文件预览/摘要另存、图片转换另存、重命名及撤销测试。PDF 真正独立 helper 压缩与整理通过。真实操作系统文件选择器与所有平台 GUI 仍待逐项验收，离屏验收不冒称真实桌面交互。
 - CPUI 真实原生交互：深浅色切换、语言切换、JSON 样例格式化，1,100 行合成笔记 Command+A 替换后实际落盘。0.2.0 另已真机验证默认旧笔记保留、新命名笔记保存及切换、Command+K 搜索回车、5个UUID v4、计算结果11、JSON Pointer查询结果2与设置搜索跳转。
 - 0.4.0 本地预览包 8.2 MiB，真实 1,203 行（36,044 B）全选剪切、撤销、跨页跳转/查找替换、自动保存再撤销后原文件逐字节一致；原生右键、目录筛选、分页预览、JSON结构树/通配查询/多会话切换、收藏快捷键均实测。使用笔记和JSON后 RSS 约141.6 MiB、瞬时CPU 0.0%，并非与P1完全相同的基准。
 - 0.3.0 本地预览包 7.7 MiB（未压缩 app）；使用九工具及设置后的实际 RSS 约 189.5 MiB，瞬时 CPU 0.0%。内存目标尚未达到，后续需统一测量冷启、小窗与内存分布。
-- 0.1.0 Windows/Linux GitHub CI 已构建和测试通过；macOS runner 未分配，本机 Apple Silicon 验证通过。0.3.0/0.4.0 精确提交 Windows 与 Linux CI 都通过，macOS 14 job 未实际执行即取消。0.2.0 精确 SHA 远端结果仍待核验，0.5.0 等待新 CI。
-- 尚未实现完整的 27 工具、历史迁移、命令面板、全量文件工作流、产品级签名自动更新。公共发布前须完成平台验收、完整依赖许可清单/审查以及应用身份与独立签名更新设计。
+- 0.1.0 Windows/Linux GitHub CI 已构建和测试通过；macOS runner 未分配，本机 Apple Silicon 验证通过。0.3.0/0.4.0 精确提交 Windows 与 Linux CI 都通过，macOS 14 job 未实际执行即取消。0.2.0 精确 SHA 远端结果仍待核验，0.5.0 精确 Windows/Linux CI 通过，macOS-14 未执行即取消；0.6.0 远端 CI 待验。
+- 尚未实现完整的 27 工具、历史迁移、命令面板、剩余系统工具、产品级签名自动更新。公共发布前须完成平台验收、完整依赖许可清单/审查以及应用身份与独立签名更新设计。
 - 未来新产品 release 标识拟采用 `next-cpui-v{version}`；这次未打 tag 或创建发行。
 
 ## License / inspiration
 
 MooTool source uses MIT. CPUI uses Apache-2.0; Winc's current version uses GPL-3.0-or-later. This project uses CPUI directly, not Winc source code or branding. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-**English:** The 0.5.0 experimental CPUI edition has 17 tools, including explicit HTTP/DNS, protected Hosts review, OS credential storage, CIDR, environment, UA, TOML, Cron, crypto and QR. The workspaces retain folders and full-document find/replace, paginated local Markdown preview, independent JSON sessions, pointer/tree and bounded JSONPath, structured XML/YAML conversion, aligned text diff, favorites and keyboard shortcuts. It preserves independent local data. Run the commands above to build, test, and package on macOS. The current preview is macOS-verified only.
+**English:** The 0.6.0 experimental CPUI edition has 18 tools including local file inspection, static image conversion/watermarking, QR recognition, palette, PDF compression/organization and protected batch rename, alongside explicit HTTP/DNS, protected Hosts review, OS credential storage, CIDR, environment, UA, TOML, Cron, crypto and QR. The workspaces retain folders and full-document find/replace, paginated local Markdown preview, independent JSON sessions, pointer/tree and bounded JSONPath, structured XML/YAML conversion, aligned text diff, favorites and keyboard shortcuts. It preserves independent local data. Run the commands above to build, test, and package on macOS. The current source stage is locally verified on Apple Silicon; full platform and real-dialog acceptance remain open.
 
-**日本語:** Rust/CPUI 製の独立した実験版です。0.5.0 は17種類のツール（明示 HTTP/DNS、Hosts、安全な資格情報、CIDR、環境変数、UA、TOML、Cron、暗号・QR）に加えて、フォルダ、全文検索・置換、ページ分割 Markdown、複数 JSON 文書、構造ツリー、JSONPath の制限付きサブセット、XML/YAML 変換、差分、ショートカットに対応します。独立したローカルデータを保持します。上記コマンドでビルド・テストできます。現時点では macOS だけを検証済みです。
+**日本語:** Rust/CPUI 製の独立した実験版です。0.6.0 は18種類のツール（ファイル摘要、静止画像変換、透かし、QR 読み取り、PDF 圧縮・整理、一括名前変更を追加）。明示 HTTP/DNS、Hosts、安全な資格情報、CIDR、環境変数、UA、TOML、Cron、暗号・QR に加えて、フォルダ、全文検索・置換、ページ分割 Markdown、複数 JSON 文書、構造ツリー、JSONPath の制限付きサブセット、XML/YAML 変換、差分、ショートカットに対応します。独立したローカルデータを保持します。上記コマンドでビルド・テストできます。現時点では Apple Silicon でローカル検証済みです。全プラットフォームと実際のファイルダイアログの検証は未完了です。
 
 ## P1 0.3.0 数据安全
 
@@ -92,3 +99,7 @@ MooTool source uses MIT. CPUI uses Apache-2.0; Winc's current version uses GPL-3
 ## P3 0.5.0 開発工具 / 开发工具
 
 - [0.5.0 阶段说明与边界](release-notes/0.5.0.md)。本机合成 loopback 与 Hosts 文件回归，不访问真实服务或真实系统凭据。使用 `scripts/verify-qr-macos.sh` 由独立系统 Vision 解码 ASCII、中日文及 512 字节样本，原始 bitmap 与输入一致；实际缩放界面仍需验收。
+
+## P4 0.6.0 文件与文档 / Files & documents / ファイルと文書
+
+- [0.6.0 阶段说明与明确边界](release-notes/0.6.0.md)。

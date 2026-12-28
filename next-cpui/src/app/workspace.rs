@@ -189,6 +189,7 @@ impl Moo {
                         Tool::Uuid => self.uuid_ui(ui),
                         Tool::Calculator => self.calculator_ui(ui),
                         Tool::Http => self.http.show(ui, l),
+                        Tool::Files => self.files.show(ui, l, &self.store.root),
                         other => self.developer.show(ui, l, other, &self.store.root),
                     });
                 ui.separator();

@@ -1,6 +1,6 @@
 [package]
 name = "mootool-next-cpui"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -31,6 +31,10 @@ toml = "=0.9.12"
 qrcode = { version = "=0.14.1", default-features = false }
 getrandom = "0.4"
 zeroize = "1"
+image = { version = "=0.25.9", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
+unicode-normalization = "=0.1.26"
+quircs = { version = "=0.10.3", default-features = false }
+lopdf = { version = "=0.48.0", default-features = false }
 
 
 [target.'cfg(target_os = "macos")'.dependencies]

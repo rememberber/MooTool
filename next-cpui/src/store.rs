@@ -82,6 +82,7 @@ impl Settings {
                     | "config"
                     | "cron"
                     | "crypto"
+                    | "files"
             ) && seen.insert(key.clone())
         });
         if self.last_tool.len() > 32 {

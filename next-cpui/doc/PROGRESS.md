@@ -9,7 +9,7 @@
 | 0.3.0 (P1) | 源码阶段完成；Windows/Linux CI通过，Mac CI未执行；小窗基准待验 | 20单元、strict Clippy/build、Mac 真机9工具/三语/备份恢复、7.7MiB |
 | 0.4.0 (P2) | 核心源码及 Mac 交互通过，Windows/Linux CI通过；Mac CI未执行、精细编辑待验 | 34 Rust tests / Clippy / 8.2 MiB，合成1,203行编辑、JSON多文档、收藏 |
 | 0.5.0 (P3) | 源码里程碑；GUI 与平台门禁待验 | 53 Rust tests、strict Clippy、12 MiB ARM包；合成HTTP/TLS/Hosts原子交换，Vision三组QR实际解码 |
-| 0.6.0 (P4) | 待开始 | 文件、图片与PDF |
+| 0.6.0 (P4) | 本机独立源码阶段；完整 CPUI 离屏宿主和真实 PDF helper 通过；系统文件对话框实机及跨平台仍待验 | 文件、图片与 PDF，67 主程序测试＋9 helper 测试（7 项重复、2 项真实独立进程） |
 | 0.7.0 (P5) | 待开始 | 系统与工作流 |
 | 0.8.0 (P6) | 待开始 | 迁移、备份、独立签名发行 |
 | 0.9.0 (P7) | 待开始 | 预发布与全平台验收 |
@@ -46,7 +46,19 @@
 - [x] Hosts 合成临时文件备份/受限制原子交换、陈旧/符号链接拒绝及受保护目录手动降级。未测试真实系统 Hosts。
 - [x] CIDR/环境/UA/TOML/Cron/HMAC/AES-GCM/随机/QR；macOS Vision 独立解码 ASCII、Unicode、512 字节三组原始 QR bitmap。
 - [x] 本机 Apple Silicon 锁定 53 tests、strict Clippy、12 MiB ad-hoc 独立包。
-- [ ] P3 实际 GUI 交互（独立进程运行，窗口读取不可用）；真实系统 credential store 各平台与 QR 界面缩放、完整跨平台 CI。
+- [ ] P3 实际 GUI 交互（独立进程运行，窗口读取不可用）；真实系统 credential store 各平台与 QR 界面缩放。P3 精确 CI 52296467723：Windows/Linux 成功，macOS-14 未执行即取消。
 - [ ] P2 gutter、完整 syntax 着色、小窗三语和备份目录真实 UI。
 
 P1 [精准 CI](https://github.com/rememberber/MooTool/actions/runs/52267193898)：`a5d77e7b` Windows/Linux 成功；P2 [精准 CI](https://github.com/rememberber/MooTool/actions/runs/52282372608)：`a5c52c62` Windows/Linux 成功。两次 macOS-14 job 未实际执行即取消，不能称全部远端通过。
+
+## P4 文件与文档（开发候选）
+
+- [x] 原生选定文件有界预览、SHA-256、无覆盖摘要；批量重命名冻结身份、冲突预览、两阶段原子 no-replace、持久恢复/撤销。
+- [x] PNG/JPEG/BMP/WebP 本地静态图片尺寸、格式、质量、白底选项、五位置图片水印、实际输出缩略图、8 色调色板、纯本地 QR 解码；拒绝合成 APNG/动画 WebP 及超限头，冻结另存结果。
+- [x] 1–20 PDF 压缩、三预设、自定义 JPEG/DPI、目标多轮，报告前后大小、实际降采样与无法达标。只对可证明直接图片放置尺寸降低 DPI；其他像素保持。选择性图像流压缩，不整页栅格化，签名/加密拒绝，复杂图片保留。原测试 1,125,775 → 529,077 bytes；72 DPI 实际 750×500 → 525×350，原文字与矢量命令不变。
+- [x] PDF 拆分/合并/按每份文档页码与文件顺序整理，可倒序。独立 helper 真实合成混合页尺寸、继承资源/旋转、文字/矢量、顺序验证；拒绝不支持的签名、加密、书签、表单、附件及选中页注释/复杂结构，不转移文档级元数据。1–20 份、合计 50 MiB/500 页，不覆盖原件。
+- [x] 不可信 PDF 均在独立本地进程解析；有界匿名句柄协议、取消/超时/回收、内存监控；Mac/Windows RSS 是采样监控并非绝对内存限额。真实可执行文件 helper 压缩与整理测试通过。
+- [x] 60 组完整应用壳三语/两主题/两宽度（820/1120）/五任务离屏实际渲染，最小宽度切换选择器；真实 host 输入驱动文件选择对话框结果、摘要检查与另存、图片实际转换及另存、同目录交换重命名与完整撤销，合成输入输出实际验证；PDF 源文件对话框接入已验证，独立生产二进制 helper 压缩/整理由集成测试验证。最终 14 MiB Mac ARM ad-hoc 独立包已实际后台启动三组（中文深色 1098×758、英文浅色 804×600、日文深色 804×600 的系统报告窗口尺寸）；指定窗口截图接口未生成图像，离屏截图是独立证据。用户前台不受影响。
+- [ ] 真实操作系统文件对话框交互、实体键盘及平台 CI/持续测试，0.6.0 尚未正式发布。
+
+[文件工作台窄屏合成渲染](../docs/screenshots/p4-images-en-light-small.png) · [PDF 整理合成渲染](../docs/screenshots/p4-pdf-organize-zh-dark.png)。
