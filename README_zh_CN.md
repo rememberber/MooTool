@@ -14,7 +14,7 @@ MooTool 各产品独立安装、独立存储、独立版本及更新通道，可
 | --- | --- | --- | --- |
 | **Next Electron** | 当前推荐的主力桌面版，Electron / React / TypeScript，适合综合开发者工具场景。 | [下载 1.5.1](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.1) | [安装、功能与更新](next/README_zh_CN.md) |
 | **Classic (Java)** | 持续维护的原始 Java / Swing 版，保留熟悉的经典界面和 Tab 工作流。 | [下载 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) | [安装、功能与更新](README_CLASSIC_zh_CN.md) |
-| **Next Tauri** | 轻量 Tauri 2 / Rust 版，27 个工具、独立窗口、随手记与 JSON 文件 Git 工作流。 | 稳定版：[下载 1.1.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.1.0) | [安装、功能与更新](next-tauri/README.md) |
+| **Next Tauri** | 轻量 Tauri 2 / Rust 版，27 个工具、独立窗口、随手记与 JSON 文件 Git 工作流。 | 稳定版：[下载 1.1.1](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.1.1) | [安装、功能与更新](next-tauri/README.md) |
 
 以 Electron 1.5.1 / Classic 2.0.1 / Tauri 1.1.0 的 Apple Silicon DMG 为例：**Electron 约 128 MiB，Classic 约 122 MiB，Tauri 约 19 MiB**。这是压缩安装包体积，并非安装后体积或内存测量；Windows/Linux 包型有所不同。Electron 仍是当前推荐的主力版本，注重轻量安装体验可选择 Tauri。
 
