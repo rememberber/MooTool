@@ -37,6 +37,8 @@ pub struct Settings {
     pub autosave_note: bool,
     pub remember_tool: bool,
     pub last_tool: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub favorites: Vec<String>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -51,6 +53,7 @@ impl Default for Settings {
             autosave_note: true,
             remember_tool: false,
             last_tool: "home".into(),
+            favorites: Vec::new(),
         }
     }
 }
@@ -58,6 +61,21 @@ impl Settings {
     pub fn normalize(&mut self) {
         self.accent = self.accent.min(4);
         self.font_size = self.font_size.clamp(12, 20);
+        let mut seen = std::collections::BTreeSet::new();
+        self.favorites.retain(|key| {
+            matches!(
+                key.as_str(),
+                "note"
+                    | "json"
+                    | "encode"
+                    | "time"
+                    | "hash"
+                    | "regex"
+                    | "compare"
+                    | "uuid"
+                    | "calculator"
+            ) && seen.insert(key.clone())
+        });
         if self.last_tool.len() > 32 {
             self.last_tool = "home".into();
         }
@@ -172,41 +190,35 @@ impl Store {
             Err(e) => return Err(e),
         }
         let mut names = Vec::new();
-        for (index, entry) in fs::read_dir(&dir)?.enumerate() {
-            if index >= 2000 {
-                return Err(io::Error::other("Too many directory entries"));
-            }
-            let entry = entry?;
-            if !entry.file_type()?.is_file()
-                || entry.path().extension().and_then(|s| s.to_str()) != Some("md")
-            {
-                continue;
-            }
-            let name = entry
-                .path()
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_owned();
-            if validate_note_name(&name).is_ok() {
-                names.push(name);
-                if names.len() > 200 {
-                    return Err(io::Error::other("Too many notes (limit 200)"));
-                }
-            }
-        }
+        let mut visited = 0;
+        collect_notes(&dir, "", &mut names, &mut visited, 0)?;
         names.sort_by_cached_key(|s| s.to_lowercase());
+        if names
+            .windows(2)
+            .any(|pair| pair[0].to_lowercase() == pair[1].to_lowercase())
+        {
+            return Err(io::Error::other("Ambiguous note paths"));
+        }
         Ok(names)
     }
     fn named_path(&self, name: &str) -> io::Result<PathBuf> {
-        validate_note_name(name)?;
-        let dir = self.root.join("notes");
-        if let Ok(info) = fs::symlink_metadata(&dir)
-            && (!info.is_dir() || info.file_type().is_symlink())
-        {
-            return Err(io::Error::other("Invalid notes directory"));
+        validate_note_path(name)?;
+        let mut dir = self.root.join("notes");
+        let (folder, title) = name.rsplit_once('/').unwrap_or(("", name));
+        for component in std::iter::once("").chain(folder.split('/').filter(|v| !v.is_empty())) {
+            if !component.is_empty() {
+                dir.push(component);
+            }
+            match fs::symlink_metadata(&dir) {
+                Ok(info) if !info.is_dir() || info.file_type().is_symlink() => {
+                    return Err(io::Error::other("Invalid notes directory"));
+                }
+                Ok(_) => (),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
         }
-        Ok(dir.join(format!("{name}.md")))
+        Ok(dir.join(format!("{title}.md")))
     }
     pub fn create_named_note(&self, name: &str) -> io::Result<()> {
         let p = self.named_path(name)?;
@@ -265,6 +277,56 @@ pub(super) fn validate_note_name(name: &str) -> io::Result<()> {
             io::ErrorKind::InvalidInput,
             "Use letters, numbers, spaces, hyphens or underscores, no paths.",
         ));
+    }
+    Ok(())
+}
+
+/// Slash-separated logical folders; every segment obeys the original flat-name rules.
+pub(super) fn validate_note_path(name: &str) -> io::Result<()> {
+    if name.len() > 480 || name.split('/').count() > 5 {
+        return Err(io::Error::other("Note path too long or too deep"));
+    }
+    for segment in name.split('/') {
+        validate_note_name(segment)?;
+    }
+    Ok(())
+}
+
+fn collect_notes(
+    dir: &Path,
+    prefix: &str,
+    names: &mut Vec<String>,
+    visited: &mut usize,
+    depth: usize,
+) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        *visited += 1;
+        if *visited > 2000 {
+            return Err(io::Error::other("Too many directory entries"));
+        }
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            continue;
+        }
+        let filename = entry.file_name();
+        let Some(filename) = filename.to_str() else {
+            continue;
+        };
+        if kind.is_dir() && depth < 4 && validate_note_name(filename).is_ok() {
+            let path = format!("{prefix}{filename}/");
+            collect_notes(&entry.path(), &path, names, visited, depth + 1)?;
+        } else if kind.is_file()
+            && let Some(title) = filename.strip_suffix(".md")
+        {
+            let path = format!("{prefix}{title}");
+            if validate_note_path(&path).is_ok() {
+                names.push(path);
+                if names.len() > 200 {
+                    return Err(io::Error::other("Too many notes (limit 200)"));
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -382,6 +444,26 @@ mod tests {
         assert!(s.create_named_note("CON").is_err());
         assert_eq!(s.note().unwrap(), "original");
         assert_eq!(s.read_named_note("项目 A").unwrap(), "second note");
+    }
+    #[test]
+    fn nested_notes_preserve_flat_paths_and_reject_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path().join("vault")).unwrap();
+        s.create_named_note("old").unwrap();
+        s.create_named_note("Work/项目/first").unwrap();
+        s.save_named_note("Work/项目/first", "nested").unwrap();
+        assert_eq!(s.note_names().unwrap(), vec!["old", "Work/项目/first"]);
+        assert_eq!(s.read_named_note("Work/项目/first").unwrap(), "nested");
+        assert!(s.create_named_note("Work/../outside").is_err());
+        assert!(s.create_named_note("Work/项目/FIRST").is_err());
+        #[cfg(unix)]
+        {
+            let other = dir.path().join("outside");
+            fs::create_dir(&other).unwrap();
+            std::os::unix::fs::symlink(&other, s.root.join("notes/linked")).unwrap();
+            assert!(s.create_named_note("linked/test").is_err());
+            assert_eq!(fs::read_dir(other).unwrap().count(), 0);
+        }
     }
     #[test]
     fn settings_schema_backwards_and_future_unknown() {

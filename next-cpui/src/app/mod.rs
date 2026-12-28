@@ -114,7 +114,7 @@ impl Tool {
             Self::Time => tr(l, "时间转换", "Timestamp", "時刻変換"),
             Self::Hash => tr(l, "哈希摘要", "Hash Digest", "ハッシュ"),
             Self::Regex => tr(l, "正则测试", "Regex", "正規表現"),
-            Self::Compare => tr(l, "文本逐行对比", "Line Compare", "行比較"),
+            Self::Compare => tr(l, "文本差异", "Text Diff", "テキスト差分"),
             Self::Uuid => tr(l, "UUID 生成", "UUID Generator", "UUID 生成"),
             Self::Calculator => tr(l, "计算器", "Calculator", "計算機"),
         }
@@ -165,9 +165,9 @@ impl Tool {
             ),
             Self::Compare => tr(
                 l,
-                "按行号比较文本，不修改原文件",
-                "Compare text by line number, without writing files",
-                "行番号ごとの比較・元ファイル変更なし",
+                "对齐行增删与换行差异，不修改原文",
+                "Align inserted and deleted lines without changing files",
+                "追加・削除行を整列・元ファイル変更なし",
             ),
             Self::Uuid => tr(
                 l,
@@ -262,6 +262,15 @@ enum BackupResult {
     Restored(PathBuf),
 }
 
+type FindCache = (
+    String,
+    String,
+    bool,
+    bool,
+    bool,
+    Vec<std::ops::Range<usize>>,
+);
+
 struct Moo {
     settings: Settings,
     store: Store,
@@ -277,10 +286,31 @@ struct Moo {
     selected_note: Option<String>,
     note_names: Vec<String>,
     note_search: String,
+    note_folder: String,
+    note_preview: bool,
+    note_preview_page: usize,
+    note_line: String,
+    find_open: bool,
+    find_pattern: String,
+    find_replacement: String,
+    find_regex: bool,
+    find_case: bool,
+    find_whole_word: bool,
+    find_index: Option<usize>,
+    find_message: String,
+    find_cache: Option<FindCache>,
+    note_markdown_highlight: bool,
     new_note: String,
     json_pointer: String,
+    json_tree: Vec<core::editor::JsonNode>,
+    json_tree_source: String,
+    json_tree_selection: Option<String>,
+    json_tree_open: bool,
     palette_search: String,
     json: Work,
+    json_documents: Vec<(u64, Work, String)>,
+    json_document: u64,
+    json_next_id: u64,
     codec: Work,
     time: Work,
     hash: Work,
@@ -355,10 +385,31 @@ impl Moo {
             selected_note: None,
             note_names,
             note_search: String::new(),
+            note_folder: String::new(),
+            note_preview: false,
+            note_preview_page: 0,
+            note_line: String::new(),
+            find_open: false,
+            find_pattern: String::new(),
+            find_replacement: String::new(),
+            find_regex: false,
+            find_case: false,
+            find_whole_word: false,
+            find_index: None,
+            find_message: String::new(),
+            find_cache: None,
+            note_markdown_highlight: false,
             new_note: String::new(),
             json_pointer: String::new(),
+            json_tree: Vec::new(),
+            json_tree_source: String::new(),
+            json_tree_selection: None,
+            json_tree_open: false,
             palette_search: String::new(),
             json: Work::default(),
+            json_documents: Vec::new(),
+            json_document: 1,
+            json_next_id: 2,
             codec: Work::default(),
             time: Work::default(),
             hash: Work::default(),
@@ -461,6 +512,10 @@ impl Moo {
             Ok(text) => {
                 self.selected_note = name;
                 self.note = text;
+                self.note_line.clear();
+                self.note_preview_page = 0;
+                self.find_index = None;
+                self.find_message.clear();
                 self.saved_note = self.note.clone();
                 self.note_readonly = false;
                 self.note_due = None;
@@ -495,7 +550,12 @@ impl Moo {
             .into();
             return false;
         }
-        let name = self.new_note.trim().to_owned();
+        let title = self.new_note.trim();
+        let name = if self.note_folder.is_empty() {
+            title.to_owned()
+        } else {
+            format!("{}/{title}", self.note_folder)
+        };
         match self.store.create_named_note(&name) {
             Ok(()) => {
                 match self.store.note_names() {
@@ -514,6 +574,17 @@ impl Moo {
                 false
             }
         }
+    }
+    fn toggle_favorite(&mut self, tool: Tool) {
+        if tool == Tool::Home || self.settings_readonly {
+            return;
+        }
+        if self.settings.favorites.iter().any(|key| key == tool.key()) {
+            self.settings.favorites.retain(|key| key != tool.key());
+        } else {
+            self.settings.favorites.push(tool.key().into());
+        }
+        self.save_prefs();
     }
     fn go(&mut self, tool: Tool) {
         self.tool = tool;

@@ -429,7 +429,7 @@ impl Moo {
             if !self.backup_message.is_empty(){ui.text(&self.backup_message).muted();}
         });
     }
-    pub(super) fn shortcuts_settings(&self, ui: &mut Ui<'_>) {
+    pub(super) fn shortcuts_settings(&mut self, ui: &mut Ui<'_>) {
         let l = self.settings.language;
         let cmd = if cfg!(target_os = "macos") {
             "⌘"
@@ -468,6 +468,69 @@ impl Moo {
                     ui.badge(format_args!("{cmd}{key}"));
                 });
                 ui.separator();
+            }
+        });
+        ui.card().gap(6).children(|ui| {
+            ui.heading(tr(
+                l,
+                "收藏快捷键",
+                "Favorite shortcuts",
+                "お気に入りのショートカット",
+            ));
+            ui.text(tr(
+                l,
+                "按收藏顺序分配 1–9；使用上下按钮调整，取消收藏即可解除绑定。",
+                "Slots 1–9 follow favorite order. Move them up or down, or remove to unbind.",
+                "お気に入り順に1〜9を割り当て。上下ボタンで移動、解除で削除。",
+            ))
+            .muted();
+            let mut action = None;
+            for (i, key) in self.settings.favorites.iter().enumerate() {
+                if let Some(tool) = TOOLS.into_iter().find(|t| t.key() == key) {
+                    ui.row().items_center().w_fill().gap(5).children(|ui| {
+                        ui.text(format!("{cmd}{} · {}", i + 1, tool.name(l)));
+                        ui.spacer();
+                        if ui
+                            .button("↑")
+                            .small()
+                            .outline()
+                            .disabled(i == 0 || self.settings_readonly)
+                            .clicked()
+                        {
+                            action = Some((i, -1));
+                        }
+                        if ui
+                            .button("↓")
+                            .small()
+                            .outline()
+                            .disabled(
+                                i + 1 == self.settings.favorites.len() || self.settings_readonly,
+                            )
+                            .clicked()
+                        {
+                            action = Some((i, 1));
+                        }
+                        if ui
+                            .button("×")
+                            .small()
+                            .outline()
+                            .disabled(self.settings_readonly)
+                            .clicked()
+                        {
+                            action = Some((i, 0));
+                        }
+                    });
+                }
+            }
+            if let Some((i, direction)) = action {
+                if direction == 0 {
+                    self.settings.favorites.remove(i);
+                } else {
+                    self.settings
+                        .favorites
+                        .swap(i, (i as isize + direction) as usize);
+                }
+                self.save_prefs();
             }
         });
     }

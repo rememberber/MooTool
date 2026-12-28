@@ -169,35 +169,7 @@ pub fn regex_find(pattern: &str, input: &str, insensitive: bool) -> Result<Strin
 }
 
 pub fn compare_lines(a: &str, b: &str) -> Result<String, String> {
-    bounded(a)?;
-    bounded(b)?;
-    let mut result = String::new();
-    let mut differences = 0usize;
-    let mut left = a.lines();
-    let mut right = b.lines();
-    for i in 1.. {
-        match (left.next(), right.next()) {
-            (None, None) => break,
-            (x, y) if x == y => (),
-            (x, y) => {
-                differences += 1;
-                let row = format!("Line {i}\n− {}\n+ {}\n\n", x.unwrap_or(""), y.unwrap_or(""));
-                if result.len() + row.len() > MAX_OUTPUT - 100 {
-                    result.push_str("… (result size limit)");
-                    break;
-                }
-                result.push_str(&row);
-                if differences == 1000 {
-                    result.push_str("… (first 1000 differing lines)");
-                    break;
-                }
-            }
-        }
-    }
-    if result.is_empty() {
-        return Ok("No differing lines.".into());
-    }
-    output(result)
+    diff::aligned(a, b)
 }
 
 pub fn uuids(count: u32, uppercase: bool, hyphens: bool) -> Result<String, String> {
@@ -413,3 +385,11 @@ mod tests {
         assert!(bounded(&"a".repeat(MAX_TEXT + 1)).is_err());
     }
 }
+
+pub mod editor;
+
+mod diff;
+
+pub mod jsonpath;
+
+pub mod structured;

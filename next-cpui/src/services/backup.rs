@@ -1,7 +1,7 @@
 use super::task::{Cancel, Progress};
 use crate::{
     core,
-    store::{Settings, Store, atomic, read_bounded, validate_note_name},
+    store::{Settings, Store, atomic, read_bounded, validate_note_path},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -44,7 +44,7 @@ fn validate(snapshot: &Snapshot) -> Result<(), String> {
     let mut size = snapshot.default_note.len();
     let mut names = BTreeSet::new();
     for n in &snapshot.notes {
-        validate_note_name(&n.name).map_err(|e| e.to_string())?;
+        validate_note_path(&n.name).map_err(|e| e.to_string())?;
         if !names.insert(n.name.to_lowercase()) {
             return Err("Duplicate note name in backup.".into());
         }
@@ -97,7 +97,11 @@ pub fn export(store: Store, path: PathBuf, c: Cancel, p: Progress) -> Result<Pat
     validate(&data)?;
     let envelope = Envelope {
         product: PRODUCT.into(),
-        schema: 1,
+        schema: if data.notes.iter().any(|n| n.name.contains('/')) {
+            2
+        } else {
+            1
+        },
         sha256: digest(&data)?,
         data,
     };
@@ -123,7 +127,10 @@ pub fn inspect(path: PathBuf, c: Cancel, p: Progress) -> Result<Snapshot, String
     p.set(40);
     c.check()?;
     let env: Envelope = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    if env.product != PRODUCT || env.schema != 1 {
+    if env.product != PRODUCT
+        || !matches!(env.schema, 1 | 2)
+        || (env.schema == 1 && env.data.notes.iter().any(|n| n.name.contains('/')))
+    {
         return Err("Unsupported backup product or schema.".into());
     }
     validate(&env.data)?;
@@ -215,6 +222,39 @@ mod tests {
         assert_eq!(other.read_named_note("测试 A").unwrap(), "中文 🐄");
         other.save_note("only the restored copy").unwrap();
         assert_eq!(store.note().unwrap(), "original");
+    }
+    #[test]
+    fn nested_notes_use_schema_two_and_restore_exactly() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(temp.path().join("vault")).unwrap();
+        store.create_named_note("Project/中文").unwrap();
+        store.save_named_note("Project/中文", "nested").unwrap();
+        let file = temp.path().join("nested.json");
+        export(
+            store.clone(),
+            file.clone(),
+            Cancel::default(),
+            Progress::default(),
+        )
+        .unwrap();
+        let envelope: serde_json::Value =
+            serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(envelope["schema"], 2);
+        let snapshot = inspect(file, Cancel::default(), Progress::default()).unwrap();
+        let restored = restore_copy(
+            store.root.clone(),
+            snapshot,
+            Cancel::default(),
+            Progress::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            Store::open(restored)
+                .unwrap()
+                .read_named_note("Project/中文")
+                .unwrap(),
+            "nested"
+        );
     }
     #[test]
     fn rejects_tampered_and_traversal_and_cancel() {

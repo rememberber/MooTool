@@ -14,6 +14,16 @@ impl Moo {
             self.palette_search.clear();
             ui.open_dialog("tool-palette");
         }
+        for i in 0..self.settings.favorites.len().min(9) {
+            if let Some(key) = char::from_digit(i as u32 + 1, 10)
+                && ui.shortcut_pressed(Shortcut::command(key))
+                && let Some(tool) = TOOLS
+                    .into_iter()
+                    .find(|t| t.key() == self.settings.favorites[i])
+            {
+                self.go(tool);
+            }
+        }
         let t = ui.theme();
         ui.row().fill().gap(0).children(|ui| {
             ui.column()
@@ -40,6 +50,31 @@ impl Moo {
                     ui.separator();
                     ui.scroll().fill().gap(3).children(|ui| {
                         let query = self.nav_search.to_lowercase();
+                        let favorites = self.settings.favorites.clone();
+                        if !favorites.is_empty() && query.is_empty() {
+                            ui.text(tr(l, "收藏", "Favorites", "お気に入り"))
+                                .muted()
+                                .text_sm();
+                            for (index, key) in favorites.iter().enumerate() {
+                                if let Some(tool) = TOOLS.into_iter().find(|t| t.key() == key) {
+                                    let mut current = self.tool;
+                                    let label = format!("{} · {}", index + 1, tool.name(l));
+                                    ui.key(("favorite", tool.key()), |ui| {
+                                        if ui
+                                            .sidebar_item(&mut current, tool, label)
+                                            .icon(tool.icon())
+                                            .changed()
+                                        {
+                                            self.go(current);
+                                        }
+                                    });
+                                }
+                            }
+                            ui.separator();
+                            ui.text(tr(l, "全部工具", "All tools", "すべてのツール"))
+                                .muted()
+                                .text_sm();
+                        }
                         for tool in TOOLS {
                             if !query.is_empty()
                                 && !tool.name(l).to_lowercase().contains(&query)
@@ -84,6 +119,27 @@ impl Moo {
                         ui.icon(self.tool.icon()).size(20.);
                         ui.heading(self.tool.name(l));
                         ui.spacer();
+                        if self.tool != Tool::Home {
+                            let favorite = self
+                                .settings
+                                .favorites
+                                .iter()
+                                .any(|key| key == self.tool.key());
+                            let label = if favorite {
+                                tr(l, "取消收藏", "Unfavorite", "お気に入り解除")
+                            } else {
+                                tr(l, "收藏", "Favorite", "お気に入り")
+                            };
+                            if ui
+                                .button(label)
+                                .small()
+                                .ghost()
+                                .disabled(self.settings_readonly)
+                                .clicked()
+                            {
+                                self.toggle_favorite(self.tool);
+                            }
+                        }
                         if ui
                             .button(tr(l, "搜索工具 ⌘K", "Tools ⌘K", "ツール ⌘K"))
                             .icon(IconName::Search)

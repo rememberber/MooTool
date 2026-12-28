@@ -51,6 +51,47 @@ impl Moo {
                 ui.text_input(&mut self.note_search)
                     .w_fill()
                     .placeholder(tr(l, "查找标题", "Find by title", "タイトル検索"));
+                let mut folders = std::collections::BTreeSet::new();
+                for name in &self.note_names {
+                    for (i, _) in name.match_indices('/') {
+                        folders.insert(name[..i].to_owned());
+                    }
+                }
+                if !folders.is_empty() {
+                    ui.scroll().h(100).w_fill().gap(2).children(|ui| {
+                        if ui
+                            .button(tr(l, "全部目录", "All folders", "すべて"))
+                            .small()
+                            .ghost()
+                            .w_fill()
+                            .clicked()
+                        {
+                            self.note_folder.clear();
+                        }
+                        for folder in folders {
+                            if ui.button(&folder).small().ghost().w_fill().clicked() {
+                                self.note_folder = folder;
+                            }
+                        }
+                    });
+                }
+                ui.text_input(&mut self.note_folder)
+                    .w_fill()
+                    .max_length(360)
+                    .placeholder(tr(
+                        l,
+                        "目录（空=全部）",
+                        "Folder (empty = all)",
+                        "フォルダ（空=全件）",
+                    ));
+                ui.text(tr(
+                    l,
+                    "新笔记可使用 项目/名称",
+                    "New notes can use Project/Title",
+                    "新規ノートは Project/Title 形式",
+                ))
+                .text_sm()
+                .muted();
                 ui.separator();
                 ui.scroll().h(260).w_fill().gap(4).children(|ui| {
                     let current = self.selected_note.clone();
@@ -68,7 +109,10 @@ impl Moo {
                     }
                     let search = self.note_search.to_lowercase();
                     for name in self.note_names.clone() {
-                        if !name.to_lowercase().contains(&search) {
+                        if !name.to_lowercase().contains(&search)
+                            || (!self.note_folder.is_empty()
+                                && !name.starts_with(&format!("{}/", self.note_folder)))
+                        {
                             continue;
                         }
                         ui.key(&name, |ui| {
@@ -108,10 +152,10 @@ impl Moo {
                 .text_sm()
                 .muted();
             });
-            ui.column()
-                .w_fill()
-                .gap(8)
-                .children(|ui| self.note_editor(ui));
+            ui.column().w_fill().gap(8).children(|ui| {
+                let key = self.selected_note.clone().unwrap_or_default();
+                ui.key(&key, |ui| self.note_editor(ui));
+            });
         });
     }
     pub(super) fn note_editor(&mut self, ui: &mut Ui<'_>) {
@@ -150,6 +194,190 @@ impl Moo {
             "ネイティブ複数行エディター · ローカル Markdown",
         ))
         .muted();
+        let mut find_action: u8 = 0;
+        let mut goto_line = false;
+        ui.row().w_fill().items_center().gap(6).children(|ui| {
+            ui.checkbox(
+                &mut self.note_preview,
+                tr(
+                    l,
+                    "Markdown 预览",
+                    "Markdown preview",
+                    "Markdown プレビュー",
+                ),
+            );
+            ui.spacer();
+            ui.text_input(&mut self.note_line)
+                .w(80)
+                .max_length(8)
+                .placeholder(tr(l, "行号", "Line", "行番号"));
+            if ui
+                .button(tr(l, "跳转", "Go to", "移動"))
+                .outline()
+                .small()
+                .clicked()
+            {
+                goto_line = true;
+                self.note_preview = false;
+            }
+        });
+        if self.note_preview {
+            ui.text(tr(l, "本地只读预览：标题、列表、引用、代码块、粗体与行内代码。链接和图片只显示文本，不加载资源。","Local read-only preview: headings, lists, quotes, code blocks, bold and inline code. Links and images remain text; no resources are loaded.","ローカルプレビュー：見出し、リスト、引用、コード、太字。外部リソースなし。")).muted().text_sm();
+            let total = self.note.split('\n').count().div_ceil(80).max(1);
+            self.note_preview_page = self.note_preview_page.min(total - 1);
+            ui.row().items_center().w_fill().gap(6).children(|ui| {
+                if ui
+                    .button(tr(l, "上一页", "Previous page", "前のページ"))
+                    .small()
+                    .outline()
+                    .disabled(self.note_preview_page == 0)
+                    .clicked()
+                {
+                    self.note_preview_page = self.note_preview_page.saturating_sub(1);
+                }
+                ui.text(format!("{}/{}", self.note_preview_page + 1, total))
+                    .muted();
+                if ui
+                    .button(tr(l, "下一页", "Next page", "次のページ"))
+                    .small()
+                    .outline()
+                    .disabled(self.note_preview_page + 1 >= total)
+                    .clicked()
+                {
+                    self.note_preview_page += 1;
+                }
+            });
+            ui.key(self.note_preview_page, |ui| {
+                ui.scroll()
+                    .w_fill()
+                    .h(390)
+                    .gap(5)
+                    .children(|ui| markdown_preview(ui, &self.note, self.note_preview_page, l));
+            });
+            return;
+        }
+        if ui.shortcut_pressed(Shortcut::command('f')) {
+            self.find_open = true;
+        }
+        if ui
+            .button(tr(l, "查找替换", "Find & replace", "検索・置換"))
+            .outline()
+            .small()
+            .clicked()
+        {
+            self.find_open = !self.find_open;
+        }
+        if self.find_open {
+            ui.row().w_fill().gap(6).items_center().children(|ui| {
+                if ui
+                    .text_input(&mut self.find_pattern)
+                    .w_fill()
+                    .max_length(4096)
+                    .placeholder(tr(l, "查找内容", "Find text", "検索内容"))
+                    .changed()
+                {
+                    self.find_index = None;
+                    self.find_message.clear();
+                }
+                let old = (self.find_case, self.find_whole_word, self.find_regex);
+                ui.checkbox(&mut self.find_case, "Aa");
+                ui.checkbox(&mut self.find_whole_word, tr(l, "全词", "Word", "単語"));
+                ui.checkbox(&mut self.find_regex, ".*");
+                if old != (self.find_case, self.find_whole_word, self.find_regex) {
+                    self.find_index = None;
+                    self.find_message.clear();
+                }
+                if ui
+                    .button(tr(l, "上一个", "Previous", "前へ"))
+                    .small()
+                    .outline()
+                    .clicked()
+                {
+                    find_action = 1;
+                }
+                if ui
+                    .button(tr(l, "下一个", "Next", "次へ"))
+                    .small()
+                    .outline()
+                    .clicked()
+                {
+                    find_action = 2;
+                }
+            });
+            ui.row().w_fill().gap(6).items_center().children(|ui| {
+                ui.text_input(&mut self.find_replacement)
+                    .w_fill()
+                    .max_length(4096)
+                    .placeholder(tr(l, "替换为", "Replace with", "置換文字列"));
+                if ui
+                    .button(tr(l, "替换第一个", "Replace first", "最初を置換"))
+                    .small()
+                    .outline()
+                    .disabled(self.note_readonly)
+                    .clicked()
+                {
+                    find_action = 3;
+                }
+                if ui
+                    .button(tr(l, "全部替换", "Replace all", "すべて置換"))
+                    .small()
+                    .outline()
+                    .disabled(self.note_readonly)
+                    .clicked()
+                {
+                    find_action = 4;
+                }
+            });
+            if !self.find_message.is_empty() {
+                ui.text(&self.find_message).text_sm().muted();
+            }
+        }
+        ui.checkbox(
+            &mut self.note_markdown_highlight,
+            tr(
+                l,
+                "Markdown 标记高亮",
+                "Highlight Markdown markers",
+                "Markdown 記号を強調",
+            ),
+        );
+        if self.find_open && !self.find_pattern.is_empty() {
+            let same =
+                self.find_cache
+                    .as_ref()
+                    .is_some_and(|(source, pattern, regex, case, whole, _)| {
+                        source == &self.note
+                            && pattern == &self.find_pattern
+                            && (*regex, *case, *whole)
+                                == (self.find_regex, self.find_case, self.find_whole_word)
+                    });
+            if !same {
+                let results = core::editor::search(
+                    &self.note,
+                    &self.find_pattern,
+                    self.find_regex,
+                    self.find_case,
+                    self.find_whole_word,
+                );
+                self.find_cache = Some((
+                    self.note.clone(),
+                    self.find_pattern.clone(),
+                    self.find_regex,
+                    self.find_case,
+                    self.find_whole_word,
+                    results.unwrap_or_default(),
+                ));
+                self.find_index = None;
+            }
+        } else {
+            self.find_cache = None;
+        }
+        let syntax = if self.note_markdown_highlight {
+            core::editor::markdown_markers(&self.note)
+        } else {
+            Vec::new()
+        };
+        let dark = ui.theme().is_dark();
         let mut input = ui
             .textarea(&mut self.note)
             .w_fill()
@@ -167,14 +395,101 @@ impl Moo {
         if self.note_readonly {
             input = input.read_only();
         }
-        if input.changed() && self.settings.autosave_note {
+        for range in syntax {
+            input = input.highlight(range, Color::hex(if dark { 0x394969 } else { 0xd5e4ff }));
+        }
+        if let Some((_, _, _, _, _, matches)) = &self.find_cache {
+            for range in matches.iter().take(128) {
+                input = input.highlight(
+                    range.clone(),
+                    Color::hex(if dark { 0x70541f } else { 0xffe59d }),
+                );
+            }
+        }
+        let response = input.response();
+        if goto_line {
+            match self
+                .note_line
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| core::editor::line_range(&self.note, n))
+            {
+                Some(range) => {
+                    ui.select_text(&response, range);
+                    self.find_message.clear();
+                }
+                None => {
+                    self.find_message =
+                        tr(l, "行号超出范围", "Line out of range", "行番号範囲外").into();
+                }
+            }
+        }
+        if find_action == 1 || find_action == 2 {
+            match core::editor::search(
+                &self.note,
+                &self.find_pattern,
+                self.find_regex,
+                self.find_case,
+                self.find_whole_word,
+            ) {
+                Ok(matches) if !matches.is_empty() => {
+                    let count = matches.len();
+                    let index = match (self.find_index, find_action) {
+                        (Some(i), 1) => (i % count + count - 1) % count,
+                        (Some(i), _) => (i % count + 1) % count,
+                        (None, 1) => count - 1,
+                        (None, _) => 0,
+                    };
+                    self.find_index = Some(index);
+                    ui.select_text(&response, matches[index].clone());
+                    self.find_message = format!("{}/{}", index + 1, count);
+                }
+                Ok(_) => self.find_message = tr(l, "没有匹配", "No matches", "一致なし").into(),
+                Err(e) => self.find_message = e,
+            }
+        } else if (find_action == 3 || find_action == 4) && !self.note_readonly {
+            match core::editor::replace(
+                &self.note,
+                &self.find_pattern,
+                &self.find_replacement,
+                self.find_regex,
+                self.find_case,
+                self.find_whole_word,
+                find_action == 4,
+            ) {
+                Ok((value, count)) => {
+                    if count > 0 {
+                        ui.replace_text(&response, 0..self.note.len(), &value);
+                    }
+                    self.find_message =
+                        format!("{count} {}", tr(l, "处已替换", "replaced", "件置換"));
+                    self.find_index = None;
+                }
+                Err(e) => self.find_message = e,
+            }
+        }
+        if response.changed() {
+            self.find_index = None;
+        }
+        if response.changed() && self.settings.autosave_note {
             self.note_due = Some(Instant::now() + Duration::from_millis(650));
             ui.request_repaint_after(Duration::from_millis(650));
         }
+        let line = ui
+            .text_selection(&response)
+            .map(|sel| {
+                self.note.as_bytes()[..sel.caret.min(self.note.len())]
+                    .iter()
+                    .filter(|&&byte| byte == b'\n')
+                    .count()
+                    + 1
+            })
+            .unwrap_or(1);
         ui.text(format_args!(
-            "{} B · {} {}",
+            "{} B · {}/{} {}",
             self.note.len(),
-            self.note.lines().count(),
+            line,
+            self.note.split('\n').count(),
             tr(l, "行", "lines", "行")
         ))
         .text_sm()
@@ -184,6 +499,66 @@ impl Moo {
         let l = self.settings.language;
         ui.title(Tool::Json.name(l));
         ui.text(Tool::Json.description(l)).muted();
+        let mut chosen = None;
+        ui.row().w_fill().items_center().gap(6).children(|ui| {
+            let mut ids: Vec<u64> = self.json_documents.iter().map(|d| d.0).collect();
+            ids.push(self.json_document);
+            ids.sort_unstable();
+            if ids.len() <= 3 && ui.available_width() >= 500.0 {
+                for id in ids {
+                    let label = format!("{} {id}", tr(l, "文档", "Doc", "文書"));
+                    let button = ui.button(label).small();
+                    if (if id == self.json_document {
+                        button.primary()
+                    } else {
+                        button.outline()
+                    })
+                    .clicked()
+                    {
+                        chosen = Some(id);
+                    }
+                }
+            } else {
+                let options: Vec<_> = ids
+                    .into_iter()
+                    .map(|id| (id, format!("{} {id}", tr(l, "文档", "Doc", "文書"))))
+                    .collect();
+                let mut selected = self.json_document;
+                if ui.select(&mut selected, &options).changed() {
+                    chosen = Some(selected);
+                }
+            }
+            if ui
+                .button("+")
+                .small()
+                .outline()
+                .disabled(self.json_documents.len() >= 7)
+                .clicked()
+            {
+                let id = self.json_next_id;
+                self.json_next_id += 1;
+                self.json_documents
+                    .push((id, Work::default(), String::new()));
+                chosen = Some(id);
+            }
+        });
+        ui.text(tr(l, "最多 8 份会话文档，切换时保留输入和结果；退出不写入磁盘。", "Up to 8 session documents; switching preserves input and output. Nothing is persisted on exit.", "最大8文書。切り替え時に入力・結果を保持。終了時は保存しません。")).text_sm().muted();
+        if let Some(id) = chosen
+            && id != self.json_document
+            && let Some(index) = self.json_documents.iter().position(|d| d.0 == id)
+        {
+            let (_, work, pointer) = self.json_documents.remove(index);
+            self.json_documents.push((
+                self.json_document,
+                std::mem::replace(&mut self.json, work),
+                std::mem::replace(&mut self.json_pointer, pointer),
+            ));
+            self.json_document = id;
+            self.json_tree.clear();
+            self.json_tree_source.clear();
+            self.json_tree_selection = None;
+            self.json_tree_open = false;
+        }
         ui.row().gap(8).children(|ui| {
             if ui
                 .button(tr(l, "格式化", "Format", "整形"))
@@ -211,20 +586,108 @@ impl Moo {
                 .max_length(4096)
                 .placeholder(tr(
                     l,
-                    "JSON Pointer，例如 /items/0",
-                    "JSON Pointer, e.g. /items/0",
-                    "JSON Pointer 例 /items/0",
+                    "Pointer /items/0 或 JSONPath $.items[*]",
+                    "Pointer /items/0 or JSONPath $.items[*]",
+                    "Pointer /items/0 または JSONPath $.items[*]",
                 ));
             if ui
                 .button(tr(l, "查询", "Query", "検索"))
                 .outline()
                 .clicked()
             {
-                self.json
-                    .apply(core::json_pointer(&self.json.input, &self.json_pointer));
+                self.json.apply(if self.json_pointer.starts_with('$') {
+                    core::jsonpath::query(&self.json.input, &self.json_pointer)
+                } else {
+                    core::json_pointer(&self.json.input, &self.json_pointer)
+                });
             }
         });
-        work_fields(ui, l, &mut self.json);
+        ui.row().gap(6).children(|ui| {
+            if ui.button("JSON → YAML").small().outline().clicked() {
+                self.json
+                    .apply(core::structured::json_to_yaml(&self.json.input));
+            }
+            if ui.button("YAML → JSON").small().outline().clicked() {
+                self.json
+                    .apply(core::structured::yaml_to_json(&self.json.input));
+            }
+            if ui.button("XML → JSON").small().outline().clicked() {
+                self.json
+                    .apply(core::structured::xml_to_json(&self.json.input));
+            }
+            if ui
+                .button(tr(
+                    l,
+                    "JSON 结构 → XML",
+                    "JSON structure → XML",
+                    "JSON 構造 → XML",
+                ))
+                .small()
+                .outline()
+                .clicked()
+            {
+                self.json
+                    .apply(core::structured::json_to_xml(&self.json.input));
+            }
+        });
+        ui.text(tr(l,"XML 转换采用 name/attributes/children 结构，保留混合文本及重复元素，不处理DTD。YAML拒绝锚点、别名和自定义标签。","XML uses a name/attributes/children structure, with ordered mixed content, no DTD. YAML anchors, aliases and custom tags are refused.","XML は name/attributes/children 構造、DTD非対応。YAML アンカー・エイリアス・タグ非対応。")).text_sm().muted();
+        if ui
+            .button(tr(l, "查看结构树", "Structure tree", "構造ツリー"))
+            .outline()
+            .clicked()
+        {
+            match core::editor::json_nodes(&self.json.input) {
+                Ok(rows) => {
+                    self.json_tree = rows;
+                    self.json_tree_source = self.json.input.clone();
+                    self.json_tree_selection = None;
+                    self.json_tree_open = true;
+                }
+                Err(e) => {
+                    self.json_tree.clear();
+                    self.json_tree_open = false;
+                    self.json.apply(Err(e));
+                }
+            }
+        }
+        if self.json_tree_open && self.json_tree_source != self.json.input {
+            self.json_tree_open = false;
+            self.json_tree.clear();
+            self.json_tree_source.clear();
+            self.json_tree_selection = None;
+        }
+        if self.json_tree_open {
+            ui.row().gap(6).items_center().children(|ui| {
+                if ui
+                    .button(tr(l, "关闭结构树", "Close tree", "ツリーを閉じる"))
+                    .small()
+                    .outline()
+                    .clicked()
+                {
+                    self.json_tree_open = false;
+                }
+                ui.text(tr(
+                    l,
+                    "选择节点后查询，可直接定位 RFC 6901 路径。",
+                    "Select a node to query its RFC 6901 pointer.",
+                    "ノードを選択してポインタを照会します。",
+                ))
+                .text_sm()
+                .muted();
+            });
+            let old = self.json_tree_selection.clone();
+            ui.scroll().h(185).w_fill().children(|ui| {
+                ui.tree(&mut self.json_tree_selection)
+                    .children(|tree| json_tree_rows(tree, &self.json_tree));
+            });
+            if self.json_tree_selection != old
+                && let Some(ptr) = &self.json_tree_selection
+            {
+                self.json_pointer = ptr.clone();
+                self.json.apply(core::json_pointer(&self.json.input, ptr));
+            }
+        }
+        ui.key(self.json_document, |ui| work_fields(ui, l, &mut self.json));
     }
     pub(super) fn encoding_ui(&mut self, ui: &mut Ui<'_>) {
         let l = self.settings.language;
@@ -488,4 +951,97 @@ fn result_fields(ui: &mut Ui<'_>, l: Language, w: &mut Work) {
         .read_only()
         .w_fill()
         .h(170);
+}
+
+fn json_tree_rows(tree: &mut cpui::TreeUi<'_, '_, String>, rows: &[core::editor::JsonNode]) {
+    let mut i = 0;
+    while i < rows.len() {
+        let node = &rows[i];
+        let mut end = i + 1;
+        while end < rows.len() && rows[end].depth > node.depth {
+            end += 1;
+        }
+        let label = format!("{} · {}", node.label, node.summary);
+        if end > i + 1 {
+            tree.item(node.pointer.clone(), label)
+                .default_open(node.depth == 0)
+                .children(|child| json_tree_rows(child, &rows[i + 1..end]));
+        } else {
+            tree.item(node.pointer.clone(), label).show();
+        }
+        i = end;
+    }
+}
+
+fn markdown_preview(ui: &mut Ui<'_>, text: &str, page: usize, l: Language) {
+    let start = page.saturating_mul(80);
+    let mut fenced = false;
+    for (i, line) in text.split('\n').enumerate().take(start.saturating_add(80)) {
+        if i < start {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+            }
+            continue;
+        }
+        let clipped: String;
+        let line = if line.len() > 16 * 1024 {
+            let mut end = 16 * 1024;
+            while !line.is_char_boundary(end) {
+                end -= 1;
+            }
+            clipped = format!("{}…", &line[..end]);
+            ui.text(tr(
+                l,
+                "长行预览已截断，编辑器保留全文。",
+                "Long line truncated in preview only; full text remains in editor.",
+                "長い行はプレビューのみ省略。",
+            ))
+            .muted()
+            .text_sm();
+            &clipped
+        } else {
+            line
+        };
+        let line = line.trim_end_matches('\r');
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            ui.separator();
+            continue;
+        }
+        if fenced {
+            ui.rich_text::<()>(|t| {
+                t.code(line);
+            });
+            continue;
+        }
+        let heading = line.chars().take_while(|&c| c == '#').count();
+        if (1..=6).contains(&heading) && line.as_bytes().get(heading) == Some(&b' ') {
+            ui.heading(&line[heading + 1..]);
+        } else {
+            let (prefix, body) =
+                if let Some(s) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+                    ("• ", s)
+                } else if let Some(s) = line.strip_prefix("> ") {
+                    ("│ ", s)
+                } else {
+                    ("", line)
+                };
+            ui.rich_text::<()>(|t| {
+                t.text(prefix);
+                for (style, value) in core::editor::markdown_runs(body) {
+                    match style {
+                        1 => {
+                            t.bold(value);
+                        }
+                        2 => {
+                            t.code(value);
+                        }
+                        _ => {
+                            t.text(value);
+                        }
+                    }
+                }
+            });
+        }
+    }
 }

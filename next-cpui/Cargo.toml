@@ -1,6 +1,6 @@
 [package]
 name = "mootool-next-cpui"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -11,6 +11,8 @@ repository = "https://github.com/rememberber/MooTool"
 cpui = "=0.4.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+quick-xml = "=0.42.0"
+serde_yaml_ng = "=0.10.0"
 base64 = "0.22"
 sha2 = "0.10"
 hex = "0.4"
