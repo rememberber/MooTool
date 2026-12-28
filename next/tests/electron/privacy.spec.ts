@@ -44,6 +44,9 @@ test('private mode skips automatic history and draft writes; environment reveal 
     await page.evaluate(() => window.mootool.saveHistory({ funcType: 'crypto', inputText: 'synthetic ciphertext', outputText: 'synthetic password', extraData: 'random|password' }))
     expect(await page.evaluate(() => window.mootool.listHistory({ funcType: 'crypto' }))).toEqual([])
 
+    // Inject only the synthetic marker into this isolated Electron main process,
+    // so Windows launchers cannot strip it. Scope-specific IPC remains real.
+    await app.evaluate((_, value) => { process.env.MOOTOOL_PRIVACY_TEST_KEY = value }, marker)
     await page.locator('.tool-button').filter({ hasText: '环境变量' }).click()
     await page.getByRole('textbox', { name: '按变量名称搜索' }).fill('MOOTOOL_PRIVACY_TEST_KEY')
     const row = page.locator('.environment-table tbody tr').filter({ hasText: 'MOOTOOL_PRIVACY_TEST_KEY' })

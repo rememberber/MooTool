@@ -943,7 +943,12 @@ function registerIpc(): void {
   })
   ipcMain.handle('system:network-command', (_event, value: unknown) => systemService.runNetwork(normalizeNetworkInput(value)))
   ipcMain.handle('system:cancel', (_event, requestId: unknown) => systemService.cancel(normalizeRequestId(requestId)))
-  ipcMain.handle('system:environment', () => systemService.getEnvironment())
+  ipcMain.handle('system:environment', (_event, scope: unknown) => {
+    if (scope !== undefined && scope !== 'process' && scope !== 'runtime' && scope !== 'user' && scope !== 'system') {
+      throw new Error('Invalid environment read scope')
+    }
+    return systemService.getEnvironment(scope)
+  })
   ipcMain.handle('system:environment-set', (_event, value: unknown) => systemService.setEnvironmentVariable(normalizeEnvironmentVariableInput(value)))
   ipcMain.handle('system:environment-delete', (_event, value: unknown) => systemService.deleteEnvironmentVariable(normalizeDeleteEnvironmentVariableInput(value)))
   ipcMain.handle('system:local-addresses', () => systemService.getLocalAddresses())

@@ -10,6 +10,7 @@ import type {
   DeleteEnvironmentVariableInput,
   EnvironmentEntry,
   EnvironmentScope,
+  EnvironmentReadScope,
   EnvironmentSnapshot,
   EnvironmentVariableInput,
   NetworkAction,
@@ -101,11 +102,11 @@ export class SystemService {
     return true
   }
 
-  async getEnvironment(): Promise<EnvironmentSnapshot> {
-    const environment = Object.entries(process.env)
+  async getEnvironment(scope?: EnvironmentReadScope): Promise<EnvironmentSnapshot> {
+    const environment = (scope === undefined || scope === 'process' ? Object.entries(process.env) : [])
       .map(([key, value]) => ({ key, value: value ?? '' }))
       .sort(compareEntries)
-    const runtime = [
+    const runtime = (scope === undefined || scope === 'runtime' ? [
       ['process.version', process.version],
       ['process.versions.electron', process.versions.electron ?? ''],
       ['process.versions.chrome', process.versions.chrome ?? ''],
@@ -116,10 +117,12 @@ export class SystemService {
       ['process.cwd', process.cwd()],
       ['process.locale', Intl.DateTimeFormat().resolvedOptions().locale],
       ['process.timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone]
-    ].map(([key, value]) => ({ key, value })).sort(compareEntries)
+    ] : []).map(([key, value]) => ({ key, value })).sort(compareEntries)
+    // A process/runtime-only read must not depend on PowerShell or registry/
+    // shell profile availability. Preserve no-argument API compatibility.
     const [user, system] = await Promise.all([
-      this.listPersistentEnvironment('user'),
-      this.listPersistentEnvironment('system')
+      scope === undefined || scope === 'user' ? this.listPersistentEnvironment('user') : Promise.resolve([]),
+      scope === undefined || scope === 'system' ? this.listPersistentEnvironment('system') : Promise.resolve([])
     ])
     return { environment, runtime, user, system }
   }

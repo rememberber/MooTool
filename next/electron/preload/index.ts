@@ -32,7 +32,7 @@ import type { CreateQuickNoteInput, MoveQuickNoteEntryInput, QuickNoteAttachment
 import type { VaultGitActionInput, VaultGitActionResult, VaultGitCommit, VaultGitDiffInput, VaultGitDiffResult, VaultGitStatus } from '../../src/shared/contracts/vaultGit'
 import type { FavoriteFolderRecord, FavoriteKind, FavoriteRecord, RenameFavoriteFolderInput, SaveFavoriteFolderInput, SaveFavoriteInput } from '../../src/shared/contracts/favorites'
 import type { HttpEnvironment, SaveHttpEnvironmentInput, HttpRequestDraft, HttpRequestHistory, HttpResponseResult, HttpSendInput, SaveTranslationHistoryInput, SaveTranslationWordInput, SavedHttpRequest, TranslationHistory, TranslationInput, TranslationResult, TranslationWord } from '../../src/shared/contracts/network'
-import type { DeleteEnvironmentVariableInput, EnvironmentSnapshot, EnvironmentVariableInput, HostProfile, HostProfileListInput, LocalAddressSnapshot, NetworkCommandInput, NetworkCommandResult, SaveHostProfileInput, SystemHostsFile, SystemInfoSnapshot } from '../../src/shared/contracts/system'
+import type { DeleteEnvironmentVariableInput, EnvironmentReadScope, EnvironmentSnapshot, EnvironmentVariableInput, HostProfile, HostProfileListInput, LocalAddressSnapshot, NetworkCommandInput, NetworkCommandResult, SaveHostProfileInput, SystemHostsFile, SystemInfoSnapshot } from '../../src/shared/contracts/system'
 import type { RuntimeExecutionInput, RuntimeExecutionResult, RuntimeOutputEvent } from '../../src/shared/contracts/runtime'
 import type { BackupExportResult, BackupInfo, BackupKind, BackupLocation } from '../../src/shared/contracts/backup'
 import type { LegacyMigrationInput, LegacyMigrationPreview, LegacyMigrationResult } from '../../src/shared/contracts/migration'
@@ -156,7 +156,7 @@ contextBridge.exposeInMainWorld('mootool', {
   writeSystemHosts: (content: string, activeHostId?: number): Promise<SystemHostsFile> => ipcRenderer.invoke('host:write-system', content, activeHostId),
   runNetworkCommand: (input: NetworkCommandInput): Promise<NetworkCommandResult> => ipcRenderer.invoke('system:network-command', input),
   cancelSystemCommand: (requestId: string): Promise<boolean> => ipcRenderer.invoke('system:cancel', requestId),
-  getEnvironmentSnapshot: (): Promise<EnvironmentSnapshot> => ipcRenderer.invoke('system:environment'),
+  getEnvironmentSnapshot: (scope?: EnvironmentReadScope): Promise<EnvironmentSnapshot> => ipcRenderer.invoke('system:environment', scope),
   setEnvironmentVariable: (input: EnvironmentVariableInput): Promise<void> => ipcRenderer.invoke('system:environment-set', input),
   deleteEnvironmentVariable: (input: DeleteEnvironmentVariableInput): Promise<void> => ipcRenderer.invoke('system:environment-delete', input),
   getLocalAddresses: (): Promise<LocalAddressSnapshot> => ipcRenderer.invoke('system:local-addresses'),

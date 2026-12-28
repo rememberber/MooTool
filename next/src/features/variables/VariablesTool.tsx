@@ -1,11 +1,11 @@
 import '@/shared/styles/privacy.css'
 import { ClipboardCopy, Download, Eye, EyeOff, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@/shared/components/Dialog'
 import { useToolActivity } from '@/shared/components/ToolActivity'
 import { formatEnvironmentRows } from './variablePrivacy'
 import { ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
-import type { EnvironmentEntry, EnvironmentScope, EnvironmentSnapshot } from '@/shared/contracts/system'
+import type { EnvironmentEntry, EnvironmentReadScope, EnvironmentScope, EnvironmentSnapshot } from '@/shared/contracts/system'
 import { useToolActions } from '@/shared/hooks/useToolActions'
 import { useDesktopDialog } from '@/shared/feedback/DesktopDialogProvider'
 import { useI18n } from '@/shared/i18n/I18nProvider'
@@ -23,6 +23,11 @@ export function VariablesTool() {
   const [scope, setScope] = useState<DisplayScope>('process')
   const [targetScope, setTargetScope] = useState<EnvironmentScope>('user')
   const [snapshot, setSnapshot] = useState<EnvironmentSnapshot>(emptySnapshot)
+  const [snapshotScope, setSnapshotScope] = useState<EnvironmentReadScope>()
+  const readScope: EnvironmentReadScope = tab === 'runtime' ? 'runtime' : scope
+  const currentScope = useRef(readScope)
+  currentScope.current = readScope
+  const requestVersion = useRef(0)
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const active = useToolActivity()
@@ -31,7 +36,7 @@ export function VariablesTool() {
   const [editing, setEditing] = useState<EnvironmentEntry | null | undefined>(undefined)
   const [keyValue, setKeyValue] = useState('')
   const [value, setValue] = useState('')
-  const sourceEntries = tab === 'runtime'
+  const sourceEntries = snapshotScope !== readScope ? [] : tab === 'runtime'
     ? snapshot.runtime
     : scope === 'process' ? snapshot.environment : snapshot[scope]
   const entries = useMemo(
@@ -51,18 +56,26 @@ export function VariablesTool() {
   }, [revealed])
 
   async function refresh(): Promise<void> {
+    const requested = currentScope.current
+    const version = ++requestVersion.current
     setRevealed(null)
     setLoading(true)
+    setSnapshot(emptySnapshot)
+    setSnapshotScope(undefined)
     try {
-      setSnapshot(await window.mootool.getEnvironmentSnapshot())
+      const result = await window.mootool.getEnvironmentSnapshot(requested)
+      if (requestVersion.current === version && currentScope.current === requested) {
+        setSnapshot(result)
+        setSnapshotScope(requested)
+      }
     } catch (error) {
-      actions.reportError(error)
+      if (requestVersion.current === version && currentScope.current === requested) actions.reportError(error)
     } finally {
-      setLoading(false)
+      if (requestVersion.current === version) setLoading(false)
     }
   }
 
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => { void refresh(); return () => { requestVersion.current += 1 } }, [readScope])
 
   async function exportValues(includeValues = false): Promise<void> {
     const exportScope = tab === 'runtime' ? 'runtime' : scope
