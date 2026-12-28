@@ -3067,6 +3067,66 @@
               "size": 19556138
             }
           ]
+        },
+        {
+          "version": "1.0.3",
+          "title": "MooTool Next Tauri 1.0.3",
+          "notes": "## English\n\n> Product: MooTool Next Tauri. Independent installation and update channel.\n\n- Automatic checks and silent downloads are enabled by default. Saved user opt-outs are retained, including when importing Classic preferences.\n- Missing update preferences receive defaults independently of other settings. Restart installation still requires explicit confirmation and verified packages.\n- macOS uses ad-hoc signing without Apple notarization; normal system security prompts apply. Windows packages have no Authenticode signature.\n\n## 中文\n\n> 产品线：MooTool Next Tauri，独立安装与更新通道。\n\n- 默认开启自动检查更新、静默下载新版；保留用户已明确关闭的选项，包括导入 Classic 设置时。\n- 缺失更新设置时独立补齐默认值，不影响其他设置。重启安装仍需明确确认并验证安装包。\n- macOS 使用 ad-hoc 签名，无 Apple 公证，请遵循正常系统安全提示；Windows 安装包无 Authenticode 签名。\n\n## 日本語\n\n> 製品ライン：MooTool Next Tauri、独立したインストールと更新チャネル。\n\n- 自動更新確認とサイレントダウンロードを既定で有効化。Classic の設定をインポートする場合も、保存済みの無効設定を維持します。\n- 更新設定がない場合は他の設定を変更せず既定値を補います。再起動インストールには確認とパッケージ検証が必要です。\n- macOS は ad-hoc 署名で Apple 公証なし、Windows は Authenticode 署名なし。OS のセキュリティ確認に従ってください。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.3",
+          "updaterManifestUrl": "https://github.com/rememberber/MooTool/releases/download/next-tauri-updater/latest.json",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.3-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-mac-arm64.dmg",
+              "sha512": "D2ywAcE5fOwco+UI+x5BTYAhjc/R6gDbZI1D//7OJnQB03q3iONX64Lwf4IBpbpOv4uN/ACJDFzDjCYvvyPUKQ==",
+              "size": 19894834
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.3-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-mac-x64.dmg",
+              "sha512": "txadmvZ5z2se61W82Bbgn4TfyGghT3rqiWRNhXKWZWKPS79TQisgmx3ytzyPuVBLDRuvbsPOuUAKGSCtWcvR2Q==",
+              "size": 20842672
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.3-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-linux-x64.AppImage",
+              "sha512": "88N8PIrtJlsRAsY7koIrlhUH2ywzRFfE4TUIncUu+x/snN12WhgZVUk9TMmTYM57FtLx3WPpG5DlFEmH7vRP+A==",
+              "size": 102418936
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.3-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-linux-x64.deb",
+              "sha512": "Ys6CGCCg3trVyTgx0ZAOMHNDD1cQyBBJWX5IdCHJV86KOzyRLCMhWTo8BNlVE7oN9XUkHc4NMv4zoG8DsWTYZA==",
+              "size": 28145524
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Tauri-1.0.3-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-win-x64-setup.exe",
+              "sha512": "y/6VCGNLAde0aaZg3zab8iU6iqMr9H0ztXa/KtefD4NphPc73YUSEK6l0UbLHhyk3TgAv43AAwcSo51rj8SKIQ==",
+              "size": 19573422
+            }
+          ]
         }
       ]
     },
