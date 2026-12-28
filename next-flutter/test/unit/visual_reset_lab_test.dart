@@ -97,6 +97,13 @@ void main() {
     await tester.tap(find.byTooltip('显示暗纹'));
     await tester.pumpAndSettle();
     expect(engraved, findsWidgets);
+    expect(find.byType(BackdropFilter), findsWidgets);
+    await tester.tap(find.byTooltip('关闭磨砂质感'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsNothing);
+    await tester.tap(find.byTooltip('开启磨砂质感'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsWidgets);
     await tester.enterText(find.byType(TextField), '{"x":1}');
     await tester.tap(find.text('格式化'));
     await tester.pumpAndSettle();

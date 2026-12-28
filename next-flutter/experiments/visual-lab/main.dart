@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'quiet_canvas.dart';
@@ -33,11 +34,21 @@ class FieldLab extends StatefulWidget {
 }
 
 class _FieldLabState extends State<FieldLab> {
+  // The tactile styling is shared across Field/Focus. The control silhouettes
+  // are softer than the work surface, without turning every tab into a pill.
+  static const _controlRadius = 12.0;
+  static const _primaryRadius = 16.0;
+  static const _tabRadius = 12.0;
+  static const _surfaceRadius = 16.0;
+  static const _dialogRadius = 24.0;
+  static const _cardRadius = 16.0;
+
   bool field = Platform.environment['MOOTOOL_VISUAL_LAB_CONCEPT'] != 'focus';
   bool dark = Platform.environment['MOOTOOL_VISUAL_LAB_THEME'] != 'light';
   bool note = false;
   bool inspector = true;
   bool quiet = true;
+  bool glass = true;
   bool deckOpen = Platform.environment['MOOTOOL_VISUAL_LAB_DECK'] == 'true';
   String query = "";
   final input = TextEditingController(
@@ -169,65 +180,107 @@ class _FieldLabState extends State<FieldLab> {
                     ]))))));
   }
 
-  Widget _top(BuildContext context) => Material(
-      color: chrome,
-      child: Container(
-        height: 60,
-        decoration:
-            BoxDecoration(border: Border(bottom: BorderSide(color: line))),
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        child: Row(children: [
-          Image.asset('assets/brand/mootool-logo.png', width: 28, height: 28),
-          const SizedBox(width: 9),
-          Text('MooTool',
-              style: text(18, weight: FontWeight.w700, tracking: -.5)),
-          const SizedBox(width: 20),
-          if (MediaQuery.sizeOf(context).width > 720) ...[
-            Container(height: 26, width: 1, color: line),
-            const SizedBox(width: 14),
-            _toolTab(context, 'JSON', Icons.data_object, !note,
-                () => setState(() => note = false)),
-            const SizedBox(width: 5),
-            _toolTab(context, '随手记', Icons.notes, note,
-                () => setState(() => note = true)),
-          ] else
-            IconButton(
-                tooltip: note ? 'JSON' : '随手记',
-                onPressed: () => setState(() => note = !note),
-                icon: Icon(note ? Icons.data_object : Icons.notes, color: fg)),
-          const Spacer(),
-          IconButton(
-              tooltip: '工具舱 · ⌘K',
-              onPressed: () => setState(() {
-                    deckOpen = true;
-                    query = '';
-                  }),
-              icon: Icon(Icons.grid_view_rounded, color: accent, size: 20)),
-          const SizedBox(width: 6),
-          Text('DESIGN LAB',
-              style: text(10,
-                  color: muted, tracking: 1.0, weight: FontWeight.w600)),
-          const SizedBox(width: 12),
-          _mode(context, 'A  FIELD', field, () => setState(() => field = true)),
-          const SizedBox(width: 5),
-          _mode(
-              context, 'B  FOCUS', !field, () => setState(() => field = false)),
-          const SizedBox(width: 6),
-          IconButton(
-            tooltip: quiet ? '隐藏暗纹' : '显示暗纹',
-            onPressed: () => setState(() => quiet = !quiet),
-            icon: Icon(quiet ? Icons.grain : Icons.texture,
-                color: quiet ? accent : muted, size: 18),
-          ),
-          IconButton(
-              tooltip: dark ? '浅色' : '深色',
-              onPressed: () => setState(() => dark = !dark),
-              icon: Icon(
-                  dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                  color: muted,
-                  size: 19)),
-        ]),
-      ));
+  // Restrict actual backdrop blur to short chrome and the transient tool
+  // deck rather than the full size text editors. Clip the sampling area.
+  Widget _frost({required Widget child, double radius = 0, double sigma = 12}) {
+    if (!glass) return child;
+    final blur = BackdropFilter(
+      filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+      child: child,
+    );
+    return radius == 0
+        ? ClipRect(child: blur)
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              boxShadow: [
+                BoxShadow(
+                    color: Colors.black.withValues(alpha: dark ? .30 : .15),
+                    blurRadius: 28,
+                    offset: const Offset(0, 10)),
+              ],
+            ),
+            child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius), child: blur),
+          );
+  }
+
+  Color _satin(Color color, double opacity) =>
+      glass ? color.withValues(alpha: opacity) : color;
+
+  Widget _top(BuildContext context) => _frost(
+      child: Material(
+          color: _satin(chrome, dark ? .74 : .79),
+          child: Container(
+            height: 60,
+            decoration:
+                BoxDecoration(border: Border(bottom: BorderSide(color: line))),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Row(children: [
+              Image.asset('assets/brand/mootool-logo.png',
+                  width: 28, height: 28),
+              const SizedBox(width: 9),
+              Text('MooTool',
+                  style: text(18, weight: FontWeight.w700, tracking: -.5)),
+              const SizedBox(width: 20),
+              if (MediaQuery.sizeOf(context).width >= 900) ...[
+                Container(height: 26, width: 1, color: line),
+                const SizedBox(width: 14),
+                _toolTab(context, 'JSON', Icons.data_object, !note,
+                    () => setState(() => note = false)),
+                const SizedBox(width: 5),
+                _toolTab(context, '随手记', Icons.notes, note,
+                    () => setState(() => note = true)),
+              ] else
+                IconButton(
+                    tooltip: note ? 'JSON' : '随手记',
+                    onPressed: () => setState(() => note = !note),
+                    icon: Icon(note ? Icons.data_object : Icons.notes,
+                        color: fg)),
+              const Spacer(),
+              IconButton(
+                  tooltip: '工具舱 · ⌘K',
+                  onPressed: () => setState(() {
+                        deckOpen = true;
+                        query = '';
+                      }),
+                  icon: Icon(Icons.grid_view_rounded, color: accent, size: 20)),
+              const SizedBox(width: 6),
+              if (MediaQuery.sizeOf(context).width >= 1024) ...[
+                Text('DESIGN LAB',
+                    style: text(10,
+                        color: muted, tracking: 1.0, weight: FontWeight.w600)),
+                const SizedBox(width: 12),
+              ],
+              _mode(context, 'A  FIELD', field,
+                  () => setState(() => field = true)),
+              const SizedBox(width: 5),
+              _mode(context, 'B  FOCUS', !field,
+                  () => setState(() => field = false)),
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: quiet ? '隐藏暗纹' : '显示暗纹',
+                onPressed: () => setState(() => quiet = !quiet),
+                icon: Icon(quiet ? Icons.grain : Icons.texture,
+                    color: quiet ? accent : muted, size: 18),
+              ),
+              IconButton(
+                tooltip: glass ? '关闭磨砂质感' : '开启磨砂质感',
+                onPressed: () => setState(() => glass = !glass),
+                icon: Icon(Icons.blur_on,
+                    size: 20, color: glass ? accent : muted),
+              ),
+              IconButton(
+                  tooltip: dark ? '浅色' : '深色',
+                  onPressed: () => setState(() => dark = !dark),
+                  icon: Icon(
+                      dark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      color: muted,
+                      size: 19)),
+            ]),
+          )));
   Widget _deck(BuildContext context) {
     final matches = [
       if (query.isEmpty || 'json 格式化 数据'.contains(query.toLowerCase())) 0,
@@ -246,194 +299,213 @@ class _FieldLabState extends State<FieldLab> {
               child: ConstrainedBox(
                   constraints:
                       const BoxConstraints(maxWidth: 660, maxHeight: 460),
-                  child: Material(
-                      color: panel,
-                      elevation: 12,
-                      shadowColor: Colors.black.withValues(alpha: .3),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
-                          side: BorderSide(color: line)),
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Container(
-                                color: chrome,
-                                padding: const EdgeInsets.all(18),
-                                child: Row(children: [
-                                  Container(
-                                      width: 37,
-                                      height: 37,
-                                      decoration: BoxDecoration(
-                                          color: keyColor,
-                                          borderRadius:
-                                              BorderRadius.circular(8)),
-                                      child: const Icon(Icons.grid_view_rounded,
-                                          color: Color(0xFF231E10), size: 22)),
-                                  const SizedBox(width: 12),
-                                  Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text('工具舱',
-                                            style: text(22,
-                                                weight: FontWeight.w600,
-                                                tracking: -.4)),
-                                        Text('MOOTOOL / INSTRUMENTS',
-                                            style: text(10,
-                                                color: muted,
-                                                tracking: 1.3,
-                                                weight: FontWeight.w600))
-                                      ]),
-                                  const Spacer(),
-                                  IconButton(
-                                      tooltip: '关闭工具舱',
-                                      onPressed: () =>
-                                          setState(() => deckOpen = false),
-                                      icon: Icon(Icons.close, color: muted))
-                                ])),
-                            Container(height: 1, color: line),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(20, 20, 20, 14),
-                              child: TextField(
-                                  autofocus: true,
-                                  onChanged: (q) =>
-                                      setState(() => query = q.trim()),
-                                  onSubmitted: (_) {
-                                    if (matches.isNotEmpty)
-                                      setState(() {
-                                        note = matches.first == 1;
-                                        deckOpen = false;
-                                      });
-                                  },
-                                  style: text(15),
-                                  decoration: InputDecoration(
-                                      prefixIcon:
-                                          Icon(Icons.search, color: accent),
-                                      hintText: '查找一个工具…',
-                                      hintStyle: text(14, color: muted),
-                                      border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(7),
-                                          borderSide: BorderSide(color: line)),
-                                      enabledBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(7),
-                                          borderSide: BorderSide(color: line)),
-                                      focusedBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(7),
-                                          borderSide:
-                                              BorderSide(color: accent)))),
-                            ),
-                            Expanded(
-                                child: ListView(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        20, 4, 20, 14),
-                                    children: [
-                                  if (matches.isEmpty)
-                                    Padding(
-                                        padding: const EdgeInsets.all(24),
-                                        child: Text('没有匹配的工具',
-                                            style: text(14, color: muted))),
-                                  for (final index in matches)
-                                    Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 9),
-                                        child: Material(
-                                            color: canvas,
-                                            shape: RoundedRectangleBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(9),
-                                                side: BorderSide(color: line)),
-                                            child: InkWell(
-                                                onTap: () => setState(() {
-                                                      note = index == 1;
-                                                      deckOpen = false;
-                                                    }),
-                                                borderRadius:
-                                                    BorderRadius.circular(9),
-                                                child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(
-                                                            14),
-                                                    child: Row(children: [
-                                                      Container(
-                                                          width: 62,
-                                                          height: 56,
-                                                          decoration: BoxDecoration(
-                                                              color: chrome,
-                                                              borderRadius:
-                                                                  BorderRadius.circular(
-                                                                      7),
-                                                              border: Border.all(
-                                                                  color: line)),
-                                                          child: Center(
-                                                              child: Text(
-                                                                  index == 0
-                                                                      ? '{}'
-                                                                      : 'Aa',
-                                                                  style: text(
-                                                                          26,
-                                                                          weight: FontWeight
-                                                                              .w600,
-                                                                          color:
-                                                                              accent,
-                                                                          tracking:
-                                                                              -1.1)
-                                                                      .copyWith(
-                                                                          fontFamily:
-                                                                              'monospace')))),
-                                                      const SizedBox(width: 15),
-                                                      Expanded(
-                                                          child: Column(
-                                                              crossAxisAlignment:
-                                                                  CrossAxisAlignment
-                                                                      .start,
-                                                              children: [
-                                                            Text(
-                                                                index == 0
-                                                                    ? 'JSON 工作台'
-                                                                    : '随手记',
-                                                                style: text(16,
-                                                                    weight: FontWeight
-                                                                        .w600)),
-                                                            const SizedBox(
-                                                                height: 5),
-                                                            Text(
-                                                                index == 0
-                                                                    ? '格式化、压缩与检查本地数据'
-                                                                    : '捕捉想法，编辑纯文本',
-                                                                style: text(12,
-                                                                    color:
-                                                                        muted))
-                                                          ])),
-                                                      Text(
-                                                          index == 0
-                                                              ? '01'
-                                                              : '02',
-                                                          style: text(11,
-                                                              color: muted,
-                                                              tracking: 1.0)),
-                                                      const SizedBox(width: 10),
-                                                      Icon(Icons.arrow_forward,
-                                                          color: accent,
-                                                          size: 20)
-                                                    ]))))),
-                                ])),
-                            Container(height: 1, color: line),
-                            Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 20, vertical: 12),
-                                child: Row(children: [
-                                  Text('实验中 · 2 个真实入口',
-                                      style: text(11, color: muted)),
-                                  const Spacer(),
-                                  Text('↵ 打开   Esc 退出',
-                                      style: text(11, color: muted))
-                                ]))
-                          ])))))
+                  child: _frost(
+                      radius: _dialogRadius,
+                      sigma: 18,
+                      child: Material(
+                          color: _satin(panel, dark ? .85 : .87),
+                          elevation: glass ? 0 : 12,
+                          shadowColor: Colors.black.withValues(alpha: .3),
+                          shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(_dialogRadius),
+                              side: BorderSide(color: line)),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Container(
+                                    color: _satin(chrome, .72),
+                                    padding: const EdgeInsets.all(18),
+                                    child: Row(children: [
+                                      Container(
+                                          width: 37,
+                                          height: 37,
+                                          decoration: BoxDecoration(
+                                              color: keyColor,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      _controlRadius)),
+                                          child: const Icon(
+                                              Icons.grid_view_rounded,
+                                              color: Color(0xFF231E10),
+                                              size: 22)),
+                                      const SizedBox(width: 12),
+                                      Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text('工具舱',
+                                                style: text(22,
+                                                    weight: FontWeight.w600,
+                                                    tracking: -.4)),
+                                            Text('MOOTOOL / INSTRUMENTS',
+                                                style: text(10,
+                                                    color: muted,
+                                                    tracking: 1.3,
+                                                    weight: FontWeight.w600))
+                                          ]),
+                                      const Spacer(),
+                                      IconButton(
+                                          tooltip: '关闭工具舱',
+                                          onPressed: () =>
+                                              setState(() => deckOpen = false),
+                                          icon: Icon(Icons.close, color: muted))
+                                    ])),
+                                Container(height: 1, color: line),
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 20, 20, 14),
+                                  child: TextField(
+                                      autofocus: true,
+                                      onChanged: (q) =>
+                                          setState(() => query = q.trim()),
+                                      onSubmitted: (_) {
+                                        if (matches.isNotEmpty)
+                                          setState(() {
+                                            note = matches.first == 1;
+                                            deckOpen = false;
+                                          });
+                                      },
+                                      style: text(15),
+                                      decoration: InputDecoration(
+                                          prefixIcon:
+                                              Icon(Icons.search, color: accent),
+                                          hintText: '查找一个工具…',
+                                          hintStyle: text(14, color: muted),
+                                          border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      _controlRadius),
+                                              borderSide:
+                                                  BorderSide(color: line)),
+                                          enabledBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      _controlRadius),
+                                              borderSide:
+                                                  BorderSide(color: line)),
+                                          focusedBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      _controlRadius),
+                                              borderSide:
+                                                  BorderSide(color: accent)))),
+                                ),
+                                Expanded(
+                                    child: ListView(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            20, 4, 20, 14),
+                                        children: [
+                                      if (matches.isEmpty)
+                                        Padding(
+                                            padding: const EdgeInsets.all(24),
+                                            child: Text('没有匹配的工具',
+                                                style: text(14, color: muted))),
+                                      for (final index in matches)
+                                        Padding(
+                                            padding: const EdgeInsets.only(
+                                                bottom: 9),
+                                            child: Material(
+                                                color: _satin(canvas, .71),
+                                                shape: RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            _cardRadius),
+                                                    side: BorderSide(
+                                                        color: line)),
+                                                child: InkWell(
+                                                    onTap: () => setState(() {
+                                                          note = index == 1;
+                                                          deckOpen = false;
+                                                        }),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            _cardRadius),
+                                                    child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(14),
+                                                        child: Row(children: [
+                                                          Container(
+                                                              width: 62,
+                                                              height: 56,
+                                                              decoration: BoxDecoration(
+                                                                  color: chrome,
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              7),
+                                                                  border: Border.all(
+                                                                      color:
+                                                                          line)),
+                                                              child: Center(
+                                                                  child: Text(
+                                                                      index == 0
+                                                                          ? '{}'
+                                                                          : 'Aa',
+                                                                      style: text(
+                                                                              26,
+                                                                              weight: FontWeight.w600,
+                                                                              color: accent,
+                                                                              tracking: -1.1)
+                                                                          .copyWith(fontFamily: 'monospace')))),
+                                                          const SizedBox(
+                                                              width: 15),
+                                                          Expanded(
+                                                              child: Column(
+                                                                  crossAxisAlignment:
+                                                                      CrossAxisAlignment
+                                                                          .start,
+                                                                  children: [
+                                                                Text(
+                                                                    index == 0
+                                                                        ? 'JSON 工作台'
+                                                                        : '随手记',
+                                                                    style: text(
+                                                                        16,
+                                                                        weight:
+                                                                            FontWeight.w600)),
+                                                                const SizedBox(
+                                                                    height: 5),
+                                                                Text(
+                                                                    index == 0
+                                                                        ? '格式化、压缩与检查本地数据'
+                                                                        : '捕捉想法，编辑纯文本',
+                                                                    style: text(
+                                                                        12,
+                                                                        color:
+                                                                            muted))
+                                                              ])),
+                                                          Text(
+                                                              index == 0
+                                                                  ? '01'
+                                                                  : '02',
+                                                              style: text(11,
+                                                                  color: muted,
+                                                                  tracking:
+                                                                      1.0)),
+                                                          const SizedBox(
+                                                              width: 10),
+                                                          Icon(
+                                                              Icons
+                                                                  .arrow_forward,
+                                                              color: accent,
+                                                              size: 20)
+                                                        ]))))),
+                                    ])),
+                                Container(height: 1, color: line),
+                                Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 20, vertical: 12),
+                                    child: Row(children: [
+                                      Text('实验中 · 2 个真实入口',
+                                          style: text(11, color: muted)),
+                                      const Spacer(),
+                                      Text('↵ 打开   Esc 退出',
+                                          style: text(11, color: muted))
+                                    ]))
+                              ]))))))
     ]);
   }
 
@@ -441,13 +513,13 @@ class _FieldLabState extends State<FieldLab> {
           bool active, VoidCallback action) =>
       InkWell(
           onTap: action,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(_tabRadius),
           child: AnimatedContainer(
               duration: motion(context),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
                   color: active ? panel : Colors.transparent,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(_tabRadius),
                   border:
                       Border.all(color: active ? line : Colors.transparent)),
               child: Row(children: [
@@ -462,12 +534,12 @@ class _FieldLabState extends State<FieldLab> {
           VoidCallback action) =>
       InkWell(
           onTap: action,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(_tabRadius),
           child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
               decoration: BoxDecoration(
                   color: active ? line : Colors.transparent,
-                  borderRadius: BorderRadius.circular(4)),
+                  borderRadius: BorderRadius.circular(_tabRadius)),
               child: Text(label,
                   style: text(11,
                       weight: FontWeight.w600,
@@ -536,27 +608,37 @@ class _FieldLabState extends State<FieldLab> {
   Widget _fieldShell(Widget child, {QuietMotif motif = QuietMotif.both}) =>
       Container(
           decoration: BoxDecoration(
-              color: panel,
-              border: Border.all(color: line),
-              borderRadius: BorderRadius.circular(6)),
+              color: Colors.transparent,
+              border:
+                  Border.all(color: line.withValues(alpha: dark ? .82 : .72)),
+              borderRadius: BorderRadius.circular(_surfaceRadius),
+              boxShadow: dark
+                  ? const []
+                  : [
+                      BoxShadow(
+                          color: Colors.black.withValues(alpha: .045),
+                          blurRadius: 14,
+                          offset: const Offset(0, 4)),
+                    ]),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(_surfaceRadius),
             child: quiet
                 ? CustomPaint(
                     painter: QuietCanvas(
                         dark: dark,
                         focus: !field,
                         isSurface: true,
-                        base: panel,
+                        base: _satin(panel, .96),
                         motif: motif),
                     child: child,
                   )
-                : child,
+                : ColoredBox(color: _satin(panel, .96), child: child),
           ));
   Widget _label(String index, String title, String detail) => Container(
       height: 45,
       decoration: BoxDecoration(
-          color: chrome, border: Border(bottom: BorderSide(color: line))),
+          color: _satin(chrome, .86),
+          border: Border(bottom: BorderSide(color: line))),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(children: [
         Text(index,
@@ -627,10 +709,14 @@ class _FieldLabState extends State<FieldLab> {
 
   Widget _key(String label, IconData icon, VoidCallback action) => Material(
       color: keyColor,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_primaryRadius)),
       child: InkWell(
           onTap: action,
-          borderRadius: BorderRadius.circular(6),
+          hoverColor: Colors.white.withValues(alpha: .19),
+          focusColor: Colors.white.withValues(alpha: .26),
+          highlightColor: Colors.black.withValues(alpha: .11),
+          borderRadius: BorderRadius.circular(_primaryRadius),
           child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -642,13 +728,19 @@ class _FieldLabState extends State<FieldLab> {
                         color: const Color(0xFF231E10)))
               ]))));
   Widget _flat(String label, IconData icon, VoidCallback fn) => Material(
-      color: Colors.transparent,
+      color: glass
+          ? Color.alphaBlend(fg.withValues(alpha: dark ? .065 : .045), canvas)
+              .withValues(alpha: .86)
+          : Color.alphaBlend(fg.withValues(alpha: dark ? .065 : .045), canvas),
       shape: RoundedRectangleBorder(
-          side: BorderSide(color: line),
-          borderRadius: BorderRadius.circular(6)),
+          side: BorderSide(color: line.withValues(alpha: .75)),
+          borderRadius: BorderRadius.circular(_controlRadius)),
       child: InkWell(
           onTap: fn,
-          borderRadius: BorderRadius.circular(6),
+          hoverColor: fg.withValues(alpha: .08),
+          focusColor: accent.withValues(alpha: .14),
+          highlightColor: fg.withValues(alpha: .12),
+          borderRadius: BorderRadius.circular(_controlRadius),
           child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -792,7 +884,8 @@ class _FieldLabState extends State<FieldLab> {
       height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 18),
       decoration: BoxDecoration(
-          color: chrome, border: Border(top: BorderSide(color: line))),
+          color: _satin(chrome, .88),
+          border: Border(top: BorderSide(color: line))),
       child: Row(children: [
         Container(
             width: 7,

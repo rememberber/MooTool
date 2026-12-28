@@ -37,3 +37,7 @@ A/B were implemented in an isolated Flutter entry point, real task actions and t
 ### Quiet details (22:31 user feedback)
 
 The user liked the revised experiment more and requested a quiet literary atmosphere: fading gradient square texture, plant and animal line engraving. Implemented a purely vector, theme-aware, optional texture; no dense repeated art, one leaf sprig on editing paper, small butterfly and clean inspector. Rebuilt and actually opened the dedicated macOS ARM Quiet Lab. Test/analysis passed; [evidence](../experiments/visual-lab/README.md). Production feature iteration still awaits aesthetic judgment.
+
+### HeroUI direction (22:42–22:47)
+
+Bob requested more rounded controls and frosted/translucent material, citing HeroUI's official site. Adapt the [HeroUI design system](https://heroui.com/react/DESIGN.md) to Flutter's native rendering: related 12/16/24 radii, subtle surfaces and emphasis, restrained shadow, clipped blur only on chrome/modal, high-relative-opacity working surface. Preserve the MooTool accent and original plant/butterfly line art. Angular panels move to 16px rounded geometry, dialog to 24px. Both material and texture can be independently hidden. [Actual desktop preview and tests](../experiments/visual-lab/README.md).
