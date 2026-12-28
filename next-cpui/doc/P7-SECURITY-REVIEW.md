@@ -13,3 +13,5 @@
 - 精确检查分支 [5ec38b99 的 CI](https://github.com/rememberber/MooTool/actions/runs/52400793079)：Linux 提交/测试/候选包与 Intel macOS 完整 Clippy、测试、Vision/QR、真实 ZIP 原生校验、候选包均成功。Apple Silicon runner 仍未开始执行即取消；本机独立 ARM 完整候选预检已通过。Windows Clippy 修复通过，两个 ZIP fixture 测试失败定位为 zip 9.10.1 在 Windows 写入默认 DOS 系统属性，从而丢失合成 Unix 权限。修正**测试构造器**显式 `System::Unix`（不是放宽生产校验），本机 ZIP 4 项回归及 strict Clippy 通过，待 Windows 实际复验。
 - 397 组件的四目标对应许可/通知汇总已生成，24 个发布归档缺少独立许可文本已查证对应上游 commit，并保留来源映射及 SPDX 标准文本。dispatch 0.2.0 精确提交只有 MIT manifest 声明，未见独立版权/许可文件；汇总保留原 manifest 声明、标准 MIT 参考及此限制，未编造版权人。objc2 新版上游说明涉及 SDK-derived bindings，保留准确文字和标准许可选项，正式发行仍须审核这一限制。`option-ext 0.2.0` MPL 对应 Rust crate 源归档（从发布缓存读取，SHA256 对照 Cargo.lock 已核验）打包随附、亦注明官方固定源下载位置。
 - macOS 目标实际生成 248 组件的 inventory 与 TRANSITIVE-NOTICES，放入应用资源并重新封印，实际 6.8 MiB ZIP 原生严格预检通过。Windows/Linux CI 候选也生成各自目标通知。无目录/路径泄露用户数据、无生产根或签名私钥、无 tag/正式发布；法律、SDK 许可和实际发行门禁未冒称全部解决。
+
+07:31：Windows 专项精确提交 [ed6d42e4](https://github.com/rememberber/MooTool/actions/runs/52405211861) 成功，严格 Clippy、全部锁定测试与 release build、Windows portable ZIP、实际目标许可清单及 SHA256/512 全部完成；8分49秒。之前两个 Unix ZIP fixture 在 Windows 的失败已通过，不是降低生产验证。此前 Linux 与 Intel macOS 检查的不同提交已通过；最终候选必须重新在精确 SHA 验收。

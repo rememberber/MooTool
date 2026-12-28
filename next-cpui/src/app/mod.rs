@@ -1,3 +1,7 @@
+#[cfg(all(target_os = "macos", feature = "native-benchmark"))]
+mod benchmark;
+#[cfg(all(target_os = "macos", feature = "native-benchmark"))]
+pub use benchmark::run_native_benchmark;
 mod developer_ui;
 mod file_ui;
 mod network;
@@ -70,7 +74,10 @@ fn themes(s: &Settings) -> (Theme, Theme) {
             .with_base_color(BaseColor::Neutral)
             .with_accent(Color::hex(ACCENTS[s.accent]))
             .with_font_size(s.font_size as f32)
-            .with_radius(5.0);
+            .with_radius(5.0)
+            // Fast, opaque command/confirmation panels avoid transient ghost text
+            // and make intent immediately readable on CPU-rendered desktops.
+            .with_motion_effect(cpui::MotionEffect::Popup, false);
         if t.is_dark() {
             t.background = Color::hex(0x202124);
             t.surface = Color::hex(0x28292d);

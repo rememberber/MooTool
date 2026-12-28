@@ -1,11 +1,15 @@
 [package]
 name = "mootool-next-cpui"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
 description = "Experimental native Rust/CPUI desktop developer toolbox"
 repository = "https://github.com/rememberber/MooTool"
+
+[features]
+# Explicit opt-in isolated native acceptance harness; never in release packages.
+native-benchmark = []
 
 [dependencies]
 cpui = "=0.4.3"

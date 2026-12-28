@@ -254,34 +254,46 @@ impl Moo {
                 } else {
                     None
                 };
-                ui.scroll().h(270).w_fill().gap(3).children(|ui| {
-                    if matches.is_empty() {
-                        ui.text(tr(
-                            l,
-                            "没有匹配的工具",
-                            "No matching tools",
-                            "一致するツールなし",
-                        ))
-                        .muted();
-                    }
-                    for tool in matches {
-                        ui.key(tool.key(), |ui| {
-                            let label = tool.availability(l).map_or_else(
-                                || tool.name(l).to_owned(),
-                                |status| format!("{} · {}", tool.name(l), status),
-                            );
-                            if ui
-                                .button(label)
-                                .icon(tool.icon())
-                                .w_fill()
-                                .ghost()
-                                .clicked()
-                            {
-                                selected = Some(tool);
-                            }
-                        });
-                    }
-                });
+                ui.scroll()
+                    .h(if matches.is_empty() { 88 } else { 270 })
+                    .w_fill()
+                    .gap(3)
+                    .children(|ui| {
+                        if matches.is_empty() {
+                            ui.text(tr(
+                                l,
+                                "没有匹配的工具",
+                                "No matching tools",
+                                "一致するツールなし",
+                            ))
+                            .muted();
+                            ui.text(tr(
+                                l,
+                                "试试 PDF、JSON 或 Base64，按 Esc 返回。",
+                                "Try PDF, JSON or Base64. Press Esc to return.",
+                                "PDF、JSON、Base64 などを試してください。Esc で戻ります。",
+                            ))
+                            .text_sm()
+                            .muted();
+                        }
+                        for tool in matches {
+                            ui.key(tool.key(), |ui| {
+                                let label = tool.availability(l).map_or_else(
+                                    || tool.name(l).to_owned(),
+                                    |status| format!("{} · {}", tool.name(l), status),
+                                );
+                                if ui
+                                    .button(label)
+                                    .icon(tool.icon())
+                                    .w_fill()
+                                    .ghost()
+                                    .clicked()
+                                {
+                                    selected = Some(tool);
+                                }
+                            });
+                        }
+                    });
                 selected
             })
             .flatten();
@@ -328,5 +340,191 @@ impl Moo {
                     ui.close_dialog("close-note");
                 }
             });
+    }
+}
+
+#[cfg(test)]
+mod p7_shell_acceptance {
+    use super::*;
+    use cpui::{Context, Key, Offscreen};
+    #[test]
+    fn twenty_thousand_line_note_full_document_select_cut_undo() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(temp.path().join("profile")).unwrap();
+        let body = (0..20_000)
+            .map(|i| format!("synthetic row {i} · 中文🙂\n"))
+            .collect::<String>();
+        assert!(body.len() < core::MAX_TEXT);
+        store.save_note(&body).unwrap();
+        let mut app = Moo::new(store.clone(), false);
+        app.tool = Tool::Note;
+        app.settings.language = Language::English;
+        let (_, dark) = themes(&app.settings);
+        let mut ctx = Context::new(dark);
+        let mut target = Offscreen::new(1120., 900., 1.).unwrap();
+        let started = Instant::now();
+        ctx.frame(&mut target, &mut app);
+        ctx.frame(&mut target, &mut app);
+        let render = started.elapsed();
+        let tree = ctx.accessibility();
+        let editor = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.value().is_some_and(|v| v.starts_with("synthetic row 0")))
+            .expect("note accessible editor");
+        let bounds = editor.1.bounds().expect("note bounds");
+        ctx.input.pointer = Some((
+            (bounds.x0 + bounds.x1) as f32 / 2.,
+            (bounds.y0 + bounds.y1) as f32 / 2.,
+        ));
+        ctx.input.pressed = true;
+        ctx.input.down = true;
+        ctx.frame(&mut target, &mut app);
+        ctx.input.released = true;
+        ctx.input.down = false;
+        ctx.frame(&mut target, &mut app);
+        let started = Instant::now();
+        ctx.input.keys.push(Key::SelectAll);
+        ctx.frame(&mut target, &mut app);
+        ctx.input.keys.push(Key::Cut);
+        ctx.frame(&mut target, &mut app);
+        assert!(
+            app.note.is_empty(),
+            "Select All must include every logical line"
+        );
+        ctx.input.keys.push(Key::Undo);
+        ctx.frame(&mut target, &mut app);
+        assert_eq!(app.note, body);
+        assert!(app.save_note());
+        assert_eq!(store.note().unwrap(), body);
+        println!(
+            "actual CPUI offscreen 20k lines {} bytes render {:?}, select/cut/undo/save {:?}",
+            body.len(),
+            render,
+            started.elapsed()
+        );
+    }
+    #[test]
+    fn shell_home_command_palette_accessibility_and_keyboard_matrix() {
+        let temp = tempfile::tempdir().unwrap();
+        let capture = std::env::var_os("MOOTOOL_CPUI_P7_CAPTURES").map(PathBuf::from);
+        let mut count = 0;
+        for (language, label) in [
+            (Language::Chinese, "zh"),
+            (Language::English, "en"),
+            (Language::Japanese, "ja"),
+        ] {
+            for (mode, theme_label) in [(Mode::Dark, "dark"), (Mode::Light, "light")] {
+                for width in [820., 1120.] {
+                    let store = Store::open(temp.path().join(format!("case-{count}"))).unwrap();
+                    let mut app = Moo::new(store, false);
+                    app.settings.language = language;
+                    app.settings.mode = mode;
+                    let (light, dark) = themes(&app.settings);
+                    let mut ctx = Context::new(if mode == Mode::Dark { dark } else { light });
+                    let mut target = Offscreen::new(width, 740., 1.).unwrap();
+                    ctx.frame(&mut target, &mut app);
+                    ctx.frame(&mut target, &mut app);
+                    let home = ctx.accessibility();
+                    assert!(
+                        home.nodes
+                            .iter()
+                            .any(|(_, n)| n.label() == Some(Tool::Home.name(language)))
+                    );
+                    assert!(
+                        home.nodes
+                            .iter()
+                            .any(|(_, n)| n.label()
+                                == Some(tr(language, "设置", "Settings", "設定")))
+                    );
+                    if let Some(dir) = &capture {
+                        std::fs::create_dir_all(dir).unwrap();
+                        let shot = target.snapshot();
+                        let pixels: Vec<_> = shot
+                            .pixels
+                            .iter()
+                            .flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, 255])
+                            .collect();
+                        image::save_buffer(
+                            dir.join(format!("home-{label}-{theme_label}-{width}.png")),
+                            &pixels,
+                            shot.width,
+                            shot.height,
+                            image::ColorType::Rgba8,
+                        )
+                        .unwrap();
+                    }
+                    ctx.input.shortcuts.push(Shortcut::command('k'));
+                    ctx.frame(&mut target, &mut app);
+                    ctx.frame(&mut target, &mut app);
+                    app.palette_search = "__synthetic_no_match__".into();
+                    ctx.frame(&mut target, &mut app);
+                    ctx.frame(&mut target, &mut app);
+                    let modal = ctx.accessibility();
+                    let empty = tr(
+                        language,
+                        "没有匹配的工具",
+                        "No matching tools",
+                        "一致するツールなし",
+                    );
+                    assert!(
+                        modal
+                            .nodes
+                            .iter()
+                            .any(|(_, n)| n.label() == Some(empty) || n.value() == Some(empty)),
+                        "empty palette {label} {theme_label} {width}: {:?}",
+                        modal
+                            .nodes
+                            .iter()
+                            .map(|(_, n)| (n.role(), n.label(), n.value()))
+                            .collect::<Vec<_>>()
+                    );
+                    assert!(
+                        !modal
+                            .nodes
+                            .iter()
+                            .any(|(_, n)| n.label() == Some(Tool::Home.name(language))),
+                        "background navigation exposed to modal AX"
+                    );
+                    ctx.input.keys.push(Key::Enter);
+                    ctx.frame(&mut target, &mut app);
+                    assert_eq!(app.tool, Tool::Home);
+                    if let Some(dir) = &capture {
+                        // Popup animation is disabled for immediately readable,
+                        // opaque panels; capture the actual settled surface.
+                        ctx.frame(&mut target, &mut app);
+                        let shot = target.snapshot();
+                        let pixels: Vec<_> = shot
+                            .pixels
+                            .iter()
+                            .flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, 255])
+                            .collect();
+                        image::save_buffer(
+                            dir.join(format!("palette-empty-{label}-{theme_label}-{width}.png")),
+                            &pixels,
+                            shot.width,
+                            shot.height,
+                            image::ColorType::Rgba8,
+                        )
+                        .unwrap();
+                    }
+                    app.palette_search = "PDF".into();
+                    ctx.frame(&mut target, &mut app);
+                    ctx.frame(&mut target, &mut app);
+                    let hits = ctx.accessibility();
+                    assert!(
+                        hits.nodes
+                            .iter()
+                            .any(|(_, n)| n.label() == Some(Tool::Files.name(language)))
+                    );
+                    ctx.input.keys.push(Key::Enter);
+                    ctx.frame(&mut target, &mut app);
+                    ctx.frame(&mut target, &mut app);
+                    assert_eq!(app.tool, Tool::Files, "keyboard result selection");
+                    count += 2;
+                }
+            }
+        }
+        assert_eq!(count, 24);
     }
 }
