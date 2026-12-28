@@ -45,7 +45,7 @@ MooTool 各产品独立安装、独立存储、独立版本及更新通道，可
 - **MooTool Next Flutter** — Flutter / Dart · Windows / Linux / macOS. [开发版 0.1.0，仅源码](next-flutter/README.md).
 - **MooTool Next Compose** — Kotlin / Compose · Windows / Linux / macOS. [开发版 0.1.0，仅源码](next-compose/README.md).
 - **MooTool Next FX** — OpenJDK / OpenJFX · Windows / Linux / macOS. [早期开发 0.1.0-SNAPSHOT，仅源码](next-fx/README.md).
-- **MooTool Next CPUI** — Rust / CPUI，原生 CPU 渲染、无 WebView。[实验版 0.6.0，源码与 macOS 本地构建](next-cpui/README.md)。
+- **MooTool Next CPUI** — Rust / CPUI，原生 CPU 渲染、无 WebView。[实验版 0.7.0，源码与 macOS 本地构建](next-cpui/README.md)。
 
 ## 开发与发布
 

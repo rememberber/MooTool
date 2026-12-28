@@ -39,3 +39,7 @@ jobs:
       - run: cargo clippy --release --locked --all-targets -- -D warnings
       - run: cargo test --release --locked
       - run: cargo build --release --locked
+
+      - name: Local macOS Vision synthetic recognition
+        if: runner.os == 'macOS'
+        run: bash scripts/verify-ocr-macos.sh

@@ -16,3 +16,14 @@ pub mod pdf_worker;
 mod pdf_placement;
 
 mod pdf_organize;
+
+pub mod protobuf;
+pub mod system;
+
+pub mod ocr;
+
+pub mod git;
+
+pub mod runtime;
+
+pub mod screenshot;

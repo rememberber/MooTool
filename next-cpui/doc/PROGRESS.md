@@ -10,7 +10,7 @@
 | 0.4.0 (P2) | 核心源码及 Mac 交互通过，Windows/Linux CI通过；Mac CI未执行、精细编辑待验 | 34 Rust tests / Clippy / 8.2 MiB，合成1,203行编辑、JSON多文档、收藏 |
 | 0.5.0 (P3) | 源码里程碑；GUI 与平台门禁待验 | 53 Rust tests、strict Clippy、12 MiB ARM包；合成HTTP/TLS/Hosts原子交换，Vision三组QR实际解码 |
 | 0.6.0 (P4) | 本机独立源码阶段；完整 CPUI 离屏宿主和真实 PDF helper 通过；系统文件对话框实机及跨平台仍待验 | 文件、图片与 PDF，67 主程序测试＋9 helper 测试（7 项重复、2 项真实独立进程） |
-| 0.7.0 (P5) | 待开始 | 系统与工作流 |
+| 0.7.0 (P5) | 独立源码阶段；平台能力和真实权限门禁仍开放 | 76 主程序测试＋9 helper，72 全壳离屏布局，真实四语 Apple Vision，本地程序审阅及合成截图导出 |
 | 0.8.0 (P6) | 待开始 | 迁移、备份、独立签名发行 |
 | 0.9.0 (P7) | 待开始 | 预发布与全平台验收 |
 | 1.0.0 (P8) | 待开始 | 首个正式稳定版 |
@@ -62,3 +62,10 @@ P1 [精准 CI](https://github.com/rememberber/MooTool/actions/runs/52267193898)�
 - [ ] 真实操作系统文件对话框交互、实体键盘及平台 CI/持续测试，0.6.0 尚未正式发布。
 
 [文件工作台窄屏合成渲染](../docs/screenshots/p4-images-en-light-small.png) · [PDF 整理合成渲染](../docs/screenshots/p4-pdf-organize-zh-dark.png)。
+
+
+## P5 0.7.0 系统与工作流
+- 本机 76 主程序＋9 真实/共享 PDF helper 测试全部通过，strict Clippy，14 MiB ARM ad-hoc 包及独立 Vision helper 深度签名校验通过。scripts/verify-ocr-macos.sh 使用实际父进程→CPU-only Vision 独立 helper、四种合成语言图片、无效输入、1 ms timeout、取消均通过。此前多语言首次 Vision 初始化超时，改为单语显式选择 CPU-only 后通过；非 Mac 可选 OCR 模型仍未接入。
+- 实际 CPUI Offscreen host 通过本地二进制/Hex Protobuf、系统概况、合成 Git refs、冻结运行时审阅/参数变化失效/明确执行、合成截图原子新文件另存与禁止覆盖；不点击真正截图选择器。合成可执行文件变化、字面参数、运行中取消、超时、输出/环境约束真实测试。运行时不是安全沙箱，Windows 尚未启用。
+- 72 组全壳中英日/双主题/两宽/六工具实际渲染检查；窄窗将复制和截图另存提前。OCR 带 helper 的布局用隔离测试标记呈现，真实 OCR helper 另独立验证；截图为合成像素，不读取真实桌面。Git 仓库仅 HEAD/ref 元信息，无配置/hooks/remotes/工作树扫描或更改。复杂 Git 操作与非 Mac 系统能力开放。
+- 0.6.0 精确 CI 52349540259 Ubuntu 成功；Windows Clippy 未使用 Unix import，P5 已修复，待远端重新验证；macOS runner 取消。本阶段源码不冒称所有物理平台或系统权限验收完成，不打正式 tag。P6 独立迁移/签名更新和 P7 完整能力/平台门禁继续推进。

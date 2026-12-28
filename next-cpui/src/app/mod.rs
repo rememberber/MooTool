@@ -2,6 +2,7 @@ mod developer_ui;
 mod file_ui;
 mod network;
 mod settings;
+mod system_ui;
 mod tools;
 mod workspace;
 use crate::{
@@ -19,7 +20,7 @@ use store::{Language, Mode, Settings, Store};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const ACCENTS: [u32; 5] = [0x3976dc, 0x168475, 0x815ac0, 0xd07828, 0xc94d75];
-const TOOLS: [Tool; 19] = [
+const TOOLS: [Tool; 25] = [
     Tool::Home,
     Tool::Note,
     Tool::Json,
@@ -39,6 +40,12 @@ const TOOLS: [Tool; 19] = [
     Tool::Cron,
     Tool::Crypto,
     Tool::Files,
+    Tool::Protobuf,
+    Tool::System,
+    Tool::Ocr,
+    Tool::Git,
+    Tool::Runtime,
+    Tool::Screenshot,
 ];
 const SECTIONS: [Section; 6] = [
     Section::General,
@@ -110,6 +117,12 @@ enum Tool {
     Cron,
     Crypto,
     Files,
+    Protobuf,
+    System,
+    Ocr,
+    Git,
+    Runtime,
+    Screenshot,
 }
 impl Tool {
     fn key(self) -> &'static str {
@@ -133,6 +146,12 @@ impl Tool {
             Self::Cron => "cron",
             Self::Crypto => "crypto",
             Self::Files => "files",
+            Self::Protobuf => "protobuf",
+            Self::System => "system",
+            Self::Ocr => "ocr",
+            Self::Git => "git",
+            Self::Runtime => "runtime",
+            Self::Screenshot => "screenshot",
         }
     }
     fn name(self, l: Language) -> &'static str {
@@ -156,6 +175,12 @@ impl Tool {
             Self::Cron => tr(l, "Cron 表达式", "Cron", "Cron 式"),
             Self::Crypto => tr(l, "加密 / QR", "Crypto / QR", "暗号・QR"),
             Self::Files => tr(l, "文件工作台", "File Workbench", "ファイル作業台"),
+            Self::Protobuf => tr(l, "Protobuf 检查", "Protobuf Inspector", "Protobuf 検査"),
+            Self::System => tr(l, "系统信息", "System Information", "システム情報"),
+            Self::Ocr => tr(l, "本地 OCR", "Local OCR", "ローカル OCR"),
+            Self::Git => tr(l, "Git 概况", "Git Overview", "Git 概要"),
+            Self::Runtime => tr(l, "运行时工作区", "Runtime Workbench", "ランタイム作業台"),
+            Self::Screenshot => tr(l, "区域截图", "Region Screenshot", "領域スクリーンショット"),
         }
     }
     fn description(self, l: Language) -> &'static str {
@@ -262,6 +287,42 @@ impl Tool {
                 "Local file preview, digest and safe batch rename",
                 "ローカルファイルの検査・ハッシュ・名前変更",
             ),
+            Self::Protobuf => tr(
+                l,
+                "无 schema 的本地 wire 字段检查",
+                "Local schema-free wire inspection",
+                "スキーマなしのローカル wire 検査",
+            ),
+            Self::System => tr(
+                l,
+                "明确读取本机基本硬件信息",
+                "Explicit basic hardware summary",
+                "基本ハードウェア情報",
+            ),
+            Self::Ocr => tr(
+                l,
+                "选定图片的本地文字识别",
+                "On-device recognition of selected images",
+                "選択画像のローカル文字認識",
+            ),
+            Self::Git => tr(
+                l,
+                "显式读取本地仓库分支及提交",
+                "Explicit local branch and commit metadata",
+                "ローカルブランチ・コミット情報",
+            ),
+            Self::Runtime => tr(
+                l,
+                "显式审阅本地程序及参数再运行",
+                "Review a local program and arguments before execution",
+                "ローカルプログラムと引数を確認して実行",
+            ),
+            Self::Screenshot => tr(
+                l,
+                "明确选择区域、本地预览与另存",
+                "Explicit region selection, local preview and save",
+                "領域を明示選択・ローカル確認と保存",
+            ),
             Self::Crypto => tr(
                 l,
                 "AES-GCM、HMAC、随机密码及二维码",
@@ -295,6 +356,12 @@ impl Tool {
             Self::Cron => IconName::Clock,
             Self::Crypto => IconName::Shield,
             Self::Files => IconName::Folder,
+            Self::Protobuf => IconName::Braces,
+            Self::System => IconName::Info,
+            Self::Ocr => IconName::FileText,
+            Self::Git => IconName::Code,
+            Self::Runtime => IconName::Code,
+            Self::Screenshot => IconName::FileText,
         }
     }
 }
@@ -422,6 +489,7 @@ struct Moo {
     http: network::HttpUi,
     developer: developer_ui::DeveloperUi,
     files: file_ui::FileUi,
+    system: system_ui::SystemUi,
     uuid_count: u32,
     uuid_uppercase: bool,
     uuid_hyphens: bool,
@@ -525,6 +593,7 @@ impl Moo {
             http: network::HttpUi::new(),
             developer: developer_ui::DeveloperUi::new(),
             files: file_ui::FileUi::new(),
+            system: system_ui::SystemUi::default(),
             uuid_count: 5,
             uuid_uppercase: false,
             uuid_hyphens: true,
@@ -695,6 +764,7 @@ impl Moo {
         self.save_prefs();
     }
     fn go(&mut self, tool: Tool) {
+        self.system.cancel_on_leave(tool);
         if tool != Tool::Environment {
             self.developer.hide_environment();
         }
@@ -797,6 +867,7 @@ impl App for Moo {
         self.http.poll(ui);
         self.developer.poll(ui);
         self.files.poll(ui);
+        self.system.poll(ui);
         if ui.window() == Window::named("mootool-settings") {
             self.settings_ui(ui);
         } else {
@@ -804,12 +875,14 @@ impl App for Moo {
         }
     }
     fn close_requested(&mut self, window: Window) -> bool {
-        if window != Window::named("mootool-settings") && self.files.cancel_if_active() {
+        if window != Window::named("mootool-settings")
+            && (self.files.cancel_if_active() | self.system.cancel_if_active())
+        {
             self.save_error = tr(
                 self.settings.language,
-                "正在安全取消文件操作，请待任务结束再关闭。",
-                "Waiting for safe file cancellation; close after the task finishes.",
-                "ファイル操作の安全な取消を待ってから閉じてください。",
+                "正在安全取消本地任务，请待任务结束再关闭。",
+                "Waiting for safe local task cancellation; close after the task finishes.",
+                "ローカル処理の安全な取消を待ってから閉じてください。",
             )
             .into();
             return false;

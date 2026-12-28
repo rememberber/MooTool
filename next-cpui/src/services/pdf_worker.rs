@@ -180,7 +180,7 @@ pub fn worker_main() -> Result<(), String> {
     }
 }
 #[cfg(target_os = "macos")]
-fn resident_bytes(child: &Child) -> Option<u64> {
+pub(super) fn resident_bytes(child: &Child) -> Option<u64> {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
     // SAFETY: libproc expects a pointer to a correctly sized rusage_info_v4;
     // the pid is the child this process just launched and monitors.
@@ -198,7 +198,7 @@ fn resident_bytes(child: &Child) -> Option<u64> {
     }
 }
 #[cfg(target_os = "linux")]
-fn resident_bytes(child: &Child) -> Option<u64> {
+pub(super) fn resident_bytes(child: &Child) -> Option<u64> {
     let value = std::fs::read_to_string(format!("/proc/{}/statm", child.id())).ok()?;
     let pages = value.split_whitespace().nth(1)?.parse::<u64>().ok()?;
     // SAFETY: sysconf requires no pointer argument.
@@ -210,7 +210,7 @@ fn resident_bytes(child: &Child) -> Option<u64> {
     }
 }
 #[cfg(windows)]
-fn resident_bytes(child: &Child) -> Option<u64> {
+pub(super) fn resident_bytes(child: &Child) -> Option<u64> {
     use std::os::windows::io::AsRawHandle;
     #[repr(C)]
     struct Counters {

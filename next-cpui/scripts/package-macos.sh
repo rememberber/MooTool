@@ -10,6 +10,8 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/MooTool Next CPUI.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "${CARGO_TARGET_DIR:-target}/release/mootool-next-cpui" "$app/Contents/MacOS/MooToolNextCPUI"
+swiftc -O -target "$(uname -m)-apple-macos13.0" native/OCRHelper.swift -o "$app/Contents/MacOS/MooToolCPUIOCR"
+codesign --force --sign - "$app/Contents/MacOS/MooToolCPUIOCR"
 cp ../assets/mac/MooTool.icns "$app/Contents/Resources/MooTool.icns"
 cp LICENSE.txt "$app/Contents/Resources/LICENSE.txt"
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"

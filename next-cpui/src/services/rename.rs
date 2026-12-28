@@ -5,9 +5,11 @@ use super::{
     task::{Cancel, Progress},
 };
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::fs::{File, OpenOptions};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, File, OpenOptions},
+    fs,
     io::{self, Read},
     path::{Path, PathBuf},
 };
