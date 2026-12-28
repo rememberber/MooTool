@@ -1,0 +1,122 @@
+[
+  {
+    "height" : 683,
+    "name" : "native-library-light",
+    "screenshot" : "native-library-light.png",
+    "width" : 1150
+  },
+  {
+    "height" : 683,
+    "name" : "native-note-routed",
+    "screenshot" : "native-note-routed.png",
+    "width" : 1150
+  },
+  {
+    "height" : 683,
+    "name" : "native-workspace-zh-CN-light-1150",
+    "screenshot" : "native-workspace-zh-CN-light-1150.png",
+    "width" : 1150
+  },
+  {
+    "height" : 500,
+    "name" : "native-workspace-zh-CN-light-760",
+    "screenshot" : "native-workspace-zh-CN-light-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 548,
+    "name" : "native-settings-zh-CN-light",
+    "screenshot" : "native-settings-zh-CN-light.png",
+    "width" : 720
+  },
+  {
+    "height" : 683,
+    "name" : "native-workspace-zh-CN-dark-1150",
+    "screenshot" : "native-workspace-zh-CN-dark-1150.png",
+    "width" : 1150
+  },
+  {
+    "height" : 500,
+    "name" : "native-workspace-zh-CN-dark-760",
+    "screenshot" : "native-workspace-zh-CN-dark-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 548,
+    "name" : "native-settings-zh-CN-dark",
+    "screenshot" : "native-settings-zh-CN-dark.png",
+    "width" : 720
+  },
+  {
+    "height" : 683,
+    "name" : "native-workspace-en-US-light-1150",
+    "screenshot" : "native-workspace-en-US-light-1150.png",
+    "width" : 1150
+  },
+  {
+    "height" : 500,
+    "name" : "native-workspace-en-US-light-760",
+    "screenshot" : "native-workspace-en-US-light-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 548,
+    "name" : "native-settings-en-US-light",
+    "screenshot" : "native-settings-en-US-light.png",
+    "width" : 720
+  },
+  {
+    "height" : 683,
+    "name" : "native-workspace-en-US-dark-1150",
+    "screenshot" : "native-workspace-en-US-dark-1150.png",
+    "width" : 1150
+  },
+  {
+    "height" : 500,
+    "name" : "native-workspace-en-US-dark-760",
+    "screenshot" : "native-workspace-en-US-dark-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 548,
+    "name" : "native-settings-en-US-dark",
+    "screenshot" : "native-settings-en-US-dark.png",
+    "width" : 720
+  },
+  {
+    "height" : 683,
+    "name" : "native-workspace-ja-JP-light-1150",
+    "screenshot" : "native-workspace-ja-JP-light-1150.png",
+    "width" : 1150
+  },
+  {
+    "height" : 500,
+    "name" : "native-workspace-ja-JP-light-760",
+    "screenshot" : "native-workspace-ja-JP-light-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 548,
+    "name" : "native-settings-ja-JP-light",
+    "screenshot" : "native-settings-ja-JP-light.png",
+    "width" : 720
+  },
+  {
+    "height" : 683,
+    "name" : "native-workspace-ja-JP-dark-1150",
+    "screenshot" : "native-workspace-ja-JP-dark-1150.png",
+    "width" : 1150
+  },
+  {
+    "height" : 500,
+    "name" : "native-workspace-ja-JP-dark-760",
+    "screenshot" : "native-workspace-ja-JP-dark-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 548,
+    "name" : "native-settings-ja-JP-dark",
+    "screenshot" : "native-settings-ja-JP-dark.png",
+    "width" : 720
+  }
+]

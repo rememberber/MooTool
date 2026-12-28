@@ -1,9 +1,19 @@
 import SwiftUI
+import CryptoKit
 import AppKit
 import UniformTypeIdentifiers
 import MooToolNextCore
 
-let nativeDefaults = UserDefaults(suiteName: Product.bundleID + (ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] == nil ? "" : ".acceptance"))!
+let nativeDefaults: UserDefaults = {
+    guard let isolated = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] else {
+        return UserDefaults(suiteName:Product.bundleID)!
+    }
+    // Each acceptance workspace has a matching independent preference domain,
+    // including after restart. Never read or mutate the installed application's preferences.
+    let digest = SHA256.hash(data:Data(URL(fileURLWithPath:isolated).standardizedFileURL.path.utf8))
+        .map { String(format:"%02x",$0) }.joined()
+    return UserDefaults(suiteName:Product.bundleID+".acceptance."+digest)!
+}()
 
 enum AppResources {
     static var bundle: Bundle {

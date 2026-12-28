@@ -6,99 +6,236 @@ struct Workbench: View {
     @Environment(\.appLanguage) private var language
     @Environment(\.openWindow) private var openWindow
     @State private var visibility: NavigationSplitViewVisibility = .all
+    @State private var libraryOpen = false
     @State private var query = ""
-    @State private var selectedNavigationEntry: String?
+    @State private var projectInfo = false
+    private var primary: [String] { NativeNavigation.primary(hidden:store.hiddenNavigationToolIds) }
+    private var favorites: [String] { NativeNavigation.favorites(pinned:store.pinned,hidden:store.hiddenNavigationToolIds) }
+    private var libraryTitle: String { title("工具库","Tools","ツールライブラリ") }
+    private func title(_ zh: String,_ en: String,_ ja: String) -> String {
+        switch language { case .zhCN: zh; case .enUS: en; case .jaJP: ja }
+    }
+    private func loc(_ key: String) -> String { AppLocalization.string(key,language:language) }
+    private var selection: Binding<String?> {
+        Binding(get: {
+            if libraryOpen { return NativeNavigation.libraryRoute }
+            return (primary + favorites).contains(store.selected) ? store.selected : nil
+        },set: { id in
+            guard let id else { return }
+            if id == NativeNavigation.libraryRoute { libraryOpen = true; query = "" }
+            else if Catalog.tools.contains(where: { $0.id == id }) { openTool(id) }
+        })
+    }
+    private func openTool(_ id: String) {
+        libraryOpen=false
+        query=""
+        store.select(id)
+    }
     var body: some View {
-        @Bindable var store = store
-        NavigationSplitView(columnVisibility: $visibility) {
-            List(selection: Binding<String?>(get: {
-                if let entry = selectedNavigationEntry, entry.hasSuffix("|" + store.selected) { return entry }
-                return "catalog|" + store.selected
-            }, set: { entry in
-                guard let entry, let id = entry.split(separator: "|").last else { return }
-                selectedNavigationEntry = entry
-                store.select(String(id))
-            })) {
-                row(Catalog.localizedTool(Catalog.tools[0].id, language: language))
-                if !store.pinned.isEmpty {
-                    Section(AppLocalization.string("workbench.pinned", language: language)) { ForEach(store.pinned.filter { navigationVisible($0) && Catalog.tool($0).matches(query) }, id: \.self) { row(Catalog.localizedTool($0, language: language), section: "pinned") } }
+        @Bindable var store=store
+        NavigationSplitView(columnVisibility:$visibility) {
+            List(selection:selection) {
+                Section(title("工作区","Workspaces","ワークスペース")) {
+                    ForEach(primary,id:\.self) { id in sidebarRow(id) }
                 }
-                ForEach(store.customGroups) { custom in
-                    let tools = custom.toolIds.compactMap { id in Catalog.tools.first { $0.id == id } }.filter { navigationVisible($0.id) && $0.matches(query) }.map { $0.localized(in: language) }
-                    if !tools.isEmpty {
-                        Section(custom.name) { ForEach(tools) { row($0, section: "custom:\(custom.id)") } }
-                            .listSectionSeparator(store.showNavigationSeparators ? .visible : .hidden)
+                Section(title("浏览","Browse","ブラウズ")) {
+                    Group {
+                        if store.hideNavigationTitles { navigationLabel(libraryTitle,symbol:"square.grid.2x2",selected:libraryOpen).labelStyle(.iconOnly) }
+                        else { navigationLabel(libraryTitle,symbol:"square.grid.2x2",selected:libraryOpen) }
+                    }.tag(NativeNavigation.libraryRoute).help(libraryTitle)
+                }
+                if !favorites.isEmpty {
+                    Section(loc("workbench.pinned")) {
+                        ForEach(favorites,id:\.self) { id in sidebarRow(id) }
+                    }.listSectionSeparator(store.showNavigationSeparators ? .visible : .hidden)
+                }
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: store.hideNavigationTitles ? 58 : 185,
+                    ideal: store.hideNavigationTitles ? 64 : min(260,max(185,store.sidebarWidth)),
+                    max: store.hideNavigationTitles ? 88 : 260)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.onChange(of:geometry.size.width) { _, width in
+                        guard !store.hideNavigationTitles, width.isFinite else { return }
+                        let persisted=min(260,max(185,Double(width)))
+                        guard abs(persisted-store.sidebarWidth)>0.5 else { return }
+                        store.sidebarWidth=persisted; store.scheduleSave()
                     }
                 }
-                ForEach(Catalog.groups, id: \.self) { group in
-                    let tools = Catalog.tools.filter { $0.group == group && navigationVisible($0.id) && $0.matches(query) }.map { $0.localized(in: language) }
-                    if !tools.isEmpty { Section(AppLocalization.groupTitle(group, language: language)) { ForEach(tools) { row($0) } } }
-                }
-                if store.showRecent && !store.recent.isEmpty && query.isEmpty {
-                    Section(AppLocalization.string("app.nav.recent", language: language)) { ForEach(store.recent.filter { navigationVisible($0) }.prefix(5), id: \.self) { row(Catalog.localizedTool($0, language: language), section: "recent") } }
-                }
-            }.listStyle(.sidebar)
-                .navigationSplitViewColumnWidth(
-                    min: store.hideNavigationTitles ? 58 : 185,
-                    ideal: store.hideNavigationTitles ? 64 : store.sidebarWidth,
-                    max: store.hideNavigationTitles ? 88 : 300)
-                .background {
-                    GeometryReader { geometry in
-                        Color.clear.onChange(of: geometry.size.width) { _, width in
-                            guard !store.hideNavigationTitles, width >= 185, width <= 300,
-                                  abs(width - store.sidebarWidth) > 0.5 else { return }
-                            store.sidebarWidth = Double(width); store.scheduleSave()
-                        }
-                    }
-                }
-                .searchable(text: $query, placement: .sidebar, prompt: AppLocalization.string("app.search.placeholder", language: language))
-                .safeAreaInset(edge: .bottom) {
-                    HStack(spacing: 9) {
-                        Spacer()
-                        Button {
-                            store.hideNavigationTitles.toggle(); store.scheduleSave()
-                        } label: {
-                            Image(systemName: store.hideNavigationTitles ? "sidebar.left" : "sidebar.right")
-                        }.buttonStyle(.borderless).help(store.hideNavigationTitles ? AppLocalization.string("workbench.sidebar.expand", language: language) : AppLocalization.string("workbench.sidebar.iconsOnly", language: language))
-                        SettingsLink { Label(AppLocalization.string("workbench.settingsHelp", language: language), systemImage: "gearshape") }.labelStyle(.iconOnly).buttonStyle(.borderless).help(AppLocalization.string("workbench.settingsHelp", language: language))
-                    }.controlSize(.regular).padding(.horizontal, 12).padding(.vertical, 8)
-                }
+            }
+            .safeAreaInset(edge:.bottom) {
+                HStack {
+                    Spacer()
+                    Button { store.hideNavigationTitles.toggle(); store.scheduleSave() } label: {
+                        Image(systemName:store.hideNavigationTitles ? "sidebar.left":"sidebar.right")
+                    }.buttonStyle(.borderless).help(loc(store.hideNavigationTitles ? "workbench.sidebar.expand":"workbench.sidebar.iconsOnly"))
+                    SettingsLink { Label(loc("workbench.settingsHelp"),systemImage:"gearshape") }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help(loc("workbench.settingsHelp"))
+                }.padding(.horizontal,12).padding(.vertical,8)
+            }
         } detail: {
-            ToolRouter(id: store.selected)
-                .navigationTitle(Catalog.localizedTool(store.selected, language: language).title)
-                .toolbar {
+            Group {
+                if libraryOpen {
+                    libraryContent
+                        .navigationTitle(libraryTitle)
+                        .searchable(text:$query,placement:.toolbar,prompt:loc("app.search.placeholder"))
+                } else if store.selected=="mootool" {
+                    workspaceContent.navigationTitle(title("工作区","Workspace","ワークスペース"))
+                } else {
+                    ToolRouter(id:store.selected).navigationTitle(Catalog.localizedTool(store.selected,language:language).title)
+                }
+            }
+            .toolbar {
+                ToolbarItem {
+                    Button { store.searchPresented=true } label: {
+                        Label(loc("workbench.search"),systemImage:"magnifyingglass")
+                    }.help("\(loc("workbench.search")) · ⌘K")
+                }
+                if !libraryOpen && store.selected != "mootool" {
                     ToolbarItemGroup {
-                        Button { store.searchPresented = true } label: { Label(AppLocalization.string("workbench.search", language: language), systemImage: "magnifyingglass") }.help("\(AppLocalization.string("workbench.search", language: language)) · ⌘K")
-                        if store.selected != "mootool" {
-                            Button { store.togglePin(store.selected) } label: { Label(AppLocalization.string("workbench.pinned", language: language), systemImage: store.pinned.contains(store.selected) ? "star.fill" : "star") }.help(AppLocalization.string("workbench.pinHelp", language: language))
-                            if !["json", "reformat", "textDiff"].contains(store.selected) {
-                                Button { store.historyPresented = true } label: { Label(AppLocalization.string("workbench.history", language: language), systemImage: "clock.arrow.circlepath") }
+                        Button { store.togglePin(store.selected) } label: {
+                            Label(loc("workbench.pinned"),systemImage:store.pinned.contains(store.selected) ? "star.fill":"star")
+                        }.help(loc("workbench.pinHelp"))
+                        if !["json","reformat","textDiff"].contains(store.selected) {
+                            Button { store.historyPresented=true } label: {
+                                Label(loc("workbench.history"),systemImage:"clock.arrow.circlepath")
                             }
-                            Button { openWindow(id: "tool", value: store.selected) } label: { Label(AppLocalization.string("workbench.detach", language: language), systemImage: "rectangle.on.rectangle") }
+                        }
+                        Button { openWindow(id:"tool",value:store.selected) } label: {
+                            Label(loc("workbench.detach"),systemImage:"rectangle.on.rectangle")
                         }
                     }
+                } else {
+                    ToolbarItem { SettingsLink { Label(loc("workbench.settingsHelp"),systemImage:"gearshape") } }
                 }
-        }.frame(minWidth: 940, minHeight: 630)
-            .sheet(isPresented: $store.searchPresented) { CommandPalette().environment(store).environment(\.appLanguage, language) }
-            .sheet(isPresented: $store.historyPresented) { HistoryView(toolID: store.selected).environment(store).environment(\.appLanguage, language) }
-            .alert(AppLocalization.string("workbench.alert.title", language: language), isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) { Button(AppLocalization.string("workbench.alert.ok", language: language)) { store.error = nil } } message: { Text(store.error ?? "") }
-    }
-    private func navigationVisible(_ id: String) -> Bool {
-        id == "mootool" || !store.hiddenNavigationToolIds.contains(id)
-    }
-    private func row(_ tool: Tool, section: String = "catalog") -> some View {
-        Group {
-            if store.hideNavigationTitles {
-                Label(tool.title, systemImage: tool.symbol).labelStyle(.iconOnly)
-            } else {
-                Label(tool.title, systemImage: tool.symbol)
             }
         }
-        .font(.body).padding(.vertical, 2).tag(section + "|" + tool.id)
-        .help(store.hideNavigationTitles ? tool.title : "")
+        .navigationSplitViewStyle(.balanced)
+        // Core shell may shrink independently; editors retain their own adaptive layouts.
+        .frame(minWidth:740,minHeight:500)
+        .onChange(of:store.selected) { _,_ in libraryOpen=false }
+        .onChange(of:store.navigationRevision) { _,_ in libraryOpen=false }
+        .sheet(isPresented:$store.searchPresented) { CommandPalette().environment(store).environment(\.appLanguage,language) }
+        .sheet(isPresented:$store.historyPresented) { HistoryView(toolID:store.selected).environment(store).environment(\.appLanguage,language) }
+        .sheet(isPresented:$projectInfo) {
+            VStack(spacing:0) {
+                HStack {
+                    Text(title("关于 MooTool","About MooTool","MooTool について")).font(.headline)
+                    Spacer()
+                    Button(loc("workbench.alert.ok")) { projectInfo=false }.keyboardShortcut(.defaultAction)
+                }.padding()
+                Divider()
+                HomeView()
+            }.frame(minWidth:600,idealWidth:720,minHeight:480,idealHeight:650)
+        }
+        .alert(loc("workbench.alert.title"),isPresented:Binding(get:{ store.error != nil },set:{ if !$0 { store.error=nil } })) {
+            Button(loc("workbench.alert.ok")) { store.error=nil }
+        } message:{ Text(store.error ?? "") }
+    }
+    private func navigationLabel(_ name:String,symbol:String,selected:Bool)->some View {
+        Label {
+            Text(name)
+        } icon: {
+            if selected { Image(systemName:symbol) }
+            else { Image(systemName:symbol).foregroundStyle(.tint) }
+        }
+    }
+    private func sidebarRow(_ id: String) -> some View {
+        let tool=Catalog.localizedTool(id,language:language)
+        let name=id=="mootool" ? title("工作区","Workspace","ワークスペース") : tool.title
+        return Group {
+            if store.hideNavigationTitles { navigationLabel(name,symbol:tool.symbol,selected: !libraryOpen && store.selected==id).labelStyle(.iconOnly) }
+            else { navigationLabel(name,symbol:tool.symbol,selected:!libraryOpen && store.selected==id) }
+        }
+        .tag(id).help(name)
+        .contextMenu {
+            if id != "mootool" {
+                Button(loc(store.pinned.contains(id) ? "workbench.pinRemove":"workbench.pinAdd")) { store.togglePin(id) }
+                Button(loc("workbench.openDetached")) { openWindow(id:"tool",value:id) }
+            }
+        }
+    }
+    private var workspaceContent: some View {
+        let quick=NativeNavigation.workspaceIDs.filter{$0 != "mootool" && !store.hiddenNavigationToolIds.contains($0)}
+        let saved=NativeNavigation.favorites(pinned:store.pinned,hidden:store.hiddenNavigationToolIds)
+        let valid=Set(Catalog.tools.map(\.id))
+        let recent=Array(store.recent.filter { !quick.contains($0) && !saved.contains($0) && $0 != "mootool" && !store.hiddenNavigationToolIds.contains($0) && valid.contains($0) }.prefix(8))
+        return List {
+            Section(title("工作区","Workspaces","ワークスペース")) {
+                ForEach(quick,id:\.self){ id in toolRow(id) }
+            }
+            if !saved.isEmpty { Section(loc("workbench.pinned")) { ForEach(saved,id:\.self){ id in toolRow(id) } } }
+            if store.showRecent && !recent.isEmpty { Section(loc("app.nav.recent")) { ForEach(recent,id:\.self){ id in toolRow(id) } } }
+            Section(title("浏览","Browse","ブラウズ")) {
+                Button { libraryOpen=true; query="" } label:{ Label(libraryTitle,systemImage:"square.grid.2x2").frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(.plain).jsonAcceptanceControl("native.openLibrary")
+                Button { projectInfo=true } label:{ Label(title("关于与项目","About and project","情報とプロジェクト"),systemImage:"info.circle").frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(.plain)
+            }
+        }.listStyle(.inset)
+    }
+    private var libraryContent: some View {
+        let ids=NativeNavigation.libraryIDs(query:query,language:language)
+        let matching=Set(ids)
+        return List(selection:Binding<String?>(get:{nil},set:{ tag in
+            guard let id=tag?.split(separator:"|").last.map(String.init), matching.contains(id) else { return }
+            openTool(id)
+        })) {
+            // User groups remain available as library organization; the standard catalog
+            // remains complete even when a group includes the same tool.
+            ForEach(store.customGroups) { group in
+                let members=group.toolIds.filter{matching.contains($0)}.reduce(into:[String]()) { if !$0.contains($1) { $0.append($1) } }
+                if !members.isEmpty {
+                    Section(group.name) { ForEach(members,id:\.self){id in libraryRow(id,section:"custom:\(group.id)")} }
+                        .listSectionSeparator(store.showNavigationSeparators ? .visible:.hidden)
+                }
+            }
+            ForEach(Catalog.groups,id:\.self) { group in
+                let members=Catalog.tools.filter { $0.group==group && matching.contains($0.id) }
+                if !members.isEmpty {
+                    Section(AppLocalization.groupTitle(group,language:language)) { ForEach(members){ tool in libraryRow(tool.id,section:"catalog") } }
+                }
+            }
+        }.listStyle(.inset).jsonAcceptanceControl("native.library.ready")
+            .overlay { if ids.isEmpty { ContentUnavailableView.search(text:query) } }
+            .safeAreaInset(edge:.bottom) {
+                Text("\(ids.count) " + title("个工具","tools","ツール")).font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(8).background(.bar)
+            }
+    }
+    private func libraryRow(_ id:String,section:String) -> some View {
+        let tool=Catalog.localizedTool(id,language:language)
+        return HStack(spacing:12) {
+            Image(systemName:tool.symbol).foregroundStyle(.tint).font(.title3).frame(width:25)
+            VStack(alignment:.leading,spacing:3) {
+                Text(tool.title).font(.body.weight(.medium))
+                Text(tool.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer()
+            if store.pinned.contains(id) { Image(systemName:"star.fill").font(.caption).foregroundStyle(.secondary) }
+            Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }.padding(.vertical,5).contentShape(Rectangle())
+            .tag(section+"|"+id).jsonAcceptanceControl("native.tool."+id)
             .contextMenu {
-                Button(store.pinned.contains(tool.id) ? AppLocalization.string("workbench.pinRemove", language: language) : AppLocalization.string("workbench.pinAdd", language: language)) { store.togglePin(tool.id) }
-                Button(AppLocalization.string("workbench.openDetached", language: language)) { openWindow(id: "tool", value: tool.id) }
+                Button(loc(store.pinned.contains(id) ? "workbench.pinRemove":"workbench.pinAdd")) { store.togglePin(id) }
+                Button(loc("workbench.openDetached")) { openWindow(id:"tool",value:id) }
+            }
+    }
+    private func toolRow(_ id: String) -> some View {
+        let tool=Catalog.localizedTool(id,language:language)
+        return Button { openTool(id) } label: {
+            HStack(spacing:12) {
+                Image(systemName:tool.symbol).foregroundStyle(.tint).font(.title3).frame(width:25)
+                VStack(alignment:.leading,spacing:3) {
+                    Text(tool.title).font(.body.weight(.medium))
+                    Text(tool.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                if store.pinned.contains(id) { Image(systemName:"star.fill").font(.caption).foregroundStyle(.secondary) }
+                Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }.contentShape(Rectangle()).padding(.vertical,5)
+        }.buttonStyle(.plain).jsonAcceptanceControl("native.tool."+id)
+            .contextMenu {
+                Button(loc(store.pinned.contains(id) ? "workbench.pinRemove":"workbench.pinAdd")) { store.togglePin(id) }
+                Button(loc("workbench.openDetached")) { openWindow(id:"tool",value:id) }
             }
     }
 }
@@ -134,7 +271,7 @@ struct HomeView: View {
                         HStack(alignment: .firstTextBaseline) {
                             Text("MooTool").font(.system(size: 34, weight: .bold))
                             Text("Next Native").font(.caption).padding(.horizontal, 9).padding(.vertical, 4).background(.quaternary, in: Capsule())
-                            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.8.0")").font(.caption).foregroundStyle(.tertiary)
+                            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development")").font(.caption).foregroundStyle(.tertiary)
                         }
                         Text(AppLocalization.string("home.tagline", language: language)).font(.system(size: 15)).foregroundStyle(.secondary)
                         Text(AppLocalization.string("home.byAuthor", language: language)).font(.caption).foregroundStyle(.tertiary)

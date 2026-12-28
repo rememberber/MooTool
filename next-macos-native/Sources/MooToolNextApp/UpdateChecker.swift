@@ -4,7 +4,7 @@ import MooToolNextCore
 @MainActor
 enum UpdateChecker {
     private static var isTestRun: Bool {
-        CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--verify-workspace") || CommandLine.arguments.contains("--verify-bundle")
+        ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] != nil || CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--verify-workspace") || CommandLine.arguments.contains("--verify-bundle")
     }
 
     static func currentVersion() -> String {
@@ -19,6 +19,7 @@ enum UpdateChecker {
     }
 
     static func runManual() {
+        guard !isTestRun else { return }
         Task { await run(automatic: false) }
     }
 

@@ -44,6 +44,12 @@ import MooToolNextCore
             var reports: [[String: Any]] = []
             guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 700 }), let hosting = window.contentView else { throw ToolError("找不到主窗口。") }
             window.center()
+            if CommandLine.arguments.contains("--navigation-only") {
+                reports += try await NativeNavigationAcceptance.run(store:store,window:window,output:output)
+                try finish(store:store,reports:reports,output:output)
+                print("PASS: native system-first navigation, retained tool routes, settings layouts and \(reports.count) captures.")
+                NSApp.terminate(nil); return
+            }
             if CommandLine.arguments.contains("--chrome-only") {
                 reports += try await NativeChromeAcceptance.run(store: store, window: window, output: output)
                 try finish(store: store, reports: reports, output: output)

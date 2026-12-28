@@ -81,6 +81,8 @@ final class ToolDraft {
 @Observable @MainActor
 final class AppStore {
     var selected = "mootool" { didSet { scheduleSave() } }
+    // Transient navigation event: a command can select the current tool while its library is open.
+    var navigationRevision: UInt64 = 0
     var recent: [String] = []
     var pinned: [String] = []
     var customGroups: [CustomToolGroup] = []
@@ -170,6 +172,7 @@ final class AppStore {
     }
     func select(_ id: String) {
         selected = Catalog.tool(id).id
+        navigationRevision &+= 1
         if id != "mootool" { recent = Array(([id] + recent.filter { $0 != id }).prefix(8)) }
         scheduleSave()
     }

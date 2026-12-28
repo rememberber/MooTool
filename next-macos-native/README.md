@@ -2,11 +2,20 @@
 
 `next-macos-native` 是独立的 macOS 产品线，使用 SwiftUI、AppKit 和系统框架实现。它沿用 `next` Electron 版的 26 个工具入口、分组导航和编辑工作区，并采用系统侧边栏、统一工具栏、原生菜单、深浅色和独立工具窗口。
 
-当前版本为 **0.8.0**（首个公开预发布版）：文本对比改为与 Electron 对应的双编辑器工作区，支持字符与行高亮、统一补丁、忽略空白、差异导航、同步滚动、交换、复制和历史恢复；窄窗口采用两行工具栏。详见 [文本对比工作区与边界](docs/text-diff-workspace.md)。0.7.0 的文本 / 文件格式化工作区继续保留；设置支持从 Electron 合并工作台与 SQLite/磁盘迁移；**界面语言**（简中 / 英语 / 日语）覆盖侧栏、工作台与多数工具主操作；可选菜单栏托盘提供取色/截图等快捷入口。验收记录见 [verification-0.8.0.md](docs/verification-0.8.0.md)；从 Electron/Java 合并数据见 [数据迁移说明](docs/data-migration.md)；其余工具见 [功能对齐清单](docs/parity.md)。
+已公开版本为 **0.8.0**（首个公开预发布版）：文本对比改为与 Electron 对应的双编辑器工作区，支持字符与行高亮、统一补丁、忽略空白、差异导航、同步滚动、交换、复制和历史恢复；窄窗口采用两行工具栏。详见 [文本对比工作区与边界](docs/text-diff-workspace.md)。0.7.0 的文本 / 文件格式化工作区继续保留；设置支持从 Electron 合并工作台与 SQLite/磁盘迁移；**界面语言**（简中 / 英语 / 日语）覆盖侧栏、工作台与多数工具主操作；可选菜单栏托盘提供取色/截图等快捷入口。验收记录见 [verification-0.8.0.md](docs/verification-0.8.0.md)；从 Electron/Java 合并数据见 [数据迁移说明](docs/data-migration.md)；其余工具见 [功能对齐清单](docs/parity.md)。
 
 [GitHub 预发布版 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) 提供 Universal DMG（ad-hoc 签名，未经 Apple 公证）。安装包不会覆盖 `MooTool.app` 或 `MooTool Next Electron.app`。
 
 **原生体验重构方向（2026-12-28）**：0.8.0 仍是历史预发布版，本次独立重构以 macOS 26/27 原生应用的交互为基准，保留功能语义和数据，取消照搬 Electron 布局的约束。详见 [完整方案与路线图](docs/NATIVE-REDESIGN-ROADMAP.md) · [阶段进度](docs/NATIVE-REDESIGN-PROGRESS.md) · [开发约定](AGENTS.md)。
+
+## 0.9.0 源码阶段：Native P1 原生产品壳
+
+P1 仅源码迭代，不是公开发行。新主侧栏为工作区、随手记、JSON、HTTP、工具库与去重收藏，旧工具通过完整的 25 工具目录、系统搜索和菜单进入；原工具逻辑、数据 schema、历史与独立窗口继续保留。设置采用系统搜索侧栏，按应用、编辑器、数据/服务、更新等整理；已记录的 0.8.0 用户数据不会被原型访问。
+
+- [0.9.0 阶段说明](release-notes/0.9.0.md)
+- [实际验收](docs/verification-0.9.0.md)
+
+历史 0.8.0 截图仍供对比，页面细节将在 P2–P5 逐步迁移；当前不宣称全部工具界面已重构。
 
 ## 界面
 
@@ -82,7 +91,7 @@ swift build
 
 ```text
 dist/{arch}/MooTool Next Native.app
-dist/{arch}/MooTool-Next-macOS-Native-0.8.0-mac-{arch}.dmg
+dist/{arch}/MooTool-Next-macOS-Native-0.9.0-mac-{arch}.dmg
 dist/{arch}/build-info.json
 ```
 

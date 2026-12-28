@@ -2,14 +2,22 @@ import SwiftUI
 import MooToolNextCore
 
 private enum SettingsCategory: String, CaseIterable, Identifiable {
-    case sidebar, proxy, appearance, vault, migration, backup, shortcuts, about
+    case sidebar, appearance, navigation, editor, shortcuts, proxy, vault, backup, migration, updates, about
     var id: String { rawValue }
     func title(language: AppLanguage) -> String {
-        AppLocalization.string("settings.category.\(rawValue)", language: language)
+        switch self {
+        case .navigation: switch language { case .zhCN: "工作区"; case .enUS: "Workspaces"; case .jaJP: "ワークスペース" }
+        case .editor: switch language { case .zhCN: "编辑器"; case .enUS: "Editor"; case .jaJP: "エディター" }
+        case .updates: switch language { case .zhCN: "软件更新"; case .enUS: "Software Update"; case .jaJP: "ソフトウェアアップデート" }
+        default: AppLocalization.string("settings.category.\(rawValue)", language: language)
+        }
     }
     var symbol: String {
         switch self {
-        case .sidebar: return "sidebar.left"
+        case .sidebar: return "gearshape"
+        case .navigation: return "sidebar.left"
+        case .editor: return "text.alignleft"
+        case .updates: return "arrow.triangle.2.circlepath"
         case .proxy: return "network"
         case .appearance: return "paintbrush"
         case .vault: return "arrow.triangle.branch"
@@ -44,6 +52,7 @@ struct SettingsView: View {
     @AppStorage("shortcuts.search", store: nativeDefaults) private var shortcutSearch = "CommandOrControl+K"
     @AppStorage("shortcuts.settings", store: nativeDefaults) private var shortcutSettings = "CommandOrControl+,"
     @State private var category: SettingsCategory = .sidebar
+    @State private var query = ""
     @State private var pendingBackup: WorkspaceSnapshot?
     @State private var confirmRestore = false
     @State private var backupBusy = false
@@ -56,17 +65,71 @@ struct SettingsView: View {
         String(format: AppLocalization.string(key, language: language), arguments: arguments)
     }
 
+    private func t(_ zh:String,_ en:String,_ ja:String)->String {
+        switch language { case .zhCN: zh; case .enUS: en; case .jaJP: ja }
+    }
+    private func matches(_ item:SettingsCategory)->Bool {
+        if query.isEmpty { return true }
+        let keywords:[SettingsCategory:String] = [
+            .sidebar:"language locale startup window tray close 语言 启动 窗口 言語 起動",
+            .navigation:"sidebar favorites groups pinned recent width workspace 侧栏 收藏 分组 常用 最近 サイドバー",
+            .editor:"font size wrap lines text note 字号 字体 换行 随手记 文字 フォント",
+            .appearance:"light dark theme system 外观 主题 深色 浅色 テーマ",
+            .shortcuts:"keyboard command shortcut 快捷键 キーボード",
+            .proxy:"network proxy HTTP host port username password 网络 代理 プロキシ",
+            .vault:"git repository vault sync 文档 Git 同步 リポジトリ",
+            .backup:"data privacy backup restore export import 备份 数据 隐私 復元",
+            .migration:"classic electron import migration 迁移 导入 移行",
+            .updates:"update version download signing 更新 下载 签名 アップデート",
+            .about:"project version license github 关于 版本 开源"
+        ]
+        return (item.title(language:language)+" "+(keywords[item] ?? "")).localizedCaseInsensitiveContains(query)
+    }
+    private func settingsRows(_ categories:[SettingsCategory]) -> some View {
+        ForEach(categories.filter(matches)){ item in
+            Label {
+                Text(sidebarTitle(item)).lineLimit(1)
+            } icon: {
+                if item==category { Image(systemName:item.symbol) }
+                else { Image(systemName:item.symbol).foregroundStyle(.tint) }
+            }.tag(item).help(item.title(language:language))
+        }
+    }
+    private func sidebarTitle(_ item:SettingsCategory)->String {
+        switch item {
+        case .updates:return t("更新","Updates","更新")
+        case .vault:return t("文档库 Git","Document Git","文書 Git")
+        case .backup:return t("备份","Backup","バックアップ")
+        case .migration:return t("数据迁移","Migration","データ移行")
+        case .proxy:return t("HTTP 代理","HTTP Proxy","HTTP プロキシ")
+        default:return item.title(language:language)
+        }
+    }
     var body: some View {
         NavigationSplitView {
-            List(SettingsCategory.allCases, selection: $category) { item in
-                Label(item.title(language: language), systemImage: item.symbol).tag(item)
+            List(selection:$category) {
+                Section(t("应用","App","アプリ")) { settingsRows([.sidebar,.appearance,.navigation,.editor,.shortcuts]) }
+                Section(t("数据与服务","Data & Services","データとサービス")) { settingsRows([.proxy,.vault,.backup,.migration]) }
+                Section(t("软件","Software","ソフトウェア")) { settingsRows([.updates,.about]) }
             }.listStyle(.sidebar)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
+                .navigationSplitViewColumnWidth(min:165,ideal:196,max:250)
+                .searchable(text:$query,placement:.sidebar,prompt:t("搜索设置","Search Settings","設定を検索"))
+                .onChange(of:query) { _,_ in
+                    guard !query.isEmpty, !matches(category), let first=SettingsCategory.allCases.first(where:matches) else { return }
+                    category=first
+                }
         } detail: {
-            Form { detail }.formStyle(.grouped).frame(minWidth: 420)
-                .navigationTitle(category.title(language: language))
+            Group {
+                if !query.isEmpty && !SettingsCategory.allCases.contains(where:matches) {
+                    ContentUnavailableView.search(text:query)
+                } else {
+                    Form { detail }.formStyle(.grouped).frame(minWidth:360)
+                        .navigationTitle(category.title(language:language))
+                }
+            }
         }
-        .frame(minWidth: 680, idealWidth: 820, minHeight: 500, idealHeight: 580)
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth:580,idealWidth:760,minHeight:470,idealHeight:600)
         .sheet(isPresented: $customGroupsOpen) { CustomGroupsSettings().environment(store).environment(\.appLanguage, language) }
         .sheet(isPresented: $navigationToolsOpen) { NavigationToolVisibilitySettings().environment(store).environment(\.appLanguage, language) }
         .sheet(isPresented: $migrationOpen) { MigrationSettingsPanel().environment(store).environment(\.appLanguage, language) }
@@ -96,38 +159,43 @@ struct SettingsView: View {
     @ViewBuilder private var detail: some View {
         switch category {
         case .sidebar:
-            Section(SettingsCategory.sidebar.title(language: language)) {
-                Picker(AppLocalization.string("settings.language", language: language), selection: $languageCode) {
-                    Text("简体中文").tag("zh-CN")
-                    Text("English").tag("en-US")
-                    Text("日本語").tag("ja-JP")
+            Section(t("语言","Language","言語")) {
+                Picker(loc("settings.language"), selection:$languageCode) {
+                    Text("简体中文").tag("zh-CN"); Text("English").tag("en-US"); Text("日本語").tag("ja-JP")
                 }
-                Toggle(AppLocalization.string("settings.autoCheckUpdates", language: language), isOn: $autoCheckUpdates)
-                LabeledContent(AppLocalization.string("settings.customGroups", language: language), value: settingsCount(store.customGroups.count, emptyKey: "settings.notConfigured"))
-                Button(AppLocalization.string("settings.manageCustomGroups", language: language)) { customGroupsOpen = true }
-                LabeledContent(AppLocalization.string("settings.hiddenNavTools", language: language), value: settingsCount(store.hiddenNavigationToolIds.count, emptyKey: "settings.none"))
-                Button(AppLocalization.string("settings.manageHiddenNav", language: language)) { navigationToolsOpen = true }
-                Toggle(AppLocalization.string("settings.showGroupSeparators", language: language), isOn: Binding(
-                    get: { store.showNavigationSeparators },
-                    set: { store.showNavigationSeparators = $0; store.scheduleSave() }))
-                Toggle(AppLocalization.string("workbench.sidebar.iconsOnly", language: language), isOn: Binding(
-                    get: { store.hideNavigationTitles },
-                    set: { store.hideNavigationTitles = $0; store.scheduleSave() }))
-                Toggle(AppLocalization.string("settings.showRecent", language: language), isOn: Binding(
-                    get: { store.showRecent },
-                    set: { store.showRecent = $0; store.scheduleSave() }))
-                LabeledContent(AppLocalization.string("settings.sidebarWidth", language: language), value: "\(Int(store.sidebarWidth)) pt")
-                Text(loc("settings.hint.sidebarWidth")).font(.caption).foregroundStyle(.secondary)
-                Toggle(AppLocalization.string("settings.trayEnabled", language: language), isOn: $trayEnabled)
-                    .onChange(of: trayEnabled) { _, _ in NotificationCenter.default.post(name: .menuBarTrayRefresh, object: nil) }
+            }
+            Section(t("桌面行为","Desktop behavior","デスクトップ動作")) {
+                Toggle(loc("settings.trayEnabled"),isOn:$trayEnabled)
+                    .onChange(of:trayEnabled) { _,_ in NotificationCenter.default.post(name:.menuBarTrayRefresh,object:nil) }
                 Text(loc("settings.hint.tray")).font(.caption).foregroundStyle(.secondary)
-                Picker(AppLocalization.string("settings.closeWindow", language: language), selection: $closeBehavior) {
-                    Text(AppLocalization.string("settings.close.ask", language: language)).tag("ask")
-                    Text(AppLocalization.string("settings.close.hide", language: language)).tag("hide")
-                    Text(AppLocalization.string("settings.close.quit", language: language)).tag("quit")
+                Picker(loc("settings.closeWindow"),selection:$closeBehavior) {
+                    Text(loc("settings.close.ask")).tag("ask")
+                    Text(loc("settings.close.hide")).tag("hide")
+                    Text(loc("settings.close.quit")).tag("quit")
                 }
-                Toggle(AppLocalization.string("settings.autoDownloadPref", language: language), isOn: $autoDownloadUpdates)
-                Text(loc("settings.hint.closeBehavior")).font(.caption).foregroundStyle(.secondary)
+                Text(t("选择关闭主窗口后继续在菜单栏运行，或退出应用。","Choose whether closing the main window keeps the app in the menu bar or quits it.","メインウインドウを閉じたとき、メニューバーに残すか終了するかを選択します。")).font(.caption).foregroundStyle(.secondary)
+            }
+        case .navigation:
+            Section(t("侧边栏","Sidebar","サイドバー")) {
+                LabeledContent(loc("settings.hiddenNavTools"),value:settingsCount(store.hiddenNavigationToolIds.count,emptyKey:"settings.none"))
+                Button(loc("settings.manageHiddenNav")) { navigationToolsOpen=true }
+                Toggle(loc("workbench.sidebar.iconsOnly"),isOn:Binding(get:{store.hideNavigationTitles},set:{store.hideNavigationTitles=$0;store.scheduleSave()}))
+                LabeledContent(loc("settings.sidebarWidth"),value:"\(Int(store.sidebarWidth)) pt")
+                Text(loc("settings.hint.sidebarWidth")).font(.caption).foregroundStyle(.secondary)
+            }
+            Section(t("工具库与工作区","Tool Library & Workspace","ツールライブラリとワークスペース")) {
+                LabeledContent(loc("settings.customGroups"),value:settingsCount(store.customGroups.count,emptyKey:"settings.notConfigured"))
+                Button(loc("settings.manageCustomGroups")) { customGroupsOpen=true }
+                Toggle(loc("settings.showGroupSeparators"),isOn:Binding(get:{store.showNavigationSeparators},set:{store.showNavigationSeparators=$0;store.scheduleSave()}))
+                Toggle(loc("settings.showRecent"),isOn:Binding(get:{store.showRecent},set:{store.showRecent=$0;store.scheduleSave()}))
+            }
+        case .updates:
+            Section(t("检查与下载","Check & Download","確認とダウンロード")) {
+                Toggle(loc("settings.autoCheckUpdates"),isOn:$autoCheckUpdates)
+                Toggle(loc("settings.autoDownloadPref"),isOn:$autoDownloadUpdates)
+                Text(t("目前仅检查发布页，独立签名下载将在后续版本加入。","Currently checks the release page only. Independently signed downloads are planned.","現在はリリースページの確認のみ。署名付きダウンロードは今後追加予定。"))
+                    .font(.caption).foregroundStyle(.secondary)
+                Button(loc("app.menu.checkUpdate")) { UpdateChecker.runManual() }
             }
         case .proxy:
             Section(SettingsCategory.proxy.title(language: language)) {
@@ -145,8 +213,13 @@ struct SettingsView: View {
                     Text(AppLocalization.string("settings.theme.light", language: language)).tag("light")
                     Text(AppLocalization.string("settings.theme.dark", language: language)).tag("dark")
                 }.pickerStyle(.segmented)
-                HStack { Text(AppLocalization.string("settings.editorFontSize", language: language)); Slider(value: $editorSize, in: 11...22, step: 1); Text("\(Int(editorSize)) pt").monospacedDigit().frame(width: 42) }
-                Toggle(AppLocalization.string("settings.wrapLines", language: language), isOn: $wrapLines)
+            }
+        case .editor:
+            Section(t("文本外观","Text appearance","テキストの外観")) {
+                LabeledContent(loc("settings.editorFontSize")) {
+                    HStack { Slider(value:$editorSize,in:11...22,step:1); Text("\(Int(editorSize)) pt").monospacedDigit() }
+                }
+                Toggle(loc("settings.wrapLines"),isOn:$wrapLines)
             }
         case .vault:
             Section(SettingsCategory.vault.title(language: language)) {
