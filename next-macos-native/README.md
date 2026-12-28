@@ -6,7 +6,7 @@
 
 [GitHub 预发布版 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) 提供 Universal DMG（ad-hoc 签名，未经 Apple 公证）。安装包不会覆盖 `MooTool.app` 或 `MooTool Next Electron.app`。
 
-功能和布局以 `next` Electron 版为基准：开发前对照对应页面与测试，保留功能入口、面板顺序及操作语义，再使用原生控件适配 macOS。这项约束已记录在 [AGENTS.md](AGENTS.md)。
+**原生体验重构方向（2026-12-28）**：0.8.0 仍是历史预发布版，本次独立重构以 macOS 26/27 原生应用的交互为基准，保留功能语义和数据，取消照搬 Electron 布局的约束。详见 [完整方案与路线图](docs/NATIVE-REDESIGN-ROADMAP.md) · [阶段进度](docs/NATIVE-REDESIGN-PROGRESS.md) · [开发约定](AGENTS.md)。
 
 ## 界面
 
