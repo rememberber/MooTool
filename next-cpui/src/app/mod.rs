@@ -338,31 +338,78 @@ impl Tool {
             ),
         }
     }
+    /// Show actual OS scope before a user selects a tool, while keeping
+    /// unsupported tools discoverable and their explanatory pages accessible.
+    fn availability(self, l: Language) -> Option<&'static str> {
+        match self {
+            Self::Ocr if !cfg!(target_os = "macos") => {
+                Some(tr(l, "仅 macOS", "macOS only", "macOS のみ"))
+            }
+            Self::Screenshot if !crate::services::screenshot::supported() => {
+                Some(tr(l, "仅 macOS", "macOS only", "macOS のみ"))
+            }
+            Self::Runtime if !crate::services::runtime::supported() => Some(tr(
+                l,
+                "仅 macOS/Linux",
+                "macOS/Linux only",
+                "macOS/Linux のみ",
+            )),
+            _ => None,
+        }
+    }
+    fn search_matches(self, query: &str) -> bool {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return true;
+        }
+        let aliases = match self {
+            Self::Note => "memo markdown 笔记 记事 メモ",
+            Self::Json => "format jsonpath pointer yaml xml 格式化 结构 整形",
+            Self::Compare => "diff compare 比较 对比 差分",
+            Self::Encode => "base64 url hex percent 编解码 変換",
+            Self::Files => {
+                "pdf compress merge split image watermark palette color rename hash preview qr 图片 压缩 合并 拆分 文件 重命名 调色板 二维码 画像 圧縮"
+            }
+            Self::Crypto => "aes gcm hmac qr random password 二维码 随机 密码 暗号",
+            Self::Network => "dns cidr ip 网络 subnet",
+            Self::Ocr => "vision image recognize 识字 文字识别 画像",
+            Self::Screenshot => "capture screen 截屏 画像",
+            Self::Runtime => "run terminal execute code 运行 実行",
+            _ => "",
+        };
+        self.key().contains(&q)
+            || aliases.contains(&q)
+            || [Language::Chinese, Language::English, Language::Japanese]
+                .into_iter()
+                .any(|l| self.name(l).to_lowercase().contains(&q))
+    }
     fn icon(self) -> IconName {
         match self {
             Self::Home => IconName::Home,
             Self::Note => IconName::Edit,
             Self::Json => IconName::Braces,
-            Self::Encode => IconName::Code,
+            Self::Encode => IconName::ArrowLeftRight,
             Self::Time => IconName::Clock,
             Self::Hash => IconName::Hash,
             Self::Regex => IconName::Search,
-            Self::Compare => IconName::ArrowLeftRight,
-            Self::Uuid => IconName::Hash,
-            Self::Calculator => IconName::Code,
-            Self::Http => IconName::Code,
-            Self::Host | Self::Network | Self::Environment | Self::UserAgent | Self::Config => {
-                IconName::Code
-            }
-            Self::Cron => IconName::Clock,
+            Self::Compare => IconName::Compare,
+            Self::Uuid => IconName::KeyValue,
+            Self::Calculator => IconName::Sigma,
+            Self::Http => IconName::Globe,
+            Self::Host => IconName::Server,
+            Self::Network => IconName::Diagram,
+            Self::Environment => IconName::Key,
+            Self::UserAgent => IconName::Monitor,
+            Self::Config => IconName::FileCode,
+            Self::Cron => IconName::Calendar,
             Self::Crypto => IconName::Shield,
             Self::Files => IconName::Folder,
-            Self::Protobuf => IconName::Braces,
-            Self::System => IconName::Info,
-            Self::Ocr => IconName::FileText,
-            Self::Git => IconName::Code,
-            Self::Runtime => IconName::Code,
-            Self::Screenshot => IconName::FileText,
+            Self::Protobuf => IconName::Package,
+            Self::System => IconName::Cpu,
+            Self::Ocr => IconName::FileSearch,
+            Self::Git => IconName::GitBranch,
+            Self::Runtime => IconName::Terminal,
+            Self::Screenshot => IconName::Crop,
         }
     }
 }
@@ -1285,6 +1332,46 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         app,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod p7_navigation_tests {
+    use super::*;
+    #[test]
+    fn multilingual_discoverability_and_platform_labels() {
+        for (query, tool) in [
+            ("PDF", Tool::Files),
+            ("二维码", Tool::Crypto),
+            ("画像", Tool::Files),
+            ("JSONPATH", Tool::Json),
+            ("随手记", Tool::Note),
+            ("クイックノート", Tool::Note),
+            ("  BASE64  ", Tool::Encode),
+            ("git", Tool::Git),
+        ] {
+            assert!(tool.search_matches(query), "{query}");
+        }
+        assert!(
+            !TOOLS
+                .into_iter()
+                .any(|tool| tool.search_matches("nonexistent-synthetic-tool"))
+        );
+        assert_eq!(
+            Tool::Screenshot.availability(Language::English).is_none(),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(
+            Tool::Ocr.availability(Language::English).is_none(),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(
+            Tool::Runtime.availability(Language::English).is_none(),
+            cfg!(any(target_os = "macos", target_os = "linux"))
+        );
+        let icons: std::collections::HashSet<_> =
+            TOOLS.into_iter().map(|tool| tool.icon().name()).collect();
+        assert_eq!(icons.len(), TOOLS.len());
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

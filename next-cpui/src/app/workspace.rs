@@ -77,13 +77,12 @@ impl Moo {
                                 .muted()
                                 .text_sm();
                         }
+                        let mut any = false;
                         for tool in TOOLS {
-                            if !query.is_empty()
-                                && !tool.name(l).to_lowercase().contains(&query)
-                                && !tool.key().contains(&query)
-                            {
+                            if !tool.search_matches(&query) {
                                 continue;
                             }
+                            any = true;
                             let mut current = self.tool;
                             if ui
                                 .sidebar_item(&mut current, tool, tool.name(l))
@@ -92,6 +91,16 @@ impl Moo {
                             {
                                 self.go(current);
                             }
+                        }
+                        if !any {
+                            ui.text(tr(
+                                l,
+                                "没有匹配的工具",
+                                "No matching tools",
+                                "一致するツールなし",
+                            ))
+                            .text_sm()
+                            .muted();
                         }
                     });
                     ui.separator();
@@ -142,8 +151,13 @@ impl Moo {
                                 self.toggle_favorite(self.tool);
                             }
                         }
+                        let palette_label = if cfg!(target_os = "macos") {
+                            tr(l, "搜索工具 ⌘K", "Tools ⌘K", "ツール ⌘K")
+                        } else {
+                            tr(l, "搜索工具 Ctrl+K", "Tools Ctrl+K", "ツール Ctrl+K")
+                        };
                         if ui
-                            .button(tr(l, "搜索工具 ⌘K", "Tools ⌘K", "ツール ⌘K"))
+                            .button(palette_label)
                             .icon(IconName::Search)
                             .small()
                             .ghost()
@@ -215,9 +229,9 @@ impl Moo {
                     ui.spacer();
                     ui.text(tr(
                         l,
-                        "本地工具离线 · HTTP 仅明确发送",
-                        "Local tools offline · explicit HTTP/DNS only",
-                        "ローカル処理・HTTP は明示送信",
+                        "本地处理 · HTTP/DNS 明确操作",
+                        "Local processing · explicit HTTP/DNS",
+                        "ローカル処理・HTTP/DNS は明示操作",
                     ))
                     .text_sm()
                     .muted();
@@ -234,24 +248,30 @@ impl Moo {
                     .placeholder(tr(l, "搜索工具名称", "Type a tool name", "ツール名を入力"))
                     .submitted();
                 let q = self.palette_search.to_lowercase();
-                let matches: Vec<_> = TOOLS
-                    .into_iter()
-                    .filter(|t| {
-                        q.is_empty()
-                            || t.name(l).to_lowercase().contains(&q)
-                            || t.key().contains(&q)
-                    })
-                    .collect();
+                let matches: Vec<_> = TOOLS.into_iter().filter(|t| t.search_matches(&q)).collect();
                 let mut selected = if submitted {
                     matches.first().copied()
                 } else {
                     None
                 };
                 ui.scroll().h(270).w_fill().gap(3).children(|ui| {
+                    if matches.is_empty() {
+                        ui.text(tr(
+                            l,
+                            "没有匹配的工具",
+                            "No matching tools",
+                            "一致するツールなし",
+                        ))
+                        .muted();
+                    }
                     for tool in matches {
                         ui.key(tool.key(), |ui| {
+                            let label = tool.availability(l).map_or_else(
+                                || tool.name(l).to_owned(),
+                                |status| format!("{} · {}", tool.name(l), status),
+                            );
                             if ui
-                                .button(tool.name(l))
+                                .button(label)
                                 .icon(tool.icon())
                                 .w_fill()
                                 .ghost()
