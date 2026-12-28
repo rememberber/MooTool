@@ -276,6 +276,9 @@ impl PdfExportManager {
     }
 }
 
+// Tauri injects the app, owner webview and two state guards. Keep the
+// existing IPC fields optional and backward-compatible.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn begin_pdf_export(
     app: tauri::AppHandle,
@@ -285,6 +288,7 @@ pub async fn begin_pdf_export(
     names: Vec<String>,
     split_sources: Option<Vec<String>>,
     new_copy: Option<bool>,
+    batch_directory: Option<bool>,
 ) -> AppResult<Option<PdfExportPlan>> {
     ensure_pdf_view(webview.label())?;
     if names.is_empty() || names.len() > MAX_FILES {
@@ -297,6 +301,10 @@ pub async fn begin_pdf_export(
 
     let acceptance = app.try_state::<super::native_acceptance::NativeAcceptanceConfig>();
     let new_copy = new_copy.unwrap_or(false);
+    let batch_directory = batch_directory.unwrap_or(false);
+    if batch_directory && (!new_copy || split_sources.is_some()) {
+        return Err("batch export requires new copies in a selected directory".into());
+    }
     if new_copy && split_sources.is_some() {
         return Err("new-copy export must use the save dialog".into());
     }
@@ -310,6 +318,27 @@ pub async fn begin_pdf_export(
             authorize_source(&manager, path)?;
         }
         split_export_targets(&paths)?
+    } else if batch_directory {
+        for name in &names {
+            validate_pdf_name(name)?;
+        }
+        let directory = if let Some(config) = acceptance {
+            config.data_root.join("pdf-fixtures")
+        } else {
+            let mut dialog = app.dialog().file().set_parent(&webview.window());
+            if let Some(directory) = super::settings::configured_export_directory(&settings)
+                .or_else(|| app.path().desktop_dir().ok())
+            {
+                dialog = dialog.set_directory(directory);
+            }
+            let Some(selection) = dialog.blocking_pick_folder() else {
+                return Ok(None);
+            };
+            selection
+                .into_path()
+                .map_err(|_| "selected PDF directory is not a local filesystem path")?
+        };
+        batch_export_targets(&directory, &names)?
     } else if names.len() != 1 {
         return Err("a merge produces a single PDF".into());
     } else if let Some(config) = acceptance {
@@ -701,6 +730,37 @@ fn validate_export_file_target(path: &Path) -> Result<(), String> {
     validate_export_directory(parent)
 }
 
+fn batch_export_targets(directory: &Path, names: &[String]) -> Result<Vec<PathBuf>, String> {
+    validate_export_directory(directory)?;
+    let mut reserved = HashSet::new();
+    let mut targets = Vec::with_capacity(names.len());
+    for name in names {
+        validate_pdf_name(name)?;
+        let stem = &name[..name.len() - 4];
+        let mut selected = None;
+        for suffix in 1..10_000 {
+            let filename = if suffix == 1 {
+                name.clone()
+            } else {
+                format!("{stem}-{suffix}.pdf")
+            };
+            let candidate = directory.join(&filename);
+            if candidate
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                && reserved.insert(filename.to_lowercase())
+            {
+                selected = Some(candidate);
+                break;
+            }
+        }
+        targets.push(
+            selected.ok_or_else(|| "could not allocate a unique PDF export name".to_string())?,
+        );
+    }
+    Ok(targets)
+}
+
 fn split_export_targets(sources: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     let mut reserved = HashSet::new();
     let mut targets = Vec::with_capacity(sources.len());
@@ -742,6 +802,27 @@ fn split_export_targets(sources: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compression_batch_targets_reserve_names_and_never_replace() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join("Report_compressed.pdf");
+        fs::write(&existing, b"keep").unwrap();
+        let names = [
+            "Report_compressed.pdf".to_string(),
+            "Report_compressed-2.pdf".to_string(),
+        ];
+        let targets = batch_export_targets(dir.path(), &names).unwrap();
+        assert_eq!(
+            targets,
+            [
+                dir.path().join("Report_compressed-2.pdf"),
+                dir.path().join("Report_compressed-2-2.pdf")
+            ]
+        );
+        assert_eq!(fs::read(existing).unwrap(), b"keep");
+        assert!(batch_export_targets(dir.path(), &["../bad.pdf".to_string()]).is_err());
+    }
 
     #[test]
     fn split_targets_follow_each_source_and_preserve_existing_outputs() {

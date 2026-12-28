@@ -15,10 +15,12 @@ import { organizationMaxBytes, originalPages, type OrganizedPage } from './pageO
 import { PdfProcessor } from './pdfProcessing'
 import { pdfMessages } from './pdfMessages'
 import './pdfWorkspace.css'
+import { PdfCompressionPanel } from './PdfCompressionPanel'
+import { compressionMessages } from './pdfCompressionMessages'
 
 const PdfOrganizer = lazy(() => import('./PdfOrganizer').then(module => ({ default: module.PdfOrganizer })))
 
-type Tab = 'split' | 'merge' | 'organize'
+type Tab = 'split' | 'merge' | 'organize' | 'compress'
 type TaskStatus = 'ready' | 'running' | 'done' | 'error' | 'cancelled'
 type PdfSource = File | NativePdfSource
 interface TaskFile {
@@ -50,6 +52,9 @@ export function PdfSurface() {
   const splitTab = useRef<HTMLButtonElement>(null)
   const mergeTab = useRef<HTMLButtonElement>(null)
   const organizeTab = useRef<HTMLButtonElement>(null)
+  const compressTab = useRef<HTMLButtonElement>(null)
+  const [compressionBusy, setCompressionBusy] = useState(false)
+  const [compressionDigest, setCompressionDigest] = useState('')
   const [organizedFile, setOrganizedFile] = useState<File | null>(null)
   const [originalCount, setOriginalCount] = useState(0)
   const [organizedPages, setOrganizedPages] = useState<OrganizedPage[]>([])
@@ -65,14 +70,14 @@ export function PdfSurface() {
   const [summary, setSummary] = useState<Summary>()
   const [outputs, setOutputs] = useState<string[]>([])
   const hasOutputs = outputs.length > 0
-  const busy = progress !== undefined
-  const exportButtonBusy = busy && progress.phase !== 'confirming'
+  const busy = progress !== undefined || compressionBusy
+  const exportButtonBusy = progress !== undefined && progress.phase !== 'confirming'
   const currentTasks = tab === 'split' ? splitTasks : tab === 'merge' ? mergeTasks : []
   const selectedTasks = currentTasks.filter(task => task.selected)
-  const validation = tab === 'organize' ? null : taskSelectionError(selectedTasks, tab)
+  const validation = tab === 'organize' || tab === 'compress' ? null : taskSelectionError(selectedTasks, tab)
   const mayExport = tab === 'organize' ? !!organizedFile && previewReady && organizedPages.length > 0 : validation === null
   const { reportError } = useToolSessionReport('pdf',
-    JSON.stringify({ tab, split: splitTasks.map(taskDigest), merge: mergeTasks.map(taskDigest), organize: organizedFile ? [organizedFile.name, organizedPages] : null, busy }),
+    JSON.stringify({ tab, split: splitTasks.map(taskDigest), merge: mergeTasks.map(taskDigest), organize: organizedFile ? [organizedFile.name, organizedPages] : null, compressionDigest, busy }),
     t('session.summary', { mode: t(`session.${tab}`), count: tab === 'organize' ? Number(!!organizedFile) : currentTasks.length, busy: busy ? t('session.busy') : '' })
   )
   const recordOperation = useOperationHistory('pdf')
@@ -97,7 +102,7 @@ export function PdfSurface() {
       window.removeEventListener('resize', updateInset)
       style.removeProperty('--toast-bottom-inset')
     }
-  }, [hasOutputs])
+  }, [hasOutputs, tab])
 
   function startJob(initial: Progress): AbortSignal {
     const job = new AbortController()
@@ -247,6 +252,7 @@ export function PdfSurface() {
 
   async function exportSelected() {
     if (tab === 'organize') { await exportOrganization(); return }
+    if (tab === 'compress') return
     if (activeJob.current) return
     const selected = currentTasks.filter((task) => task.selected)
     if (selected.length < (tab === 'split' ? 1 : 2)) {
@@ -349,15 +355,15 @@ export function PdfSurface() {
           <div className="pdf-tabs" role="tablist" aria-label={t('title')} onKeyDown={(event) => {
             if (busy || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
-            const modes = ['split', 'merge', 'organize'] as const
-            const next = modes[event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (modes.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : 2)) % 3]!
+            const modes = ['split', 'merge', 'organize', 'compress'] as const
+            const next = modes[event.key === 'Home' ? 0 : event.key === 'End' ? 3 : (modes.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : 3)) % 4]!
             if (next === 'organize') setPreviewReady(false)
             setTab(next)
-            const button = next === 'split' ? splitTab : next === 'merge' ? mergeTab : organizeTab
+            const button = next === 'split' ? splitTab : next === 'merge' ? mergeTab : next === 'organize' ? organizeTab : compressTab
             button.current?.focus()
           }}>
-            {(['split', 'merge', 'organize'] as const).map((mode) => (
-              <button key={mode} id={`pdf-tab-${mode}`} ref={mode === 'split' ? splitTab : mode === 'merge' ? mergeTab : organizeTab} type="button" role="tab"
+            {(['split', 'merge', 'organize', 'compress'] as const).map((mode) => (
+              <button key={mode} id={`pdf-tab-${mode}`} ref={mode === 'split' ? splitTab : mode === 'merge' ? mergeTab : mode === 'organize' ? organizeTab : compressTab} type="button" role="tab"
                 aria-selected={tab === mode} aria-controls="pdf-task-panel" tabIndex={tab === mode ? 0 : -1} disabled={busy} onClick={() => { if (mode === 'organize' && mode !== tab) setPreviewReady(false); setTab(mode) }}>
                 {t(`tab.${mode}`)}
               </button>
@@ -365,6 +371,7 @@ export function PdfSurface() {
           </div>
           <button className="pdf-help-button toolbar-button" type="button" aria-label={t('action.help')} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setHelpOpen(true) }}><CircleHelp size={16} /></button>
         </div>
+        {tab !== 'compress' && <>
         <div className="pdf-toolbar">
           {!pdfFilesApi.chooseSources && <input ref={input} hidden multiple={tab !== 'organize'} type="file" accept="application/pdf,.pdf" onChange={(event) => {
             const files = Array.from(event.currentTarget.files ?? [])
@@ -423,6 +430,8 @@ export function PdfSurface() {
             </div>
           ))}
         </div>
+        </>}
+        {(tab === 'compress' || compressionDigest !== '') && <PdfCompressionPanel active={tab === 'compress'} onBusy={setCompressionBusy} onDigest={setCompressionDigest} />}
       </div>
       {helpOpen && <PdfHelp tab={tab} t={t} onClose={() => setHelpOpen(false)} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
@@ -432,12 +441,14 @@ export function PdfSurface() {
 
 function PdfHelp({ tab, t, onClose }: { tab: Tab; t: Translate; onClose: () => void }) {
   const title = t(`help.${tab}.title`)
+  const { t: ct } = useLocalizedMessages(compressionMessages)
   const lines = tab === 'split'
     ? (['split.1', 'split.2', 'split.3', pdfFilesApi.chooseSources ? 'split.nativeOutput' : 'split.4'] as const)
     : tab === 'merge' ? (['merge.1', 'merge.2', 'merge.3'] as const) : []
   return (
     <ToolDialog title={title} closeLabel={t('action.close')} width={620} onClose={onClose}>
       <div className="pdf-help">
+        {tab === 'compress' && <p>{ct('detail')} {ct('targetHelp')} {ct('limit')}</p>}
         {tab === 'organize' && <p>{t('organize.caveat')} {t('organize.limit')}</p>}
         {lines.map((line) => <p className="tool-dialog-message" key={line}>{t(`help.${line}`)}</p>)}
       </div>

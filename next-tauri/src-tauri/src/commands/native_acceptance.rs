@@ -1910,6 +1910,65 @@ async fn verify_pdf_exports(app: &AppHandle, state: &ToolWebviewManager) -> Resu
     require(
         fs::read(fixture.join("organized.pdf")).map_err(|error| error.to_string())? == organized,
         "PDF organizer replaced the previously saved file",
+    )?;
+    webview
+        .eval("document.querySelector('#pdf-tab-compress').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            "!!document.querySelector('.pdf-compression-panel:not([hidden]) .pdf-toolbar button')",
+        )
+        .await?,
+        "PDF compression tab did not open",
+    )?;
+    webview
+        .eval("document.querySelector('.pdf-compression-panel .pdf-toolbar button').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            "document.querySelectorAll('[data-compression-status=ready]').length === 2",
+        )
+        .await?,
+        "PDF compression did not load batch",
+    )?;
+    webview
+        .eval("document.querySelector('.pdf-compression-panel .primary-command').click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview,
+        "document.querySelectorAll('[data-compression-status=success]').length === 2 && !document.querySelector('[data-testid=pdf-compress-save]').disabled")
+        .await?, "PDF compression worker did not produce two reduced previews")?;
+    webview
+        .eval("document.querySelector('[data-testid=pdf-compress-save]').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            "document.querySelectorAll('[data-compression-status=saved]').length === 2",
+        )
+        .await?,
+        "PDF compression did not save both independent copies",
+    )?;
+    require(
+        fs::read(&source_path).map_err(|error| error.to_string())? == original,
+        "PDF compression changed the original source",
+    )?;
+    for (filename, source) in [
+        ("Report_compressed-2.pdf", "first/Report.PDF"),
+        ("Report_compressed-2-2.pdf", "second/Report.PDF"),
+    ] {
+        let output = fs::read(fixture.join(filename)).map_err(|error| error.to_string())?;
+        let original = fs::read(fixture.join(source)).map_err(|error| error.to_string())?;
+        require(
+            output.starts_with(b"%PDF-") && output.len() < original.len(),
+            "PDF output must be smaller than source",
+        )?;
+    }
+    require(
+        fs::read(fixture.join("Report_compressed.pdf")).map_err(|error| error.to_string())?
+            == b"existing compressed output",
+        "PDF compression replaced a pre-existing file",
     )
 }
 

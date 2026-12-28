@@ -2,6 +2,9 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const pdfMessages = defineMessages({
   'zh-CN': {
+    'tab.compress': '压缩 PDF',
+    'session.compress': '压缩',
+    'help.compress.title': 'PDF 压缩说明',
     'tab.organize': '整理页面',
     'session.organize': '整理',
     'help.organize.title': 'PDF 页面整理',
@@ -93,6 +96,9 @@ export const pdfMessages = defineMessages({
     'report.error': 'PDF 状态上报失败：{error}', 'host.loading': '正在加载 PDF 工具…'
   },
   'en-US': {
+    'tab.compress': 'Compress PDF',
+    'session.compress': 'Compress',
+    'help.compress.title': 'PDF compression',
     'tab.organize': 'Organize pages',
     'session.organize': 'Organize',
     'help.organize.title': 'PDF page organizer help',
@@ -184,6 +190,9 @@ export const pdfMessages = defineMessages({
     'report.error': 'PDF status reporting failed: {error}', 'host.loading': 'Loading PDF tools…'
   },
   'ja-JP': {
+    'tab.compress': 'PDF 圧縮',
+    'session.compress': '圧縮',
+    'help.compress.title': 'PDF 圧縮について',
     'tab.organize': 'ページ整理',
     'session.organize': '整理',
     'help.organize.title': 'PDF ページ整理ヘルプ',

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { releaseDirectory } from './release-output.mjs'
 
 // The isolated log directory is deleted after the run. Surface only the
@@ -80,9 +80,19 @@ try {
 
   for (const [directory, width] of [['first', 100], ['second', 300]]) {
     const pdf = await PDFDocument.create()
+    const widthPixels = 300, heightPixels = 200
+    const pixels = new Uint8Array(widthPixels * heightPixels * 3)
+    let random = 123456
+    for (let index = 0; index < pixels.length; index++) {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0
+      pixels[index] = random >>> 24
+    }
+    const photo = pdf.context.register(pdf.context.flateStream(pixels, { Type: 'XObject', Subtype: 'Image', Width: widthPixels, Height: heightPixels, ColorSpace: 'DeviceRGB', BitsPerComponent: 8 }))
     for (const pageWidth of [width, width + 100]) {
       const page = pdf.addPage([pageWidth, 500])
       page.drawRectangle({ x: 10, y: 200, width: 70, height: 80 })
+      page.node.setXObject(PDFName.of('Photo'), photo)
+      page.node.addContentStream(pdf.context.register(pdf.context.flateStream('q 60 0 0 40 10 100 cm /Photo Do Q')))
     }
     // Keep the preview fixture small, but exercise multiple native IPC reads
     // during inspection, splitting and merging of the second document.
@@ -93,6 +103,7 @@ try {
     await writeFile(join(folder, 'Report.PDF'), source)
   }
   await writeFile(join(dataRoot, 'pdf-fixtures', 'first', 'report_split.pdf'), 'existing output')
+  await writeFile(join(dataRoot, 'pdf-fixtures', 'Report_compressed.pdf'), 'existing compressed output')
 
   // WKWebView XPC helpers often have launchd as parent. Record pre-launch
   // WebKit PIDs without command arguments or contents, and report only the
@@ -182,6 +193,15 @@ try {
       throw new Error(`Unexpected PDF pages in ${name}: ${widths.join(', ')}`)
     }
   }
+
+  for (const [name, widths] of [['Report_compressed-2.pdf',[100,200]], ['Report_compressed-2-2.pdf',[300,400]]]) {
+    const path = join(dataRoot, 'pdf-fixtures', name)
+    const result = await PDFDocument.load(await readFile(path))
+    if (result.getPages().map(page => page.getWidth()).join() !== widths.join()) throw new Error('Compressed PDF page format differs')
+    const images = result.context.enumerateIndirectObjects().filter(([,object]) => object instanceof PDFRawStream && object.dict.get(PDFName.of('Subtype'))?.toString() === '/Image')
+    if (!images.some(([,object]) => object.dict.get(PDFName.of('Filter'))?.toString() === '/DCTDecode')) throw new Error('Compressed PDF did not recompress image locally')
+  }
+  if (await readFile(join(dataRoot, 'pdf-fixtures', 'Report_compressed.pdf'), 'utf8') !== 'existing compressed output') throw new Error('Compression overwrote existing output')
 
   if (collectPerformance) {
     if (!report.performance) throw new Error('Native performance report is missing')

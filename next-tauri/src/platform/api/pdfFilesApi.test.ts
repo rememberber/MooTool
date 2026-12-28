@@ -109,6 +109,13 @@ describe('PDF files API adapter', () => {
     ])
   })
 
+  it('requests a selected directory and non-overwriting compressed copies', async () => {
+    const invoke = vi.fn().mockResolvedValue(null)
+    const api = createPdfFilesApi(invoke)
+    await expect(api.begin(['a_compressed.pdf', 'b_compressed.pdf'], undefined, true, true)).resolves.toBeNull()
+    expect(invoke).toHaveBeenCalledWith('begin_pdf_export', { names: ['a_compressed.pdf', 'b_compressed.pdf'], newCopy: true, batchDirectory: true })
+  })
+
   it('delegates output actions to the native export manager', async () => {
     const invoke = vi.fn().mockResolvedValue(undefined)
     const api = createPdfFilesApi(invoke)

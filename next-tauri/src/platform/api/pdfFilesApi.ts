@@ -36,8 +36,8 @@ export function createPdfFilesApi(
       }
     },
     actOnOutput: (path, action) => call('act_on_pdf_output', { path, action }),
-    begin: async (names, splitSources, newCopy) => {
-      const plan = await call<NativePdfExportPlan | null>('begin_pdf_export', { names, ...(splitSources ? { splitSources } : {}), ...(newCopy ? { newCopy: true } : {}) })
+    begin: async (names, splitSources, newCopy, batchDirectory) => {
+      const plan = await call<NativePdfExportPlan | null>('begin_pdf_export', { names, ...(splitSources ? { splitSources } : {}), ...(newCopy ? { newCopy: true } : {}), ...(batchDirectory ? { batchDirectory: true } : {}) })
       if (!plan) return null
       let closed = false
       return {

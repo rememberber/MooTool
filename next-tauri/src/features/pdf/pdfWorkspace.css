@@ -388,3 +388,25 @@
 @media (max-width: 580px) { .pdf-organizer-layout { display: flex; flex-direction: column; overflow: auto; } .pdf-organizer-thumbnails { min-height: 240px; } .pdf-organizer-main { min-height: 360px; } }
 
 .pdf-validation { color: var(--text-muted); font-size: 11px; margin-inline-end: auto; }
+
+.pdf-compression-panel[hidden] { display:none; }
+.pdf-compression-panel { display:flex; flex:1; min-height:0; flex-direction:column; overflow:hidden; }
+.pdf-compression-toolbar { flex-wrap:wrap; justify-content:flex-start; }
+.pdf-compression-content { flex:1; min-height:0; overflow:auto; padding:12px; }
+.pdf-compression-options { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+.pdf-compression-options label { display:flex; flex-direction:column; gap:5px; font-size:12px; color:var(--text-muted); }
+.pdf-compression-options select, .pdf-compression-options input { min-height:34px; padding:5px 9px; border:1px solid var(--border-soft); border-radius:6px; background:var(--control); color:var(--text-strong); }
+.pdf-compression-options input { width:135px; }
+.pdf-compression-note { color:var(--text-muted); line-height:1.55; font-size:12px; margin:12px 0; }
+.pdf-compression-progress { display:flex; align-items:center; gap:10px; margin:10px 0; font-size:12px; }
+.pdf-compression-progress progress { width:min(200px,40%); accent-color:var(--accent-strong); }
+.pdf-compression-table-container { overflow:auto; }
+.pdf-compression-table { min-width:620px; }
+.pdf-compression-table th:first-child, .pdf-compression-table td:first-child { width:28%; }
+.pdf-compression-table th:last-child, .pdf-compression-table td:last-child { width:34px; }
+.pdf-compression-table th:nth-child(5) { width:32%; }
+.pdf-compression-table small { display:block; color:var(--text-muted); overflow-wrap:anywhere; margin-top:3px; }
+.pdf-compression-name { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.pdf-compression-output-actions { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+.pdf-tabs { min-width:0; overflow-x:auto; scrollbar-width:none; }
+.pdf-tabs button { flex-shrink:0; }
