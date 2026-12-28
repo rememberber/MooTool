@@ -7,7 +7,7 @@
 | P0 0.2.0 | 本机源码阶段完成，未推送/公开发行 | 114 Flutter tests 全部通过，analyze 零问题，36 组中英日/深浅/三宽核心布局检查，12 张 widget 合成截图及两种实际 macOS ARM 桌面窗口验证 |
 | P1 0.3.0 | 本机源码阶段完成，未推送/公开发行 | 135 tests、90 组五页中英日/深浅/三宽、32 widget 合成截图、4 个真实 ARM 生产窗口及此前 2200 行笔记实录、备份/Git/搜索安全 |
 | P2 0.4.0 | 本机源码阶段完成，未推送/公开发行 | 146 tests，126 组 P2 布局，ARM 构建 |
-| P3 0.5.0 | 进行中，PDF 本地源码检查点 | 本地 PDF 核心/工作台已验证，图像、二维码及其他日常工具继续 |
+| P3 0.5.0 | 进行中，本地日常工具源码检查点 | PDF、媒体、正则、认证加密、Protobuf 已验证；颜色、时间、计算器、Cron 等继续 |
 | P4 0.6.0 | 待开始 | 桌面宿主、可信更新、独立多窗口 |
 | P5 0.9.x | 待开始 | 多平台质量、性能、可访问性 |
 | 1.0.0 | 未发行 | 所有发布门槛完成、审批 |
@@ -73,3 +73,12 @@
 - 保留用户主动导入的产品独立图片库；列表不递归、不跟链接、仅读取有限文件头（最多1000 项，不删除其余文件），选图经字节、格式、像素与静态帧预检后在 Dart worker 解码，应用 EXIF 方向、只重编码像素而不复制原元数据，JPEG 显式白底。压缩/水印/矢量转换仅准备结果，批量 20项/64MiB、18秒可取消 worker、体积对比，另存新副本不自动覆盖/删除。矢量输出有 1MP、路径/轮廓/字节约束。截图、剪贴板仍需明确操作。旧图片选项和二维码内容不自动恢复或备份；应用自身已导入图库数据保留。开发无 companion 时静态链接检查和排他创建退化路径并非同 UID 竞态防御；正式包使用 Rust atomic no-clobber。现有库重命名为安全新副本后显式删除旧名，原件变化则保留两份，仍需 native 原子 rename 校验。
 - 测试：154 Flutter 全量、analyze 零问题；Rust 8单元+2真实 bridge 集成/0、strict Clippy。媒体 54 组页面（两工具和压缩面板×三语×两主题×三宽）、24 合成 widget 截图，实看后修正单一金色行动、百分比数值和窄窗滚动。最终小布局调整后针对性 4 tests 和 analyze 全绿；之前 ARM build 通过，最终精确 ARM 和实际新 media bundle 运行尚待。仍未发版，不宣称物理截图权限、Windows/Linux 或硬内存隔离已验证。
 - [紧凑图片工作台](screenshots/p3-media/image-compact-light.png) · [二维码识别](screenshots/p3-media/qr-dark.png)。继续日常工具及完整 P3 门禁。
+
+## 03:27 P3 日常工具中间源码检查点（仍为 0.4.0）
+
+- 图像/QR 最终 3f7d343a 确切 ARM build 与签名嵌入真实 companion 验证完成：隔离非前台 1120×792 窗口，Dart→签名包内 Rust→子进程英文/CJK/URL 合成识别、读取和无覆盖导出通过，无真实用户图片或截图权限。
+- 共用日常工作面采用胶囊主行动、圆润高可读内容、浅/深静态网格、窄窗上下编辑器/显式可滚动工具条、独立控制器与首行顶部对齐。真实工作区内保留原有编码、计算、时间、Cron、颜色、UA。正则支持 flags、编号/命名捕获替换预览、2048结果/512Ki字符、3秒可取消 Dart isolate，实际灾难性模式超时、主动取消测试通过。显式收藏仅保存表达式，旧测试文字和历史冻结且排出备份。
+- 对称加密默认 AES-256-GCM，PBKDF2-SHA256 600000轮、随机16字节盐、12字节 nonce、16字节 tag，版本化 MooTool-GCM1 信封，绝不自动退回旧 ECB。独立 macOS CommonCrypto/CryptoKit 固定合成测试向量互操作通过，实际随机性、错误口令、改动 tag 拒绝。旧 AES/DES ECB 明确兼容选项，摘要/编码/安全随机仍可用；非对称仍未实现。无自动保存密钥、明密文/随机密码；旧数据冻结且不进入默认备份。Dart isolate 是可取消的并发边界，不宣称硬沙箱/内存擦除。
+- Protobuf 增加独立 Hex/Base64 Wire 检查：真64-bit varint、field/wire/offset/有界原始字节、不猜 schema，1 MiB/2048字段；基础 proto3 schema 编辑、严格类型和字段、负数、int64十进制字符串、Base64 bytes、packed repeated 读取。未知/非法/不支持字段拒绝而非悄悄丢弃，未支持嵌套、map、import、第三方插件等。内容保持本地会话。
+- 159 全量 tests 通过、analyze 零问题，162组日常布局（9页面×3语×2主题×3宽）无 overflow，36张合成 widget 图像，经实看修正文本位置、窄窗滚动和双重边框，确切 ARM debug build 通过。截图均为合成 widget 渲染，非实际系统屏幕；未完成真机对所有操作的点击验收、Win/Linux宿主测试。继续 P3 颜色/时间/计算器/Cron/非对称与完整验收，不推送、不发布。
+- [加密深色](screenshots/p3-daily/crypto-dark.png) · [日文正则紧凑浅色](screenshots/p3-daily/regex-compact-light.png) · [Wire 深色](screenshots/p3-daily/protobuf-dark.png)。

@@ -192,7 +192,10 @@ class SnapshotBackup {
                   'java',
                   'pdf',
                   'qrCode',
-                  'image'
+                  'image',
+                  'regex',
+                  'crypto',
+                  'protobuf'
                 ].contains('$id'.split(':').first);
             for (final key in ['drafts', 'locals']) {
               if (json[key] is Map)
@@ -201,6 +204,16 @@ class SnapshotBackup {
                     if (!privateTool(entry.key)) entry.key: entry.value
                 };
             }
+            if (json['favorites'] is List)
+              json['favorites'] = [
+                for (final item in json['favorites'] as List)
+                  if (item is! Map ||
+                      !['regex', 'crypto', 'protobuf']
+                          .contains(item['toolId']) ||
+                      (item['toolId'] == 'regex' &&
+                          item['name'] == item['value']))
+                    item
+              ];
             if (json['runtime'] is Map) {
               final saved = json['runtime'] as Map;
               json['runtime'] = {

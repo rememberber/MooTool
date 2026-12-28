@@ -52,6 +52,12 @@ const commonRegexes = [
 class RegexEngine {
   List<RegexMatchHit> matchRegex(
       String pattern, String source, RegexOptions options) {
+    if (pattern.isEmpty ||
+        pattern.length > 4096 ||
+        source.length > 256 * 1024) {
+      throw const FormatException(
+          'Pattern limit 4096; input limit 256 Ki characters.');
+    }
     final expression = RegExp(
       pattern,
       caseSensitive: !options.ignoreCase,
@@ -62,16 +68,89 @@ class RegexEngine {
       final match = expression.firstMatch(source);
       return match == null ? const [] : [_hit(match)];
     }
-    return [for (final match in expression.allMatches(source)) _hit(match)];
+    final hits = <RegexMatchHit>[];
+    var size = 0;
+    for (final match in expression.allMatches(source)) {
+      final hit = _hit(match);
+      size +=
+          hit.value.length + hit.groups.fold<int>(0, (n, g) => n + g.length);
+      if (hits.length >= 2048 || size > 512 * 1024)
+        throw const FormatException(
+            'Result limit reached (2048 matches or 512 Ki characters).');
+      hits.add(hit);
+    }
+    return hits;
+  }
+
+  String replaceRegex(
+      String pattern, String source, String replacement, RegexOptions options) {
+    if (pattern.isEmpty ||
+        pattern.length > 4096 ||
+        source.length > 256 * 1024 ||
+        replacement.length > 4096)
+      throw const FormatException(
+          'Pattern/replacement limit 4096; input limit 256 Ki characters.');
+    final exp = RegExp(pattern,
+        caseSensitive: !options.ignoreCase,
+        multiLine: options.multiline,
+        dotAll: options.dotAll);
+    final result = StringBuffer();
+    var cursor = 0, count = 0;
+    for (final match in exp.allMatches(source)) {
+      if (++count > 2048 || match.groupCount > 128)
+        throw const FormatException('Replacement match limit reached.');
+      result.write(source.substring(cursor, match.start));
+      var prior = 0;
+      void append(String text) {
+        if (result.length + text.length > 512 * 1024)
+          throw const FormatException('Replacement output exceeds limit.');
+        result.write(text);
+      }
+
+      for (final token
+          in RegExp(r'\$\$|\$([0-9]{1,2})|\$\{([a-zA-Z_][a-zA-Z_0-9]*)\}')
+              .allMatches(replacement)) {
+        append(replacement.substring(prior, token.start));
+        String value;
+        if (token.group(0) == r'$$') {
+          value = r'$';
+        } else if (token.group(1) != null) {
+          final index = int.parse(token.group(1)!);
+          if (index > match.groupCount)
+            throw const FormatException('Unknown numbered capture.');
+          value = match.group(index) ?? '';
+        } else {
+          final name = token.group(2)!;
+          if (!match.groupNames.contains(name))
+            throw const FormatException('Unknown named capture.');
+          value = match.namedGroup(name) ?? '';
+        }
+        append(value);
+        prior = token.end;
+      }
+      append(replacement.substring(prior));
+      cursor = match.end;
+      if (!options.global) break;
+    }
+    if (result.length + source.length - cursor > 512 * 1024)
+      throw const FormatException('Replacement output exceeds limit.');
+    result.write(source.substring(cursor));
+    return result.toString();
   }
 
   RegexMatchHit _hit(RegExpMatch match) {
-    return RegexMatchHit(
-      index: match.start,
-      value: match.group(0) ?? '',
-      groups: [
-        for (var i = 1; i <= match.groupCount; i++) match.group(i) ?? ''
-      ],
-    );
+    if (match.groupCount > 128)
+      throw const FormatException('Maximum 128 capture groups.');
+    final value = match.group(0) ?? '';
+    final groups = <String>[];
+    var size = value.length;
+    for (var i = 1; i <= match.groupCount; i++) {
+      final group = match.group(i) ?? '';
+      size += group.length;
+      if (size > 512 * 1024)
+        throw const FormatException('Capture output exceeds limit.');
+      groups.add(group);
+    }
+    return RegexMatchHit(index: match.start, value: value, groups: groups);
   }
 }

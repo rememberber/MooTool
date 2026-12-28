@@ -264,7 +264,10 @@ class AppController extends ChangeNotifier {
         'java',
         'pdf',
         'qrCode',
-        'image'
+        'image',
+        'regex',
+        'crypto',
+        'protobuf'
       ].contains(id.split(':').first);
   bool get hasPrivateLegacy =>
       _privateLegacy.isNotEmpty || translation.hasLegacy || runtime.hasLegacy;
@@ -537,11 +540,23 @@ class AppController extends ChangeNotifier {
       });
     }
     if (workspace['favorites'] is List) {
+      final frozen = (workspace['favorites'] as List)
+          .where((item) =>
+              item is Map &&
+              ['regex', 'crypto', 'protobuf'].contains(item['toolId']) &&
+              !(item['toolId'] == 'regex' && item['name'] == item['value']))
+          .toList();
+      if (frozen.isNotEmpty)
+        _privateLegacy['favorites'] = [
+          if (_privateLegacy['favorites'] is List)
+            ..._privateLegacy['favorites'] as List,
+          ...frozen
+        ];
       favorites
         ..clear()
         ..addAll([
           for (final item in workspace['favorites'] as List)
-            if (item is Map)
+            if (item is Map && !frozen.contains(item))
               FavoriteRecord.fromJson(Map<String, Object?>.from(item)),
         ]);
     }
@@ -683,6 +698,11 @@ class AppController extends ChangeNotifier {
       screenshotDraft = null;
       if (imagePanel == 'screenshot' || imagePanel == 'base64') imagePanel = '';
     }
+    if (activeToolId != id &&
+        ['regex', 'crypto', 'protobuf'].contains(activeToolId)) {
+      locals.remove(activeToolId);
+      drafts.remove(activeToolId);
+    }
     activeToolId = id;
     if (id != 'mootool') {
       recentToolIds =
@@ -739,6 +759,10 @@ class AppController extends ChangeNotifier {
   }
 
   void openSettings([String category = 'general']) {
+    if (['regex', 'crypto', 'protobuf'].contains(activeToolId)) {
+      locals.remove(activeToolId);
+      drafts.remove(activeToolId);
+    }
     settingsCategory = category;
     searchOpen = false;
     notifyListeners();
@@ -769,14 +793,14 @@ class AppController extends ChangeNotifier {
 
   void setLocalTab(String toolId, String tab) {
     final session = localFor(toolId);
-    if (toolId == 'encode' && session.tab.isNotEmpty) {
+    if (['encode', 'protobuf'].contains(toolId) && session.tab.isNotEmpty) {
       session.pairs[session.tab] = {
         'left': session.left,
         'right': session.right
       };
     }
     session.tab = tab;
-    if (toolId == 'encode') {
+    if (['encode', 'protobuf'].contains(toolId)) {
       final pair = session.pairs[tab];
       session.left = pair?['left'] ?? session.left;
       session.right = pair?['right'] ?? '';
