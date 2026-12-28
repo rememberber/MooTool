@@ -49,9 +49,23 @@ public enum JSONEngine {
         return Bundle.module
     }
     public static var workerURL: URL {
-        let sibling = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("MooToolJSONWorker")
-        if FileManager.default.isExecutableFile(atPath: sibling.path) { return sibling }
-        return resources.bundleURL.deletingLastPathComponent().appendingPathComponent("MooToolJSONWorker")
+        let fallback=resources.bundleURL.deletingLastPathComponent().appendingPathComponent("MooToolJSONWorker")
+        if let executable=Bundle.main.executableURL {
+            let sibling=executable.deletingLastPathComponent().appendingPathComponent("MooToolJSONWorker")
+            if Bundle.main.bundleIdentifier==Product.bundleID || Bundle.main.bundleURL.pathExtension=="app" {return sibling.standardizedFileURL}
+            if FileManager.default.isExecutableFile(atPath:sibling.path){return sibling.standardizedFileURL}
+        }
+        // Xcode 27 places shared Core resources inside the XCTest bundle.
+        // Resolve only a known test product and its sibling build helper.
+        let resourceDirectory=resources.bundleURL.deletingLastPathComponent()
+        let contents=resourceDirectory.deletingLastPathComponent()
+        let testBundle=contents.deletingLastPathComponent()
+        if resourceDirectory.lastPathComponent=="Resources",contents.lastPathComponent=="Contents",
+           ["MooToolNextCoreTests.xctest","MooToolNextNativePackageTests.xctest"].contains(testBundle.lastPathComponent){
+            let worker=testBundle.deletingLastPathComponent().appendingPathComponent("MooToolJSONWorker")
+            if FileManager.default.isExecutableFile(atPath:worker.path){return worker.standardizedFileURL}
+        }
+        return fallback.standardizedFileURL
     }
     /// UI callers always use the bounded helper process. No host objects are exposed to JavaScript.
     public static func execute(_ request: JSONEngineRequest, timeout: TimeInterval = 3) async throws -> JSONEngineReply {
@@ -75,7 +89,7 @@ public enum JSONEngine {
         let process = Process(); process.executableURL = workerURL; process.currentDirectoryURL = directory
         process.standardInput = reader; process.standardOutput = writer; process.standardError = FileHandle.nullDevice
         // Keep the worker independent of shell startup, injected runtime paths and user environment secrets.
-        process.environment = ["LANG": "en_US.UTF-8"]
+        process.environment = ["LANG": "en_US.UTF-8", "MOOTOOL_NATIVE_WORKER": "1"]
         try state.launch(process)
         let deadline = Date().addingTimeInterval(timeout)
         var failure: Error?

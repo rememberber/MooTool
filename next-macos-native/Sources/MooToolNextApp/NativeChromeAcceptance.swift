@@ -31,17 +31,43 @@ import MooToolNextCore
         store.setPaneWidth(toolID: "json", index: 0, value: 205, slots: 2)
         store.setPaneWidth(toolID: "json", index: 1, value: 275, slots: 2)
         try await settle(window)
-        let findDivider: () -> NSView? = {
-            NativeJSONAcceptance.allViews(window).first { $0.identifier?.rawValue == "json.acceptance.json.inspector.divider" }
+        let nativeSplit:()->NSSplitView?={
+            NativeJSONAcceptance.allViews(window).compactMap{$0 as? NSSplitView}.first{$0.identifier?.rawValue=="system.split.json.1"}
         }
-        guard let firstDivider = findDivider() else { throw ToolError("检查器分隔条未渲染") }
-        let initial = firstDivider.convert(firstDivider.bounds, to: window.contentView).minX
-        store.setPaneWidth(toolID: "json", index: 1, value: 315, slots: 2)
+        guard let first=nativeSplit(),let left=first.subviews.first else {throw ToolError("实际系统 NSSplitView 检查器未渲染")}
+        let initial=left.convert(left.bounds,to:window.contentView).maxX
+        store.setPaneWidth(toolID:"json",index:1,value:315,slots:2)
         try await settle(window)
-        guard let resizedDivider = findDivider() else { throw ToolError("检查器分隔条在调整后丢失") }
-        let resized = resizedDivider.convert(resizedDivider.bounds, to: window.contentView).minX
-        try check(abs(initial - resized - 40) < 2, "检查器未独立应用保存的宽度")
+        guard let resized=nativeSplit(),let resizedLeft=resized.subviews.first else {throw ToolError("系统检查器在调整后丢失")}
+        let position=resizedLeft.convert(resizedLeft.bounds,to:window.contentView).maxX
+        try check(abs(initial-position-40)<2,"系统检查器未独立应用保存宽度")
         try check(store.layoutPaneSizes["json"]?.first == 205, "检查器宽度覆盖了目录宽度")
+
+        // Deliver a normal mouse drag through the AppKit window. In addition
+        // to model-to-view changes, verify that the actual native divider
+        // updates its persisted inspector slot and leaves the library alone.
+        let dividerPoint = resized.convert(NSPoint(x: resizedLeft.frame.maxX + resized.dividerThickness / 2, y: resized.bounds.midY), to: nil)
+        let destination = NSPoint(x: dividerPoint.x + 26, y: dividerPoint.y)
+        let time = ProcessInfo.processInfo.systemUptime
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint, offset: TimeInterval) throws -> NSEvent {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: time + offset,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+            else { throw ToolError("无法创建系统分栏拖拽事件") }
+            return event
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.postEvent(try mouse(.leftMouseUp, at: destination, offset: 0.03), atStart: true)
+        NSApp.postEvent(try mouse(.leftMouseDragged, at: destination, offset: 0.02), atStart: true)
+        window.sendEvent(try mouse(.leftMouseDown, at: dividerPoint, offset: 0))
+        try await settle(window)
+        guard let dragWidth = store.layoutPaneSizes["json"]?.dropFirst().first,
+              let draggedSplit = nativeSplit(), let draggedLeft = draggedSplit.subviews.first else {
+            throw ToolError("真实分栏拖拽后未保持检查器身份")
+        }
+        try check(abs(dragWidth - 289) < 4, "拖拽未持久化实际检查器宽度：\(dragWidth)")
+        try check(abs(draggedLeft.convert(draggedLeft.bounds, to: window.contentView).maxX - position - 26) < 4, "实际系统分栏拖拽位置错误")
+        try check(store.layoutPaneSizes["json"]?.first == 205, "拖拽覆盖了目录宽度")
+        store.saveNow()
 
         guard let search = NativeJSONAcceptance.allViews(window).compactMap({ $0 as? NSSearchField }).first(where: {
             $0.placeholderString == AppLocalization.string("vault.search.json", language: .zhCN)

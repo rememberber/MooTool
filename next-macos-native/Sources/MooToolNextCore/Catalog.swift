@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 public enum Product {
     public static let id = "next-macos-native"
@@ -8,6 +9,27 @@ public enum Product {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(bundleID, isDirectory: true)
     }
+    /// Packaged apps already own their standard preference domain. macOS 27
+    /// rejects constructing a separate suite with the app's own bundle ID.
+    /// Development and acceptance domains preserve their independent identities.
+    public static func preferenceSuiteName(bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+                                           testDirectory: String? = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"]) -> String? {
+        if let testDirectory {
+            let digest = SHA256.hash(data: Data(URL(fileURLWithPath: testDirectory).standardizedFileURL.path.utf8))
+                .map { String(format: "%02x", $0) }.joined()
+            return bundleID + ".acceptance." + digest
+        }
+        return bundleIdentifier == bundleID ? nil : bundleID
+    }
+    public static func preferences() -> UserDefaults {
+        guard let suite = preferenceSuiteName() else { return .standard }
+        // Never fall back into the real domain on an isolated test.
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            fatalError("Cannot open independent Native preference domain")
+        }
+        return defaults
+    }
+
 }
 
 public struct Tool: Identifiable, Hashable, Sendable {

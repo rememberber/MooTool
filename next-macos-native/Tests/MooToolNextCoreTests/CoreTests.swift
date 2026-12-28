@@ -391,6 +391,29 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try jsonOperation("format", "[1,]"))
         XCTAssertThrowsError(try jsonOperation("format", String(repeating: "[", count: 130) + "0" + String(repeating: "]", count: 130)))
     }
+    func testNativePreferenceDomainRouting() {
+        XCTAssertNil(Product.preferenceSuiteName(bundleIdentifier: Product.bundleID, testDirectory: nil))
+        XCTAssertEqual(Product.preferenceSuiteName(bundleIdentifier: "unbundled", testDirectory: nil), Product.bundleID)
+        let a = Product.preferenceSuiteName(bundleIdentifier: Product.bundleID, testDirectory: "/tmp/test-native-a")
+        XCTAssertEqual(a, Product.preferenceSuiteName(bundleIdentifier: nil, testDirectory: "/tmp/test-native-a"))
+        XCTAssertNotEqual(a, Product.preferenceSuiteName(bundleIdentifier: Product.bundleID, testDirectory: "/tmp/test-native-b"))
+        XCTAssertTrue(a?.hasPrefix(Product.bundleID + ".acceptance.") == true)
+    }
+    func testJSONWorkerLargeDocumentAndInputLimits() async throws {
+        let source = "[" + (0..<2500).map { "{\"index\":\($0)}" }.joined(separator: ",") + "]"
+        var query = JSONEngineRequest("query", input: source)
+        query.path = "$[2499].index"
+        let result = try await JSONEngine.execute(query, timeout: 10)
+        XCTAssertEqual(result.value, "2499")
+        let oversized = JSONEngineRequest("validate", input: String(repeating: "a", count: 10 * 1024 * 1024 + 1))
+        XCTAssertThrowsError(try JSONEngine.evaluateLocally(oversized))
+        do {
+            _ = try await JSONEngine.execute(oversized, timeout: 10)
+            XCTFail("Oversized JSON reached a successful worker output")
+        } catch {
+            XCTAssertTrue(error is ToolError)
+        }
+    }
     func testJSONNativePathsMatchElectronQueries() throws {
         let input = #"{"store":{"books":[{"title":"One","price":8},{"title":"Two","price":12},{"title":"Three","price":5}]},"a/b":{"~":false},"empty":[],"nil":null}"#
         XCTAssertEqual(try jsonOperation("query", input) { $0.path = "$.store.books[1].title" }.value, #""Two""#)
@@ -690,6 +713,15 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try LegacySymmetricCrypto.decrypt(algorithm: .sm4ECB, cipherHex: "bced0ef937398d96aadf38aa5aa8e478", key: key), plain)
         XCTAssertEqual(try LegacySymmetricCrypto.encrypt(algorithm: .aesECB, plaintext: "Moo", key: "abc"), "ad1d510fa78f8f8276e4f3ad541f1957")
     }
+    func testSM4StandardBlockAndMalformedCiphertext() throws {
+        let bytes: [UInt8] = [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10]
+        let data = Data(bytes), key = Data(bytes)
+        let cipher = try SM4Cipher.ecb(operation: .encrypt, data: data, key: key)
+        XCTAssertEqual(String(cipher.map { String(format: "%02x", $0) }.joined().prefix(32)), "681edf34d206965e86b3e94f536e4246")
+        XCTAssertEqual(try SM4Cipher.ecb(operation: .decrypt, data: cipher, key: key), data)
+        XCTAssertThrowsError(try SM4Cipher.ecb(operation: .decrypt, data: Data([1]), key: key))
+        XCTAssertThrowsError(try SM4Cipher.ecb(operation: .decrypt, data: Data(), key: key))
+    }
     func testAESGCMAuthenticatedRoundTrip() throws {
         let key = String(repeating: "01", count: 32)
         let sealed = try TextServices.digest("中文 secret", algorithm: "AES-GCM 加密", key: key)
@@ -820,8 +852,20 @@ final class CoreTests: XCTestCase {
         draft.option = "https://example.com/upload"
         draft.http = options
         let request = try NetworkServices.request(draft)
-        XCTAssertEqual(request.httpBody, encoded.0)
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), encoded.1)
+        defer { try? FileManager.default.removeItem(at: file) }
+        // A fresh random boundary is deliberate for each independently encoded
+        // multipart request. Verify its own boundary and normalized payload.
+        let contentType = try XCTUnwrap(request.value(forHTTPHeaderField: "Content-Type"))
+        let requestBody = try XCTUnwrap(request.httpBody)
+        let boundary = try XCTUnwrap(contentType.components(separatedBy: "boundary=").last)
+        let firstBoundary = try XCTUnwrap(encoded.1.components(separatedBy: "boundary=").last)
+        XCTAssertTrue(contentType.hasPrefix("multipart/form-data; boundary="))
+        XCTAssertNotEqual(boundary, firstBoundary)
+        XCTAssertTrue(requestBody.starts(with: Data(("--" + boundary + "\r\n").utf8)))
+        XCTAssertTrue(requestBody.suffix(Data(("--" + boundary + "--\r\n").utf8).count) == Data(("--" + boundary + "--\r\n").utf8))
+        XCTAssertEqual(String(decoding: requestBody, as: UTF8.self).replacingOccurrences(of: boundary, with: "BOUNDARY"),
+                       text.replacingOccurrences(of: firstBoundary, with: "BOUNDARY"))
+        XCTAssertNotNil(requestBody.range(of: Data([0x00, 0x41, 0x42])))
     }
 
     func testHTTPParametersCookiesAndBodyModes() throws {

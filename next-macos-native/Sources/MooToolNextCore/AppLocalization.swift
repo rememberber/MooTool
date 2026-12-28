@@ -20,8 +20,10 @@ public enum AppLocalization {
     }
 
     public static func preferredLanguage() -> AppLanguage {
-        let suffix = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] == nil ? "" : ".acceptance"
-        if let code = UserDefaults(suiteName: Product.bundleID + suffix)?.string(forKey: "general.language"), !code.isEmpty {
+        // Worker requests carry their language explicitly; they never consult
+        // the user's persistent preferences as a hidden fallback.
+        if ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_WORKER"] == "1" { return .zhCN }
+        if let code = Product.preferences().string(forKey: "general.language"), !code.isEmpty {
             return AppLanguage.normalized(code)
         }
         return .zhCN

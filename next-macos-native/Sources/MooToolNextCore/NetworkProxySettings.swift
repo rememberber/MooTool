@@ -16,7 +16,7 @@ public struct NetworkProxySettings: Equatable {
         self.password = password
     }
 
-    public static func current(defaults: UserDefaults = UserDefaults(suiteName: Product.bundleID) ?? .standard) -> NetworkProxySettings {
+    public static func current(defaults: UserDefaults = Product.preferences()) -> NetworkProxySettings {
         NetworkProxySettings(
             enabled: defaults.bool(forKey: Keys.enabled),
             host: defaults.string(forKey: Keys.host) ?? "",

@@ -4,7 +4,7 @@ import MooToolNextCore
 @main
 struct MooToolNextApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    @State private var store = AppStore(directory: ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"].map { URL(fileURLWithPath: $0) } ?? Product.dataDirectory)
+    @State private var store = AppStore(directory: nativeWorkspaceDirectory)
     @AppStorage("appearance", store: nativeDefaults) private var appearance = "system"
     @AppStorage("general.language", store: nativeDefaults) private var languageCode = "zh-CN"
     private var language: AppLanguage { AppLanguage.normalized(languageCode) }

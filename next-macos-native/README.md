@@ -32,6 +32,15 @@ P1 仅源码迭代，不是公开发行。新主侧栏为工作区、随手记�
 
 此版本为源码迭代，当前公开版本仍是 0.8.0 预发布。其余工具及完整辅助功能/性能/Intel/旧系统签名升级门禁继续推进。
 
+## 0.11.0 源码阶段：Native P3 内容优先工作区
+
+JSON 检查器与格式化/文本对比工作区采用真实 AppKit `NSSplitView` 和系统工具栏，保留独立的文档库宽度、JSONPath、转换、选区/撤销、历史恢复和结果应用保护；格式化文本/文件模式、配置及次要动作收进原生菜单，移除重复固定工具栏，差异导航保留系统主动作。
+
+同时解决 Xcode 27 worker 查找、macOS 27 真实包偏好域兼容及已知 SM4 标准算法错误。79 项完整 XCTest、64 组 standalone checks、真实系统拖拽、JSON/格式化/Diff/重启、22 组布局与脱离源码的 ARM 包校验通过。未公开发行，历史 0.8.0 标签不变。
+
+- [0.11.0 阶段说明](release-notes/0.11.0.md) · [实际验收](docs/verification-0.11.0.md)
+- [JSON 浅色检查器](docs/screenshots/redesign-0.11/chrome-json-light-1200.png) · [深色窄窗](docs/screenshots/redesign-0.11/chrome-json-dark-940.png) · [格式化实际宽窗](docs/screenshots/redesign-0.11/reformat-file-light.png) · [窄窗](docs/screenshots/redesign-0.11/reformat-compact.png) · [文本对比](docs/screenshots/redesign-0.11/textDiff-side-dark.png)
+
 ## 界面
 
 ![JSON 工作区](docs/screenshots/json-inspector-light.png)
@@ -106,7 +115,7 @@ swift build
 
 ```text
 dist/{arch}/MooTool Next Native.app
-dist/{arch}/MooTool-Next-macOS-Native-0.10.0-mac-{arch}.dmg
+dist/{arch}/MooTool-Next-macOS-Native-0.11.0-mac-{arch}.dmg
 dist/{arch}/build-info.json
 ```
 

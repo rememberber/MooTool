@@ -4,15 +4,26 @@ import AppKit
 import UniformTypeIdentifiers
 import MooToolNextCore
 
-let nativeDefaults: UserDefaults = {
-    guard let isolated = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] else {
-        return UserDefaults(suiteName:Product.bundleID)!
+/// Resolve and validate acceptance boundaries before initializing AppStore or
+/// reading preferences; a mistyped smoke/verify invocation cannot open live data.
+let nativeWorkspaceDirectory: URL = {
+    let arguments = CommandLine.arguments
+    let verification = ["--smoke-test", "--verify-workspace", "--verify-bundle"].contains { arguments.contains($0) }
+    guard let path = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] else {
+        if verification { fputs("Verification requires an isolated MOOTOOL_NATIVE_TEST_DATA directory.\n", stderr); exit(2) }
+        return Product.dataDirectory
     }
-    // Each acceptance workspace has a matching independent preference domain,
-    // including after restart. Never read or mutate the installed application's preferences.
-    let digest = SHA256.hash(data:Data(URL(fileURLWithPath:isolated).standardizedFileURL.path.utf8))
-        .map { String(format:"%02x",$0) }.joined()
-    return UserDefaults(suiteName:Product.bundleID+".acceptance."+digest)!
+    let isolated = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+    let live = Product.dataDirectory.standardizedFileURL.resolvingSymlinksInPath()
+    if path.isEmpty || !path.hasPrefix("/") || isolated == live ||
+       isolated.path.hasPrefix(live.path + "/") || live.path.hasPrefix(isolated.path + "/") {
+        fputs("Unsafe Native acceptance data directory.\n", stderr); exit(2)
+    }
+    return isolated
+}()
+let nativeDefaults: UserDefaults = {
+    _ = nativeWorkspaceDirectory
+    return Product.preferences()
 }()
 
 enum AppResources {

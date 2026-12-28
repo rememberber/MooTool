@@ -31,8 +31,6 @@ struct TextDiffWorkspace: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            Divider()
             if options.display == .side {
                 editors.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -48,10 +46,30 @@ struct TextDiffWorkspace: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { Task { await calculate(recordHistory: true) } } label: { Label(loc("textDiff.compare"), systemImage: "play.fill") }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+                    .accessibilityIdentifier("textDiff.compare").diffAcceptanceControl("比较")
+                Button { swapText() } label: { Label(loc("textDiff.swap"), systemImage: "arrow.left.arrow.right") }.diffAcceptanceControl("交换")
+                navigationButtons
+            }
             ToolbarItem(placement: .primaryAction) {
-                Button { historyOpen = true } label: {
-                    Label(AppLocalization.string("workbench.history", language: language), systemImage: "clock.arrow.circlepath")
-                }
+                Menu {
+                    Toggle(loc("textDiff.ignoreWhitespace"), isOn: option(\.ignoreWhitespace))
+                    Picker(loc("textDiff.highlight"), selection: option(\.highlight)) {
+                        Text(loc("textDiff.highlight.both")).tag(TextDiffHighlight.both)
+                        Text(loc("textDiff.highlight.chars")).tag(TextDiffHighlight.characters)
+                        Text(loc("textDiff.highlight.lines")).tag(TextDiffHighlight.lines)
+                    }
+                    Picker(loc("textDiff.view"), selection: option(\.display)) {
+                        Text(loc("textDiff.view.side")).tag(TextDiffDisplay.side)
+                        Text(loc("textDiff.view.unified")).tag(TextDiffDisplay.unified)
+                    }
+                    Divider()
+                    Button(loc("textDiff.copyDiff"), systemImage: "doc.on.doc", action: copyDiff).disabled(comparison.unified.isEmpty)
+                    Button(loc("textDiff.clear"), systemImage: "trash", action: clear)
+                    Button(loc("workbench.history"), systemImage: "clock.arrow.circlepath") { historyOpen = true }
+                } label: { Label(loc("textDiff.view"), systemImage: "slider.horizontal.3") }
             }
         }
         .onAppear {
@@ -72,28 +90,6 @@ struct TextDiffWorkspace: View {
             HistoryView(toolID: "textDiff").environment(store).environment(\.appLanguage, language)
         }
     }
-    private var toolbar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 7) { commands; Divider().frame(height: 19); navigationButtons; Spacer(minLength: 4); choices }
-                .fixedSize(horizontal: true, vertical: false).frame(minWidth: 960)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 7) { commands; Spacer(minLength: 0) }
-                HStack(spacing: 10) { navigationButtons; Divider().frame(height: 19); choices; Spacer(minLength: 0) }
-            }
-        }.controlSize(.small).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, NativeVisualStyle.workspaceInset).padding(.vertical, 9)
-            .background(Color(nsColor: .windowBackgroundColor))
-    }
-    private var commands: some View {
-        Group {
-            Button { Task { await calculate(recordHistory: true) } } label: { Label(loc("textDiff.compare"), systemImage: "play.fill") }
-                .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
-                .accessibilityIdentifier("textDiff.compare").diffAcceptanceControl("比较")
-            Button { clear() } label: { Label(loc("textDiff.clear"), systemImage: "trash") }.diffAcceptanceControl("清空")
-            Button { swapText() } label: { Label(loc("textDiff.swap"), systemImage: "arrow.left.arrow.right") }.diffAcceptanceControl("交换")
-            Button { copyDiff() } label: { Label(loc("textDiff.copyDiff"), systemImage: "doc.on.doc") }
-                .disabled(comparison.unified.isEmpty)
-        }
-    }
     private var navigationButtons: some View {
         Group {
             Button { navigate(-1) } label: { Label(loc("textDiff.prev"), systemImage: "chevron.up") }
@@ -102,22 +98,8 @@ struct TextDiffWorkspace: View {
                 .disabled(visibleSegments.isEmpty).diffAcceptanceControl("下一处")
         }
     }
-    private var choices: some View {
-        Group {
-            Toggle(loc("textDiff.ignoreWhitespace"), isOn: option(\.ignoreWhitespace)).toggleStyle(.checkbox)
-            Picker(loc("textDiff.highlight"), selection: option(\.highlight)) {
-                Text(loc("textDiff.highlight.both")).tag(TextDiffHighlight.both)
-                Text(loc("textDiff.highlight.chars")).tag(TextDiffHighlight.characters)
-                Text(loc("textDiff.highlight.lines")).tag(TextDiffHighlight.lines)
-            }.frame(width: 126)
-            Picker(loc("textDiff.view"), selection: option(\.display)) {
-                Text(loc("textDiff.view.side")).tag(TextDiffDisplay.side)
-                Text(loc("textDiff.view.unified")).tag(TextDiffDisplay.unified)
-            }.frame(width: 130)
-        }
-    }
     private var editors: some View {
-        PersistedHSplit(toolID: "textDiff", defaultLeading: 420, minLeading: 240, maxLeading: 900) {
+        SystemPersistedSplit(toolID: "textDiff", defaultLeading: 420, minLeading: 240, maxLeading: 900) {
             pane(.left, title: loc("textDiff.original"), text: $draft.input, editable: true, highlights: sideHighlights(left: true),
                  persistence: editorPersistence(.left), bridge: leftEditor)
         } trailing: {

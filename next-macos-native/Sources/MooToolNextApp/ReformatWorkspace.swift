@@ -44,16 +44,6 @@ struct ReformatWorkspace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Picker(loc("reformat.mode"), selection: option(\.tab)) {
-                    Text(loc("reformat.tab.text")).tag(ReformatTab.text)
-                    Text(loc("reformat.tab.file")).tag(ReformatTab.file)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
-                Spacer()
-            }.padding(.horizontal, NativeVisualStyle.workspaceInset).frame(height: NativeVisualStyle.toolbarHeight)
-            Divider()
-            toolbar
-            Divider()
             if options.tab == .text {
                 CodeEditor(text: $draft.input, syntax: options.type != .nginx, persistence: store.editorPersistence("reformat"), bridge: textEditor,
                            softWrap: true, language: options.type.editorSyntax)
@@ -67,9 +57,39 @@ struct ReformatWorkspace: View {
         .background(Color(nsColor: .textBackgroundColor))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { historyOpen = true } label: {
-                    Label(AppLocalization.string("workbench.history", language: language), systemImage: "clock.arrow.circlepath")
-                }
+                Menu {
+                    Picker(loc("reformat.mode"), selection: option(\.tab)) {
+                        Text(loc("reformat.tab.text")).tag(ReformatTab.text)
+                        Text(loc("reformat.tab.file")).tag(ReformatTab.file)
+                    }
+                } label: {
+                    Label(loc(options.tab == .text ? "reformat.tab.text" : "reformat.tab.file"),
+                          systemImage: options.tab == .text ? "doc.text" : "folder")
+                }.help(loc("reformat.mode"))
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { format() } label: { Label(loc("tool.format"), systemImage: "paintbrush") }
+                    .buttonStyle(.borderedProminent).disabled(draft.busy)
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                    .accessibilityIdentifier("reformat.format").reformatAcceptanceControl("格式化")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Picker(loc("reformat.type"), selection: typeSelection) {
+                        ForEach(ReformatType.allCases, id: \.self) { type in Text(type.title).tag(type) }
+                    }
+                    Picker(loc("reformat.indent"), selection: option(\.indent)) {
+                        ForEach(2...6, id: \.self) { count in Text(locf("reformat.indentSpaces", count)).tag(count) }
+                    }
+                    Divider()
+                    Button(loc("reformat.copyHelp"), systemImage: "doc.on.doc", action: copy)
+                    Button(loc("reformat.exportHelp"), systemImage: "square.and.arrow.up", action: export).disabled(chosenText.isEmpty)
+                    Button(loc("reformat.clearHelp"), systemImage: "trash", action: clear)
+                    Divider()
+                    Button(loc("workbench.history"), systemImage: "clock.arrow.circlepath") { historyOpen = true }
+                } label: {
+                    Label(options.type.title + " · " + String(options.indent), systemImage: "slider.horizontal.3")
+                }.help(loc("reformat.type") + " / " + loc("reformat.indent"))
             }
         }
         .onAppear {
@@ -83,38 +103,6 @@ struct ReformatWorkspace: View {
         .sheet(isPresented: $historyOpen) {
             HistoryView(toolID: "reformat").environment(store).environment(\.appLanguage, language)
         }
-    }
-
-    private var toolbar: some View {
-        HStack(spacing: 8) {
-            primaryControls
-            Spacer(minLength: 0)
-            secondaryControls
-        }.padding(.horizontal, NativeVisualStyle.workspaceInset).controlSize(.small).frame(height: NativeVisualStyle.toolbarHeight)
-            .background(Color(nsColor: .windowBackgroundColor))
-    }
-    private var primaryControls: some View {
-        Group {
-            Picker(loc("reformat.type"), selection: typeSelection) {
-                ForEach(ReformatType.allCases, id: \.self) { type in Text(type.title).tag(type) }
-            }.frame(width: 126).accessibilityIdentifier("reformat.type")
-            Picker(loc("reformat.indent"), selection: option(\.indent)) {
-                ForEach(2...6, id: \.self) { count in Text(locf("reformat.indentSpaces", count)).tag(count) }
-            }.frame(width: 112).accessibilityIdentifier("reformat.indent")
-            Button { format() } label: { Label(loc("tool.format"), systemImage: "paintbrush") }
-                .buttonStyle(.borderedProminent).disabled(draft.busy)
-                .keyboardShortcut("f", modifiers: [.command, .shift])
-                .accessibilityIdentifier("reformat.format")
-                .reformatAcceptanceControl("格式化")
-            if draft.busy { ProgressView().controlSize(.small).accessibilityLabel(loc("reformat.formatting")) }
-        }
-    }
-    private var secondaryControls: some View {
-        Group {
-            Button(action: copy) { Image(systemName: "doc.on.doc") }.help(loc("reformat.copyHelp"))
-            Button(action: export) { Image(systemName: "square.and.arrow.up") }.help(loc("reformat.exportHelp")).disabled(chosenText.isEmpty)
-            Button(action: clear) { Image(systemName: "trash") }.help(loc("reformat.clearHelp"))
-        }.buttonStyle(.borderless)
     }
 
     private var fileWorkspace: some View {
@@ -131,7 +119,7 @@ struct ReformatWorkspace: View {
                 Divider()
                 Group {
                     if geometry.size.width >= 630 {
-                        PersistedHSplit(toolID: "reformat", defaultLeading: 400, minLeading: 260, maxLeading: 900) {
+                        SystemPersistedSplit(toolID: "reformat", defaultLeading: 400, minLeading: 260, maxLeading: 900) {
                             filePane(title: loc("reformat.fileOriginal"), result: false)
                         } trailing: {
                             filePane(title: loc("reformat.fileResult"), result: true)

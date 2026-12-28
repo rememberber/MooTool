@@ -66,6 +66,11 @@ import MooToolNextCore
                 print("PASS: native system-first navigation, retained tool routes, settings layouts and \(reports.count) captures.")
                 NSApp.terminate(nil); return
             }
+            if CommandLine.arguments.contains("--json-only") {
+                try await NativeJSONAcceptance.run(store: store, window: window)
+                try finish(store: store, reports: [], output: output)
+                NSApp.terminate(nil); return
+            }
             if CommandLine.arguments.contains("--chrome-only") {
                 reports += try await NativeChromeAcceptance.run(store: store, window: window, output: output)
                 try finish(store: store, reports: reports, output: output)
@@ -222,8 +227,9 @@ import MooToolNextCore
             NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
             hosting.layoutSubtreeIfNeeded(); window.displayIfNeeded()
             try await Task.sleep(for: .milliseconds(550)); hosting.layoutSubtreeIfNeeded()
-            guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw ToolError("无法捕获 \(variant)") }
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+            let frame = window.contentView?.superview ?? hosting
+            guard let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { throw ToolError("无法捕获 \(variant)") }
+            frame.cacheDisplay(in: frame.bounds, to: bitmap)
             guard let data = bitmap.representation(using: .png, properties: [:]) else { throw ToolError("无法编码 \(variant)") }
             let destination = output.appendingPathComponent(variant + ".png")
             try data.write(to: destination)
@@ -252,8 +258,9 @@ import MooToolNextCore
             hosting.layoutSubtreeIfNeeded(); window.displayIfNeeded()
             try await Task.sleep(for: .milliseconds(650)); hosting.layoutSubtreeIfNeeded()
             if variant == "textDiff-compact" { try NativeDiffAcceptance.verifyCompactLayout(window) }
-            guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw ToolError("无法捕获 \(variant)") }
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+            let frame = window.contentView?.superview ?? hosting
+            guard let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { throw ToolError("无法捕获 \(variant)") }
+            frame.cacheDisplay(in: frame.bounds, to: bitmap)
             guard let data = bitmap.representation(using: .png, properties: [:]) else { throw ToolError("无法编码 \(variant)") }
             let destination = output.appendingPathComponent(variant + ".png")
             try data.write(to: destination)

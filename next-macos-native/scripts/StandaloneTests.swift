@@ -25,6 +25,17 @@ func XCTAssertNotEqual<T: Equatable>(_ lhs: @autoclosure () throws -> T, _ rhs: 
 func XCTAssertNil<T>(_ value: @autoclosure () throws -> T?, file: StaticString = #filePath, line: UInt = #line) {
     do { if try value() != nil { XCTFail("Expected nil", file: file, line: line) } } catch { XCTFail("\(error)", file: file, line: line) }
 }
+func XCTAssertNotNil<T>(_ value: @autoclosure () throws -> T?, file: StaticString = #filePath, line: UInt = #line) {
+    do { if try value() == nil { XCTFail("Expected non-nil", file: file, line: line) } }
+    catch { XCTFail("\(error)", file: file, line: line) }
+}
+func XCTUnwrap<T>(_ value: @autoclosure () throws -> T?, file: StaticString = #filePath, line: UInt = #line) throws -> T {
+    guard let result = try value() else {
+        XCTFail("Expected non-nil", file: file, line: line)
+        throw NSError(domain: "StandaloneTests.XCTUnwrap", code: 1)
+    }
+    return result
+}
 func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
     do { _ = try expression(); XCTFail("Expected an error. \(message)", file: file, line: line) } catch {}
 }
@@ -71,6 +82,8 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
             ("Digest vectors", suite.testKnownDigests),
             ("RSA crypto", suite.testRSACryptoRoundTrip),
             ("SM2 crypto", suite.testSM2ElectronFixtures),
+            ("Legacy symmetric fixtures", suite.testLegacySymmetricElectronFixtures),
+            ("SM4 standard block and malformed ciphertext", suite.testSM4StandardBlockAndMalformedCiphertext),
             ("Authenticated encryption", suite.testAESGCMAuthenticatedRoundTrip),
             ("Regex", suite.testRegexUnicodeGroupsReplacementAndFlags),
             ("Configuration", suite.testConfigConversionsAndConflicts),
@@ -82,6 +95,8 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
             ("Protobuf", suite.testProtobufBoundsAndTypes),
             ("PDF ranges", suite.testPDFPageRanges),
             ("HTTP validation", suite.testHTTPRequestValidation),
+            ("HTTP multipart boundary semantics", suite.testHTTPMultipartBody),
+            ("Native preference domains", suite.testNativePreferenceDomainRouting),
             ("HTTP parameters and cookies", suite.testHTTPParametersCookiesAndBodyModes),
             ("cURL round trip", suite.testCurlImportExportPreservesRequest),
             ("cURL query and validation", suite.testCurlQueryEncodingAndUnsupportedSyntax),
@@ -98,7 +113,8 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
         do { try await suite.testHTTPRedirectPolicyAndSessionIsolation() } catch { XCTFail("HTTP redirects: \(error)") }
         do { try await suite.testJSONWorkerTimeoutCancellationAndIsolation() } catch { XCTFail("JSON worker: \(error)") }
         do { try await suite.testReformatWorkerIsolation() } catch { XCTFail("Reformat worker: \(error)") }
-        print("\(tests.count + 5) test groups completed; \(failures) failures")
+        do { try await suite.testJSONWorkerLargeDocumentAndInputLimits() } catch { XCTFail("Large JSON worker: \(error)") }
+        print("\(tests.count + 6) test groups completed; \(failures) failures")
         exit(failures == 0 ? 0 : 1)
     }
 }

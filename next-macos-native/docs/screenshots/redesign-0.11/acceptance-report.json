@@ -1,0 +1,150 @@
+{
+  "reformat": [
+    {
+      "height": 1600,
+      "screenshot": "reformat-text-light.png",
+      "tool": "reformat",
+      "variant": "reformat-text-light",
+      "width": 2400
+    },
+    {
+      "height": 1600,
+      "screenshot": "reformat-text-dark.png",
+      "tool": "reformat",
+      "variant": "reformat-text-dark",
+      "width": 2400
+    },
+    {
+      "height": 1600,
+      "screenshot": "reformat-file-light.png",
+      "tool": "reformat",
+      "variant": "reformat-file-light",
+      "width": 2400
+    },
+    {
+      "height": 1600,
+      "screenshot": "reformat-file-dark.png",
+      "tool": "reformat",
+      "variant": "reformat-file-dark",
+      "width": 2400
+    },
+    {
+      "height": 1260,
+      "screenshot": "reformat-compact.png",
+      "tool": "reformat",
+      "variant": "reformat-compact",
+      "width": 1880
+    }
+  ],
+  "diff": [
+    {
+      "height": 1600,
+      "screenshot": "textDiff-side-light.png",
+      "tool": "textDiff",
+      "variant": "textDiff-side-light",
+      "width": 2400
+    },
+    {
+      "height": 1600,
+      "screenshot": "textDiff-side-dark.png",
+      "tool": "textDiff",
+      "variant": "textDiff-side-dark",
+      "width": 2400
+    },
+    {
+      "height": 1600,
+      "screenshot": "textDiff-unified-light.png",
+      "tool": "textDiff",
+      "variant": "textDiff-unified-light",
+      "width": 2400
+    },
+    {
+      "height": 1600,
+      "screenshot": "textDiff-unified-dark.png",
+      "tool": "textDiff",
+      "variant": "textDiff-unified-dark",
+      "width": 2400
+    },
+    {
+      "height": 1260,
+      "screenshot": "textDiff-compact.png",
+      "tool": "textDiff",
+      "variant": "textDiff-compact",
+      "width": 1880
+    }
+  ],
+  "chrome": [
+    {
+      "appearance": "light",
+      "screenshot": "chrome-json-light-1200.png",
+      "tool": "json",
+      "width": 1200
+    },
+    {
+      "appearance": "light",
+      "screenshot": "chrome-quickNote-light-1200.png",
+      "tool": "quickNote",
+      "width": 1200
+    },
+    {
+      "appearance": "light",
+      "screenshot": "chrome-json-light-940.png",
+      "tool": "json",
+      "width": 940
+    },
+    {
+      "appearance": "light",
+      "screenshot": "chrome-quickNote-light-940.png",
+      "tool": "quickNote",
+      "width": 940
+    },
+    {
+      "appearance": "dark",
+      "screenshot": "chrome-json-dark-1200.png",
+      "tool": "json",
+      "width": 1200
+    },
+    {
+      "appearance": "dark",
+      "screenshot": "chrome-quickNote-dark-1200.png",
+      "tool": "quickNote",
+      "width": 1200
+    },
+    {
+      "appearance": "dark",
+      "screenshot": "chrome-json-dark-940.png",
+      "tool": "json",
+      "width": 940
+    },
+    {
+      "appearance": "dark",
+      "screenshot": "chrome-quickNote-dark-940.png",
+      "tool": "quickNote",
+      "width": 940
+    },
+    {
+      "appearance": "light",
+      "screenshot": "chrome-settings-light-820.png",
+      "tool": "settings",
+      "width": 820
+    },
+    {
+      "appearance": "light",
+      "screenshot": "chrome-settings-light-680.png",
+      "tool": "settings",
+      "width": 680
+    },
+    {
+      "appearance": "dark",
+      "screenshot": "chrome-settings-dark-820.png",
+      "tool": "settings",
+      "width": 820
+    },
+    {
+      "appearance": "dark",
+      "screenshot": "chrome-settings-dark-680.png",
+      "tool": "settings",
+      "width": 680
+    }
+  ]
+}

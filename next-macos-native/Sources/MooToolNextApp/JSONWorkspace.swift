@@ -54,7 +54,7 @@ struct JSONWorkspace: View {
             }
             Group {
                 if expanded && geometry.size.width >= 660 {
-                    PersistedHSplit(toolID: "json", paneIndex: 1, defaultLeading: geometry.size.width - 286, minLeading: 350, maxLeading: 1200, minTrailing: 240, persistsTrailing: true) {
+                    SystemPersistedSplit(toolID: "json", paneIndex: 1, defaultLeading: geometry.size.width - 286, minLeading: 350, maxLeading: 1200, minTrailing: 240, persistsTrailing: true) {
                         editorColumn
                     } trailing: {
                         inspector
@@ -168,6 +168,13 @@ struct JSONWorkspace: View {
                     Toggle(loc("json.format.duplicateKeys"), isOn: option(\.checkDuplicateKeys))
                     Button { perform("advanced", titleKey: "json.format.apply") } label: { Label(loc("json.format.apply"), systemImage: "sparkles").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 }
+                section(loc("json.panel.jsonPath")) {
+                    TextField("$.store.books[*].title", text: $draft.option).textFieldStyle(.roundedBorder).font(.system(.body, design: .monospaced)).onSubmit { perform("query", titleKey: "json.path.queryTitle", output: true) }
+                    HStack {
+                        Button(loc("json.path.query")) { perform("query", titleKey: "json.path.queryTitle", output: true) }.buttonStyle(.borderedProminent)
+                        Button { pickedPath = "$"; dialog = JSONDialog(kind: .paths, titleKey: "json.pathPicker.title") } label: { Label(loc("json.path.pick"), systemImage: "list.bullet.indent") }
+                    }
+                }
                 section(loc("json.panel.convert")) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
                         conversionButton("json.action.jsonToXml", "jsonToXml", acceptance: "JSON → XML", output: true)
@@ -183,16 +190,16 @@ struct JSONWorkspace: View {
                     Text(loc("json.className.label")).foregroundStyle(.secondary)
                     TextField("Root", text: option(\.className)).textFieldStyle(.roundedBorder)
                 }
-                section(loc("json.panel.jsonPath")) {
-                    TextField("$.store.books[*].title", text: $draft.option).textFieldStyle(.roundedBorder).font(.system(.body, design: .monospaced)).onSubmit { perform("query", titleKey: "json.path.queryTitle", output: true) }
-                    HStack {
-                        Button(loc("json.path.query")) { perform("query", titleKey: "json.path.queryTitle", output: true) }.buttonStyle(.borderedProminent)
-                        Button { pickedPath = "$"; dialog = JSONDialog(kind: .paths, titleKey: "json.pathPicker.title") } label: { Label(loc("json.path.pick"), systemImage: "list.bullet.indent") }
-                    }
-                }
                 section(loc("json.panel.result")) {
                     Text(draft.error ?? (draft.status.isEmpty ? (validation.isEmpty ? loc("json.valid.idle") : validation) : draft.status)).foregroundStyle(draft.error == nil ? Color.secondary : .red).textSelection(.enabled)
-                    if !draft.output.isEmpty { Button(loc("json.workspace.viewLastResult"), action: showLastResult) }
+                    if !draft.output.isEmpty {
+                        Text(String(draft.output.prefix(600)))
+                            .font(.system(.caption, design: .monospaced))
+                            .lineLimit(7).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8).background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                        Button(loc("json.workspace.viewLastResult"), action: showLastResult)
+                    }
                 }
             }.font(.system(size: 11)).controlSize(.small).toggleStyle(.checkbox)
         }.background(Color(nsColor: .controlBackgroundColor)).disabled(draft.busy)
@@ -289,7 +296,7 @@ struct JSONWorkspace: View {
     }
     private func exportFile() { FilePanels.saveText(draft.input, name: "mootool.json") }
     private func showInput(_ action: String, titleKey: String) { conversionInput = ""; dialogError = nil; dialog = JSONDialog(kind: .input(action), titleKey: titleKey) }
-    private func showLastResult() { resultSource = draft.input; resultDocument = draft.documentID; resultGeneration = store.editorRestoreGeneration; dialog = JSONDialog(kind: .output, titleKey: "json.lastResult") }
+    private func showLastResult() { dialogError = nil; dialog = JSONDialog(kind: .output, titleKey: "json.lastResult") }
     @ViewBuilder private func sheet(_ value: JSONDialog) -> some View {
         VStack(spacing: 14) {
             HStack { Text(loc(value.titleKey)).font(.title2); Spacer(); Button(loc("common.close")) { dialog = nil }.keyboardShortcut(.cancelAction) }

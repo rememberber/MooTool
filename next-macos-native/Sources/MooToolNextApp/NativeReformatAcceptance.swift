@@ -87,7 +87,7 @@ import MooToolNextCore
         window.contentView?.layoutSubtreeIfNeeded()
     }
     private static func allViews(_ window: NSWindow) -> [NSView] {
-        var pending = [window.contentView].compactMap { $0 }, found: [NSView] = []
+        var pending = [window.contentView].compactMap { $0.map { $0.superview ?? $0 } }, found: [NSView] = []
         while let view = pending.popLast() { found.append(view); pending.append(contentsOf: view.subviews) }
         return found
     }
