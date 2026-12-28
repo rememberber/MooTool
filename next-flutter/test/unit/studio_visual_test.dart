@@ -1,0 +1,84 @@
+// Opt-in synthetic visual evidence. Not a substitute for an actual desktop run.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mootool_next_flutter/app/app_controller.dart';
+import 'package:mootool_next_flutter/app/app_paths.dart';
+import 'package:mootool_next_flutter/app/settings.dart';
+import 'package:mootool_next_flutter/core/desktop/desktop_host.dart';
+import 'package:mootool_next_flutter/main.dart';
+
+void main() {
+  final output = Platform.environment['MOOTOOL_STUDIO_CAPTURE_DIR'];
+  final sdk = Platform.environment['MOOTOOL_CAPTURE_FLUTTER_SDK'];
+  testWidgets('synthetic studio visual captures', (tester) async {
+    if (output == null || sdk == null || !Platform.isMacOS) return;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final root = Directory.systemTemp.createTempSync('mootool-studio-visual-');
+    final controller = AppController(
+      AppPaths(root),
+      desktopHost: MemoryDesktopHost(),
+    );
+    addTearDown(() {
+      controller.dispose();
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+    await tester.runAsync(() async {
+      await controller.load();
+      for (final family in ['Roboto', 'Ahem', 'monospace']) {
+        final font = FontLoader(family);
+        font.addFont(
+          File('/System/Library/Fonts/Supplemental/Arial Unicode.ttf')
+              .readAsBytes()
+              .then((b) => b.buffer.asByteData()),
+        );
+        await font.load();
+      }
+      final icons = FontLoader('MaterialIcons');
+      icons.addFont(
+        File(
+          '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+        ).readAsBytes().then((b) => b.buffer.asByteData()),
+      );
+      await icons.load();
+    });
+    final boundary = GlobalKey();
+    for (final width in [1440.0, 760.0]) {
+      tester.view.physicalSize = Size(width, 840);
+      for (final theme in [ThemePreference.light, ThemePreference.dark]) {
+        controller.settings.theme = theme;
+        for (final route in ['home', 'search', 'settings']) {
+          controller.activeToolId = 'mootool';
+          controller.closeOverlays();
+          if (route == 'settings') controller.openSettings('general');
+          if (route == 'search') controller.openSearch();
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: boundary,
+              child: MooToolApp(controller: controller),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(tester.takeException(), isNull);
+          final node =
+              boundary.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          await tester.runAsync(() async {
+            final image = await node.toImage();
+            final data = await image.toByteData(format: ui.ImageByteFormat.png);
+            await File('$output/$route-${theme.name}-${width.toInt()}.png')
+                .writeAsBytes(data!.buffer.asUint8List());
+            image.dispose();
+          });
+        }
+      }
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}

@@ -26,8 +26,11 @@ String resolveAccentHex(String value) {
 }
 
 class CustomToolGroup {
-  CustomToolGroup(
-      {required this.id, required this.name, required this.toolIds});
+  CustomToolGroup({
+    required this.id,
+    required this.name,
+    required this.toolIds,
+  });
 
   String id;
   String name;
@@ -56,7 +59,7 @@ class AppSettings {
     this.showRecent = false,
     this.compactNavigation = false,
     this.hideNavigationTitles = false,
-    this.navigationStyle = NavigationStyle.classic,
+    this.navigationStyle = NavigationStyle.grouped,
     this.closeBehavior = CloseBehavior.ask,
     this.trayEnabled = true,
     this.autoCheckUpdates = false,
@@ -94,8 +97,8 @@ class AppSettings {
     this.vaultExpand = 'remember',
     List<CustomToolGroup>? customGroups,
     List<String>? hiddenNavigationToolIds,
-  })  : customGroups = customGroups ?? [],
-        hiddenNavigationToolIds = hiddenNavigationToolIds ?? [];
+  }) : customGroups = customGroups ?? [],
+       hiddenNavigationToolIds = hiddenNavigationToolIds ?? [];
 
   int schemaVersion;
   AppLanguage language;
@@ -148,122 +151,134 @@ class AppSettings {
   List<String> hiddenNavigationToolIds;
 
   AppSettings copy() => AppSettings(
-        schemaVersion: schemaVersion,
-        language: language,
-        theme: theme,
-        interfaceStyle: interfaceStyle,
-        accentColor: accentColor,
-        uiFontSize: uiFontSize,
-        editorFontSize: editorFontSize,
-        softWrap: softWrap,
-        showRecent: showRecent,
-        compactNavigation: compactNavigation,
-        hideNavigationTitles: hideNavigationTitles,
-        navigationStyle: navigationStyle,
-        closeBehavior: closeBehavior,
-        trayEnabled: trayEnabled,
-        autoCheckUpdates: autoCheckUpdates,
-        autoDownloadUpdates: autoDownloadUpdates,
-        startMaximized: startMaximized,
-        showSidebarDivider: showSidebarDivider,
-        sqlDialect: sqlDialect,
-        jsonFontName: jsonFontName,
-        noteFontName: noteFontName,
-        noteFontSize: noteFontSize,
-        sidebarWidth: sidebarWidth,
-        proxyEnabled: proxyEnabled,
-        proxyHost: proxyHost,
-        proxyPort: proxyPort,
-        proxyUsername: proxyUsername,
-        proxyPassword: proxyPassword,
-        httpTimeoutMs: httpTimeoutMs,
-        translationTimeoutMs: translationTimeoutMs,
-        javaPath: javaPath,
-        groovyPath: groovyPath,
-        pythonPath: pythonPath,
-        nodePath: nodePath,
-        qrSize: qrSize,
-        qrLevel: qrLevel,
-        randomLength: randomLength,
-        exportDirectory: exportDirectory,
-        defaultTranslator: defaultTranslator,
-        defaultSourceLang: defaultSourceLang,
-        defaultTargetLang: defaultTargetLang,
-        gitRemote: gitRemote,
-        gitUser: gitUser,
-        gitToken: gitToken,
-        gitAutoCommit: gitAutoCommit,
-        gitAutoPull: gitAutoPull,
-        vaultExpand: vaultExpand,
-        customGroups: [
-          for (final group in customGroups)
-            CustomToolGroup(
-                id: group.id, name: group.name, toolIds: [...group.toolIds])
-        ],
-        hiddenNavigationToolIds: [...hiddenNavigationToolIds],
-      );
+    schemaVersion: schemaVersion,
+    language: language,
+    theme: theme,
+    interfaceStyle: interfaceStyle,
+    accentColor: accentColor,
+    uiFontSize: uiFontSize,
+    editorFontSize: editorFontSize,
+    softWrap: softWrap,
+    showRecent: showRecent,
+    compactNavigation: compactNavigation,
+    hideNavigationTitles: hideNavigationTitles,
+    navigationStyle: navigationStyle,
+    closeBehavior: closeBehavior,
+    trayEnabled: trayEnabled,
+    autoCheckUpdates: autoCheckUpdates,
+    autoDownloadUpdates: autoDownloadUpdates,
+    startMaximized: startMaximized,
+    showSidebarDivider: showSidebarDivider,
+    sqlDialect: sqlDialect,
+    jsonFontName: jsonFontName,
+    noteFontName: noteFontName,
+    noteFontSize: noteFontSize,
+    sidebarWidth: sidebarWidth,
+    proxyEnabled: proxyEnabled,
+    proxyHost: proxyHost,
+    proxyPort: proxyPort,
+    proxyUsername: proxyUsername,
+    proxyPassword: proxyPassword,
+    httpTimeoutMs: httpTimeoutMs,
+    translationTimeoutMs: translationTimeoutMs,
+    javaPath: javaPath,
+    groovyPath: groovyPath,
+    pythonPath: pythonPath,
+    nodePath: nodePath,
+    qrSize: qrSize,
+    qrLevel: qrLevel,
+    randomLength: randomLength,
+    exportDirectory: exportDirectory,
+    defaultTranslator: defaultTranslator,
+    defaultSourceLang: defaultSourceLang,
+    defaultTargetLang: defaultTargetLang,
+    gitRemote: gitRemote,
+    gitUser: gitUser,
+    gitToken: gitToken,
+    gitAutoCommit: gitAutoCommit,
+    gitAutoPull: gitAutoPull,
+    vaultExpand: vaultExpand,
+    customGroups: [
+      for (final group in customGroups)
+        CustomToolGroup(
+          id: group.id,
+          name: group.name,
+          toolIds: [...group.toolIds],
+        ),
+    ],
+    hiddenNavigationToolIds: [...hiddenNavigationToolIds],
+  );
 
   Map<String, Object?> toJson() => {
-        'schemaVersion': schemaVersion,
-        'productId': Product.id,
-        'language': language.name,
-        'theme': theme.name,
-        'interfaceStyle': interfaceStyle.name,
-        'accentColor': accentColor,
-        'uiFontSize': uiFontSize,
-        'editorFontSize': editorFontSize,
-        'softWrap': softWrap,
-        'showRecent': showRecent,
-        'compactNavigation': compactNavigation,
-        'hideNavigationTitles': hideNavigationTitles,
-        'navigationStyle': navigationStyle.name,
-        'closeBehavior': closeBehavior.name,
-        'trayEnabled': trayEnabled,
-        'autoCheckUpdates': autoCheckUpdates,
-        'autoDownloadUpdates': autoDownloadUpdates,
-        'startMaximized': startMaximized,
-        'showSidebarDivider': showSidebarDivider,
-        'sqlDialect': sqlDialect,
-        'customGroups': [for (final group in customGroups) group.toJson()],
-        'hiddenNavigationToolIds': hiddenNavigationToolIds,
-        'jsonFontName': jsonFontName,
-        'noteFontName': noteFontName,
-        'noteFontSize': noteFontSize,
-        'sidebarWidth': sidebarWidth,
-        'proxyEnabled': proxyEnabled,
-        'proxyHost': proxyHost,
-        'proxyPort': proxyPort,
-        'proxyUsername': proxyUsername,
-        'httpTimeoutMs': httpTimeoutMs,
-        'translationTimeoutMs': translationTimeoutMs,
-        'javaPath': javaPath,
-        'groovyPath': groovyPath,
-        'pythonPath': pythonPath,
-        'nodePath': nodePath,
-        'qrSize': qrSize,
-        'qrLevel': qrLevel,
-        'randomLength': randomLength,
-        'exportDirectory': exportDirectory,
-        'defaultTranslator': defaultTranslator,
-        'defaultSourceLang': defaultSourceLang,
-        'defaultTargetLang': defaultTargetLang,
-        'gitRemote': gitRemote,
-        'gitUser': gitUser,
-        'gitAutoCommit': gitAutoCommit,
-        'gitAutoPull': gitAutoPull,
-        'vaultExpand': vaultExpand,
-      };
+    'schemaVersion': schemaVersion,
+    'productId': Product.id,
+    'language': language.name,
+    'theme': theme.name,
+    'interfaceStyle': interfaceStyle.name,
+    'accentColor': accentColor,
+    'uiFontSize': uiFontSize,
+    'editorFontSize': editorFontSize,
+    'softWrap': softWrap,
+    'showRecent': showRecent,
+    'compactNavigation': compactNavigation,
+    'hideNavigationTitles': hideNavigationTitles,
+    'navigationStyle': navigationStyle.name,
+    'closeBehavior': closeBehavior.name,
+    'trayEnabled': trayEnabled,
+    'autoCheckUpdates': autoCheckUpdates,
+    'autoDownloadUpdates': autoDownloadUpdates,
+    'startMaximized': startMaximized,
+    'showSidebarDivider': showSidebarDivider,
+    'sqlDialect': sqlDialect,
+    'customGroups': [for (final group in customGroups) group.toJson()],
+    'hiddenNavigationToolIds': hiddenNavigationToolIds,
+    'jsonFontName': jsonFontName,
+    'noteFontName': noteFontName,
+    'noteFontSize': noteFontSize,
+    'sidebarWidth': sidebarWidth,
+    'proxyEnabled': proxyEnabled,
+    'proxyHost': proxyHost,
+    'proxyPort': proxyPort,
+    'proxyUsername': proxyUsername,
+    'httpTimeoutMs': httpTimeoutMs,
+    'translationTimeoutMs': translationTimeoutMs,
+    'javaPath': javaPath,
+    'groovyPath': groovyPath,
+    'pythonPath': pythonPath,
+    'nodePath': nodePath,
+    'qrSize': qrSize,
+    'qrLevel': qrLevel,
+    'randomLength': randomLength,
+    'exportDirectory': exportDirectory,
+    'defaultTranslator': defaultTranslator,
+    'defaultSourceLang': defaultSourceLang,
+    'defaultTargetLang': defaultTargetLang,
+    'gitRemote': gitRemote,
+    'gitUser': gitUser,
+    'gitAutoCommit': gitAutoCommit,
+    'gitAutoPull': gitAutoPull,
+    'vaultExpand': vaultExpand,
+  };
 
   static AppSettings fromJson(Map<String, Object?> json) {
     final settings = AppSettings();
     settings.schemaVersion =
         json['schemaVersion'] as int? ?? Product.schemaVersion;
-    settings.language =
-        _enum(AppLanguage.values, json['language'], AppLanguage.zhCN);
-    settings.theme =
-        _enum(ThemePreference.values, json['theme'], ThemePreference.system);
+    settings.language = _enum(
+      AppLanguage.values,
+      json['language'],
+      AppLanguage.zhCN,
+    );
+    settings.theme = _enum(
+      ThemePreference.values,
+      json['theme'],
+      ThemePreference.system,
+    );
     settings.interfaceStyle = _enum(
-        InterfaceStyle.values, json['interfaceStyle'], InterfaceStyle.modern);
+      InterfaceStyle.values,
+      json['interfaceStyle'],
+      InterfaceStyle.modern,
+    );
     settings.accentColor =
         json['accentColor'] as String? ?? settings.accentColor;
     settings.uiFontSize = (json['uiFontSize'] as num?)?.toDouble() ?? 13;
@@ -274,10 +289,16 @@ class AppSettings {
     settings.compactNavigation = json['compactNavigation'] as bool? ?? false;
     settings.hideNavigationTitles =
         json['hideNavigationTitles'] as bool? ?? false;
-    settings.navigationStyle = _enum(NavigationStyle.values,
-        json['navigationStyle'], NavigationStyle.classic);
-    settings.closeBehavior =
-        _enum(CloseBehavior.values, json['closeBehavior'], CloseBehavior.ask);
+    settings.navigationStyle = _enum(
+      NavigationStyle.values,
+      json['navigationStyle'],
+      NavigationStyle.grouped,
+    );
+    settings.closeBehavior = _enum(
+      CloseBehavior.values,
+      json['closeBehavior'],
+      CloseBehavior.ask,
+    );
     settings.trayEnabled = json['trayEnabled'] as bool? ?? true;
     settings.autoCheckUpdates = json['autoCheckUpdates'] as bool? ?? false;
     settings.autoDownloadUpdates =
@@ -291,7 +312,7 @@ class AppSettings {
           CustomToolGroup.fromJson(Map<String, Object?>.from(item)),
     ];
     settings.hiddenNavigationToolIds = [
-      ...?json['hiddenNavigationToolIds'] as List?
+      ...?json['hiddenNavigationToolIds'] as List?,
     ];
     settings.jsonFontName = json['jsonFontName'] as String? ?? 'monospace';
     settings.noteFontName = json['noteFontName'] as String? ?? 'monospace';
@@ -329,7 +350,8 @@ class AppSettings {
 }
 
 T _enum<T extends Enum>(List<T> values, Object? name, T fallback) {
-  return values
-      .cast<T?>()
-      .firstWhere((value) => value?.name == name, orElse: () => fallback) as T;
+  return values.cast<T?>().firstWhere(
+    (value) => value?.name == name,
+    orElse: () => fallback,
+  ) as T;
 }

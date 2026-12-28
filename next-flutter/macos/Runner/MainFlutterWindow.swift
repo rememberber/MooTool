@@ -77,6 +77,13 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
+    self.contentMinSize = NSSize(width: 640, height: 480)
+    if let visible = self.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+      let width = min(windowFrame.width, visible.width)
+      let height = min(windowFrame.height, visible.height)
+      self.setFrame(NSRect(x: visible.midX - width / 2, y: visible.midY - height / 2,
+                           width: width, height: height), display: true)
+    }
     self.delegate = self
 
     RegisterGeneratedPlugins(registry: flutterViewController)

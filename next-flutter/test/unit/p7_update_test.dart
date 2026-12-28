@@ -306,6 +306,9 @@ void main() {
 
   test('controller check and download stay on next-flutter and stay unsigned',
       () async {
+    final current = Product.version.split('.').map(int.parse).toList();
+    final nextVersion = '${current[0]}.${current[1]}.${current[2] + 1}';
+    final fileName = 'MooTool-Next-Flutter-$nextVersion-mac-x64.dmg';
     final root = Directory.systemTemp.createTempSync('mootool-p7-');
     addTearDown(() => root.deleteSync(recursive: true));
     final bytes = Uint8List.fromList('package'.codeUnits);
@@ -325,9 +328,8 @@ void main() {
                 'displayName': 'MooTool Next Flutter',
                 'status': 'active',
                 'releases': [
-                  release('0.2.0', 'Next', 'notes', [
-                    asset('darwin', 'x64', 'dmg',
-                        'MooTool-Next-Flutter-0.2.0-mac-x64.dmg', bytes.length,
+                  release(nextVersion, 'Next', 'notes', [
+                    asset('darwin', 'x64', 'dmg', fileName, bytes.length,
                         sha512: digest)
                   ])
                 ]
@@ -348,12 +350,12 @@ void main() {
     await controller.checkForUpdates();
     expect(controller.updateResult?.status, UpdateCheckStatus.available);
     expect(controller.updateResult?.productId, Product.id);
-    expect(controller.updateNotice, contains('0.2.0'));
+    expect(controller.updateNotice, contains(nextVersion));
     await controller.downloadUpdate();
     expect(controller.updateDownloadStatus, UpdateDownloadStatus.ready);
     expect(controller.updateNotice, contains('不签名'));
     await controller.openDownloadedUpdate();
-    expect(opened, endsWith('MooTool-Next-Flutter-0.2.0-mac-x64.dmg'));
+    expect(opened, endsWith(fileName));
   });
 
   test('searching 26 tools stays within the local budget', () {
