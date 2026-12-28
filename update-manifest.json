@@ -2700,6 +2700,75 @@
               "size": 109565700
             }
           ]
+        },
+        {
+          "version": "1.5.0",
+          "title": "MooTool Next Electron 1.5.0",
+          "notes": "## English\n\n> Product: MooTool Next Electron. Installs and updates independently from Java and Tauri.\n\n- JSON Workspace and Quick Note stay resident after first open. Other inactive clean native views use bounded LRU and idle expiry; edited, detached and busy views remain protected, with durable calculator and regex draft checkpoints.\n- Environment values are hidden by default, with individual reveal, confirmed raw export and scoped redacted export. Private mode, bounded history and deliberate cleanup protect local data; generated passwords/decryption results are not automatically saved.\n- HTTP request folders, named environment profiles and origin-bound credential references; explicit saved request data and sensitive environment values use supported OS encryption, while automatic request history stores redacted metadata.\n- Keep the existing home page and design. Refine collapsed-sidebar selection, settings access, keyboard focus, and image/PDF empty-state import.\n- Save local ordered processing workflows (including JSON Pointer field extraction); only recipe metadata persists, with explicit preview/copy. Add regex rename and saved rule presets, plus PDF page preview, reorder, rotation and deletion into a new copy.\n- macOS uses ad-hoc signing without Apple notarization; Windows packages have no Authenticode signature. Normal OS security prompts apply.\n\n## 中文\n\n> 产品线：MooTool Next Electron，与 Java、Tauri 独立安装和更新。\n\n- JSON 工作台、随手记首次打开后常驻；其他干净闲置视图受 LRU 和时间限制，未保存、运行中和独立窗口保留；计算器和正则支持已确认持久化的草稿恢复。\n- 环境变量默认隐藏，支持单行显隐、确认原文复制/导出和范围脱敏导出；私密模式、历史上限和明确清理保护本地数据，随机密码与解密结果不自动落盘。\n- HTTP 请求文件夹、环境配置与按来源约束的凭据引用；显式保存的请求数据及敏感环境值使用可用的系统加密，自动历史保留脱敏元数据。\n- 保留原首页和整体 UI，修复折叠侧栏选中态、设置入口和键盘焦点，完善图片/PDF 空状态。\n- 可保存组合式文本处理规则（含 JSON Pointer 提取字段），只保存规则，显式预览与复制。批量重命名支持正则与规则预设；PDF 支持页预览、重排、旋转与删除后另存，保留原文件。\n- macOS 使用 ad-hoc 签名，无 Apple 公证；Windows 安装包无 Authenticode 签名，遵循系统安全提示。\n\n## 日本語\n\n> 製品ライン：MooTool Next Electron。Java 版・Tauri 版とは独立してインストールと更新を行います。\n\n- JSON ワークスペースとクイックノートは初回表示後に常駐。その他の未使用ビューは上限・期限付きで解放し、編集中・処理中・独立ウィンドウは保持します。電卓と正規表現の保存済みドラフトを復元します。\n- 環境変数は既定で非表示。個別表示、確認付きの原文エクスポート、範囲を限定したマスキング出力を追加。プライベートモード、履歴上限、確認付きクリーンアップでデータを保護し、生成パスワードや復号結果は自動保存しません。\n- HTTP リクエストのフォルダー、環境プロファイル、オリジンに制限された認証情報参照を追加。対応する OS 暗号化で明示的に保存した機密データを保護し、自動履歴はマスキング済みメタデータに限定します。\n- ホーム画面と全体デザインを維持。折り畳みナビゲーションの選択表示、設定、キーボードフォーカス、画像/PDF の空状態を改善。\n- 処理手順の保存（JSON Pointer による抽出を含む）と明示的なプレビュー・コピー、正規表現リネームとプリセット、PDF ページのプレビュー・並べ替え・回転・削除と別名保存を追加。\n- macOS は ad-hoc 署名で Apple 公証なし、Windows は Authenticode 署名なし。OS のセキュリティ確認に従ってください。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.0",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.5.0-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-mac-arm64.dmg",
+              "sha512": "pW3WalaGxCn0WzDpydXxyPWIZxf0Yo+YCxBoUP8hy4uRQ1L+jV5HLLjH55xsz87U7KQpT99ACWaMTNDazi4TBw==",
+              "size": 134579912
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.5.0-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-mac-x64.dmg",
+              "sha512": "A6KcVnYs7LBpcvTG/3zUxaQjKdxcNuLBhRVQXwTf613b/MZmxznlx+xjfyBK81z9XMLIhw+MKGzNRVc+hKlrtA==",
+              "size": 139337956
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.5.0-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-win-x64-setup.exe",
+              "sha512": "lsb4lLZF0jSqxVm1fIaJ1J2MqSayOCSia3BncZu3CBUnT0IHMTNElBR3VKNY0UmdOt/x/myFcyibd2ZjEjSo1A==",
+              "size": 109463172
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "portable",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.5.0-win-x64-portable.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-win-x64-portable.exe",
+              "sha512": "FMxHj/D1J0uUDC6omEc4wF6c6wKgtjRiwC8vWGkpWKiDM2ie0wSPXsS3FyT/k2/NEcAli2JmwRrWBnlWvq5tHg==",
+              "size": 109274228
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.5.0-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-linux-x64.AppImage",
+              "sha512": "9ZyzuosA4Y74aCcq5B/LevrMSKD8Qcbu1D438FDs9Wmb62XyjxajsKqfiVuL2TNP40xLMW4EsGqerRyoX3/GNw==",
+              "size": 142748536
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.5.0-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-linux-x64.deb",
+              "sha512": "rYsTpUC7aZdFeCZyAS1cc/Ccwx8DZFsLWEUdCirkF6IiSYVDraZKnUVGb2KUcQl+uAxf2B0JWhQ4jTg2VROPlg==",
+              "size": 109600812
+            }
+          ]
         }
       ]
     },
