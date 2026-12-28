@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
+import 'dart:math' as math;
 import 'image_process.dart';
 import 'image_tools.dart';
 import 'safe_image.dart';
@@ -20,6 +21,47 @@ void _imageWork((SendPort, Map<String, Object?>) message) {
           'height': info.height,
           'format': rasterFormat(bytes)
         };
+      case 'palette':
+        final image = boundedDecodeRaster(bytes);
+        final buckets = <int, List<int>>{};
+        final stepX = math.max(1, (image.width / 64).ceil()),
+            stepY = math.max(1, (image.height / 64).ceil());
+        for (var y = 0; y < image.height; y += stepY) {
+          for (var x = 0; x < image.width; x += stepX) {
+            final p = image.getPixel(x, y);
+            if (p.a.toInt() < 128) continue;
+            final r = p.r.toInt(), g = p.g.toInt(), b = p.b.toInt();
+            final key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+            final bucket = buckets.putIfAbsent(key, () => [0, 0, 0, 0]);
+            bucket[0]++;
+            bucket[1] += r;
+            bucket[2] += g;
+            bucket[3] += b;
+          }
+        }
+        final ordered = buckets.entries.toList()
+          ..sort((a, b) {
+            final n = b.value[0].compareTo(a.value[0]);
+            return n != 0 ? n : a.key.compareTo(b.key);
+          });
+        final colors = <List<int>>[];
+        for (final item in ordered) {
+          final c = [
+            for (var i = 1; i <= 3; i++) (item.value[i] / item.value[0]).round()
+          ];
+          if (colors.any((v) {
+            final dr = v[0] - c[0], dg = v[1] - c[1], db = v[2] - c[2];
+            return dr * dr + dg * dg + db * db < 48 * 48;
+          })) continue;
+          colors.add(c);
+          if (colors.length == 8) break;
+        }
+        if (colors.isEmpty)
+          throw const FormatException('No sufficiently opaque colors found.');
+        result = [
+          for (final c in colors)
+            '#${c.map((v) => v.toRadixString(16).padLeft(2, '0')).join().toUpperCase()}'
+        ];
       case 'compress':
         result =
             compressImageBytes(bytes, r['options'] as CompressImageOptions);

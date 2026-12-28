@@ -187,6 +187,18 @@ class PdfBridge implements PdfEngine {
       throw const FormatException('Invalid media export response');
   }
 
+  Future<void> renameMedia(String path, String destination, String sha256,
+      PdfCancellation cancel) async {
+    final result = await _exchange({
+      'op': 'rename_media',
+      'path': path,
+      'destination': destination,
+      'sha256': sha256
+    }, cancel);
+    if (result.body.isNotEmpty || result.header['output_size'] != 0)
+      throw const FormatException('Invalid media rename response');
+  }
+
   Future<String> recognizeQr(String path, PdfCancellation cancel) async {
     final result = await _exchange({'op': 'scan_qr', 'path': path}, cancel);
     if (result.body.isEmpty ||

@@ -65,6 +65,31 @@ void main() {
         throwsFormatException);
     expect(() => QrEngine().generatePng('大' * 1000), throwsFormatException);
   }, skip: helper == null ? 'Requires compiled companion' : false);
+  test('native atomic image rename rejects occupied names and stale SHA',
+      () async {
+    if (helper == null) return;
+    final root = Directory.systemTemp.createTempSync('flutter-rename-native-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final bridge = PdfBridge(executable: helper);
+    final library =
+        ImageLibrary(Directory('${root.path}/images'), companion: bridge);
+    final bytes = _png(), different = _png(alpha: true);
+    await library.save(name: 'original.png', bytes: bytes);
+    await library.save(name: 'occupied.png', bytes: different);
+    await expectLater(
+        library.rename('original.png', 'occupied.png'), throwsFormatException);
+    expect((await library.read('original.png')).bytes, bytes);
+    expect((await library.read('occupied.png')).bytes, different);
+    await expectLater(
+        bridge.renameMedia('${library.directory.path}/original.png',
+            '${library.directory.path}/stale.png', '0' * 64, PdfCancellation()),
+        throwsFormatException);
+    expect((await library.read('original.png')).bytes, bytes);
+    final moved = await library.rename('original.png', 'renamed.png');
+    expect(moved.bytes, bytes);
+    expect(File('${library.directory.path}/original.png').existsSync(), false);
+    expect((await library.read('renamed.png')).bytes, bytes);
+  }, skip: helper == null ? 'Requires native helper' : false);
   test(
       'preflight rejects oversized dimensions, animated PNG, alpha loss, preserves originals',
       () async {

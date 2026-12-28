@@ -7,7 +7,7 @@
 | P0 0.2.0 | 本机源码阶段完成，未推送/公开发行 | 114 Flutter tests 全部通过，analyze 零问题，36 组中英日/深浅/三宽核心布局检查，12 张 widget 合成截图及两种实际 macOS ARM 桌面窗口验证 |
 | P1 0.3.0 | 本机源码阶段完成，未推送/公开发行 | 135 tests、90 组五页中英日/深浅/三宽、32 widget 合成截图、4 个真实 ARM 生产窗口及此前 2200 行笔记实录、备份/Git/搜索安全 |
 | P2 0.4.0 | 本机源码阶段完成，未推送/公开发行 | 146 tests，126 组 P2 布局，ARM 构建 |
-| P3 0.5.0 | 进行中，本地日常工具源码检查点 | PDF、媒体、正则、认证加密、Protobuf 已验证；颜色、时间、计算器、Cron 等继续 |
+| P3 0.5.0 | 本机源码阶段完成，未推送/公开发行 | 168 全量 Flutter 测试、10 Rust 测试、162 日常布局和 72 全应用壳布局，ARM 0.5.0 真包与嵌入 helper |
 | P4 0.6.0 | 待开始 | 桌面宿主、可信更新、独立多窗口 |
 | P5 0.9.x | 待开始 | 多平台质量、性能、可访问性 |
 | 1.0.0 | 未发行 | 所有发布门槛完成、审批 |
@@ -82,3 +82,7 @@
 - Protobuf 增加独立 Hex/Base64 Wire 检查：真64-bit varint、field/wire/offset/有界原始字节、不猜 schema，1 MiB/2048字段；基础 proto3 schema 编辑、严格类型和字段、负数、int64十进制字符串、Base64 bytes、packed repeated 读取。未知/非法/不支持字段拒绝而非悄悄丢弃，未支持嵌套、map、import、第三方插件等。内容保持本地会话。
 - 159 全量 tests 通过、analyze 零问题，162组日常布局（9页面×3语×2主题×3宽）无 overflow，36张合成 widget 图像，经实看修正文本位置、窄窗滚动和双重边框，确切 ARM debug build 通过。截图均为合成 widget 渲染，非实际系统屏幕；未完成真机对所有操作的点击验收、Win/Linux宿主测试。继续 P3 颜色/时间/计算器/Cron/非对称与完整验收，不推送、不发布。
 - [加密深色](screenshots/p3-daily/crypto-dark.png) · [日文正则紧凑浅色](screenshots/p3-daily/regex-compact-light.png) · [Wire 深色](screenshots/p3-daily/protobuf-dark.png)。
+
+## 03:58 P3 0.5.0 本机源码阶段完成
+
+精确算术/进制/配色、图片有界色板采样、时间与 DST、Unix/Quartz Cron、RSA-PSS 本地签名及 PKCS#1 互操作；图库重命名用本机原子 no-replace 与 SHA/身份检查，开发无 helper 禁用。补齐实际界面中英日标签、完整应用壳 72 测试变体，实际 widget 控件点击计算器、颜色、时间、正则、Wire、Cron；独立合成系统 OpenSSL 与 CommonCrypto/CryptoKit 互操作通过。168 Flutter 全量测试、analyze 0、Rust 8 单元＋2 bridge/strict Clippy，精确 0.5.0 ARM debug 包 ad-hoc 深度验证并启动隔离非前台 1120×792 真实窗口，正式包内 helper 原子重命名测试。完整范围与剩余限制见 [verification-0.5.0](verification-0.5.0.md)；不宣称非对称加密、SM2、复杂 Protobuf 等能力或三平台物理验收，未推送或发布。P4 0.6.0 继续桌面宿主与独立可信更新。

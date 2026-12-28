@@ -36,6 +36,8 @@ const cronPresets = [
   ('weekdays', '0 0 9 ? * MON-FRI'),
 ];
 
+enum CronDialect { unix, quartz }
+
 const _weekNames = {
   'SUN': 0,
   'MON': 1,
@@ -97,60 +99,120 @@ class CronEngine {
     );
   }
 
+  /// Preview calendar instants in the selected IANA timezone. Missing wall
+  /// times are skipped, overlaps include both valid instants with offsets.
   List<String> nextCronRuns(String expression, String timeZone,
-      {int count = 10, DateTime? currentDate}) {
-    final fields = splitCron(expression);
-    final second = _CronField.parse(fields.second, 0, 59);
-    final minute = _CronField.parse(fields.minute, 0, 59);
-    final hour = _CronField.parse(fields.hour, 0, 23);
+      {int count = 10,
+      DateTime? currentDate,
+      CronDialect dialect = CronDialect.quartz}) {
+    if (expression.length > 256 || count < 1 || count > 100)
+      throw const FormatException('Cron expression/count outside limits.');
+    final parts = expression.trim().split(RegExp(r'\s+'));
+    final quartz = dialect == CronDialect.quartz;
+    final CronFields fields;
+    if (quartz) {
+      fields = splitCron(expression);
+    } else {
+      if (parts.length != 5)
+        throw const FormatException(
+            'Unix requires five fields: minute hour day month weekday.');
+      fields = CronFields(
+          second: '0',
+          minute: parts[0],
+          hour: parts[1],
+          day: parts[2],
+          month: parts[3],
+          week: parts[4]);
+    }
+    if (quartz && (fields.day == '?') == (fields.week == '?'))
+      throw const FormatException(
+          'Quartz requires exactly one of day-of-month or day-of-week to be ?.');
+    if (!quartz && (fields.day.contains('?') || fields.week.contains('?')))
+      throw const FormatException('Unix does not support ?.');
+    final seconds = _CronField.parse(fields.second, 0, 59).sorted;
+    final minutes = _CronField.parse(fields.minute, 0, 59).sorted;
+    final hours = _CronField.parse(fields.hour, 0, 23).sorted;
     final day = _CronField.parse(fields.day == '?' ? '*' : fields.day, 1, 31);
     final month = _CronField.parse(fields.month, 1, 12, names: _monthNames);
     final week = _CronField.parse(
-        fields.week == '?' ? '*' : _normalizeWeek(fields.week), 0, 6);
-    final location = tz.getLocation(timeZone);
-    var cursor =
-        tz.TZDateTime.from(currentDate ?? DateTime.now().toUtc(), location)
-            .add(const Duration(seconds: 1));
-    cursor = tz.TZDateTime(location, cursor.year, cursor.month, cursor.day,
-        cursor.hour, cursor.minute, cursor.second);
-    final runs = <String>[];
-    var guard = 0;
-    while (runs.length < count && guard < 2000000) {
-      guard += 1;
-      if (!_matchesYear(cursor.year, fields.year)) {
-        cursor = _jumpYear(cursor, location, fields.year);
-        continue;
+        fields.week == '?' ? '*' : fields.week, quartz ? 1 : 0, 7, names: {
+      for (final e in _weekNames.entries) e.key: quartz ? e.value + 1 : e.value
+    });
+    final years =
+        _CronField.parse(fields.year.isEmpty ? '*' : fields.year, 1970, 2199);
+    final loc = tz.getLocation(timeZone),
+        after = (currentDate ?? DateTime.now()).millisecondsSinceEpoch;
+    final offsets = loc.zones.map((z) => z.offset).toSet().toList()..sort();
+    if (offsets.isEmpty)
+      throw const FormatException('Timezone has no offsets.');
+    final local = tz.TZDateTime.fromMillisecondsSinceEpoch(loc, after);
+    // Include previous civil day for historic offset reversals; candidates
+    // still must be strictly after the requested instant.
+    var date = DateTime.utc(local.year, local.month, local.day)
+        .subtract(const Duration(days: 1));
+    if (date.year < 1970) date = DateTime.utc(1970);
+    final accepted = <int>{};
+    var candidates = 0;
+    while (date.year <= 2199) {
+      final dayMatch = day.matches(date.day), sun = date.weekday % 7;
+      final weekMatch = quartz
+          ? week.matches(sun + 1)
+          : week.matches(sun) || (sun == 0 && week.matches(7));
+      final domWildcard = fields.day.startsWith('*'),
+          dowWildcard = fields.week.startsWith('*');
+      final dateMatch = quartz
+          ? (fields.day == '?' ? weekMatch : dayMatch)
+          : (!domWildcard && !dowWildcard
+              ? dayMatch || weekMatch
+              : dayMatch && weekMatch);
+      if (years.matches(date.year) && month.matches(date.month) && dateMatch) {
+        times:
+        for (final hour in hours) {
+          for (final minute in minutes) {
+            for (final second in seconds) {
+              final wall = DateTime.utc(
+                      date.year, date.month, date.day, hour, minute, second)
+                  .millisecondsSinceEpoch;
+              if (wall - offsets.first <= after) continue;
+              if (accepted.length >= count) {
+                final maxAccepted = accepted.reduce((a, b) => a > b ? a : b);
+                if (wall - offsets.last > maxAccepted) break times;
+              }
+              if (++candidates > 1000000)
+                throw const FormatException(
+                    'Preview exceeds computation limit.');
+              for (final offset in offsets) {
+                final instant = wall - offset;
+                if (instant <= after) continue;
+                final actual =
+                    tz.TZDateTime.fromMillisecondsSinceEpoch(loc, instant);
+                if (actual.year == date.year &&
+                    actual.month == date.month &&
+                    actual.day == date.day &&
+                    actual.hour == hour &&
+                    actual.minute == minute &&
+                    actual.second == second) {
+                  accepted.add(instant);
+                  if (accepted.length > count)
+                    accepted.remove(accepted.reduce((a, b) => a > b ? a : b));
+                }
+              }
+            }
+          }
+        }
       }
-      if (!month.matches(cursor.month)) {
-        cursor = _nextMonth(cursor, location);
-        continue;
-      }
-      if (!day.matches(cursor.day) ||
-          !week.matches(cursor.weekday == 7 ? 0 : cursor.weekday)) {
-        cursor = _nextDay(cursor, location);
-        continue;
-      }
-      if (!hour.matches(cursor.hour)) {
-        cursor = _nextHour(cursor, location);
-        continue;
-      }
-      if (!minute.matches(cursor.minute)) {
-        cursor = _nextMinute(cursor, location);
-        continue;
-      }
-      if (!second.matches(cursor.second)) {
-        cursor = cursor.add(const Duration(seconds: 1));
-        continue;
-      }
-      runs.add(
-          '${_time.formatLocalTime(cursor.millisecondsSinceEpoch, timeZone)} ${_offsetLabel(cursor)}');
-      cursor = cursor.add(const Duration(seconds: 1));
+      date = date.add(const Duration(days: 1));
+      if (accepted.length >= count &&
+          date.millisecondsSinceEpoch - offsets.last >
+              accepted.reduce((a, b) => a > b ? a : b)) break;
     }
-    if (runs.length < count) {
-      throw const FormatException(
-          'No matching run time in the supported year range');
-    }
-    return runs;
+    if (accepted.length < count)
+      throw const FormatException('Not enough matching runs through 2199.');
+    final ordered = accepted.toList()..sort();
+    return [
+      for (final instant in ordered)
+        '${_time.formatLocalTime(instant, timeZone)} ${_offsetLabel(tz.TZDateTime.fromMillisecondsSinceEpoch(loc, instant))}'
+    ];
   }
 
   String describeCron(String expression, String language) {
@@ -171,65 +233,6 @@ class CronEngine {
     return 'At $clock';
   }
 
-  String _normalizeWeek(String value) {
-    return value.replaceAllMapped(
-        RegExp(r'SUN|MON|TUE|WED|THU|FRI|SAT', caseSensitive: false),
-        (match) => '${_weekNames[match.group(0)!.toUpperCase()]}');
-  }
-
-  bool _matchesYear(int year, String expression) {
-    if (expression.isEmpty || expression == '*') return true;
-    return expression.split(',').any((part) {
-      final stepMatch = RegExp(r'^(\*|\d{4}-\d{4})/(\d+)$').firstMatch(part);
-      if (stepMatch != null) {
-        final bounds = stepMatch.group(1) == '*'
-            ? [1970, 2199]
-            : stepMatch.group(1)!.split('-').map(int.parse).toList();
-        return year >= bounds[0] &&
-            year <= bounds[1] &&
-            (year - bounds[0]) % int.parse(stepMatch.group(2)!) == 0;
-      }
-      final range = RegExp(r'^(\d{4})-(\d{4})$').firstMatch(part);
-      if (range != null) {
-        return year >= int.parse(range.group(1)!) &&
-            year <= int.parse(range.group(2)!);
-      }
-      return int.tryParse(part) == year;
-    });
-  }
-
-  tz.TZDateTime _jumpYear(
-      tz.TZDateTime cursor, tz.Location location, String yearField) {
-    var year = cursor.year + 1;
-    while (year <= 2199 && !_matchesYear(year, yearField)) {
-      year += 1;
-    }
-    return tz.TZDateTime(location, year, 1, 1, 0, 0, 0);
-  }
-
-  tz.TZDateTime _nextMonth(tz.TZDateTime cursor, tz.Location location) {
-    return cursor.month == 12
-        ? tz.TZDateTime(location, cursor.year + 1, 1, 1)
-        : tz.TZDateTime(location, cursor.year, cursor.month + 1, 1);
-  }
-
-  tz.TZDateTime _nextDay(tz.TZDateTime cursor, tz.Location location) {
-    return tz.TZDateTime(location, cursor.year, cursor.month, cursor.day)
-        .add(const Duration(days: 1));
-  }
-
-  tz.TZDateTime _nextHour(tz.TZDateTime cursor, tz.Location location) {
-    return tz.TZDateTime(
-            location, cursor.year, cursor.month, cursor.day, cursor.hour)
-        .add(const Duration(hours: 1));
-  }
-
-  tz.TZDateTime _nextMinute(tz.TZDateTime cursor, tz.Location location) {
-    return tz.TZDateTime(location, cursor.year, cursor.month, cursor.day,
-            cursor.hour, cursor.minute)
-        .add(const Duration(minutes: 1));
-  }
-
   String _offsetLabel(tz.TZDateTime value) {
     final offset = value.timeZoneOffset;
     final sign = offset.isNegative ? '-' : '+';
@@ -244,48 +247,45 @@ class _CronField {
   _CronField(this.values);
   final Set<int> values;
   bool matches(int value) => values.contains(value);
-
+  List<int> get sorted => values.toList()..sort();
   factory _CronField.parse(String expression, int min, int max,
       {Map<String, int>? names}) {
+    if (expression.length > 128 || expression.isEmpty)
+      throw const FormatException('Invalid field length.');
     final values = <int>{};
-    for (final part in expression.split(',')) {
-      values.addAll(_expand(part.trim(), min, max, names));
-    }
-    if (values.isEmpty)
-      throw FormatException('Invalid Cron field: $expression');
-    return _CronField(values);
-  }
-
-  static Iterable<int> _expand(
-      String part, int min, int max, Map<String, int>? names) {
-    if (part == '*' || part == '?') return [for (var i = min; i <= max; i++) i];
-    final stepMatch = RegExp(r'^(.+)/(\d+)$').firstMatch(part);
-    final step = stepMatch == null ? 1 : int.parse(stepMatch.group(2)!);
-    final rangePart = stepMatch?.group(1) ?? part;
     int resolve(String token) {
-      final named = names?[token.toUpperCase()];
-      if (named != null) return named;
-      if (token == '*') return min;
-      return int.parse(token);
+      final result = names?[token.toUpperCase()] ?? int.tryParse(token);
+      if (result == null || result < min || result > max)
+        throw const FormatException(
+            'Cron field outside supported range or special syntax.');
+      return result;
     }
 
-    if (rangePart == '*') {
-      return [for (var i = min; i <= max; i += step) i];
-    }
-    if (rangePart.contains('-')) {
-      final bounds = rangePart.split('-');
-      var start = resolve(bounds[0]);
-      final end = resolve(bounds[1]);
-      final output = <int>[];
-      for (var i = start; i <= end; i += step) {
-        if (i >= min && i <= max) output.add(i);
+    for (final part in expression.split(',')) {
+      final steps = part.split('/');
+      if (steps.length > 2) throw const FormatException('Invalid step.');
+      final step = steps.length == 2 ? int.tryParse(steps[1]) : 1;
+      if (step == null || step < 1 || step > max - min + 1)
+        throw const FormatException('Invalid or zero step.');
+      final range = steps[0].split('-');
+      int first, last;
+      if (steps[0] == '*') {
+        first = min;
+        last = max;
+      } else if (range.length == 2) {
+        first = resolve(range[0]);
+        last = resolve(range[1]);
+      } else if (range.length == 1) {
+        first = resolve(range[0]);
+        last = steps.length == 2 ? max : first;
+      } else {
+        throw const FormatException('Invalid range.');
       }
-      return output;
+      if (first > last)
+        throw const FormatException('Descending ranges unsupported.');
+      for (var i = first; i <= last; i += step) values.add(i);
     }
-    final value = resolve(rangePart);
-    if (stepMatch != null) {
-      return [for (var i = value; i <= max; i += step) i];
-    }
-    return [value];
+    if (values.isEmpty) throw const FormatException('Empty field.');
+    return _CronField(values);
   }
 }

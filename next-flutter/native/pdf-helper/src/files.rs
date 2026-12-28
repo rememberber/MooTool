@@ -224,6 +224,152 @@ pub fn export_new(path: &Path, data: &[u8]) -> Result<(), String> {
         .map_err(|_| "Cannot publish new output without overwriting")?;
     Ok(())
 }
+/// Atomic no-replace rename for an explicitly selected image within the same
+/// owned directory. Never uses a copy/delete sequence. SHA and identity are
+/// checked before publication, and the moved file is verified after the call.
+pub fn rename_media(
+    source: &Path,
+    destination: &Path,
+    expected: &str,
+    cancel: &Cancel,
+) -> Result<(), String> {
+    cancel.check()?;
+    if expected.len() != 64
+        || !expected.bytes().all(|c| c.is_ascii_hexdigit())
+        || !source.is_absolute()
+        || !destination.is_absolute()
+        || source
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(str::to_ascii_lowercase)
+            != destination
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(str::to_ascii_lowercase)
+    {
+        return Err("Invalid rename identity or format".into());
+    }
+    let root = fs::canonicalize(source.parent().ok_or("Missing selected directory")?)
+        .map_err(|_| "Cannot resolve directory")?;
+    if fs::canonicalize(
+        destination
+            .parent()
+            .ok_or("Missing destination directory")?,
+    )
+    .map_err(|_| "Cannot resolve destination")?
+        != root
+    {
+        return Err("Rename must stay within the image library".into());
+    }
+    let from = source.file_name().ok_or("Missing source name")?;
+    let to = destination.file_name().ok_or("Missing target name")?;
+    let source = root.join(from);
+    let destination = root.join(to);
+    if source == destination {
+        return Ok(());
+    }
+    let mut file = open_regular(&source)?;
+    let before = identity(&file)?;
+    if before.size == 0 || before.size > crate::media::MAX_MEDIA as u64 {
+        return Err("Image exceeds rename limit".into());
+    }
+    let mut hash = Sha256::new();
+    let mut read = 0u64;
+    let mut buf = [0u8; 65536];
+    loop {
+        cancel.check()?;
+        let n = file.read(&mut buf).map_err(|_| "Image read failed")?;
+        if n == 0 {
+            break;
+        }
+        read += n as u64;
+        if read > before.size {
+            return Err("Image changed".into());
+        }
+        hash.update(&buf[..n]);
+    }
+    if read != before.size
+        || identity(&file)? != before
+        || fingerprint(&source)? != before
+        || hex::encode(hash.finalize()) != expected
+    {
+        return Err("Image changed after review".into());
+    }
+    if fs::symlink_metadata(&destination).is_ok() {
+        return Err("Destination already exists".into());
+    }
+    #[cfg(unix)]
+    let anchor = {
+        use std::os::unix::fs::OpenOptionsExt;
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC)
+            .open(&root)
+            .map_err(|_| "Cannot anchor library directory")?
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let a = anchor.metadata().map_err(|_| "Cannot inspect directory")?;
+        let b = fs::symlink_metadata(&root).map_err(|_| "Directory changed")?;
+        if a.dev() != b.dev() || a.ino() != b.ino() || !b.is_dir() {
+            return Err("Directory changed".into());
+        }
+    }
+    cancel.check()?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let mv = |a: &Path, b: &Path| -> Result<(), String> {
+        use std::{
+            ffi::CString,
+            os::{fd::AsRawFd, unix::ffi::OsStrExt},
+        };
+        let a = CString::new(a.file_name().ok_or("Missing name")?.as_bytes())
+            .map_err(|_| "Invalid name")?;
+        let b = CString::new(b.file_name().ok_or("Missing name")?.as_bytes())
+            .map_err(|_| "Invalid name")?;
+        let fd = anchor.as_raw_fd();
+        #[cfg(target_os = "macos")]
+        let result =
+            unsafe { libc::renameatx_np(fd, a.as_ptr(), fd, b.as_ptr(), libc::RENAME_EXCL) };
+        #[cfg(target_os = "linux")]
+        let result =
+            unsafe { libc::renameat2(fd, a.as_ptr(), fd, b.as_ptr(), libc::RENAME_NOREPLACE) };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err("Atomic rename refused; source retained".into())
+        }
+    };
+    #[cfg(windows)]
+    let mv = |a: &Path, b: &Path| -> Result<(), String> {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn MoveFileW(existing: *const u16, new: *const u16) -> i32;
+        }
+        let a: Vec<_> = a.as_os_str().encode_wide().chain(Some(0)).collect();
+        let b: Vec<_> = b.as_os_str().encode_wide().chain(Some(0)).collect();
+        if unsafe { MoveFileW(a.as_ptr(), b.as_ptr()) } != 0 {
+            Ok(())
+        } else {
+            Err("Atomic rename refused; source retained".into())
+        }
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    let mv = |_: &Path, _: &Path| -> Result<(), String> { Err("Atomic rename unavailable".into()) };
+    mv(&source, &destination)?;
+    if fingerprint(&destination).ok().as_ref() != Some(&before) {
+        if fs::symlink_metadata(&source).is_err() {
+            let _ = mv(&destination, &source);
+        }
+        return Err("Rename identity changed; inspect retained files".into());
+    }
+    #[cfg(unix)]
+    anchor.sync_all().map_err(
+        |_| "Rename completed, but directory sync could not be confirmed; refresh library",
+    )?;
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

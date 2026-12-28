@@ -41,6 +41,11 @@ enum Request {
     ScanQr {
         path: PathBuf,
     },
+    RenameMedia {
+        path: PathBuf,
+        destination: PathBuf,
+        sha256: String,
+    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -213,6 +218,16 @@ pub fn main() -> Result<(), String> {
             }
             Request::ReadMedia { path } => media::read_selected(&path, &cancel).map(Value::Raw),
             Request::ScanQr { path } => media::recognize(&path, cancel.clone()).map(Value::Raw),
+            Request::RenameMedia {
+                path,
+                destination,
+                sha256,
+            } => {
+                media::validate_path(&path)?;
+                media::validate_path(&destination)?;
+                files::rename_media(&path, &destination, &sha256, &cancel)?;
+                Ok(Value::Empty)
+            }
             Request::ExportMedia { path, .. } => {
                 media::validate_path(&path)?;
                 cancel.check()?;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 import '../crypto/crypto_engine.dart';
+import '../crypto/rsa_engine.dart';
 import '../regex/regex_engine.dart';
 import '../protobuf/protobuf_engine.dart';
 import '../cron/cron_engine.dart';
@@ -42,6 +43,13 @@ void _worker((SendPort, String, Map<String, String>) request) {
           'string' => engine.randomString(int.parse(arg('length', '24'))),
           _ => engine.randomPassword(int.parse(arg('length', '24')))
         },
+      'rsa-generate' =>
+        RsaToolEngine().generate(int.parse(arg('bits', '2048'))),
+      'rsa-sign' => RsaToolEngine().sign(arg('source'), arg('pem')),
+      'rsa-verify' =>
+        RsaToolEngine().verify(arg('source'), arg('pem'), arg('signature'))
+            ? 'VALID'
+            : 'INVALID',
       'wire' => proto.decodeWire(arg('source'), arg('format', 'Hex')),
       'proto-encode' => proto.jsonToProtobuf(
           arg('schema'), arg('message'), arg('source'), arg('format', 'Hex')),
@@ -50,7 +58,11 @@ void _worker((SendPort, String, Map<String, String>) request) {
       'proto-convert' => proto.convertBinary(
           arg('source'), arg('format', 'Hex'), arg('to', 'Base64')),
       'cron' => CronEngine()
-          .nextCronRuns(arg('source'), arg('zone', 'UTC'), count: 10)
+          .nextCronRuns(arg('source'), arg('zone', 'UTC'),
+              count: 10,
+              dialect: arg('dialect') == 'unix'
+                  ? CronDialect.unix
+                  : CronDialect.quartz)
           .join('\n'),
       _ => throw const FormatException('Unknown local operation.'),
     };

@@ -1,10 +1,8 @@
-import 'dart:convert' show JsonEncoder;
+import 'dart:convert' show JsonEncoder, jsonDecode;
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../design/widgets.dart';
-import '../calculator/calculator_engine.dart';
-import '../color/color_engine.dart';
 import '../cron/cron_engine.dart';
 import '../encode/encode_engine.dart';
 import '../regex/regex_engine.dart';
@@ -14,6 +12,7 @@ import 'local_job.dart';
 import '../time/time_engine.dart';
 import '../ua/ua_engine.dart';
 import 'io_workspace.dart';
+export 'utility_pages.dart';
 import 'text_workbench.dart';
 
 class EncodeToolPage extends StatelessWidget {
@@ -108,110 +107,99 @@ class EncodeToolPage extends StatelessWidget {
   }
 }
 
-class CalculatorToolPage extends StatelessWidget {
-  const CalculatorToolPage({super.key, required this.controller});
-  final AppController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final engine = CalculatorEngine();
-    return IoWorkspace(
-      controller: controller,
-      toolId: 'calculator',
-      leftLabel: controller.t('calculator.expression'),
-      rightLabel: controller.t('tool.io.output'),
-      actions: [
-        ToolActionButton(
-            label: '=',
-            onPressed: () => controller.runLocal('calculator', (session) {
-                  session.right = engine.evaluateExpression(session.left);
-                  controller.recordToolHistory(
-                      toolId: 'calculator',
-                      title: '=',
-                      input: session.left,
-                      output: session.right);
-                })),
-        ToolActionButton(
-            label: controller.t('calculator.base'),
-            onPressed: () => controller.runLocal('calculator', (session) {
-                  session.right = engine.convertBase(
-                      session.left,
-                      int.parse(session.options['from'] ?? '10'),
-                      int.parse(session.options['to'] ?? '16'));
-                })),
-        _field(controller, 'calculator', 'from', '10'),
-        _field(controller, 'calculator', 'to', '16'),
-      ],
-    );
-  }
-}
-
-class TimeConvertToolPage extends StatelessWidget {
+class TimeConvertToolPage extends StatefulWidget {
   const TimeConvertToolPage({super.key, required this.controller});
   final AppController controller;
+  @override
+  State<TimeConvertToolPage> createState() => _TimeConvertState();
+}
+
+class _TimeConvertState extends _PrivateJobState<TimeConvertToolPage> {
+  @override
+  AppController get controller => widget.controller;
+  @override
+  String get toolId => 'timeConvert';
+  final engine = TimeEngine();
+  String get zone => session.options['zone'] ?? 'Asia/Shanghai';
+  String get unit => session.options['unitMode'] ?? 'auto';
+  void convert(String op) {
+    controller.runLocal(toolId, (s) {
+      if (op == 'now') {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final actual = unit == 'millisecond' ? 'millisecond' : 'second';
+        final value = actual == 'second' ? now ~/ 1000 : now;
+        s.left = value.toString();
+        s.right = engine
+            .timestampToLocal(s.left, actual, zone, strictUnit: true)
+            .localTime;
+        s.options['detectedUnit'] = actual;
+      } else if (op == 'toLocal') {
+        final result =
+            engine.timestampToLocal(s.left, unit, zone, strictUnit: true);
+        s.right = result.localTime;
+        s.options['detectedUnit'] = result.unit;
+        s.options['instant'] = result.milliseconds.toString();
+      } else {
+        if (unit == 'auto')
+          throw const FormatException(
+              'Select seconds or milliseconds explicitly before converting local time.');
+        s.left = engine.localToTimestamp(s.right, unit, zone,
+            ambiguity: s.options['ambiguity'] ?? 'reject');
+        s.options['detectedUnit'] = unit;
+      }
+    });
+    setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
-    final engine = TimeEngine();
-    final session = controller.localFor('timeConvert');
-    session.options.putIfAbsent('zone', () => 'Asia/Shanghai');
-    session.options.putIfAbsent('unit', () => 'second');
+    if (!commonTimezones.contains(zone))
+      session.options['zone'] = 'Asia/Shanghai';
     return IoWorkspace(
-      controller: controller,
-      toolId: 'timeConvert',
-      leftLabel: controller.t('time.timestamp'),
-      rightLabel: controller.t('time.local'),
-      actions: [
-        ToolActionButton(
-            label: controller.t('time.toLocal'),
-            onPressed: () => controller.runLocal('timeConvert', (session) {
-                  final result = engine.timestampToLocal(
-                      session.left,
-                      session.options['unit'] ?? 'second',
-                      session.options['zone'] ?? 'Asia/Shanghai');
-                  session.right = result.localTime;
-                  session.options['detectedUnit'] = result.unit;
-                  controller.recordToolHistory(
-                      toolId: 'timeConvert',
-                      title: 'toLocal',
-                      input: session.left,
-                      output: session.right);
-                })),
-        ToolActionButton(
-            label: controller.t('time.toTimestamp'),
-            onPressed: () => controller.runLocal('timeConvert', (session) {
-                  session.left = engine.localToTimestamp(
-                      session.right,
-                      session.options['unit'] ?? 'second',
-                      session.options['zone'] ?? 'Asia/Shanghai');
-                })),
-        ToolActionButton(
-            label: controller.t('time.now'),
-            onPressed: () => controller.runLocal('timeConvert', (session) {
-                  final now = DateTime.now().millisecondsSinceEpoch;
-                  session.left = '${now ~/ 1000}';
-                  session.right = engine.formatLocalTime(
-                      now, session.options['zone'] ?? 'Asia/Shanghai');
-                })),
-        DropdownButton<String>(
-          value: commonTimezones.contains(session.options['zone'])
-              ? session.options['zone']
-              : 'Asia/Shanghai',
-          isExpanded: true,
-          items: [
-            for (final zone in commonTimezones)
-              DropdownMenuItem(
-                  value: zone,
-                  child: Text(zone, style: const TextStyle(fontSize: 11)))
-          ],
-          onChanged: (value) {
-            if (value == null) return;
-            session.options['zone'] = value;
-            controller.refresh();
-          },
-        ),
-      ],
-    );
+        controller: controller,
+        toolId: toolId,
+        leftLabel: tr('Unix 时间戳', 'Unix timestamp', 'Unix タイムスタンプ'),
+        rightLabel: tr('本地日期时间', 'Local date and time', 'ローカル日時'),
+        actions: [
+          option(tr('时区', 'Timezone', 'タイムゾーン'), 'zone',
+              [for (final z in commonTimezones) (z, z)], 'Asia/Shanghai'),
+          option(
+              tr('单位', 'Unit', '単位'),
+              'unitMode',
+              [
+                ('auto', tr('自动识别', 'Auto detect', '自動判別')),
+                ('second', tr('秒', 'Seconds', '秒')),
+                ('millisecond', tr('毫秒', 'Milliseconds', 'ミリ秒'))
+              ],
+              'auto'),
+          ToolActionButton(
+              label: controller.t('time.toLocal'),
+              icon: Icons.arrow_forward,
+              onPressed: () => convert('toLocal')),
+          ToolActionButton(
+              label: controller.t('time.toTimestamp'),
+              icon: Icons.arrow_back,
+              onPressed: () => convert('toTimestamp')),
+          ToolActionButton(
+              label: controller.t('time.now'),
+              icon: Icons.schedule,
+              onPressed: () => convert('now')),
+          option(
+              tr('夏令时重叠', 'DST overlap', '夏時間の重複'),
+              'ambiguity',
+              [
+                ('reject', tr('先拒绝并提醒', 'Reject and ask', '拒否して通知')),
+                ('earlier', tr('较早的一次', 'Earlier occurrence', '早い方')),
+                ('later', tr('较晚的一次', 'Later occurrence', '遅い方'))
+              ],
+              'reject'),
+          info(engine.formatTimezoneLabel(
+              zone, int.tryParse(session.options['instant'] ?? ''))),
+          info(tr(
+              '反向转换须选明确单位。不存在的本地时间会拒绝，重复时间需选择发生次序。',
+              'Select a unit for reverse conversion. Missing local times are rejected; repeated times require an explicit occurrence.',
+              '逆変換には単位を指定。存在しない日時は拒否し、重複時刻は発生順を選択。')),
+        ]);
   }
 }
 
@@ -395,52 +383,91 @@ class _RegexToolPageState extends _PrivateJobState<RegexToolPage> {
   }
 }
 
-class CronToolPage extends StatelessWidget {
+class CronToolPage extends StatefulWidget {
   const CronToolPage({super.key, required this.controller});
   final AppController controller;
+  @override
+  State<CronToolPage> createState() => _CronToolPageState();
+}
+
+class _CronToolPageState extends _PrivateJobState<CronToolPage> {
+  @override
+  AppController get controller => widget.controller;
+  @override
+  String get toolId => 'cron';
+  Future<void> calculate() async {
+    await runJob(
+        'cron',
+        {
+          'source': session.left,
+          'zone': session.options['zone'] ?? 'Asia/Shanghai',
+          'dialect': session.options['dialect'] ?? 'quartz'
+        },
+        timeout: const Duration(seconds: 5));
+    if (mounted) controller.scheduleSave();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final engine = CronEngine();
+    final unix = session.options['dialect'] == 'unix';
+    if (!commonTimezones.contains(session.options['zone']))
+      session.options['zone'] = 'Asia/Shanghai';
     return IoWorkspace(
-      controller: controller,
-      toolId: 'cron',
-      leftLabel: controller.t('cron.expression'),
-      rightLabel: controller.t('cron.next'),
-      headerActions: [
-        CompactButton(
-          label: controller.t('tool.favorite'),
-          onPressed: () {
-            final session = controller.localFor('cron');
-            controller.addFavorite('cron', session.left, session.left);
-          },
-        ),
-      ],
-      actions: [
-        ToolActionButton(
-            label: controller.t('cron.nextRuns'),
-            onPressed: () => controller.runLocal('cron', (session) {
-                  final zone = session.options['zone'] ?? 'Asia/Shanghai';
-                  final runs =
-                      engine.nextCronRuns(session.left, zone, count: 10);
-                  session.right =
-                      '${engine.describeCron(session.left, controller.settings.language.name)}\n${runs.join('\n')}';
-                  controller.recordToolHistory(
-                      toolId: 'cron',
-                      title: session.left,
-                      input: session.left,
-                      output: session.right);
-                })),
-        for (final preset in cronPresets)
+        controller: controller,
+        toolId: toolId,
+        leftLabel: tr('Cron 表达式', 'Cron expression', 'Cron 式'),
+        rightLabel: tr('接下来 10 次', 'Next 10 occurrences', '次の10回'),
+        busy: busy,
+        onCancel: cancel,
+        headerActions: [
           CompactButton(
-            label: preset.$1,
-            onPressed: () {
-              controller.localFor('cron').left = preset.$2;
-              controller.refresh();
-            },
-          ),
-      ],
-    );
+              label: controller.t('tool.favorite'),
+              onPressed: busy
+                  ? null
+                  : () => controller.addFavorite(
+                      toolId, session.left, session.left))
+        ],
+        actions: [
+          option(tr('方言', 'Dialect', '方言'), 'dialect',
+              [('quartz', 'Quartz · 6/7'), ('unix', 'Unix · 5')], 'quartz'),
+          option(tr('时区', 'Timezone', 'タイムゾーン'), 'zone',
+              [for (final z in commonTimezones) (z, z)], 'Asia/Shanghai'),
+          ToolActionButton(
+              label: tr('预览未来执行时间', 'Preview next runs', '次の実行を確認'),
+              icon: Icons.schedule,
+              onPressed: calculate),
+          for (final preset in (unix
+              ? const [
+                  ('minute', '* * * * *'),
+                  ('hour', '0 * * * *'),
+                  ('day', '0 0 * * *'),
+                  ('weekdays', '0 9 * * MON-FRI')
+                ]
+              : cronPresets))
+            CompactButton(
+                label: switch (preset.$1) {
+                  'minute' => tr('每分钟', 'Every minute', '毎分'),
+                  'hour' => tr('每小时', 'Every hour', '毎時'),
+                  'day' => tr('每天', 'Every day', '毎日'),
+                  _ => tr('工作日', 'Weekdays', '平日')
+                },
+                onPressed: busy
+                    ? null
+                    : () => setState(() => session.left = preset.$2)),
+          info(unix
+              ? tr(
+                  '分 时 日 月 星期。日与星期都限定时使用 OR，星期日 0 或 7。',
+                  'Minute hour day month weekday. Restricted day and weekday match by OR; Sunday 0 or 7.',
+                  '分 時 日 月 曜日。両方指定は OR、日曜は 0 または 7。')
+              : tr(
+                  '秒 分 时 日 月 星期 [年]。日和星期必须一项为 ?；星期日=1。暂不支持 L/W/#。',
+                  'Second minute hour day month weekday [year]. Exactly one day field must be ?. Sunday=1. L/W/# not supported.',
+                  '秒 分 時 日 月 曜日 [年]。日・曜日の一方は ?。日曜=1。L/W/# 非対応。')),
+          info(tr(
+              '只预览，不创建任务。DST 缺失时间跳过，重叠时间显示两次并带偏移。',
+              'Preview only; no jobs scheduled. DST gaps skipped, overlaps show both offsets.',
+              'プレビューのみ。DST の欠落は省略し重複は両方のオフセットを表示。')),
+        ]);
   }
 }
 
@@ -625,78 +652,75 @@ class _CryptoToolPageState extends _PrivateJobState<CryptoToolPage> {
                 'Passwords and random values use the OS secure random source.',
                 'OS の安全な乱数を使用します。')),
           ],
-          if (session.tab == 'asymmetric')
-            info(controller.t('crypto.asymmetricPending')),
+          if (session.tab == 'asymmetric') ...[
+            option(tr('RSA 位数', 'RSA bits', 'RSA ビット数'), 'bits',
+                [('2048', '2048'), ('3072', '3072')], '2048'),
+            ToolActionButton(
+                label: tr('生成 RSA 密钥', 'Generate RSA keys', 'RSA 鍵生成'),
+                icon: Icons.vpn_key,
+                onPressed: () => runJob(
+                    'rsa-generate', {'bits': session.options['bits'] ?? '2048'},
+                    timeout: const Duration(seconds: 60))),
+            CompactButton(
+                label: tr('载入生成的私钥', 'Use generated private key', '生成した秘密鍵を使用'),
+                onPressed: busy
+                    ? null
+                    : () {
+                        try {
+                          final pair = jsonDecode(session.right) as Map;
+                          setState(() => session.options['pem'] =
+                              pair['privatePem'] as String);
+                        } catch (_) {
+                          setState(() => session.notice = tr('请先生成密钥',
+                              'Generate a key pair first', '先に鍵を生成してください'));
+                        }
+                      }),
+            CompactButton(
+                label: tr('载入生成的公钥', 'Use generated public key', '生成した公開鍵を使用'),
+                onPressed: busy
+                    ? null
+                    : () {
+                        try {
+                          final pair = jsonDecode(session.right) as Map;
+                          setState(() => session.options['pem'] =
+                              pair['publicPem'] as String);
+                        } catch (_) {
+                          setState(() => session.notice = tr('请先生成密钥',
+                              'Generate a key pair first', '先に鍵を生成してください'));
+                        }
+                      }),
+            BoundTextField(
+                key: const ValueKey('rsa-pem'),
+                value: session.options['pem'] ?? '',
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: 'PKCS#1 PEM'),
+                onChanged: (v) => session.options['pem'] = v),
+            ToolActionButton(
+                label: tr('签名', 'Sign', '署名'),
+                icon: Icons.draw_outlined,
+                onPressed: () => runJob('rsa-sign', {
+                      'source': session.left,
+                      'pem': session.options['pem'] ?? ''
+                    })),
+            field('signature',
+                tr('Base64 签名（验证）', 'Base64 signature', 'Base64 署名')),
+            ToolActionButton(
+                label: tr('验证签名', 'Verify signature', '署名を検証'),
+                onPressed: () => runJob('rsa-verify', {
+                      'source': session.left,
+                      'pem': session.options['pem'] ?? '',
+                      'signature': session.options['signature'] ?? ''
+                    })),
+            info(tr(
+                'RSA-PSS SHA-256 / 32 字节 salt。支持 PKCS#1 未加密 PEM。非对称加密、SM2 尚不支持；请勿将私钥复制到不可信位置。',
+                'RSA-PSS SHA-256 / 32-byte salt. Unencrypted PKCS#1 PEM only. Asymmetric encryption and SM2 are not supported; keep private keys safe.',
+                'RSA-PSS SHA-256・32バイト salt。未暗号化 PKCS#1 PEM のみ。非対称暗号化・SM2 は未対応。')),
+          ],
           info(tr(
               '私密本地会话 · 不保存密钥、明文、密文或随机密码。',
               'Private local session · passphrases, plaintext, ciphertext and generated secrets are not saved.',
               'プライベートセッション・鍵、平文、暗号文、生成値を保存しません。')),
         ]);
-  }
-}
-
-class ColorBoardToolPage extends StatelessWidget {
-  const ColorBoardToolPage({super.key, required this.controller});
-  final AppController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final engine = ColorEngine();
-    final session = controller.localFor('colorBoard');
-    return IoWorkspace(
-      controller: controller,
-      toolId: 'colorBoard',
-      leftLabel: controller.t('color.primary'),
-      rightLabel: controller.t('color.result'),
-      headerActions: [
-        CompactButton(
-          label: controller.t('tool.favorite'),
-          onPressed: () =>
-              controller.addFavorite('colorBoard', session.left, session.right),
-        ),
-        CompactButton(
-          label: controller.t('color.pick'),
-          onPressed: () => controller.pickScreenColorInto('colorBoard'),
-        ),
-      ],
-      actions: [
-        ToolActionButton(
-            label: controller.t('color.parse'),
-            onPressed: () => controller.runLocal('colorBoard', (session) {
-                  final color = engine.parseColor(session.left);
-                  session.right = engine.formatColor(color, 'HEX_UPPER');
-                })),
-        ToolActionButton(
-            label: controller.t('color.invert'),
-            onPressed: () => controller.runLocal('colorBoard', (session) {
-                  final color = engine.applyColorOperation(
-                      'invert',
-                      engine.parseColor(session.left),
-                      const RgbColor(r: 0, g: 0, b: 0));
-                  session.right = engine.formatColor(color, 'HEX_UPPER');
-                })),
-        Wrap(
-          spacing: 4,
-          runSpacing: 4,
-          children: [
-            for (final color in standardColors)
-              GestureDetector(
-                onTap: () {
-                  session.left = color;
-                  controller.refresh();
-                },
-                child:
-                    Container(width: 18, height: 18, color: _parseHex(color)),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Color _parseHex(String value) {
-    final hex = value.replaceFirst('#', '');
-    return Color(int.parse('FF$hex', radix: 16));
   }
 }
 
@@ -807,19 +831,4 @@ class _ProtobufToolPageState extends _PrivateJobState<ProtobufToolPage> {
               'ローカル・1 MiB / 2048 フィールド。')),
         ]);
   }
-}
-
-Widget _field(
-    AppController controller, String toolId, String key, String fallback) {
-  final session = controller.localFor(toolId);
-  return BoundTextField(
-    key: ValueKey('$toolId-option-$key'),
-    value: session.options[key] ?? fallback,
-    decoration: InputDecoration(labelText: key, isDense: true),
-    obscureText: toolId == 'crypto' && key == 'key',
-    onChanged: (value) {
-      session.options[key] = value;
-      controller.scheduleSave();
-    },
-  );
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 class RgbColor {
   const RgbColor({required this.r, required this.g, required this.b});
@@ -54,18 +55,32 @@ class ColorEngine {
   Object standardColorsJsonValue() => standardColors;
 
   RgbColor parseColor(String input) {
+    if (input.length > 128)
+      throw const FormatException('Color value exceeds limit.');
     final value = input.trim().replaceAll('，', ',');
+    if (value.toLowerCase().startsWith('hsl(')) {
+      final match = RegExp(
+              r'^hsl\(\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)%\s*,\s*([0-9]+(?:\.[0-9]+)?)%\s*\)$',
+              caseSensitive: false)
+          .firstMatch(value);
+      if (match == null) throw const FormatException('Use hsl(h, s%, l%).');
+      final h = double.parse(match.group(1)!),
+          s = double.parse(match.group(2)!),
+          l = double.parse(match.group(3)!);
+      if (h < 0 || h > 360 || s < 0 || s > 100 || l < 0 || l > 100)
+        throw const FormatException('HSL out of range.');
+      return fromHsl(h, s / 100, l / 100);
+    }
     if (value.contains(',')) {
-      final parts = value
-          .replaceAll(RegExp(r'^rgba?\(|\)$'), '')
+      // No silently dropped alpha or extra channels.
+      final wrapped =
+          RegExp(r'^rgb\((.*)\)$', caseSensitive: false).firstMatch(value);
+      final parts = (wrapped?.group(1) ?? value)
           .split(',')
-          .map((part) => int.tryParse(part.trim()))
+          .map((v) => int.tryParse(v.trim()))
           .toList();
-      if (parts.length < 3 ||
-          parts.take(3).any((part) => part == null || part < 0 || part > 255)) {
-        throw const FormatException(
-            'RGB values must be integers from 0 to 255');
-      }
+      if (parts.length != 3 || parts.any((v) => v == null || v < 0 || v > 255))
+        throw const FormatException('RGB uses exactly three integers 0–255.');
       return RgbColor(r: parts[0]!, g: parts[1]!, b: parts[2]!);
     }
     final hex = value.replaceFirst('#', '');
@@ -123,10 +138,83 @@ class ColorEngine {
     }
   }
 
+  double luminance(RgbColor color) {
+    double channel(int value) {
+      final v = value / 255;
+      return v <= 0.04045
+          ? v / 12.92
+          : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+    }
+
+    return 0.2126 * channel(color.r) +
+        0.7152 * channel(color.g) +
+        0.0722 * channel(color.b);
+  }
+
+  double contrast(RgbColor foreground, RgbColor background) {
+    final a = luminance(foreground), b = luminance(background);
+    return (math.max(a, b) + .05) / (math.min(a, b) + .05);
+  }
+
   String bestTextColor(RgbColor color) {
-    final luminance =
-        (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) / 255;
-    return luminance > 0.55 ? '#000000' : '#FFFFFF';
+    const black = RgbColor(r: 0, g: 0, b: 0),
+        white = RgbColor(r: 255, g: 255, b: 255);
+    return contrast(black, color) >= contrast(white, color)
+        ? '#000000'
+        : '#FFFFFF';
+  }
+
+  ({double h, double s, double l}) hsl(RgbColor c) {
+    final r = c.r / 255,
+        g = c.g / 255,
+        b = c.b / 255,
+        hi = math.max(r, math.max(g, b)),
+        lo = math.min(r, math.min(g, b));
+    final delta = hi - lo, l = (hi + lo) / 2;
+    if (delta == 0) return (h: 0, s: 0, l: l);
+    final h = hi == r
+        ? ((g - b) / delta) % 6
+        : hi == g
+            ? (b - r) / delta + 2
+            : (r - g) / delta + 4;
+    return (h: (h * 60) % 360, s: delta / (1 - (2 * l - 1).abs()), l: l);
+  }
+
+  RgbColor fromHsl(double h, double s, double l) {
+    if (!h.isFinite ||
+        !s.isFinite ||
+        !l.isFinite ||
+        s < 0 ||
+        s > 1 ||
+        l < 0 ||
+        l > 1) throw const FormatException('HSL out of range.');
+    final hue = (h % 360) / 60,
+        chroma = (1 - (2 * l - 1).abs()) * s,
+        x = chroma * (1 - (hue % 2 - 1).abs()),
+        m = l - chroma / 2;
+    final (r, g, b) = switch (hue) {
+      < 1 => (chroma, x, 0.0),
+      < 2 => (x, chroma, 0.0),
+      < 3 => (0.0, chroma, x),
+      < 4 => (0.0, x, chroma),
+      < 5 => (x, 0.0, chroma),
+      _ => (chroma, 0.0, x)
+    };
+    int channel(double v) => ((v + m) * 255).round().clamp(0, 255);
+    return RgbColor(r: channel(r), g: channel(g), b: channel(b));
+  }
+
+  String hslString(RgbColor color) {
+    final v = hsl(color);
+    return 'hsl(${v.h.toStringAsFixed(1)}, ${(v.s * 100).toStringAsFixed(1)}%, ${(v.l * 100).toStringAsFixed(1)}%)';
+  }
+
+  List<RgbColor> tones(RgbColor color) {
+    final v = hsl(color);
+    return [
+      for (final lightness in [.12, .24, .38, .52, .68, .82, .94])
+        fromHsl(v.h, v.s, lightness)
+    ];
   }
 
   int _clamp(int value) => value.clamp(0, 255).round();

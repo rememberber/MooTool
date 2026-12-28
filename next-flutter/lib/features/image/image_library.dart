@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
+import 'package:crypto/crypto.dart' show sha256;
 
 import '../pdf/pdf_bridge.dart';
 import 'image_job.dart';
@@ -237,15 +238,15 @@ class ImageLibrary {
           'Rename preserves file format. Use conversion to change format.');
     }
     if (old.name == toName) return old;
-    // Publish a new name before removing the old name. If the original changes
-    // or deletion fails, retain both copies and explain rather than losing data.
-    final saved = await save(name: toName, bytes: old.bytes);
-    final current = await read(old.name);
-    if (!_equal(current.bytes, old.bytes)) {
-      throw const FormatException('Original changed; both copies retained');
-    }
-    await delete([old.name]);
-    return saved;
+    if (!_companion.available)
+      throw const FormatException(
+          'Atomic rename unavailable without the local media helper.');
+    await _companion.renameMedia(
+        _file(old.name).absolute.path,
+        _file(toName).absolute.path,
+        sha256.convert(old.bytes).toString(),
+        PdfCancellation());
+    return read(toName);
   }
 
   Future<void> delete(List<String> names) async {
@@ -300,14 +301,6 @@ class ImageLibrary {
   void _validateBytes(Uint8List bytes) {
     if (bytes.isEmpty || bytes.length > maxBytes)
       throw const FormatException('Image is empty or exceeds 20 MiB');
-  }
-
-  bool _equal(Uint8List a, Uint8List b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
   }
 }
 
