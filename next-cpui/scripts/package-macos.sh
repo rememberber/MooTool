@@ -16,6 +16,14 @@ cp ../assets/mac/MooTool.icns "$app/Contents/Resources/MooTool.icns"
 cp LICENSE.txt "$app/Contents/Resources/LICENSE.txt"
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"
 cp -R licenses "$app/Contents/Resources/licenses"
+case "$(uname -m)" in
+  arm64) triple=aarch64-apple-darwin ;;
+  x86_64) triple=x86_64-apple-darwin ;;
+  *) exit 1 ;;
+esac
+python3 scripts/dependency-inventory.py --target "$triple" \
+    --output "$app/Contents/Resources/licenses/dependency-inventory.json" \
+    --notices "$app/Contents/Resources/licenses/TRANSITIVE-NOTICES.txt"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

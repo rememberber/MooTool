@@ -10,6 +10,13 @@ on:
       - 'next-cpui/**'
       - '.github/workflows/next-cpui-ci.yml'
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Optional single-platform diagnostic run; use all for milestones
+        required: false
+        default: all
+        type: choice
+        options: [all, macos-15, macos-15-intel, windows-latest, ubuntu-latest]
 permissions:
   contents: read
 jobs:
@@ -17,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(inputs.platform != '' && inputs.platform != 'all' && format('["{0}"]', inputs.platform) || '["macos-15","macos-15-intel","windows-latest","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -30,6 +37,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: next-cpui
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Install Linux native build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -60,6 +70,8 @@ jobs:
           Copy-Item target/release/mootool-next-cpui.exe "$stage/MooToolNextCPUI.exe"
           Copy-Item LICENSE.txt,THIRD_PARTY_NOTICES.md $stage
           Copy-Item licenses $stage -Recurse
+          python scripts/dependency-inventory.py --target x86_64-pc-windows-msvc --output "$stage/licenses/dependency-inventory.json" --notices "$stage/licenses/TRANSITIVE-NOTICES.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to generate Windows notices' }
           Compress-Archive -Path "$stage/*" -DestinationPath 'dist/candidate/MooTool-CPUI-Windows-x64-ci.zip' -Force
           $file = Get-Item 'dist/candidate/MooTool-CPUI-Windows-x64-ci.zip'
           foreach ($algorithm in @('SHA256','SHA512')) {
@@ -74,6 +86,7 @@ jobs:
           mkdir -p dist/portable dist/candidate
           cp target/release/mootool-next-cpui LICENSE.txt THIRD_PARTY_NOTICES.md dist/portable/
           cp -R licenses dist/portable/
+          python3 scripts/dependency-inventory.py --target x86_64-unknown-linux-gnu --output dist/portable/licenses/dependency-inventory.json --notices dist/portable/licenses/TRANSITIVE-NOTICES.txt
           tar -C dist/portable -czf dist/candidate/MooTool-CPUI-Linux-x64-ci.tar.gz .
           cd dist/candidate
           sha256sum MooTool-CPUI-Linux-x64-ci.tar.gz > MooTool-CPUI-Linux-x64-ci.tar.gz.sha256
