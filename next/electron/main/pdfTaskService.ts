@@ -1,7 +1,10 @@
 import { Worker } from 'node:worker_threads'
+import { constants } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { copyFile, link, mkdtemp, rename, rm } from 'node:fs/promises'
-import { join, dirname } from 'node:path'
+import { join, dirname, parse } from 'node:path'
+import type { PdfCompressInspection, PdfCompressTaskFile, PdfCompressWorkerResult, PdfCompressPreviewSource } from './pdfCompressService'
+import type { PdfCompressComparison, PdfCompressSettings } from '../../src/shared/contracts/pdf'
 import { tmpdir } from 'node:os'
 import { pdfCancellationCode } from '../../src/shared/contracts/pdf'
 import type { PdfOrganizeReadResult, PdfOrganizeSource } from './pdfService'
@@ -9,15 +12,18 @@ import type { PdfOrganizePage, PdfFileInfo, PdfMergeSource, PdfOperationResult, 
 
 export type PdfWorkerTask =
   | { kind: 'inspect'; paths: string[] }
+  | { kind: 'compress-inspect'; paths: string[] }
+  | { kind: 'compress-preview'; selection:PdfCompressPreviewSource }
+  | { kind: 'compress'; files: PdfCompressTaskFile[]; settings: PdfCompressSettings }
   | { kind: 'organize-open'; path: string }
   | { kind: 'organize'; source: PdfOrganizeSource; pages: PdfOrganizePage[]; outputPath: string }
   | { kind: 'merge'; sources: PdfMergeSource[]; outputPath: string }
   | { kind: 'split'; tasks: PdfSplitTask[] }
-type PdfResult<T extends PdfWorkerTask> = T extends { kind: 'inspect' } ? PdfFileInfo[] : T extends { kind: 'organize-open' } ? PdfOrganizeReadResult : PdfOperationResult
+type PdfResult<T extends PdfWorkerTask> = T extends { kind: 'inspect' } ? PdfFileInfo[] : T extends { kind: 'organize-open' } ? PdfOrganizeReadResult : T extends { kind: 'compress-inspect' } ? PdfCompressInspection[] : T extends { kind: 'compress-preview' } ? PdfCompressComparison : T extends { kind: 'compress' } ? PdfCompressWorkerResult : PdfOperationResult
 type PdfWorkerMessage =
   | { type: 'progress'; progress: Omit<PdfProgress, 'jobId'> }
   | { type: 'error'; error: string }
-  | { type: 'done'; result: PdfFileInfo[] | PdfOperationResult | PdfOrganizeReadResult; staged: { path: string; stagedPath: string }[] }
+  | { type: 'done'; result: PdfFileInfo[] | PdfOperationResult | PdfOrganizeReadResult | PdfCompressInspection[] | PdfCompressWorkerResult | PdfCompressComparison; staged: { path: string; stagedPath: string }[] }
 
 export class PdfJob {
   private readonly controller = new AbortController()
@@ -38,12 +44,13 @@ export class PdfJob {
     const adjacentFiles: { path: string; temporary: string }[] = []
     try {
       if (signal.aborted) throw new DOMException(pdfCancellationCode, 'AbortError')
-      worker = new Worker(this.workerPath, { workerData: { task, directory } })
+      worker = new Worker(this.workerPath, { workerData: { task, directory }, ...(task.kind.startsWith('compress') ? { resourceLimits: { maxOldGenerationSizeMb: 512 } } : {}) })
       const activeWorker = worker
       const message = await new Promise<Extract<PdfWorkerMessage, { type: 'done' }>>((resolve, reject) => {
         const abort = () => reject(new DOMException(pdfCancellationCode, 'AbortError'))
         signal.addEventListener('abort', abort, { once: true })
-        const cleanup = () => signal.removeEventListener('abort', abort)
+        const timer = task.kind.startsWith('compress') ? setTimeout(() => { cleanup(); reject(new Error('PDF compression time limit exceeded')) }, 240_000) : undefined
+        const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort) }
         activeWorker.on('message', (message: PdfWorkerMessage) => {
           if (message.type === 'progress') this.progress({ ...message.progress, jobId: this.id })
           else { cleanup(); message.type === 'error' ? reject(new Error(message.error)) : resolve(message) }
@@ -56,16 +63,34 @@ export class PdfJob {
       // Workers write only to staging. Cancellation never interrupts a destination write.
       for (const { path, stagedPath } of message.staged) {
         const temporary = join(dirname(path), `.mootool-pdf-${randomUUID()}.tmp`)
+        await copyFile(stagedPath, temporary, constants.COPYFILE_EXCL)
         adjacentFiles.push({ path, temporary })
-        await copyFile(stagedPath, temporary)
         if (signal.aborted) throw new DOMException(pdfCancellationCode, 'AbortError')
       }
+      const compressedByOriginalPath=task.kind==='compress'?new Map((message.result as PdfCompressWorkerResult).items.map(item=>[item.outputPath,item])):null
       this.committing = true
       this.progress({ jobId: this.id, phase: 'saving', completed: 0, total: adjacentFiles.length, name: '' })
       for (const [index, { path, temporary }] of adjacentFiles.entries()) {
-        // A reviewed organizer always creates a new file. An exclusive link
-        // atomically refuses existing names, including symlink/hardlink aliases.
-        if (task.kind === 'organize') await link(temporary, path)
+        // Exclusive link refuses existing names and all aliases. Compression
+        // picks a collision-free name atomically even if another process wins
+        // an earlier name; failed individual commits are reported per file.
+        if (task.kind === 'compress') {
+          const result = message.result as PdfCompressWorkerResult
+          const item = compressedByOriginalPath!.get(path)!
+          try {
+            const parsed = parse(path)
+            let destination = path
+            for (let suffix=2;; suffix++) {
+              try { await link(temporary, destination); break }
+              catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || suffix>1000) throw error
+                destination=join(parsed.dir, `${parsed.name}_${suffix}.pdf`)
+              }
+            }
+            item.outputPath=destination
+          } catch { item.status='error'; item.issue='write'; delete item.outputPath; item.outputSize=item.originalSize }
+          result.outputs=result.items.flatMap(item=>item.outputPath?[item.outputPath]:[])
+        } else if (task.kind === 'organize') await link(temporary, path)
         else await rename(temporary, path)
         this.progress({ jobId: this.id, phase: 'saving', completed: index + 1, total: adjacentFiles.length, name: path })
       }

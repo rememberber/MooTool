@@ -53,7 +53,7 @@ import Store from 'electron-store'
 import { randomUUID, createHash, getHashes } from 'node:crypto'
 import { createReadStream, readFileSync, watch, type FSWatcher } from 'node:fs'
 import { chmod, lstat, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, isAbsolute, join, parse } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, parse } from 'node:path'
 import {
   defaultWorkspaceState,
   isDetachableToolId,
@@ -82,7 +82,7 @@ import type { HistoryQuery, SaveFuncHistoryInput } from '../../src/shared/contra
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from '../../src/shared/contracts/files'
 import { imageImportExtensions, imageImportLimits, type ImageVectorizeOptions, type ImageVectorizeResult, type RenameImageAssetInput, type SaveImageAssetInput, type ScreenCapture, type ScreenCaptureOverlayData, type ScreenCaptureRect, type ScreenCaptureResult } from '../../src/shared/contracts/images'
 import { digestAlgorithmIds, type DigestAlgorithmId, type DigestFileResult, type ImageFilePayload, type SaveBinaryFileInput } from '../../src/shared/contracts/nativeFiles'
-import type { PdfMergeSource, PdfSplitTask } from '../../src/shared/contracts/pdf'
+import { pdfCompressLimits, type PdfMergeSource, type PdfSplitTask, type PdfCompressResult } from '../../src/shared/contracts/pdf'
 import type {
   JsonVaultListInput,
   MoveJsonVaultEntryInput,
@@ -143,6 +143,7 @@ import {
 import { PdfTaskService, type PdfJob } from './pdfTaskService'
 import { PdfOutputAccess } from './pdfOutputAccess'
 import { PdfOrganizeAccess } from './pdfOrganizeAccess'
+import { PdfCompressAccess, planCompressOutputs } from './pdfCompressAccess'
 import { SystemService } from './systemService'
 import { currentUpdateProductId, defaultReleaseUrl, UpdateService } from './updateService'
 import { UpdateManager } from './updateManager'
@@ -269,6 +270,7 @@ const pdfOutputs = new PdfOutputAccess()
 const pdfOutputOwners = new Set<number>()
 const allowedPdfPaths = new Set<string>()
 const pdfOrganizeAccess = new PdfOrganizeAccess()
+const pdfCompressAccess = new PdfCompressAccess()
 // Test feed overrides are allowed only in the unpackaged test runner, which
 // cannot download or install. Production discovery is pinned to GitHub.
 const updateTestMode = !app.isPackaged && process.env.NODE_ENV === 'test'
@@ -1324,7 +1326,7 @@ function registerIpc(): void {
     const owner = event.sender.id
     if (!pdfOutputOwners.has(owner)) {
       pdfOutputOwners.add(owner)
-      event.sender.once('destroyed', () => { pdfOutputs.forget(owner); pdfOrganizeAccess.forget(owner); pdfOutputOwners.delete(owner) })
+      event.sender.once('destroyed', () => { pdfOutputs.forget(owner); pdfOrganizeAccess.forget(owner); pdfCompressAccess.forget(owner); pdfOutputOwners.delete(owner) })
     }
     const cancel = () => { pdfTasks.cancel(event.sender.id, jobId) }
     event.sender.once('destroyed', cancel)
@@ -1353,6 +1355,43 @@ function registerIpc(): void {
     const files = await job.execute({ kind: 'inspect', paths: result.filePaths.slice(0, 20) })
     for (const file of files) allowedPdfPaths.add(file.path)
     return files
+  }))
+  ipcMain.handle('pdf:compress-choose', (event, id?: unknown) => withPdfJob(event, id, async job => {
+    assertToolWindowAccess(event.sender, 'pdf')
+    const owner = resolveOwnerWindow(event.sender) ?? mainWindow
+    const options: OpenDialogOptions = { properties: ['openFile', 'multiSelections'], filters: [pdfFileFilter] }
+    const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+    if (result.canceled) return []
+    const paths = [...new Set(result.filePaths)]
+    if (paths.length > pdfCompressLimits.maxFiles) throw Error('Select up to 10 PDF files')
+    const inspection = await job.execute({ kind: 'compress-inspect', paths })
+    return event.sender.isDestroyed() ? [] : pdfCompressAccess.remember(event.sender.id, inspection)
+  }))
+  ipcMain.handle('pdf:compress-forget', (event, token: unknown) => {
+    assertToolWindowAccess(event.sender, 'pdf')
+    if (typeof token !== 'string') throw Error('Invalid PDF source')
+    pdfCompressAccess.forget(event.sender.id, token)
+  })
+  ipcMain.handle('pdf:compress', (event, input: unknown, id?: unknown) => withPdfJob(event, id, async job => {
+    assertToolWindowAccess(event.sender, 'pdf')
+    const { sources, settings } = pdfCompressAccess.authorize(event.sender.id, input)
+    const owner = resolveOwnerWindow(event.sender) ?? mainWindow
+    const options: OpenDialogOptions = { properties: ['openDirectory'], defaultPath: dirname(sources[0].source.path) }
+    const destination = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+    if (destination.canceled || !destination.filePaths[0]) return null
+    if (!(await lstat(destination.filePaths[0])).isDirectory()) throw Error('Choose a regular output directory')
+    const files = planCompressOutputs(sources, destination.filePaths[0])
+    const result = await job.execute({ kind: 'compress', files, settings })
+    if (!event.sender.isDestroyed()) {
+      pdfOutputs.remember(event.sender.id, result.outputs)
+      pdfCompressAccess.rememberResults(event.sender.id, result)
+    }
+    const publicResult: PdfCompressResult = {outputs:result.outputs,items:result.items.map(({outputDigest: _digest, ...rest}) => rest)}
+    return publicResult
+  }))
+  ipcMain.handle('pdf:compress-preview', (event, token: unknown, id?: unknown) => withPdfJob(event, id, job => {
+    assertToolWindowAccess(event.sender, 'pdf')
+    return job.execute({ kind: 'compress-preview', selection: pdfCompressAccess.preview(event.sender.id, token) })
   }))
   ipcMain.handle('pdf:organize-open', (event, id?: unknown) => withPdfJob(event, id, async job => {
     const owner = resolveOwnerWindow(event.sender) ?? mainWindow

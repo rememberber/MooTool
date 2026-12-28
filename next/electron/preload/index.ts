@@ -25,7 +25,7 @@ import type { FuncHistoryRecord, HistoryQuery, SaveFuncHistoryInput } from '../.
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from '../../src/shared/contracts/files'
 import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions, ImageVectorizeResult, PinnedImage, RenameImageAssetInput, SaveImageAssetInput, ScreenCapture, ScreenCaptureOverlayData, ScreenCaptureRect, ScreenCaptureResult } from '../../src/shared/contracts/images'
 import type { DigestAlgorithmId, DigestFileResult, ImageFilePayload, SaveBinaryFileInput } from '../../src/shared/contracts/nativeFiles'
-import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress } from '../../src/shared/contracts/pdf'
+import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress, PdfCompressSourceInfo, PdfCompressRequest, PdfCompressResult, PdfCompressComparison } from '../../src/shared/contracts/pdf'
 import type { JsonVaultFile, JsonVaultListInput, JsonVaultNode, MoveJsonVaultEntryInput, RenameJsonVaultEntryInput, SaveJsonVaultFileInput } from '../../src/shared/contracts/jsonVault'
 import type { RememberVaultFileInput, VaultWorkspace } from '../../src/shared/contracts/vaultWorkspace'
 import type { CreateQuickNoteInput, MoveQuickNoteEntryInput, QuickNoteAttachment, QuickNoteFile, QuickNoteListInput, QuickNoteNode, RenameQuickNoteEntryInput, SaveQuickNoteInput } from '../../src/shared/contracts/quickNote'
@@ -215,6 +215,10 @@ contextBridge.exposeInMainWorld('mootool', {
   onPdfProgress: (callback: (progress: PdfProgress) => void) => subscribe('pdf:progress', callback),
   openPdfOrganizer: (jobId: string): Promise<import('../../src/shared/contracts/pdf').PdfOrganizeDocument | null> => ipcRenderer.invoke('pdf:organize-open', jobId),
   savePdfOrganizer: (request: import('../../src/shared/contracts/pdf').PdfOrganizeRequest, jobId: string): Promise<PdfOperationResult | null> => ipcRenderer.invoke('pdf:organize-save', request, jobId),
+  choosePdfCompressionFiles: (jobId: string): Promise<PdfCompressSourceInfo[]> => ipcRenderer.invoke('pdf:compress-choose', jobId),
+  forgetPdfCompressionFile: (token: string): Promise<void> => ipcRenderer.invoke('pdf:compress-forget', token),
+  compressPdfFiles: (request: PdfCompressRequest, jobId: string): Promise<PdfCompressResult | null> => ipcRenderer.invoke('pdf:compress', request, jobId),
+  previewPdfCompression: (token: string, jobId: string): Promise<PdfCompressComparison> => ipcRenderer.invoke('pdf:compress-preview', token, jobId),
   choosePdfFiles: (jobId?: string): Promise<PdfFileInfo[]> => ipcRenderer.invoke('pdf:choose-files', jobId),
   mergePdfFiles: (sources: PdfMergeSource[], jobId?: string): Promise<PdfOperationResult | null> => ipcRenderer.invoke('pdf:merge', sources, jobId),
   splitPdfFiles: (tasks: PdfSplitTask[], jobId?: string): Promise<PdfOperationResult> => ipcRenderer.invoke('pdf:split', tasks, jobId),

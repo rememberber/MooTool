@@ -70,7 +70,7 @@ export type PdfOrganizeSource = {
 }
 export type PdfOrganizeReadResult = PdfOrganizeSource & { name: string; bytes: Uint8Array }
 
-async function readBoundedPdf(path: string): Promise<Buffer> {
+export async function readBoundedPdf(path: string): Promise<Buffer> {
   ensurePdfPath(path)
   const entry = await lstat(path)
   if (!entry.isFile() || entry.size === 0 || entry.size > pdfOrganizeLimits.maxBytes) {

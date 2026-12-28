@@ -1,18 +1,19 @@
-import { CircleHelp, FilePlus2, Merge, Play, Split, Trash2, Save } from 'lucide-react'
+import { CircleHelp, FilePlus2, Merge, Play, Split, Trash2, Save, FileDown } from 'lucide-react'
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Dialog } from '@/shared/components/Dialog'
 import { ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
-import { isPdfCancellation } from '@/shared/contracts/pdf'
-import type { PdfFileInfo, PdfSplitRule, PdfProgress, PdfOrganizeDocument, PdfOrganizePage } from '@/shared/contracts/pdf'
+import { isPdfCancellation, normalizePdfCompressSettings, pdfCompressLimits } from '@/shared/contracts/pdf'
+import type { PdfFileInfo, PdfSplitRule, PdfProgress, PdfOrganizeDocument, PdfOrganizePage, PdfCompressComparison, PdfCompressItem, PdfCompressSettings } from '@/shared/contracts/pdf'
 import { useToolActions } from '@/shared/hooks/useToolActions'
 import { useDesktopDialog } from '@/shared/feedback/DesktopDialogProvider'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 
+import { PdfCompressPanel, type PdfCompressRow, initialPdfCompressSettings } from './PdfCompressPanel'
 import { PdfOrganizePanel } from './PdfOrganizePanel'
 import { initialPagePlan, changedPlan } from './pdfOrganizePlan'
 import './pdfOrganize.css'
 
-type PdfTab = 'split' | 'merge' | 'organize'
+type PdfTab = 'split' | 'merge' | 'organize' | 'compress'
 type TaskStatus = 'ready' | 'running' | 'done' | 'error' | 'cancelled'
 type SplitRow = PdfFileInfo & { selected: boolean; pageRange: string; rule: PdfSplitRule; customRule: string; status: TaskStatus }
 type MergeRow = PdfFileInfo & { selected: boolean; pages: string; status: TaskStatus }
@@ -28,6 +29,10 @@ export function PdfTool() {
   const [organizePlan, setOrganizePlan] = useState<PdfOrganizePage[]>([])
   const [organizeSelected, setOrganizeSelected] = useState(1)
   const [previewReady, setPreviewReady] = useState<string | null>(null)
+  const [compressRows, setCompressRows] = useState<PdfCompressRow[]>([])
+  const [compressSettings, setCompressSettings] = useState<PdfCompressSettings>(initialPdfCompressSettings)
+  const [compressResults, setCompressResults] = useState<PdfCompressItem[]>([])
+  const [comparison, setComparison] = useState<PdfCompressComparison|null>(null)
   const [busy, setBusy] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [lastOutputs, setLastOutputs] = useState<string[]>([])
@@ -171,32 +176,95 @@ export function PdfTool() {
     } finally { finishJob() }
   }
 
-  const onChoose = () => { void (tab === 'split' ? addSplitFiles() : tab === 'merge' ? addMergeFiles() : openOrganizer()) }
+  async function addCompressFiles(): Promise<void> {
+    if (activeJob.current) return
+    const id=startJob()
+    try {
+      const chosen=await window.mootool.choosePdfCompressionFiles(id)
+      const existing=new Set(compressRows.map(row=>row.token))
+      const additions=chosen.filter(row=>!existing.has(row.token))
+      const slots=pdfCompressLimits.maxFiles-compressRows.length
+      for(const row of additions.slice(slots)) await window.mootool.forgetPdfCompressionFile(row.token)
+      setCompressRows(current=>[...current,...additions.slice(0,slots).map(row=>({...row,selected:!row.issue}))])
+      if(additions.length>slots) setSummary({kind:'error',text:t('pdf.compress.limits')})
+    } catch(error) {
+      setSummary({kind:isPdfCancellation(error)?'cancelled':'error',text:t(isPdfCancellation(error)?'pdf.status.cancelled':'pdf.status.error')})
+      if(!isPdfCancellation(error)) actions.reportError(error)
+    } finally {finishJob()}
+  }
+  function currentCompressSettings(): PdfCompressSettings {
+    // Hidden controls must not prevent using a different valid mode.
+    return normalizePdfCompressSettings({
+      ...initialPdfCompressSettings, mode:compressSettings.mode,
+      ...(compressSettings.mode==='target'?{targetMB:compressSettings.targetMB}:compressSettings.mode==='custom'
+        ?{dpi:compressSettings.dpi,quality:compressSettings.quality}:{})
+    })
+  }
+  let compressInvalid=false
+  try {currentCompressSettings()} catch {compressInvalid=true}
+  async function compressFiles(): Promise<void> {
+    if(activeJob.current||compressInvalid) return
+    const tokens=compressRows.filter(row=>row.selected&&!row.issue).map(row=>row.token)
+    if(!tokens.length) return
+    const id=startJob()
+    setComparison(null)
+    try {
+      const result=await window.mootool.compressPdfFiles({tokens,settings:currentCompressSettings()},id)
+      if(!result) {setSummary({kind:'cancelled',text:t('pdf.status.cancelled')});return}
+      setCompressResults(result.items);setLastOutputs(result.outputs)
+      const failed=result.items.filter(row=>row.status==='error').length
+      setSummary({kind:failed===result.items.length?'error':'done',text:t('pdf.compress.complete',{count:String(result.outputs.length),failed:String(failed)})})
+    } catch(error) {
+      setSummary({kind:isPdfCancellation(error)?'cancelled':'error',text:t(isPdfCancellation(error)?'pdf.status.cancelled':'pdf.status.error')})
+      if(!isPdfCancellation(error)) actions.reportError(error)
+    } finally {finishJob()}
+  }
+  async function removeCompressFile(token:string) {
+    if(activeJob.current) return
+    try {
+      await window.mootool.forgetPdfCompressionFile(token)
+      setCompressRows(current=>current.filter(row=>row.token!==token))
+      setCompressResults(current=>current.filter(row=>row.token!==token))
+    } catch(error) {actions.reportError(error)}
+  }
+  async function previewComparison(token:string): Promise<void> {
+    if(activeJob.current) return
+    const id=startJob()
+    try { setComparison(await window.mootool.previewPdfCompression(token,id)) }
+    catch(error) {if(!isPdfCancellation(error)) actions.reportError(error)}
+    finally {finishJob()}
+  }
+  const onChoose = () => { void (tab === 'split' ? addSplitFiles() : tab === 'merge' ? addMergeFiles() : tab === 'compress' ? addCompressFiles() : openOrganizer()) }
   const canRun = tab === 'split' ? splitRows.some(row => row.selected)
-    : tab === 'merge' ? mergeRows.filter(row => row.selected).length >= 2 : organizePreviewReady
+    : tab === 'merge' ? mergeRows.filter(row => row.selected).length >= 2 : tab === 'compress' ? !compressInvalid && compressRows.some(row=>row.selected&&!row.issue) : organizePreviewReady
 
   return (
     <section className="tool-page p4-tool">
       <ToolPageHeader title={t('pdf.title')} />
       <div className="local-tool-shell pdf-workspace">
-        <ToolTabs tabs={[{ id: 'split', label: t('pdf.tab.split') }, { id: 'merge', label: t('pdf.tab.merge') }, { id: 'organize', label: t('pdf.tab.organize') }]} active={tab} onChange={next => { if (!busy) { setPreviewReady(null); setTab(next) } }} windowDrag actions={<button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.help')} onClick={() => setHelpOpen(true)}><CircleHelp size={15} /></button>} />
+        <ToolTabs tabs={[{ id: 'split', label: t('pdf.tab.split') }, { id: 'merge', label: t('pdf.tab.merge') }, { id: 'organize', label: t('pdf.tab.organize') },{ id:'compress',label:t('pdf.tab.compress') }]} active={tab} onChange={next => { if (!busy) { setPreviewReady(null); setComparison(null); setTab(next) } }} windowDrag actions={<button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.help')} onClick={() => setHelpOpen(true)}><CircleHelp size={15} /></button>} />
         <div className="p4-toolbar">
           <span className="p4-toolbar__spacer" />
-          <button className="dialog-button" type="button" disabled={busy || (tab === 'split' ? splitRows.length >= 20 : tab === 'merge' ? mergeRows.length >= 20 : false)} onClick={onChoose}>
-            <FilePlus2 size={14} />{tab === 'split' ? t('pdf.addTask') : tab === 'merge' ? t('pdf.addFile') : t('pdf.organize.open')}
+          <button className="dialog-button" type="button" disabled={busy || (tab === 'split' ? splitRows.length >= 20 : tab === 'merge' ? mergeRows.length >= 20 : tab === 'compress' ? compressRows.length >= pdfCompressLimits.maxFiles : false)} onClick={onChoose}>
+            <FilePlus2 size={14} />{tab === 'split' ? t('pdf.addTask') : tab === 'merge' || tab === 'compress' ? t('pdf.addFile') : t('pdf.organize.open')}
           </button>
-          <button className="primary-command" type="button" disabled={busy || !canRun} onClick={() => { void (tab === 'split' ? splitFiles() : tab === 'merge' ? mergeFiles() : saveOrganizer()) }}>
-            {tab === 'split' ? <Split size={14} /> : tab === 'merge' ? <Merge size={14} /> : <Save size={14} />}
-            {busy ? t('common.processing') : tab === 'split' ? t('pdf.startSplit') : tab === 'merge' ? t('pdf.startMerge') : t('pdf.organize.save')}
+          <button className="primary-command" type="button" disabled={busy || !canRun} onClick={() => { void (tab === 'split' ? splitFiles() : tab === 'merge' ? mergeFiles() : tab === 'compress' ? compressFiles() : saveOrganizer()) }}>
+            {tab === 'split' ? <Split size={14} /> : tab === 'merge' ? <Merge size={14} /> : tab === 'compress' ? <FileDown size={14}/> : <Save size={14} />}
+            {busy ? t('common.processing') : tab === 'split' ? t('pdf.startSplit') : tab === 'merge' ? t('pdf.startMerge') : tab === 'compress' ? t('pdf.compress.start') : t('pdf.organize.save')}
           </button>
         </div>
         {busy && <div className="pdf-output-strip" role="status">
           <span>{progress ? t(`pdf.phase.${progress.phase}`) : t('common.processing')}</span>
+          {tab==='compress'&&progress?.name&&<span className="pdf-compression-progress-name" title={progress.name}>{progress.name.split(/[\\/]/).at(-1)}</span>}
           {progress && <><progress value={progress.completed} max={Math.max(1, progress.total)} /><span>{progress.completed}/{progress.total}</span></>}
           <button type="button" className="dialog-button" disabled={cancelling || progress?.phase === 'saving'} onClick={() => { void cancelJob() }}>{t(cancelling ? 'pdf.cancelling' : 'common.cancel')}</button>
         </div>}
         {tab === 'split' ? <SplitTable busy={busy} rows={splitRows} setRows={setSplitRows} t={t} onChoose={onChoose} />
           : tab === 'merge' ? <MergeTable busy={busy} rows={mergeRows} setRows={setMergeRows} t={t} onChoose={onChoose} />
+          : tab === 'compress' ? <PdfCompressPanel rows={compressRows} results={compressResults} settings={compressSettings}
+            onSettings={setCompressSettings} onChoose={onChoose} onSelected={(token,selected)=>setCompressRows(current=>current.map(row=>row.token===token?{...row,selected}:row))}
+            onRemove={token=>{void removeCompressFile(token)}} onCompare={token=>{void previewComparison(token)}} busy={busy} comparison={comparison}
+            closeComparison={()=>setComparison(null)} error={compressInvalid}/>
           : <PdfOrganizePanel source={organizeSource} plan={organizePlan} selected={organizeSelected} setPlan={setOrganizePlan} setSelected={setOrganizeSelected}
             onPreviewReady={setPreviewReady} onOpen={onChoose} busy={busy} />}
         {summary && <p className={`pdf-operation-summary pdf-status--${summary.kind}`} role={summary.kind === 'error' ? 'alert' : 'status'}>{summary.text}</p>}
@@ -209,7 +277,7 @@ export function PdfTool() {
           </div>
         </div>)}</div>
       </div>
-      <Dialog title={tab === 'split' ? t('pdf.helpSplitTitle') : tab === 'merge' ? t('pdf.helpMergeTitle') : t('pdf.organize.help')} open={helpOpen} width={620} onClose={() => setHelpOpen(false)}><div className="pdf-help">{(tab === 'split' ? ['pdf.help.split1', 'pdf.help.split2', 'pdf.help.split3', 'pdf.help.split4'] : tab === 'merge' ? ['pdf.help.merge1', 'pdf.help.merge2', 'pdf.help.merge3'] : ['pdf.organize.note', 'pdf.organize.limits']).map((key) => <p key={key}>{t(key as 'pdf.help.split1')}</p>)}</div></Dialog>
+      <Dialog title={tab === 'split' ? t('pdf.helpSplitTitle') : tab === 'merge' ? t('pdf.helpMergeTitle') : tab === 'compress' ? t('pdf.tab.compress') : t('pdf.organize.help')} open={helpOpen} width={620} onClose={() => setHelpOpen(false)}><div className="pdf-help">{(tab === 'split' ? ['pdf.help.split1', 'pdf.help.split2', 'pdf.help.split3', 'pdf.help.split4'] : tab === 'merge' ? ['pdf.help.merge1', 'pdf.help.merge2', 'pdf.help.merge3'] : tab === 'compress' ? ['pdf.compress.note','pdf.compress.limits','pdf.compress.boundary','pdf.compress.detail.target','pdf.compress.review'] : ['pdf.organize.note', 'pdf.organize.limits']).map((key) => <p key={key}>{t(key as 'pdf.help.split1')}</p>)}</div></Dialog>
     </section>
   )
 }

@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { join } from 'node:path'
 import { inspectPdf, mergePdfs, splitPdfs, organizePdf, readPdfForOrganize, type PdfProcessingOptions } from './pdfService'
+import { inspectCompressSources, compressPdfBatch, readCompressComparison } from './pdfCompressService'
 import type { PdfWorkerTask } from './pdfTaskService'
 
 const { task, directory } = workerData as { task: PdfWorkerTask; directory: string }
@@ -14,6 +15,9 @@ const options: PdfProcessingOptions = {
   onProgress: progress => parentPort?.postMessage({ type: 'progress', progress })
 }
 async function run() {
+  if (task.kind === 'compress-inspect') return inspectCompressSources(task.paths, options)
+  if (task.kind === 'compress-preview') return readCompressComparison(task.selection)
+  if (task.kind === 'compress') return compressPdfBatch(task.files, task.settings, options)
   if (task.kind === 'inspect') {
     const files = []
     for (const path of task.paths) {
@@ -31,5 +35,5 @@ async function run() {
   if (task.kind === 'organize') return organizePdf(task.source, task.pages, task.outputPath, options)
   return task.kind === 'merge' ? mergePdfs(task.sources, task.outputPath, options) : splitPdfs(task.tasks, options)
 }
-void run().then(result => parentPort?.postMessage({ type: 'done', result, staged }))
+void run().then(result => parentPort?.postMessage({ type: 'done', result, staged: task.kind === 'compress' && 'outputs' in result ? staged.filter(item=>result.outputs.includes(item.path)) : staged }))
   .catch(error => parentPort?.postMessage({ type: 'error', error: error instanceof Error ? error.message : String(error) }))

@@ -13,7 +13,7 @@ import type { FuncHistoryRecord, HistoryQuery, SaveFuncHistoryInput } from './sr
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from './src/shared/contracts/files'
 import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions, ImageVectorizeResult, PinnedImage, RenameImageAssetInput, SaveImageAssetInput, ScreenCapture, ScreenCaptureOverlayData, ScreenCaptureRect, ScreenCaptureResult } from './src/shared/contracts/images'
 import type { DigestAlgorithmId, DigestFileResult, ImageFilePayload, SaveBinaryFileInput } from './src/shared/contracts/nativeFiles'
-import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress, PdfOrganizeDocument, PdfOrganizeRequest } from './src/shared/contracts/pdf'
+import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress, PdfOrganizeDocument, PdfOrganizeRequest, PdfCompressSourceInfo, PdfCompressRequest, PdfCompressResult, PdfCompressComparison } from './src/shared/contracts/pdf'
 import type { JsonVaultFile, JsonVaultListInput, JsonVaultNode, MoveJsonVaultEntryInput, RenameJsonVaultEntryInput, SaveJsonVaultFileInput } from './src/shared/contracts/jsonVault'
 import type { RememberVaultFileInput, VaultWorkspace } from './src/shared/contracts/vaultWorkspace'
 import type { CreateQuickNoteInput, MoveQuickNoteEntryInput, QuickNoteAttachment, QuickNoteFile, QuickNoteListInput, QuickNoteNode, RenameQuickNoteEntryInput, SaveQuickNoteInput } from './src/shared/contracts/quickNote'
@@ -186,6 +186,10 @@ declare global {
       onPdfProgress: (callback: (progress: PdfProgress) => void) => () => void
       openPdfOrganizer: (jobId: string) => Promise<PdfOrganizeDocument | null>
       savePdfOrganizer: (request: PdfOrganizeRequest, jobId: string) => Promise<PdfOperationResult | null>
+      choosePdfCompressionFiles: (jobId: string) => Promise<PdfCompressSourceInfo[]>
+      forgetPdfCompressionFile: (token: string) => Promise<void>
+      compressPdfFiles: (request: PdfCompressRequest, jobId: string) => Promise<PdfCompressResult | null>
+      previewPdfCompression: (token: string, jobId: string) => Promise<PdfCompressComparison>
       choosePdfFiles: (jobId?: string) => Promise<PdfFileInfo[]>
       mergePdfFiles: (sources: PdfMergeSource[], jobId?: string) => Promise<PdfOperationResult | null>
       splitPdfFiles: (tasks: PdfSplitTask[], jobId?: string) => Promise<PdfOperationResult>
