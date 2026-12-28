@@ -7,13 +7,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_controller.dart';
-import '../../core/editor/find_replace.dart';
+import '../local/editor_find_panel.dart';
 import '../../core/storage/document_vault.dart';
 import '../../design/theme.dart';
 import '../../design/quiet_canvas.dart';
 import '../../design/surfaces.dart';
 import '../../design/studio.dart';
 import '../../design/widgets.dart';
+import '../local/vault_git_dialog.dart';
 import 'json_engine.dart';
 
 class JsonToolPage extends StatelessWidget {
@@ -281,109 +282,35 @@ class JsonToolPage extends StatelessWidget {
 
   Widget _findBar(tokens) {
     final session = controller.json;
-    final matches = findAllMatches(
-        session.document.text, session.findQuery, session.findOptions);
-    return Material(
-      color: tokens.toolbar,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-        child: Wrap(
-            spacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 180,
-                child: BoundTextField(
-                  key: ValueKey('json-find-${session.documentId}'),
-                  value: session.findQuery,
-                  decoration: InputDecoration(
-                      isDense: true,
-                      labelText: controller.t('findReplace.find')),
-                  onChanged: (value) {
-                    session.findQuery = value;
-                    controller.refresh();
-                  },
-                ),
-              ),
-              SizedBox(
-                width: 160,
-                child: BoundTextField(
-                  key: ValueKey('json-replace-${session.documentId}'),
-                  value: session.replaceText,
-                  decoration: InputDecoration(
-                      isDense: true,
-                      labelText: controller.t('findReplace.replace')),
-                  onChanged: (value) => session.replaceText = value,
-                ),
-              ),
-              FilterChip(
-                  label: Text(controller.t('findReplace.matchCase')),
-                  selected: session.findOptions.matchCase,
-                  onSelected: (value) {
-                    session.findOptions =
-                        session.findOptions.copyWith(matchCase: value);
-                    controller.refresh();
-                  }),
-              FilterChip(
-                  label: Text(controller.t('findReplace.wholeWord')),
-                  selected: session.findOptions.wholeWord,
-                  onSelected: (value) {
-                    session.findOptions =
-                        session.findOptions.copyWith(wholeWord: value);
-                    controller.refresh();
-                  }),
-              FilterChip(
-                  label: Text(controller.t('findReplace.regex')),
-                  selected: session.findOptions.regex,
-                  onSelected: (value) {
-                    session.findOptions =
-                        session.findOptions.copyWith(regex: value);
-                    controller.refresh();
-                  }),
-              Text(
-                  '${controller.t('findReplace.foundPrefix')} ${matches.length}'),
-              CompactButton(
-                  label: controller.t('findReplace.next'),
-                  onPressed: () {
-                    final match = findNextMatch(
-                        session.document.text,
-                        session.findQuery,
-                        session.findOptions,
-                        session.document.selectionEnd,
-                        forward: true);
-                    if (match != null)
-                      session.document
-                          .restoreView(start: match.start, end: match.end);
-                    controller.refresh();
-                  }),
-              CompactButton(
-                  label: controller.t('findReplace.replace'),
-                  onPressed: () {
-                    final range = session.document.selection;
-                    final result = replaceCurrentMatch(
-                        content: session.document.text,
-                        query: session.findQuery,
-                        replaceWith: session.replaceText,
-                        options: session.findOptions,
-                        selection: FindMatch(range.start, range.end));
-                    if (result.replaced)
-                      controller.setJsonText(result.content,
-                          selectionStart: result.match?.start,
-                          selectionEnd: result.match?.end);
-                  }),
-              CompactButton(
-                  label: controller.t('findReplace.replaceAll'),
-                  onPressed: () {
-                    final result = replaceAllMatches(
-                        session.document.text,
-                        session.findQuery,
-                        session.replaceText,
-                        session.findOptions);
-                    controller.setJsonText(result.content);
-                  }),
-            ]),
-      ),
-    );
+    return EditorFindPanel(
+        document: session.document,
+        identity: session.documentId,
+        language: controller.settings.language,
+        query: session.findQuery,
+        replacement: session.replaceText,
+        options: session.findOptions,
+        onQuery: (v) {
+          session.findQuery = v;
+          controller.scheduleSave();
+          controller.refresh();
+        },
+        onReplacement: (v) {
+          session.replaceText = v;
+          controller.scheduleSave();
+          controller.refresh();
+        },
+        onOptions: (v) {
+          session.findOptions = v;
+          controller.scheduleSave();
+          controller.refresh();
+        },
+        onSelected: (start, end) {
+          session.document.restoreView(start: start, end: end);
+          controller.scheduleSave();
+          controller.refresh();
+        },
+        onApplied: (value, start, end) => controller.setJsonText(value,
+            selectionStart: start, selectionEnd: end));
   }
 
   Widget _vault(tokens, bool compact) =>
@@ -429,6 +356,11 @@ class JsonToolPage extends StatelessWidget {
             CompactButton(
                 label: controller.t('json.vault.save'),
                 onPressed: controller.saveJsonDocument),
+            CompactButton(
+                label: 'Git',
+                icon: Icons.account_tree_outlined,
+                onPressed: () =>
+                    showVaultGit(context, controller, note: false)),
           ]),
           Expanded(
             child: nodes.isEmpty
@@ -582,7 +514,6 @@ class JsonToolPage extends StatelessWidget {
           Wrap(spacing: 6, children: [
             CompactButton(
                 label: controller.t('json.path.query'),
-                primary: true,
                 onPressed: controller.queryJsonPath),
             CompactButton(
                 label: controller.t('json.path.pick'),
@@ -631,7 +562,6 @@ class JsonToolPage extends StatelessWidget {
               }),
           CompactButton(
               label: controller.t('json.format.apply'),
-              primary: true,
               onPressed: () => controller.previewJson(advanced: true)),
           const SizedBox(height: 16),
           Text(controller.t('json.panel.convert'),

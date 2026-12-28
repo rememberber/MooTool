@@ -99,6 +99,24 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
         selectionChanged) {
       _syncFromDocument();
     }
+    if (selectionChanged && !changedDocument) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        EditableTextState? state;
+        void find(Element child) {
+          if (child is StatefulElement && child.state is EditableTextState) {
+            state = child.state as EditableTextState;
+            return;
+          }
+          child.visitChildren(find);
+        }
+
+        _fieldKey.currentContext?.visitChildElements(find);
+        state?.bringIntoView(TextPosition(
+            offset: widget.document.selectionEnd
+                .clamp(0, widget.document.text.length)));
+      });
+    }
     if (changedDocument || oldWidget.wrap != widget.wrap) {
       final x = widget.document.scrollX, y = widget.document.scrollY;
       WidgetsBinding.instance.addPostFrameCallback((_) {

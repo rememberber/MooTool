@@ -54,6 +54,8 @@ List<FindMatch> findAllMatches(
   final matches = <FindMatch>[];
   for (final match in expression.allMatches(content)) {
     if (match.start == match.end) continue;
+    if (matches.length >= 100000)
+      throw const FormatException('Search exceeds 100,000 matches');
     matches.add(FindMatch(match.start, match.end));
   }
   return matches;
@@ -118,38 +120,51 @@ ReplaceCurrentResult replaceCurrentMatch({
         content: content, nextFrom: selection?.end ?? 0, replaced: false);
   final replacement =
       options.regex ? _expandRegexReplacement(replaceWith) : replaceWith;
-  if (selection != null && selection.end > selection.start) {
-    final selected = content.substring(selection.start, selection.end);
-    final selectedMatches = findAllMatches(selected, query, options);
-    final exact = selectedMatches.length == 1 &&
-        selectedMatches.first.start == 0 &&
-        selectedMatches.first.end == selected.length;
-    if (exact) {
-      final replacedSlice = selected.replaceFirst(expression, replacement);
-      return ReplaceCurrentResult(
-        content:
-            '${content.substring(0, selection.start)}$replacedSlice${content.substring(selection.end)}',
-        nextFrom: selection.start + replacedSlice.length,
-        replaced: true,
-        match:
-            FindMatch(selection.start, selection.start + replacedSlice.length),
-      );
-    }
-  }
-  final from = selection?.end ?? 0;
-  final match = findNextMatch(content, query, options, from, forward: true);
-  if (match == null)
+  final matches = expression
+      .allMatches(content)
+      .where((m) => m.start != m.end)
+      .take(100001)
+      .toList();
+  if (matches.length > 100000)
+    throw const FormatException('Search exceeds 100,000 matches');
+  if (matches.isEmpty)
     return ReplaceCurrentResult(
-        content: content, nextFrom: from, replaced: false);
-  final slice = content.substring(match.start, match.end);
-  final replacedSlice = slice.replaceFirst(expression, replacement);
+        content: content, nextFrom: selection?.end ?? 0, replaced: false);
+  final match = matches.cast<RegExpMatch?>().firstWhere(
+      (m) =>
+          selection != null &&
+          m!.start == selection.start &&
+          m.end == selection.end,
+      orElse: () => matches.cast<RegExpMatch?>().firstWhere(
+          (m) => m!.start >= (selection?.end ?? 0),
+          orElse: () => matches.first))!;
+  final replaced = _replacementFor(match, replacement, options.regex);
+  if (content.length - match.end + match.start + replaced.length >
+      8 * 1024 * 1024)
+    throw const FormatException('Replacement exceeds safe text size');
   return ReplaceCurrentResult(
-    content:
-        '${content.substring(0, match.start)}$replacedSlice${content.substring(match.end)}',
-    nextFrom: match.start + replacedSlice.length,
-    replaced: true,
-    match: FindMatch(match.start, match.start + replacedSlice.length),
-  );
+      content:
+          '${content.substring(0, match.start)}$replaced${content.substring(match.end)}',
+      nextFrom: match.start + replaced.length,
+      replaced: true,
+      match: FindMatch(match.start, match.start + replaced.length));
+}
+
+String _replacementFor(RegExpMatch match, String replacement, bool regex) {
+  if (!regex) return replacement;
+  return replacement.replaceAllMapped(
+      RegExp(r'\$\$|\$\{([A-Za-z_]\w*)\}|\$(\d{1,2})'), (token) {
+    if (token[0] == r'$$') return r'$';
+    if (token[1] != null) {
+      try {
+        return match.namedGroup(token[1]!) ?? '';
+      } catch (_) {
+        return token[0]!;
+      }
+    }
+    final group = int.parse(token[2]!);
+    return group <= match.groupCount ? match.group(group) ?? '' : token[0]!;
+  });
 }
 
 ({String content, int count}) replaceAllMatches(String content, String query,
@@ -158,11 +173,25 @@ ReplaceCurrentResult replaceCurrentMatch({
   if (expression == null) return (content: content, count: 0);
   final replacement =
       options.regex ? _expandRegexReplacement(replaceWith) : replaceWith;
-  var count = 0;
-  final next = content.replaceAllMapped(expression, (match) {
-    if (match[0]!.isEmpty) return match[0]!;
-    count += 1;
-    return replacement;
-  });
-  return (content: next, count: count);
+  var count = 0, last = 0;
+  final output = StringBuffer();
+  for (final match in expression.allMatches(content)) {
+    if (match.start == match.end) continue;
+    if (++count > 100000)
+      throw const FormatException('Search exceeds 100,000 matches');
+    final text = _replacementFor(match, replacement, options.regex);
+    if (output.length +
+            match.start -
+            last +
+            text.length +
+            content.length -
+            match.end >
+        8 * 1024 * 1024)
+      throw const FormatException('Replacement exceeds safe text size');
+    output.write(content.substring(last, match.start));
+    output.write(text);
+    last = match.end;
+  }
+  output.write(content.substring(last));
+  return (content: output.toString(), count: count);
 }

@@ -19,6 +19,9 @@ class L10n {
 }
 
 const _zh = {
+  'settings.restoreConfirm':
+      '恢复将替换备份中包含的应用数据。当前数据会保留在本机恢复目录；密钥及 Git 元数据不从备份恢复。是否继续？',
+  'settings.restoreRecovery': '恢复前的数据保留在：',
   'app.nav.tools': '工具导航',
   'app.nav.home': '主页',
   'app.nav.quickNote': '随手记',
@@ -487,6 +490,9 @@ const _zh = {
 };
 
 const _en = {
+  'settings.restoreConfirm':
+      'Restore will replace included app data. Current data is retained in a local recovery folder; secrets and Git metadata are not restored from the backup. Continue?',
+  'settings.restoreRecovery': 'Previous data retained at:',
   'json.vault.duplicate': 'Duplicate snippet',
   'json.history.restore': 'Restore this history input to the current editor?',
   'app.nav.home': 'Home',
@@ -884,6 +890,9 @@ const _en = {
 };
 
 const _ja = {
+  'settings.restoreConfirm':
+      'バックアップに含まれるアプリデータを置き換えます。現在のデータはローカル復旧フォルダに保持され、秘密情報と Git メタデータは復元しません。続行しますか？',
+  'settings.restoreRecovery': '復元前のデータ：',
   'json.vault.duplicate': 'スニペットを複製',
   'json.history.restore': '履歴の入力を現在のエディタに復元しますか？',
   'note.vault.duplicate': 'ノートを複製',

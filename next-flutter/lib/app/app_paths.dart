@@ -60,12 +60,18 @@ class AppPaths {
       updatesDir,
       databaseDir,
       workspaceDir,
+      Directory(p.join(dataRoot.path, 'vaults')),
       jsonVaultDir,
       noteVaultDir,
       imagesDir,
       importsDir,
       migrationsDir,
     ]) {
+      final kind =
+          await FileSystemEntity.type(directory.path, followLinks: false);
+      if (kind != FileSystemEntityType.notFound &&
+          kind != FileSystemEntityType.directory)
+        throw StateError('Local data directory is linked or not a directory');
       await directory.create(recursive: true);
       if (!Platform.isWindows) {
         await Process.run('chmod', ['700', directory.path]);

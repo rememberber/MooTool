@@ -22,6 +22,7 @@ import '../core/storage/atomic_file.dart';
 import '../core/storage/document_vault.dart';
 import '../core/storage/secret_store.dart';
 import '../core/storage/snapshot_backup.dart';
+import '../core/storage/vault_mirror.dart';
 import '../core/window/session_transfer.dart';
 import '../features/hardware/system_info.dart';
 import '../features/host/host_session.dart';
@@ -269,6 +270,7 @@ class AppController extends ChangeNotifier {
   int screenshotCropTop = 0;
   int screenshotCropWidth = 0;
   int screenshotCropHeight = 0;
+  late final VaultMirror mirror = VaultMirror(paths);
   late final NoteAttachmentStore attachments =
       NoteAttachmentStore(paths.noteVaultDir);
   DocumentVault vault = DocumentVault();
@@ -351,7 +353,20 @@ class AppController extends ChangeNotifier {
     }
     try {
       final workspace = await readJsonObject(paths.workspaceFile);
-      if (workspace != null) _restoreWorkspace(workspace);
+      if (workspace != null) {
+        _restoreWorkspace(workspace);
+        try {
+          await mirror.adoptKnown({
+            for (final file in vault.documents)
+              if (file.toolId == 'quickNote')
+                'vaults/quick-note/${file.id}.md': _notePacked(file)
+              else if (file.toolId == 'json')
+                'vaults/json/files/${file.id}.json': file.content
+          });
+        } catch (error) {
+          dataNotice = error.toString();
+        }
+      }
     } on CorruptStoreException catch (error) {
       storeError = error.toString();
       _pauseAutosave = true;
@@ -368,13 +383,20 @@ class AppController extends ChangeNotifier {
 
   void _restoreWorkspace(Map<String, Object?> workspace) {
     _jsonEditors.clear();
+    drafts.clear();
+    locals.clear();
+    favorites.clear();
+    vault = DocumentVault();
+    jsonVaultPrefs = VaultPreferences();
+    noteVaultPrefs = VaultPreferences();
     activeToolId = workspace['activeToolId'] as String? ?? 'mootool';
     recentToolIds = [...?workspace['recentToolIds'] as List?];
     sidebarCollapsed = workspace['sidebarCollapsed'] as bool? ?? false;
-    if (workspace['json'] is Map)
-      json.restore(Map<String, Object?>.from(workspace['json'] as Map));
-    if (workspace['note'] is Map)
-      note.restore(Map<String, Object?>.from(workspace['note'] as Map));
+    json.restore(Map<String, Object?>.from(
+        workspace['json'] is Map ? workspace['json'] as Map : {}));
+    note.restore(Map<String, Object?>.from(
+        workspace['note'] is Map ? workspace['note'] as Map : {}));
+    note.document.resetHistory();
     if (workspace['http'] is Map)
       http.restore(Map<String, Object?>.from(workspace['http'] as Map));
     if (workspace['host'] is Map)
@@ -1428,43 +1450,13 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _writeNoteFile(VaultDocument file) async {
-    if (file.id == '.' ||
-        file.id == '..' ||
-        !RegExp(r'^[A-Za-z0-9._-]{1,128}$').hasMatch(file.id)) {
-      throw const FormatException('Invalid local note identifier');
-    }
-    await paths.noteVaultDir.create(recursive: true);
-    if (await FileSystemEntity.type(paths.noteVaultDir.path,
-            followLinks: false) !=
-        FileSystemEntityType.directory) {
-      throw const FormatException(
-          'Local note vault is not a regular directory');
-    }
-    final target = File('${paths.noteVaultDir.path}/${file.id}.md');
-    for (final path in [
-      target.path,
-      '${target.path}.prev',
-      '${target.path}.tmp.$pid'
-    ]) {
-      final type = await FileSystemEntity.type(path, followLinks: false);
-      if (type != FileSystemEntityType.notFound &&
-          type != FileSystemEntityType.file) {
-        throw const FormatException(
-            'Local note destination is not a regular file');
-      }
-    }
-    final packed = serializeNoteDocument(NoteDocument(
-      metadata: NoteMetadata.fromJson({
-        ...file.metadata,
-        'title': file.title,
-      }),
+  String _notePacked(VaultDocument file) => serializeNoteDocument(NoteDocument(
+      metadata: NoteMetadata.fromJson({...file.metadata, 'title': file.title}),
       body: file.content.startsWith('---\n')
           ? parseNoteDocument(file.content).body
-          : file.content,
-    ));
-    await writeAtomicFile(target, packed);
-  }
+          : file.content));
+  Future<void> _writeNoteFile(VaultDocument file) =>
+      mirror.write('vaults/quick-note/${file.id}.md', _notePacked(file));
 
   Future<void> _exportNoteFile(VaultDocument file) {
     final run =
@@ -1881,30 +1873,54 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool dataOperationBusy = false;
+  String? lastRecoveryPath;
   Future<void> createBackup() async {
+    if (dataOperationBusy) return;
+    dataOperationBusy = true;
+    dataNotice = '';
+    notifyListeners();
     try {
+      await persist();
       final dest = await SnapshotBackup.create(paths);
       lastBackupPath = dest.path;
       dataNotice = t('settings.backupDone');
     } catch (error) {
       dataNotice = error.toString();
+    } finally {
+      dataOperationBusy = false;
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   Future<void> restoreBackup(Directory snapshot) async {
-    _pauseAutosave = true;
+    if (dataOperationBusy) return;
+    dataOperationBusy = true;
+    lastRecoveryPath = null;
+    dataNotice = '';
+    notifyListeners();
     try {
+      await persist();
+      _pauseAutosave = true;
       await _writeQueue.catchError((_) {});
-      await SnapshotBackup.restore(snapshot, paths);
+      final before = jsonEncode(_workspaceJson());
+      final settingsBefore = jsonEncode(settings.toJson());
+      final recovery = await SnapshotBackup.restore(snapshot, paths,
+          allowPublish: () =>
+              jsonEncode(_workspaceJson()) == before &&
+              jsonEncode(settings.toJson()) == settingsBefore);
+      lastRecoveryPath = recovery.path;
       await _hydrateFromDisk();
       dataNotice = t('settings.restoreDone');
       _pauseAutosave = storeError != null;
     } catch (error) {
       dataNotice = error.toString();
-      _pauseAutosave = false;
+      _pauseAutosave = storeError != null;
+      if (!_pauseAutosave) scheduleSave();
+    } finally {
+      dataOperationBusy = false;
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   Future<void> captureScreenshotToLibrary() async {
@@ -2262,7 +2278,11 @@ class AppController extends ChangeNotifier {
   Future<void> commitJsonGit(String message) async {
     await persist();
     await _exportVaultFiles();
-    await git.commitAll(paths.jsonVaultDir, message);
+    final owned = [
+      for (final file in vault.documents.where((item) => item.toolId == 'json'))
+        'files/${file.id}.json'
+    ];
+    await git.commitAll(paths.jsonVaultDir, message, paths: owned);
     notifyListeners();
   }
 
@@ -2370,7 +2390,18 @@ class AppController extends ChangeNotifier {
   Future<void> commitNoteGit(String message) async {
     await persist();
     await _exportNoteFiles();
-    await git.commitAll(paths.noteVaultDir, message);
+    final owned = <String>[];
+    for (final file
+        in vault.documents.where((item) => item.toolId == 'quickNote')) {
+      owned.add('${file.id}.md');
+      for (final match in RegExp(r'!\[[^\]]*\]\((attachments/[^)]+)\)')
+          .allMatches(file.content)) {
+        final path = attachments.resolve(file.id, match[1]!);
+        if (path != null)
+          owned.add('attachments/${file.id}/${path.uri.pathSegments.last}');
+      }
+    }
+    await git.commitAll(paths.noteVaultDir, message, paths: owned);
     notifyListeners();
   }
 
@@ -2382,11 +2413,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _exportVaultFiles() async {
-    final root = Directory('${paths.jsonVaultDir.path}/files');
-    await root.create(recursive: true);
     for (final file in vault.documents.where((item) => item.toolId == 'json')) {
-      final target = File('${root.path}/${file.id}.json');
-      await writeAtomicFile(target, file.content);
+      await mirror.write('vaults/json/files/${file.id}.json', file.content);
     }
   }
 

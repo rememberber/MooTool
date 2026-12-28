@@ -211,7 +211,7 @@ class SettingsPage extends StatelessWidget {
                                                   'layout' => _layout(),
                                                   'editor' => _editor(),
                                                   'network' => _network(),
-                                                  'data' => _data(),
+                                                  'data' => _data(context),
                                                   'vault' => _vault(),
                                                   'runtime' => _runtime(),
                                                   'tools' => _tools(),
@@ -619,7 +619,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _data() {
+  Widget _data(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -634,15 +634,38 @@ class SettingsPage extends StatelessWidget {
           children: [
             CompactButton(
               label: controller.t('settings.backup'),
-              onPressed: () => controller.createBackup(),
+              onPressed:
+                  controller.dataOperationBusy ? null : controller.createBackup,
             ),
             CompactButton(
               label: controller.t('settings.restore'),
-              onPressed: () async {
-                final directory = await getDirectoryPath();
-                if (directory == null) return;
-                await controller.restoreBackup(Directory(directory));
-              },
+              onPressed: controller.dataOperationBusy
+                  ? null
+                  : () async {
+                      final directory = await getDirectoryPath();
+                      if (directory == null || !context.mounted) return;
+                      final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                                title: Text(controller.t('settings.restore')),
+                                content: Text(
+                                    controller.t('settings.restoreConfirm')),
+                                actions: [
+                                  TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(false),
+                                      child:
+                                          Text(controller.t('common.cancel'))),
+                                  FilledButton(
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(true),
+                                      child:
+                                          Text(controller.t('common.confirm'))),
+                                ],
+                              ));
+                      if (confirmed == true)
+                        await controller.restoreBackup(Directory(directory));
+                    },
             ),
           ],
         ),
@@ -654,6 +677,14 @@ class SettingsPage extends StatelessWidget {
               style: const TextStyle(fontSize: 12),
             ),
           ),
+        if (controller.dataOperationBusy)
+          const LinearProgressIndicator(minHeight: 2),
+        if (controller.lastRecoveryPath != null)
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SelectableText(
+                  '${controller.t('settings.restoreRecovery')}\n${controller.lastRecoveryPath}',
+                  style: const TextStyle(fontSize: 12))),
         if (controller.dataNotice.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -687,15 +718,20 @@ class SettingsPage extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           title: Text(controller.t('settings.gitAutoCommit')),
           value: controller.settings.gitAutoCommit,
-          onChanged: (value) =>
-              _set(() => controller.settings.gitAutoCommit = value),
+          subtitle: Text(studioText(controller.settings.language, '当前仅支持显式本地提交',
+              'Explicit local commits only for now', '現在は明示的なローカルコミットのみ')),
+          onChanged: null,
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(controller.t('settings.gitAutoPull')),
           value: controller.settings.gitAutoPull,
-          onChanged: (value) =>
-              _set(() => controller.settings.gitAutoPull = value),
+          subtitle: Text(studioText(
+              controller.settings.language,
+              '远程自动拉取等待可信凭据与同步机制',
+              'Remote automation is pending credential and sync verification',
+              'リモート自動取得は今後の検証待ち')),
+          onChanged: null,
         ),
       ],
     );
