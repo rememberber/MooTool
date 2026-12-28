@@ -4,16 +4,18 @@
 
 A lightweight desktop developer toolbox, built with Tauri 2, Rust, React and TypeScript. Includes 27 tools, English, Simplified Chinese and Japanese, and installs, stores data and updates independently from Classic and Electron.
 
-## Stable 1.1.0
+## Stable 1.1.1
 
-[Release 1.1.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.1.0) · [Trilingual release notes](release-notes/1.1.0.md)
+**1.1.1 fix:** macOS Quick Notes now select the entire long document with Command+A, including content beyond the visible area. Copy, cut and replace operate on that full selection.
+
+[Release 1.1.1](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.1.1) · [Trilingual release notes](release-notes/1.1.1.md)
 
 | Platform | Installer / download | Installation |
 | --- | --- | --- |
-| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-mac-arm64.dmg) | Open DMG and drag app to Applications |
-| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-mac-x64.dmg) | Open DMG and drag app to Applications |
-| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-win-x64-setup.exe) | Run installer; portable EXE/ZIP if preferred |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-linux-x64.AppImage) | Install with package manager; portable archive if preferred |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-mac-arm64.dmg) | Open DMG and drag app to Applications |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-mac-x64.dmg) | Open DMG and drag app to Applications |
+| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-win-x64-setup.exe) | Run installer; portable EXE/ZIP if preferred |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-linux-x64.AppImage) | Install with package manager; portable archive if preferred |
 
 Install the matching OS and architecture package. Linux AppImage needs execute permission. Ordinary tools do not require installing Node.js or Rust separately; external runtimes/AI have specific requirements. macOS uses ad-hoc signing without Apple notarization; Windows has no Authenticode signing. Obtain the official package and follow OS security prompts. No need to disable system protections.
 

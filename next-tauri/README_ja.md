@@ -4,16 +4,18 @@
 
 Tauri 2、Rust、React、TypeScript を用いた軽量開発者向けデスクトップツールセット。27 種類のツール、簡体中文・英語・日本語に対応し、Classic / Electron とは独立してインストール、データ保存、更新を行います。
 
-## 安定版 1.1.0
+## 安定版 1.1.1
 
-[1.1.0 リリース](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.1.0) · [3言語のリリースノート](release-notes/1.1.0.md)
+**1.1.1 修正：** macOS のクイックノートで Command+A を押すと表示範囲外を含む文書全体を選択し、コピー・切り取り・置換できます。
+
+[1.1.1 リリース](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.1.1) · [3言語のリリースノート](release-notes/1.1.1.md)
 
 | プラットフォーム | インストーラー / ダウンロード | インストール方法 |
 | --- | --- | --- |
-| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-mac-arm64.dmg) | DMG を開き、アプリを「アプリケーション」へドラッグ |
-| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-mac-x64.dmg) | DMG を開き、アプリを「アプリケーション」へドラッグ |
-| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-win-x64-setup.exe) | インストーラーを実行。必要に応じてポータブル版 |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-linux-x64.AppImage) | パッケージマネージャーでインストール。必要に応じてポータブル版 |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-mac-arm64.dmg) | DMG を開き、アプリを「アプリケーション」へドラッグ |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-mac-x64.dmg) | DMG を開き、アプリを「アプリケーション」へドラッグ |
+| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-win-x64-setup.exe) | インストーラーを実行。必要に応じてポータブル版 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.1/MooTool-Next-Tauri-1.1.1-linux-x64.AppImage) | パッケージマネージャーでインストール。必要に応じてポータブル版 |
 
 OS/CPU に合うパッケージを選んでください。Linux AppImage には実行権限が必要です。通常ツールの利用に Node.js や Rust は不要ですが、外部ランタイムや AI 連携は個別要件があります。macOS は ad-hoc 署名で Apple 公証なし、Windows は Authenticode 署名なしです。公式配布元を確認し、通常の OS セキュリティ通知に従ってください。
 

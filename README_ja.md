@@ -16,7 +16,7 @@
 | **Classic (Java)** | 保守を継続する従来の Java / Swing 版。慣れ親しんだ Classic の UI とタブを維持。 | [ダウンロード 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) | [インストール、機能、更新](README_CLASSIC_ja.md) |
 | **Next Tauri** | 軽量な Tauri 2 / Rust 版。27 種類のツール、独立ウィンドウ、ノートと JSON の Git ワークフロー。 | 安定版：[ダウンロード 1.1.1](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.1.1) | [インストール、機能、更新](next-tauri/README_ja.md) |
 
-Electron 1.5.1 / Classic 2.0.1 / Tauri 1.1.0 の Apple Silicon DMG のサイズは **Electron 約 128 MiB、Classic 約 122 MiB、Tauri 約 19 MiB** です。圧縮インストーラーのサイズであり、インストール後の容量やメモリ使用量ではありません。Windows/Linux はパッケージ形式が異なります。推奨主力版は Electron、より小さいインストーラーを望む場合は Tauri が選べます。
+Electron 1.5.1 / Classic 2.0.1 / Tauri 1.1.1 の Apple Silicon DMG のサイズは **Electron 約 128 MiB、Classic 約 122 MiB、Tauri 約 19 MiB** です。圧縮インストーラーのサイズであり、インストール後の容量やメモリ使用量ではありません。Windows/Linux はパッケージ形式が異なります。推奨主力版は Electron、より小さいインストーラーを望む場合は Tauri が選べます。
 
 [すべての GitHub リリース](https://github.com/rememberber/MooTool/releases) · [Classic Gitee リリース](https://gitee.com/zhoubochina/MooTool/releases)
 
