@@ -40,7 +40,7 @@ impl Moo {
         });
         ui.card().children(|ui|{
             ui.heading(tr(l,"实验版本说明","Experimental edition","実験版について"));
-            ui.text(tr(l,"这个版本与 Classic / Electron / Tauri 完全独立，不读取旧版数据。已支持常用开发工具、快捷搜索与多份笔记；独立签名更新将在验证后加入。","This edition is independent of Classic, Electron and Tauri. It never reads their data. Includes local developer tools, quick navigation and multiple notes; a separate signed updater is planned.","Classic / Electron / Tauri とは完全に独立しています。ローカルツールと複数ノートに対応。署名付き更新は今後の予定です。")).muted();
+            ui.text(tr(l,"这个版本与 Classic / Electron / Tauri 完全独立，不自动读取旧版数据。已支持常用开发工具、快捷搜索与多份笔记；独立签名更新将在验证后加入。","This edition is independent of Classic, Electron and Tauri. It never reads prior editions automatically. Includes local developer tools, quick navigation and multiple notes; a separate signed updater is planned.","Classic / Electron / Tauri とは完全に独立しています。ローカルツールと複数ノートに対応。署名付き更新は今後の予定です。")).muted();
         });
     }
     pub(super) fn notes(&mut self, ui: &mut Ui<'_>) {
@@ -597,6 +597,59 @@ impl Moo {
             }
         }
         ui.text(tr(l, "最多 8 份会话文档，切换时保留输入和结果；退出不写入磁盘。", "Up to 8 session documents; switching preserves input and output. Nothing is persisted on exit.", "最大8文書。切り替え時に入力・結果を保持。終了時は保存しません。")).text_sm().muted();
+        let vault_response = ui
+            .button(tr(l, "已保存 JSON", "Saved JSON", "保存済み JSON"))
+            .outline()
+            .icon(IconName::Folder)
+            .response();
+        #[cfg(test)]
+        self.migration_rects
+            .insert("json-vault", vault_response.rect());
+        if vault_response.clicked() {
+            self.json_vault_open = !self.json_vault_open;
+            if self.json_vault_open {
+                match self.store.json_names() {
+                    Ok(names) => {
+                        self.json_vault_names = names;
+                        self.json_vault_message.clear();
+                    }
+                    Err(e) => self.json_vault_message = e.to_string(),
+                }
+            }
+        }
+        if self.json_vault_open {
+            ui.card().children(|ui|{
+                ui.text(tr(l,"只在明确打开和另存新副本时访问本地 JSON 仓库，不自动覆盖已有文件。","Saved items are opened explicitly as new sessions. Saving always creates a new copy; originals never change.","明示的に新規セッションとして開き、別名保存のみ。原本は変更しません。")).muted();
+                if !self.json_vault_names.is_empty(){
+                    if !self.json_vault_names.contains(&self.json_vault_choice){self.json_vault_choice=self.json_vault_names[0].clone();}
+                    let options:Vec<_>=self.json_vault_names.iter().map(|s|(s.clone(),s.clone())).collect();
+                    ui.select(&mut self.json_vault_choice,&options).w_fill();
+                    let open=ui.button(tr(l,"在新会话打开","Open in new session","新しいセッションで開く")).primary().disabled(self.json_documents.len()>=7).response();
+                    #[cfg(test)] self.migration_rects.insert("json-open",open.rect());
+                    if open.clicked(){
+                        match self.store.read_json_document(&self.json_vault_choice){
+                            Ok(input)=>{let id=self.json_next_id;self.json_next_id+=1;
+                                self.json_documents.push((id,Work{input,..Work::default()},String::new()));chosen=Some(id);self.json_vault_message.clear();self.json_vault_open=false;},
+                            Err(e)=>self.json_vault_message=e.to_string()
+                        }
+                    }
+                }else{ui.text(tr(l,"暂无已保存文档","No saved JSON documents","保存文書はありません")).muted();}
+                ui.text_input(&mut self.json_vault_new).placeholder(tr(l,"新文件名或目录/标题","New name or Folder/Title","新規名・フォルダー/タイトル")).w_fill().max_length(480);
+                let save=ui.button(tr(l,"另存当前输入为新文件","Save input as new file","入力を新しいファイルに保存")).outline().disabled(self.backup_task.is_some()||self.json_vault_new.is_empty()).response();
+                #[cfg(test)] self.migration_rects.insert("json-save",save.rect());
+                if save.clicked(){
+                    match self.store.save_json_document(&self.json_vault_new,&self.json.input){
+                        Ok(())=>{self.json_vault_message=tr(l,"已保存新副本","New copy saved","新規コピー保存済み").into();
+                            self.json_vault_new.clear();self.json_vault_names=self.store.json_names().unwrap_or_default();self.json_vault_open=false;},
+                        Err(e)=>self.json_vault_message=e.to_string()
+                    }
+                }
+                if !self.json_vault_message.is_empty(){ui.text(&self.json_vault_message).muted();}
+            });
+        }
+        if !self.json_vault_open && !self.json_vault_message.is_empty() {
+            ui.text(&self.json_vault_message).muted().text_sm();
+        }
         if let Some(id) = chosen
             && id != self.json_document
             && let Some(index) = self.json_documents.iter().position(|d| d.0 == id)

@@ -53,6 +53,10 @@ pub(super) struct SystemUi {
     owner: Option<Tool>,
 }
 impl SystemUi {
+    #[cfg(target_os = "macos")]
+    pub(super) fn update_busy(&self) -> bool {
+        self.task.is_some()
+    }
     pub(super) fn cancel_if_active(&self) -> bool {
         if let Some(task) = &self.task {
             task.cancel();

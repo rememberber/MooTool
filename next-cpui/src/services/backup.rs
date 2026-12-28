@@ -20,6 +20,8 @@ pub struct Snapshot {
     pub settings: Settings,
     pub default_note: String,
     notes: Vec<Note>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    json: Vec<Note>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,22 +40,24 @@ fn digest(data: &Snapshot) -> Result<String, String> {
 }
 fn validate(snapshot: &Snapshot) -> Result<(), String> {
     core::bounded(&snapshot.default_note)?;
-    if snapshot.notes.len() > 200 {
+    if snapshot.notes.len() > 200 || snapshot.json.len() > 200 {
         return Err("Too many backup notes.".into());
     }
     let mut size = snapshot.default_note.len();
-    let mut names = BTreeSet::new();
-    for n in &snapshot.notes {
-        validate_note_path(&n.name).map_err(|e| e.to_string())?;
-        if !names.insert(n.name.to_lowercase()) {
-            return Err("Duplicate note name in backup.".into());
-        }
-        core::bounded(&n.text)?;
-        size = size
-            .checked_add(n.text.len())
-            .ok_or("Backup size overflow.")?;
-        if size > LIMIT {
-            return Err("Backup exceeds 32 MiB.".into());
+    for list in [&snapshot.notes, &snapshot.json] {
+        let mut names = BTreeSet::new();
+        for n in list {
+            validate_note_path(&n.name).map_err(|e| e.to_string())?;
+            if !names.insert(n.name.to_lowercase()) {
+                return Err("Duplicate note name in backup.".into());
+            }
+            core::bounded(&n.text)?;
+            size = size
+                .checked_add(n.text.len())
+                .ok_or("Backup size overflow.")?;
+            if size > LIMIT {
+                return Err("Backup exceeds 32 MiB.".into());
+            }
         }
     }
     let mut prefs = snapshot.settings.clone();
@@ -67,8 +71,17 @@ impl Snapshot {
     pub fn count(&self) -> usize {
         self.notes.len() + 1
     }
+    pub fn json_count(&self) -> usize {
+        self.json.len()
+    }
     pub fn text_bytes(&self) -> usize {
-        self.default_note.len() + self.notes.iter().map(|n| n.text.len()).sum::<usize>()
+        self.default_note.len()
+            + self
+                .notes
+                .iter()
+                .chain(&self.json)
+                .map(|n| n.text.len())
+                .sum::<usize>()
     }
 }
 pub fn export(store: Store, path: PathBuf, c: Cancel, p: Progress) -> Result<PathBuf, String> {
@@ -89,15 +102,28 @@ pub fn export(store: Store, path: PathBuf, c: Cancel, p: Progress) -> Result<Pat
         notes.push(Note { name, text });
         p.set(10 + i * 70 / total);
     }
+    let mut json = Vec::new();
+    for name in store.json_names().map_err(|e| e.to_string())? {
+        c.check()?;
+        let text = store.read_json_document(&name).map_err(|e| e.to_string())?;
+        size += text.len();
+        if size > LIMIT {
+            return Err("Backup exceeds 32 MiB.".into());
+        }
+        json.push(Note { name, text });
+    }
     let data = Snapshot {
         settings,
         default_note,
         notes,
+        json,
     };
     validate(&data)?;
     let envelope = Envelope {
         product: PRODUCT.into(),
-        schema: if data.notes.iter().any(|n| n.name.contains('/')) {
+        schema: if !data.json.is_empty() {
+            3
+        } else if data.notes.iter().any(|n| n.name.contains('/')) {
             2
         } else {
             1
@@ -128,7 +154,8 @@ pub fn inspect(path: PathBuf, c: Cancel, p: Progress) -> Result<Snapshot, String
     c.check()?;
     let env: Envelope = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if env.product != PRODUCT
-        || !matches!(env.schema, 1 | 2)
+        || !matches!(env.schema, 1..=3)
+        || (env.schema < 3 && !env.data.json.is_empty())
         || (env.schema == 1 && env.data.notes.iter().any(|n| n.name.contains('/')))
     {
         return Err("Unsupported backup product or schema.".into());
@@ -172,6 +199,14 @@ pub fn restore_copy(
         )
         .map_err(|e| e.to_string())?;
         p.set(10 + i * 80 / total);
+    }
+    for note in &snapshot.json {
+        c.check()?;
+        atomic(
+            &base.join("json-vault").join(format!("{}.json", note.name)),
+            note.text.as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
     }
     c.check()?;
     // Keep only an entirely built copy. Partial data is removed by TempDir's destructor.
@@ -275,6 +310,7 @@ mod tests {
         let bad = Snapshot {
             settings: Settings::default(),
             default_note: String::new(),
+            json: vec![],
             notes: vec![Note {
                 name: "../escape".into(),
                 text: "x".into(),

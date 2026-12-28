@@ -3,25 +3,27 @@ use super::*;
 impl Moo {
     pub(super) fn main_ui(&mut self, ui: &mut Ui<'_>) {
         let l = self.settings.language;
-        if self.settings_preview {
-            self.settings_preview = false;
-            self.open_settings(ui);
-        }
-        if ui.shortcut_pressed(Shortcut::command(',')) {
-            self.open_settings(ui);
-        }
-        if ui.shortcut_pressed(Shortcut::command('k')) {
-            self.palette_search.clear();
-            ui.open_dialog("tool-palette");
-        }
-        for i in 0..self.settings.favorites.len().min(9) {
-            if let Some(key) = char::from_digit(i as u32 + 1, 10)
-                && ui.shortcut_pressed(Shortcut::command(key))
-                && let Some(tool) = TOOLS
-                    .into_iter()
-                    .find(|t| t.key() == self.settings.favorites[i])
-            {
-                self.go(tool);
+        if !self.trial_restricted() {
+            if self.settings_preview {
+                self.settings_preview = false;
+                self.open_settings(ui);
+            }
+            if ui.shortcut_pressed(Shortcut::command(',')) {
+                self.open_settings(ui);
+            }
+            if ui.shortcut_pressed(Shortcut::command('k')) {
+                self.palette_search.clear();
+                ui.open_dialog("tool-palette");
+            }
+            for i in 0..self.settings.favorites.len().min(9) {
+                if let Some(key) = char::from_digit(i as u32 + 1, 10)
+                    && ui.shortcut_pressed(Shortcut::command(key))
+                    && let Some(tool) = TOOLS
+                        .into_iter()
+                        .find(|t| t.key() == self.settings.favorites[i])
+                {
+                    self.go(tool);
+                }
             }
         }
         let t = ui.theme();
@@ -150,12 +152,14 @@ impl Moo {
                             self.palette_search.clear();
                             ui.open_dialog("tool-palette");
                         }
-                        ui.badge(tr(
-                            l,
-                            "本地 · 实验版",
-                            "LOCAL · PREVIEW",
-                            "ローカル・実験版",
-                        ));
+                        if ui.available_width() > 700. {
+                            ui.badge(tr(
+                                l,
+                                "本地 · 实验版",
+                                "LOCAL · PREVIEW",
+                                "ローカル・実験版",
+                            ));
+                        }
                         if ui
                             .button(tr(l, "设置", "Settings", "設定"))
                             .icon(IconName::Settings)

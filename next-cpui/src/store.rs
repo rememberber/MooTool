@@ -37,8 +37,15 @@ pub struct Settings {
     pub autosave_note: bool,
     pub remember_tool: bool,
     pub last_tool: String,
+    #[serde(skip_serializing_if = "is_true")]
+    pub auto_check_updates: bool,
+    #[serde(skip_serializing_if = "is_true")]
+    pub silent_download_updates: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub favorites: Vec<String>,
+}
+fn is_true(v: &bool) -> bool {
+    *v
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -53,6 +60,8 @@ impl Default for Settings {
             autosave_note: true,
             remember_tool: false,
             last_tool: "home".into(),
+            auto_check_updates: true,
+            silent_download_updates: true,
             favorites: Vec::new(),
         }
     }
@@ -189,7 +198,13 @@ impl Store {
     }
 
     pub fn note_names(&self) -> io::Result<Vec<String>> {
-        let dir = self.root.join("notes");
+        self.vault_names("notes", "md")
+    }
+    pub fn json_names(&self) -> io::Result<Vec<String>> {
+        self.vault_names("json-vault", "json")
+    }
+    fn vault_names(&self, folder: &str, extension: &str) -> io::Result<Vec<String>> {
+        let dir = self.root.join(folder);
         match fs::symlink_metadata(&dir) {
             Ok(info) if !info.is_dir() || info.file_type().is_symlink() => {
                 return Err(io::Error::other("Invalid notes directory"));
@@ -200,7 +215,7 @@ impl Store {
         }
         let mut names = Vec::new();
         let mut visited = 0;
-        collect_notes(&dir, "", &mut names, &mut visited, 0)?;
+        collect_notes(&dir, "", &mut names, &mut visited, 0, extension)?;
         names.sort_by_cached_key(|s| s.to_lowercase());
         if names
             .windows(2)
@@ -211,8 +226,11 @@ impl Store {
         Ok(names)
     }
     fn named_path(&self, name: &str) -> io::Result<PathBuf> {
+        self.vault_path(name, "notes", "md")
+    }
+    fn vault_path(&self, name: &str, folder_root: &str, extension: &str) -> io::Result<PathBuf> {
         validate_note_path(name)?;
-        let mut dir = self.root.join("notes");
+        let mut dir = self.root.join(folder_root);
         let (folder, title) = name.rsplit_once('/').unwrap_or(("", name));
         for component in std::iter::once("").chain(folder.split('/').filter(|v| !v.is_empty())) {
             if !component.is_empty() {
@@ -227,7 +245,7 @@ impl Store {
                 Err(e) => return Err(e),
             }
         }
-        Ok(dir.join(format!("{title}.md")))
+        Ok(dir.join(format!("{title}.{extension}")))
     }
     pub fn create_named_note(&self, name: &str) -> io::Result<()> {
         let p = self.named_path(name)?;
@@ -256,6 +274,36 @@ impl Store {
     pub fn read_named_note(&self, name: &str) -> io::Result<String> {
         let p = self.named_path(name)?;
         read_text_bounded(&p, crate::core::MAX_TEXT)
+    }
+    pub fn read_json_document(&self, name: &str) -> io::Result<String> {
+        read_text_bounded(
+            &self.vault_path(name, "json-vault", "json")?,
+            crate::core::MAX_TEXT,
+        )
+    }
+    /// Explicit new copy only, including invalid JSON drafts preserved verbatim.
+    pub fn save_json_document(&self, name: &str, text: &str) -> io::Result<()> {
+        crate::core::bounded(text).map_err(io::Error::other)?;
+        let p = self.vault_path(name, "json-vault", "json")?;
+        let names = self.json_names()?;
+        if names.len() >= 200
+            || names
+                .iter()
+                .any(|n| n.to_lowercase() == name.to_lowercase())
+        {
+            return Err(io::Error::other(
+                "JSON vault full or duplicate document name",
+            ));
+        }
+        let parent = p
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing JSON folder"))?;
+        fs::create_dir_all(parent)?;
+        let mut stage = tempfile::NamedTempFile::new_in(parent)?;
+        stage.write_all(text.as_bytes())?;
+        stage.as_file().sync_all()?;
+        stage.persist_noclobber(p).map_err(|e| e.error)?;
+        Ok(())
     }
     pub fn save_named_note(&self, name: &str, text: &str) -> io::Result<()> {
         crate::core::bounded(text).map_err(io::Error::other)?;
@@ -307,6 +355,7 @@ fn collect_notes(
     names: &mut Vec<String>,
     visited: &mut usize,
     depth: usize,
+    extension: &str,
 ) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         *visited += 1;
@@ -324,9 +373,9 @@ fn collect_notes(
         };
         if kind.is_dir() && depth < 4 && validate_note_name(filename).is_ok() {
             let path = format!("{prefix}{filename}/");
-            collect_notes(&entry.path(), &path, names, visited, depth + 1)?;
+            collect_notes(&entry.path(), &path, names, visited, depth + 1, extension)?;
         } else if kind.is_file()
-            && let Some(title) = filename.strip_suffix(".md")
+            && let Some(title) = filename.strip_suffix(&format!(".{extension}"))
         {
             let path = format!("{prefix}{title}");
             if validate_note_path(&path).is_ok() {
@@ -345,7 +394,7 @@ fn no_follow(options: &mut OpenOptions) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(windows)]
     {
@@ -367,7 +416,12 @@ pub(super) fn read_bounded(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     if !handle.metadata()?.is_file() || handle.metadata()?.len() > limit as u64 {
         return Err(io::Error::other("Invalid or oversized file handle"));
     }
-    handle.take(limit as u64 + 1).read_to_end(&mut data)?;
+    let before = crate::services::files::identity(&handle).map_err(io::Error::other)?;
+    (&handle).take(limit as u64 + 1).read_to_end(&mut data)?;
+    let after = crate::services::files::identity(&handle).map_err(io::Error::other)?;
+    if before != after || before.size != data.len() as u64 {
+        return Err(io::Error::other("File changed while reading"));
+    }
     if data.len() > limit {
         return Err(io::Error::other("File exceeds allowed size"));
     }

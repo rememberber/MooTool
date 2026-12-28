@@ -52,6 +52,10 @@ impl DeveloperUi {
             qr_error: String::new(),
         }
     }
+    #[cfg(target_os = "macos")]
+    pub(super) fn update_busy(&self) -> bool {
+        self.dns_task.is_some()
+    }
     pub(super) fn hide_environment(&mut self) {
         self.env_value.zeroize();
         self.env_value.clear();

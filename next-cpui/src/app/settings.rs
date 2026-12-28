@@ -372,7 +372,7 @@ impl Moo {
         ))
         .font_semibold();
         ui.card().children(|ui|{
-            ui.text(tr(l,"备份包含设置、默认随手记和命名笔记，为未加密的本地 JSON 文件。请妥善保管。不导出工具输入或历史。","The backup contains settings and saved notes in an unencrypted local JSON file. Keep it private. Tool inputs and history are not exported.","設定とノートを暗号化されないローカル JSON に保存します。安全に保管してください。")).muted();
+            ui.text(tr(l,"备份包含设置、默认随手记、命名笔记和已明确保存的 JSON，为未加密的本地 JSON 文件。请妥善保管。不导出工具输入或历史。","The backup contains settings, saved notes and explicitly saved JSON in an unencrypted local JSON file. Keep it private. Tool inputs and history are not exported.","設定、ノート、保存済み JSON を暗号化されないローカル JSON に保存します。安全に保管してください。")).muted();
             let busy=self.backup_task.is_some();
             ui.row().w_fill().gap(8).children(|ui|{
                 if ui.button(tr(l,"导出备份","Export backup","バックアップ出力")).icon(IconName::Save).primary().disabled(busy).clicked(){
@@ -406,7 +406,7 @@ impl Moo {
             if let Some(preview)=&self.backup_preview {
                 ui.separator();
                 ui.heading(tr(l,"恢复预览","Recovery preview","復元プレビュー"));
-                ui.text(format_args!("{} {} · {} B",preview.count(),tr(l,"份笔记","notes","件のノート"),preview.text_bytes()));
+                ui.text(format_args!("{} {} · {} JSON · {} B",preview.count(),tr(l,"份笔记","notes","件のノート"),preview.json_count(),preview.text_bytes()));
                 ui.text(tr(l,"校验通过。恢复将创建独立的新数据目录，当前文件和设置完全保留。","Verified. Recovery creates a separate data directory; current files and settings stay unchanged.","検証済み。別のデータフォルダーを作り、現在のファイルと設定は変更しません。")).muted();
                 if ui.button(tr(l,"确认创建恢复副本","Create recovered copy","復元コピーを作成")).primary().disabled(self.backup_task.is_some()).clicked(){
                     let snapshot=preview.clone();let root=self.store.root.clone();
@@ -425,6 +425,68 @@ impl Moo {
                         }
                     }
                 });
+            }
+            if !self.backup_message.is_empty(){ui.text(&self.backup_message).muted();}
+        });
+        ui.text(tr(
+            l,
+            "旧版文档迁移",
+            "Migrate legacy documents",
+            "旧版文書の移行",
+        ))
+        .font_semibold();
+        ui.card().children(|ui|{
+            ui.text(tr(l,"只读取您明确选择的数据目录中的 quick-notes 与 json-beauty（Classic）或 json-vault（Electron/Tauri）。不读取数据库、设置、密钥、历史、附件或外部自定义目录。原文件保持不变。","Only the selected data folder's quick-notes and json-beauty (Classic) or json-vault (Electron/Tauri). No database, preferences, credentials, history, attachments or external custom paths are read. Original data stays unchanged.","選択したデータフォルダーの quick-notes と json-beauty / json-vault のみ。DB、設定、認証、履歴、添付、外部パスは読みません。原本は変更しません。")).muted();
+            let busy=self.backup_task.is_some();
+            let before=self.migration_edition;
+            let choices=[(migration::Edition::Classic,"Classic"),(migration::Edition::Electron,"Electron"),(migration::Edition::Tauri,"Tauri")];
+            ui.row().gap(8).children(|ui|{
+                if !busy {ui.select(&mut self.migration_edition,&choices.map(|(e,s)|(e,s.to_owned()))).w(150.);}
+                else {ui.text(before.label());}
+                let choose=ui.button(tr(l,"选择旧版目录并预览","Choose legacy folder","旧版フォルダーを選択")).primary().disabled(busy).response();
+                #[cfg(test)] self.migration_rects.insert("choose",choose.rect());
+                if choose.clicked(){
+                    self.migration_preview=None;
+                    ui.show_file_dialog("migration-root",cpui::FileDialog::open_folder());
+                }
+            });
+            if before!=self.migration_edition{self.migration_preview=None;}
+            if !busy && let Some([path])=ui.file_dialog_result("migration-root"){
+                let source=path.clone();let edition=self.migration_edition;let current=self.store.root.clone();
+                self.migration_preview=None;self.backup_preview=None;self.restored_path=None;self.backup_message.clear();
+                self.backup_task=Some(Task::spawn(move|c,p|migration::preview(source,edition,current,c,p).map(BackupResult::Migration)));
+                ui.request_repaint_after(Duration::from_millis(75));
+            }
+            if let Some(preview)=&self.migration_preview{
+                let (notes,json)=preview.counts();
+                ui.heading(format!("{} · {} B",preview.edition.label(),preview.bytes));
+                ui.text(format!("{}: {notes} · {}: {json} · {}: {} · {}: {} · {}: {}",
+                    tr(l,"笔记","Notes","ノート"),tr(l,"JSON","JSON","JSON"),tr(l,"改名映射","Mapped names","名前変更"),preview.mapped,
+                    tr(l,"未导入项","Skipped entries","未移行"),preview.skipped,tr(l,"无效 JSON 原样保留","Invalid JSON kept as text","無効 JSON を原文保持"),preview.invalid_json));
+                ui.scroll().h((preview.documents.len() as f32*24.+8.).clamp(56.,160.)).w_fill().gap(4).children(|ui|{
+                    for d in &preview.documents{ui.text(format!("{} → {} / {}.{}",d.source,if d.json{"json-vault"}else{"notes"},d.name,if d.json{"json"}else{"md"})).text_sm();}
+                });
+                ui.text(tr(l,"确认后按此冻结清单创建独立 CPUI 数据副本，原目录、现有 CPUI 数据、当前笔记和设置都不会修改。JSON 文件保留为本地文件，附件未迁移。","Confirmation creates a separate CPUI data copy of this frozen preview. Existing folders, current notes and settings remain untouched. JSON is kept as local files; attachments are not imported.","確認後、固定した一覧から別の CPUI データを作成します。原本・現在のノート・設定は変更しません。JSON はファイル保存、添付は移行しません。")).muted();
+                let confirm=ui.button(tr(l,"确认创建迁移副本","Create isolated migration copy","別の移行コピーを作成")).primary().disabled(busy).response();
+                #[cfg(test)] self.migration_rects.insert("confirm",confirm.rect());
+                if confirm.clicked(){
+                    let plan=preview.clone();let current=self.store.root.clone();
+                    self.backup_task=Some(Task::spawn(move|c,p|migration::create_copy(current,plan,c,p).map(BackupResult::Restored)));
+                    ui.request_repaint_after(Duration::from_millis(75));
+                }
+            }
+            if let Some(task)=&self.backup_task{
+                ui.progress(task.progress() as f64/100.).w_fill();
+                if ui.button(tr(l,"取消","Cancel","取消")).outline().clicked(){task.cancel();}
+            }
+            if let Some(path)=&self.restored_path {
+                ui.text(path.display()).mono().muted();
+                if ui.button(tr(l,"独立打开数据副本","Open copy separately","コピーを別に開く")).outline().clicked(){
+                    match std::env::current_exe().and_then(|exe|std::process::Command::new(exe).env("MOOTOOL_CPUI_DATA_DIR",path).spawn()){
+                        Ok(_)=>self.backup_message=tr(l,"独立副本已启动，当前数据不变。","Separate copy launched; current data unchanged.","別コピーを起動。現在のデータは未変更。").into(),
+                        Err(e)=>self.backup_message=e.to_string()
+                    }
+                }
             }
             if !self.backup_message.is_empty(){ui.text(&self.backup_message).muted();}
         });
@@ -544,6 +606,8 @@ impl Moo {
             ui.text(tr(l,"以 Winc 的轻量原生体验为参考，使用 Apache-2.0 CPUI 独立实现。未复制 Winc GPL 源代码。","Inspired by Winc's lightweight native experience; independently implemented with Apache-2.0 CPUI, without copying Winc GPL source.","Winc の軽量体験を参考に、Apache-2.0 CPUI で独立実装。Winc GPL ソースのコピーなし。")).muted();
             if ui.button("GitHub · rememberber/MooTool").outline().clicked(){ui.copy_text("https://github.com/rememberber/MooTool");ui.toast(tr(l,"链接已复制","Link copied","リンクをコピーしました")).success();}
         });
+        self.updater
+            .show(ui, &mut self.settings, &self.store, self.settings_readonly);
     }
 }
 
@@ -572,4 +636,255 @@ fn setting_row(ui: &mut Ui<'_>, label: &str, detail: &str, control: impl FnOnce(
             });
             ui.column().w(165).items_end().children(control);
         });
+}
+
+#[cfg(test)]
+mod migration_acceptance {
+    use super::*;
+    use cpui::{Context, FrameOutput, Offscreen, Theme};
+    use std::{fs, thread, time::Instant};
+    struct Page {
+        app: Moo,
+        json: bool,
+    }
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.app.backup_poll(ui);
+            if self.json {
+                self.app.main_ui(ui)
+            } else {
+                ui.scroll()
+                    .fill()
+                    .p(12)
+                    .gap(8)
+                    .children(|ui| self.app.data_settings(ui));
+            }
+        }
+    }
+    struct Driver {
+        page: Page,
+        ctx: Context,
+        target: Offscreen,
+    }
+    impl Driver {
+        fn frame(&mut self) -> FrameOutput {
+            self.ctx.frame(&mut self.target, &mut self.page)
+        }
+        fn click(&mut self, tag: &str) -> FrameOutput {
+            self.frame();
+            self.frame();
+            let r = self.page.app.migration_rects[tag];
+            assert!(
+                r.w > 0.
+                    && r.h > 0.
+                    && r.x >= 0.
+                    && r.y >= 0.
+                    && r.x + r.w <= 1120.
+                    && r.y + r.h <= 1500.,
+                "clipped {tag}: {r:?}"
+            );
+            self.ctx.input.pointer = Some((r.x + r.w / 2., r.y + r.h / 2.));
+            self.ctx.input.pressed = true;
+            self.ctx.input.down = true;
+            let press = self.frame();
+            self.ctx.input.released = true;
+            self.ctx.input.down = false;
+            let release = self.frame();
+            if release.file_dialog.is_some() {
+                release
+            } else {
+                press
+            }
+        }
+        fn finish(&mut self) {
+            let until = Instant::now() + Duration::from_secs(10);
+            while self.page.app.backup_task.is_some() {
+                assert!(Instant::now() < until);
+                thread::sleep(Duration::from_millis(5));
+                self.frame();
+            }
+            self.frame();
+            self.frame();
+        }
+    }
+    #[test]
+    fn real_settings_controls_freeze_preview_and_create_only_after_confirm() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("legacy");
+        fs::create_dir_all(root.join("quick-notes")).unwrap();
+        fs::create_dir_all(root.join("json-vault")).unwrap();
+        fs::write(root.join("quick-notes/Welcome.md"), "synthetic note").unwrap();
+        fs::write(root.join("json-vault/Demo.json"), r#"{"synthetic":true}"#).unwrap();
+        let store = Store::open(temp.path().join("current")).unwrap();
+        store.save_note("current unchanged").unwrap();
+        let mut app = Moo::new(store.clone(), false);
+        app.settings.language = Language::English;
+        let mut d = Driver {
+            page: Page { app, json: false },
+            ctx: Context::new(Theme::dark()),
+            target: Offscreen::new(1120., 1500., 1.).unwrap(),
+        };
+        let (id, _) = d.click("choose").file_dialog.expect("folder dialog");
+        d.ctx.input.file_dialog = Some((id, vec![root.clone()]));
+        d.frame();
+        d.finish();
+        assert_eq!(
+            d.page.app.migration_preview.as_ref().unwrap().counts(),
+            (1, 1)
+        );
+        assert!(d.page.app.restored_path.is_none());
+        d.click("confirm");
+        d.finish();
+        let path = d.page.app.restored_path.clone().expect("created copy");
+        let copy = Store::open(path).unwrap();
+        assert_eq!(copy.read_named_note("Welcome").unwrap(), "synthetic note");
+        assert_eq!(
+            copy.read_json_document("Demo").unwrap(),
+            r#"{"synthetic":true}"#
+        );
+        assert_eq!(store.note().unwrap(), "current unchanged");
+        assert_eq!(
+            fs::read_to_string(root.join("quick-notes/Welcome.md")).unwrap(),
+            "synthetic note"
+        );
+    }
+    #[test]
+    fn saved_json_controls_open_new_session_and_never_replace() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(temp.path().join("current")).unwrap();
+        store
+            .save_json_document("Demo", "{\"saved\":true}")
+            .unwrap();
+        let mut app = Moo::new(store.clone(), false);
+        app.settings.language = Language::English;
+        app.tool = Tool::Json;
+        app.json.input = "original session".into();
+        let mut d = Driver {
+            page: Page { app, json: true },
+            ctx: Context::new(Theme::dark()),
+            target: Offscreen::new(1120., 1500., 1.).unwrap(),
+        };
+        d.click("json-vault");
+        d.click("json-open");
+        assert_eq!(d.page.app.json.input, r#"{"saved":true}"#);
+        assert!(
+            d.page
+                .app
+                .json_documents
+                .iter()
+                .any(|v| v.1.input == "original session")
+        );
+        d.click("json-vault");
+        d.page.app.json_vault_new = "Demo".into();
+        d.page.app.json.input = "changed".into();
+        d.click("json-save");
+        assert_eq!(
+            store.read_json_document("Demo").unwrap(),
+            r#"{"saved":true}"#
+        );
+        d.page.app.json_vault_new = "Copy".into();
+        d.click("json-save");
+        assert_eq!(store.read_json_document("Copy").unwrap(), "changed");
+    }
+    struct FullSettings {
+        app: Moo,
+    }
+    impl App for FullSettings {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.app.settings_ui(ui)
+        }
+    }
+    #[test]
+    fn p6_settings_json_and_update_layouts() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("legacy");
+        fs::create_dir_all(root.join("quick-notes")).unwrap();
+        fs::create_dir_all(root.join("json-vault")).unwrap();
+        fs::write(root.join("quick-notes/Welcome.md"), "synthetic note").unwrap();
+        fs::write(root.join("json-vault/Demo.json"), r#"{"synthetic":true}"#).unwrap();
+        let capture = std::env::var_os("MOOTOOL_CPUI_P6_CAPTURES").map(PathBuf::from);
+        let mut count = 0;
+        for (language, label) in [
+            (Language::Chinese, "zh"),
+            (Language::English, "en"),
+            (Language::Japanese, "ja"),
+        ] {
+            for mode in [Mode::Dark, Mode::Light] {
+                for width in [820., 1120.] {
+                    for section in ["data", "about", "json"] {
+                        let store = Store::open(temp.path().join(format!("case-{count}"))).unwrap();
+                        store
+                            .save_json_document("Demo", r#"{"synthetic":true}"#)
+                            .unwrap();
+                        let mut app = Moo::new(store.clone(), false);
+                        app.settings.language = language;
+                        app.settings.mode = mode;
+                        let (light, dark) = themes(&app.settings);
+                        let mut ctx = Context::new(if mode == Mode::Dark { dark } else { light });
+                        let mut target = Offscreen::new(width, 760., 1.).unwrap();
+                        if section == "json" {
+                            app.tool = Tool::Json;
+                            app.json_vault_open = true;
+                            app.json_vault_names = store.json_names().unwrap();
+                            app.json.input = r#"{"local":true}"#.into();
+                            app.json_vault_new = "Copy".into();
+                            ctx.frame(&mut target, &mut app);
+                            ctx.frame(&mut target, &mut app);
+                        } else {
+                            app.section = if section == "data" {
+                                Section::Data
+                            } else {
+                                Section::About
+                            };
+                            if section == "data" {
+                                app.migration_preview = Some(
+                                    migration::preview(
+                                        root.clone(),
+                                        migration::Edition::Electron,
+                                        store.root.clone(),
+                                        Default::default(),
+                                        Default::default(),
+                                    )
+                                    .unwrap(),
+                                );
+                            }
+                            let mut page = FullSettings { app };
+                            ctx.frame(&mut target, &mut page);
+                            ctx.frame(&mut target, &mut page);
+                            if section == "data" {
+                                ctx.input.pointer = Some((width - 30., 600.));
+                                ctx.input.scroll = 600.;
+                                ctx.frame(&mut target, &mut page);
+                                ctx.frame(&mut target, &mut page);
+                            }
+                        }
+                        let shot = target.snapshot();
+                        assert_eq!((shot.width, shot.height), (width as u32, 760));
+                        assert!(shot.pixels.iter().any(|p| *p != shot.pixels[0]));
+                        if let Some(dir) = &capture {
+                            fs::create_dir_all(dir).unwrap();
+                            let pixels: Vec<u8> = shot
+                                .pixels
+                                .iter()
+                                .flat_map(|p| [(*p >> 16) as u8, (*p >> 8) as u8, *p as u8, 255])
+                                .collect();
+                            image::save_buffer(
+                                dir.join(format!(
+                                    "{section}-{label}-{mode:?}-{}.png",
+                                    width as u32
+                                )),
+                                &pixels,
+                                shot.width,
+                                shot.height,
+                                image::ColorType::Rgba8,
+                            )
+                            .unwrap();
+                        }
+                        count += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(count, 36);
+    }
 }

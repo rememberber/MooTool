@@ -23,3 +23,5 @@ P3 adds HTTP, TLS, operating-system credential-store, encoding and cryptographic
 - rustls 0.23.49: license files above included, shared HTTP dependency and explicit test-only TLS server.
 
 P4 adds image 0.25.9 (MIT OR Apache-2.0), unicode-normalization 0.1.26 (MIT OR Apache-2.0; bundled Unicode data license also included), quircs 0.10.3 (MIT metadata; exact upstream license included), and lopdf 0.48.0 (MIT). Upstream license files from the pinned Cargo archives are included. QR scanning is local, never opens decoded URLs. PDF parsing uses a strict bounded loader; the PDF worker isolation, full transitive license/security inventory and cross-platform verification remain release gates.
+
+P6 adds ZIP 4.6.1 (MIT, upstream license included), built with stored/deflated extraction only. Untrusted package bytes are staged privately and constrained before platform seal verification; no extractor is invoked through a shell. Transitive license and advisory review stays a formal release gate.

@@ -35,6 +35,10 @@ impl HttpUi {
             message: String::new(),
         }
     }
+    #[cfg(target_os = "macos")]
+    pub(super) fn update_busy(&self) -> bool {
+        self.task.is_some() || self.credential_task.is_some() || self.delete_pending.is_some()
+    }
     pub(super) fn cancel_if_active(&mut self) -> bool {
         if let Some(task) = &self.task {
             task.cancel();

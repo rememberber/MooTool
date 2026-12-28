@@ -4,10 +4,11 @@ mod network;
 mod settings;
 mod system_ui;
 mod tools;
+mod update_ui;
 mod workspace;
 use crate::{
     core,
-    services::{backup, task::Task},
+    services::{backup, migration, task::Task},
     store,
 };
 use std::path::PathBuf;
@@ -426,6 +427,7 @@ impl Work {
 enum BackupResult {
     Exported(PathBuf),
     Inspected(backup::Snapshot),
+    Migration(migration::Preview),
     Restored(PathBuf),
 }
 
@@ -479,6 +481,11 @@ struct Moo {
     json_document: u64,
     json_next_id: u64,
     json_pending_close: Option<u64>,
+    json_vault_open: bool,
+    json_vault_names: Vec<String>,
+    json_vault_choice: String,
+    json_vault_new: String,
+    json_vault_message: String,
     codec: Work,
     time: Work,
     hash: Work,
@@ -490,6 +497,7 @@ struct Moo {
     developer: developer_ui::DeveloperUi,
     files: file_ui::FileUi,
     system: system_ui::SystemUi,
+    updater: update_ui::UpdateUi,
     uuid_count: u32,
     uuid_uppercase: bool,
     uuid_hyphens: bool,
@@ -506,9 +514,21 @@ struct Moo {
     logo: Option<cpui::Bitmap>,
     backup_task: Option<Task<BackupResult>>,
     backup_preview: Option<backup::Snapshot>,
+    migration_edition: migration::Edition,
+    migration_preview: Option<migration::Preview>,
+    #[cfg(test)]
+    migration_rects: std::collections::BTreeMap<&'static str, cpui::Rect>,
     backup_message: String,
     restored_path: Option<PathBuf>,
     pending_prefs: bool,
+    #[cfg(target_os = "macos")]
+    trial: Option<crate::services::update_runtime::Trial>,
+    #[cfg(target_os = "macos")]
+    trial_initial_tool: Tool,
+    #[cfg(target_os = "macos")]
+    restart_task: Option<Task<crate::services::update_runtime::PendingInstall>>,
+    #[cfg(target_os = "macos")]
+    restart_cancelled: bool,
 }
 impl Moo {
     fn new(store: Store, settings_preview: bool) -> Self {
@@ -583,6 +603,11 @@ impl Moo {
             json_document: 1,
             json_next_id: 2,
             json_pending_close: None,
+            json_vault_open: false,
+            json_vault_names: Vec::new(),
+            json_vault_choice: String::new(),
+            json_vault_new: String::new(),
+            json_vault_message: String::new(),
             codec: Work::default(),
             time: Work::default(),
             hash: Work::default(),
@@ -594,6 +619,7 @@ impl Moo {
             developer: developer_ui::DeveloperUi::new(),
             files: file_ui::FileUi::new(),
             system: system_ui::SystemUi::default(),
+            updater: update_ui::UpdateUi::default(),
             uuid_count: 5,
             uuid_uppercase: false,
             uuid_hyphens: true,
@@ -610,9 +636,154 @@ impl Moo {
             logo: cpui::Bitmap::from_png(include_bytes!("../../../assets/logo/logo-128.png")).ok(),
             backup_task: None,
             backup_preview: None,
+            migration_edition: migration::Edition::default(),
+            migration_preview: None,
+            #[cfg(test)]
+            migration_rects: Default::default(),
             backup_message: String::new(),
             restored_path: None,
             pending_prefs: false,
+            #[cfg(target_os = "macos")]
+            trial: None,
+            #[cfg(target_os = "macos")]
+            trial_initial_tool: Tool::Home,
+            #[cfg(target_os = "macos")]
+            restart_task: None,
+            #[cfg(target_os = "macos")]
+            restart_cancelled: false,
+        }
+    }
+    #[cfg(target_os = "macos")]
+    fn restart_json_clear(&self) -> bool {
+        let has_json = |w: &Work| !w.input.is_empty() || !w.output.is_empty();
+        !has_json(&self.json) && !self.json_documents.iter().any(|(_, w, _)| has_json(w))
+    }
+    #[cfg(target_os = "macos")]
+    fn begin_update_restart(
+        &mut self,
+        prepared: crate::services::update::Prepared,
+        ui: &mut Ui<'_>,
+    ) {
+        let l = self.settings.language;
+        if self.restart_task.is_some()
+            || self.backup_task.is_some()
+            || self.http.update_busy()
+            || self.developer.update_busy()
+            || self.files.update_busy()
+            || self.system.update_busy()
+        {
+            self.updater.restart_status(
+                tr(
+                    l,
+                    "请等待所有任务结束后重试。",
+                    "Finish all active jobs before restarting.",
+                    "すべての処理を終了してから再試行してください。",
+                )
+                .into(),
+            );
+            return;
+        }
+        // JSON workbench sessions are deliberately resident and not automatically
+        // persisted. Never discard even a saved document's edited session.
+        if !self.restart_json_clear() {
+            self.updater.restart_status(tr(l,"请先保存或复制 JSON 工作台中所有会话，再清空/关闭会话后重试。","Save or copy every JSON workspace session, then clear/close the sessions before restarting.","すべての JSON セッションを保存またはコピーし、閉じてから再試行してください。").into());
+            return;
+        }
+        if self.settings_readonly
+            || self.note_readonly
+            || self.note != self.saved_note && !self.save_note()
+        {
+            self.updater.restart_status(
+                tr(
+                    l,
+                    "资料无法安全保存，未启动更新。",
+                    "Data could not be saved safely; update was not started.",
+                    "資料を安全に保存できないため、更新を開始しません。",
+                )
+                .into(),
+            );
+            return;
+        }
+        self.save_prefs();
+        if !self.save_error.is_empty() {
+            self.updater.restart_status(
+                tr(
+                    l,
+                    "设置保存失败，未启动更新。",
+                    "Settings could not be saved; update was not started.",
+                    "設定を保存できないため、更新を開始しません。",
+                )
+                .into(),
+            );
+            return;
+        }
+        let store = self.store.clone();
+        self.restart_cancelled = false;
+        self.restart_task = Some(Task::spawn(move |c, _| {
+            crate::services::update_runtime::prepare_pending(&store, &prepared, &c)
+        }));
+        ui.request_repaint();
+    }
+    #[cfg(target_os = "macos")]
+    fn poll_update_restart(&mut self, ui: &mut Ui<'_>) -> bool {
+        let Some(task) = &self.restart_task else {
+            return false;
+        };
+        let l = self.settings.language;
+        if let Some(result) = task.poll() {
+            self.restart_task = None;
+            match result {
+                Ok(pending) if !self.restart_cancelled => {
+                    if let Err(error) = pending.commit() {
+                        self.updater.restart_status(error);
+                    } else {
+                        ui.quit();
+                        return true;
+                    }
+                }
+                Ok(_) => self.updater.restart_status(
+                    tr(
+                        l,
+                        "重启已取消。",
+                        "Restart cancelled.",
+                        "再起動を中止しました。",
+                    )
+                    .into(),
+                ),
+                Err(error) => self.updater.restart_status(if self.restart_cancelled {
+                    tr(
+                        l,
+                        "重启已取消。",
+                        "Restart cancelled.",
+                        "再起動を中止しました。",
+                    )
+                    .into()
+                } else {
+                    error
+                }),
+            }
+            return false;
+        }
+        // Render a restricted surface in every existing window while the
+        // old helper validates. No tools, dialogs, shortcuts or save jobs
+        // are dispatched; cancellation never confirms the helper pipe.
+        ui.column().fill().p(28).gap(12).children(|ui|{
+            ui.title(tr(l,"正在准备安全重启","Preparing a safe restart","安全な再起動を準備中"));
+            ui.text(tr(l,"正在重新核对安装包和更新助手。未完成前不会退出应用。","Revalidating the package and update helper. The app remains open until preparation succeeds.","パッケージと更新ヘルパーを再検証しています。準備中はアプリを終了しません。")).muted();
+            ui.progress(0.5);
+            if ui.button(tr(l,"取消重启","Cancel restart","再起動を中止")).disabled(self.restart_cancelled).outline().clicked(){self.restart_cancelled=true;task.cancel();}
+        });
+        ui.request_repaint_after(Duration::from_millis(100));
+        true
+    }
+    fn trial_restricted(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.trial.is_some()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
         }
     }
     fn save_prefs(&mut self) {
@@ -833,9 +1004,20 @@ impl Moo {
                     )
                     .into();
                 }
+                Ok(BackupResult::Migration(preview)) => {
+                    self.migration_preview = Some(preview);
+                    self.backup_message = tr(
+                        self.settings.language,
+                        "预览已冻结，请检查清单并确认。",
+                        "Preview frozen; review the list before confirming.",
+                        "プレビューを固定しました。確認してください。",
+                    )
+                    .into();
+                }
                 Ok(BackupResult::Restored(path)) => {
                     self.restored_path = Some(path);
                     self.backup_preview = None;
+                    self.migration_preview = None;
                     self.backup_message = tr(
                         self.settings.language,
                         "恢复副本已创建，现有数据未修改。",
@@ -863,7 +1045,53 @@ impl Moo {
 
 impl App for Moo {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        #[cfg(target_os = "macos")]
+        if let Some(mut trial) = self.trial.take() {
+            use crate::services::update_runtime::TrialState;
+            // Previous real frame must have reached the renderer; never
+            // acknowledge merely because the app constructor returned.
+            let painted = ui
+                .frame_times()
+                .last()
+                .is_some_and(|f| f.paint > Duration::ZERO);
+            match trial.poll(&self.store, painted) {
+                Ok(TrialState::Accepted) => {
+                    self.tool = self.trial_initial_tool;
+                    ui.profile_frames(false);
+                }
+                Ok(TrialState::Waiting) => {
+                    self.trial = Some(trial);
+                    ui.profile_frames(true);
+                    let l = self.settings.language;
+                    ui.column().fill().gap(0).children(|ui| {
+                        ui.text(tr(
+                            l,
+                            "正在验证更新后的工作区…",
+                            "Verifying the updated workspace…",
+                            "更新後のワークスペースを確認中…",
+                        ))
+                        .muted();
+                        ui.column()
+                            .fill()
+                            .disabled(true)
+                            .children(|ui| self.main_ui(ui));
+                    });
+                    ui.request_repaint_after(Duration::from_millis(100));
+                    return;
+                }
+                Err(_) => {
+                    ui.quit();
+                    return;
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if self.poll_update_restart(ui) {
+            return;
+        }
         self.backup_poll(ui);
+        self.updater
+            .poll(ui, &self.settings, &self.store, self.settings_readonly);
         self.http.poll(ui);
         self.developer.poll(ui);
         self.files.poll(ui);
@@ -873,8 +1101,18 @@ impl App for Moo {
         } else {
             self.main_ui(ui);
         }
+        #[cfg(target_os = "macos")]
+        if let Some(prepared) = self.updater.take_restart_request() {
+            self.begin_update_restart(prepared, ui);
+        }
     }
     fn close_requested(&mut self, window: Window) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(task) = &self.restart_task {
+            self.restart_cancelled = true;
+            task.cancel();
+            return false;
+        }
         if window != Window::named("mootool-settings")
             && (self.files.cancel_if_active() | self.system.cancel_if_active())
         {
@@ -883,6 +1121,16 @@ impl App for Moo {
                 "正在安全取消本地任务，请待任务结束再关闭。",
                 "Waiting for safe local task cancellation; close after the task finishes.",
                 "ローカル処理の安全な取消を待ってから閉じてください。",
+            )
+            .into();
+            return false;
+        }
+        if window != Window::named("mootool-settings") && self.updater.cancel_if_active() {
+            self.save_error = tr(
+                self.settings.language,
+                "正在取消更新任务，完成后再关闭。",
+                "Cancelling update task; close after it finishes.",
+                "更新を中止中。完了までお待ちください。",
             )
             .into();
             return false;
@@ -924,6 +1172,30 @@ impl App for Moo {
         false
     }
 }
+#[cfg(target_os = "macos")]
+pub fn run_trial(stage: PathBuf, token: String) -> Result<(), Box<dyn std::error::Error>> {
+    crate::services::update_runtime::trial_allowed().map_err(std::io::Error::other)?;
+    let store = Store::standard()?;
+    let trial = crate::services::update_runtime::Trial::begin(stage, token, &store)
+        .map_err(std::io::Error::other)?;
+    let mut app = Moo::new(store, false);
+    if !app.load_error.is_empty() || app.settings_readonly || app.note_readonly {
+        return Err("Updated workspace did not load safely".into());
+    }
+    app.trial_initial_tool = app.tool;
+    app.tool = Tool::Home;
+    app.trial = Some(trial);
+    let (light, dark) = themes(&app.settings);
+    cpui::run(
+        Options::new("MooTool Next CPUI")
+            .size(1120, 740)
+            .min_size(820, 580)
+            .themes(light, dark)
+            .appearance(appearance(app.settings.mode)),
+        app,
+    )?;
+    Ok(())
+}
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let store = match Store::standard() {
         Ok(store) => store,
@@ -946,6 +1218,27 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
     };
+    #[cfg(target_os = "macos")]
+    if let Err(error) = crate::services::update_runtime::startup_maintenance(&store) {
+        struct RecoveryNotice(String);
+        impl App for RecoveryNotice {
+            fn ui(&mut self, ui: &mut Ui<'_>) {
+                ui.column().fill().p(24).gap(12).children(|ui| {
+                    ui.title("MooTool · 更新恢复 / Update recovery");
+                    ui.text(&self.0);
+                    ui.text("Existing copies are protected. No workspace data will be written.");
+                    if ui.button("关闭 / Close").primary().clicked() {
+                        ui.quit();
+                    }
+                });
+            }
+        }
+        cpui::run(
+            Options::new("MooTool CPUI · Recovery").size(720, 320),
+            RecoveryNotice(error),
+        )?;
+        return Ok(());
+    }
     let args: Vec<String> = std::env::args().collect();
     let preview = args
         .iter()
@@ -992,4 +1285,31 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         app,
     )?;
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod restart_gate_tests {
+    use super::*;
+    #[test]
+    fn active_and_resident_json_sessions_block_restart() {
+        let t = tempfile::tempdir().unwrap();
+        let store = Store::open(t.path().join("fixture")).unwrap();
+        let mut app = Moo::new(store, false);
+        assert!(app.restart_json_clear());
+        app.json.input = "unsaved input".into();
+        assert!(!app.restart_json_clear());
+        app.json.clear();
+        app.json_documents.push((
+            2,
+            Work {
+                input: String::new(),
+                output: "unsaved result".into(),
+                error: String::new(),
+            },
+            String::new(),
+        ));
+        assert!(!app.restart_json_clear());
+        app.json_documents.clear();
+        assert!(app.restart_json_clear());
+    }
 }
