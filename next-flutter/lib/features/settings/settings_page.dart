@@ -210,7 +210,8 @@ class SettingsPage extends StatelessWidget {
                                                   'appearance' => _appearance(),
                                                   'layout' => _layout(),
                                                   'editor' => _editor(),
-                                                  'network' => _network(),
+                                                  'network' =>
+                                                    _network(context),
                                                   'data' => _data(context),
                                                   'vault' => _vault(),
                                                   'runtime' => _runtime(),
@@ -571,7 +572,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _network() {
+  Widget _network(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -585,24 +586,97 @@ class SettingsPage extends StatelessWidget {
         _field(
           'settings.proxyHost',
           controller.settings.proxyHost,
-          (value) => controller.settings.proxyHost = value,
+          (value) => controller
+              .changeProxyIdentity(() => controller.settings.proxyHost = value),
         ),
         _field(
           'settings.proxyPort',
           controller.settings.proxyPort,
-          (value) => controller.settings.proxyPort = value,
+          (value) => controller
+              .changeProxyIdentity(() => controller.settings.proxyPort = value),
         ),
         _field(
           'settings.proxyUsername',
           controller.settings.proxyUsername,
-          (value) => controller.settings.proxyUsername = value,
+          (value) => controller.changeProxyIdentity(
+              () => controller.settings.proxyUsername = value),
         ),
         _field(
           'settings.proxyPassword',
-          controller.settings.proxyPassword,
-          (value) => controller.settings.proxyPassword = value,
+          controller.currentProxyPassword,
+          controller.setSessionProxyPassword,
           obscure: true,
         ),
+        Text(
+            studioText(
+                controller.settings.language,
+                '密码仅供此会话使用，按代理主机、端口、用户名绑定。修改身份会清空密码。macOS 可明确存入独立 Keychain，不自动读取；其他平台仅会话使用。',
+                'Password is session-only, bound to proxy host, port and username; changing identity clears it. On macOS you can explicitly save to Keychain, with no automatic loading; other platforms remain session-only.',
+                'パスワードはプロキシのホスト・ポート・ユーザー名に紐づくセッション内のみ。変更すると消去します。macOS のみ明示的に Keychain へ保存でき、自動読み込みはしません。'),
+            style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          CompactButton(
+              label: studioText(controller.settings.language, '保存到钥匙串',
+                  'Save to Keychain', 'Keychain に保存'),
+              onPressed: controller.credentials.available
+                  ? controller.saveProxyCredential
+                  : null),
+          CompactButton(
+              label: studioText(controller.settings.language, '从钥匙串读取',
+                  'Load from Keychain', 'Keychain から読込'),
+              onPressed: controller.credentials.available
+                  ? controller.loadProxyCredential
+                  : null),
+          CompactButton(
+              label: studioText(controller.settings.language, '删除钥匙串密码',
+                  'Delete Keychain entry', 'Keychain から削除'),
+              onPressed: controller.credentials.available
+                  ? () async {
+                      final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                                  title: Text(studioText(
+                                      controller.settings.language,
+                                      '删除当前代理的凭据？',
+                                      'Delete current proxy credential?',
+                                      '現在のプロキシ認証情報を削除しますか？')),
+                                  actions: [
+                                    TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(context, false),
+                                        child: Text(studioText(
+                                            controller.settings.language,
+                                            '取消',
+                                            'Cancel',
+                                            'キャンセル'))),
+                                    FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(context, true),
+                                        child: Text(studioText(
+                                            controller.settings.language,
+                                            '删除',
+                                            'Delete',
+                                            '削除')))
+                                  ]));
+                      if (confirmed == true)
+                        await controller.deleteProxyCredential();
+                    }
+                  : null),
+        ]),
+        if (controller.legacyCredentialsPresent)
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                  studioText(
+                      controller.settings.language,
+                      '检测到旧凭据文件，已保留原数据但不会自动加载。请在本机旧数据或 migrations 目录中恢复，并为当前代理明确重新输入密码。',
+                      'Legacy credentials were retained, not loaded. Recover them from local legacy data or the migrations directory and explicitly re-enter the password for the current proxy.',
+                      '旧認証情報は保持され、自動読込はしません。ローカル旧データまたは migrations フォルダーから復元し、現在のプロキシのパスワードを明示的に入力してください。'),
+                  style: Theme.of(context).textTheme.bodySmall)),
+        if (controller.credentialNotice.isNotEmpty)
+          Text(controller.credentialNotice,
+              style: Theme.of(context).textTheme.bodySmall),
         _field(
           'settings.httpTimeout',
           '${controller.settings.httpTimeoutMs}',
@@ -708,12 +782,11 @@ class SettingsPage extends StatelessWidget {
           controller.settings.gitUser,
           (value) => controller.settings.gitUser = value,
         ),
-        _field(
-          'settings.gitToken',
-          controller.settings.gitToken,
-          (value) => controller.settings.gitToken = value,
-          obscure: true,
-        ),
+        Text(studioText(
+            controller.settings.language,
+            '远程 Git 未启用，不需要保存访问令牌。',
+            'Remote Git is disabled; no access token is needed or stored.',
+            'リモート Git は無効です。アクセストークンの保存は不要です。')),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(controller.t('settings.gitAutoCommit')),
@@ -880,10 +953,9 @@ class SettingsPage extends StatelessWidget {
             : labelKey;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: TextField(
+      child: BoundTextField(
         obscureText: obscure,
-        controller: TextEditingController(text: value)
-          ..selection = TextSelection.collapsed(offset: value.length),
+        value: value,
         decoration: InputDecoration(isDense: true, labelText: label),
         onChanged: (next) {
           onChanged(next);

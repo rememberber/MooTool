@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'core/storage/credential_store.dart';
 import 'package:flutter/services.dart';
 
 import 'app/app_controller.dart';
@@ -14,7 +16,10 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final launch = LaunchArgs.parse(args);
   final paths = AppPaths.resolve(override: launch.dataDir);
-  final controller = AppController(paths);
+  final controller = AppController(paths,
+      credentialStore: Platform.isMacOS && launch.dataDir == null
+          ? MacCredentialStore()
+          : UnavailableCredentialStore());
   runApp(MooToolBoot(controller: controller));
 }
 

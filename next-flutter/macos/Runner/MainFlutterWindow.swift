@@ -1,6 +1,7 @@
 import Cocoa
 import CoreGraphics
 import FlutterMacOS
+import Security
 import IOKit.pwr_mgt
 
 final class DesktopRuntime {
@@ -104,6 +105,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         return
       }
       switch call.method {
+      case "credentialWrite", "credentialRead", "credentialDelete":
+        self.credential(call, result)
       case "capabilities":
         result([
           "preventDisplaySleep": true,
@@ -142,6 +145,50 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  /// Fixed service and account namespace, never run in an isolated preview.
+  /// Calls occur only after an explicit in-app credential action.
+  private func credential(_ call: FlutterMethodCall, _ result: FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    let allowed = Bundle.main.bundleIdentifier == "com.rememberber.mootool.next.flutter"
+      && !CommandLine.arguments.contains(where: { $0 == "--data-dir" || $0.hasPrefix("--data-dir=") })
+    guard allowed, let account=args["account"] as? String,
+      account.range(of: "^(proxy|origin)-[0-9a-f]{64}$",options:.regularExpression) != nil,
+      account.count <= 72 else {
+        result(FlutterError(code:"CREDENTIAL_UNAVAILABLE",message:"Credential store unavailable",details:nil));return
+    }
+    let query:[String:Any]=[
+      kSecClass as String:kSecClassGenericPassword,
+      kSecAttrService as String:"com.rememberber.mootool.next.flutter.credentials.v1",
+      kSecAttrAccount as String:account,
+      kSecAttrSynchronizable as String:kCFBooleanFalse as Any,
+    ]
+    var status:OSStatus
+    switch call.method {
+    case "credentialRead":
+      var read=query;read[kSecReturnData as String]=true;read[kSecMatchLimit as String]=kSecMatchLimitOne
+      var value:CFTypeRef?
+      status=SecItemCopyMatching(read as CFDictionary,&value)
+      if status==errSecItemNotFound{result(nil);return}
+      if status==errSecSuccess,let data=value as? Data,data.count<=65_536,let secret=String(data:data,encoding:.utf8){result(secret);return}
+    case "credentialWrite":
+      guard let secret=args["secret"] as? String,!secret.isEmpty,secret.utf8.count<=65_536 else{
+        result(FlutterError(code:"INVALID_SECRET",message:"Invalid credential",details:nil));return
+      }
+      let update=[kSecValueData as String:Data(secret.utf8)]
+      status=SecItemUpdate(query as CFDictionary,update as CFDictionary)
+      if status==errSecItemNotFound {
+        var add=query;add[kSecValueData as String]=Data(secret.utf8)
+        status=SecItemAdd(add as CFDictionary,nil)
+      }
+      if status==errSecSuccess{result(true);return}
+    case "credentialDelete":
+      status=SecItemDelete(query as CFDictionary)
+      if status==errSecSuccess || status==errSecItemNotFound{result(true);return}
+    default:result(FlutterMethodNotImplemented);return
+    }
+    result(FlutterError(code:"CREDENTIAL_FAILED",message:"System credential operation failed",details:nil))
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {

@@ -20,7 +20,7 @@ import '../core/editor/find_replace.dart';
 import '../core/git/git_service.dart';
 import '../core/storage/atomic_file.dart';
 import '../core/storage/document_vault.dart';
-import '../core/storage/secret_store.dart';
+import '../core/storage/credential_store.dart';
 import '../core/storage/snapshot_backup.dart';
 import '../core/storage/vault_mirror.dart';
 import '../core/window/session_transfer.dart';
@@ -194,8 +194,11 @@ class JsonSession {
 
 class AppController extends ChangeNotifier {
   AppController(this.paths,
-      {DesktopHost? desktopHost, UpdateService? updateService})
-      : desktopHost = desktopHost ?? ChannelDesktopHost(),
+      {DesktopHost? desktopHost,
+      UpdateService? updateService,
+      CredentialStore? credentialStore})
+      : credentials = credentialStore ?? UnavailableCredentialStore(),
+        desktopHost = desktopHost ?? ChannelDesktopHost(),
         updateService = updateService ?? UpdateService() {
     this.desktopHost.onCloseRequested = () {
       unawaited(handleNativeCloseRequested());
@@ -211,6 +214,13 @@ class AppController extends ChangeNotifier {
   }
 
   final AppPaths paths;
+  final CredentialStore credentials;
+  String? _proxyCredentialIdentity;
+  String credentialNotice = '';
+  String? _httpCredentialOrigin, _httpCredentialAlias, _httpAuthorization;
+  String get boundHttpAlias => _httpCredentialAlias ?? '';
+  String get boundHttpOrigin => _httpCredentialOrigin ?? '';
+  bool legacyCredentialsPresent = false;
   final DesktopHost desktopHost;
   final UpdateService updateService;
   DesktopCapabilities desktopCaps = DesktopCapabilities();
@@ -317,36 +327,37 @@ class AppController extends ChangeNotifier {
     }
     try {
       final settingsJson = await readJsonObject(paths.settingsFile);
+      _proxyCredentialIdentity = null;
+      _httpCredentialOrigin = null;
+      _httpCredentialAlias = null;
+      _httpAuthorization = null;
       if (settingsJson != null) {
-        final migrated = SecretStore.takeFromSettingsJson(settingsJson);
+        final legacy = {
+          if (settingsJson['gitToken'] is String &&
+              (settingsJson['gitToken'] as String).isNotEmpty)
+            'gitToken': settingsJson['gitToken'],
+          if (settingsJson['proxyPassword'] is String &&
+              (settingsJson['proxyPassword'] as String).isNotEmpty)
+            'proxyPassword': settingsJson['proxyPassword'],
+        };
+        settingsJson.remove('gitToken');
+        settingsJson.remove('proxyPassword');
         settings = AppSettings.fromJson(settingsJson);
-        final stored = await SecretStore(paths.secretsFile).load();
-        if (settings.gitToken.isEmpty) settings.gitToken = stored.gitToken;
-        if (settings.proxyPassword.isEmpty) {
-          settings.proxyPassword = stored.proxyPassword;
-        }
-        if (migrated.gitToken.isNotEmpty) settings.gitToken = migrated.gitToken;
-        if (migrated.proxyPassword.isNotEmpty) {
-          settings.proxyPassword = migrated.proxyPassword;
-        }
-        if (!migrated.isEmpty) {
-          await SecretStore(paths.secretsFile).save(ProductSecrets(
-            gitToken: settings.gitToken,
-            proxyPassword: settings.proxyPassword,
-          ));
+        if (legacy.isNotEmpty) {
+          // Preserve legacy embedded secrets privately before removing the
+          // active fields. Never read them back on startup or send them.
+          final dir =
+              await paths.migrationsDir.createTemp('legacy-credentials-');
+          final frozen = File('${dir.path}/secrets.json');
+          await writeAtomicJson(frozen, legacy);
           await writeAtomicJson(paths.settingsFile, settings.toJson());
-        } else {
-          settings.gitToken =
-              stored.gitToken.isEmpty ? settings.gitToken : stored.gitToken;
-          settings.proxyPassword = stored.proxyPassword.isEmpty
-              ? settings.proxyPassword
-              : stored.proxyPassword;
+          legacyCredentialsPresent = true;
         }
-      } else {
-        final stored = await SecretStore(paths.secretsFile).load();
-        settings.gitToken = stored.gitToken;
-        settings.proxyPassword = stored.proxyPassword;
       }
+      settings.gitToken = '';
+      settings.proxyPassword = '';
+      legacyCredentialsPresent =
+          legacyCredentialsPresent || await paths.secretsFile.exists();
     } on CorruptStoreException catch (error) {
       storeError = error.toString();
       _pauseAutosave = true;
@@ -397,8 +408,9 @@ class AppController extends ChangeNotifier {
     note.restore(Map<String, Object?>.from(
         workspace['note'] is Map ? workspace['note'] as Map : {}));
     note.document.resetHistory();
-    if (workspace['http'] is Map)
-      http.restore(Map<String, Object?>.from(workspace['http'] as Map));
+    cancelHttp();
+    http.restore(Map<String, Object?>.from(
+        workspace['http'] is Map ? workspace['http'] as Map : const {}));
     if (workspace['host'] is Map)
       host.restore(Map<String, Object?>.from(workspace['host'] as Map));
     if (workspace['runtime'] is Map)
@@ -424,9 +436,11 @@ class AppController extends ChangeNotifier {
       ..clear()
       ..addAll([
         for (final item in workspace['histories'] as List? ?? const [])
-          if (item is Map)
+          if (item is Map && item['toolId'] != 'http')
             HistoryRecord.fromJson(Map<String, Object?>.from(item)),
       ]);
+    http.preserveLegacyHistory((workspace['histories'] as List? ?? const [])
+        .where((item) => item is Map && item['toolId'] == 'http'));
     if (workspace['drafts'] is Map) {
       final raw = Map<String, Object?>.from(workspace['drafts'] as Map);
       raw.forEach((id, value) {
@@ -536,15 +550,12 @@ class AppController extends ChangeNotifier {
         const JsonEncoder.withIndent('  ').convert(workspace);
     final settingsBytes =
         const JsonEncoder.withIndent('  ').convert(settings.toJson());
-    final secrets = ProductSecrets(
-        gitToken: settings.gitToken, proxyPassword: settings.proxyPassword);
     final activeNote = _document(note.documentId);
     final noteSnapshot = activeNote == null
         ? null
         : VaultDocument.fromJson(Map<String, Object?>.from(
             jsonDecode(jsonEncode(activeNote.toJson())) as Map));
     await writeAtomicFile(paths.settingsFile, settingsBytes);
-    await SecretStore(paths.secretsFile).save(secrets);
     await writeAtomicFile(paths.workspaceFile, workspaceBytes);
     if (noteSnapshot != null) await _writeNoteFile(noteSnapshot);
     if (identical(json.document, jsonEditor) &&
@@ -1466,6 +1477,8 @@ class AppController extends ChangeNotifier {
   }
 
   void newHttpDraft() {
+    if (http.sending) cancelHttp();
+    clearHttpCredential();
     http.draft = HttpSession.emptyDraft();
     http.response = null;
     http.notice = '';
@@ -1473,46 +1486,47 @@ class AppController extends ChangeNotifier {
   }
 
   void saveHttpDraft() {
-    http.draft.id ??= 'http-${DateTime.now().microsecondsSinceEpoch}';
-    SavedHttpRequest? existing;
-    for (final item in http.collection) {
-      if (item.request.id == http.draft.id) {
-        existing = item;
-        break;
+    try {
+      http.draft.id ??= 'http-${DateTime.now().microsecondsSinceEpoch}';
+      final clean = HttpSession.safeTemplate(http.draft);
+      final index =
+          http.collection.indexWhere((item) => item.request.id == clean.id);
+      final snapshot = SavedHttpRequest(request: clean);
+      if (index >= 0) {
+        http.collection[index] = SavedHttpRequest(
+            request: clean, created: http.collection[index].created);
+      } else {
+        if (http.collection.length >= 200)
+          throw const FormatException('Template limit reached');
+        http.collection.add(snapshot);
       }
+      http.notice = 'TEMPLATE_SAVED';
+      scheduleSave();
+    } catch (_) {
+      http.notice = 'INVALID_TEMPLATE';
     }
-    final snapshot = SavedHttpRequest(
-      request: http.draft.copy(),
-      responseBody: http.response?.body ?? '',
-      responseHeaders: http.response?.headers ?? '',
-      responseCookies: http.response?.cookies ?? '',
-    );
-    if (existing != null) {
-      existing.request = snapshot.request;
-      existing.responseBody = snapshot.responseBody;
-      existing.responseHeaders = snapshot.responseHeaders;
-      existing.responseCookies = snapshot.responseCookies;
-      existing.modified = DateTime.now();
-    } else {
-      http.collection.add(snapshot);
-    }
+    notifyListeners();
+  }
+
+  void importLegacyHttpTemplates() {
+    final count = http.importLegacyTemplates();
+    http.notice = 'LEGACY_TEMPLATES: $count';
+    scheduleSave();
+    notifyListeners();
+  }
+
+  void forgetLegacyHttp() {
+    http.forgetLegacy();
     scheduleSave();
     notifyListeners();
   }
 
   void openHttpSaved(SavedHttpRequest item) {
-    http.draft = item.request.copy();
-    http.response = HttpResponseResult(
-      requestId: 'saved',
-      ok: true,
-      status: 0,
-      statusText: '',
-      url: item.request.url,
-      durationMs: 0,
-      body: item.responseBody,
-      headers: item.responseHeaders,
-      cookies: item.responseCookies,
-    );
+    if (http.sending) cancelHttp();
+    clearHttpCredential();
+    http.draft = HttpSession.safeTemplate(item.request);
+    http.response = null;
+    http.notice = '';
     notifyListeners();
   }
 
@@ -1522,47 +1536,234 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> sendHttp() async {
-    if (http.draft.url.trim().isEmpty) {
-      http.notice = t('http.urlRequired');
-      notifyListeners();
-      return;
+  String? get currentProxyAccount {
+    try {
+      return proxyCredentialAccount(
+          settings.proxyHost, settings.proxyPort, settings.proxyUsername);
+    } catch (_) {
+      return null;
     }
-    http.activeRequestId = 'http-${DateTime.now().microsecondsSinceEpoch}';
-    http.sending = true;
-    http.notice = '';
-    notifyListeners();
-    final requestId = http.activeRequestId;
-    final result = await httpSender.send(
-      requestId: requestId,
-      request: http.draft,
-      timeoutMs: http.timeoutMs > 0 ? http.timeoutMs : settings.httpTimeoutMs,
-      proxy: HttpProxyConfig(
-        enabled: settings.proxyEnabled,
-        host: settings.proxyHost,
-        port: settings.proxyPort,
-        username: settings.proxyUsername,
-        password: settings.proxyPassword,
-      ),
-    );
-    if (http.activeRequestId != requestId) return;
-    http.response = result;
-    http.sending = false;
-    if (!result.ok) {
-      http.notice = result.statusText;
-    } else {
-      recordToolHistory(
-          toolId: 'http',
-          title: '${http.draft.method} ${http.draft.url}',
-          input: http.draft.url,
-          output: result.body);
+  }
+
+  String get currentProxyPassword => _proxyCredentialIdentity != null &&
+          _proxyCredentialIdentity == currentProxyAccount
+      ? settings.proxyPassword
+      : '';
+  void changeProxyIdentity(void Function() change) {
+    final before = currentProxyAccount;
+    change();
+    if (before != currentProxyAccount) {
+      _proxyCredentialIdentity = null;
+      settings.proxyPassword = '';
     }
     scheduleSave();
     notifyListeners();
   }
 
+  void setSessionProxyPassword(String password) {
+    final account = currentProxyAccount;
+    if (account == null) {
+      credentialNotice = 'INVALID_PROXY_IDENTITY';
+      return;
+    }
+    _proxyCredentialIdentity = account;
+    settings.proxyPassword = password;
+    credentialNotice = 'SESSION_ONLY';
+    notifyListeners();
+  }
+
+  Future<void> saveProxyCredential() async {
+    final account = currentProxyAccount, secret = currentProxyPassword;
+    if (account == null || secret.isEmpty || !credentials.available) {
+      credentialNotice = 'CREDENTIAL_UNAVAILABLE';
+      notifyListeners();
+      return;
+    }
+    try {
+      await credentials.write(account, secret);
+      credentialNotice = 'CREDENTIAL_SAVED';
+    } catch (_) {
+      credentialNotice = 'CREDENTIAL_FAILED';
+    }
+    notifyListeners();
+  }
+
+  Future<void> loadProxyCredential() async {
+    final account = currentProxyAccount;
+    if (account == null || !credentials.available) {
+      credentialNotice = 'CREDENTIAL_UNAVAILABLE';
+      notifyListeners();
+      return;
+    }
+    try {
+      final secret = await credentials.read(account);
+      if (currentProxyAccount != account) {
+        credentialNotice = 'IDENTITY_CHANGED';
+      } else if (secret == null) {
+        credentialNotice = 'CREDENTIAL_NOT_FOUND';
+      } else {
+        _proxyCredentialIdentity = account;
+        settings.proxyPassword = secret;
+        credentialNotice = 'CREDENTIAL_LOADED';
+      }
+    } catch (_) {
+      credentialNotice = 'CREDENTIAL_FAILED';
+    }
+    notifyListeners();
+  }
+
+  Future<void> deleteProxyCredential() async {
+    final account = currentProxyAccount;
+    if (account == null || !credentials.available) {
+      credentialNotice = 'CREDENTIAL_UNAVAILABLE';
+      notifyListeners();
+      return;
+    }
+    try {
+      await credentials.delete(account);
+      if (currentProxyAccount == account) {
+        _proxyCredentialIdentity = null;
+        settings.proxyPassword = '';
+      }
+      credentialNotice = 'CREDENTIAL_DELETED';
+    } catch (_) {
+      credentialNotice = 'CREDENTIAL_FAILED';
+    }
+    notifyListeners();
+  }
+
+  Uri _httpCredentialUri() {
+    final uri = Uri.tryParse(http.draft.url.trim());
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.authority.contains('@') ||
+        uri.hasFragment) throw const FormatException('HTTPS_ORIGIN_REQUIRED');
+    return uri;
+  }
+
+  void clearHttpCredential() {
+    _httpCredentialOrigin = null;
+    _httpCredentialAlias = null;
+    _httpAuthorization = null;
+    notifyListeners();
+  }
+
+  Future<void> setHttpAuthorization(String alias, String value,
+      {bool save = false}) async {
+    try {
+      final uri = _httpCredentialUri(),
+          account = originCredentialAccount(uri, alias);
+      if (value.isEmpty ||
+          value.length > 65536 ||
+          value.codeUnits.any((c) => c < 32 || c == 127))
+        throw const FormatException('INVALID_CREDENTIAL');
+      if (save) {
+        if (!credentials.available)
+          throw const FormatException('CREDENTIAL_UNAVAILABLE');
+        await credentials.write(account, value);
+      }
+      if (_httpCredentialUri().origin != uri.origin)
+        throw const FormatException('IDENTITY_CHANGED');
+      _httpCredentialOrigin = uri.origin;
+      _httpCredentialAlias = alias;
+      _httpAuthorization = value;
+      http.notice = save ? 'CREDENTIAL_SAVED' : 'SESSION_ONLY';
+    } catch (_) {
+      http.notice = 'CREDENTIAL_FAILED';
+    }
+    notifyListeners();
+  }
+
+  Future<void> loadHttpAuthorization(String alias) async {
+    try {
+      final uri = _httpCredentialUri(),
+          account = originCredentialAccount(uri, alias);
+      final secret = await credentials.read(account);
+      if (secret == null) throw const FormatException('CREDENTIAL_NOT_FOUND');
+      if (_httpCredentialUri().origin != uri.origin)
+        throw const FormatException('IDENTITY_CHANGED');
+      if (secret.isEmpty ||
+          secret.length > 65536 ||
+          secret.codeUnits.any((c) => c < 32 || c == 127))
+        throw const FormatException('INVALID_CREDENTIAL');
+      _httpCredentialOrigin = uri.origin;
+      _httpCredentialAlias = alias;
+      _httpAuthorization = secret;
+      http.notice = 'CREDENTIAL_LOADED';
+    } catch (_) {
+      http.notice = 'CREDENTIAL_FAILED';
+    }
+    notifyListeners();
+  }
+
+  Future<void> deleteHttpAuthorization(String alias) async {
+    try {
+      final uri = _httpCredentialUri(),
+          account = originCredentialAccount(uri, alias);
+      await credentials.delete(account);
+      if (_httpCredentialOrigin == uri.origin &&
+          _httpCredentialAlias == alias) {
+        clearHttpCredential();
+      }
+      http.notice = 'CREDENTIAL_DELETED';
+    } catch (_) {
+      http.notice = 'CREDENTIAL_FAILED';
+    }
+    notifyListeners();
+  }
+
+  PreparedHttpRequest prepareCurrentHttp() {
+    return prepareHttpRequest(http.draft,
+        timeoutMs: http.timeoutMs > 0 ? http.timeoutMs : settings.httpTimeoutMs,
+        followSameOrigin: http.followSameOrigin,
+        allowRemoteCleartext: http.allowRemoteCleartext,
+        boundAuthorization: _httpAuthorization,
+        boundOrigin: _httpCredentialOrigin,
+        proxy: HttpProxyConfig(
+            enabled: settings.proxyEnabled,
+            host: settings.proxyHost,
+            port: settings.proxyPort,
+            username: settings.proxyUsername,
+            password: currentProxyPassword));
+  }
+
+  /// No implicit send from a mutable draft. UI must first prepare the snapshot
+  /// and obtain a separate confirmation. The exact snapshot is passed here.
+  Future<void> sendHttp({PreparedHttpRequest? confirmed}) async {
+    if (http.sending) return;
+    var valid = false;
+    if (confirmed != null) {
+      try {
+        valid = confirmed.matchesReview(prepareCurrentHttp());
+      } catch (_) {}
+    }
+    if (confirmed == null || !valid) {
+      http.notice = 'REVIEW_REQUIRED';
+      notifyListeners();
+      return;
+    }
+    http.activeRequestId = 'http-${DateTime.now().microsecondsSinceEpoch}';
+    final requestId = http.activeRequestId;
+    http.sending = true;
+    http.notice = '';
+    http.response = null;
+    notifyListeners();
+    final result = await httpSender.sendPrepared(
+        requestId: requestId, prepared: confirmed);
+    if (http.activeRequestId != requestId) return;
+    http.response = result;
+    http.sending = false;
+    http.activeRequestId = '';
+    if (!result.ok) http.notice = result.statusText;
+    // HTTP content is always session-only. Never record request or response
+    // in shared persistent tool history, even after a failed request.
+    notifyListeners();
+  }
+
   void cancelHttp() {
-    httpSender.cancel(http.activeRequestId);
+    if (http.activeRequestId.isNotEmpty)
+      httpSender.cancel(http.activeRequestId);
     http.activeRequestId = '';
     http.sending = false;
     http.notice = 'ABORTED';
@@ -2422,6 +2623,10 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _saveTimer?.cancel();
+    if (http.activeRequestId.isNotEmpty)
+      httpSender.cancel(http.activeRequestId);
+    http.activeRequestId = '';
+    http.sending = false;
     super.dispose();
   }
 }

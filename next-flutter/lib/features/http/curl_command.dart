@@ -1,4 +1,5 @@
 import 'http_models.dart';
+import 'http_client.dart';
 
 const _supportedFlags = {
   '-X',
@@ -29,10 +30,13 @@ const _rejectedFlags = {
 };
 
 HttpRequestDraft parseCurlCommand(String command) {
+  if (command.length > 1024 * 1024)
+    throw const FormatException('cURL input exceeds limit');
   final tokens = tokenizeCurl(command.trim());
   final curlIndex =
       tokens.indexWhere((token) => token == 'curl' || token.endsWith('/curl'));
-  if (curlIndex < 0) throw const FormatException('A curl command is required');
+  if (curlIndex != 0)
+    throw const FormatException('A single literal curl command is required');
   var method = 'GET';
   var url = '';
   var body = '';
@@ -46,9 +50,15 @@ HttpRequestDraft parseCurlCommand(String command) {
       throw FormatException(
           'Unsupported curl option: $token. Authentication/proxy is not imported; add headers instead.');
     }
-    if (token.startsWith('-') && !_supportedFlags.contains(token)) {
-      if (next != null && !next.startsWith('-')) index += 1;
-      continue;
+    if (token.startsWith('-') &&
+        (!_supportedFlags.contains(token) || next == null)) {
+      throw const FormatException('Unsupported or incomplete cURL option');
+    }
+    if (token.startsWith('-') &&
+        next != null &&
+        next.startsWith('@') &&
+        token != '--data-raw') {
+      throw const FormatException('cURL file references are not imported');
     }
     if (['-X', '--request'].contains(token) && next != null) {
       method = next.toUpperCase();
@@ -68,12 +78,17 @@ HttpRequestDraft parseCurlCommand(String command) {
     if (['-d', '--data', '--data-raw', '--data-binary', '--data-urlencode']
             .contains(token) &&
         next != null) {
+      if (token == '--data-urlencode')
+        throw const FormatException(
+            'cURL data-urlencode is not imported; enter encoded form explicitly');
       body = next;
       if (method == 'GET') method = 'POST';
       index += 1;
       continue;
     }
     if (['-b', '--cookie'].contains(token) && next != null) {
+      if (!next.contains('='))
+        throw const FormatException('cURL cookie files are not imported');
       for (final item in next.split(';')) {
         final pieces = item.trim().split('=');
         if (pieces.first.isNotEmpty) {
@@ -89,7 +104,11 @@ HttpRequestDraft parseCurlCommand(String command) {
       index += 1;
       continue;
     }
-    if (!token.startsWith('-') && url.isEmpty) url = token;
+    if (!token.startsWith('-') && url.isEmpty) {
+      url = token;
+    } else {
+      throw const FormatException('Unexpected cURL argument');
+    }
   }
   if (url.isEmpty) throw const FormatException('The curl command has no URL');
   if (!httpMethods.contains(method)) {
@@ -107,7 +126,8 @@ HttpRequestDraft parseCurlCommand(String command) {
 }
 
 String toCurlCommand(HttpRequestDraft request) {
-  final parts = ['curl', '-X', request.method, shellQuote(request.url)];
+  final url = buildRequestUrl(request.url, request.method, request.params);
+  final parts = ['curl', '-X', request.method, shellQuote(url)];
   for (final header in request.headers.where(_active)) {
     parts.addAll(['-H', shellQuote('${header.name}: ${header.value}')]);
   }
@@ -116,8 +136,18 @@ String toCurlCommand(HttpRequestDraft request) {
       .map((item) => '${item.name}=${item.value}')
       .join('; ');
   if (cookieValue.isNotEmpty) parts.addAll(['-b', shellQuote(cookieValue)]);
-  if (request.body.isNotEmpty) {
-    parts.addAll(['--data-raw', shellQuote(request.body)]);
+  final body = buildRequestBody(
+      request.method, request.body, request.bodyType, request.params);
+  if (body != null) {
+    if (!request.headers
+        .where(_active)
+        .any((h) => h.name.toLowerCase() == 'content-type')) {
+      final type = request.body.isNotEmpty
+          ? (request.bodyType.isEmpty ? 'text/plain' : request.bodyType)
+          : 'application/x-www-form-urlencoded';
+      parts.addAll(['-H', shellQuote('Content-Type: $type')]);
+    }
+    parts.addAll(['--data-raw', shellQuote(body)]);
   }
   return parts.join(' ');
 }
@@ -144,6 +174,9 @@ List<String> tokenizeCurl(String value) {
     if (character == '"' && quote != "'") {
       quote = quote == '"' ? null : '"';
       continue;
+    }
+    if (quote == null && [';', '|', '&', '<', '>', '`'].contains(character)) {
+      throw const FormatException('Shell operators are not imported');
     }
     if (RegExp(r'\s').hasMatch(character) && quote == null) {
       if (token.isNotEmpty) {

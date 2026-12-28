@@ -417,11 +417,13 @@ class BoundTextField extends StatefulWidget {
       required this.value,
       required this.onChanged,
       this.decoration = const InputDecoration(),
-      this.autofocus = false});
+      this.autofocus = false,
+      this.obscureText = false});
   final String value;
   final ValueChanged<String> onChanged;
   final InputDecoration decoration;
   final bool autofocus;
+  final bool obscureText;
   @override
   State<BoundTextField> createState() => _BoundTextFieldState();
 }
@@ -459,6 +461,9 @@ class _BoundTextFieldState extends State<BoundTextField> {
       controller: _controller,
       decoration: widget.decoration,
       autofocus: widget.autofocus,
+      obscureText: widget.obscureText,
+      enableSuggestions: !widget.obscureText,
+      autocorrect: !widget.obscureText,
       onChanged: widget.onChanged);
 }
 

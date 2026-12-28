@@ -11,6 +11,7 @@ import 'package:mootool_next_flutter/app/app_paths.dart';
 import 'package:mootool_next_flutter/app/settings.dart';
 import 'package:mootool_next_flutter/core/desktop/desktop_host.dart';
 import 'package:mootool_next_flutter/main.dart';
+import 'package:mootool_next_flutter/features/http/http_models.dart';
 
 void main() {
   final output = Platform.environment['MOOTOOL_STUDIO_CAPTURE_DIR'];
@@ -61,7 +62,8 @@ void main() {
           'note',
           'diff',
           'reformat',
-          'config'
+          'config',
+          'http'
         ]) {
           controller.activeToolId = 'mootool';
           controller.closeOverlays();
@@ -87,6 +89,31 @@ void main() {
                 'server {listen 8080; location / {return 200 "hello";}}';
             controller.localFor('reformat').right =
                 'server {\n  listen 8080;\n  location / {\n    return 200 "hello";\n  }\n}';
+          }
+          if (route == 'http') {
+            controller.activeToolId = 'http';
+            controller.http.draft = HttpRequestDraft(
+                url: 'https://example.invalid/api/status',
+                params: [
+                  KeyValueEntry(name: 'format', value: 'json'),
+                  KeyValueEntry(name: 'locale', value: 'zh-CN')
+                ]);
+            controller.http.response = HttpResponseResult(
+                requestId: 'synthetic',
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                url: 'https://example.invalid',
+                durationMs: 128,
+                body: '{\n  "status": "ready",\n  "local": true\n}');
+            controller.http.collection
+              ..clear()
+              ..add(SavedHttpRequest(
+                  request: HttpRequestDraft(
+                      id: 'synthetic-origin',
+                      name: 'GET example.invalid',
+                      url: 'https://example.invalid')));
+            controller.http.notice = '';
           }
           if (route == 'config') {
             controller.activeToolId = 'ymlProperties';

@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../app/app_paths.dart';
 import '../../app/product.dart';
 import 'document_vault.dart';
+import '../../features/http/http_session.dart';
 
 const backupNames = [
   'product.json',
@@ -141,32 +142,56 @@ class SnapshotBackup {
     try {
       final inventory = _Inventory();
       for (final name in backupNames) {
-        await _walk(source, dest.path, name, inventory);
-      }
-      final savedSettings = File(p.join(dest.path, 'settings.json'));
-      if (await savedSettings.exists()) {
-        final settings = await _jsonFile(savedSettings.path);
-        settings.remove('gitToken');
-        settings.remove('proxyPassword');
-        final remote = settings['gitRemote'];
-        if (remote is String && remote.isNotEmpty) {
-          final uri = Uri.tryParse(remote);
-          if (uri == null ||
-              uri.scheme != 'https' ||
-              uri.host.isEmpty ||
-              uri.userInfo.isNotEmpty ||
-              uri.hasQuery ||
-              uri.hasFragment) {
-            settings['gitRemote'] = '';
+        if (name == 'settings.json' || name == 'workspace.json') {
+          final file = File(p.join(source, name));
+          if (await FileSystemEntity.type(file.path, followLinks: false) ==
+              FileSystemEntityType.notFound) continue;
+          final before = await file.stat();
+          final json = await _jsonFile(file.path, required: true);
+          final after = await file.stat();
+          if (before.size != after.size || before.modified != after.modified)
+            throw const FormatException('Snapshot source changed');
+          if (name == 'settings.json') {
+            json.remove('gitToken');
+            json.remove('proxyPassword');
+            final remote = json['gitRemote'];
+            if (remote is String && remote.isNotEmpty) {
+              final uri = Uri.tryParse(remote);
+              if (uri == null ||
+                  uri.scheme != 'https' ||
+                  uri.host.isEmpty ||
+                  uri.userInfo.isNotEmpty ||
+                  uri.hasQuery ||
+                  uri.hasFragment) json['gitRemote'] = '';
+            }
+          } else {
+            // New HTTP backups contain only origin-only templates and
+            // non-sensitive UI preferences. Do not stage old raw requests,
+            // responses, or legacy history even transiently in the backup.
+            if (json['http'] is Map) {
+              final session = HttpSession()
+                ..restore(Map<String, Object?>.from(json['http'] as Map));
+              json['http'] = session.toJson(includeLegacy: false);
+            }
+            if (json['histories'] is List)
+              json['histories'] = [
+                for (final item in json['histories'] as List)
+                  if (item is! Map || item['toolId'] != 'http') item,
+              ];
           }
+          final bytes =
+              utf8.encode(const JsonEncoder.withIndent('  ').convert(json));
+          if (bytes.length > _maxFile)
+            throw const FormatException('Sanitized snapshot exceeds limit');
+          final target = File(p.join(dest.path, name));
+          await target.create(exclusive: true);
+          await _mode(target);
+          await target.writeAsBytes(bytes, flush: true);
+          inventory.add(
+              _Entry(name, bytes.length, sha256.convert(bytes).toString()));
+        } else {
+          await _walk(source, dest.path, name, inventory);
         }
-        await savedSettings.writeAsString(
-            const JsonEncoder.withIndent('  ').convert(settings),
-            flush: true);
-        final bytes = await savedSettings.length();
-        final hash = await sha256.bind(savedSettings.openRead()).first;
-        inventory.entries['settings.json'] =
-            _Entry('settings.json', bytes, hash.toString());
       }
       final manifest = File(p.join(dest.path, 'manifest.json'));
       await manifest.create(exclusive: true);

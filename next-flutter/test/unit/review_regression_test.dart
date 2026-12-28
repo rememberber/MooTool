@@ -104,9 +104,7 @@ void main() {
         as Map<String, dynamic>;
     expect(settingsDisk.containsKey('gitToken'), isFalse);
     expect(settingsDisk.containsKey('proxyPassword'), isFalse);
-    final secrets = jsonDecode(await c.paths.secretsFile.readAsString())
-        as Map<String, dynamic>;
-    expect(secrets['gitToken'], 'review-only-dummy-token');
+    expect(c.paths.secretsFile.existsSync(), isFalse);
     await c.createBackup();
     final snapshot = Directory(c.lastBackupPath!);
     expect(File('${snapshot.path}/secrets.json').existsSync(), isFalse);
