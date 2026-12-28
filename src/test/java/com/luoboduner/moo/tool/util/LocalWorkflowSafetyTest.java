@@ -52,11 +52,13 @@ class LocalWorkflowSafetyTest {
         assertEquals(List.of(1,3),PdfBatchUtil.splitPages("1-3","",3,0));
         Path dest=dir.resolve("merge.pdf");
         PdfBatchUtil.write(List.of(new PdfBatchUtil.Part(first,List.of(1,3)),new PdfBatchUtil.Part(second,List.of(2))),LocalFileCommit.plan(dest),false,()->false,p->{});
-        PdfReader reader=new PdfReader(dest.toString());
+        PdfReader reader=PdfBatchUtil.openReader(dest);
         try {assertEquals(3,reader.getNumberOfPages()); assertEquals("alpha",PdfTextExtractor.getTextFromPage(reader,1)); assertEquals("gamma",PdfTextExtractor.getTextFromPage(reader,2)); assertEquals("epsilon",PdfTextExtractor.getTextFromPage(reader,3));}
         finally {reader.close();}
         assertArrayEquals(a,Files.readAllBytes(first));assertArrayEquals(b,Files.readAllBytes(second));
         assertThrows(IllegalArgumentException.class,()->PdfBatchUtil.pages("0;3",3));
+        // Windows fails these if a closed reader leaves a mapped input/output open.
+        Files.delete(first); Files.delete(second); Files.delete(dest);
     }
     @Test void cancelledPdfNeverReplacesApprovedOutputOrLeavesTemporaryFiles() throws Exception {
         Path source=pdf("source.pdf",List.of("a","b","c")), output=pdf("output.pdf",List.of("original"));
@@ -68,6 +70,15 @@ class LocalWorkflowSafetyTest {
         assertThrows(java.io.IOException.class,()->PdfBatchUtil.write(List.of(new PdfBatchUtil.Part(source,List.of(1))),
                 LocalFileCommit.plan(source),true,()->false,p->{}));
         try(var entries=Files.list(dir)){assertTrue(entries.noneMatch(f->f.getFileName().toString().startsWith(".mootool-output-")));}
+        Files.delete(source); Files.delete(output);
+    }
+    @Test void pdfPageCountReleasesHandleAndMalformedPdfCanBeRemoved() throws Exception {
+        Path valid=pdf("count.pdf",List.of("fixture"));
+        assertEquals(1,PdfBatchUtil.pageCount(valid));
+        Files.delete(valid);
+        Path invalid=dir.resolve("invalid.pdf"); Files.writeString(invalid,"not a PDF");
+        assertThrows(java.io.IOException.class,()->PdfBatchUtil.pageCount(invalid));
+        Files.delete(invalid);
     }
     @Test void outputRaceCannotOverwriteNewTarget() throws Exception {
         Path dest=dir.resolve("race.txt");

@@ -3,6 +3,9 @@ package com.luoboduner.moo.tool.util;
 import com.itextpdf.text.Document;
 import com.itextpdf.text.pdf.PdfCopy;
 import com.itextpdf.text.pdf.PdfReader;
+import com.itextpdf.text.pdf.RandomAccessFileOrArray;
+import com.itextpdf.text.pdf.ReaderProperties;
+import com.itextpdf.text.io.RandomAccessSourceFactory;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.*;
@@ -17,8 +20,13 @@ public final class PdfBatchUtil {
     public record Part(Path input, List<Integer> pages) {
         public Part { input = input.toAbsolutePath().normalize(); pages = List.copyOf(pages); if (pages.isEmpty()) throw new IllegalArgumentException("No pages selected"); }
     }
+    /** Avoid mapped PDF files: Java 25 cannot reliably unmap iText buffers before Windows rename/delete. */
+    static PdfReader openReader(Path path) throws IOException {
+        var source = new RandomAccessSourceFactory().setUsePlainRandomAccess(true).createBestSource(path.toString());
+        return new PdfReader(new ReaderProperties().setCloseSourceOnconstructorError(true), new RandomAccessFileOrArray(source));
+    }
     public static int pageCount(Path path) throws IOException {
-        PdfReader reader = new PdfReader(path.toString());
+        PdfReader reader = openReader(path);
         try {
             if (reader.isEncrypted()) throw new IOException("Encrypted PDF is not supported");
             int n = reader.getNumberOfPages();
@@ -60,7 +68,7 @@ public final class PdfBatchUtil {
                     int done = 0, lastPercent = -1;
                     for (Part part : parts) {
                         LocalFileCommit.checkCancelled(cancelled);
-                        PdfReader reader = new PdfReader(part.input().toString());
+                        PdfReader reader = openReader(part.input());
                         try {
                             if (reader.isEncrypted()) throw new IOException("Encrypted PDF is not supported");
                             for (int number : part.pages()) {
