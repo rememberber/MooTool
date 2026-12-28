@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import { describe, expect, it } from 'vitest'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -77,4 +78,30 @@ OTHER="value"
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
     }
   })
+})
+
+
+it('reads only the requested environment scope without requiring persistent environment lookup', async () => {
+  const service = new SystemService(tmpdir())
+  const persistent = vi.spyOn(service as unknown as { listPersistentEnvironment: (scope: string) => Promise<{key:string;value:string}[]> }, 'listPersistentEnvironment')
+    .mockRejectedValue(new Error('synthetic unavailable PowerShell'))
+  const marker = 'SYNTHETIC_SCOPE_FIXTURE'
+  process.env.MOOTOOL_SCOPE_FIXTURE = marker
+  try {
+    const snapshot = await service.getEnvironment('process')
+    expect(snapshot.environment).toContainEqual({ key: 'MOOTOOL_SCOPE_FIXTURE', value: marker })
+    expect(snapshot.user).toEqual([])
+    expect(snapshot.system).toEqual([])
+    expect(snapshot.runtime).toEqual([])
+    const runtime = await service.getEnvironment('runtime')
+    expect(runtime.runtime.some(row => row.key === 'process.platform')).toBe(true)
+    expect(runtime.environment).toEqual([])
+    expect(persistent).not.toHaveBeenCalled()
+    await expect(service.getEnvironment('user')).rejects.toThrow('synthetic unavailable PowerShell')
+    expect(persistent).toHaveBeenCalledTimes(1)
+    expect(persistent).toHaveBeenCalledWith('user')
+  } finally {
+    delete process.env.MOOTOOL_SCOPE_FIXTURE
+    persistent.mockRestore()
+  }
 })

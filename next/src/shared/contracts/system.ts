@@ -47,6 +47,7 @@ export type EnvironmentEntry = {
 }
 
 export type EnvironmentScope = 'user' | 'system'
+export type EnvironmentReadScope = EnvironmentScope | 'process' | 'runtime'
 
 export type EnvironmentVariableInput = {
   scope: EnvironmentScope
