@@ -17,6 +17,7 @@ import { residentToolIds, selectIdleToolEvictions, toolCacheSweepMs, type ToolCa
 import { WindowMaterialController, type MaterialDependencies } from './windowMaterial'
 import { windowChromeOptions, trackWindowChrome } from './windowChrome'
 import type { WindowMaterial } from '../../src/shared/contracts/settings'
+import { installQuickNoteEditMenu, type QuickNoteEditLabels } from './quickNoteEditMenu'
 
 type DetachableToolId = Exclude<ToolId, 'mootool'>
 type ToolViewHost = 'none' | 'main' | 'detached'
@@ -54,6 +55,7 @@ type ToolWindowManagerOptions = {
   icon: () => string | undefined
   onWindowFocusChanged: () => void
   checkpointsAllowed?: () => boolean
+  quickNoteEditLabels: () => QuickNoteEditLabels
   materialMode: () => WindowMaterial
   materialDependencies: MaterialDependencies
 }
@@ -415,6 +417,12 @@ export class ToolWindowManager {
     this.records.set(toolId, record)
     view.setBackgroundColor(this.options.backgroundColor())
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    if (toolId === 'quickNote') {
+      installQuickNoteEditMenu(view.webContents,
+        () => record.host === 'detached' ? record.window
+          : record.host === 'main' ? this.options.getMainWindow() : null,
+        this.options.quickNoteEditLabels)
+    }
     view.webContents.on('did-finish-load', () => {
       record.ready = true
       record.failed = false

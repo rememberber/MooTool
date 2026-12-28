@@ -27,7 +27,7 @@ function fixture(checkpointsAllowed: () => boolean = () => true) {
     enabled: true, getMainWindow: () => main as unknown as BrowserWindow,
     loadTool: (view: WebContentsView) => { views.push(view as unknown as MockView) }, preloadPath: '',
     getWindowState: () => undefined, setWindowState: vi.fn(), backgroundColor: () => '#fff', icon: () => undefined,
-    onWindowFocusChanged: vi.fn(), checkpointsAllowed, materialMode: () => 'solid',
+    onWindowFocusChanged: vi.fn(), checkpointsAllowed, quickNoteEditLabels: () => ({ cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select All' }), materialMode: () => 'solid',
     materialDependencies: { platform: 'linux', systemVersion: '', dark: () => false, highContrast: () => false, loadGlass: async () => ({ addView: () => 0 }) }
   })
   managers.push(manager)

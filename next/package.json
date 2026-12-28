@@ -1,7 +1,7 @@
 {
   "name": "mootool-next",
   "desktopName": "com.rememberber.mootool.next.electron.desktop",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "private": true,
   "description": "MooTool rewritten with Electron, Vite, React, and TypeScript.",
   "license": "MIT",
@@ -28,7 +28,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
-    "test:product": "playwright test tests/electron/tool-cache.spec.ts tests/electron/privacy.spec.ts tests/electron/http-workspace.spec.ts tests/electron/pdf-organizer.spec.ts tests/electron/batch-rename.spec.ts tests/electron/ui-polish.spec.ts tests/electron/command-workflows.spec.ts",
+    "test:product": "playwright test tests/electron/tool-cache.spec.ts tests/electron/quick-note-context-menu.spec.ts tests/electron/privacy.spec.ts tests/electron/http-workspace.spec.ts tests/electron/pdf-organizer.spec.ts tests/electron/batch-rename.spec.ts tests/electron/ui-polish.spec.ts tests/electron/command-workflows.spec.ts",
     "check": "npm run typecheck && npm run test && npm run build",
     "build:native-ocr": "node scripts/build-native-ocr.mjs",
     "ocr:prepare": "node scripts/prepare-ocr-resources.mjs",

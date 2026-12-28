@@ -1,4 +1,5 @@
 import { PrivacyHistoryGate } from './privacyHistoryGate'
+import { installQuickNoteEditMenu } from './quickNoteEditMenu'
 import { windowChromeOptions, trackWindowChrome } from './windowChrome'
 import { showMessageDialog } from './messageDialog'
 import { GlobalCommandShortcut } from './globalCommandShortcut'
@@ -407,6 +408,12 @@ function createMainWindow(): BrowserWindow {
   })
 
   mainWindow = window
+  // The single-renderer fallback is used when native tool views are disabled.
+  if (!toolWindowManager.snapshot().enabled) {
+    installQuickNoteEditMenu(window.webContents,
+      () => store.get('workspace').activeToolId === 'quickNote' ? window : null,
+      () => menuLabels[store.get('settings').general.language])
+  }
   window.webContents.on('did-start-loading', () => externalFileQueue.setReady(false))
   const material = new WindowMaterialController(window, settings.appearance.windowMaterial, {
     platform: process.platform,
@@ -2967,6 +2974,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     onWindowFocusChanged: updateApplicationWindowActivity,
     // Checkpoints are never valid for deliberately non-persisted private edits.
     checkpointsAllowed: () => (store.get('settings') as { privacy?: { privateMode?: boolean } }).privacy?.privateMode !== true,
+    quickNoteEditLabels: () => menuLabels[store.get('settings').general.language],
     materialMode: () => mainWindowMaterial?.mode ?? store.get('settings').appearance.windowMaterial,
     materialDependencies: {
       platform: process.platform,

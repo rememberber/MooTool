@@ -1510,6 +1510,8 @@
 }
 
 .quick-note-code-editor .cm-content {
+  /* Notes use regular body text; leave the shared code editor weight intact. */
+  font-weight: 400;
   min-height: 100%;
   padding: 16px 18px 24px 12px;
   padding-inline: 0;
@@ -1558,6 +1560,7 @@
   background: var(--surface);
   overflow: auto;
   font-size: 13px;
+  font-weight: 400;
   line-height: 1.65;
 }
 
