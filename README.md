@@ -12,11 +12,11 @@ MooTool has independent products with separate installation identities, data, ve
 
 | Edition | Best for | Stable release | Guide |
 | --- | --- | --- | --- |
-| **Next Electron** | Recommended full-featured desktop toolbox, built with Electron / React / TypeScript. | [Download 1.5.0](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.0) | [Installation, tools and updates](next/README.md) |
+| **Next Electron** | Recommended full-featured desktop toolbox, built with Electron / React / TypeScript. | [Download 1.5.1](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.1) | [Installation, tools and updates](next/README.md) |
 | **Classic (Java)** | The original Java/Swing desktop UI and familiar Classic workflow. | [Download 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) | [Installation, tools and updates](README_CLASSIC.md) |
 | **Next Tauri** | Lightweight Tauri 2 / Rust edition: 27 tools, native windows, JSON and Quick Notes Git workflows. | Stable release: [Download 1.1.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.1.0) | [Installation, tools and updates](next-tauri/README_en.md) |
 
-For a quick comparison (Electron 1.5.0 / Classic 2.0.1 / Tauri 1.1.0), the Apple Silicon DMG download sizes are approximately **128 MiB (Electron), 122 MiB (Classic), and 19 MiB (Tauri)**. These are compressed installer sizes, not installed size or memory measurements. Linux/Windows offerings differ. Electron remains the recommended main edition; choose Tauri for a smaller desktop package.
+For a quick comparison (Electron 1.5.1 / Classic 2.0.1 / Tauri 1.1.0), the Apple Silicon DMG download sizes are approximately **128 MiB (Electron), 122 MiB (Classic), and 19 MiB (Tauri)**. These are compressed installer sizes, not installed size or memory measurements. Linux/Windows offerings differ. Electron remains the recommended main edition; choose Tauri for a smaller desktop package.
 
 [All GitHub releases](https://github.com/rememberber/MooTool/releases) · [Classic Gitee releases](https://gitee.com/zhoubochina/MooTool/releases)
 

@@ -4,16 +4,16 @@
 
 Electron、Vite、React、TypeScript による推奨の主力デスクトップ版です。Classic / Tauri とは独立してインストール、データ保存、更新を行います。
 
-## 安定版 1.5.0
+## 安定版 1.5.1
 
-[1.5.0 リリース](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.0) · [3言語のリリースノート](release-notes/1.5.0.md)
+[1.5.1 リリース](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.1) · [3言語のリリースノート](release-notes/1.5.1.md)
 
 | プラットフォーム | インストーラー / ダウンロード | インストール方法 |
 | --- | --- | --- |
-| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-mac-arm64.dmg) | DMG を開き、アプリを「アプリケーション」へドラッグ |
-| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-mac-x64.dmg) | DMG を開き、アプリを「アプリケーション」へドラッグ |
-| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-win-x64-portable.exe) | インストーラーを実行。必要に応じてポータブル版 |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-linux-x64.AppImage) | パッケージマネージャーでインストール。必要に応じてポータブル版 |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-mac-arm64.dmg) | DMG を開き、アプリを「アプリケーション」へドラッグ |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-mac-x64.dmg) | DMG を開き、アプリを「アプリケーション」へドラッグ |
+| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-win-x64-portable.exe) | インストーラーを実行。必要に応じてポータブル版 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-linux-x64.AppImage) | パッケージマネージャーでインストール。必要に応じてポータブル版 |
 
 公開パッケージは Apple Silicon / Intel macOS、Windows x64、Linux x64 に対応。macOS の初回インストールは DMG を選択（OTA ZIP、blockmap、署名は更新用）。Linux AppImage は実行権限が必要で、DEB はパッケージマネージャーを使用します。通常ツールは同梱ランタイムを使うため、別途 Node.js は不要です。macOS は ad-hoc 署名で Apple 公証なし、Windows は Authenticode 署名なし。公式配布元を確認し、OS のセキュリティ通知に従ってください。
 
