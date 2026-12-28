@@ -832,6 +832,144 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try NetworkServices.request(method: "GET", url: "https://example.com", headers: "bad key: value", body: ""))
         XCTAssertNil(try NetworkServices.request(method: "GET", url: "https://example.com", headers: "", body: "ignored").httpBody)
     }
+    func testNativePrivateNetworkAndLocalPortFixture() async throws {
+        XCTAssertEqual(try NetworkDiagnostics.privateIPv4Target("localhost"),"127.0.0.1")
+        XCTAssertEqual(try NetworkDiagnostics.privateIPv4Target("192.168.1.3"),"192.168.1.3")
+        for value in ["192.0.2.1","example.invalid","8.8.8.8","1..2.3.4","١٢٣.1.2.3"] {XCTAssertThrowsError(try NetworkDiagnostics.privateIPv4Target(value))}
+        for value in ["-HUP","@8.8.8.8","x --help","https://example.invalid"] {XCTAssertThrowsError(try NetworkDiagnostics.checkedTarget(value))}
+        let fixture = try HTTPFixture()
+        defer {close(fixture.listener)}
+        let port=try XCTUnwrap(URL(string:fixture.url)?.port)
+        let result=try await NetworkDiagnostics.scanPorts(host:"127.0.0.1",portSpec:String(port),timeoutMs:300,language:.enUS)
+        XCTAssertTrue(result.contains("\(port)/tcp open"))
+        let task=Task {try await NetworkDiagnostics.scanPorts(host:"127.0.0.1",portSpec:String(port),timeoutMs:300)}
+        task.cancel()
+        do{_=try await task.value;XCTFail("Cancelled scan completed")}catch{XCTAssertTrue(error is CancellationError)}
+    }
+    func testNativeProcessMinimalEnvironmentAndRealCancellation() async throws {
+        let env=ProcessRunner.isolatedEnvironment(directory:URL(fileURLWithPath:"/tmp/synthetic"),explicit:["SYNTHETIC_EXPLICIT":"selected"])
+        XCTAssertEqual(env["HOME"],"/tmp/synthetic")
+        XCTAssertEqual(env["SYNTHETIC_EXPLICIT"],"selected")
+        XCTAssertNil(env["SSH_AUTH_SOCK"])
+        let output=try await ProcessRunner.run(executable:"/usr/bin/env",arguments:[],environment:["SYNTHETIC_EXPLICIT":"selected"])
+        XCTAssertTrue(output.contains("SYNTHETIC_EXPLICIT=selected"))
+        XCTAssertFalse(output.contains("SSH_AUTH_SOCK="))
+        let start=ProcessInfo.processInfo.systemUptime
+        let task=Task{try await ProcessRunner.run(executable:"/bin/sleep",arguments:["5"])}
+        try await Task.sleep(for:.milliseconds(150));task.cancel()
+        do{_=try await task.value;XCTFail("Cancelled process unexpectedly completed")}catch{XCTAssertTrue(error is CancellationError)}
+        XCTAssertTrue(ProcessInfo.processInfo.systemUptime-start<2)
+        do{_=try await ProcessRunner.run(executable:"/usr/bin/false",arguments:[],requireSuccess:true);XCTFail("Nonzero process returned success")}catch{}
+    }
+    func testHardwareAllowlistAndTranslationIdentity() throws {
+        let profiler = #"{"SPHardwareDataType":[{"machine_model":"Mac-fixture","chip_type":"M-fixture","serial_number":"private-serial","platform_UUID":"private-uuid","_name":"private-host"}],"SPDisplaysDataType":[{"sppci_model":"Fixture GPU","spdisplays_ndrvs":[{"_spdisplays_resolution":"1920 x 1080","_name":"private-display"}]}]}"#
+        let report=try HardwareDiagnostics.sanitizedProfiler(profiler,language:.enUS)
+        XCTAssertTrue(report.contains("Mac-fixture"));XCTAssertTrue(report.contains("1920 x 1080"))
+        for secret in ["private-serial","private-uuid","private-host","private-display"]{XCTAssertFalse(report.contains(secret))}
+        let request=try TranslationRequestIdentity(text:"synthetic",target:"ja",revision:2,workspaceGeneration:3)
+        XCTAssertTrue(request.matches(text:"synthetic",target:"ja",revision:2,generation:3))
+        XCTAssertFalse(request.matches(text:"other",target:"ja",revision:2,generation:3))
+        XCTAssertFalse(request.matches(text:"synthetic",target:"en",revision:2,generation:3))
+        XCTAssertFalse(request.matches(text:"synthetic",target:"ja",revision:2,generation:4))
+        XCTAssertThrowsError(try TranslationRequestIdentity(text:String(repeating:"a",count:64*1024+1),target:"ja",revision:0,workspaceGeneration:0))
+    }
+    func testHostsReadOnlyBoundsAndReview() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let file=root.appendingPathComponent("hosts")
+        let system="127.0.0.1 localhost\n"; try Data(system.utf8).write(to:file)
+        XCTAssertEqual(try HostReadPreview.read(file),system)
+        let proposed=system+"192.0.2.1 example.invalid\n192.0.2.2 example.invalid\n"
+        let result=try HostReadPreview.review(system:system,proposed:proposed,language:.enUS)
+        XCTAssertTrue(result.contains("Multiple-address hosts"))
+        XCTAssertTrue(result.contains("192.0.2.2 example.invalid"))
+        XCTAssertEqual(try String(contentsOf:file,encoding:.utf8),system)
+        XCTAssertThrowsError(try HostReadPreview.exportNew(proposed,to:file))
+        let exported=root.appendingPathComponent("export.txt")
+        try HostReadPreview.exportNew(proposed,to:exported)
+        XCTAssertEqual(try String(contentsOf:exported,encoding:.utf8),proposed)
+        let link=root.appendingPathComponent("link");try FileManager.default.createSymbolicLink(at:link,withDestinationURL:file)
+        XCTAssertThrowsError(try HostReadPreview.read(link))
+        XCTAssertThrowsError(try DeveloperServices.validateHostsContent("192.0.2.1 invalid/host"))
+        XCTAssertThrowsError(try DeveloperServices.validateHostsContent(String(repeating:"a",count:512*1024+1)))
+    }
+    func testHTTPOriginPlaintextAndTemplateBoundaries() throws {
+        let good = try NetworkServices.request(method: "GET", url: "https://EXAMPLE.invalid/path?token=value", headers: "Authorization: Bearer synthetic-secret", body: "")
+        let origin = try HTTPPrivacy.checkTransport(good, allowPlainHTTP: false)
+        XCTAssertEqual(origin.value, "https://example.invalid:443")
+        XCTAssertFalse(try HTTPPrivacy.summary(good).contains("synthetic-secret"))
+        XCTAssertFalse(try HTTPPrivacy.summary(good).contains("token=value"))
+        XCTAssertThrowsError(try NetworkServices.request(method: "GET", url: "https://user:pass@example.invalid", headers: "", body: ""))
+        for header in ["Host: forged.invalid", "Content-Length: 5", "Transfer-Encoding: chunked", "Authorization: one\nAuthorization: two"] {
+            XCTAssertThrowsError(try NetworkServices.request(method:"GET", url:"https://example.invalid", headers:header, body:""))
+        }
+        let remote = try NetworkServices.request(method:"POST", url:"http://example.invalid/", headers:"X-Test: plain", body:"sample")
+        XCTAssertThrowsError(try HTTPPrivacy.checkTransport(remote, allowPlainHTTP:false))
+        XCTAssertEqual(try HTTPPrivacy.checkTransport(remote, allowPlainHTTP:true).scheme, "http")
+        let token = try NetworkServices.request(method:"GET", url:"http://example.invalid/", headers:"X-Token: secret", body:"")
+        XCTAssertThrowsError(try HTTPPrivacy.checkTransport(token, allowPlainHTTP:true))
+        let loop = try NetworkServices.request(method:"GET", url:"http://127.0.0.1:1234/", headers:"Cookie: local=yes", body:"")
+        XCTAssertTrue(try HTTPPrivacy.checkTransport(loop, allowPlainHTTP:false).literalLoopback)
+        let localhost = try NetworkServices.request(method:"GET", url:"http://localhost/", headers:"", body:"")
+        XCTAssertThrowsError(try HTTPPrivacy.checkTransport(localhost, allowPlainHTTP:false))
+        var draft = DraftRecord(); draft.option = "https://example.invalid/path?token=query-secret"; draft.mode = "POST"
+        draft.input = "body-private"; draft.secondary = "Authorization: Bearer auth-secret\nContent-Type: application/json\nX-Token: hidden"
+        draft.output = "response-private"; draft.http = HTTPOptions(); draft.http?.bodyKind = .json
+        draft.http?.params = [HTTPField("query", "param-private")]; draft.http?.cookies = [HTTPField("session","cookie-secret")]
+        draft.http?.credentialAlias = "fixture"
+        let response = HTTPResultMetadata(status: 200, headers:"Set-Cookie: private", cookies:"another-secret", url:draft.option, elapsed:0.1, bytes:22)
+        draft.httpResult = response
+        let saved = HTTPPrivacy.collectionTemplate(draft, includeValues:false)
+        let history = HTTPPrivacy.historyMetadata(draft,response:response)
+        let session = HTTPPrivacy.sessionPreferences(draft)
+        for record in [saved,history,session] {
+            let serialized = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+            for secret in ["query-secret","body-private","auth-secret","response-private","param-private","cookie-secret","another-secret"] {
+                XCTAssertFalse(serialized.contains(secret))
+            }
+        }
+        XCTAssertEqual(saved.option,"https://example.invalid/path"); XCTAssertEqual(history.option,"https://example.invalid:443")
+        XCTAssertEqual(saved.http?.credentialAlias, "fixture")
+        XCTAssertNil(history.http?.credentialAlias)
+        XCTAssertEqual(HTTPPrivacy.collectionTemplate(draft,includeValues:true).input,"body-private")
+    }
+    func testNativeCredentialExactOriginAndNoPlaintextProxyFallback() throws {
+        let destination = try NativeHTTPOrigin(URL(string:"https://example.invalid/path")!)
+        let exact = try NativeCredentialReference.bearer(origin:destination,alias:"work")
+        let fake = FixtureNativeCredentials(reference: exact, value: "synthetic-only")
+        let request = try NetworkServices.request(method:"GET",url:"https://example.invalid:443/other",headers:"",body:"")
+        XCTAssertEqual(try HTTPPrivacy.authorize(request,alias:"work",credentials:fake).value(forHTTPHeaderField:"Authorization"),"Bearer synthetic-only")
+        let wrong = try NetworkServices.request(method:"GET",url:"https://example.invalid:444/other",headers:"",body:"")
+        XCTAssertThrowsError(try HTTPPrivacy.authorize(wrong,alias:"work",credentials:fake))
+        let plain = try NetworkServices.request(method:"GET",url:"http://example.invalid/",headers:"",body:"")
+        XCTAssertThrowsError(try HTTPPrivacy.authorize(plain,alias:"work",credentials:fake))
+        let existing = try NetworkServices.request(method:"GET",url:"https://example.invalid/",headers:"Authorization: explicit",body:"")
+        XCTAssertThrowsError(try HTTPPrivacy.authorize(existing,alias:"work",credentials:fake))
+        let proxy = NetworkProxySettings(enabled:true,host:"127.0.0.1",port:9674,username:"synthetic")
+        XCTAssertThrowsError(try proxy.resolvingCredentials(fake))
+        let proxyRef = try NativeCredentialReference.proxy(host:"127.0.0.1",port:9674,username:"synthetic")
+        XCTAssertEqual(try proxy.resolvingCredentials(FixtureNativeCredentials(reference:proxyRef,value:"proxy-fixture")).password,"proxy-fixture")
+        XCTAssertNotEqual(proxyRef,try NativeCredentialReference.proxy(host:"127.0.0.1",port:9675,username:"synthetic"))
+    }
+    func testHTTPMultipartRegularBoundsAndNoBinaryCurl() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let valid = root.appendingPathComponent("valid.bin"); try Data([0x00,0x41]).write(to:valid)
+        let link = root.appendingPathComponent("link.bin"); try FileManager.default.createSymbolicLink(at:link,withDestinationURL:valid)
+        XCTAssertThrowsError(try HTTPMultipartBuilder.encode([HTTPMultipartPart(name:"file",filePath:link.path,isFile:true)]))
+        let fifo = root.appendingPathComponent("pipe"); XCTAssertEqual(mkfifo(fifo.path,0o600),0)
+        XCTAssertThrowsError(try HTTPMultipartBuilder.encode([HTTPMultipartPart(name:"file",filePath:fifo.path,isFile:true)]))
+        let big = root.appendingPathComponent("large.bin"); try Data([1]).write(to: big)
+        let handle = try FileHandle(forWritingTo:big); try handle.truncate(atOffset:10*1024*1024+1); try handle.close()
+        XCTAssertThrowsError(try HTTPMultipartBuilder.encode([HTTPMultipartPart(name:"file",filePath:big.path,isFile:true)]))
+        var draft = DraftRecord(); draft.mode="POST"; draft.option="https://example.invalid/"; draft.http=HTTPOptions(); draft.http?.bodyKind = .multipart
+        draft.http?.multipart=[HTTPMultipartPart(name:"file",filePath:valid.path,isFile:true)]
+        XCTAssertThrowsError(try CurlCommand.export(draft))
+        draft.secondary = "Content-Type: multipart/form-data; boundary=bogus"
+        XCTAssertThrowsError(try NetworkServices.request(draft))
+    }
     func testHTTPMultipartBody() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bin")
         try Data([0x00, 0x41, 0x42]).write(to: file)
@@ -1258,6 +1396,44 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(post.body.hasSuffix("q=%E4%B8%AD%E6%96%87%20%2B"))
         let requests = try await server.value; XCTAssertEqual(requests.count, 5)
     }
+    func testActualHTTPCrossOriginAndPostReplayRefused() async throws {
+        let first = try HTTPFixture(), other = try HTTPFixture()
+        defer { close(first.listener); close(other.listener) }
+        let server = Task.detached { try first.serve(count:2, crossOrigin:other.url + "/echo") }
+        var draft = DraftRecord(); draft.mode = "GET"; draft.option = first.url + "/cross"
+        draft.secondary = "Authorization: Bearer synthetic-token"
+        let redirected = try await NetworkServices.send(NetworkServices.request(draft), followRedirects:true)
+        XCTAssertEqual(redirected.status,302)
+        draft.mode = "POST"; draft.option = first.url + "/redirect"; draft.input = "synthetic-body"
+        let post = try await NetworkServices.send(NetworkServices.request(draft), followRedirects:true)
+        XCTAssertEqual(post.status,307)
+        let requests = try await server.value
+        XCTAssertEqual(requests.count,2)
+        XCTAssertTrue(requests[0].contains("synthetic-token"))
+        XCTAssertTrue(requests[1].contains("synthetic-body"))
+        var pollOther = pollfd(fd:other.listener,events:Int16(POLLIN),revents:0)
+        XCTAssertEqual(poll(&pollOther,1,0),0)
+    }
+    func testHTTPRealTimeoutAndCancellation() async throws {
+        for cancel in [false,true] {
+            let fixture = try HTTPFixture()
+            let server = Task.detached {
+                var pfd = pollfd(fd:fixture.listener,events:Int16(POLLIN),revents:0)
+                guard poll(&pfd,1,3000)>0 else { throw ToolError("Fixture did not receive connection") }
+                let client=accept(fixture.listener,nil,nil); guard client>=0 else { throw ToolError("Fixture accept failed") }
+                defer { close(client) }
+                Thread.sleep(forTimeInterval:1.3)
+            }
+            var request=try NetworkServices.request(method:"GET",url:fixture.url+"/stall",headers:"",body:"")
+            request.timeoutInterval=1
+            let sending=Task { try await NetworkServices.send(request) }
+            if cancel { try await Task.sleep(for:.milliseconds(150)); sending.cancel() }
+            do { _=try await sending.value; XCTFail("Stalled HTTP unexpectedly succeeded") }
+            catch { if cancel { XCTAssertTrue(error is CancellationError) } else { XCTAssertTrue(error.localizedDescription.lowercased().contains("timed out")) } }
+            try await server.value
+            close(fixture.listener)
+        }
+    }
     func testLocalHTTPResponse() async throws {
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         guard listener >= 0 else { throw ToolError("Cannot create local HTTP fixture") }
@@ -1334,7 +1510,7 @@ private struct HTTPFixture: @unchecked Sendable {
         _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(descriptor, $0, &size) } }
         listener = descriptor; url = "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))"
     }
-    func serve(count: Int) throws -> [String] {
+    func serve(count: Int, crossOrigin: String? = nil) throws -> [String] {
         var requests: [String] = []
         for _ in 0..<count {
             var descriptor = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
@@ -1356,9 +1532,13 @@ private struct HTTPFixture: @unchecked Sendable {
                 }
             }
             let request = String(decoding: data, as: UTF8.self); requests.append(request)
-            let redirect = request.hasPrefix("GET /redirect ")
+            let cross = request.hasPrefix("GET /cross ")
+            let postRedirect = request.hasPrefix("POST /redirect ")
+            let redirect = request.hasPrefix("GET /redirect ") || cross || postRedirect
             let body = redirect ? Data() : data
-            let header = "HTTP/1.1 \(redirect ? "302 Found" : "200 OK")\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\nConnection: close\r\n" + (redirect ? "Location: /echo\r\nSet-Cookie: session=native; Path=/; HttpOnly\r\n" : "") + "\r\n"
+            let code = postRedirect ? "307 Temporary Redirect" : redirect ? "302 Found" : "200 OK"
+            let location = cross ? (crossOrigin ?? "/echo") : "/echo"
+            let header = "HTTP/1.1 \(code)\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\nConnection: close\r\n" + (redirect ? "Location: \(location)\r\nSet-Cookie: session=native; Path=/; HttpOnly\r\n" : "") + "\r\n"
             let payload = Data(header.utf8) + body
             try payload.withUnsafeBytes { bytes in
                 var sent = 0
@@ -1367,4 +1547,13 @@ private struct HTTPFixture: @unchecked Sendable {
         }
         return requests
     }
+}
+
+
+private struct FixtureNativeCredentials: NativeCredentialStorage {
+    let reference: NativeCredentialReference
+    let value: String
+    func read(_ ref: NativeCredentialReference) throws -> String? { ref == reference ? value : nil }
+    func save(_ value: String, for reference: NativeCredentialReference) throws { throw ToolError("Read-only synthetic credential") }
+    func delete(_ reference: NativeCredentialReference) throws { throw ToolError("Read-only synthetic credential") }
 }

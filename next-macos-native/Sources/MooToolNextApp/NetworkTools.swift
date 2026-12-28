@@ -1,130 +1,124 @@
 import SwiftUI
 import MooToolNextCore
 
+/// Code runner and read-only local machine capabilities. Neither runs merely
+/// because the user selects the route.
 struct SystemTool: View {
-    let id: String
-    @Bindable var draft: ToolDraft
+    let id:String
+    @Bindable var draft:ToolDraft
     @Environment(AppStore.self) private var store
     @Environment(\.appLanguage) private var language
-    private func loc(_ key: String) -> String { AppLocalization.string(key, language: language) }
-    private func locf(_ key: String, _ arguments: CVarArg...) -> String {
-        String(format: AppLocalization.string(key, language: language), arguments: arguments)
-    }
-    private static let netModes = ["DNS", "Ping", "Whois", "interfaces"]
-    private func netModeLabel(_ mode: String) -> String {
-        switch mode {
-        case "DNS": return loc("net.mode.dns")
-        case "Ping": return loc("net.mode.ping")
-        case "Whois": return loc("net.mode.whois")
-        case "interfaces", "网络接口": return loc("net.mode.interfaces")
-        default: return mode
-        }
-    }
-    var body: some View {
-        ToolPage(tool: Catalog.tool(id), draft: draft) {
-            if id == "java" {
-                Picker(loc("codeRun.language"), selection: $draft.mode) { ForEach(["Python", "JavaScript", "Swift", "Java", "Groovy"], id: \.self) { Text($0) } }.frame(width: 165)
-                PrimaryButton(title: AppLocalization.string("tool.runCode", language: language), action: run)
-                Button(AppLocalization.string("tool.example", language: language)) { draft.input = example }
-                Text(loc("codeRun.runtimeHint")).font(.caption).foregroundStyle(.secondary)
-            } else if id == "net" {
-                Picker(loc("net.tool"), selection: $draft.mode) { ForEach(Self.netModes, id: \.self) { Text(netModeLabel($0)).tag($0) } }.frame(width: 150)
-                TextField(loc("net.hostPlaceholder"), text: $draft.input).textFieldStyle(.roundedBorder).frame(minWidth: 180, maxWidth: 400)
-                PrimaryButton(title: AppLocalization.string("tool.query", language: language), action: run)
-            } else {
-                PrimaryButton(title: AppLocalization.string("tool.refreshSystemInfo", language: language), symbol: "arrow.clockwise", action: run)
-                Button(loc("hardware.detailedReport")) { draft.mode = "detailed"; run() }
-            }
-        } content: {
-            if id == "java" {
-                PersistedHSplit(toolID: "java", defaultLeading: 420, minLeading: 280, maxLeading: 900) {
-                    EditorPane(title: loc("tool.input"), text: $draft.input)
-                } trailing: {
-                    EditorPane(title: loc("tool.output"), text: $draft.output, editable: false)
+    @State private var forget=false
+    private func loc(_ key:String)->String {AppLocalization.string(key,language:language)}
+    private func tr(_ zh:String,_ en:String,_ ja:String)->String {switch language{case .zhCN: zh;case .enUS: en;case .jaJP: ja}}
+    var body:some View {
+        VStack(spacing:0){
+            if id=="java" {
+                GeometryReader { geometry in
+                    if geometry.size.width>=640 {
+                        SystemPersistedSplit(toolID:"java",defaultLeading:420,minLeading:280,maxLeading:900,minTrailing:270) {
+                            EditorPane(title:loc("tool.input"),text:$draft.input).disabled(draft.busy)
+                        } trailing:{EditorPane(title:loc("tool.output"),text:$draft.output,editable:false)}
+                    } else {VSplitView {EditorPane(title:loc("tool.input"),text:$draft.input).disabled(draft.busy);EditorPane(title:loc("tool.output"),text:$draft.output,editable:false)}}
                 }
             } else {
-                EditorPane(title: id == "hardware" ? loc("hardware.thisMac") : loc("tool.output"), text: $draft.output, editable: false)
+                if draft.output.isEmpty {
+                    ContentUnavailableView(tr("等待刷新本机信息","Ready to view system capabilities","システム情報の更新待ち"),systemImage:"desktopcomputer",description:Text(tr("只有明确刷新才读取。报告不含设备名称、序列号或硬件 UUID。","Read only on explicit refresh. Reports omit device name, serial and hardware UUID.","明示的に更新した場合のみ読取。機器名、シリアル、ハードウェアUUIDは表示しません。")))
+                } else {CodeEditor(text:.constant(draft.output),editable:false)}
             }
-        }.onAppear {
-            if id == "net", draft.mode == "网络接口" { draft.mode = "interfaces" }
-            if id == "hardware", draft.mode == "详细" { draft.mode = "detailed" }
-            if draft.mode.isEmpty { draft.mode = id == "java" ? "Python" : "DNS" }
-            if id == "hardware", draft.output.isEmpty { run() }
-        }
-    }
-    private var example: String {
-        switch draft.mode {
-        case "JavaScript": return "console.log('Hello, MooTool!');\nconsole.log(process.version);"
-        case "Swift": return "import Foundation\nprint(\"Hello, MooTool!\")\nprint(Date())"
-        case "Java": return "class Main { public static void main(String[] args) { System.out.println(\"Hello, MooTool!\"); } }"
-        case "Groovy": return "println 'Hello, MooTool!'"
-        default: return "import sys\nprint('Hello, MooTool!')\nprint(sys.version)"
-        }
-    }
-    private func run() {
-        guard !draft.busy else { return }; draft.busy = true; draft.error = nil
-        let mode = draft.mode, input = draft.input
-        let environment = store.draft("variables").input
-        let lang = language
-        Task { @MainActor in
-            defer { draft.busy = false }
-            do {
-                let output: String
-                if id == "java" {
-                    let runtimes = ["Python": ("python3", "py"), "JavaScript": ("node", "js"), "Swift": ("swift", "swift"), "Java": ("java", "java"), "Groovy": ("groovy", "groovy")]
-                    guard let runtime = runtimes[mode] else { throw ToolError(AppLocalization.string("codeRun.error.pickRuntime", language: lang)) }
-                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(Product.id + "-" + UUID().uuidString)
-                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-                    defer { try? FileManager.default.removeItem(at: directory) }
-                    let file = directory.appendingPathComponent("Main." + runtime.1)
-                    try input.write(to: file, atomically: true, encoding: .utf8)
-                    var env = ["PATH": (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin"]
-                    for line in environment.components(separatedBy: .newlines) {
-                        let line = line.trimmingCharacters(in: .whitespaces)
-                        if line.isEmpty || line.hasPrefix("#") { continue }
-                        guard let separator = line.firstIndex(of: "=") else { throw ToolError(AppLocalization.string("codeRun.error.envLine", language: lang)) }
-                        let key = String(line[..<separator])
-                        guard key.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil else {
-                            throw ToolError(String(format: AppLocalization.string("codeRun.error.envKey", language: lang), key))
-                        }
-                        env[key] = String(line[line.index(after: separator)...])
+            Divider()
+            HStack{
+                Image(systemName:draft.error==nil ? "checkmark.circle":"exclamationmark.circle").foregroundStyle(draft.error==nil ? Color.secondary:.red)
+                Text(draft.error ?? (draft.status.isEmpty ? loc("tool.ready"):draft.status)).lineLimit(2).textSelection(.enabled)
+                Spacer()
+                if draft.busy {ProgressView().controlSize(.small)}
+                if id != "java" {Text(tr("报告不自动保存","Report not saved automatically","レポート自動保存なし")).foregroundStyle(.secondary)}
+            }.font(NativeVisualStyle.auxiliary).padding(.horizontal,NativeVisualStyle.workspaceInset).frame(minHeight:NativeVisualStyle.statusHeight)
+        }.background(Color(nsColor:.textBackgroundColor))
+            .toolbar {
+                if id=="java" {
+                    ToolbarItem(placement:.primaryAction) {
+                        Picker(loc("codeRun.language"),selection:$draft.mode){ForEach(["Python","JavaScript","Swift","Java","Groovy"],id:\.self){Text($0)}}.labelsHidden().disabled(draft.busy)
                     }
-                    output = try await ProcessRunner.run(executable: "/usr/bin/env", arguments: [runtime.0, file.path], environment: env)
-                } else if id == "net" {
-                    let host = input.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard mode == "interfaces" || mode == "网络接口" || (!host.hasPrefix("-") && host.range(of: #"^[A-Za-z0-9.:_-]+$"#, options: .regularExpression) != nil) else {
-                        throw ToolError(AppLocalization.string("codeRun.error.hostTarget", language: lang))
+                    ToolbarItem(placement:.primaryAction) {
+                        Button {run(detailed:false)} label:{Label(loc("tool.runCode"),systemImage:"play.fill")}.disabled(draft.busy)
                     }
-                    switch mode {
-                    case "DNS": output = try await ProcessRunner.run(executable: "/usr/bin/dig", arguments: ["+time=3", "+tries=1", host])
-                    case "Ping": output = try await ProcessRunner.run(executable: host.contains(":") ? "/sbin/ping6" : "/sbin/ping", arguments: ["-c", "4", host], timeout: 12)
-                    case "Whois": output = try await ProcessRunner.run(executable: "/usr/bin/whois", arguments: [host])
-                    default: output = try await ProcessRunner.run(executable: "/sbin/ifconfig", arguments: [])
+                    ToolbarItem(placement:.primaryAction){
+                        Button {draft.input=example} label:{Label(loc("tool.example"),systemImage:"doc.text")}.disabled(draft.busy)
                     }
                 } else {
-                    let info = ProcessInfo.processInfo
-                    let freeFormatter = ByteCountFormatter()
-                    freeFormatter.countStyle = .file
-                    let memoryFormatter = ByteCountFormatter()
-                    memoryFormatter.countStyle = .memory
-                    let name = Host.current().localizedName ?? "Mac"
-                    var text = "\(name)\n\n"
-                    text += "\(AppLocalization.string("hardware.field.system", language: lang))      \(info.operatingSystemVersionString)\n"
-                    text += "\(AppLocalization.string("hardware.field.processor", language: lang))    \(String(format: AppLocalization.string("hardware.field.processorFormat", language: lang), info.processorCount, info.activeProcessorCount))\n"
-                    text += "\(AppLocalization.string("hardware.field.memory", language: lang))  \(memoryFormatter.string(fromByteCount: Int64(info.physicalMemory)))\n"
-                    text += "\(AppLocalization.string("hardware.field.uptime", language: lang))  \(String(format: AppLocalization.string("hardware.field.uptimeFormat", language: lang), Int(info.systemUptime / 3600)))\n"
-                    if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()), let free = attributes[.systemFreeSize] as? Int64, let total = attributes[.systemSize] as? Int64 {
-                        let freeText = freeFormatter.string(fromByteCount: free)
-                        let totalText = freeFormatter.string(fromByteCount: total)
-                        text += "\(AppLocalization.string("hardware.field.disk", language: lang))  \(String(format: AppLocalization.string("hardware.field.diskFormat", language: lang), freeText, totalText))\n"
+                    ToolbarItem(placement:.primaryAction) {Button {run(detailed:false)} label:{Label(loc("tool.refreshSystemInfo"),systemImage:"arrow.clockwise")}.disabled(draft.busy).jsonAcceptanceControl("hardware.refresh")}
+                    ToolbarItem(placement:.primaryAction) {Button {run(detailed:true)} label:{Label(loc("hardware.detailedReport"),systemImage:"list.bullet.rectangle")}.disabled(draft.busy)}
+                    ToolbarItem(placement:.primaryAction) {
+                        Menu {
+                            Button(loc("editor.copy"),systemImage:"doc.on.doc"){FilePanels.copy(draft.output)}.disabled(draft.output.isEmpty)
+                            Button(loc("editor.export"),systemImage:"square.and.arrow.up"){FilePanels.saveText(draft.output)}.disabled(draft.output.isEmpty)
+                            if store.hasLegacyPrivateDraft("hardware"){Button(tr("忘记旧保存报告","Forget legacy report","旧レポートを消去"),role:.destructive){forget=true}}
+                        } label:{Label(tr("报告操作","Report actions","レポート操作"),systemImage:"ellipsis.circle")}
                     }
-                    if mode == "detailed" || mode == "详细" { text += "\n" + (try await ProcessRunner.run(executable: "/usr/sbin/system_profiler", arguments: ["SPHardwareDataType", "SPDisplaysDataType"], timeout: 30)) }
-                    output = text
                 }
-                draft.output = output
-                draft.status = AppLocalization.string("tool.status.done", language: lang)
-                if id != "hardware" { store.record(id) }
-            } catch { draft.error = error.localizedDescription }
+                if draft.busy {
+                    ToolbarItem(placement:.primaryAction){Button {draft.systemTask?.cancel()} label:{Label(loc("tool.stop"),systemImage:"stop.circle")}}
+                }
+            }
+            .confirmationDialog(tr("忘记旧版自动保存的系统报告？","Forget the old automatically saved system report?","旧版の自動保存レポートを消去しますか？"),isPresented:$forget){
+                Button(tr("忘记","Forget","消去"),role:.destructive){store.forgetLegacyPrivateDraft("hardware")}
+            }
+            .onAppear {if id=="java",draft.mode.isEmpty{draft.mode="Python"}}
+    }
+    private var example:String{
+        switch draft.mode {
+        case "JavaScript":return "console.log('Hello, MooTool!');\nconsole.log(process.version);"
+        case "Swift":return "import Foundation\nprint(\"Hello, MooTool!\")\nprint(Date())"
+        case "Java":return "class Main { public static void main(String[] args) { System.out.println(\"Hello, MooTool!\"); } }"
+        case "Groovy":return "println 'Hello, MooTool!'"
+        default:return "import sys\nprint('Hello, MooTool!')\nprint(sys.version)"
+        }
+    }
+    private func run(detailed:Bool){
+        guard !draft.busy else{return}
+        let operationID=UUID(),mode=draft.mode,input=draft.input,lang=language,tool=id,revision=draft.editorRevision,generation=store.editorRestoreGeneration
+        let userEnvironment=tool=="java" ? store.draft("variables").input : ""
+        draft.systemOperationID=operationID;draft.busy=true;draft.error=nil
+        draft.systemTask=Task {
+            defer{if draft.systemOperationID==operationID{draft.systemOperationID=nil;draft.systemTask=nil;draft.busy=false}}
+            do{
+                let output:String
+                if tool=="java"{
+                    let runtimes=["Python":("python3","py"),"JavaScript":("node","js"),"Swift":("swift","swift"),"Java":("java","java"),"Groovy":("groovy","groovy")]
+                    guard let runtime=runtimes[mode] else{throw ToolError(AppLocalization.string("codeRun.error.pickRuntime",language:lang))}
+                    let directory=FileManager.default.temporaryDirectory.appendingPathComponent(Product.id+"-"+UUID().uuidString)
+                    try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+                    defer{try? FileManager.default.removeItem(at:directory)}
+                    let file=directory.appendingPathComponent("Main."+runtime.1)
+                    try input.write(to:file,atomically:true,encoding:.utf8)
+                    var env:[String:String]=[:]
+                    for line in userEnvironment.components(separatedBy:.newlines){
+                        let line=line.trimmingCharacters(in:.whitespaces)
+                        if line.isEmpty||line.hasPrefix("#"){continue}
+                        guard let separator=line.firstIndex(of:"=") else{throw ToolError(AppLocalization.string("codeRun.error.envLine",language:lang))}
+                        let key=String(line[..<separator])
+                        guard key.range(of:#"^[A-Za-z_][A-Za-z0-9_]*$"#,options:.regularExpression) != nil else{
+                            throw ToolError(String(format:AppLocalization.string("codeRun.error.envKey",language:lang),key))
+                        }
+                        env[key]=String(line[line.index(after:separator)...])
+                    }
+                    output=try await ProcessRunner.run(executable:"/usr/bin/env",arguments:[runtime.0,file.path],environment:env)
+                }else{
+                    let basic=await Task.detached{HardwareDiagnostics.basic(language:lang)}.value
+                    if detailed{
+                        let raw=try await ProcessRunner.run(executable:"/usr/sbin/system_profiler",arguments:["-json","SPHardwareDataType","SPDisplaysDataType"],timeout:30,requireSuccess:true,language:lang)
+                        output=basic+"\n\n"+(try HardwareDiagnostics.sanitizedProfiler(raw,language:lang))
+                    }else{output=basic}
+                }
+                try Task.checkCancellation()
+                guard draft.systemOperationID==operationID,draft.editorRevision==revision,store.editorRestoreGeneration==generation else{return}
+                draft.output=output;draft.status=loc("tool.status.done")
+                if tool=="java"{store.record(tool)}
+            }catch{
+                guard draft.systemOperationID==operationID else{return}
+                if Task.isCancelled||error is CancellationError{draft.status=loc("http.status.cancelled")}else{draft.error=error.localizedDescription}
+            }
         }
     }
 }

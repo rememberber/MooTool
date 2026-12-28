@@ -39,6 +39,10 @@ final class ToolDraft {
     @ObservationIgnored var changed: (() -> Void)?
     @ObservationIgnored var documentChanged: (() -> Void)?
     @ObservationIgnored var httpTask: Task<Void, Never>?
+    @ObservationIgnored var httpOperationID: UUID?
+    @ObservationIgnored var systemTask: Task<Void, Never>?
+    @ObservationIgnored var systemOperationID: UUID?
+    @ObservationIgnored var translationOperationID: UUID?
     @ObservationIgnored var jsonTask: Task<Void, Never>?
     @ObservationIgnored var jsonOperationID: UUID?
     @ObservationIgnored var noteTask: Task<Void, Never>?
@@ -49,7 +53,9 @@ final class ToolDraft {
         apply(record)
     }
     func apply(_ record: DraftRecord) {
-        httpTask?.cancel()
+        if httpTask != nil { httpTask?.cancel(); httpTask = nil; httpOperationID = nil; busy = false }
+        if systemTask != nil { systemTask?.cancel(); systemTask = nil; systemOperationID = nil; busy = false }
+        if translationOperationID != nil { translationOperationID = nil; busy = false }
         if noteTask != nil { noteTask?.cancel(); noteTask = nil; noteOperationID = nil; busy = false }
         if jsonTask != nil { jsonTask?.cancel(); jsonTask = nil; jsonOperationID = nil; busy = false }
         if reformatTask != nil { reformatTask?.cancel(); reformatTask = nil; reformatOperationID = nil; busy = false }
@@ -100,6 +106,20 @@ final class AppStore {
     var attachmentGeneration = 0
     var history: [HistoryRecord] = []
     var httpRequests: [SavedHTTPRequest] = []
+    // Keep a previously persisted full draft from the old experimental release
+    // unchanged until the user explicitly chooses to forget it. New input and
+    // responses never automatically replace or extend that historical copy.
+    private var legacyHTTPDraft: DraftRecord?
+    private var legacyPrivateDrafts: [String: DraftRecord] = [:]
+    private let privateSessionTools = ["net","hardware","translation"]
+    private func privateSessionPreferences(_ input: DraftRecord) -> DraftRecord {
+        var value = DraftRecord(); value.mode = input.mode
+        return value
+    }
+    func hasLegacyPrivateDraft(_ id: String) -> Bool { legacyPrivateDrafts[id] != nil }
+    func forgetLegacyPrivateDraft(_ id: String) { legacyPrivateDrafts[id] = nil; saveNow() }
+    var hasLegacyHTTPDraft: Bool { legacyHTTPDraft != nil }
+    func forgetLegacyHTTPDraft() { legacyHTTPDraft = nil; saveNow() }
     var hostProfiles: [SavedHostProfile] = []
     var translationWords: [SavedTranslationWord] = []
     var toolFavorites: [SavedToolFavorite] = []
@@ -186,7 +206,16 @@ final class AppStore {
         if pinned.contains(id) { pinned.removeAll { $0 == id } } else { pinned.append(id) }; scheduleSave()
     }
     func record(_ id: String, snapshot: DraftRecord? = nil) {
-        let value = snapshot ?? draft(id).record
+        guard !privateSessionTools.contains(id) else { return }
+        recordExplicit(id, snapshot: snapshot)
+    }
+    func saveTranslationToHistory() { recordExplicit("translation", snapshot: draft("translation").record) }
+    private func recordExplicit(_ id: String, snapshot: DraftRecord? = nil) {
+        var value = snapshot ?? draft(id).record
+        if id == "http" {
+            guard value.http?.recordMetadataHistory == true, let response = value.httpResult else { return }
+            value = HTTPPrivacy.historyMetadata(value, response: response)
+        }
         guard (try? JSONEncoder().encode(value).count) ?? Int.max <= 256 * 1024 else {
             draft(id).status += " · 大文本保留在草稿，不加入历史"; return
         }
@@ -209,7 +238,15 @@ final class AppStore {
         value.history = history; value.httpRequests = httpRequests; value.hostProfiles = hostProfiles.isEmpty ? nil : hostProfiles
         value.translationWords = translationWords.isEmpty ? nil : translationWords
         value.toolFavorites = toolFavorites.isEmpty ? nil : toolFavorites
-        value.drafts = drafts.mapValues(\.record); return value
+        value.drafts = drafts.mapValues(\.record)
+        if let http = value.drafts["http"] {
+            value.drafts["http"] = legacyHTTPDraft ?? HTTPPrivacy.sessionPreferences(http)
+        } else if let legacyHTTPDraft { value.drafts["http"] = legacyHTTPDraft }
+        for id in privateSessionTools {
+            if let active = value.drafts[id] { value.drafts[id] = legacyPrivateDrafts[id] ?? privateSessionPreferences(active) }
+            else if let old = legacyPrivateDrafts[id] { value.drafts[id] = old }
+        }
+        return value
     }
     func restore(_ value: WorkspaceSnapshot) {
         editorRestoreGeneration += 1
@@ -222,6 +259,12 @@ final class AppStore {
         hiddenNavigationToolIds = value.hiddenNavigationToolIds
         layoutPaneSizes = value.layoutPaneSizes
         documents = value.documents; history = value.history; httpRequests = value.httpRequests ?? []
+        if let http = value.drafts["http"], http != HTTPPrivacy.sessionPreferences(http) { legacyHTTPDraft = http }
+        else { legacyHTTPDraft = nil }
+        legacyPrivateDrafts = [:]
+        for id in privateSessionTools {
+            if let old = value.drafts[id], old != privateSessionPreferences(old) { legacyPrivateDrafts[id] = old }
+        }
         hostProfiles = value.hostProfiles ?? []
         translationWords = value.translationWords ?? []
         toolFavorites = value.toolFavorites ?? []

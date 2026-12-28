@@ -39,7 +39,10 @@ public struct HTTPOptions: Codable, Equatable {
     public var multipart: [HTTPMultipartPart] = []
     public var bodyKind: HTTPBodyKind = .raw
     public var timeout: Double = 30
-    public var followRedirects = true
+    public var followRedirects = false
+    public var allowPlainHTTP: Bool?
+    public var credentialAlias: String?
+    public var recordMetadataHistory: Bool?
     public init() {}
 }
 

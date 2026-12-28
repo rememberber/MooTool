@@ -25,7 +25,7 @@ enum HTTPResponseTab: String, CaseIterable, Identifiable {
     func title(language: AppLanguage) -> String {
         switch self {
         case .body: return AppLocalization.string("http.tab.body", language: language)
-        case .headers: return AppLocalization.string("http.tab.headers", language: language)
+        case .headers: return AppLocalization.string("http.response.headers", language: language)
         case .cookies: return AppLocalization.string("http.tab.cookies", language: language)
         }
     }

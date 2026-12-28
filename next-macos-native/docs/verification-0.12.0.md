@@ -1,0 +1,11 @@
+# Native P4 0.12.0 — verified scope 2026-12-28
+
+- Full XCTest: 89 tests, zero failures, including actual synthetic loopback untrusted TLS handshake rejection before HTTP or bearer token transmission.
+- Standalone: 73 groups, zero failures.
+- HTTP UI: 18 true AppKit layout captures (Chinese/English/Japanese × light/dark × 1440/940/760). Synthetic socket receives no request during the preview, exact synthetic bearer/body only after confirmation; cancellation, metadata-only opt-in history, old frozen legacy data, explicit collection templates, restart and no raw secret in isolated workspace verified. URL, origin, port, redirect, header, timeout, actual cancellation, bounded multipart/no-follow and proxy identity checks.
+- Native diagnostics UI: 48 actual layouts: 4 tools × 3 languages × 2 appearances × 1200/760. Synthetic Hosts read-only fixture, profile switching and export without overwrite; literal private IPv4 validation, process environment/cancellation, hardware allowlisted profile output, translation approval and no automatic raw history. No real system hosts modification or real remote request; no actual OS Keychain was accessed in isolated tests (mock store verifies identity scope).
+- [HTTP wide](screenshots/redesign-0.12/http-zh-CN-dark-1440.png) · [HTTP compact](screenshots/redesign-0.12/http-zh-CN-light-760.png) · [English HTTP](screenshots/redesign-0.12/http-en-US-light-940.png).
+- [Hosts](screenshots/redesign-0.12/diagnostic-host-zh-CN-light-1200.png) · [Network](screenshots/redesign-0.12/diagnostic-net-zh-CN-dark-760.png) · [Translation](screenshots/redesign-0.12/diagnostic-translation-zh-CN-light-1200.png) · [Hardware](screenshots/redesign-0.12/diagnostic-hardware-zh-CN-dark-1200.png) · [48 diagnostic layout report](screenshots/redesign-0.12/diagnostic-layouts.json).
+- Actual Apple Translation service/download and success, true OS Keychain, physical Intel, macOS 14/26, full accessibility, release signing/notarization and signed restart upgrade/rollback are not asserted. This version is source-only, no public tag.
+
+Independent bundle: copied the signed ARM debug .app outside the checkout, codesign --verify --deep --strict passed. Actual --verify-bundle with isolated test data passed embedded resources, JSON helper, four formatters, text diff, note quick replacement, attachment backup/restore and image decode.

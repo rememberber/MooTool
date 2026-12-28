@@ -66,6 +66,16 @@ import MooToolNextCore
                 print("PASS: native system-first navigation, retained tool routes, settings layouts and \(reports.count) captures.")
                 NSApp.terminate(nil); return
             }
+            if CommandLine.arguments.contains("--diagnostics-only") {
+                reports += try await NativeDiagnosticsAcceptance.run(store:store,window:window,output:output)
+                try finish(store:store,reports:reports,output:output)
+                NSApp.terminate(nil);return
+            }
+            if CommandLine.arguments.contains("--http-only") {
+                reports += try await NativeHTTPAcceptance.run(store: store, window: window, output: output)
+                try finish(store: store, reports: reports, output: output)
+                NSApp.terminate(nil); return
+            }
             if CommandLine.arguments.contains("--json-only") {
                 try await NativeJSONAcceptance.run(store: store, window: window)
                 try finish(store: store, reports: [], output: output)
@@ -198,7 +208,7 @@ import MooToolNextCore
             store.saveNow()
             guard try store.repository.load() == store.snapshot() else { throw ToolError("工作区持久化验证失败。") }
             let restored = AppStore(directory: store.repository.directory, bootstrap: .workspaceOnly)
-            guard restored.httpRequests == store.httpRequests, restored.draft("http").record == store.draft("http").record,
+            guard restored.httpRequests == store.httpRequests, restored.draft("http").record == (store.snapshot().drafts["http"] ?? DraftRecord()),
                   restored.draft("json").record == store.draft("json").record, restored.draft("quickNote").record == store.draft("quickNote").record,
                   restored.draft("reformat").record == store.draft("reformat").record,
                   restored.draft("textDiff").record == store.draft("textDiff").record else { throw ToolError("HTTP / JSON / 格式化 / 文本对比工作区恢复验证失败。") }

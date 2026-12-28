@@ -41,6 +41,13 @@ JSON 检查器与格式化/文本对比工作区采用真实 AppKit `NSSplitView
 - [0.11.0 阶段说明](release-notes/0.11.0.md) · [实际验收](docs/verification-0.11.0.md)
 - [JSON 浅色检查器](docs/screenshots/redesign-0.11/chrome-json-light-1200.png) · [深色窄窗](docs/screenshots/redesign-0.11/chrome-json-dark-940.png) · [格式化实际宽窗](docs/screenshots/redesign-0.11/reformat-file-light.png) · [窄窗](docs/screenshots/redesign-0.11/reformat-compact.png) · [文本对比](docs/screenshots/redesign-0.11/textDiff-side-dark.png)
 
+## 0.12.0 源码阶段：Native P4 网络工具与隐私安全
+
+系统原生 HTTP 请求/响应分栏、集合、明确发送预览与取消；严格限制凭据来源、明文、重定向、响应和文件读取。Hosts 提供只读系统预览及差异，网络诊断限私网并支持真实取消，系统信息移除隐私身份字段，翻译明确确认并默认不记录原文。89 XCTest、73 standalone 与 66 组真机原生布局通过，不代表实际载体服务、真实 Keychain 或全平台验证。未公开发行。
+
+- [0.12.0 阶段说明](release-notes/0.12.0.md) · [实际验收](docs/verification-0.12.0.md)
+- [HTTP 深色](docs/screenshots/redesign-0.12/http-zh-CN-dark-1440.png) · [窄窗](docs/screenshots/redesign-0.12/http-zh-CN-light-760.png) · [Hosts](docs/screenshots/redesign-0.12/diagnostic-host-zh-CN-light-1200.png) · [网络诊断](docs/screenshots/redesign-0.12/diagnostic-net-zh-CN-dark-760.png)
+
 ## 界面
 
 ![JSON 工作区](docs/screenshots/json-inspector-light.png)

@@ -1,4 +1,5 @@
 import Foundation
+import CFNetwork
 
 public struct HTTPResponse {
     public let status: Int
@@ -26,7 +27,7 @@ public enum NetworkServices {
         var multipartType: String?
         if options.bodyKind == .form { body = HTTPFields.query(options.form) }
         if options.bodyKind == .none { body = "" }
-        if options.bodyKind == .multipart {
+        if options.bodyKind == .multipart && !["GET", "HEAD"].contains(draft.mode.isEmpty ? "GET" : draft.mode) {
             body = ""
             let encoded = try HTTPMultipartBuilder.encode(options.multipart, language: language)
             bodyData = encoded.0
@@ -36,7 +37,12 @@ public enum NetworkServices {
         var result = try request(method: draft.mode.isEmpty ? "GET" : draft.mode, url: url, headers: draft.secondary, body: body, bodyData: bodyData, language: language)
         result.timeoutInterval = options.timeout
         if let multipartType {
-            if result.value(forHTTPHeaderField: "Content-Type") == nil { result.setValue(multipartType, forHTTPHeaderField: "Content-Type") }
+            // The randomly generated boundary must match the body. A literal
+            // Content-Type cannot override it with a stale or forged boundary.
+            guard result.value(forHTTPHeaderField: "Content-Type") == nil else {
+                throw ToolError("Remove the manually supplied Content-Type for multipart; the boundary is generated safely.")
+            }
+            result.setValue(multipartType, forHTTPHeaderField: "Content-Type")
         } else if result.value(forHTTPHeaderField: "Content-Type") == nil {
             if options.bodyKind == .json { result.setValue("application/json", forHTTPHeaderField: "Content-Type") }
             if options.bodyKind == .form { result.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type") }
@@ -65,9 +71,17 @@ public enum NetworkServices {
     ) throws -> URLRequest {
         guard let url = URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host, !host.isEmpty else { throw err("http.error.urlInvalid", language) }
+        _ = try NativeHTTPOrigin(url)
         guard ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].contains(method) else { throw err("http.error.methodUnsupported", language) }
         var request = URLRequest(url: url, timeoutInterval: 30); request.httpMethod = method
-        for (key, value) in try HTTPFields.headerLines(headers, language: language) {
+        let lines = try HTTPFields.headerLines(headers, language: language)
+        guard headers.utf8.count <= 128 * 1024,
+              (bodyData?.count ?? body.utf8.count) <= 10 * 1024 * 1024,
+              lines.count <= 1000, !lines.contains(where: { HTTPPrivacy.reservedHeader($0.0) }),
+              lines.filter({ $0.0.lowercased() == "authorization" }).count <= 1 else {
+            throw ToolError("Unsafe transport header, duplicate authorization, or request limit exceeded.")
+        }
+        for (key, value) in lines {
             if key.lowercased() == "cookie", let previous = request.value(forHTTPHeaderField: key) { request.setValue(previous + "; " + value, forHTTPHeaderField: key) }
             else { request.addValue(value, forHTTPHeaderField: key) }
         }
@@ -78,25 +92,58 @@ public enum NetworkServices {
 
     public static func send(
         _ request: URLRequest,
-        followRedirects: Bool = true,
+        followRedirects: Bool = false,
+        allowPlainHTTP: Bool = false,
         proxy: NetworkProxySettings? = nil,
         language: AppLanguage = AppLocalization.preferredLanguage()
     ) async throws -> HTTPResponse {
+        let origin = try HTTPPrivacy.checkTransport(request, allowPlainHTTP: allowPlainHTTP)
+        guard request.timeoutInterval.isFinite, (1...120).contains(request.timeoutInterval) else { throw err("http.error.timeoutRange", language) }
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = request.timeoutInterval
-        if let dictionary = (proxy ?? NetworkProxySettings.current()).connectionProxyDictionary() {
+        config.timeoutIntervalForRequest = request.timeoutInterval
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // Ephemeral cookies are confined to this single explicitly sent request
+        // and exact-origin redirect; no user cookie/credential cache is reused.
+        if let proxy, proxy.enabled, !origin.literalLoopback {
+            guard let dictionary = proxy.connectionProxyDictionary() else { throw ToolError("Configured proxy is invalid; no direct fallback.") }
             config.connectionProxyDictionary = dictionary
+        } else {
+            config.connectionProxyDictionary = [
+                kCFNetworkProxiesHTTPEnable as String: 0,
+                kCFNetworkProxiesHTTPSEnable as String: 0,
+                kCFNetworkProxiesSOCKSEnable as String: 0,
+                kCFNetworkProxiesProxyAutoConfigEnable as String: 0,
+                kCFNetworkProxiesProxyAutoDiscoveryEnable as String: 0
+            ]
         }
-        let session = URLSession(configuration: config, delegate: RedirectPolicy(follow: followRedirects), delegateQueue: nil)
+        let session = URLSession(configuration: config, delegate: RedirectPolicy(follow: followRedirects, origin: origin, initialMethod: request.httpMethod ?? "GET"), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let start = Date(); let (stream, response) = try await session.bytes(for: request)
-        var data = Data()
-        for try await byte in stream {
-            if data.count >= 10 * 1024 * 1024 { throw err("http.error.responseTooLarge", language) }
-            data.append(byte)
+        let start = Date()
+        let response: URLResponse, data: Data
+        do {
+            try Task.checkCancellation()
+            let (stream, incoming) = try await session.bytes(for: request)
+            response = incoming
+            if incoming.expectedContentLength > 10 * 1024 * 1024 { throw err("http.error.responseTooLarge", language) }
+            var buffer = Data()
+            for try await byte in stream {
+                try Task.checkCancellation()
+                if buffer.count >= 10 * 1024 * 1024 { throw err("http.error.responseTooLarge", language) }
+                buffer.append(byte)
+            }
+            data = buffer
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            if error.code == .timedOut { throw ToolError("HTTP request timed out.") }
+            // URLError strings may contain the entire secret-bearing URL.
+            throw ToolError("HTTP connection or TLS validation failed (code \(error.code.rawValue)).")
         }
         guard let http = response as? HTTPURLResponse else { throw err("http.error.noHttpResponse", language) }
         let fields = http.allHeaderFields.reduce(into: [String: String]()) { $0[String(describing: $1.key)] = String(describing: $1.value) }
+        guard fields.reduce(0, { $0 + $1.key.utf8.count + $1.value.utf8.count }) <= 128 * 1024 else { throw ToolError("Response headers exceed limit.") }
         let formatter = ISO8601DateFormatter()
         let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: http.url ?? request.url!).map { cookie in
             var lines = ["\(cookie.name)=\(cookie.value)", "  Domain: \(cookie.domain) · Path: \(cookie.path)"]
@@ -119,20 +166,47 @@ public enum NetworkServices {
 
 private final class RedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     let follow: Bool
-    init(follow: Bool) { self.follow = follow }
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(follow ? request : nil) }
+    let origin: NativeHTTPOrigin
+    let initialMethod: String
+    private let lock = NSLock()
+    private var hops = 0
+    init(follow: Bool, origin: NativeHTTPOrigin, initialMethod: String) { self.follow = follow; self.origin = origin; self.initialMethod = initialMethod }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        guard follow, hops < 5, ["GET", "HEAD"].contains(initialMethod),
+              let url = request.url, (try? NativeHTTPOrigin(url)) == origin else { completionHandler(nil); return }
+        hops += 1; completionHandler(request)
+    }
+}
+/// Runs only on explicit user action. Arguments are never interpolated into a shell command.
+public final class NativeCancellationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stopped = false
+    public init() {}
+    public func cancel() { lock.lock(); stopped = true; lock.unlock() }
+    public var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
 }
 
-/// Runs only on explicit user action. Arguments are never interpolated into a shell command.
 public enum ProcessRunner {
+    /// Never forward the application process's full environment. A private
+    /// temporary HOME and fixed system/common runtime PATH are enough for the
+    /// tool's built-in commands; user code may explicitly add named variables.
+    public static func isolatedEnvironment(directory: URL, explicit: [String:String]) -> [String:String] {
+        let baseline = ["PATH":"/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+                        "LANG":"en_US.UTF-8", "LC_ALL":"en_US.UTF-8",
+                        "HOME":directory.path, "TMPDIR":directory.path]
+        return baseline.merging(explicit) { _,value in value }
+    }
+
     public static func runSync(
         executable: String,
         arguments: [String],
         environment: [String: String] = [:],
         timeout: TimeInterval = 20,
+        requireSuccess: Bool = false,
         language: AppLanguage = AppLocalization.preferredLanguage()
     ) throws -> String {
-        try runSynchronously(executable: executable, arguments: arguments, environment: environment, timeout: timeout, language: language)
+        try runSynchronously(executable: executable, arguments: arguments, environment: environment, timeout: timeout, requireSuccess: requireSuccess, cancellation: NativeCancellationFlag(), language: language)
     }
 
     public static func run(
@@ -140,11 +214,15 @@ public enum ProcessRunner {
         arguments: [String],
         environment: [String: String] = [:],
         timeout: TimeInterval = 20,
+        requireSuccess: Bool = false,
         language: AppLanguage = AppLocalization.preferredLanguage()
     ) async throws -> String {
-        try await Task.detached(priority: .userInitiated) {
-            try runSynchronously(executable: executable, arguments: arguments, environment: environment, timeout: timeout, language: language)
-        }.value
+        let cancellation = NativeCancellationFlag()
+        return try await withTaskCancellationHandler {
+            try await Task.detached(priority: .userInitiated) {
+                try runSynchronously(executable: executable, arguments: arguments, environment: environment, timeout: timeout, requireSuccess: requireSuccess, cancellation: cancellation, language: language)
+            }.value
+        } onCancel: { cancellation.cancel() }
     }
 
     private static func runSynchronously(
@@ -152,8 +230,17 @@ public enum ProcessRunner {
         arguments: [String],
         environment: [String: String],
         timeout: TimeInterval,
+        requireSuccess: Bool,
+        cancellation: NativeCancellationFlag,
         language: AppLanguage
     ) throws -> String {
+        if cancellation.cancelled { throw CancellationError() }
+        guard timeout.isFinite, timeout > 0, timeout <= 120,
+              executable.hasPrefix("/"), !executable.contains("\u{0}"),
+              arguments.count <= 4096, arguments.allSatisfy({ !$0.contains("\u{0}") }),
+              environment.count <= 256, environment.allSatisfy({ !$0.key.isEmpty && !$0.key.contains("=") && !$0.key.contains("\u{0}") && !$0.value.contains("\u{0}") }) else {
+            throw ToolError("Invalid process parameters or resource limits.")
+        }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(Product.id + "-process-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -173,22 +260,28 @@ public enum ProcessRunner {
         if #available(macOS 26, *) { posix_spawn_file_actions_addchdir(&actions, directory.path) }
         else { posix_spawn_file_actions_addchdir_np(&actions, directory.path) }
         var argv = ([executable] + arguments).map { strdup($0) } + [nil]
-        let mergedEnvironment = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
+        let mergedEnvironment = isolatedEnvironment(directory: directory, explicit: environment)
         var envp = mergedEnvironment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
         var pid: pid_t = 0
+        if cancellation.cancelled { throw CancellationError() }
         let spawned = posix_spawn(&pid, executable, &actions, &attributes, &argv, &envp)
         guard spawned == 0 else {
             throw ToolError(String(format: AppLocalization.string("process.error.spawnFailed", language: language), String(cString: strerror(spawned))))
         }
-        defer { kill(-pid, SIGKILL) }
-        let deadline = Date().addingTimeInterval(timeout)
-        var stopReason: String?; var status: Int32 = 0
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var stopReason: String?; var status: Int32 = 0; var wasCancelled = false
         while true {
             let result = waitpid(pid, &status, WNOHANG)
-            if result == pid { break }
+            if result == pid {
+                // Terminate any leftover group immediately rather than after
+                // reading the output or returning from this call.
+                kill(-pid, SIGKILL)
+                break
+            }
             if result < 0 && errno != EINTR { throw ToolError(AppLocalization.string("process.error.waitFailed", language: language)) }
-            if Date() > deadline { stopReason = String(format: AppLocalization.string("process.error.timeout", language: language), timeout) }
+            if cancellation.cancelled { wasCancelled = true; stopReason = "Cancelled." }
+            else if ProcessInfo.processInfo.systemUptime > deadline { stopReason = String(format: AppLocalization.string("process.error.timeout", language: language), timeout) }
             if (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 > 2 * 1024 * 1024 {
                 stopReason = AppLocalization.string("process.error.outputTooLarge", language: language)
             }
@@ -201,12 +294,14 @@ public enum ProcessRunner {
             }
             Thread.sleep(forTimeInterval: 0.025)
         }
+        if wasCancelled || cancellation.cancelled { throw CancellationError() }
         let exitStatus = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
         let reader = try FileHandle(forReadingFrom: file); defer { try? reader.close() }
         let data = try reader.read(upToCount: 2 * 1024 * 1024) ?? Data()
         let text = String(decoding: data, as: UTF8.self)
-        if let stopReason { throw ToolError(stopReason + "\n" + text) }
+        if let stopReason { throw ToolError(stopReason) }
         let footer = String(format: AppLocalization.string("process.error.exitCode", language: language), exitStatus)
+        if requireSuccess, exitStatus != 0 { throw ToolError(footer) }
         return text + "\n\n" + footer
     }
 }

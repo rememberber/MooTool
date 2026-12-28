@@ -137,7 +137,7 @@ struct Workbench: View {
         Label {
             Text(name)
         } icon: {
-            if selected { Image(systemName:symbol) }
+            if selected { Image(systemName:symbol).symbolRenderingMode(.monochrome).foregroundStyle(.primary) }
             else { Image(systemName:symbol).foregroundStyle(.tint) }
         }
     }

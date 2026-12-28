@@ -104,10 +104,13 @@ public enum CurlCommand {
     }
 
     public static func export(_ draft: DraftRecord, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {
-        let request = try NetworkServices.request(draft, language: language)
         let options = draft.http ?? HTTPOptions()
+        guard options.bodyKind != .multipart else { throw ToolError("Multipart cannot be exported as a literal cURL command without corrupting binary data or exposing file paths.") }
+        let request = try NetworkServices.request(draft, language: language)
         var parts = ["curl", "--globoff", "--request", request.httpMethod ?? "GET", quote(request.url!.absoluteString)]
-        if options.followRedirects { parts.append("--location") }
+        // cURL --location may follow outside our exact-origin policy. Do not
+        // export a broader redirect policy, especially with arbitrary headers.
+
         parts += ["--max-time", String(options.timeout)]
         for (key, value) in (request.allHTTPHeaderFields ?? [:]).sorted(by: { $0.key.lowercased() < $1.key.lowercased() }) { parts += ["--header", quote(key + ": " + value)] }
         if let data = request.httpBody { parts += ["--data-raw", quote(String(decoding: data, as: UTF8.self))] }

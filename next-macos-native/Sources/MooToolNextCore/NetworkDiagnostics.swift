@@ -18,14 +18,13 @@ public enum NetworkDiagnostics {
 
     public static func ipv4ToLong(_ value: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> UInt32 {
         func err(_ key: String) -> ToolError { ToolError(AppLocalization.string(key, language: language)) }
-        let parts = value.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".")
-        guard parts.count == 4, parts.allSatisfy({ $0.range(of: #"^\d{1,3}$"#, options: .regularExpression) != nil }) else {
+        let parts = value.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts.allSatisfy({ $0.range(of: #"^[0-9]{1,3}$"#, options: .regularExpression) != nil }) else {
             throw err("net.error.ipv4Invalid")
         }
         var result: UInt32 = 0
         for part in parts {
-            let octet = Int(part)!
-            guard octet <= 255 else { throw err("net.error.ipv4Invalid") }
+            guard let octet = Int(part), octet <= 255 else { throw err("net.error.ipv4Invalid") }
             result = (result << 8) + UInt32(octet)
         }
         return result
@@ -41,7 +40,7 @@ public enum NetworkDiagnostics {
     public static func parseIPv4Range(_ value: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> [String] {
         func err(_ key: String) -> ToolError { ToolError(AppLocalization.string(key, language: language)) }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let regex = try NSRegularExpression(pattern: #"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.?$"#)
+        let regex = try NSRegularExpression(pattern: #"^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.?$"#)
         let range = NSRange(trimmed.startIndex..., in: trimmed)
         guard let match = regex.firstMatch(in: trimmed, range: range), match.numberOfRanges == 4 else {
             throw err("net.error.ipv4RangeFormat")
@@ -129,50 +128,77 @@ public enum NetworkDiagnostics {
         return ["IPv4", ipv4.isEmpty ? "（无）" : ipv4.joined(separator: "\n"), "", "IPv6", ipv6.isEmpty ? "（无）" : ipv6.joined(separator: "\n")].joined(separator: "\n")
     }
 
+    /// Narrow argument grammar for commands. Reject option injection and
+    /// ambiguous host names before constructing a process argument vector.
+    public static func checkedTarget(_ text: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.utf8.count <= 253, !value.hasPrefix("-"),
+              value.range(of: #"^[A-Za-z0-9.:_-]+$"#, options: .regularExpression) != nil else {
+            throw ToolError(AppLocalization.string("net.error.hostInvalid", language: language))
+        }
+        return value
+    }
+    /// Active scanning is restricted to numeric private/link-local/loopback
+    /// IPv4 ranges; a hostname cannot change via DNS between review and probe.
+    public static func privateIPv4Target(_ input: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {
+        let target = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let literal = target.lowercased() == "localhost" ? "127.0.0.1" : target
+        let value = try ipv4ToLong(literal, language: language)
+        let canonical = try longToIPv4(String(value), language: language)
+        guard value & 0xff000000 == 0x0a000000 || value & 0xfff00000 == 0xac100000 ||
+              value & 0xffff0000 == 0xc0a80000 || value & 0xffff0000 == 0xa9fe0000 ||
+              value & 0xff000000 == 0x7f000000 else {
+            throw ToolError("Active scanning is limited to private or loopback IPv4 addresses on networks you are authorized to inspect.")
+        }
+        return canonical
+    }
     public static func scanPorts(
         host: String,
         portSpec: String,
         timeoutMs: Int = 500,
         language: AppLanguage = AppLocalization.preferredLanguage()
     ) async throws -> String {
-        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.range(of: #"^[A-Za-z0-9.:_-]+$"#, options: .regularExpression) != nil else {
-            throw ToolError(AppLocalization.string("net.error.hostInvalid", language: language))
-        }
+        try Task.checkCancellation()
+        let target = try privateIPv4Target(host, language: language)
         let ports = try parsePortSpec(portSpec, language: language)
         let timeout = max(100, min(timeoutMs, 2_000))
         var open: [(Int, String?)] = []
         try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
-            for port in ports {
-                group.addTask { (port, await probeTCP(host: trimmed, port: port, timeoutMs: timeout)) }
+            var remaining = ports.makeIterator()
+            for _ in 0..<min(8, ports.count) {
+                if let port = remaining.next() { group.addTask { (port, try await probeTCP(host:target,port:port,timeoutMs:timeout)) } }
             }
-            for try await result in group where result.1 {
-                open.append((result.0, commonPorts[result.0]))
+            while let result = try await group.next() {
+                try Task.checkCancellation()
+                if result.1 { open.append((result.0, commonPorts[result.0])) }
+                if let port = remaining.next() { group.addTask { (port, try await probeTCP(host:target,port:port,timeoutMs:timeout)) } }
             }
         }
+        try Task.checkCancellation()
         open.sort { $0.0 < $1.0 }
-        let lines = open.map { entry in
-            let service = entry.1.map { " \($0)" } ?? ""
-            return "\(entry.0)/tcp open\(service)"
-        }
-        return (["\(trimmed) 开放 TCP 端口：\(open.count) / \(ports.count)", ""]
-            + (lines.isEmpty ? ["未发现开放端口"] : lines))
-            .joined(separator: "\n")
+        let lines = open.map { entry in "\(entry.0)/tcp open" + (entry.1.map { " " + $0 } ?? "") }
+        let heading = language == .zhCN ? "开放 TCP 端口" : language == .jaJP ? "開いている TCP ポート" : "Open TCP ports"
+        return ([target + " · " + heading + ": \(open.count) / \(ports.count)", ""] + lines).joined(separator:"\n")
     }
-
     public static func scanIPv4Range(_ range: String, language: AppLanguage = AppLocalization.preferredLanguage()) async throws -> String {
-        let addresses = try parseIPv4Range(range, language: language)
+        try Task.checkCancellation()
+        let addresses = try parseIPv4Range(range, language: language).map { try privateIPv4Target($0, language: language) }
         var reachable: [String] = []
         try await withThrowingTaskGroup(of: (String, Bool).self) { group in
-            for address in addresses {
-                group.addTask { (address, await pingOnce(address)) }
+            var remaining = addresses.makeIterator()
+            for _ in 0..<min(8, addresses.count) {
+                if let address = remaining.next() { group.addTask { (address, try await pingOnce(address)) } }
             }
-            for try await result in group where result.1 { reachable.append(result.0) }
+            while let result = try await group.next() {
+                try Task.checkCancellation()
+                if result.1 { reachable.append(result.0) }
+                if let address = remaining.next() { group.addTask { (address, try await pingOnce(address)) } }
+            }
         }
+        try Task.checkCancellation()
         reachable.sort()
-        return (["可达主机：\(reachable.count) / \(addresses.count)", ""]
-            + (reachable.isEmpty ? ["未发现可达主机"] : reachable))
-            .joined(separator: "\n")
+        let heading = language == .zhCN ? "可达主机" : language == .jaJP ? "到達可能なホスト" : "Reachable hosts"
+        return ([heading + ": \(reachable.count) / \(addresses.count)", ""] + reachable).joined(separator:"\n")
     }
 
     private static func validPort(_ text: String, language: AppLanguage) throws -> Int {
@@ -182,34 +208,47 @@ public enum NetworkDiagnostics {
         return port
     }
 
-    private static func probeTCP(host: String, port: Int, timeoutMs: Int) async -> Bool {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                var hints = addrinfo(ai_flags: AI_ADDRCONFIG, ai_family: AF_INET, ai_socktype: SOCK_STREAM, ai_protocol: IPPROTO_TCP, ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
-                var resolved: UnsafeMutablePointer<addrinfo>?
-                guard getaddrinfo(host, nil, &hints, &resolved) == 0, let resolved else { continuation.resume(returning: false); return }
-                defer { freeaddrinfo(resolved) }
-                let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-                guard socket >= 0 else { continuation.resume(returning: false); return }
-                defer { close(socket) }
-                var addr = resolved.pointee.ai_addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
-                addr.sin_port = in_port_t(UInt16(port)).bigEndian
-                var tv = timeval(tv_sec: timeoutMs / 1000, tv_usec: Int32((timeoutMs % 1000) * 1000))
-                setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-                setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-                let result = withUnsafePointer(to: &addr) {
-                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+    private static func probeTCP(host: String, port: Int, timeoutMs: Int) async throws -> Bool {
+        let flag = NativeCancellationFlag()
+        return try await withTaskCancellationHandler {
+            try await Task.detached {
+                if flag.cancelled { throw CancellationError() }
+                let descriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+                guard descriptor >= 0 else { return false }
+                defer { close(descriptor) }
+                let flags = fcntl(descriptor, F_GETFL)
+                guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else { return false }
+                var address = sockaddr_in()
+                address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); address.sin_family = sa_family_t(AF_INET)
+                address.sin_port = UInt16(port).bigEndian
+                guard host.withCString({ inet_pton(AF_INET, $0, &address.sin_addr) }) == 1 else { return false }
+                let result = withUnsafePointer(to:&address) { pointer in
+                    pointer.withMemoryRebound(to:sockaddr.self,capacity:1) { connect(descriptor,$0,socklen_t(MemoryLayout<sockaddr_in>.size)) }
                 }
-                continuation.resume(returning: result == 0)
-            }
-        }
+                if result == 0 { return true }
+                guard errno == EINPROGRESS else { return false }
+                let deadline = ProcessInfo.processInfo.systemUptime + Double(timeoutMs)/1000
+                while ProcessInfo.processInfo.systemUptime < deadline {
+                    if flag.cancelled { throw CancellationError() }
+                    var fd = pollfd(fd:descriptor,events:Int16(POLLOUT),revents:0)
+                    let ready = poll(&fd,1,25)
+                    if ready < 0 && errno != EINTR { return false }
+                    if ready > 0 {
+                        var error:Int32=0; var length=socklen_t(MemoryLayout<Int32>.size)
+                        return getsockopt(descriptor,SOL_SOCKET,SO_ERROR,&error,&length)==0 && error==0
+                    }
+                }
+                return false
+            }.value
+        } onCancel: { flag.cancel() }
     }
 
-    private static func pingOnce(_ host: String) async -> Bool {
+    private static func pingOnce(_ host: String) async throws -> Bool {
         do {
-            let path = host.contains(":") ? "/sbin/ping6" : "/sbin/ping"
-            let output = try await ProcessRunner.run(executable: path, arguments: ["-c", "1", "-W", "800", host], timeout: 2)
-            return !output.isEmpty
-        } catch { return false }
+            _ = try await ProcessRunner.run(executable: "/sbin/ping", arguments: ["-c", "1", "-W", "800", host], timeout: 2, requireSuccess: true)
+            return true
+        } catch is CancellationError { throw CancellationError() }
+        catch { return false }
     }
+
 }

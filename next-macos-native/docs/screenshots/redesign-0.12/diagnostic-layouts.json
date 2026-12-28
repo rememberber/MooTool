@@ -1,0 +1,338 @@
+[
+  {
+    "appearance" : "light",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-host-zh-CN-light-1200.png",
+    "tool" : "host",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-net-zh-CN-light-1200.png",
+    "tool" : "net",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-hardware-zh-CN-light-1200.png",
+    "tool" : "hardware",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-translation-zh-CN-light-1200.png",
+    "tool" : "translation",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-host-zh-CN-light-760.png",
+    "tool" : "host",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-net-zh-CN-light-760.png",
+    "tool" : "net",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-hardware-zh-CN-light-760.png",
+    "tool" : "hardware",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-translation-zh-CN-light-760.png",
+    "tool" : "translation",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-host-zh-CN-dark-1200.png",
+    "tool" : "host",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-net-zh-CN-dark-1200.png",
+    "tool" : "net",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-hardware-zh-CN-dark-1200.png",
+    "tool" : "hardware",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-translation-zh-CN-dark-1200.png",
+    "tool" : "translation",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-host-zh-CN-dark-760.png",
+    "tool" : "host",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-net-zh-CN-dark-760.png",
+    "tool" : "net",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-hardware-zh-CN-dark-760.png",
+    "tool" : "hardware",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "zh-CN",
+    "screenshot" : "diagnostic-translation-zh-CN-dark-760.png",
+    "tool" : "translation",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-host-en-US-light-1200.png",
+    "tool" : "host",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-net-en-US-light-1200.png",
+    "tool" : "net",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-hardware-en-US-light-1200.png",
+    "tool" : "hardware",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-translation-en-US-light-1200.png",
+    "tool" : "translation",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-host-en-US-light-760.png",
+    "tool" : "host",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-net-en-US-light-760.png",
+    "tool" : "net",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-hardware-en-US-light-760.png",
+    "tool" : "hardware",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-translation-en-US-light-760.png",
+    "tool" : "translation",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-host-en-US-dark-1200.png",
+    "tool" : "host",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-net-en-US-dark-1200.png",
+    "tool" : "net",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-hardware-en-US-dark-1200.png",
+    "tool" : "hardware",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-translation-en-US-dark-1200.png",
+    "tool" : "translation",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-host-en-US-dark-760.png",
+    "tool" : "host",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-net-en-US-dark-760.png",
+    "tool" : "net",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-hardware-en-US-dark-760.png",
+    "tool" : "hardware",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "en-US",
+    "screenshot" : "diagnostic-translation-en-US-dark-760.png",
+    "tool" : "translation",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-host-ja-JP-light-1200.png",
+    "tool" : "host",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-net-ja-JP-light-1200.png",
+    "tool" : "net",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-hardware-ja-JP-light-1200.png",
+    "tool" : "hardware",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-translation-ja-JP-light-1200.png",
+    "tool" : "translation",
+    "width" : 1200
+  },
+  {
+    "appearance" : "light",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-host-ja-JP-light-760.png",
+    "tool" : "host",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-net-ja-JP-light-760.png",
+    "tool" : "net",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-hardware-ja-JP-light-760.png",
+    "tool" : "hardware",
+    "width" : 760
+  },
+  {
+    "appearance" : "light",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-translation-ja-JP-light-760.png",
+    "tool" : "translation",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-host-ja-JP-dark-1200.png",
+    "tool" : "host",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-net-ja-JP-dark-1200.png",
+    "tool" : "net",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-hardware-ja-JP-dark-1200.png",
+    "tool" : "hardware",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-translation-ja-JP-dark-1200.png",
+    "tool" : "translation",
+    "width" : 1200
+  },
+  {
+    "appearance" : "dark",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-host-ja-JP-dark-760.png",
+    "tool" : "host",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-net-ja-JP-dark-760.png",
+    "tool" : "net",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-hardware-ja-JP-dark-760.png",
+    "tool" : "hardware",
+    "width" : 760
+  },
+  {
+    "appearance" : "dark",
+    "language" : "ja-JP",
+    "screenshot" : "diagnostic-translation-ja-JP-dark-760.png",
+    "tool" : "translation",
+    "width" : 760
+  }
+]

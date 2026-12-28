@@ -77,6 +77,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
             ("JSON formatting options", suite.testJSONFormattingOptionsPreserveStringContent),
             ("Encodings", suite.testEncodingRoundTrips),
             ("Network diagnostics", suite.testNetworkDiagnosticsParsing),
+            ("Hardware allowlist and translation identity", suite.testHardwareAllowlistAndTranslationIdentity),
             ("Vault Git checkpoint scheduler", suite.testVaultGitCheckpointSchedulerIdle),
             ("Vault Git continue guard", suite.testVaultGitContinueWithoutMergeReportsError),
             ("Digest vectors", suite.testKnownDigests),
@@ -95,6 +96,10 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
             ("Protobuf", suite.testProtobufBoundsAndTypes),
             ("PDF ranges", suite.testPDFPageRanges),
             ("HTTP validation", suite.testHTTPRequestValidation),
+            ("HTTP origins and templates", suite.testHTTPOriginPlaintextAndTemplateBoundaries),
+            ("Exact origin credentials", suite.testNativeCredentialExactOriginAndNoPlaintextProxyFallback),
+            ("Multipart regular file bounds", suite.testHTTPMultipartRegularBoundsAndNoBinaryCurl),
+            ("Hosts read-only preview", suite.testHostsReadOnlyBoundsAndReview),
             ("HTTP multipart boundary semantics", suite.testHTTPMultipartBody),
             ("Native preference domains", suite.testNativePreferenceDomainRouting),
             ("HTTP parameters and cookies", suite.testHTTPParametersCookiesAndBodyModes),
@@ -114,7 +119,11 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
         do { try await suite.testJSONWorkerTimeoutCancellationAndIsolation() } catch { XCTFail("JSON worker: \(error)") }
         do { try await suite.testReformatWorkerIsolation() } catch { XCTFail("Reformat worker: \(error)") }
         do { try await suite.testJSONWorkerLargeDocumentAndInputLimits() } catch { XCTFail("Large JSON worker: \(error)") }
-        print("\(tests.count + 6) test groups completed; \(failures) failures")
+        do { try await suite.testActualHTTPCrossOriginAndPostReplayRefused() } catch { XCTFail("HTTP redirect safety: \(error)") }
+        do { try await suite.testHTTPRealTimeoutAndCancellation() } catch { XCTFail("HTTP timeout/cancellation: \(error)") }
+        do { try await suite.testNativePrivateNetworkAndLocalPortFixture() } catch { XCTFail("Private network fixture: \(error)") }
+        do { try await suite.testNativeProcessMinimalEnvironmentAndRealCancellation() } catch { XCTFail("Process cancellation: \(error)") }
+        print("\(tests.count + 10) test groups completed; \(failures) failures")
         exit(failures == 0 ? 0 : 1)
     }
 }

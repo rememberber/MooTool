@@ -43,7 +43,11 @@ struct SettingsView: View {
     @AppStorage("network.proxyHost", store: nativeDefaults) private var proxyHost = ""
     @AppStorage("network.proxyPort", store: nativeDefaults) private var proxyPort = 8080
     @AppStorage("network.proxyUsername", store: nativeDefaults) private var proxyUsername = ""
-    @AppStorage("network.proxyPassword", store: nativeDefaults) private var proxyPassword = ""
+    @State private var proxyPassword = ""
+    @State private var proxyCredentialBusy = false
+    @State private var proxyCredentialNotice = ""
+    @State private var confirmLegacyProxyMigration = false
+    @State private var confirmProxyDelete = false
     @AppStorage("general.trayEnabled", store: nativeDefaults) private var trayEnabled = true
     @AppStorage("general.closeBehavior", store: nativeDefaults) private var closeBehavior = "ask"
     @AppStorage("general.autoDownloadUpdates", store: nativeDefaults) private var autoDownloadUpdates = true
@@ -60,6 +64,36 @@ struct SettingsView: View {
     @State private var navigationToolsOpen = false
     @State private var migrationOpen = false
 
+    private func saveProxyCredential(migrating: Bool) {
+        let host = proxyHost, port = proxyPort, username = proxyUsername
+        let value = migrating ? nativeDefaults.string(forKey: NetworkProxySettings.legacyPasswordKey) : proxyPassword
+        guard let value else { proxyCredentialNotice = t("没有旧密码","No legacy password","旧パスワードなし"); return }
+        proxyPassword = ""; proxyCredentialBusy = true
+        Task {
+            defer { proxyCredentialBusy = false }
+            do {
+                try await Task.detached {
+                    let reference = try NativeCredentialReference.proxy(host: host, port: port, username: username)
+                    try KeychainNativeCredentials().save(value, for: reference)
+                }.value
+                if migrating { nativeDefaults.removeObject(forKey: NetworkProxySettings.legacyPasswordKey) }
+                proxyCredentialNotice = t("已保存至钥匙串","Saved in Keychain","キーチェーンに保存しました")
+            } catch { proxyCredentialNotice = error.localizedDescription }
+        }
+    }
+    private func deleteProxyCredential() {
+        let host = proxyHost, port = proxyPort, username = proxyUsername
+        proxyCredentialBusy = true
+        Task {
+            defer { proxyCredentialBusy = false }
+            do {
+                try await Task.detached {
+                    try KeychainNativeCredentials().delete(NativeCredentialReference.proxy(host: host, port: port, username: username))
+                }.value
+                proxyCredentialNotice = t("该条目已删除","Credential deleted","資格情報を削除しました")
+            } catch { proxyCredentialNotice = error.localizedDescription }
+        }
+    }
     private func loc(_ key: String) -> String { AppLocalization.string(key, language: language) }
     private func locf(_ key: String, _ arguments: CVarArg...) -> String {
         String(format: AppLocalization.string(key, language: language), arguments: arguments)
@@ -133,6 +167,14 @@ struct SettingsView: View {
         .sheet(isPresented: $customGroupsOpen) { CustomGroupsSettings().environment(store).environment(\.appLanguage, language) }
         .sheet(isPresented: $navigationToolsOpen) { NavigationToolVisibilitySettings().environment(store).environment(\.appLanguage, language) }
         .sheet(isPresented: $migrationOpen) { MigrationSettingsPanel().environment(store).environment(\.appLanguage, language) }
+        .confirmationDialog(t("确认当前代理主机、端口和用户名与旧密码对应？成功保存后移除旧明文。","Confirm the current proxy host, port and username match the legacy password. Remove plaintext only after successful storage.","現在のプロキシ識別情報が旧パスワードと一致しますか？保存成功後のみ平文を削除します。"), isPresented: $confirmLegacyProxyMigration) {
+            Button(t("迁移","Migrate","移行")) { saveProxyCredential(migrating: true) }
+            Button(loc("common.cancel"), role: .cancel) {}
+        }
+        .confirmationDialog(t("删除当前代理身份的唯一钥匙串条目？","Delete the single Keychain item for the current proxy identity?","現在のプロキシ資格情報を削除しますか？"), isPresented: $confirmProxyDelete) {
+            Button(t("删除","Delete","削除"), role: .destructive) { deleteProxyCredential() }
+            Button(loc("common.cancel"), role: .cancel) {}
+        }
         .confirmationDialog(loc("settings.restore.title"), isPresented: $confirmRestore) {
             Button(loc("settings.restore.confirm")) {
                 guard let value = pendingBackup else { return }
@@ -203,7 +245,20 @@ struct SettingsView: View {
                 TextField(AppLocalization.string("settings.host", language: language), text: $proxyHost).disabled(!proxyEnabled)
                 Stepper(value: $proxyPort, in: 1...65535) { Text("\(AppLocalization.string("settings.port", language: language))：\(proxyPort)") }.disabled(!proxyEnabled)
                 TextField(AppLocalization.string("settings.usernameOptional", language: language), text: $proxyUsername).disabled(!proxyEnabled)
-                SecureField(AppLocalization.string("settings.passwordOptional", language: language), text: $proxyPassword).disabled(!proxyEnabled)
+                SecureField(t("新密码（不会自动保存）","New password (not autosaved)","新しいパスワード（自動保存なし）"), text: $proxyPassword).disabled(!proxyEnabled || proxyCredentialBusy)
+                HStack {
+                    Button(t("保存至钥匙串","Save to Keychain","キーチェーンに保存")) { saveProxyCredential(migrating: false) }
+                        .disabled(!proxyEnabled || proxyUsername.isEmpty || proxyHost.isEmpty || proxyCredentialBusy)
+                    Button(t("删除此代理凭据","Delete this proxy credential","この資格情報を削除"), role: .destructive) { confirmProxyDelete = true }
+                        .disabled(!proxyEnabled || proxyUsername.isEmpty || proxyHost.isEmpty || proxyCredentialBusy)
+                }
+                if nativeDefaults.object(forKey: NetworkProxySettings.legacyPasswordKey) != nil {
+                    Text(t("检测到旧版明文密码。不会自动读取并发送，请确认代理身份后迁移或更换。","A legacy plaintext password exists. It is not automatically used; confirm the proxy identity before migrating or replacing it.","旧版の平文パスワードが存在します。自動では使用せず、プロキシの識別を確認してください。")).font(.caption).foregroundStyle(.orange)
+                    Button(t("确认迁移旧密码到钥匙串","Migrate legacy password to Keychain","旧パスワードをキーチェーンに移行")) { confirmLegacyProxyMigration = true }
+                        .disabled(proxyHost.isEmpty || proxyUsername.isEmpty || proxyCredentialBusy)
+                }
+                if !proxyCredentialNotice.isEmpty { Text(proxyCredentialNotice).font(.caption).textSelection(.enabled) }
+                Text(t("密码绑定代理主机、端口和用户名，保存成功才可使用；没有匹配条目则拒绝连接，不直接绕过代理。","Passwords are bound to proxy host, port and username. Missing matching credentials block the connection, without direct fallback.","パスワードはホスト、ポート、ユーザー名に結び付けられ、一致する資格情報がなければ接続を拒否します。")).font(.caption).foregroundStyle(.secondary)
                 Text(loc("settings.hint.proxy")).font(.caption).foregroundStyle(.secondary)
             }
         case .appearance:

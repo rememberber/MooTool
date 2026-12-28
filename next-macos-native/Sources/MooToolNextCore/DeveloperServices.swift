@@ -13,8 +13,12 @@ public enum DeveloperServices {
     }
 
     public static func validateHostsContent(_ text: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {
+        guard text.utf8.count <= 512 * 1024, !text.contains("\u{0}") else { throw ToolError("Hosts draft exceeds the supported limit or contains NUL.") }
         let lines = text.components(separatedBy: .newlines)
+        guard lines.count <= 4096 else { throw ToolError("Hosts draft contains too many lines.") }
         var entries: [String] = []
+        var aliases: [String: Set<String>] = [:]
+        var aliasCount = 0
         for (index, raw) in lines.enumerated() {
             let line = raw.components(separatedBy: "#")[0].trimmingCharacters(in: .whitespaces)
             if line.isEmpty { continue }
@@ -27,6 +31,16 @@ public enum DeveloperServices {
             guard isValidHostIP(ip) else {
                 throw ToolError(AppLocalization.format("host.error.lineIp", language: language, replacements: ["line": lineNumber, "ip": ip]))
             }
+            for alias in parts.dropFirst() {
+                let hostname = alias.hasSuffix(".") ? String(alias.dropLast()) : alias
+                let labels = hostname.split(separator: ".", omittingEmptySubsequences: false)
+                guard !hostname.isEmpty, hostname.utf8.count <= 253, labels.allSatisfy({ label in
+                    !label.isEmpty && label.utf8.count <= 63 && !label.hasPrefix("-") && !label.hasSuffix("-") &&
+                    label.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }
+                }) else { throw ToolError("Line \(lineNumber): invalid hostname.") }
+                aliasCount += 1; guard aliasCount <= 4096 else { throw ToolError("Too many Hosts aliases.") }
+                aliases[hostname.lowercased(), default: []].insert(ip)
+            }
             entries.append(
                 AppLocalization.format("host.validate.entry", language: language, replacements: ["ip": ip, "aliases": parts.dropFirst().joined(separator: " ")])
             )
@@ -34,7 +48,10 @@ public enum DeveloperServices {
         if entries.isEmpty {
             return AppLocalization.string("host.validate.noMappings", language: language)
         }
-        return AppLocalization.format("host.validate.summary", language: language, replacements: ["count": String(entries.count)]) + entries.joined(separator: "\n")
+        let overlaps = aliases.filter { $0.value.count > 1 }.sorted { $0.key < $1.key }
+        let reviewTitle = language == .zhCN ? "\n\n多地址域名（可能是有意的 IPv4/IPv6 配置）：\n" : language == .jaJP ? "\n\n複数アドレスのホスト（意図的なIPv4/IPv6の場合あり）：\n" : "\n\nMultiple-address hosts (may be intentional IPv4/IPv6):\n"
+        return AppLocalization.format("host.validate.summary", language: language, replacements: ["count": String(entries.count)]) + entries.joined(separator: "\n") +
+               (overlaps.isEmpty ? "" : reviewTitle + overlaps.map { $0.key + ": " + $0.value.sorted().joined(separator: ", ") }.joined(separator:"\n"))
     }
 
     public static func timestamp(_ input: String, zone: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {

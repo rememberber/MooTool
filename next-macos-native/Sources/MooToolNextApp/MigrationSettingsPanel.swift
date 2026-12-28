@@ -12,7 +12,6 @@ struct MigrationSettingsPanel: View {
     @AppStorage("network.proxyHost", store: nativeDefaults) private var proxyHost = ""
     @AppStorage("network.proxyPort", store: nativeDefaults) private var proxyPort = 8080
     @AppStorage("network.proxyUsername", store: nativeDefaults) private var proxyUsername = ""
-    @AppStorage("network.proxyPassword", store: nativeDefaults) private var proxyPassword = ""
     @AppStorage("vaultAutoCommit", store: nativeDefaults) private var vaultAutoCommit = true
     @AppStorage("vaultAutoCommitIdleSeconds", store: nativeDefaults) private var vaultAutoCommitIdleSeconds = 30
     @AppStorage("vaultAutoCommitInactiveSeconds", store: nativeDefaults) private var vaultAutoCommitInactiveSeconds = 120
@@ -421,7 +420,9 @@ struct MigrationSettingsPanel: View {
             if let value = patch.proxyHost { proxyHost = value }
             if let value = patch.proxyPort { proxyPort = value }
             if let value = patch.proxyUsername { proxyUsername = value }
-            if let value = patch.proxyPassword { proxyPassword = value }
+            // Leave the source credential untouched. Never import plaintext
+            // into Native preferences; the user may explicitly re-enter it in
+            // Settings for the confirmed proxy origin.
             if let value = patch.editorFontSize { editorSize = value.clamped(to: 11...22) }
             if let value = patch.wrapLines { wrapLines = value }
             if let value = patch.vaultAutoCommit { vaultAutoCommit = value }
@@ -437,7 +438,8 @@ struct MigrationSettingsPanel: View {
             if let value = patch.shortcutSettings { nativeDefaults.set(value, forKey: "shortcuts.settings") }
             store.saveNow()
             NotificationCenter.default.post(name: .menuBarTrayRefresh, object: nil)
-            notice = loc("migration.notice.settingsMerged")
+            notice = loc("migration.notice.settingsMerged") + (patch.proxyPassword == nil ? "" :
+                (language == .zhCN ? " · 代理密码未导入，请在设置中明确保存至钥匙串。" : language == .jaJP ? " · プロキシパスワードは未取込。設定でキーチェーンに保存してください。" : " · Proxy password not imported; explicitly save it in Settings Keychain."))
             preview = try ElectronStoreImport.preview(
                 at: url, knownToolIDs: knownToolIDs, currentPaneSizes: store.layoutPaneSizes, language: language)
         } catch {
