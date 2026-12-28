@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'quiet_canvas.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +37,7 @@ class _FieldLabState extends State<FieldLab> {
   bool dark = Platform.environment['MOOTOOL_VISUAL_LAB_THEME'] != 'light';
   bool note = false;
   bool inspector = true;
+  bool quiet = true;
   bool deckOpen = Platform.environment['MOOTOOL_VISUAL_LAB_DECK'] == 'true';
   String query = "";
   final input = TextEditingController(
@@ -137,12 +139,23 @@ class _FieldLabState extends State<FieldLab> {
               const SingleActivator(LogicalKeyboardKey.escape): () =>
                   setState(() => deckOpen = false),
               const SingleActivator(LogicalKeyboardKey.enter, control: true):
-                  () => format(),
+                  () {
+                if (!note && !deckOpen) format();
+              },
             },
             child: Builder(
                 builder: (context) => Scaffold(
                         body: SafeArea(
                             child: Stack(fit: StackFit.expand, children: [
+                      if (quiet)
+                        IgnorePointer(
+                            child: CustomPaint(
+                          painter: QuietCanvas(
+                              dark: dark,
+                              focus: !field,
+                              isSurface: false,
+                              base: canvas),
+                        )),
                       ExcludeFocus(
                           excluding: deckOpen,
                           child: Column(children: [
@@ -199,7 +212,13 @@ class _FieldLabState extends State<FieldLab> {
           const SizedBox(width: 5),
           _mode(
               context, 'B  FOCUS', !field, () => setState(() => field = false)),
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: quiet ? '隐藏暗纹' : '显示暗纹',
+            onPressed: () => setState(() => quiet = !quiet),
+            icon: Icon(quiet ? Icons.grain : Icons.texture,
+                color: quiet ? accent : muted, size: 18),
+          ),
           IconButton(
               tooltip: dark ? '浅色' : '深色',
               onPressed: () => setState(() => dark = !dark),
@@ -514,12 +533,26 @@ class _FieldLabState extends State<FieldLab> {
               padding: const EdgeInsets.only(top: 10),
               child: Text(error, style: text(12, color: errorColor))),
       ]));
-  Widget _fieldShell(Widget child) => Container(
-      decoration: BoxDecoration(
-          color: panel,
-          border: Border.all(color: line),
-          borderRadius: BorderRadius.circular(6)),
-      child: ClipRRect(borderRadius: BorderRadius.circular(6), child: child));
+  Widget _fieldShell(Widget child, {QuietMotif motif = QuietMotif.both}) =>
+      Container(
+          decoration: BoxDecoration(
+              color: panel,
+              border: Border.all(color: line),
+              borderRadius: BorderRadius.circular(6)),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: quiet
+                ? CustomPaint(
+                    painter: QuietCanvas(
+                        dark: dark,
+                        focus: !field,
+                        isSurface: true,
+                        base: panel,
+                        motif: motif),
+                    child: child,
+                  )
+                : child,
+          ));
   Widget _label(String index, String title, String detail) => Container(
       height: 45,
       decoration: BoxDecoration(
@@ -534,13 +567,16 @@ class _FieldLabState extends State<FieldLab> {
         const Spacer(),
         Text(detail, style: text(11, color: muted)),
       ]));
-  Widget _inputPanel(BuildContext context) => _fieldShell(Column(children: [
+  Widget _inputPanel(BuildContext context) => _fieldShell(
+      Column(children: [
         _label('01', '输入', '可编辑'),
         Expanded(child: _editor(input, code: true)),
         _panelBottom('${input.text.split("\n").length} 行 · 原始内容',
             '${utf8.encode(input.text).length} B'),
-      ]));
-  Widget _outputPanel(BuildContext context) => _fieldShell(Column(children: [
+      ]),
+      motif: QuietMotif.sprig);
+  Widget _outputPanel(BuildContext context) => _fieldShell(
+      Column(children: [
         _label('02', '输出',
             error.isEmpty ? (result.isEmpty ? '等待输入' : 'JSON') : '语法错误'),
         Expanded(
@@ -560,7 +596,8 @@ class _FieldLabState extends State<FieldLab> {
                                     .copyWith(fontFamily: 'monospace')))))),
         _panelBottom('${result.split("\n").length} 行 · 输出内容',
             '${utf8.encode(result).length} B'),
-      ]));
+      ]),
+      motif: QuietMotif.moth);
   Widget _panelBottom(String label, String detail) => Container(
       height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -699,38 +736,44 @@ class _FieldLabState extends State<FieldLab> {
                       Expanded(child: _editor(input, code: true)),
                       _panelBottom('输入', '${input.text.length} 字符'),
                     ]));
-                    final checks = _fieldShell(Column(children: [
-                      _label('', '结果检查器', error.isEmpty ? '本地' : '错误'),
-                      Expanded(
-                          child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(18),
-                              child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(error.isEmpty ? '格式化结果' : '需要修复',
-                                        style:
-                                            text(19, weight: FontWeight.w600)),
-                                    const SizedBox(height: 10),
-                                    Text(error.isEmpty ? '原文保持不变。' : error,
-                                        style: text(12,
-                                            color: error.isEmpty
-                                                ? muted
-                                                : errorColor,
-                                            height: 1.5)),
-                                    const SizedBox(height: 16),
-                                    Divider(color: line, height: 1),
-                                    const SizedBox(height: 16),
-                                    SelectableText.rich(_syntax(result),
-                                        style: text(12, height: 1.65)
-                                            .copyWith(fontFamily: 'monospace')),
-                                    const SizedBox(height: 16),
-                                    _flat('应用到原文', Icons.check, () {
-                                      if (error.isEmpty && result.isNotEmpty)
-                                        setState(() => input.text = result);
-                                    }),
-                                  ]))),
-                      _panelBottom('结果', '${utf8.encode(result).length} bytes'),
-                    ]));
+                    final checks = _fieldShell(
+                        Column(children: [
+                          _label('', '结果检查器', error.isEmpty ? '本地' : '错误'),
+                          Expanded(
+                              child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(18),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(error.isEmpty ? '格式化结果' : '需要修复',
+                                            style: text(19,
+                                                weight: FontWeight.w600)),
+                                        const SizedBox(height: 10),
+                                        Text(error.isEmpty ? '原文保持不变。' : error,
+                                            style: text(12,
+                                                color: error.isEmpty
+                                                    ? muted
+                                                    : errorColor,
+                                                height: 1.5)),
+                                        const SizedBox(height: 16),
+                                        Divider(color: line, height: 1),
+                                        const SizedBox(height: 16),
+                                        SelectableText.rich(_syntax(result),
+                                            style: text(12, height: 1.65)
+                                                .copyWith(
+                                                    fontFamily: 'monospace')),
+                                        const SizedBox(height: 16),
+                                        _flat('应用到原文', Icons.check, () {
+                                          if (error.isEmpty &&
+                                              result.isNotEmpty)
+                                            setState(() => input.text = result);
+                                        }),
+                                      ]))),
+                          _panelBottom(
+                              '结果', '${utf8.encode(result).length} bytes'),
+                        ]),
+                        motif: QuietMotif.none);
                     if (!inspector) return editor;
                     return wide
                         ? Row(children: [

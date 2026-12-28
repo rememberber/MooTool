@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../../experiments/visual-lab/main.dart';
+import '../../experiments/visual-lab/quiet_canvas.dart';
 
 void main() {
   testWidgets('new design lab real formatting and themes', (tester) async {
@@ -86,6 +87,16 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('工具舱'), findsNothing);
+    final engraved = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is QuietCanvas,
+    );
+    expect(engraved, findsWidgets);
+    await tester.tap(find.byTooltip('隐藏暗纹'));
+    await tester.pumpAndSettle();
+    expect(engraved, findsNothing);
+    await tester.tap(find.byTooltip('显示暗纹'));
+    await tester.pumpAndSettle();
+    expect(engraved, findsWidgets);
     await tester.enterText(find.byType(TextField), '{"x":1}');
     await tester.tap(find.text('格式化'));
     await tester.pumpAndSettle();

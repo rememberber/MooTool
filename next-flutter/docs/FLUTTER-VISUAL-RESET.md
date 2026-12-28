@@ -33,3 +33,7 @@ Both are standalone design-lab prototypes with synthetic sample note and JSON, r
 ## Lab outcome
 
 A/B were implemented in an isolated Flutter entry point, real task actions and two actual macOS ARM screenshots. No change to production 0.2.0 source entry or release. Static analysis zero, 12 synthetic layouts and keyboard/format/error test passed. [Visual Lab](../experiments/visual-lab/README.md). A improves operation structure, but independent visual/product differentiation is still uncertain. P1 stays paused until Bob reviews the experiment; it is preferable to freeze the line than ship another interchangeable toolbox.
+
+### Quiet details (22:31 user feedback)
+
+The user liked the revised experiment more and requested a quiet literary atmosphere: fading gradient square texture, plant and animal line engraving. Implemented a purely vector, theme-aware, optional texture; no dense repeated art, one leaf sprig on editing paper, small butterfly and clean inspector. Rebuilt and actually opened the dedicated macOS ARM Quiet Lab. Test/analysis passed; [evidence](../experiments/visual-lab/README.md). Production feature iteration still awaits aesthetic judgment.
