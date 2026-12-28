@@ -37,6 +37,8 @@ if [[ ! -x "$BUNDLE/mootool-next-flutter" ]]; then
   exit 1
 fi
 
+bash "$ROOT/scripts/embed-pdf-helper.sh" "$BUNDLE" "$BUNDLE/pdf-helper-licenses"
+
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
 

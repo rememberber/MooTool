@@ -13,7 +13,6 @@ import 'package:mootool_next_flutter/features/image/image_tools.dart';
 import 'package:mootool_next_flutter/features/message_board/message_board.dart';
 import 'package:mootool_next_flutter/features/pdf/page_ranges.dart';
 import 'package:mootool_next_flutter/features/pdf/pdf_service.dart';
-import 'package:mootool_next_flutter/features/pdf/pdf_session.dart';
 
 Uint8List _solidPng(
     {int width = 16, int height = 16, int r = 0, int g = 0, int b = 0}) {
@@ -124,7 +123,8 @@ void main() {
         throwsA(isA<FormatException>()));
   });
 
-  test('message board and pdf session survive persist', () async {
+  test('message board persists while old PDF paths are frozen privately',
+      () async {
     final root = Directory.systemTemp.createTempSync('mootool-p6-');
     addTearDown(() => root.deleteSync(recursive: true));
     final first = AppController(AppPaths(root));
@@ -134,10 +134,22 @@ void main() {
     first.messageBoard.theme = 'coral';
     first.messageBoard.alignment = 'left';
     first.messageBoard.size = 110;
-    first.pdf.tab = 'merge';
-    first.pdf.splitRows.add(
-        PdfTaskRow(path: '/tmp/a.pdf', name: 'a.pdf', size: 12, pageCount: 2));
     await first.persist();
+    final file = first.paths.workspaceFile;
+    final old = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    old['pdf'] = {
+      'tab': 'merge',
+      'splitRows': [
+        {
+          'path': '/tmp/private-fixture-a.pdf',
+          'name': 'a.pdf',
+          'size': 12,
+          'pageCount': 2
+        }
+      ],
+      'lastOutputs': ['/tmp/private-fixture-output.pdf'],
+    };
+    await file.writeAsString(jsonEncode(old));
 
     final second = AppController(AppPaths(root));
     addTearDown(second.dispose);
@@ -145,7 +157,11 @@ void main() {
     expect(second.messageBoard.message, '暂停营业');
     expect(second.messageBoard.theme, 'coral');
     expect(second.messageBoard.size, 110);
-    expect(second.pdf.tab, 'merge');
-    expect(second.pdf.splitRows.single.name, 'a.pdf');
+    expect(second.hasPrivateLegacy, isTrue);
+    expect(second.exportPrivateLegacy(), contains('private-fixture-a.pdf'));
+    await second.persist();
+    final saved = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    expect(saved.containsKey('pdf'), isFalse);
+    expect(saved['privateLegacy']['pdf']['splitRows'][0]['name'], 'a.pdf');
   });
 }

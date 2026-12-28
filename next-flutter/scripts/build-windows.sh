@@ -38,6 +38,8 @@ if [[ ! -f "$RELEASE_DIR/MooToolNextFlutter.exe" ]]; then
   exit 1
 fi
 
+bash "$ROOT/scripts/embed-pdf-helper.sh" "$RELEASE_DIR" "$RELEASE_DIR/pdf-helper-licenses"
+
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
 PORTABLE="$DIST/MooTool-Next-Flutter-${VERSION}-win-x64-portable.zip"

@@ -177,6 +177,7 @@ class SnapshotBackup {
               json['http'] = session.toJson(includeLegacy: false);
             }
             json.remove('privateLegacy');
+            json.remove('pdf');
             if (json['translation'] is Map) {
               final session = TranslationSession()
                 ..restore(
@@ -188,7 +189,8 @@ class SnapshotBackup {
                   'hardware',
                   'variables',
                   'translation',
-                  'java'
+                  'java',
+                  'pdf'
                 ].contains('$id'.split(':').first);
             for (final key in ['drafts', 'locals']) {
               if (json[key] is Map)

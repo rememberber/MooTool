@@ -64,6 +64,10 @@ if [[ ! -d "$APP" ]]; then
   exit 1
 fi
 
+bash "$ROOT/scripts/embed-pdf-helper.sh" "$APP/Contents/MacOS" "$APP/Contents/Resources/pdf-helper-licenses"
+# Ad-hoc sealing is not Developer ID signature or notarization.
+codesign --force --sign - --entitlements "$ROOT/macos/Runner/Release.entitlements" "$APP"
+codesign --verify --deep --strict "$APP"
 DIST="$ROOT/dist"
 STAGE="$DIST/dmg-stage"
 rm -rf "$STAGE"
@@ -80,5 +84,5 @@ hdiutil create \
   "$OUT"
 
 python3 "$ROOT/scripts/verify-package.py" --root "$ROOT" "$OUT"
-echo "unsigned dmg: $OUT"
+echo "ad-hoc sealed (not notarized) dmg: $OUT"
 echo "Gatekeeper will warn; users must open the app from Finder. This product does not auto-install."

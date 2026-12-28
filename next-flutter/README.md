@@ -22,6 +22,7 @@
 
 - Flutter 3.47.2 / Dart 3.13（本机记录于 `docs/evidence/2026-09-08-p0-p2/`）
 - 目标：macOS、Windows、Linux 桌面。移动端和 Web 不在本轮。
+- P3 本地 PDF 开发：Rust 1.89+（锁定依赖，无 WebView/Node）。安装包脚本会编译并嵌入 helper；直接 Flutter 热重载没有嵌入时会明确显示不可用，不会自动联网下载。完整验证通过后才进入 0.5.0。
 - 本机若只有 Command Line Tools、没有完整 Xcode，可以跑 `flutter test`，但 `flutter run -d macos` 可能无法链接插件。
 
 ## 运行

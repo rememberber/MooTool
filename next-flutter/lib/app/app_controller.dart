@@ -35,8 +35,6 @@ import '../features/image/image_tools.dart';
 import '../features/json/json_engine.dart';
 import '../features/json/json_path.dart';
 import '../features/message_board/message_board.dart';
-import '../features/pdf/pdf_service.dart';
-import '../features/pdf/pdf_session.dart';
 import '../features/quick_note/note_attachments.dart';
 import '../features/quick_note/note_frontmatter.dart';
 import '../features/quick_note/quick_note_session.dart';
@@ -262,7 +260,8 @@ class AppController extends ChangeNotifier {
         'hardware',
         'variables',
         'translation',
-        'java'
+        'java',
+        'pdf'
       ].contains(id.split(':').first);
   bool get hasPrivateLegacy =>
       _privateLegacy.isNotEmpty || translation.hasLegacy || runtime.hasLegacy;
@@ -283,7 +282,6 @@ class AppController extends ChangeNotifier {
   bool hardwareBusy = false;
   int _hardwareGeneration = 0;
   final MessageBoardSession messageBoard = MessageBoardSession();
-  final PdfSession pdf = PdfSession();
   late final ImageLibrary imageLibrary = ImageLibrary(paths.imagesDir);
   List<ImageAssetSummary> imageAssets = [];
   final Set<String> imageSelected = {};
@@ -449,8 +447,17 @@ class AppController extends ChangeNotifier {
     if (workspace['messageBoard'] is Map)
       messageBoard
           .restore(Map<String, Object?>.from(workspace['messageBoard'] as Map));
-    if (workspace['pdf'] is Map)
-      pdf.restore(Map<String, Object?>.from(workspace['pdf'] as Map));
+    if (workspace['pdf'] is Map) {
+      final old = Map<String, Object?>.from(workspace['pdf'] as Map);
+      if (old.isNotEmpty) {
+        final previous = _privateLegacy['pdf'];
+        if (previous == null) {
+          _privateLegacy['pdf'] = old;
+        } else if (jsonEncode(previous) != jsonEncode(old)) {
+          _privateLegacy['pdf'] = {'previous': previous, 'imported': old};
+        }
+      }
+    }
     if (workspace['vault'] is Map)
       vault = DocumentVault.fromJson(
           Map<String, Object?>.from(workspace['vault'] as Map));
@@ -542,7 +549,6 @@ class AppController extends ChangeNotifier {
         'runtime': runtime.toJson(),
         'translation': translation.toJson(),
         'messageBoard': messageBoard.toJson(),
-        'pdf': pdf.toJson(),
         'vault': vault.toJson(),
         'jsonVaultPrefs': jsonVaultPrefs.toJson(),
         'noteVaultPrefs': noteVaultPrefs.toJson(),
@@ -2425,97 +2431,6 @@ class AppController extends ChangeNotifier {
       await refreshImages(preferred: preferred);
     } catch (error) {
       imageNotice = error.toString();
-      notifyListeners();
-    }
-  }
-
-  Future<void> addPdfFiles(List<File> files) async {
-    try {
-      final additions = [for (final file in files) inspectPdfFile(file)];
-      if (pdf.tab == 'split') {
-        final next = appendPdfTasks([...pdf.splitRows], additions);
-        pdf.splitRows
-          ..clear()
-          ..addAll(next);
-      } else {
-        final next = appendPdfTasks([...pdf.mergeRows], additions);
-        pdf.mergeRows
-          ..clear()
-          ..addAll(next);
-      }
-      pdf.notice = '';
-    } catch (error) {
-      pdf.notice = error.toString();
-    }
-    scheduleSave();
-    notifyListeners();
-  }
-
-  Future<void> splitSelectedPdfs() async {
-    final selected = [
-      for (final row in pdf.splitRows)
-        if (row.selected) row
-    ];
-    if (selected.isEmpty) {
-      pdf.notice = t('pdf.selectTask');
-      notifyListeners();
-      return;
-    }
-    pdf.busy = true;
-    notifyListeners();
-    try {
-      final outputDir = Directory('${paths.dataRoot.path}/pdf-output');
-      final result = splitPdfTasks(selected, outputDirectory: outputDir.path);
-      pdf.lastOutputs
-        ..clear()
-        ..addAll(result.outputs);
-      for (final row in pdf.splitRows) {
-        if (row.selected) row.status = 'done';
-      }
-      pdf.notice = t('pdf.splitComplete', {'count': '${result.pageCount}'});
-    } catch (error) {
-      for (final row in pdf.splitRows) {
-        if (row.selected) row.status = 'error';
-      }
-      pdf.notice = error.toString();
-    } finally {
-      pdf.busy = false;
-      scheduleSave();
-      notifyListeners();
-    }
-  }
-
-  Future<void> mergeSelectedPdfs() async {
-    final selected = [
-      for (final row in pdf.mergeRows)
-        if (row.selected) row
-    ];
-    if (selected.length < 2) {
-      pdf.notice = t('pdf.selectTwo');
-      notifyListeners();
-      return;
-    }
-    pdf.busy = true;
-    notifyListeners();
-    try {
-      final output = File(
-          '${paths.dataRoot.path}/pdf-output/merged_${DateTime.now().millisecondsSinceEpoch}.pdf');
-      final result = mergePdfTasks(selected, output.path);
-      pdf.lastOutputs
-        ..clear()
-        ..addAll(result.outputs);
-      for (final row in pdf.mergeRows) {
-        if (row.selected) row.status = 'done';
-      }
-      pdf.notice = t('pdf.mergeComplete', {'count': '${result.pageCount}'});
-    } catch (error) {
-      for (final row in pdf.mergeRows) {
-        if (row.selected) row.status = 'error';
-      }
-      pdf.notice = error.toString();
-    } finally {
-      pdf.busy = false;
-      scheduleSave();
       notifyListeners();
     }
   }

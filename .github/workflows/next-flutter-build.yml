@@ -33,6 +33,12 @@ jobs:
         working-directory: next-flutter
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: next-flutter/native/pdf-helper
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -44,7 +50,13 @@ jobs:
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
-      - run: flutter test test/unit --reporter compact
+      - name: Verify isolated local PDF helper
+        run: |
+          cargo fmt --manifest-path native/pdf-helper/Cargo.toml --check
+          cargo clippy --manifest-path native/pdf-helper/Cargo.toml --release --locked --all-targets -- -D warnings
+          cargo test --manifest-path native/pdf-helper/Cargo.toml --release --locked
+          cargo build --manifest-path native/pdf-helper/Cargo.toml --release --locked
+      - run: MOOTOOL_FLUTTER_PDF_TEST_HELPER="$PWD/native/pdf-helper/target/release/mootool-flutter-pdf-helper" flutter test test/unit --reporter compact
       - name: Unsigned release reminder
         if: github.ref_type == 'tag'
         run: echo "::warning::next-flutter packages are intentionally unsigned. The client downloads, verifies SHA-512, then asks the user to open the installer. It never reports automatic install success."
@@ -59,6 +71,12 @@ jobs:
         working-directory: next-flutter
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: next-flutter/native/pdf-helper
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -84,6 +102,12 @@ jobs:
         working-directory: next-flutter
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: next-flutter/native/pdf-helper
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -112,6 +136,12 @@ jobs:
         working-directory: next-flutter
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: next-flutter/native/pdf-helper
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
