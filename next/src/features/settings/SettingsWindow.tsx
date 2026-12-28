@@ -1,3 +1,4 @@
+import '@/shared/styles/privacy.css'
 import type { WindowMaterialStatus } from '@/shared/contracts/windowMaterial'
 import {
   ArrowLeft,
@@ -451,6 +452,7 @@ function DataSettings({ settings, commit }: SettingsPanelProps) {
 
   return (
     <>
+      <PrivacySettings settings={settings} commit={commit} />
       <SettingsGroup title={t('settings.group.storage')}>
         <DirectorySetting
           label={t('settings.dataDirectory')}
@@ -458,7 +460,6 @@ function DataSettings({ settings, commit }: SettingsPanelProps) {
           onCommit={(value) => commit({ data: { directory: value } })}
         />
       </SettingsGroup>
-      <PrivacySettings settings={settings} commit={commit} />
       <SettingsGroup
         title={t('settings.group.backup')}
         action={<button className="settings-command" type="button" disabled={busyKind !== null} onClick={() => exportBackup('all')}><Download size={14} />{t('settings.backup.all')}</button>}
@@ -499,8 +500,19 @@ function PrivacySettings({ settings, commit }: SettingsPanelProps) {
 
   return <SettingsGroup title={t('privacy.title')}>
     <SettingRow label={t('privacy.privateMode')} hint={t('privacy.privateHint')}>
-      <Toggle checked={settings.privacy.privateMode} label={t('privacy.privateMode')} onChange={(privateMode) => commit({ privacy: { privateMode } })} />
+      <Toggle checked={settings.privacy.privateMode} label={t('privacy.privateMode')} descriptionId="privacy-mode-details" onChange={(privateMode) => commit({ privacy: { privateMode } })} />
     </SettingRow>
+    <section className="privacy-settings-explanation" aria-labelledby="privacy-details-title">
+      <h3 id="privacy-details-title">{t('privacy.detailsTitle')}</h3>
+      <p id="privacy-mode-details" className="privacy-settings-explanation__summary">{t('privacy.detailsIntro')}</p>
+      <dl>
+        <div><dt>{t('privacy.pausesTitle')}</dt><dd>{t('privacy.pausesDetail')}</dd></div>
+        <div><dt>{t('privacy.keepsTitle')}</dt><dd>{t('privacy.keepsDetail')}</dd></div>
+        <div><dt>{t('privacy.resumesTitle')}</dt><dd>{t('privacy.resumesDetail')}</dd></div>
+        <div><dt>{t('privacy.limitsTitle')}</dt><dd>{t('privacy.limitsDetail')}</dd></div>
+      </dl>
+      <p className="privacy-settings-explanation__note">{t('privacy.independentProtections')}</p>
+    </section>
     <SettingRow label={t('privacy.historyLimit')} hint={t('privacy.limitHint')}>
       <select aria-label={t('privacy.historyLimit')} value={settings.privacy.historyLimit} onChange={(event) => { void changeLimit(Number(event.target.value)) }}>
         {[...new Set([50, 100, 200, 500, 1000, settings.privacy.historyLimit])].sort((a, b) => a - b).map((limit) => <option key={limit} value={limit}>{limit}</option>)}
@@ -900,9 +912,9 @@ function SettingRow({ label, children, hint }: { label: string; children: ReactN
   return <div className="setting-row"><label>{label}{hint && <small className="setting-row__hint">{hint}</small>}</label><div className="setting-row__control">{children}</div></div>
 }
 
-function Toggle({ checked, label, onChange }: { checked: boolean; label: string; onChange: (value: boolean) => void }) {
+function Toggle({ checked, label, descriptionId, onChange }: { checked: boolean; label: string; descriptionId?: string; onChange: (value: boolean) => void }) {
   return (
-    <button className={checked ? 'toggle toggle--checked' : 'toggle'} type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}>
+    <button className={checked ? 'toggle toggle--checked' : 'toggle'} type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={descriptionId} onClick={() => onChange(!checked)}>
       <span />
     </button>
   )

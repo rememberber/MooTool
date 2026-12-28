@@ -1,5 +1,4 @@
-import '@/shared/styles/privacy.css'
-import { ChevronDown, FolderCog, Languages, LocateFixed, Megaphone, PanelLeftClose, PanelLeftOpen, PanelTopClose, Search, Settings, Shield, ShieldOff, Star } from 'lucide-react'
+import { ChevronDown, FolderCog, Languages, LocateFixed, Megaphone, PanelLeftClose, PanelLeftOpen, PanelTopClose, Search, Settings, Star } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/app/appStore'
 import { toolById, toolGroups, type ToolId } from '@/app/toolRegistry'
@@ -317,14 +316,6 @@ export function Workbench() {
         </div>
 
         <UpdateReadyAction onNotesVisibilityChange={setUpdateNotesOpen} />
-        <Tooltip content={t(settings.privacy.privateMode ? 'privacy.enabled' : 'privacy.disabled')} side="right">
-          <button className="sidebar-private-toggle" type="button" aria-label={t('privacy.privateMode')} aria-pressed={settings.privacy.privateMode}
-            onClick={() => { void updateSettings({ privacy: { privateMode: !settings.privacy.privateMode } }).catch(() => toast.error(t('privacy.toggleFailed'))) }}>
-            {settings.privacy.privateMode ? <Shield size={15} /> : <ShieldOff size={15} />}
-            {!settings.layout.hideNavigationTitles && <span>{t(settings.privacy.privateMode ? 'privacy.enabled' : 'privacy.disabled')}</span>}
-          </button>
-        </Tooltip>
-
         <div className="sidebar-footer">
           <div className="brand-mark">
             <BrandIcon size={24} />
