@@ -354,23 +354,25 @@ class QuickNotePage extends StatelessWidget {
     );
     final preview = MarkdownPreview(
       source: session.document.text,
+      language: controller.settings.language,
       noteId: session.documentId,
       attachments: controller.attachments,
     );
     if (session.viewMode == 'preview') return QuietPanel(child: preview);
     if (session.viewMode == 'split') {
-      if (compact) {
-        return Column(children: [
-          Expanded(child: editor),
-          const SizedBox(height: 8),
-          Expanded(child: QuietPanel(child: preview)),
-        ]);
-      }
-      return Row(children: [
-        Expanded(child: editor),
-        const SizedBox(width: 8),
-        Expanded(child: QuietPanel(child: preview)),
-      ]);
+      return LayoutBuilder(builder: (context, bounds) {
+        final vertical =
+            compact && (bounds.maxHeight >= 360 || bounds.maxWidth < 490);
+        // A single Flex identity retains the live editor and preview state
+        // when resizing crosses the horizontal/vertical split threshold.
+        return Flex(
+            direction: vertical ? Axis.vertical : Axis.horizontal,
+            children: [
+              Expanded(child: editor),
+              SizedBox(width: vertical ? 0 : 8, height: vertical ? 8 : 0),
+              Expanded(child: QuietPanel(child: preview)),
+            ]);
+      });
     }
     return editor;
   }

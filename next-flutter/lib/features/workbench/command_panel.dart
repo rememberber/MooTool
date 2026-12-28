@@ -24,6 +24,7 @@ class _CommandPanelState extends State<CommandPanel> {
   final _focus = FocusNode();
   final _list = ScrollController();
   int _index = 0;
+  double _rowExtent = 54;
   String _t(String zh, String en, String ja) =>
       studioText(widget.controller.settings.language, zh, en, ja);
   List<ToolDefinition> get _hits {
@@ -55,9 +56,9 @@ class _CommandPanelState extends State<CommandPanel> {
     if (hits.isEmpty) return;
     setState(() => _index = (_index + delta).clamp(0, hits.length - 1).toInt());
     if (_list.hasClients) {
-      final offset = _index * 54.0;
+      final offset = _index * _rowExtent;
       final current = _list.offset;
-      final end = current + _list.position.viewportDimension - 54;
+      final end = current + _list.position.viewportDimension - _rowExtent;
       if (offset < current || offset > end) {
         _list.jumpTo(
           offset.clamp(0.0, _list.position.maxScrollExtent).toDouble(),
@@ -78,6 +79,8 @@ class _CommandPanelState extends State<CommandPanel> {
   Widget build(BuildContext context) {
     final t = tokensOf(context);
     final hits = _hits;
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    _rowExtent = scale <= 1 ? 54 : 54 + 28 * (scale - 1);
     return Semantics(
         scopesRoute: true,
         explicitChildNodes: true,
@@ -133,17 +136,23 @@ class _CommandPanelState extends State<CommandPanel> {
                                       Icon(Icons.grid_view_rounded,
                                           color: t.accent, size: 24),
                                       const SizedBox(width: 10),
-                                      Text(_t('工具舱', 'Tool deck', 'ツールデッキ'),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleLarge
-                                              ?.copyWith(
-                                                  fontWeight: FontWeight.w600)),
-                                      const Spacer(),
-                                      Text('MooTool',
-                                          style: TextStyle(
-                                              fontSize: 12,
-                                              color: t.textSecondary)),
+                                      Expanded(
+                                        child: Text(
+                                            _t('工具舱', 'Tool deck', 'ツールデッキ'),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleLarge
+                                                ?.copyWith(
+                                                    fontWeight:
+                                                        FontWeight.w600)),
+                                      ),
+                                      if (scale < 1.5) ...[
+                                        const SizedBox(width: 10),
+                                        Text('MooTool',
+                                            style: TextStyle(
+                                                fontSize: 12,
+                                                color: t.textSecondary)),
+                                      ],
                                     ])),
                                 Padding(
                                   padding: const EdgeInsets.all(16),
@@ -185,7 +194,7 @@ class _CommandPanelState extends State<CommandPanel> {
                                         )
                                       : ListView.builder(
                                           controller: _list,
-                                          itemExtent: 54,
+                                          itemExtent: _rowExtent,
                                           itemCount: hits.length,
                                           padding: const EdgeInsets.all(8),
                                           itemBuilder: (context, i) {
@@ -271,18 +280,18 @@ class _CommandPanelState extends State<CommandPanel> {
                                   ),
                                   child: Row(
                                     children: [
-                                      Text(
-                                        _t(
-                                          '↑ ↓ 选择    ↵ 打开',
-                                          '↑ ↓ Select    ↵ Open',
-                                          '↑ ↓ 選択    ↵ 開く',
-                                        ),
-                                        style: TextStyle(
-                                          color: t.textSecondary,
-                                          fontSize: 12,
+                                      Expanded(
+                                        child: Text(
+                                          _t(
+                                              '↑ ↓ 选择    ↵ 打开',
+                                              '↑ ↓ Select    ↵ Open',
+                                              '↑ ↓ 選択    ↵ 開く'),
+                                          style: TextStyle(
+                                              color: t.textSecondary,
+                                              fontSize: 12),
                                         ),
                                       ),
-                                      const Spacer(),
+                                      const SizedBox(width: 12),
                                       Text(
                                         'Esc',
                                         style: TextStyle(

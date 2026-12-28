@@ -514,6 +514,24 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
       controller: _field,
       focusNode: _focus,
       autofocus: e.autofocus,
+      // A global range can intersect the current viewport at an empty caret.
+      // An explicit tap at that same caret may not emit a controller change.
+      // Collapse the model range on that gesture, rather than accidentally
+      // replacing the previously selected off-screen content on typing.
+      onTapAlwaysCalled: true,
+      onTap: () {
+        if (_crossPage &&
+            !_composing &&
+            _field.selection.isValid &&
+            _field.selection.isCollapsed &&
+            !_oversized) {
+          final position = segment.start + _field.selection.extentOffset;
+          doc.restoreView(start: position, end: position);
+          _syncField();
+          e.onViewChanged?.call();
+          setState(() {});
+        }
+      },
       readOnly: e.readOnly,
       maxLines: null,
       expands: true,
@@ -682,108 +700,144 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
             },
             child: QuietPanel(
                 motif: e.motif,
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 5),
-                          child: Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 5,
-                              runSpacing: 3,
-                              children: [
-                                Text(
-                                    l('大文档 · 分段编辑', 'Large document · segments',
-                                        '大きな文書・分割編集'),
-                                    style: TextStyle(
-                                        color: t.textSecondary, fontSize: 11)),
-                                CompactButton(
-                                    label: '‹',
-                                    tooltip:
-                                        l('上一段', 'Previous segment', '前の区間'),
-                                    onPressed: _page > 0 && !_composing
-                                        ? () => _move(-1)
-                                        : null),
-                                CompactButton(
-                                    label:
-                                        '${_page + 1} / ${_index.pages.length}',
-                                    icon: Icons.expand_more,
-                                    tooltip:
-                                        l('跳转到分段', 'Jump to segment', '区間へ移動'),
-                                    onPressed:
-                                        !_composing && _index.pages.length > 1
-                                            ? _jump
-                                            : null),
-                                CompactButton(
-                                    label: '›',
-                                    tooltip: l('下一段', 'Next segment', '次の区間'),
-                                    onPressed:
-                                        _page + 1 < _index.pages.length &&
-                                                !_composing
-                                            ? () => _move(1)
-                                            : null),
-                                CompactButton(
-                                    label: l('全选全文', 'Select entire document',
-                                        '文書全体を選択'),
-                                    onPressed: _composing ? null : _selectAll),
-                                if (_crossPage) ...[
-                                  Text(
-                                      doc.selection.start == 0 &&
-                                              doc.selection.end ==
-                                                  doc.text.length
-                                          ? l(
-                                              '已选择全文',
-                                              'Entire document selected',
-                                              '文書全体を選択中')
-                                          : l(
-                                              '选中范围跨段',
-                                              'Selection spans segments',
-                                              '区間をまたいだ選択'),
-                                      style: TextStyle(
-                                          color: t.accent, fontSize: 11)),
-                                  CompactButton(
-                                      label: l('复制选中内容', 'Copy selection',
-                                          '選択範囲をコピー'),
-                                      icon: Icons.copy,
-                                      onPressed: _composing ||
-                                              doc.selection.isCollapsed
-                                          ? null
-                                          : () => _clipboard()),
-                                ],
-                              ])),
-                      Expanded(
-                          child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                            SizedBox(
-                                width: 48,
-                                child: ColoredBox(
-                                    color: t.toolbar,
-                                    child: CustomPaint(
-                                        key: _gutterKey,
-                                        painter: _EditorGutterPainter(
-                                            controller: _field,
-                                            scroll: _vertical,
-                                            fieldKey: _fieldKey,
-                                            gutterKey: _gutterKey,
-                                            index: _lineIndex,
-                                            color: t.textSecondary,
-                                            lineOffset: segment.firstLine)))),
-                            Expanded(
-                                child: _oversized
-                                    ? Center(
-                                        child: Padding(
-                                            padding: const EdgeInsets.all(14),
-                                            child: Text(
-                                                l(
-                                                    '此段包含异常超长组合字符。原文完整保留，可复制全文或切换其它段。',
-                                                    'This segment contains one exceptionally long grapheme. Original text is retained. Copy the entire document or navigate to another segment.',
-                                                    '異常に長い書記素を含む区間です。原文は保持されています。文書全体のコピー、または別区間への移動ができます。'),
-                                                textAlign: TextAlign.center)))
-                                    : editing)
-                          ])),
-                    ]))));
+                child: LayoutBuilder(
+                    builder: (context, bounds) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                      maxHeight: math.max(
+                                          24.0, bounds.maxHeight * .45)),
+                                  child: SingleChildScrollView(
+                                      primary: false,
+                                      child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 5),
+                                          child: Wrap(
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              spacing: 5,
+                                              runSpacing: 3,
+                                              children: [
+                                                Text(
+                                                    l(
+                                                        '大文档 · 分段编辑',
+                                                        'Large document · segments',
+                                                        '大きな文書・分割編集'),
+                                                    style: TextStyle(
+                                                        color: t.textSecondary,
+                                                        fontSize: 11)),
+                                                CompactButton(
+                                                    label: '‹',
+                                                    tooltip: l(
+                                                        '上一段',
+                                                        'Previous segment',
+                                                        '前の区間'),
+                                                    onPressed:
+                                                        _page > 0 && !_composing
+                                                            ? () => _move(-1)
+                                                            : null),
+                                                CompactButton(
+                                                    label:
+                                                        '${_page + 1} / ${_index.pages.length}',
+                                                    icon: Icons.expand_more,
+                                                    tooltip: l(
+                                                        '跳转到分段',
+                                                        'Jump to segment',
+                                                        '区間へ移動'),
+                                                    onPressed: !_composing &&
+                                                            _index.pages
+                                                                    .length >
+                                                                1
+                                                        ? _jump
+                                                        : null),
+                                                CompactButton(
+                                                    label: '›',
+                                                    tooltip: l('下一段',
+                                                        'Next segment', '次の区間'),
+                                                    onPressed: _page + 1 <
+                                                                _index.pages
+                                                                    .length &&
+                                                            !_composing
+                                                        ? () => _move(1)
+                                                        : null),
+                                                CompactButton(
+                                                    label: l(
+                                                        '全选全文',
+                                                        'Select entire document',
+                                                        '文書全体を選択'),
+                                                    onPressed: _composing
+                                                        ? null
+                                                        : _selectAll),
+                                                if (_crossPage) ...[
+                                                  Text(
+                                                      doc.selection.start ==
+                                                                  0 &&
+                                                              doc.selection
+                                                                      .end ==
+                                                                  doc.text
+                                                                      .length
+                                                          ? l(
+                                                              '已选择全文',
+                                                              'Entire document selected',
+                                                              '文書全体を選択中')
+                                                          : l(
+                                                              '选中范围跨段',
+                                                              'Selection spans segments',
+                                                              '区間をまたいだ選択'),
+                                                      style: TextStyle(
+                                                          color: t.accent,
+                                                          fontSize: 11)),
+                                                  CompactButton(
+                                                      label: l(
+                                                          '复制选中内容',
+                                                          'Copy selection',
+                                                          '選択範囲をコピー'),
+                                                      icon: Icons.copy,
+                                                      onPressed: _composing ||
+                                                              doc.selection
+                                                                  .isCollapsed
+                                                          ? null
+                                                          : () => _clipboard()),
+                                                ],
+                                              ])))),
+                              Expanded(
+                                  child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                    SizedBox(
+                                        width: 48,
+                                        child: ColoredBox(
+                                            color: t.toolbar,
+                                            child: CustomPaint(
+                                                key: _gutterKey,
+                                                painter: _EditorGutterPainter(
+                                                    controller: _field,
+                                                    scroll: _vertical,
+                                                    fieldKey: _fieldKey,
+                                                    gutterKey: _gutterKey,
+                                                    index: _lineIndex,
+                                                    color: t.textSecondary,
+                                                    lineOffset:
+                                                        segment.firstLine)))),
+                                    Expanded(
+                                        child: _oversized
+                                            ? Center(
+                                                child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            14),
+                                                    child: Text(
+                                                        l(
+                                                            '此段包含异常超长组合字符。原文完整保留，可复制全文或切换其它段。',
+                                                            'This segment contains one exceptionally long grapheme. Original text is retained. Copy the entire document or navigate to another segment.',
+                                                            '異常に長い書記素を含む区間です。原文は保持されています。文書全体のコピー、または別区間への移動ができます。'),
+                                                        textAlign:
+                                                            TextAlign.center)))
+                                            : editing)
+                                  ])),
+                            ])))));
   }
 }
 

@@ -1,40 +1,162 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data' show BytesBuilder;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../../app/settings.dart';
+import '../../design/studio.dart';
 
 import '../../design/theme.dart';
 import 'note_attachments.dart';
 
-class MarkdownPreview extends StatelessWidget {
+class MarkdownPreview extends StatefulWidget {
   const MarkdownPreview({
     super.key,
     required this.source,
     this.noteId,
     this.attachments,
     this.onOpenLink,
+    this.language = AppLanguage.enUS,
   });
 
   final String source;
   final String? noteId;
   final NoteAttachmentStore? attachments;
   final ValueChanged<String>? onOpenLink;
+  final AppLanguage language;
+
+  @override
+  State<MarkdownPreview> createState() => _MarkdownPreviewState();
+}
+
+class _MarkdownPreviewState extends State<MarkdownPreview> {
+  List<_MdBlock> _parsed = const [];
+  Timer? _debounce;
+  int _generation = 0;
+  bool _working = false, _loading = false, _failed = false;
+  String l(String zh, String en, String ja) =>
+      studioText(widget.language, zh, en, ja);
+
+  @override
+  void initState() {
+    super.initState();
+    _request();
+  }
+
+  @override
+  void didUpdateWidget(covariant MarkdownPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.source != oldWidget.source || widget.noteId != oldWidget.noteId)
+      _request();
+  }
+
+  void _request() {
+    _generation++;
+    _debounce?.cancel();
+    _failed = false;
+    if (widget.source.length <= 64 * 1024) {
+      _parsed = _parse(widget.source);
+      _loading = false;
+      return;
+    }
+    _parsed = const [];
+    _loading = true;
+    // A single worker at a time; during rapid typing queue only the latest
+    // source. Do not allocate widgets or parse large documents on the UI thread.
+    if (!_working) _debounce = Timer(const Duration(milliseconds: 100), _start);
+  }
+
+  Future<void> _start() async {
+    if (!mounted || _working || !_loading) return;
+    _working = true;
+    final generation = _generation;
+    try {
+      final blocks =
+          await compute(_parse, widget.source, debugLabel: "note-preview");
+      if (mounted && generation == _generation) {
+        setState(() {
+          _parsed = blocks;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _failed = true;
+          _loading = false;
+        });
+      }
+    } finally {
+      _working = false;
+      if (mounted && _loading)
+        _debounce = Timer(const Duration(milliseconds: 100), _start);
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = tokensOf(context);
-    final sanitized = sanitizeMarkdownSource(source);
-    return ListView(
+    if (_loading || _failed || _parsed.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (_loading)
+              const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+            else
+              Icon(_failed ? Icons.error_outline : Icons.description_outlined,
+                  size: 26, color: tokens.textSecondary),
+            const SizedBox(height: 12),
+            Text(
+                _loading
+                    ? l('正在整理预览…', 'Preparing preview…', 'プレビューを準備中…')
+                    : _failed
+                        ? l(
+                            '预览暂不可用，原文仍完整保留。',
+                            'Preview unavailable. Original text is unchanged.',
+                            'プレビューを表示できません。原文は保持されています。')
+                        : l('暂无可预览内容', 'Nothing to preview yet',
+                            'プレビューする内容がありません'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: tokens.textSecondary)),
+          ]),
+        ),
+      );
+    }
+    return ListView.builder(
       padding: const EdgeInsets.all(16),
-      children: [
-        for (final block in _blocks(sanitized))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _block(block, tokens),
-          ),
-      ],
+      itemCount: _parsed.length,
+      itemBuilder: (context, index) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _block(_parsed[index], tokens),
+      ),
     );
   }
 
   Widget _block(_MdBlock block, MooTokens tokens) {
     switch (block.type) {
+      case 'literal':
+        return Text(block.text, style: const TextStyle(height: 1.5));
+      case 'oversized':
+        return Text(
+            l(
+                '此处包含异常超长组合字符。原文完整保留，可在编辑器中复制。',
+                'This passage contains an exceptionally long grapheme. Original text is retained and can be copied in the editor.',
+                '非常に長い書記素を含みます。原文は保持され、エディターでコピーできます。'),
+            style: TextStyle(color: tokens.textSecondary));
       case 'h1':
         return Text(block.text,
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700));
@@ -93,17 +215,15 @@ class MarkdownPreview extends StatelessWidget {
           ],
         );
       case 'image':
-        final file = noteId != null && attachments != null
-            ? attachments!.resolve(noteId!, block.text)
+        final file = widget.noteId != null && widget.attachments != null
+            ? widget.attachments!.resolve(widget.noteId!, block.text)
             : null;
         if (file != null) {
-          return Image.file(file,
-              height: 180,
-              fit: BoxFit.contain,
-              cacheWidth: 1200,
-              errorBuilder: (_, __, ___) => Text(
-                  '![${block.alt}](${block.text})',
-                  style: TextStyle(color: tokens.textSecondary)));
+          return _BoundedAttachmentPreview(
+            key: ValueKey(file.path),
+            file: file,
+            fallback: '![${block.alt}](${block.text})',
+          );
         }
         return Text('![${block.alt}](${block.text})',
             style: TextStyle(color: tokens.textSecondary));
@@ -113,6 +233,8 @@ class MarkdownPreview extends StatelessWidget {
   }
 
   Widget _inline(String text, MooTokens tokens) {
+    if (text.length > 4096)
+      return Text(text, style: const TextStyle(height: 1.5));
     final spans = <InlineSpan>[];
     final expression = RegExp(
         r'`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)|!\[([^\]]*)\]\(([^)]+)\)');
@@ -135,7 +257,7 @@ class MarkdownPreview extends StatelessWidget {
       } else if (match[4] != null) {
         spans.add(WidgetSpan(
             child: GestureDetector(
-          onTap: () => onOpenLink?.call(match[5]!),
+          onTap: () => widget.onOpenLink?.call(match[5]!),
           child: Text(match[4]!,
               style: TextStyle(
                   color: tokens.accent, decoration: TextDecoration.underline)),
@@ -151,9 +273,144 @@ class MarkdownPreview extends StatelessWidget {
   }
 }
 
-String sanitizeMarkdownSource(String source) => source
-    .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), '')
-    .replaceAll(RegExp(r'<iframe[\s\S]*?</iframe>', caseSensitive: false), '');
+/// Only decode a permitted local attachment into a bounded static preview.
+/// Do not let a large image dimension or animation consume the whole UI
+/// process, and do not follow a path that has become a link between requests.
+class _BoundedAttachmentPreview extends StatefulWidget {
+  const _BoundedAttachmentPreview(
+      {super.key, required this.file, required this.fallback});
+  final File file;
+  final String fallback;
+  @override
+  State<_BoundedAttachmentPreview> createState() =>
+      _BoundedAttachmentPreviewState();
+}
+
+class _BoundedAttachmentPreviewState extends State<_BoundedAttachmentPreview> {
+  ui.Image? _image;
+  bool _loading = true;
+  int _request = 0;
+  @override
+  void initState() {
+    super.initState();
+    _decode();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BoundedAttachmentPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.path != widget.file.path) {
+      _image?.dispose();
+      _image = null;
+      _loading = true;
+      _decode();
+    }
+  }
+
+  Future<void> _decode() async {
+    final request = ++_request, file = widget.file;
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
+    ui.Image? image;
+    try {
+      if (await FileSystemEntity.type(file.path, followLinks: false) !=
+          FileSystemEntityType.file) return;
+      final before = await file.stat(), expected = before.size;
+      if (expected < 1 || expected > NoteAttachmentStore.maxAttachmentBytes)
+        return;
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in file.openRead(0, expected + 1)) {
+        if (bytes.length + chunk.length > expected) return;
+        bytes.add(chunk);
+      }
+      final after = await file.stat();
+      if (bytes.length != expected ||
+          after.size != expected ||
+          after.modified != before.modified ||
+          await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file) return;
+      if (!mounted || request != _request) return;
+      buffer = await ui.ImmutableBuffer.fromUint8List(bytes.takeBytes());
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final w = descriptor.width, h = descriptor.height;
+      // This also bounds intermediate full-frame decoders on some image types.
+      if (w < 1 || h < 1 || w > 16000 || h > 16000 || w * h > 40 * 1000 * 1000)
+        return;
+      final scale = math.min(1.0, math.min(1200 / w, 1200 / h));
+      codec = await descriptor.instantiateCodec(
+          targetWidth: math.max(1, (w * scale).round()),
+          targetHeight: math.max(1, (h * scale).round()));
+      final frame = await codec.getNextFrame();
+      image = frame.image;
+      if (!mounted || request != _request) return;
+      final ready = image;
+      setState(() {
+        _image?.dispose();
+        _image = ready;
+        _loading = false;
+      });
+      image = null; // State now owns the decoded frame.
+    } catch (_) {
+      // Invalid/unsupported images stay as the original Markdown reference.
+    } finally {
+      image?.dispose();
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer?.dispose();
+      if (mounted && request == _request && _loading)
+        setState(() => _loading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _request++;
+    _image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tokensOf(context), image = _image;
+    if (image != null)
+      return Semantics(
+          label: widget.fallback,
+          image: true,
+          child: RawImage(image: image, height: 180, fit: BoxFit.contain));
+    if (_loading)
+      return const SizedBox(
+          height: 180,
+          child: Center(
+              child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2))));
+    return Text(widget.fallback, style: TextStyle(color: t.textSecondary));
+  }
+}
+
+/// Preview never executes HTML. Remove script/frame passages with a linear
+/// scanner; an unterminated active passage is omitted only from the preview.
+String sanitizeMarkdownSource(String source) {
+  final open = RegExp(r'<(script|iframe)\b', caseSensitive: false);
+  final buffer = StringBuffer();
+  var at = 0;
+  while (at < source.length) {
+    final match = open.allMatches(source, at).firstOrNull;
+    if (match == null) {
+      buffer.write(source.substring(at));
+      break;
+    }
+    buffer.write(source.substring(at, match.start));
+    final close = RegExp('</${match[1]}\\s*>', caseSensitive: false)
+        .allMatches(source, match.end)
+        .firstOrNull;
+    if (close == null) break;
+    at = close.end;
+  }
+  return buffer.toString();
+}
 
 class _MdBlock {
   _MdBlock(this.type,
@@ -161,113 +418,198 @@ class _MdBlock {
       this.items = const [],
       this.rows = const [],
       this.alt = ''});
-  final String type;
-  final String text;
+  final String type, text, alt;
   final List<String> items;
   final List<List<String>> rows;
-  final String alt;
 }
 
-List<_MdBlock> _blocks(String source) {
+const _previewUnits = 4096;
+const _previewRows = 48;
+const _maxTableColumns = 24;
+
+/// Keep each paragraph/layout bounded. Splitting preserves complete grapheme
+/// clusters; an individual pathological cluster remains in the original model.
+Iterable<_MdBlock> _boundedText(String line, String type) sync* {
+  if (line.length <= _previewUnits) {
+    yield _MdBlock(type, text: line);
+    return;
+  }
+  var buffer = StringBuffer();
+  for (final grapheme in line.characters) {
+    if (grapheme.length > _previewUnits) {
+      if (buffer.isNotEmpty) yield _MdBlock(type, text: buffer.toString());
+      buffer = StringBuffer();
+      yield _MdBlock('oversized');
+      continue;
+    }
+    if (buffer.length + grapheme.length > _previewUnits) {
+      yield _MdBlock(type, text: buffer.toString());
+      buffer = StringBuffer();
+    }
+    buffer.write(grapheme);
+  }
+  if (buffer.isNotEmpty) yield _MdBlock(type, text: buffer.toString());
+}
+
+List<_MdBlock> _parse(String source) {
   final blocks = <_MdBlock>[];
-  final lines = source.replaceAll('\r\n', '\n').split('\n');
+  final lines = sanitizeMarkdownSource(source).split(RegExp(r'\r?\n'));
+  final heading = RegExp(r'^#{1,3} ');
+  final task = RegExp(r'^[-*] \[[ xX]\] ');
+  final checked = RegExp(r'^[-*] \[[xX]\] ');
+  final ul = RegExp(r'^[-*] ');
+  final ol = RegExp(r'^\d+\. ');
+  final tableSep = RegExp(r'^\s*\|?[\s:|-]+\|');
+  final image = RegExp(r'^!\[([^\]]*)\]\(([^)]+)\)$');
   var index = 0;
+  void addText(String line, String type) {
+    blocks.addAll(_boundedText(line, type));
+  }
+
+  void list(RegExp pattern, String type, String Function(String, int) format) {
+    var rows = <String>[], units = 0, number = 1;
+    void flush() {
+      if (rows.isNotEmpty) blocks.add(_MdBlock(type, items: rows));
+      rows = <String>[];
+      units = 0;
+    }
+
+    while (index < lines.length && pattern.hasMatch(lines[index])) {
+      final item = format(lines[index], number++);
+      if (item.length > _previewUnits) {
+        flush();
+        addText(item, 'literal');
+      } else {
+        if (rows.length >= _previewRows ||
+            units + item.length > _previewUnits * 2) flush();
+        rows.add(item);
+        units += item.length;
+      }
+      index++;
+    }
+    flush();
+  }
+
   while (index < lines.length) {
     final line = lines[index];
     if (line.startsWith('```')) {
-      final code = <String>[];
-      index += 1;
-      while (index < lines.length && !lines[index].startsWith('```')) {
-        code.add(lines[index]);
-        index += 1;
+      index++;
+      var buffer = StringBuffer(), rows = 0;
+      void flush() {
+        if (buffer.isNotEmpty || rows > 0)
+          blocks.add(_MdBlock('code', text: buffer.toString()));
+        buffer = StringBuffer();
+        rows = 0;
       }
-      blocks.add(_MdBlock('code', text: code.join('\n')));
-      index += 1;
+
+      while (index < lines.length && !lines[index].startsWith('```')) {
+        final code = lines[index++];
+        if (code.length > _previewUnits) {
+          flush();
+          addText(code, 'code');
+          continue;
+        }
+        if (rows >= _previewRows ||
+            buffer.length + code.length + 1 > _previewUnits) flush();
+        if (rows > 0) buffer.write('\n');
+        buffer.write(code);
+        rows++;
+      }
+      flush();
+      index++;
       continue;
     }
-    if (RegExp(r'^#{1,3} ').hasMatch(line)) {
+    // Avoid running inline/block regexes over an unbounded logical line.
+    if (line.length > _previewUnits) {
+      addText(line, 'literal');
+      index++;
+      continue;
+    }
+    if (heading.hasMatch(line)) {
       final level = line.startsWith('###')
           ? 'h3'
           : line.startsWith('##')
               ? 'h2'
               : 'h1';
-      blocks.add(
-          _MdBlock(level, text: line.replaceFirst(RegExp(r'^#{1,3} '), '')));
-      index += 1;
+      addText(line.replaceFirst(heading, ''), level);
+      index++;
       continue;
     }
     if (line.trim() == '---' || line.trim() == '***') {
       blocks.add(_MdBlock('hr'));
-      index += 1;
+      index++;
       continue;
     }
     if (line.startsWith('> ')) {
-      blocks.add(_MdBlock('quote', text: line.substring(2)));
-      index += 1;
+      addText(line.substring(2), 'quote');
+      index++;
       continue;
     }
-    if (RegExp(r'^[-*] \[[ xX]\] ').hasMatch(line)) {
-      final items = <String>[];
-      while (index < lines.length &&
-          RegExp(r'^[-*] \[[ xX]\] ').hasMatch(lines[index])) {
-        final checked = RegExp(r'^[-*] \[[xX]\] ').hasMatch(lines[index]);
-        items.add(
-            '${checked ? '☑' : '☐'} ${lines[index].replaceFirst(RegExp(r'^[-*] \[[ xX]\] '), '')}');
-        index += 1;
-      }
-      blocks.add(_MdBlock('task', items: items));
+    if (task.hasMatch(line)) {
+      list(
+          task,
+          'task',
+          (item, _) =>
+              '${checked.hasMatch(item) ? '☑' : '☐'} ${item.replaceFirst(task, '')}');
       continue;
     }
-    if (RegExp(r'^[-*] ').hasMatch(line)) {
-      final items = <String>[];
-      while (index < lines.length && RegExp(r'^[-*] ').hasMatch(lines[index])) {
-        items.add('• ${lines[index].substring(2)}');
-        index += 1;
-      }
-      blocks.add(_MdBlock('ul', items: items));
+    if (ul.hasMatch(line)) {
+      list(ul, 'ul', (item, _) => '• ${item.substring(2)}');
       continue;
     }
-    if (RegExp(r'^\d+\. ').hasMatch(line)) {
-      final items = <String>[];
-      var number = 1;
-      while (
-          index < lines.length && RegExp(r'^\d+\. ').hasMatch(lines[index])) {
-        items.add(
-            '$number. ${lines[index].replaceFirst(RegExp(r'^\d+\. '), '')}');
-        number += 1;
-        index += 1;
-      }
-      blocks.add(_MdBlock('ol', items: items));
+    if (ol.hasMatch(line)) {
+      list(ol, 'ol', (item, n) => '$n. ${item.replaceFirst(ol, '')}');
       continue;
     }
     if (line.contains('|') &&
         index + 1 < lines.length &&
-        RegExp(r'^\s*\|?[\s:|-]+\|').hasMatch(lines[index + 1])) {
-      List<String> cells(String row) => [
-            for (final cell in row.split('|'))
-              if (cell.trim().isNotEmpty) cell.trim()
-          ];
-      final rows = [cells(line)];
+        lines[index + 1].length <= _previewUnits &&
+        tableSep.hasMatch(lines[index + 1])) {
+      final raw = <String>[line];
       index += 2;
-      while (index < lines.length && lines[index].contains('|')) {
-        rows.add(cells(lines[index]));
-        index += 1;
+      while (index < lines.length && lines[index].contains('|'))
+        raw.add(lines[index++]);
+      final rows = <List<String>>[];
+      var columns = 0, invalid = false;
+      for (final rawRow in raw) {
+        if (rawRow.length > _previewUnits) {
+          invalid = true;
+          break;
+        }
+        var row = rawRow.trim();
+        if (row.startsWith('|')) row = row.substring(1);
+        if (row.endsWith('|')) row = row.substring(0, row.length - 1);
+        final cells = row.split('|').map((cell) => cell.trim()).toList();
+        if (cells.length > _maxTableColumns) {
+          invalid = true;
+          break;
+        }
+        if (cells.length > columns) columns = cells.length;
+        rows.add(cells);
       }
-      blocks.add(_MdBlock('table', rows: rows));
+      if (invalid || columns == 0) {
+        for (final row in raw) addText(row, 'literal');
+        continue;
+      }
+      for (var start = 0; start < rows.length; start += _previewRows) {
+        final chunk = rows
+            .skip(start)
+            .take(_previewRows)
+            .map((row) => List<String>.generate(
+                columns, (i) => i < row.length ? row[i] : ''))
+            .toList();
+        blocks.add(_MdBlock('table', rows: chunk));
+      }
       continue;
     }
-    final image = RegExp(r'^!\[([^\]]*)\]\(([^)]+)\)$').firstMatch(line.trim());
-    if (image != null) {
-      blocks.add(_MdBlock('image', text: image[2]!, alt: image[1] ?? ''));
-      index += 1;
+    final matched = image.firstMatch(line.trim());
+    if (matched != null) {
+      blocks.add(_MdBlock('image', text: matched[2]!, alt: matched[1] ?? ''));
+      index++;
       continue;
     }
-    if (line.trim().isEmpty) {
-      index += 1;
-      continue;
-    }
-    blocks.add(_MdBlock('p', text: line));
-    index += 1;
+    if (line.trim().isNotEmpty) addText(line, 'p');
+    index++;
   }
   return blocks;
 }

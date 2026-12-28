@@ -275,4 +275,35 @@ void main() {
     expect(doc.selection.end, body.length);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets(
+      'clicking an already collapsed viewport caret collapses the global range',
+      (tester) async {
+    final body = List.generate(2200, (i) => 'Line $i 中文🙂\n').join();
+    final doc = EditorDocument(text: body);
+    Widget app() => MaterialApp(
+            home: Scaffold(
+                body: MooCodeEditor(
+          document: doc,
+          boundedViewport: true,
+          onChanged: (_) {},
+        )));
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final boundary = body.indexOf('Line 400');
+    doc.restoreView(start: boundary - 20, end: boundary);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final field = tester.state<EditableTextState>(find.byType(EditableText));
+    expect(field.widget.controller.selection.isCollapsed, isTrue);
+    expect(field.widget.controller.selection.extentOffset, 0);
+    expect(doc.selection.isCollapsed, isFalse);
+    final render = field.renderEditable;
+    final caret = render.getLocalRectForCaret(const TextPosition(offset: 0));
+    final point = render.localToGlobal(Offset(caret.left + 1, caret.center.dy));
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+    expect(doc.selection.isCollapsed, isTrue);
+    expect(doc.selection.start, boundary);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
