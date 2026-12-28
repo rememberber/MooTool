@@ -4,6 +4,8 @@
 
 0.2.0 是 0.1.0 基线后的本地迭代：多笔记管理、JSON Pointer、快捷工具面板、UUID v4 与计算器。此版本仅是实验性本地预览，**不是已发布版本，也不是 Classic、Electron 或 Tauri 的替代品**。
 
+[完整产品路线图：0.2.0 → 1.0.0](doc/ROADMAP.md) · [阶段进度](doc/PROGRESS.md)
+
 ![0.1.0 原生工作台，合成测试截图](docs/screenshots/workbench-dark.png)
 
 ![Winc 风格的独立设置窗口，合成测试截图](docs/screenshots/settings-dark.png)
