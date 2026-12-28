@@ -37,7 +37,7 @@ MooTool には現在 7 つの独立した製品ラインがあり、コード、
 
 | 製品 / ソース | 技術と概要 | 対象プラットフォーム | 状況 / ダウンロード |
 | --- | --- | --- | --- |
-| [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript。現在推奨する主力デスクトップ版。 | Windows / Linux / macOS | 安定版：[1.4.3 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.3) |
+| [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript。現在推奨する主力デスクトップ版。 | Windows / Linux / macOS | 安定版：[1.5.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.0) |
 | [**MooTool Java**](src/) | Java、Swing。保守を継続している従来のデスクトップ版。 | Windows / Linux / macOS | 安定版：[2.0.1 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) · [Gitee ミラー](https://gitee.com/zhoubochina/MooTool/releases) |
 | [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。27 種類のツールを別ウィンドウで開けます。クイックノートと JSON 文書は Git で同期できます。 | Windows / Linux / macOS | 安定版：[1.0.3 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.3) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI、AppKit、システムフレームワーク。ネイティブワークスペース、JSON ライブラリ、クイックメモ、画像添付。 | macOS 14+ | プレリリース：[0.8.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
@@ -128,7 +128,7 @@ Windows x64、macOS（Apple シリコンまたは Intel）、Linux x64（DEB ま
 
 ## ダウンロード
 
-- [MooTool Next Electron 1.4.3（推奨）](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.3)
+- [MooTool Next Electron 1.5.0（推奨）](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.0)
 - [MooTool Java 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1)
 - [MooTool Next Tauri 1.0.3（安定版）](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.3)
 - [MooTool Next macOS Native 0.8.0（プレリリース）](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0)
