@@ -1,8 +1,9 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import type { Menu, PopupOptions } from 'electron'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseNote } from '../../electron/main/quickNoteVaultRepository'
 
 const editorSelector = '.quick-note-code-editor .cm-content'
 const note = 'synthetic quick note'
@@ -13,7 +14,11 @@ for (const native of [true, false]) {
     let app: ElectronApplication | undefined
     try {
       await mkdir(join(root, 'notes'))
-      await writeFile(join(root, 'notes', 'Menu.txt'), note)
+      const notePath = join(root, 'notes', 'Menu.txt')
+      await writeFile(notePath, note)
+      // Quick Note persists its YAML metadata on save; compare note bodies
+      // using the real reader and require both cut and paste to reach disk.
+      const savedNote = async () => parseNote(await readFile(notePath, 'utf8'), 'Menu', await stat(notePath))
       const instance = app = await electron.launch({
         args: ['.', `--user-data-dir=${join(root, 'user')}`],
         cwd: process.cwd(),
@@ -110,12 +115,15 @@ for (const native of [true, false]) {
       expect(await instance.evaluate(() => Reflect.get(globalThis, 'quickNoteMenuTest').clipboard)).toBe(note)
       await clickItem('cut')
       await expect.poll(() => evalEditor(`document.querySelector(${JSON.stringify(editorSelector)})?.textContent`)).toBe('')
+      await expect.poll(async () => (await savedNote()).content).toBe('')
       await rightClick()
       await expect.poll(async () => (await popup()).count).toBe(before + 3)
       expect((await popup()).items.filter((item: { id: string }) => ['copy', 'cut'].includes(item.id)).map((item: { enabled: boolean }) => item.enabled)).toEqual([false, false])
       await clickItem('paste')
       await expect.poll(() => evalEditor(`document.querySelector(${JSON.stringify(editorSelector)})?.textContent`)).toBe(note)
-      await expect.poll(() => readFile(join(root, 'notes', 'Menu.txt'), 'utf8')).toBe(note)
+      await expect.poll(async () => (await savedNote()).content).toBe(note)
+      expect((await savedNote()).metadata.title).toBe('Menu')
+      expect((await savedNote()).metadata.syntax).toBe('text/plain')
       expect(await instance.evaluate(() => Reflect.get(globalThis, 'quickNoteMenuTest').actions)).toEqual(['copy', 'cut', 'paste'])
 
       // The file tree retains its existing custom menu, not a native edit menu.
@@ -170,13 +178,20 @@ for (const width of [1080, 1440]) {
       // Smaller CI displays use the responsive overflow toolbar. Open its
       // real menu before changing the font-size control.
       const more = page.locator('.quick-note-more > summary')
-      if (await more.isVisible()) await more.click()
       const size = page.getByRole('spinbutton', { name: '字号', exact: true })
-      await expect(size).toBeVisible()
-      await size.fill('17')
-      await size.press('Tab')
-      await expect(editor).toHaveCSS('font-size', '17px')
-      await page.getByRole('tab', { name: '分栏' }).click()
+      await test.step('Set font size from the responsive toolbar', async () => {
+        await expect(size.or(more)).toBeVisible()
+        if (await more.isVisible()) {
+          await more.click({ timeout: 5000 })
+          await expect(page.locator('.quick-note-more')).toHaveAttribute('open', '')
+        }
+        await expect(size).toBeVisible()
+        await size.fill('17', { timeout: 5000 })
+        await size.press('Tab', { timeout: 5000 })
+        await expect(editor).toHaveCSS('font-size', '17px')
+        if (await page.locator('.quick-note-more[open]').count()) await page.keyboard.press('Escape')
+      })
+      await page.getByRole('tab', { name: '分栏' }).click({ timeout: 5000 })
       for (const theme of ['light', 'dark'] as const) {
         await page.evaluate(theme => window.mootool.updateSettings({ appearance: { theme } }), theme)
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
