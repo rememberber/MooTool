@@ -103,6 +103,119 @@ impl Store {
         crate::core::bounded(text).map_err(io::Error::other)?;
         atomic(&self.root.join("quick-note.md"), text.as_bytes())
     }
+
+    pub fn note_names(&self) -> io::Result<Vec<String>> {
+        let dir = self.root.join("notes");
+        match fs::symlink_metadata(&dir) {
+            Ok(info) if !info.is_dir() || info.file_type().is_symlink() => {
+                return Err(io::Error::other("Invalid notes directory"));
+            }
+            Ok(_) => (),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        }
+        let mut names = Vec::new();
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file()
+                || entry.path().extension().and_then(|s| s.to_str()) != Some("md")
+            {
+                continue;
+            }
+            let name = entry
+                .path()
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_owned();
+            if validate_note_name(&name).is_ok() {
+                names.push(name);
+                if names.len() > 200 {
+                    return Err(io::Error::other("Too many notes (limit 200)"));
+                }
+            }
+        }
+        names.sort_by_cached_key(|s| s.to_lowercase());
+        Ok(names)
+    }
+    fn named_path(&self, name: &str) -> io::Result<PathBuf> {
+        validate_note_name(name)?;
+        let dir = self.root.join("notes");
+        if let Ok(info) = fs::symlink_metadata(&dir)
+            && (!info.is_dir() || info.file_type().is_symlink())
+        {
+            return Err(io::Error::other("Invalid notes directory"));
+        }
+        Ok(dir.join(format!("{name}.md")))
+    }
+    pub fn create_named_note(&self, name: &str) -> io::Result<()> {
+        let p = self.named_path(name)?;
+        let names = self.note_names()?;
+        if names.len() >= 200 {
+            return Err(io::Error::other("Too many notes (limit 200)"));
+        }
+        if names
+            .iter()
+            .any(|n| n.to_lowercase() == name.to_lowercase())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "A note with this name already exists",
+            ));
+        }
+        let dir = p
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing notes directory"))?;
+        fs::create_dir_all(dir)?;
+        let temp = tempfile::NamedTempFile::new_in(dir)?;
+        temp.as_file().sync_all()?;
+        temp.persist_noclobber(p).map_err(|e| e.error)?;
+        Ok(())
+    }
+    pub fn read_named_note(&self, name: &str) -> io::Result<String> {
+        let p = self.named_path(name)?;
+        let stat = fs::symlink_metadata(&p)?;
+        if !stat.is_file()
+            || stat.file_type().is_symlink()
+            || stat.len() > crate::core::MAX_TEXT as u64
+        {
+            return Err(io::Error::other("Invalid or oversized note"));
+        }
+        let text = fs::read_to_string(p)?;
+        crate::core::bounded(&text).map_err(io::Error::other)?;
+        Ok(text)
+    }
+    pub fn save_named_note(&self, name: &str, text: &str) -> io::Result<()> {
+        crate::core::bounded(text).map_err(io::Error::other)?;
+        let p = self.named_path(name)?;
+        let info = fs::symlink_metadata(&p)?;
+        if !info.is_file() || info.file_type().is_symlink() {
+            return Err(io::Error::other("Invalid note path"));
+        }
+        atomic(&p, text.as_bytes())
+    }
+}
+
+fn validate_note_name(name: &str) -> io::Result<()> {
+    let upper = name.to_ascii_uppercase();
+    let reserved = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    if name.is_empty()
+        || name.len() > 120
+        || name != name.trim()
+        || reserved.contains(&upper.as_str())
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '_')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Use letters, numbers, spaces, hyphens or underscores, no paths.",
+        ));
+    }
+    Ok(())
 }
 
 fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -136,6 +249,23 @@ mod tests {
         assert_eq!(s.note().unwrap(), "実験 🐄");
         s.save_note("new").unwrap();
         assert_eq!(s.note().unwrap(), "new");
+    }
+    #[test]
+    fn named_notes_no_overwrite_and_no_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store {
+            root: dir.path().to_path_buf(),
+        };
+        s.save_note("original").unwrap();
+        s.create_named_note("项目 A").unwrap();
+        s.save_named_note("项目 A", "second note").unwrap();
+        assert_eq!(s.note_names().unwrap(), vec!["项目 A"]);
+        assert_eq!(s.read_named_note("项目 A").unwrap(), "second note");
+        assert!(s.create_named_note("项目 a").is_err());
+        assert!(s.create_named_note("../escape").is_err());
+        assert!(s.create_named_note("CON").is_err());
+        assert_eq!(s.note().unwrap(), "original");
+        assert_eq!(s.read_named_note("项目 A").unwrap(), "second note");
     }
     #[test]
     fn corrupt_settings_are_not_overwritten_on_read() {

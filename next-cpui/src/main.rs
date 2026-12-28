@@ -9,7 +9,7 @@ use store::{Language, Mode, Settings, Store};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const ACCENTS: [u32; 5] = [0x3976dc, 0x168475, 0x815ac0, 0xd07828, 0xc94d75];
-const TOOLS: [Tool; 8] = [
+const TOOLS: [Tool; 10] = [
     Tool::Home,
     Tool::Note,
     Tool::Json,
@@ -18,12 +18,15 @@ const TOOLS: [Tool; 8] = [
     Tool::Hash,
     Tool::Regex,
     Tool::Compare,
+    Tool::Uuid,
+    Tool::Calculator,
 ];
-const SECTIONS: [Section; 5] = [
+const SECTIONS: [Section; 6] = [
     Section::General,
     Section::Appearance,
     Section::Editor,
     Section::Data,
+    Section::Shortcuts,
     Section::About,
 ];
 
@@ -77,6 +80,8 @@ enum Tool {
     Hash,
     Regex,
     Compare,
+    Uuid,
+    Calculator,
 }
 impl Tool {
     fn key(self) -> &'static str {
@@ -89,6 +94,8 @@ impl Tool {
             Self::Hash => "hash",
             Self::Regex => "regex",
             Self::Compare => "compare",
+            Self::Uuid => "uuid",
+            Self::Calculator => "calculator",
         }
     }
     fn name(self, l: Language) -> &'static str {
@@ -101,6 +108,8 @@ impl Tool {
             Self::Hash => tr(l, "哈希摘要", "Hash Digest", "ハッシュ"),
             Self::Regex => tr(l, "正则测试", "Regex", "正規表現"),
             Self::Compare => tr(l, "文本逐行对比", "Line Compare", "行比較"),
+            Self::Uuid => tr(l, "UUID 生成", "UUID Generator", "UUID 生成"),
+            Self::Calculator => tr(l, "计算器", "Calculator", "計算機"),
         }
     }
     fn description(self, l: Language) -> &'static str {
@@ -153,6 +162,18 @@ impl Tool {
                 "Compare text by line number, without writing files",
                 "行番号ごとの比較・元ファイル変更なし",
             ),
+            Self::Uuid => tr(
+                l,
+                "OS 随机 UUID v4、批量生成及大小写",
+                "OS-random UUID v4, batch and case options",
+                "OS 乱数の UUID v4、一括生成",
+            ),
+            Self::Calculator => tr(
+                l,
+                "安全四则运算、括号与取余",
+                "Safe arithmetic, parentheses and remainder",
+                "安全な四則演算・括弧・剰余",
+            ),
         }
     }
     fn icon(self) -> IconName {
@@ -165,6 +186,8 @@ impl Tool {
             Self::Hash => IconName::Hash,
             Self::Regex => IconName::Search,
             Self::Compare => IconName::ArrowLeftRight,
+            Self::Uuid => IconName::Hash,
+            Self::Calculator => IconName::Code,
         }
     }
 }
@@ -175,6 +198,7 @@ enum Section {
     Appearance,
     Editor,
     Data,
+    Shortcuts,
     About,
 }
 impl Section {
@@ -184,6 +208,7 @@ impl Section {
             Self::Appearance => tr(l, "外观", "Appearance", "外観"),
             Self::Editor => tr(l, "编辑器与笔记", "Editor & notes", "エディター・ノート"),
             Self::Data => tr(l, "数据与隐私", "Data & privacy", "データ・プライバシー"),
+            Self::Shortcuts => tr(l, "快捷键", "Shortcuts", "ショートカット"),
             Self::About => tr(l, "关于", "About", "情報"),
         }
     }
@@ -193,6 +218,7 @@ impl Section {
             Self::Appearance => IconName::Palette,
             Self::Editor => IconName::Edit,
             Self::Data => IconName::Shield,
+            Self::Shortcuts => IconName::Code,
             Self::About => IconName::Info,
         }
     }
@@ -235,12 +261,23 @@ struct Moo {
     note: String,
     saved_note: String,
     note_due: Option<Instant>,
+    selected_note: Option<String>,
+    note_names: Vec<String>,
+    note_search: String,
+    new_note: String,
+    json_pointer: String,
+    palette_search: String,
     json: Work,
     codec: Work,
     time: Work,
     hash: Work,
     regex: Work,
     compare: Work,
+    uuid: Work,
+    calculator: Work,
+    uuid_count: u32,
+    uuid_uppercase: bool,
+    uuid_hyphens: bool,
     codec_kind: Codec,
     milliseconds: bool,
     pattern: String,
@@ -270,6 +307,13 @@ impl Moo {
                 (String::new(), true)
             }
         };
+        let note_names = match store.note_names() {
+            Ok(names) => names,
+            Err(e) => {
+                load_error.push_str(&format!(" Notes: {e}."));
+                Vec::new()
+            }
+        };
         let tool = if settings.remember_tool {
             TOOLS
                 .into_iter()
@@ -290,12 +334,23 @@ impl Moo {
             saved_note: note.clone(),
             note,
             note_due: None,
+            selected_note: None,
+            note_names,
+            note_search: String::new(),
+            new_note: String::new(),
+            json_pointer: String::new(),
+            palette_search: String::new(),
             json: Work::default(),
             codec: Work::default(),
             time: Work::default(),
             hash: Work::default(),
             regex: Work::default(),
             compare: Work::default(),
+            uuid: Work::default(),
+            calculator: Work::default(),
+            uuid_count: 5,
+            uuid_uppercase: false,
+            uuid_hyphens: true,
             codec_kind: Codec::Base64,
             milliseconds: false,
             pattern: String::new(),
@@ -324,7 +379,11 @@ impl Moo {
         if self.note_readonly {
             return false;
         }
-        match self.store.save_note(&self.note) {
+        let result = match self.selected_note.as_deref() {
+            Some(name) => self.store.save_named_note(name, &self.note),
+            None => self.store.save_note(&self.note),
+        };
+        match result {
             Ok(()) => {
                 self.saved_note = self.note.clone();
                 self.note_due = None;
@@ -334,6 +393,76 @@ impl Moo {
             Err(e) => {
                 self.save_error = e.to_string();
                 self.note_due = None;
+                false
+            }
+        }
+    }
+    fn choose_note(&mut self, name: Option<String>) -> bool {
+        if self.selected_note == name {
+            return true;
+        }
+        if self.note != self.saved_note {
+            if !self.settings.autosave_note {
+                self.save_error = tr(
+                    self.settings.language,
+                    "请先保存当前笔记再切换。",
+                    "Save the current note before switching.",
+                    "切り替える前に現在のノートを保存してください。",
+                )
+                .into();
+                return false;
+            }
+            if !self.save_note() {
+                return false;
+            }
+        }
+        let loaded = match name.as_deref() {
+            Some(n) => self.store.read_named_note(n),
+            None => self.store.note(),
+        };
+        match loaded {
+            Ok(text) => {
+                self.selected_note = name;
+                self.note = text;
+                self.saved_note = self.note.clone();
+                self.note_readonly = false;
+                self.note_due = None;
+                self.save_error.clear();
+                true
+            }
+            Err(e) => {
+                self.save_error = e.to_string();
+                false
+            }
+        }
+    }
+    fn add_note(&mut self) -> bool {
+        if self.note != self.saved_note && (!self.settings.autosave_note || !self.save_note()) {
+            self.save_error = tr(
+                self.settings.language,
+                "请先保存当前笔记。",
+                "Save the current note first.",
+                "先に現在のノートを保存してください。",
+            )
+            .into();
+            return false;
+        }
+        let name = self.new_note.trim().to_owned();
+        match self.store.create_named_note(&name) {
+            Ok(()) => {
+                match self.store.note_names() {
+                    Ok(names) => self.note_names = names,
+                    Err(e) => {
+                        self.save_error = e.to_string();
+                        return false;
+                    }
+                }
+                self.new_note.clear();
+                self.note_search.clear();
+                self.choose_note(Some(name))
+            }
+            Err(e) => {
+                self.save_error = e.to_string();
                 false
             }
         }
@@ -382,6 +511,10 @@ impl Moo {
         }
         if ui.shortcut_pressed(Shortcut::command(',')) {
             self.open_settings(ui);
+        }
+        if ui.shortcut_pressed(Shortcut::command('k')) {
+            self.palette_search.clear();
+            ui.open_dialog("tool-palette");
         }
         let t = ui.theme();
         ui.row().fill().gap(0).children(|ui| {
@@ -453,6 +586,16 @@ impl Moo {
                         ui.icon(self.tool.icon()).size(20.);
                         ui.heading(self.tool.name(l));
                         ui.spacer();
+                        if ui
+                            .button(tr(l, "搜索工具 ⌘K", "Tools ⌘K", "ツール ⌘K"))
+                            .icon(IconName::Search)
+                            .small()
+                            .ghost()
+                            .clicked()
+                        {
+                            self.palette_search.clear();
+                            ui.open_dialog("tool-palette");
+                        }
                         ui.badge(tr(
                             l,
                             "本地 · 实验版",
@@ -489,6 +632,8 @@ impl Moo {
                         Tool::Hash => self.hash_ui(ui),
                         Tool::Regex => self.regex_ui(ui),
                         Tool::Compare => self.compare_ui(ui),
+                        Tool::Uuid => self.uuid_ui(ui),
+                        Tool::Calculator => self.calculator_ui(ui),
                     });
                 ui.separator();
                 ui.row().w_fill().px(20).py(6).gap(8).children(|ui| {
@@ -512,6 +657,51 @@ impl Moo {
                 });
             });
         });
+        let chosen = ui
+            .dialog("tool-palette")
+            .title(tr(l, "快速打开工具", "Open a tool", "ツールを開く"))
+            .children(|ui| {
+                let submitted = ui
+                    .text_input(&mut self.palette_search)
+                    .autofocus()
+                    .placeholder(tr(l, "搜索工具名称", "Type a tool name", "ツール名を入力"))
+                    .submitted();
+                let q = self.palette_search.to_lowercase();
+                let matches: Vec<_> = TOOLS
+                    .into_iter()
+                    .filter(|t| {
+                        q.is_empty()
+                            || t.name(l).to_lowercase().contains(&q)
+                            || t.key().contains(&q)
+                    })
+                    .collect();
+                let mut selected = if submitted {
+                    matches.first().copied()
+                } else {
+                    None
+                };
+                ui.scroll().h(270).w_fill().gap(3).children(|ui| {
+                    for tool in matches {
+                        ui.key(tool.key(), |ui| {
+                            if ui
+                                .button(tool.name(l))
+                                .icon(tool.icon())
+                                .w_fill()
+                                .ghost()
+                                .clicked()
+                            {
+                                selected = Some(tool);
+                            }
+                        });
+                    }
+                });
+                selected
+            })
+            .flatten();
+        if let Some(tool) = chosen {
+            self.go(tool);
+            ui.close_dialog("tool-palette");
+        }
         self.note_timer(ui);
         if std::mem::take(&mut self.close_warning) {
             ui.open_dialog("close-note");
@@ -591,13 +781,89 @@ impl Moo {
         });
         ui.card().children(|ui|{
             ui.heading(tr(l,"实验版本说明","Experimental edition","実験版について"));
-            ui.text(tr(l,"这个版本与 Classic / Electron / Tauri 完全独立，不读取旧版数据。首版仅提供以上七个工具；更多能力与独立签名更新机制将在验证后加入。","This edition is independent of Classic, Electron and Tauri. It never reads their data. This first version provides the seven tools above; more tools and an independent signed updater are planned.","Classic / Electron / Tauri とは完全に独立しています。初版は上記7ツールのみ。個別の署名付き更新は今後の予定です。")).muted();
+            ui.text(tr(l,"这个版本与 Classic / Electron / Tauri 完全独立，不读取旧版数据。已支持常用开发工具、快捷搜索与多份笔记；独立签名更新将在验证后加入。","This edition is independent of Classic, Electron and Tauri. It never reads their data. Includes local developer tools, quick navigation and multiple notes; a separate signed updater is planned.","Classic / Electron / Tauri とは完全に独立しています。ローカルツールと複数ノートに対応。署名付き更新は今後の予定です。")).muted();
         });
     }
     fn notes(&mut self, ui: &mut Ui<'_>) {
         let l = self.settings.language;
+        ui.row().w_fill().gap(14).children(|ui| {
+            ui.column().w(195).gap(8).children(|ui| {
+                ui.heading(tr(l, "笔记", "Notes", "ノート"));
+                ui.text_input(&mut self.note_search)
+                    .w_fill()
+                    .placeholder(tr(l, "查找标题", "Find by title", "タイトル検索"));
+                ui.separator();
+                ui.scroll().h(260).w_fill().gap(4).children(|ui| {
+                    let current = self.selected_note.clone();
+                    let mut pick = current.clone();
+                    if ui
+                        .sidebar_item(
+                            &mut pick,
+                            None,
+                            tr(l, "默认随手记", "Scratchpad", "既定ノート"),
+                        )
+                        .icon(IconName::Edit)
+                        .changed()
+                    {
+                        self.choose_note(None);
+                    }
+                    let search = self.note_search.to_lowercase();
+                    for name in self.note_names.clone() {
+                        if !name.to_lowercase().contains(&search) {
+                            continue;
+                        }
+                        ui.key(&name, |ui| {
+                            let mut pick = self.selected_note.clone();
+                            if ui
+                                .sidebar_item(&mut pick, Some(name.clone()), &name)
+                                .icon(IconName::FileText)
+                                .changed()
+                            {
+                                self.choose_note(Some(name.clone()));
+                            }
+                        });
+                    }
+                });
+                ui.separator();
+                ui.text_input(&mut self.new_note)
+                    .placeholder(tr(l, "新笔记名称", "New note name", "新規ノート名"))
+                    .w_fill()
+                    .max_length(80);
+                if ui
+                    .button(tr(l, "新建笔记", "Create note", "ノート作成"))
+                    .icon(IconName::Plus)
+                    .outline()
+                    .w_fill()
+                    .clicked()
+                    && self.add_note()
+                {
+                    ui.toast(tr(l, "已创建笔记", "Note created", "ノートを作成"))
+                        .success();
+                }
+                ui.text(tr(
+                    l,
+                    "保留原文件，不覆盖其他笔记、不读取其他版本。",
+                    "No overwriting or access to other editions.",
+                    "他の製品のデータを変更しません。",
+                ))
+                .text_sm()
+                .muted();
+            });
+            ui.column()
+                .w_fill()
+                .gap(8)
+                .children(|ui| self.note_editor(ui));
+        });
+    }
+    fn note_editor(&mut self, ui: &mut Ui<'_>) {
+        let l = self.settings.language;
         ui.row().w_fill().items_center().gap(8).children(|ui| {
-            ui.title(tr(l, "随手记", "Quick Note", "クイックノート"));
+            ui.heading(self.selected_note.as_deref().unwrap_or(tr(
+                l,
+                "默认随手记",
+                "Scratchpad",
+                "既定ノート",
+            )));
             ui.spacer();
             ui.text(if self.note == self.saved_note {
                 tr(l, "已保存", "Saved", "保存済み")
@@ -677,6 +943,26 @@ impl Moo {
             if ui.button(tr(l, "示例", "Example", "例")).ghost().clicked() {
                 self.json.input =
                     "{\"project\":\"MooTool\",\"native\":true,\"items\":[1,2,3]}".into();
+            }
+        });
+        ui.row().w_fill().items_center().gap(8).children(|ui| {
+            ui.text_input(&mut self.json_pointer)
+                .mono()
+                .w_fill()
+                .max_length(4096)
+                .placeholder(tr(
+                    l,
+                    "JSON Pointer，例如 /items/0",
+                    "JSON Pointer, e.g. /items/0",
+                    "JSON Pointer 例 /items/0",
+                ));
+            if ui
+                .button(tr(l, "查询", "Query", "検索"))
+                .outline()
+                .clicked()
+            {
+                self.json
+                    .apply(core::json_pointer(&self.json.input, &self.json_pointer));
             }
         });
         work_fields(ui, l, &mut self.json);
@@ -825,6 +1111,70 @@ impl Moo {
         });
         result_fields(ui, l, &mut self.compare);
     }
+    fn uuid_ui(&mut self, ui: &mut Ui<'_>) {
+        let l = self.settings.language;
+        ui.title(Tool::Uuid.name(l));
+        ui.text(Tool::Uuid.description(l)).muted();
+        ui.row().w_fill().gap(12).items_center().children(|ui| {
+            ui.text(tr(l, "数量", "Count", "個数"));
+            ui.slider(&mut self.uuid_count, 1..=100).w(140);
+            ui.text(format_args!("{}", self.uuid_count));
+            ui.checkbox(
+                &mut self.uuid_uppercase,
+                tr(l, "大写", "Uppercase", "大文字"),
+            );
+            ui.checkbox(
+                &mut self.uuid_hyphens,
+                tr(l, "连字符", "Hyphens", "ハイフン"),
+            );
+            if ui
+                .button(tr(l, "生成", "Generate", "生成"))
+                .primary()
+                .clicked()
+            {
+                self.uuid.apply(core::uuids(
+                    self.uuid_count,
+                    self.uuid_uppercase,
+                    self.uuid_hyphens,
+                ));
+            }
+        });
+        result_fields(ui, l, &mut self.uuid);
+    }
+    fn calculator_ui(&mut self, ui: &mut Ui<'_>) {
+        let l = self.settings.language;
+        ui.title(Tool::Calculator.name(l));
+        ui.text(Tool::Calculator.description(l)).muted();
+        ui.row().w_fill().gap(8).children(|ui| {
+            if ui
+                .text_input(&mut self.calculator.input)
+                .mono()
+                .w_fill()
+                .max_length(4096)
+                .placeholder("2 + 3 * (4 - 1)")
+                .submitted()
+            {
+                self.calculator
+                    .apply(core::calculate(&self.calculator.input));
+            }
+            if ui
+                .button(tr(l, "计算", "Calculate", "計算"))
+                .primary()
+                .clicked()
+            {
+                self.calculator
+                    .apply(core::calculate(&self.calculator.input));
+            }
+        });
+        ui.text(tr(
+            l,
+            "支持 + - * / % 和圆括号。不会执行代码。",
+            "Supports + - * / % and parentheses. Does not execute code.",
+            "+ - * / % と括弧のみ。コードを実行しません。",
+        ))
+        .muted();
+        result_fields(ui, l, &mut self.calculator);
+    }
     fn settings_ui(&mut self, ui: &mut Ui<'_>) {
         let before = self.settings.clone();
         let l = self.settings.language;
@@ -904,6 +1254,7 @@ impl Moo {
                         Section::Appearance => self.appearance_settings(ui),
                         Section::Editor => self.editor_settings(ui),
                         Section::Data => self.data_settings(ui),
+                        Section::Shortcuts => self.shortcuts_settings(ui),
                         Section::About => self.about_settings(ui),
                     });
                 ui.separator();
@@ -1005,7 +1356,7 @@ impl Moo {
                     "独立した実験版。",
                 ),
                 |ui| {
-                    ui.badge("CPUI 0.1.0");
+                    ui.badge("CPUI 0.2.0");
                 },
             );
             ui.separator();
@@ -1188,6 +1539,48 @@ impl Moo {
             ui.text(tr(l,"JSON、编码、哈希等输入与结果只保留在内存中，不写历史、不发网络请求。随手记和设置只写入本产品目录，旧版不会被读取或修改。","Tool inputs/results stay in memory. No history or network requests. Notes and preferences are written only to this edition's folder.","ツール入力・結果はメモリ内のみ。通信・履歴なし。ノートと設定だけを独立フォルダーへ保存。")).muted();
         });
     }
+    fn shortcuts_settings(&self, ui: &mut Ui<'_>) {
+        let l = self.settings.language;
+        let cmd = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl+"
+        };
+        ui.text(tr(
+            l,
+            "工具与编辑快捷键",
+            "Tool and editing shortcuts",
+            "ツールと編集のショートカット",
+        ))
+        .font_semibold();
+        ui.card().children(|ui| {
+            for (label, key) in [
+                (
+                    tr(l, "打开工具面板", "Open tool palette", "ツールパレット"),
+                    "K",
+                ),
+                (tr(l, "打开设置", "Open settings", "設定"), ","),
+                (
+                    tr(l, "保存当前随手记", "Save current note", "ノートを保存"),
+                    "S",
+                ),
+                (
+                    tr(l, "全选当前编辑器", "Select all in editor", "全選択"),
+                    "A",
+                ),
+                (tr(l, "复制当前选择", "Copy selection", "コピー"), "C"),
+                (tr(l, "剪切当前选择", "Cut selection", "切り取り"), "X"),
+                (tr(l, "粘贴文本", "Paste", "貼り付け"), "V"),
+            ] {
+                ui.row().w_fill().items_center().py(7).children(|ui| {
+                    ui.text(label);
+                    ui.spacer();
+                    ui.badge(format_args!("{cmd}{key}"));
+                });
+                ui.separator();
+            }
+        });
+    }
     fn about_settings(&mut self, ui: &mut Ui<'_>) {
         let l = self.settings.language;
         ui.card().children(|ui|{
@@ -1209,6 +1602,7 @@ fn keywords(s: Section) -> &'static str {
         }
         Section::Editor => "note editor autosave font 笔记 随手记 自动保存 ノート",
         Section::Data => "privacy data path local 隐私 数据 路径 本地 データ",
+        Section::Shortcuts => "keyboard shortcuts 快捷键 命令面板 ショートカット",
         Section::About => "version about cpui rust 版本 关于 情報",
     }
 }
@@ -1313,6 +1707,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "appearance" => Section::Appearance,
             "editor" => Section::Editor,
             "data" => Section::Data,
+            "shortcuts" => Section::Shortcuts,
             "about" => Section::About,
             _ => Section::General,
         };

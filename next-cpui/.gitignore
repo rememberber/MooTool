@@ -1,2 +1,5 @@
 /target/
 /dist/
+!/docs/
+!/docs/screenshots/
+!/docs/screenshots/*.png

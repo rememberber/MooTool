@@ -9,7 +9,7 @@ stage="$(mktemp -d "$PWD/dist/.package.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 app="$stage/MooTool Next CPUI.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/mootool-next-cpui "$app/Contents/MacOS/MooToolNextCPUI"
+cp "${CARGO_TARGET_DIR:-target}/release/mootool-next-cpui" "$app/Contents/MacOS/MooToolNextCPUI"
 cp ../assets/mac/MooTool.icns "$app/Contents/Resources/MooTool.icns"
 cp LICENSE.txt "$app/Contents/Resources/LICENSE.txt"
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"

@@ -26,6 +26,25 @@ pub fn json(input: &str, pretty: bool) -> Result<String, String> {
     output(value)
 }
 
+/// RFC 6901 pointer; the empty pointer selects the entire value.
+pub fn json_pointer(input: &str, pointer: &str) -> Result<String, String> {
+    bounded(input)?;
+    if pointer.len() > 4096 || (!pointer.is_empty() && !pointer.starts_with('/')) {
+        return Err("Use a JSON Pointer, e.g. /items/0; empty selects the root.".into());
+    }
+    let bytes = pointer.as_bytes();
+    if bytes
+        .iter()
+        .enumerate()
+        .any(|(i, b)| *b == b'~' && !matches!(bytes.get(i + 1), Some(b'0' | b'1')))
+    {
+        return Err("Invalid pointer escape; use ~0 or ~1.".into());
+    }
+    let value: serde_json::Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let selected = value.pointer(pointer).ok_or("JSON pointer not found.")?;
+    output(serde_json::to_string_pretty(selected).map_err(|e| e.to_string())?)
+}
+
 fn output(value: String) -> Result<String, String> {
     (value.len() <= MAX_OUTPUT)
         .then_some(value)
@@ -181,6 +200,131 @@ pub fn compare_lines(a: &str, b: &str) -> Result<String, String> {
     output(result)
 }
 
+pub fn uuids(count: u32, uppercase: bool, hyphens: bool) -> Result<String, String> {
+    if !(1..=100).contains(&count) {
+        return Err("Generate 1 to 100 UUIDs at a time.".into());
+    }
+    Ok((0..count)
+        .map(|_| {
+            let v = uuid::Uuid::new_v4();
+            let text = if hyphens {
+                v.hyphenated().to_string()
+            } else {
+                v.simple().to_string()
+            };
+            if uppercase { text.to_uppercase() } else { text }
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// Small bounded arithmetic parser. No eval, files, shell, names or side effects.
+pub fn calculate(input: &str) -> Result<String, String> {
+    if input.len() > 4096 {
+        return Err("Expression exceeds 4096 bytes.".into());
+    }
+    struct Parser<'a> {
+        b: &'a [u8],
+        i: usize,
+    }
+    impl Parser<'_> {
+        fn ws(&mut self) {
+            while self.b.get(self.i).is_some_and(u8::is_ascii_whitespace) {
+                self.i += 1;
+            }
+        }
+        fn eat(&mut self, ch: u8) -> bool {
+            self.ws();
+            if self.b.get(self.i) == Some(&ch) {
+                self.i += 1;
+                true
+            } else {
+                false
+            }
+        }
+        fn finite(v: f64) -> Result<f64, String> {
+            if v.is_finite() {
+                Ok(v)
+            } else {
+                Err("Non-finite result or division by zero.".into())
+            }
+        }
+        fn expr(&mut self, depth: usize) -> Result<f64, String> {
+            if depth > 64 {
+                return Err("Expression nesting is limited to 64.".into());
+            }
+            let mut v = self.term(depth)?;
+            loop {
+                if self.eat(b'+') {
+                    v = Self::finite(v + self.term(depth)?)?;
+                } else if self.eat(b'-') {
+                    v = Self::finite(v - self.term(depth)?)?;
+                } else {
+                    break;
+                }
+            }
+            Ok(v)
+        }
+        fn term(&mut self, depth: usize) -> Result<f64, String> {
+            let mut v = self.factor(depth)?;
+            loop {
+                if self.eat(b'*') {
+                    v = Self::finite(v * self.factor(depth)?)?;
+                } else if self.eat(b'/') {
+                    v = Self::finite(v / self.factor(depth)?)?;
+                } else if self.eat(b'%') {
+                    v = Self::finite(v % self.factor(depth)?)?;
+                } else {
+                    break;
+                }
+            }
+            Ok(v)
+        }
+        fn factor(&mut self, depth: usize) -> Result<f64, String> {
+            if depth > 64 {
+                return Err("Expression nesting is limited to 64.".into());
+            }
+            if self.eat(b'+') {
+                return self.factor(depth + 1);
+            }
+            if self.eat(b'-') {
+                return Self::finite(-self.factor(depth + 1)?);
+            }
+            if self.eat(b'(') {
+                let v = self.expr(depth + 1)?;
+                if self.eat(b')') {
+                    return Ok(v);
+                }
+                return Err("Missing closing parenthesis.".into());
+            }
+            self.ws();
+            let start = self.i;
+            while self
+                .b
+                .get(self.i)
+                .is_some_and(|b| b.is_ascii_digit() || *b == b'.')
+            {
+                self.i += 1;
+            }
+            if start == self.i {
+                return Err("Expected a number or parentheses.".into());
+            }
+            let text = std::str::from_utf8(&self.b[start..self.i]).map_err(|e| e.to_string())?;
+            Self::finite(text.parse::<f64>().map_err(|_| "Invalid number.")?)
+        }
+    }
+    let mut p = Parser {
+        b: input.as_bytes(),
+        i: 0,
+    };
+    let value = p.expr(0)?;
+    p.ws();
+    if p.i != p.b.len() {
+        return Err("Unexpected input. Allowed: numbers, + - * / % ( ).".into());
+    }
+    Ok(value.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +332,16 @@ mod tests {
     fn json_validates_and_formats() {
         assert_eq!(json("{\"x\":1}", true).unwrap(), "{\n  \"x\": 1\n}");
         assert!(json("{", false).is_err());
+    }
+    #[test]
+    fn pointer_queries_and_order() {
+        assert_eq!(
+            json("{\"b\":1,\"a\":2}", false).unwrap(),
+            "{\"b\":1,\"a\":2}"
+        );
+        assert_eq!(json_pointer("{\"a/b\":[7,8]}", "/a~1b/1").unwrap(), "8");
+        assert!(json_pointer("{}", "/missing").is_err());
+        assert!(json_pointer("{}", "/bad~2").is_err());
     }
     #[test]
     fn codecs_roundtrip_unicode() {
@@ -232,6 +386,27 @@ mod tests {
     fn compare_exact() {
         assert!(compare_lines("a\nb", "a\nc").unwrap().contains("Line 2"));
         assert_eq!(compare_lines("a", "a").unwrap(), "No differing lines.");
+    }
+    #[test]
+    fn uuid_v4_and_bounds() {
+        let text = uuids(3, false, true).unwrap();
+        let ids: Vec<_> = text
+            .lines()
+            .map(|s| uuid::Uuid::parse_str(s).unwrap())
+            .collect();
+        assert_eq!(ids.len(), 3);
+        assert!(ids.iter().all(|id| id.get_version_num() == 4));
+        assert_ne!(ids[0], ids[1]);
+        assert!(uuids(101, false, true).is_err());
+        assert_eq!(uuids(1, true, false).unwrap().len(), 32);
+    }
+    #[test]
+    fn calculator_safe_precedence() {
+        assert_eq!(calculate("2 + 3 * (4 - 1)").unwrap(), "11");
+        assert_eq!(calculate("-5 % 3").unwrap(), "-2");
+        assert!(calculate("2/0").is_err());
+        assert!(calculate("system()").is_err());
+        assert!(calculate(&format!("{}1{}", "(".repeat(65), ")".repeat(65))).is_err());
     }
     #[test]
     fn input_limit() {

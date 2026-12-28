@@ -1,6 +1,7 @@
 name: MooTool Next CPUI checks
 on:
   push:
+    branches: [master]
     paths:
       - 'next-cpui/**'
       - '.github/workflows/next-cpui-ci.yml'
