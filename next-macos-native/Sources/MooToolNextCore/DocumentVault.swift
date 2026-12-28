@@ -39,6 +39,8 @@ public struct VaultPreferences: Codable, Equatable {
     public var sort: VaultSort = .name
     public var treeVisible = true
     public var noteViewMode: NoteViewMode = .editor
+    // Optional to keep every 0.8/0.9 workspace backup decodable.
+    public var noteFolderScope: UUID?
     public init() {}
 }
 
@@ -50,6 +52,10 @@ public struct VaultNode: Identifiable {
     public let modified: Date
     public let created: Date
     public let children: [VaultNode]
+    public init(id:UUID,title:String,path:String,isFolder:Bool,modified:Date,created:Date,children:[VaultNode]){
+        self.id=id; self.title=title; self.path=path; self.isFolder=isFolder
+        self.modified=modified; self.created=created; self.children=children
+    }
 }
 public struct VaultRow: Identifiable {
     public var id: UUID { node.id }

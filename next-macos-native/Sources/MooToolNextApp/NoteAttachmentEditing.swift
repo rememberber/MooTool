@@ -4,6 +4,27 @@ import MooToolNextCore
 
 /// Only the note editor supplies an image handler; ordinary text paste stays native.
 final class NoteTextView: NSTextView {
+    // Cocoa may notify delegates inside setMarkedText before hasMarkedText
+    // becomes true. Treat that whole call as composition; never re-style
+    // or persist interim text as a committed user edit.
+    private var settingMarkedText=false
+    var composingText:Bool{settingMarkedText || hasMarkedText()}
+    var compositionCommitted:(()->Void)?
+    override func setMarkedText(_ string:Any,selectedRange:NSRange,replacementRange:NSRange){
+        settingMarkedText=true;defer{settingMarkedText=false}
+        super.setMarkedText(string,selectedRange:selectedRange,replacementRange:replacementRange)
+    }
+    override func insertText(_ insertString:Any,replacementRange:NSRange){
+        let hadComposition=composingText
+        super.insertText(insertString,replacementRange:replacementRange)
+        if hadComposition && !composingText{compositionCommitted?()}
+    }
+    override func unmarkText(){
+        let hadComposition=composingText
+        super.unmarkText()
+        if hadComposition && !composingText{compositionCommitted?()}
+    }
+
     var imageTransfer: (([NoteImageSource], NSRange) -> Void)?
     static func sources(from pasteboard: NSPasteboard) -> [NoteImageSource] {
         let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])

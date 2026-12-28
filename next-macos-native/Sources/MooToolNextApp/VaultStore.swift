@@ -54,8 +54,8 @@ extension AppStore {
         try value.validate()
         var candidate = snapshot(); candidate.documents = value.documents; candidate.folders = value.folders
         _ = try WorkspaceRepository.encode(candidate)
+        if !persistenceBlocked { try syncVaultFilesystem(value) }
         documents = value.documents; folders = value.folders; scheduleSave()
-        if !persistenceBlocked { try syncVaultFilesystem() }
         if let toolID, let gitMessage { recordVaultGitActivity(toolID, message: gitMessage) }
     }
     @discardableResult func createVaultDocument(_ toolID: String, name: String, parent: UUID?, content: String = "") throws -> UUID {
@@ -97,6 +97,7 @@ extension AppStore {
             updateVaultPreference(toolID) { value in
                 value.expanded.subtract(removed)
                 if let selected = value.selectedEntryID, removed.contains(selected) { value.selectedEntryID = nil }
+                if let scope=value.noteFolderScope, removed.contains(scope){value.noteFolderScope=nil}
             }
         }
     }

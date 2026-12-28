@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 public struct VaultGitChange: Equatable, Sendable {
     public var path: String
@@ -106,6 +107,7 @@ public final class VaultGitService: @unchecked Sendable {
             let resolvedTop = URL(fileURLWithPath: top.stdout.trimmingCharacters(in: .whitespacesAndNewlines)).resolvingSymlinksInPath().path
             guard resolvedRoot == resolvedTop else { return emptyStatus(true) }
             let porcelain = run(["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all"])
+            guard porcelain.exitCode == 0, porcelain.stdoutValidUTF8 else { throw ToolError(porcelain.stderr.isEmpty ? loc("git.error.repoNotInitialized") : porcelain.stderr) }
             let parsed = parsePorcelain(porcelain.stdout)
             let branch = parseBranch(parsed.branchLine)
             let ahead = captureInt("ahead (\\d+)", in: parsed.branchLine)
@@ -314,19 +316,39 @@ public final class VaultGitService: @unchecked Sendable {
         }
         let content = run(["cat-file", "blob", spec])
         guard content.exitCode == 0 else { return missingPreview() }
-        if content.stdout.contains("\0") { return ContentPreview(text: "", kind: "binary") }
+        if !content.stdoutValidUTF8 || content.stdout.contains("\0") { return ContentPreview(text: "", kind: "binary") }
         return ContentPreview(text: content.stdout, kind: "text")
     }
 
     private func readWorkingPreview(_ path: String) -> ContentPreview {
-        let file = rootDirectory.appendingPathComponent(path)
-        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else {
-            return missingPreview()
+        // Walk only real directory descriptors; never follow a link into
+        // unrelated user files, even if a directory is swapped concurrently.
+        guard let components = try? safePathComponents(path), !components.isEmpty else { return missingPreview() }
+        var directory = Darwin.open(rootDirectory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else { return missingPreview() }
+        defer { Darwin.close(directory) }
+        for component in components.dropLast() {
+            let next = Darwin.openat(directory, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard next >= 0 else { return missingPreview() }
+            Darwin.close(directory)
+            directory = next
         }
-        if let size = values.fileSize, size > maxDiffPreviewBytes { return ContentPreview(text: "", kind: "too-large") }
-        guard let data = try? Data(contentsOf: file) else { return missingPreview() }
-        if data.contains(0) { return ContentPreview(text: "", kind: "binary") }
-        return ContentPreview(text: String(data: data, encoding: .utf8) ?? "", kind: "text")
+        let fd = Darwin.openat(directory, components.last!, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return missingPreview() }
+        let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+        var info = stat()
+        guard fstat(fd,&info) == 0, info.st_mode & S_IFMT == S_IFREG else { return missingPreview() }
+        if info.st_size > maxDiffPreviewBytes { return ContentPreview(text:"",kind:"too-large") }
+        var data = Data()
+        do {
+            while data.count <= maxDiffPreviewBytes {
+                guard let chunk = try handle.read(upToCount:min(64*1024,maxDiffPreviewBytes+1-data.count)), !chunk.isEmpty else { break }
+                data.append(chunk)
+            }
+        } catch { return missingPreview() }
+        if data.count > maxDiffPreviewBytes { return ContentPreview(text:"",kind:"too-large") }
+        guard !data.contains(0), let text = String(data:data,encoding:.utf8) else { return ContentPreview(text:"",kind:"binary") }
+        return ContentPreview(text:text,kind:"text")
     }
 
     private func missingPreview() -> ContentPreview { ContentPreview(text: "", kind: "missing") }
@@ -339,13 +361,21 @@ public final class VaultGitService: @unchecked Sendable {
         return VaultGitDiffFile(path: path, before: before.text, after: after.text, kind: kind)
     }
 
-    private func normalizeGitPath(_ value: String?) throws -> String {
-        let path = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty, path.count <= 512, !path.hasPrefix("/"), !path.contains("\0"),
-              !path.split(separator: "/").contains(where: { $0 == ".." || $0 == "." || $0.isEmpty }) else {
+    private func safePathComponents(_ path:String) throws -> [String] {
+        let components=path.split(separator:"/",omittingEmptySubsequences:false).map(String.init)
+        guard !path.isEmpty, path.utf8.count <= 2048, !path.hasPrefix("/"), !path.contains("\0"),
+              !path.contains("\\"), !components.contains(where:{$0.isEmpty || $0=="." || $0==".." || $0.lowercased()==".git"}) else {
             throw err("git.error.invalidPath")
         }
-        return path.replacingOccurrences(of: "\\", with: "/")
+        return components
+    }
+
+    private func normalizeGitPath(_ value: String?) throws -> String {
+        // Do not convert a backslash after validating path segments.
+        // Actual Git paths may include leading/trailing spaces, so preserve bytes.
+        let path = value ?? ""
+        _ = try safePathComponents(path)
+        return path
     }
 
     private func initialize() throws -> VaultGitActionResult {
@@ -406,7 +436,30 @@ public final class VaultGitService: @unchecked Sendable {
         }
     }
 
-    private struct CommandResult { var stdout: String; var stderr: String; var exitCode: Int32 }
+    private struct CommandResult {
+        var stdout: String
+        var stderr: String
+        var exitCode: Int32
+        var stdoutValidUTF8 = true
+    }
+
+    /// Drain both pipes concurrently, retaining at most 8 MiB per stream.
+    /// The process cannot block waiting for a full pipe while the caller waits.
+    private final class PipeCapture: @unchecked Sendable {
+        private let lock=NSLock()
+        private var bytes=Data()
+        private var oversized=false
+        func drain(_ handle:FileHandle) {
+            var retained=Data(), exceeded=false
+            while let data=try? handle.read(upToCount:64*1024), !data.isEmpty {
+                let remaining=max(0,8*1024*1024-retained.count)
+                if data.count>remaining{exceeded=true}
+                if remaining>0{retained.append(data.prefix(remaining))}
+            }
+            lock.lock();bytes=retained;oversized=exceeded;lock.unlock()
+        }
+        func result()->(Data,Bool){lock.lock();defer{lock.unlock()};return(bytes,oversized)}
+    }
 
     private func run(_ args: [String], authenticated: Bool = false) -> CommandResult {
         let process = Process()
@@ -415,6 +468,7 @@ public final class VaultGitService: @unchecked Sendable {
         process.currentDirectoryURL = rootDirectory
         var environment = ProcessInfo.processInfo.environment
         environment["GIT_TERMINAL_PROMPT"] = "0"
+        environment["GIT_LITERAL_PATHSPECS"] = "1"
         if authenticated, let token = credentials.token, !token.isEmpty {
             environment["GIT_ASKPASS"] = "/usr/bin/false"
             if let username = credentials.username { environment["MOOTOOL_GIT_USERNAME"] = username }
@@ -424,10 +478,21 @@ public final class VaultGitService: @unchecked Sendable {
         let stdout = Pipe(), stderr = Pipe()
         process.standardOutput = stdout; process.standardError = stderr
         do { try process.run() } catch { return CommandResult(stdout: "", stderr: error.localizedDescription, exitCode: 1) }
+        let outCapture=PipeCapture(), errCapture=PipeCapture(), group=DispatchGroup()
+        let outRead=stdout.fileHandleForReading, errRead=stderr.fileHandleForReading
+        group.enter()
+        DispatchQueue.global(qos:.utility).async {outCapture.drain(outRead);group.leave()}
+        group.enter()
+        DispatchQueue.global(qos:.utility).async {errCapture.drain(errRead);group.leave()}
         process.waitUntilExit()
-        return CommandResult(stdout: String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "",
-                             stderr: String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "",
-                             exitCode: process.terminationStatus)
+        group.wait()
+        let (outData,outExcess)=outCapture.result(), (errData,errExcess)=errCapture.result()
+        if outExcess || errExcess {
+            return CommandResult(stdout:"",stderr:"Git output exceeds the 8 MiB safety limit.",exitCode:1)
+        }
+        let outText=String(data:outData,encoding:.utf8)
+        return CommandResult(stdout:outText ?? "",stderr:String(decoding:errData,as:UTF8.self),
+                             exitCode:process.terminationStatus,stdoutValidUTF8:outText != nil)
     }
 
     private let defaultGitignore = """
@@ -460,11 +525,10 @@ public final class VaultGitService: @unchecked Sendable {
             index += 1
             guard record.count >= 4 else { continue }
             let status = String(record.prefix(2))
-            var path = String(record.dropFirst(3))
+            let path = String(record.dropFirst(3))
             var originalPath: String?
             if status.contains("R") || status.contains("C") {
-                originalPath = path
-                if index < records.count { path = records[index]; index += 1 }
+                if index < records.count { originalPath = records[index]; index += 1 }
             }
             let conflict = status.contains("U") || status == "AA" || status == "DD"
             changes.append(VaultGitChange(path: path, originalPath: originalPath, status: status, conflict: conflict))

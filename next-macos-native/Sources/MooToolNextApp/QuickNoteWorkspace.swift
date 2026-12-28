@@ -28,6 +28,7 @@ struct QuickNoteWorkspace: View {
     @State private var operation: Task<Void, Never>?
     @State private var operationID: UUID?
     @State private var quickPopover = false
+    @State private var formattingOpen=false
     @State private var matchCount = 0
     @State private var findError: String?
     @FocusState private var findFocused: Bool
@@ -69,7 +70,7 @@ struct QuickNoteWorkspace: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) { modes }
             ToolbarItemGroup(placement: .primaryAction) { findButton; saveButton; attachmentButton }
-            ToolbarItemGroup(placement: .primaryAction) { quickButton(workspaceWidth); deleteButton }
+            ToolbarItemGroup(placement: .primaryAction) { bulletButton; formatButton; editingOptions; quickButton(workspaceWidth) }
         }
         .popover(isPresented: $quickPopover) { quickPanel.frame(width: 240, height: 600) }
         .task(id: findKey) {
@@ -87,26 +88,40 @@ struct QuickNoteWorkspace: View {
         .onDisappear { cancelOwnOperation(); attachments.cancel() }
     }
     private var findKey: String { [draft.input, workspace.findQuery, String(workspace.findOpen), String(workspace.matchCase), String(workspace.wholeWord), String(workspace.regex), draft.documentID?.uuidString ?? ""].joined(separator: "\u{0}") }
-    private var formattingBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                colors; syntaxPicker; fontPicker; sizeField; spacingPicker
-                Divider().frame(height: 18); wrapButton; formatButton; listButtons
-                Spacer(minLength: 0)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) { colors; syntaxPicker; fontPicker; Spacer(minLength: 0) }
-                HStack(spacing: 8) { sizeField; spacingPicker; wrapButton; formatButton; listButtons; Spacer(minLength: 0) }
-            }
-        }.controlSize(.small).padding(.horizontal, 12).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading).background(.bar)
+    private var editingOptions:some View{
+        icon(t("编辑选项","Editor Options","編集オプション"),"slider.horizontal.3") { formattingOpen.toggle() }
+            .popover(isPresented:$formattingOpen,arrowEdge:.bottom){
+                Form {
+                    Section(t("文本样式","Text Style","テキストスタイル")){
+                        LabeledContent(loc("quickNote.color")){colors}
+                        LabeledContent(loc("quickNote.syntax")){syntaxPicker}
+                        LabeledContent(loc("quickNote.font")){fontPicker}
+                        LabeledContent(loc("quickNote.fontSize")){sizeField}
+                        LabeledContent(loc("quickNote.lineSpacing")){spacingPicker}
+                        Toggle(loc("quickNote.wrap"),isOn:option(\.lineWrap))
+                    }
+                    Section(t("编辑操作","Editing Actions","編集操作")){
+                        Button{formattingOpen=false;perform(request("noteNumbered"),title:loc("quickNote.numberedList"))}label:{Label(loc("quickNote.numberedList"),systemImage:"list.number")}.disabled(draft.busy)
+                        Button(role:.destructive){formattingOpen=false;onDelete()}label:{Label(loc("tool.delete"),systemImage:"trash")}.disabled(draft.documentID==nil)
+                    }
+                }.formStyle(.grouped).frame(width:350,height:405)
+            }.jsonAcceptanceControl("note.editorOptions")
+    }
+    private func t(_ zh:String,_ en:String,_ ja:String)->String{
+        switch language{case .zhCN:zh;case .enUS:en;case .jaJP:ja}
+    }
+    private func modeSymbol(_ mode:NoteViewMode)->String{
+        switch mode{case .editor:"square.and.pencil";case .split:"rectangle.split.2x1";case .preview:"eye"}
     }
     private var modes: some View {
-        Picker(loc("quickNote.viewMode"), selection: viewBinding) {
-            ForEach(NoteViewMode.allCases, id: \.self) { mode in
-                Image(systemName: mode == .editor ? "square.and.pencil" : mode == .split ? "rectangle.split.2x1" : "eye").help(viewModeHelp(mode)).tag(mode)
+        Menu {
+            Picker(loc("quickNote.viewMode"),selection:viewBinding) {
+                ForEach(NoteViewMode.allCases,id:\.self){mode in
+                    Label(viewModeHelp(mode),systemImage:modeSymbol(mode)).tag(mode)
+                }
             }
-        }.pickerStyle(.segmented).labelsHidden().frame(width: 91)
+        } label:{Image(systemName:modeSymbol(viewMode)).accessibilityLabel(loc("quickNote.viewMode"))}
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(viewModeHelp(viewMode)).jsonAcceptanceControl("note.viewMode")
     }
     private var colors: some View {
         Menu {
@@ -127,20 +142,17 @@ struct QuickNoteWorkspace: View {
     }
     private var sizeField: some View { TextField(loc("quickNote.fontSize"), value: option(\.fontSize), format: .number.precision(.fractionLength(0))).frame(width: 37).textFieldStyle(.roundedBorder).help(loc("quickNote.fontSizeHint")) }
     private var spacingPicker: some View { Picker(loc("quickNote.lineSpacing"), selection: option(\.lineSpacing)) { ForEach(QuickNoteOptions.lineSpacings, id: \.self) { Text(String(format: "%.1f×", $0)).tag($0) } }.labelsHidden().frame(width: 64).help(loc("quickNote.lineSpacing")) }
-    private var wrapButton: some View { icon(loc("quickNote.wrap"), "arrow.turn.down.left", active: options.lineWrap) { option(\.lineWrap).wrappedValue.toggle() } }
     private var formatButton: some View {
         let canFormat = [NoteSyntax.json, .xml].contains(options.syntax)
         return icon(loc("tool.format"), "wand.and.stars") { format() }.disabled(draft.busy || draft.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !canFormat)
             .keyboardShortcut(.return, modifiers: .command).help(canFormat ? loc("tool.format") : loc("quickNote.formatUnsupported"))
     }
-    @ViewBuilder private var listButtons: some View {
-        icon(loc("quickNote.bulletList"), "list.bullet") { perform(request("noteBullet"), title: loc("quickNote.bulletList")) }.disabled(draft.busy).jsonAcceptanceControl("note.bullet")
-        icon(loc("quickNote.numberedList"), "list.number") { perform(request("noteNumbered"), title: loc("quickNote.numberedList")) }.disabled(draft.busy)
+    private var bulletButton: some View {
+        icon(loc("quickNote.bulletList"),"list.bullet"){perform(request("noteBullet"),title:loc("quickNote.bulletList"))}.disabled(draft.busy).jsonAcceptanceControl("note.bullet")
     }
-    private var findButton: some View { icon(loc("quickNote.find"), "magnifyingglass", active: workspace.findOpen, action: openFind).keyboardShortcut("f", modifiers: .command).jsonAcceptanceControl("note.find") }
+    private var findButton: some View { icon(loc("quickNote.find"), "text.magnifyingglass", active: workspace.findOpen, action: openFind).keyboardShortcut("f", modifiers: .command).jsonAcceptanceControl("note.find") }
     private var saveButton: some View { icon(loc("tool.save"), "square.and.arrow.down", action: onSave).keyboardShortcut("s", modifiers: .command) }
     private var attachmentButton: some View { icon(loc("quickNote.attachment"), "photo.badge.plus", action: importAttachment).disabled(draft.documentID == nil || draft.busy).jsonAcceptanceControl("note.attachment") }
-    private var deleteButton: some View { icon(loc("tool.delete"), "trash", action: onDelete).disabled(draft.documentID == nil) }
     private func quickButton(_ width: CGFloat) -> some View { icon(loc("quickNote.quickReplace"), "arrow.left.arrow.right", active: width < 650 ? quickPopover : workspace.quickReplaceOpen) {
         if width < 650 { quickPopover.toggle(); setting(\.quickReplaceOpen).wrappedValue = quickPopover }
         else { setting(\.quickReplaceOpen).wrappedValue.toggle() }
@@ -190,9 +202,11 @@ struct QuickNoteWorkspace: View {
     }
     private func noteColumn(width: CGFloat) -> some View {
         VStack(spacing: 0) {
-            formattingBar
-            if workspace.findOpen { findBar }
-            Divider()
+            if let doc=store.documents.first(where:{$0.id==draft.documentID}){
+                Text(doc.modified.formatted(date:.long,time:.shortened)).font(.caption)
+                    .foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.top,16).padding(.bottom,6)
+            }
+            if workspace.findOpen { findBar; Divider() }
             NoteEditorSplit(mode: viewMode) {
                 CodeEditor(text: $draft.input, persistence: store.editorPersistence("quickNote"), bridge: editor,
                            softWrap: options.lineWrap, fontName: options.fontName, pointSize: options.fontSize,

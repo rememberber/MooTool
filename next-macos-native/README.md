@@ -17,6 +17,21 @@ P1 仅源码迭代，不是公开发行。新主侧栏为工作区、随手记�
 
 历史 0.8.0 截图仍供对比，页面细节将在 P2–P5 逐步迁移；当前不宣称全部工具界面已重构。
 
+## 0.10.0 源码阶段：Native P2 备忘录式工作区
+
+随手记采用原生三栏：产品侧边栏、文件夹/笔记库（标题、日期/时间、去重摘要、正文检索、排序与文件夹筛选）、TextKit 正文。窄窗通过系统原生浮层打开笔记库。更简洁的原生工具栏以单个视图模式菜单和编辑选项收纳易混淆操作，保留原编辑/分栏/Markdown、附件、查找替换、列表、字号与语法设置。
+
+关键数据保护：原文件路径和原始字节校验，未知或外部修改文件不自动覆盖或删除；同时发生本机/外部编辑时保留双方；Git 预览拒绝符号链接与路径逃逸，双输出管道有界读取。
+
+- [0.10.0 阶段说明](release-notes/0.10.0.md)
+- [本机实际验收](docs/verification-0.10.0.md)
+
+![备忘录式三栏 · 合成数据](docs/screenshots/redesign-0.10/note-library-zh-CN-dark-1280.png)
+
+[原生浅色三栏](docs/screenshots/redesign-0.10/note-library-zh-CN-light-1280.png) · [英文界面](docs/screenshots/redesign-0.10/note-library-en-US-light-1280.png) · [760 窄窗](docs/screenshots/redesign-0.10/note-library-ja-JP-light-760.png) · [窄窗笔记库浮层](docs/screenshots/redesign-0.10/note-library-compact-picker.png)
+
+此版本为源码迭代，当前公开版本仍是 0.8.0 预发布。其余工具及完整辅助功能/性能/Intel/旧系统签名升级门禁继续推进。
+
 ## 界面
 
 ![JSON 工作区](docs/screenshots/json-inspector-light.png)
@@ -91,7 +106,7 @@ swift build
 
 ```text
 dist/{arch}/MooTool Next Native.app
-dist/{arch}/MooTool-Next-macOS-Native-0.9.0-mac-{arch}.dmg
+dist/{arch}/MooTool-Next-macOS-Native-0.10.0-mac-{arch}.dmg
 dist/{arch}/build-info.json
 ```
 

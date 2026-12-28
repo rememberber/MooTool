@@ -90,6 +90,11 @@ struct CodeEditor: NSViewRepresentable {
         view.minSize = .zero; view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         scroll.hasVerticalScroller = true; scroll.borderType = .noBorder
         context.coordinator.observe(scroll)
+        if let note=view as? NoteTextView {
+            note.compositionCommitted={[weak coordinator=context.coordinator,weak note] in
+                guard let coordinator,let note else{return}; coordinator.commitComposition(note)
+            }
+        }
         return scroll
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
@@ -102,6 +107,10 @@ struct CodeEditor: NSViewRepresentable {
         coordinator.updating = true
         defer { coordinator.updating = false }
         view.isEditable = editable && isEnabled; view.isSelectable = true
+        if let note=view as? NoteTextView,note.composingText {
+            if !identityChanged && coordinator.initialized {return}
+            note.unmarkText()
+        }
         bridge?.view = view; bridge?.identity = persistence?.identity
         if let note = view as? NoteTextView {
             note.imageTransfer = imageTransfer
@@ -143,6 +152,7 @@ struct CodeEditor: NSViewRepresentable {
         private var observer: NSObjectProtocol?
         private var lastReported: EditorViewState?
         private var generation = 0
+        private var restoring = false
         init(_ parent: CodeEditor) { self.parent = parent }
         func observe(_ scroll: NSScrollView) {
             scroll.contentView.postsBoundsChangedNotifications = true
@@ -150,9 +160,9 @@ struct CodeEditor: NSViewRepresentable {
                 guard let view = scroll?.documentView as? NSTextView else { return }; self?.record(view)
             }
         }
-        func stopObserving() { if let observer { NotificationCenter.default.removeObserver(observer) }; observer = nil; generation += 1 }
+        func stopObserving() { if let observer { NotificationCenter.default.removeObserver(observer) }; observer = nil; generation += 1; restoring = false }
         func restore(_ context: EditorPersistence, in scroll: NSScrollView) {
-            generation += 1; let current = generation; lastReported = context.state
+            generation += 1; let current = generation; lastReported = context.state; restoring = true
             DispatchQueue.main.async { [weak self, weak scroll] in
                 guard let self, self.generation == current, self.identity == context.identity, let scroll,
                       let view = scroll.documentView as? NSTextView else { return }
@@ -163,19 +173,29 @@ struct CodeEditor: NSViewRepresentable {
                 var bounds = scroll.contentView.bounds; bounds.origin = NSPoint(x: state.scrollX, y: state.scrollY)
                 scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(bounds).origin)
                 scroll.reflectScrolledClipView(scroll.contentView)
+                // A new layout can constrain a restored offset (for example
+                // the text inset on a short document). It is not a user edit.
+                self.lastReported = self.viewState(view)
                 self.updating = false
-                self.record(view)
+                self.restoring = false
             }
         }
-        func record(_ view: NSTextView) {
-            guard !updating, initialized, let context = parent.persistence else { return }
-            let selection = view.selectedRange(), origin = view.enclosingScrollView?.contentView.bounds.origin ?? .zero
-            let value = EditorViewState(location: selection.location, length: selection.length, scrollX: origin.x, scrollY: origin.y).clamped(toUTF16Length: (view.string as NSString).length)
+        private func viewState(_ view:NSTextView)->EditorViewState {
+            let selection=view.selectedRange(),origin=view.enclosingScrollView?.contentView.bounds.origin ?? .zero
+            return EditorViewState(location:selection.location,length:selection.length,scrollX:origin.x,scrollY:origin.y).clamped(toUTF16Length:(view.string as NSString).length)
+        }
+        func record(_ view: NSTextView, force:Bool=false) {
+            guard !updating, !restoring, initialized, !((view as? NoteTextView)?.composingText ?? false), let context = parent.persistence else { return }
+            // Layout-only changes in an unfocused editor must not overwrite a
+            // saved (or absent) editor state during initial display/restart.
+            let userScroll=NSApp.currentEvent?.type == .scrollWheel
+            guard force || view.window?.firstResponder === view || userScroll else { return }
+            let value = viewState(view)
             guard value != lastReported else { return }; lastReported = value
             DispatchQueue.main.async { context.onChange(value) }
         }
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard let view = notification.object as? NSTextView else { return }
+            guard !updating, !restoring, initialized, let view = notification.object as? NSTextView, !((view as? NoteTextView)?.composingText ?? false) else { return }
             if parent.bridge != nil, let context = parent.persistence, context.identity == identity {
                 let selection = view.selectedRange()
                 let origin = view.enclosingScrollView?.contentView.bounds.origin ?? .zero
@@ -186,7 +206,12 @@ struct CodeEditor: NSViewRepresentable {
         }
         func textDidChange(_ notification: Notification) {
             guard !updating, let view = notification.object as? NSTextView else { return }
-            parent.text = view.string; highlight(view); applyDiffHighlights(view); record(view)
+            commitComposition(view)
+        }
+        func commitComposition(_ view:NSTextView){
+            guard !updating,!restoring,!((view as? NoteTextView)?.composingText ?? false) else{return}
+            if parent.text != view.string {parent.text=view.string}
+            highlight(view);applyDiffHighlights(view);record(view,force:true)
         }
         func applyDiffHighlights(_ view: NSTextView) {
             guard let highlights = parent.diffHighlights, let layout = view.layoutManager else { return }

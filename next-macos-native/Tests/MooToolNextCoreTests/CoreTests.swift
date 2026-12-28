@@ -64,8 +64,8 @@ final class CoreTests: XCTestCase {
         try Data("{\"v\":2}".utf8).write(to: file)
         let diff = try service.diff(path: "sample.json")
         XCTAssertEqual(diff.files.count, 1)
-        XCTAssertEqual(diff.files[0].before, "{\"v\":1}\n")
-        XCTAssertTrue(diff.files[0].after.contains("\"v\":2"))
+        XCTAssertEqual(diff.files[0].before, "{\"v\":1}")
+        XCTAssertEqual(diff.files[0].after, "{\"v\":2}")
     }
 
     func testVaultFilesystemDetectsExternalChange() throws {
@@ -95,9 +95,12 @@ final class CoreTests: XCTestCase {
             .appendingPathComponent((payload.attachment.path as NSString).lastPathComponent, isDirectory: false)
         XCTAssertTrue(FileManager.default.fileExists(atPath: mirrored.path))
         XCTAssertEqual(try Data(contentsOf: mirrored), payload.data)
+        let previous = ["quickNote": VaultFilesystemSync.baseline(for:"quickNote",vault:vault)]
         _ = vault.delete(document)
-        try VaultFilesystemSync.sync(vault: vault, workspace: workspace, noteAttachments: [], readNoteAttachment: { _ in Data() })
-        XCTAssertFalse(FileManager.default.fileExists(atPath: mirrored.path))
+        try VaultFilesystemSync.sync(vault: vault, workspace: workspace, previous:previous, noteAttachments: [], readNoteAttachment: { _ in Data() })
+        // Unreferenced attachments cannot be silently destroyed by synchronization.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mirrored.path))
+        XCTAssertEqual(try Data(contentsOf:mirrored),payload.data)
     }
 
     func testVaultFilesystemSyncWritesAndRevealPath() throws {
@@ -109,8 +112,9 @@ final class CoreTests: XCTestCase {
         let file = VaultFilesystemSync.entryURL(entryID: document, vault: vault, workspace: root)!
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "{\n  \"ok\": true\n}")
         XCTAssertTrue(FileManager.default.fileExists(atPath: VaultFilesystemSync.entryURL(entryID: folder, vault: vault, workspace: root)!.path))
+        let previous = ["json":VaultFilesystemSync.baseline(for:"json",vault:vault)]
         _ = vault.delete(folder)
-        try VaultFilesystemSync.sync(vault: vault, workspace: root)
+        try VaultFilesystemSync.sync(vault: vault, workspace: root,previous:previous)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 

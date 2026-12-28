@@ -64,7 +64,50 @@ import MooToolNextCore
         try check(store.draft("quickNote").noteOptions == otherOptions, "文档 B 设置没有恢复")
         store.saveNow(); let fresh = AppStore(directory: store.repository.directory, bootstrap: .workspaceOnly)
         try check(fresh.draft("quickNote").noteOptions == otherOptions && fresh.draft("quickNote").noteWorkspace == workspace, "重载工作区没有恢复文档设置与面板选项")
+        // Exercise the actual NSTextView Select All selector on a document
+        // far larger than the visible viewport, then an undoable replacement.
+        let longBody=(1...2200).map{"Line \($0) · 合成 Unicode 文"} .joined(separator:"\n")
+        let longID=try store.createVaultDocument("quickNote",name:"长文档验收.md",parent:nil,content:longBody)
+        store.draft("quickNote").noteWorkspace=QuickNoteWorkspaceOptions()
+        try await settle(window)
+        let longEditor=try await inputEditor(window,document:longID)
+        window.makeFirstResponder(longEditor);longEditor.selectAll(nil)
+        try check(longEditor.selectedRange()==NSRange(location:0,length:(longBody as NSString).length),"全文选择只选择可见页")
+        longEditor.insertText("synthetic replacement",replacementRange:longEditor.selectedRange())
+        try await finish(store,window)
+        try check(store.draft("quickNote").input=="synthetic replacement","长文档全文替换未成功")
+        longEditor.undoManager?.undo();try await finish(store,window)
+        try check(store.draft("quickNote").input==longBody,"长文档撤销未恢复原内容")
+        store.saveNow()
+        try check(store.documents.first(where:{$0.id==longID})?.content==longBody,"长文档撤销后未正确保存")
+        // Ask the actual NSTextView for the context menu produced by a
+        // right-click event. This does not invoke any external menu action.
+        longEditor.selectAll(nil)
+        if let event=NSEvent.mouseEvent(with:.rightMouseDown,location:longEditor.convert(NSPoint(x:22,y:25),to:nil),modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1) {
+            let actions=longEditor.menu(for:event)?.items.compactMap(\.action) ?? []
+            try check(actions.contains(#selector(NSText.copy(_:))) && actions.contains(#selector(NSText.paste(_:))),"原生右键菜单缺失复制或粘贴")
+        }else{throw ToolError("Cannot create isolated context-menu event")}
+        print("PASS: actual NSTextView right-click context menu copy/paste")
+        try await imeOnly(store:store,window:window)
+        print("PASS: native TextKit 2,200-line Select All, replacement, undo and exact content persistence")
         print("PASS: native note metadata, font/line spacing/wrap, selected/full quick replacements, find/replace, list actions, preview undo, multi-window settings and document isolation")
+    }
+    static func imeOnly(store:AppStore,window:NSWindow)async throws{
+        store.select("quickNote");store.updateVaultPreference("quickNote"){$0.noteViewMode = .editor;$0.noteFolderScope=nil}
+        let imeID=try store.createVaultDocument("quickNote",name:"IME 验收.md",parent:nil,content:"")
+        try await settle(window)
+        let imeEditor=try await inputEditor(window,document:imeID)
+        window.makeFirstResponder(imeEditor)
+        imeEditor.setMarkedText("输",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:0,length:0))
+        try await Task.sleep(for:.milliseconds(180))
+        guard imeEditor.hasMarkedText() && store.draft("quickNote").input.isEmpty else {throw ToolError("未提交的输入法候选被持久化")}
+        imeEditor.setMarkedText("输入",selectedRange:NSRange(location:2,length:0),replacementRange:imeEditor.markedRange())
+        try await Task.sleep(for:.milliseconds(180))
+        guard imeEditor.hasMarkedText() && store.draft("quickNote").input.isEmpty else {throw ToolError("原生输入法未建立或丢失组合文字，或提交前正文被修改")}
+        imeEditor.insertText("输入",replacementRange:imeEditor.markedRange())
+        try await finish(store,window)
+        guard !imeEditor.hasMarkedText() && store.draft("quickNote").input=="输入" else {throw ToolError("原生输入法组合提交失败")}
+        print("PASS: actual NSTextView marked-text composition update and commit, interim content not persisted")
     }
     static func waitForPreview(_ window: NSWindow) async throws {
         for _ in 0..<60 {

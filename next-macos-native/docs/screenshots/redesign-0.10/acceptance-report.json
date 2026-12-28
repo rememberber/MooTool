@@ -1,0 +1,80 @@
+[
+  {
+    "height" : 768,
+    "name" : "note-library-zh-CN-light-1280",
+    "screenshot" : "note-library-zh-CN-light-1280.png",
+    "width" : 1280
+  },
+  {
+    "height" : 500,
+    "name" : "note-library-zh-CN-light-760",
+    "screenshot" : "note-library-zh-CN-light-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 480,
+    "name" : "note-library-compact-picker",
+    "screenshot" : "note-library-compact-picker.png",
+    "width" : 270
+  },
+  {
+    "height" : 768,
+    "name" : "note-library-zh-CN-dark-1280",
+    "screenshot" : "note-library-zh-CN-dark-1280.png",
+    "width" : 1280
+  },
+  {
+    "height" : 500,
+    "name" : "note-library-zh-CN-dark-760",
+    "screenshot" : "note-library-zh-CN-dark-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 768,
+    "name" : "note-library-en-US-light-1280",
+    "screenshot" : "note-library-en-US-light-1280.png",
+    "width" : 1280
+  },
+  {
+    "height" : 500,
+    "name" : "note-library-en-US-light-760",
+    "screenshot" : "note-library-en-US-light-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 768,
+    "name" : "note-library-en-US-dark-1280",
+    "screenshot" : "note-library-en-US-dark-1280.png",
+    "width" : 1280
+  },
+  {
+    "height" : 500,
+    "name" : "note-library-en-US-dark-760",
+    "screenshot" : "note-library-en-US-dark-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 768,
+    "name" : "note-library-ja-JP-light-1280",
+    "screenshot" : "note-library-ja-JP-light-1280.png",
+    "width" : 1280
+  },
+  {
+    "height" : 500,
+    "name" : "note-library-ja-JP-light-760",
+    "screenshot" : "note-library-ja-JP-light-760.png",
+    "width" : 760
+  },
+  {
+    "height" : 768,
+    "name" : "note-library-ja-JP-dark-1280",
+    "screenshot" : "note-library-ja-JP-dark-1280.png",
+    "width" : 1280
+  },
+  {
+    "height" : 500,
+    "name" : "note-library-ja-JP-dark-760",
+    "screenshot" : "note-library-ja-JP-dark-760.png",
+    "width" : 760
+  }
+]

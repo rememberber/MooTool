@@ -44,6 +44,22 @@ import MooToolNextCore
             var reports: [[String: Any]] = []
             guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 700 }), let hosting = window.contentView else { throw ToolError("找不到主窗口。") }
             window.center()
+            if CommandLine.arguments.contains("--note-ime-only") {
+                try await NativeNoteAcceptance.imeOnly(store:store,window:window)
+                try finish(store:store,reports:[],output:output)
+                NSApp.terminate(nil);return
+            }
+            if CommandLine.arguments.contains("--vault-only") {
+                try await NativeVaultAcceptance.run(store:store,window:window)
+                try finish(store:store,reports:[],output:output)
+                NSApp.terminate(nil);return
+            }
+            if CommandLine.arguments.contains("--note-library-only") {
+                reports += try await NativeNoteLibraryAcceptance.run(store:store,window:window,output:output)
+                try finish(store:store,reports:reports,output:output)
+                print("PASS: native note library folders, query, selected document, compact picker and \(reports.count) actual screenshots")
+                NSApp.terminate(nil);return
+            }
             if CommandLine.arguments.contains("--navigation-only") {
                 reports += try await NativeNavigationAcceptance.run(store:store,window:window,output:output)
                 try finish(store:store,reports:reports,output:output)
@@ -261,7 +277,12 @@ import MooToolNextCore
         guard ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] != nil else { fputs("Restart check requires isolated data.\n", stderr); exit(2) }
         do {
             let expected = try WorkspaceRepository.readSnapshot(at: store.repository.directory.appendingPathComponent("restart-expectation.json"))
-            guard store.snapshot() == expected else { throw ToolError("重新启动后的工作区与保存内容不同。") }
+            guard store.snapshot() == expected else {
+                // Explicitly isolated smoke directories only; retain both synthetic
+                // snapshots to diagnose actual persistence differences.
+                try WorkspaceRepository.encode(store.snapshot()).write(to:store.repository.directory.appendingPathComponent("restart-actual.json"),options:.atomic)
+                throw ToolError("重新启动后的工作区与保存内容不同。")
+            }
             for attachment in store.noteAttachments { _ = try store.repository.attachmentRepository.thumbnail(attachment) }
             print("PASS: fresh application launch restores documents, folders, selections and editor state"); NSApp.terminate(nil)
         } catch { fputs("Restart check failed: \(error)\n", stderr); exit(1) }

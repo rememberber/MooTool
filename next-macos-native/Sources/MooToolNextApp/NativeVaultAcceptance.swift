@@ -27,6 +27,7 @@ import MooToolNextCore
         window.setContentSize(NSSize(width: 1200, height: 800))
         try await settle(window)
         let editorA = try await editor(in: window, documentID: a)
+        window.makeFirstResponder(editorA)
         editorA.setSelectedRange(NSRange(location: 28, length: 4))
         if let scroll = editorA.enclosingScrollView {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: 360)); scroll.reflectScrolledClipView(scroll.contentView)
@@ -83,9 +84,29 @@ import MooToolNextCore
         store.restore(beforeRestore)
         preRestoreEvent.onChange(EditorViewState(location: 9, scrollY: 300))
         try check(store.draft("json").inputEditor == beforeRestore.drafts["json"]?.inputEditor && store.documents == beforeRestore.documents, "恢复备份后旧编辑器事件覆盖了已恢复状态")
+        // AppStore integration: a simultaneous external and local edit must
+        // retain both versions, while an uncontested refresh imports exact bytes.
+        let conflictID=try store.createVaultDocument("quickNote",name:"conflict-fixture.md",parent:nil,content:"baseline")
+        store.saveNow()
+        let mirror=try requireURL(VaultFilesystemSync.entryURL(entryID:conflictID,vault:store.vault,workspace:store.repository.directory))
+        try Data("external version".utf8).write(to:mirror)
+        store.draft("quickNote").input="local version"
+        store.refreshVaultFromDisk(toolID:"quickNote");store.saveNow()
+        try check(store.draft("quickNote").input=="local version","外部冲突覆盖活动笔记")
+        try check(try String(contentsOf:mirror,encoding:.utf8)=="external version","保存覆盖外部冲突版本")
+        // Explicitly resolve only the synthetic fixture, then exercise an uncontested refresh.
+        try Data("local version".utf8).write(to:mirror);store.saveNow()
+        try Data("external clean refresh".utf8).write(to:mirror)
+        store.refreshVaultFromDisk(toolID:"quickNote")
+        try check(store.draft("quickNote").input=="external clean refresh","无冲突外部编辑未同步")
+        store.saveNow()
+        try store.deleteVaultEntry(conflictID)
+        store.error=nil
+        print("PASS: AppStore external conflicts preserve both versions and uncontested refresh imports exact bytes")
         _ = jsonB
         print("PASS: rapid document switching, native selection/scroll, undo isolation, multi-window edits, scratch recovery, JSON state and atomic import")
     }
+    private static func requireURL(_ value:URL?)throws->URL{guard let value else{throw ToolError("Missing synthetic mirror")};return value}
     private static func editor(in window: NSWindow, documentID: UUID) async throws -> NSTextView {
         for _ in 0..<50 {
             window.contentView?.layoutSubtreeIfNeeded()

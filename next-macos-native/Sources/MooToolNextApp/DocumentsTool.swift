@@ -24,10 +24,20 @@ struct DocumentsTool: View {
     @State private var importing = false
     @State private var exporting = false
     @State private var gitOpen = false
+    @State private var noteFolderTree = false
+    private var noteScope: UUID? {
+        preferences.noteFolderScope.flatMap{ f in store.folders.contains{$0.id==f && $0.toolID=="quickNote"} ? f:nil }
+    }
+    private func t(_ zh:String,_ en:String,_ ja:String)->String {
+        switch language {case .zhCN:zh;case .enUS:en;case .jaJP:ja}
+    }
     private var preferences: VaultPreferences { store.vaultPreference(id) }
     private var selectedID: UUID? { preferences.selectedEntryID }
     private var selectedParent: UUID? {
-        guard let selectedID else { return nil }
+        if id=="quickNote", !noteFolderTree,let scope=noteScope {
+            guard let selectedID,store.vault.ancestors(of:selectedID).contains(scope) else{return scope}
+        }
+        guard let selectedID else { return id=="quickNote" ? noteScope:nil }
         return store.folders.contains { $0.id == selectedID } ? selectedID : store.vault.parent(of: selectedID)
     }
     private var activeDocument: SavedDocument? { store.documents.first { $0.id == draft.documentID && $0.toolID == id } }
@@ -37,8 +47,8 @@ struct DocumentsTool: View {
     var body: some View {
         GeometryReader { geometry in
             Group {
-                if preferences.treeVisible && geometry.size.width >= 800 {
-                    PersistedHSplit(toolID: id, defaultLeading: id == "json" ? 210 : 235, minLeading: id == "json" ? 190 : 220, maxLeading: id == "json" ? 260 : 330) {
+                if preferences.treeVisible && geometry.size.width >= (id=="quickNote" ? 670:800) {
+                    PersistedHSplit(toolID: id, defaultLeading: id == "json" ? 210 : 270, minLeading: id == "json" ? 190 : 215, maxLeading: id == "json" ? 260 : 340) {
                         library
                     } trailing: {
                         editorColumn
@@ -47,14 +57,14 @@ struct DocumentsTool: View {
                     editorColumn
                 }
             }
-            .onChange(of: geometry.size.width, initial: true) { _, width in compactWindow = width < 800 }
+            .onChange(of: geometry.size.width, initial: true) { _, width in compactWindow = width < (id=="quickNote" ? 670:800) }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 iconButton(loc("vault.toggleTree"), "sidebar.left") {
                     if compactWindow { documentPicker.toggle() }
                     else { store.updateVaultPreference(id) { $0.treeVisible.toggle() } }
-                }
+                }.jsonAcceptanceControl("note.library.toggle")
             }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 2) {
@@ -79,7 +89,11 @@ struct DocumentsTool: View {
             if let documentID = draft.documentID { action = VaultAction(kind: .delete, entryID: documentID) }
         }) }
     }
-    private var library: some View {
+    @ViewBuilder private var library: some View {
+        if id=="quickNote" && !noteFolderTree { noteLibrary }
+        else { legacyLibrary }
+    }
+    private var legacyLibrary: some View {
         VStack(spacing: 0) {
             NativeSearchField(text: preference(\.query), prompt: id == "json" ? loc("vault.search.json") : loc("vault.search.note"))
                 .frame(height: 26).padding(.horizontal, 12).padding(.top, 12)
@@ -92,6 +106,7 @@ struct DocumentsTool: View {
                 moreMenu
             }.font(.system(size: 11)).controlSize(.small).padding(.horizontal, 12).padding(.vertical, 9)
             HStack(spacing: 4) {
+                if id=="quickNote" { iconButton(t("返回笔记列表","Back to notes","ノートへ戻る"),"list.bullet") { noteFolderTree=false } }
                 iconButton(loc("vault.newDocument"), "doc.badge.plus") { begin(.file) }
                 iconButton(loc("vault.newFolder"), "folder.badge.plus") { begin(.folder) }
                 iconButton(allExpanded ? loc("vault.collapseAll") : loc("vault.expandAll"), allExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
@@ -112,6 +127,88 @@ struct DocumentsTool: View {
             }.font(.system(size: 10)).foregroundStyle(.secondary).padding(12).help(selectedID.map { store.vault.path(of: $0) } ?? loc("vault.root"))
                 .dropDestination(for: String.self) { values, _ in drop(values, into: nil) }
         }
+    }
+    /// Native note browser: folder scope, system list selection, title / date /
+    /// short excerpt. The existing folder tree remains available for file management.
+    private var noteLibrary: some View {
+        let rows=NoteLibrary.rows(vault:store.vault,scope:noteScope,query:preferences.query,includeContent:preferences.includeContent,sort:preferences.sort)
+        let selected=Binding<UUID?>(get:{draft.documentID},set:{ value in if let value {select(value)} })
+        return VStack(spacing:0) {
+            HStack(spacing:6) {
+                Menu {
+                    Button(t("所有笔记","All Notes","すべてのノート")) { store.updateVaultPreference(id){$0.noteFolderScope=nil;$0.selectedEntryID=nil} }
+                    Divider()
+                    ForEach(store.folders.filter{$0.toolID=="quickNote"}.sorted{store.vault.path(of:$0.id).localizedStandardCompare(store.vault.path(of:$1.id)) == .orderedAscending}) { folder in
+                        Button(store.vault.path(of:folder.id)){store.updateVaultPreference(id){$0.noteFolderScope=folder.id;$0.selectedEntryID=folder.id}}
+                    }
+                    Divider()
+                    Button(t("管理文件夹…","Manage Folders…","フォルダを管理…")) { noteFolderTree=true }
+                } label: {
+                    Label(noteScope.map{store.vault.name(of:$0) ?? t("所有笔记","All Notes","すべてのノート")} ?? t("所有笔记","All Notes","すべてのノート"),systemImage:"folder")
+                        .lineLimit(1)
+                }.menuStyle(.borderlessButton).help(t("选择笔记文件夹","Select note folder","フォルダを選択"))
+                Spacer(minLength:0)
+                iconButton(loc("vault.newDocument"),"square.and.pencil"){begin(.file)}
+                moreMenu
+            }.padding(.horizontal,10).padding(.vertical,10)
+            NativeSearchField(text:preference(\.query),prompt:loc("vault.search.note")).frame(height:26).padding(.horizontal,12)
+            HStack(spacing:5) {
+                Toggle(loc("vault.searchContent"),isOn:preference(\.includeContent)).toggleStyle(.checkbox).fixedSize()
+                Spacer(minLength:0)
+                Menu {
+                    Picker(loc("vault.sort"),selection:preference(\.sort)){ForEach(VaultSort.allCases,id:\.self){Text(sortTitle($0)).tag($0)}}
+                    Divider()
+                    Button(loc("vault.newFolder")){begin(.folder)}
+                    Button("Git"){gitOpen=true}
+                } label:{Image(systemName:"arrow.up.arrow.down")}.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(loc("vault.sort"))
+            }.font(.caption).padding(.horizontal,12).padding(.vertical,8)
+            Divider()
+            ScrollViewReader { proxy in
+                List(selection:selected) {
+                    if preferences.sort == .name {ForEach(rows){row in noteRow(row)}}
+                    else {
+                        ForEach(NoteLibrary.Period.allCases,id:\.self){period in
+                            let group=rows.filter{NoteLibrary.period(preferences.sort == .created ? ($0.document.created ?? $0.document.modified):$0.document.modified)==period}
+                            if !group.isEmpty {Section(periodTitle(period)){ForEach(group){row in noteRow(row)}}}
+                        }
+                    }
+                }.listStyle(.inset)
+                    .overlay{if rows.isEmpty{ContentUnavailableView(preferences.query.isEmpty ? t("没有笔记","No Notes","ノートなし"):loc("vault.empty.noMatch"),systemImage:"note.text")}}
+                    .onAppear{if let active=draft.documentID{proxy.scrollTo(active)}}
+                    .onChange(of:draft.documentID){_,v in if let v{proxy.scrollTo(v)}}
+                    .dropDestination(for:String.self){values,_ in drop(values,into:noteScope)}
+            }
+            Divider()
+            Text(locf("vault.documentCount",rows.count)).font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(8)
+        }.jsonAcceptanceControl("note.library.ready")
+    }
+    private func periodTitle(_ period:NoteLibrary.Period)->String{
+        switch period{
+        case .today:t("今天","Today","今日")
+        case .yesterday:t("昨天","Yesterday","昨日")
+        case .week:t("过去 7 天","Previous 7 Days","過去7日間")
+        case .earlier:t("更早","Earlier","以前")
+        }
+    }
+    private func noteRow(_ row:NoteLibraryRow)->some View{
+        let doc=row.document
+        let date=preferences.sort == .created ? (doc.created ?? doc.modified):doc.modified
+        let node=VaultNode(id:doc.id,title:doc.title,path:row.path,isFolder:false,modified:doc.modified,created:doc.created ?? doc.modified,children:[])
+        return VStack(alignment:.leading,spacing:5){
+            HStack(spacing:6){
+                Text(doc.title).font(.headline).lineLimit(1)
+                Spacer(minLength:0)
+                if doc.noteOptions?.color != nil && doc.noteOptions?.color != .default {Circle().fill(NativeNoteStyle.color(doc.noteOptions?.color ?? .default)).frame(width:7,height:7)}
+            }
+            HStack(alignment:.firstTextBaseline,spacing:7){
+                Text(date,format:Calendar.current.isDateInToday(date) ? .dateTime.hour().minute() : .dateTime.month().day()).font(.caption).foregroundStyle(.secondary).fixedSize()
+                Text(row.excerpt.isEmpty ? t("无其他文本","No additional text","本文なし"):row.excerpt)
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }.padding(.vertical,6).contentShape(Rectangle()).tag(doc.id).id(doc.id)
+            .contextMenu{entryMenu(node)}
+            .draggable("\(Product.id):\(id):\(doc.id.uuidString)"){Label(doc.title,systemImage:"note.text").padding(8)}
+            .help(row.path).jsonAcceptanceControl("note.library.row.\(doc.id.uuidString)")
     }
     private var tree: some View {
         let rows = store.vault.rows(toolID: id, preferences: preferences)
@@ -182,7 +279,7 @@ struct DocumentsTool: View {
             perform { try store.openDocument(entry, language: language) }
             documentPicker = false
         }
-        else { store.updateVaultPreference(id) { $0.selectedEntryID = entry } }
+        else { store.updateVaultPreference(id) { $0.selectedEntryID = entry; if id=="quickNote" { $0.noteFolderScope=entry } } }
     }
     private func toggleFolder(_ entry: UUID) { store.updateVaultPreference(id) { if $0.expanded.contains(entry) { $0.expanded.remove(entry) } else { $0.expanded.insert(entry) } } }
     private func begin(_ kind: VaultAction.Kind, saveAs: Bool = false) {

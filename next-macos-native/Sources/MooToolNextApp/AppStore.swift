@@ -130,7 +130,13 @@ final class AppStore {
             persistenceBlocked = true
         }
         if !persistenceBlocked {
-            try? syncVaultFilesystem()
+            do { try syncVaultFilesystem() }
+            catch {
+                // Keep external bytes intact, and do not auto-import/overwrite a
+                // startup conflict. The original snapshot remains available.
+                self.error=Self.loc("workspace.error.saveFailed",replacements:["detail":error.localizedDescription])
+                vaultDiskRefreshSuspended=true
+            }
             if bootstrap == .full {
                 startVaultFilesystemWatcher()
                 startVaultCheckpointSchedulers()
@@ -246,16 +252,18 @@ final class AppStore {
             savePending = false
         } catch { self.error = Self.loc("workspace.error.saveFailed", replacements: ["detail": error.localizedDescription]) }
     }
-    func syncVaultFilesystem() throws {
+    func syncVaultFilesystem(_ proposed:DocumentVault?=nil) throws {
         vaultMirrorSuppressedUntil = Date().addingTimeInterval(0.6)
+        let candidate=proposed ?? vault
         try VaultFilesystemSync.sync(
-            vault: vault,
+            vault: candidate,
             workspace: repository.directory,
+            previous: vaultDiskBaseline,
             noteAttachments: noteAttachments,
             readNoteAttachment: { try self.repository.attachmentRepository.read($0) }
         )
-        vaultDiskBaseline["json"] = VaultFilesystemSync.baseline(for: "json", vault: vault)
-        vaultDiskBaseline["quickNote"] = VaultFilesystemSync.baseline(for: "quickNote", vault: vault)
+        vaultDiskBaseline["json"] = VaultFilesystemSync.baseline(for: "json", vault: candidate)
+        vaultDiskBaseline["quickNote"] = VaultFilesystemSync.baseline(for: "quickNote", vault: candidate)
     }
     func refreshVaultFromDisk(toolID: String) {
         guard !persistenceBlocked else { return }
@@ -265,6 +273,8 @@ final class AppStore {
             guard !changes.isEmpty else { return }
             var next = vault
             var conflicts: [String] = []
+            var activeContent:String?
+            var activeDeleted=false
             for change in changes {
                 switch change.kind {
                 case .updated:
@@ -273,9 +283,7 @@ final class AppStore {
                     guard let index = next.documents.firstIndex(where: { $0.id == id }) else { continue }
                     next.documents[index].content = content
                     next.documents[index].modified = Date()
-                    if draft(toolID).documentID == id {
-                        suppressDocumentSync = true; draft(toolID).input = content; suppressDocumentSync = false
-                    }
+                    if draft(toolID).documentID == id { activeContent=content }
                 case .imported:
                     guard let content = change.content else { continue }
                     _ = try next.importDocuments([DocumentImportItem(relativePath: change.relativePath, content: content)], toolID: toolID, parent: nil)
@@ -283,20 +291,18 @@ final class AppStore {
                     guard let id = change.documentID else { continue }
                     if hasUnmirroredEdits(toolID: toolID, documentID: id) { conflicts.append(change.relativePath); continue }
                     _ = next.delete(id)
-                    if draft(toolID).documentID == id, !draft(toolID).busy, draft(toolID).noteOperationID == nil {
-                        draft(toolID).documentID = nil
-                        draft(toolID).status = Self.loc("vault.status.deletedOnDisk")
-                    }
+                    if draft(toolID).documentID == id, !draft(toolID).busy, draft(toolID).noteOperationID == nil { activeDeleted=true }
                 }
             }
-            try commitVault(next)
-            try syncVaultFilesystem()
             if !conflicts.isEmpty {
                 let paths = conflicts.joined(separator: Self.loc("common.listSeparator"))
                 error = Self.loc("vault.error.diskMergeConflict", replacements: ["paths": paths])
-            } else {
-                draft(toolID).status = Self.loc("vault.status.diskRefreshed", replacements: ["count": "\(changes.count)"])
+                return
             }
+            try commitVault(next)
+            if activeDeleted { draft(toolID).documentID=nil; draft(toolID).status=Self.loc("vault.status.deletedOnDisk") }
+            else if let activeContent { suppressDocumentSync=true; draft(toolID).input=activeContent; suppressDocumentSync=false }
+            draft(toolID).status = Self.loc("vault.status.diskRefreshed", replacements: ["count": "\(changes.count)"])
         } catch { self.error = Self.loc("vault.error.readDiskFailed", replacements: ["detail": error.localizedDescription]) }
     }
     private func hasUnmirroredEdits(toolID: String, documentID: UUID) -> Bool {
