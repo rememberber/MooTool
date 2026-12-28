@@ -143,12 +143,16 @@ class MooToolApp extends StatelessWidget {
             uiFontSize: controller.settings.uiFontSize,
             accent: _accent(controller.settings.accentColor),
             style: controller.settings.interfaceStyle,
+            quietTextures: controller.settings.quietTextures,
+            frostedSurfaces: controller.settings.frostedSurfaces,
           ),
           darkTheme: buildTheme(
             brightness: Brightness.dark,
             uiFontSize: controller.settings.uiFontSize,
             accent: _accent(controller.settings.accentColor),
             style: controller.settings.interfaceStyle,
+            quietTextures: controller.settings.quietTextures,
+            frostedSurfaces: controller.settings.frostedSurfaces,
           ),
           themeMode: switch (controller.settings.theme) {
             ThemePreference.light => ThemeMode.light,
@@ -174,7 +178,7 @@ class MooToolApp extends StatelessWidget {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 420),
                         child: Material(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(24),
                           child: Padding(
                             padding: const EdgeInsets.all(20),
                             child: Column(

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../core/editor/editor_document.dart';
 import 'theme.dart';
+import 'quiet_canvas.dart';
+import 'surfaces.dart';
 
 class MooCodeEditor extends StatefulWidget {
   const MooCodeEditor({
@@ -16,6 +18,7 @@ class MooCodeEditor extends StatefulWidget {
     this.fontSize = 14,
     this.fontFamily,
     this.autofocus = false,
+    this.motif = QuietMotif.none,
   });
 
   final EditorDocument document;
@@ -25,6 +28,7 @@ class MooCodeEditor extends StatefulWidget {
   final double fontSize;
   final String? fontFamily;
   final bool autofocus;
+  final QuietMotif motif;
 
   @override
   State<MooCodeEditor> createState() => _MooCodeEditorState();
@@ -117,9 +121,8 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
             return null;
           }),
         },
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-              color: tokens.surface, border: Border.all(color: tokens.border)),
+        child: QuietPanel(
+          motif: widget.motif,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -169,6 +172,7 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
           color: tokens.textPrimary),
       decoration: const InputDecoration(
           border: InputBorder.none,
+          filled: false,
           contentPadding: EdgeInsets.fromLTRB(12, 8, 12, 8),
           isCollapsed: false),
       keyboardType: TextInputType.multiline,
@@ -240,13 +244,18 @@ class CompactButton extends StatelessWidget {
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
-          backgroundColor: primary ? tokens.accent : Colors.transparent,
-          foregroundColor: primary ? tokens.onAccent : tokens.textPrimary,
+          backgroundColor: primary
+              ? tokens.actionFill
+              : Color.alphaBlend(
+                  tokens.textPrimary.withValues(alpha: .045), tokens.workspace),
+          foregroundColor: primary ? tokens.onActionFill : tokens.textPrimary,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           minimumSize: const Size(32, 32),
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
-              side: BorderSide(color: primary ? tokens.accent : tokens.border)),
+          shape: StadiumBorder(
+              side: BorderSide(
+                  color: primary
+                      ? tokens.actionFill
+                      : tokens.border.withValues(alpha: .75))),
         ),
         child: FittedBox(
           fit: BoxFit.scaleDown,

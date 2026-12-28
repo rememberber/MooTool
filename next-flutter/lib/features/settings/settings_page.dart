@@ -397,6 +397,30 @@ class SettingsPage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(studioText(
+              controller.settings.language, '安静暗纹', 'Quiet patterns', '静かな模様')),
+          subtitle: Text(studioText(controller.settings.language,
+              '渐变方格与低对比度线条点缀', 'Subtle grid and line engraving', '控えめな方眼と線画')),
+          value: controller.settings.quietTextures,
+          onChanged: (value) =>
+              _set(() => controller.settings.quietTextures = value),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(studioText(controller.settings.language, '磨砂半透明',
+              'Frosted material', 'すりガラス')),
+          subtitle: Text(studioText(
+              controller.settings.language,
+              '仅顶栏和浮层磨砂，编辑区保持清晰',
+              'Blur only chrome and overlays; editors stay readable',
+              'ツールバーと浮動面のみをぼかします')),
+          value: controller.settings.frostedSurfaces,
+          onChanged: (value) =>
+              _set(() => controller.settings.frostedSurfaces = value),
+        ),
+        const SizedBox(height: 16),
         Text(controller.t('settings.style')),
         Wrap(
           spacing: 8,

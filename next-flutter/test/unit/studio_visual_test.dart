@@ -53,11 +53,18 @@ void main() {
       tester.view.physicalSize = Size(width, 840);
       for (final theme in [ThemePreference.light, ThemePreference.dark]) {
         controller.settings.theme = theme;
-        for (final route in ['home', 'search', 'settings']) {
+        for (final route in ['home', 'search', 'settings', 'json', 'note']) {
           controller.activeToolId = 'mootool';
           controller.closeOverlays();
           if (route == 'settings') controller.openSettings('general');
           if (route == 'search') controller.openSearch();
+          if (route == 'json') {
+            controller.activeToolId = 'json';
+            controller.json.document.apply(
+                '{"workspace":"local-studio","tools":["JSON","Notes"],"version":{"major":0,"minor":3}}');
+            controller.previewJson();
+          }
+          if (route == 'note') controller.activeToolId = 'quickNote';
           await tester.pumpWidget(
             RepaintBoundary(
               key: boundary,
@@ -66,9 +73,8 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 300));
           expect(tester.takeException(), isNull);
-          final node =
-              boundary.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary;
+          final node = boundary.currentContext!.findRenderObject()!
+              as RenderRepaintBoundary;
           await tester.runAsync(() async {
             final image = await node.toImage();
             final data = await image.toByteData(format: ui.ImageByteFormat.png);

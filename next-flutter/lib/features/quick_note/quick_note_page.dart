@@ -9,6 +9,7 @@ import '../../app/app_controller.dart';
 import '../../core/editor/find_replace.dart';
 import '../../core/storage/document_vault.dart';
 import '../../design/theme.dart';
+import '../../design/quiet_canvas.dart';
 import '../../design/widgets.dart';
 import 'markdown_preview.dart';
 import 'note_frontmatter.dart';
@@ -298,6 +299,7 @@ class QuickNotePage extends StatelessWidget {
     final session = controller.note;
     final editor = MooCodeEditor(
       document: session.document,
+      motif: QuietMotif.both,
       wrap: session.wrap,
       fontSize: session.metadata.fontSize,
       fontFamily:

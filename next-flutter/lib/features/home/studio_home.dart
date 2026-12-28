@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-
 import '../../app/app_controller.dart';
 import '../../app/product.dart';
 import '../../app/tool_registry.dart';
 import '../../design/studio.dart';
 import '../../design/theme.dart';
+import '../../design/surfaces.dart';
+import '../../design/quiet_canvas.dart';
 
+/// A usable tool library rather than a promotional welcome page.
 class StudioHome extends StatelessWidget {
-  const StudioHome({
-    super.key,
-    required this.controller,
-    required this.iconFor,
-  });
+  const StudioHome(
+      {super.key, required this.controller, required this.iconFor});
   final AppController controller;
   final IconData Function(String) iconFor;
   String _t(String zh, String en, String ja) =>
@@ -21,299 +20,152 @@ class StudioHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = tokensOf(context);
+    final hidden = controller.settings.hiddenNavigationToolIds.toSet();
     final recent = controller.recentToolIds
-        .where(toolById.containsKey)
-        .where((id) => id != 'mootool')
+        .where((id) =>
+            id != 'mootool' && toolById.containsKey(id) && !hidden.contains(id))
+        .take(5);
+    final quick = <String>{...recent, 'json', 'quickNote', 'http'}
+        .where((id) => !hidden.contains(id))
         .take(5)
         .toList();
-    final shortcut = defaultTargetPlatform == TargetPlatform.macOS
-        ? '⌘ K'
-        : 'Ctrl + K';
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final gutter = constraints.maxWidth < 680 ? 20.0 : 36.0;
-        return SingleChildScrollView(
-          key: const PageStorageKey('studio-home'),
-          padding: EdgeInsets.fromLTRB(gutter, 26, gutter, 40),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1000),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+    final shortcut =
+        defaultTargetPlatform == TargetPlatform.macOS ? '⌘ K' : 'Ctrl + K';
+    return LayoutBuilder(builder: (context, c) {
+      final cols = c.maxWidth >= 1100
+          ? 3
+          : c.maxWidth >= 680
+              ? 2
+              : 1;
+      const gap = 14.0;
+      final gutter = c.maxWidth < 680 ? 12.0 : 24.0;
+      final width = (c.maxWidth - gutter * 2 - gap * (cols - 1)) / cols;
+      return SingleChildScrollView(
+        key: const PageStorageKey('studio-home'),
+        padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 30),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const StudioMark(size: 27),
-                      const SizedBox(width: 8),
-                      Text(
-                        'MOOTOOL / FLUTTER',
-                        style: TextStyle(
-                          color: t.textSecondary,
-                          fontSize: 11,
-                          letterSpacing: 1.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        'v${Product.version}',
-                        style: TextStyle(color: t.textSecondary, fontSize: 11),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Container(
-                    padding: EdgeInsets.all(
-                      constraints.maxWidth < 680 ? 20 : 30,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: t.border),
-                      color: t.surface,
-                    ),
+                  Text(_t('工具舱', 'Tool deck', 'ツールデッキ'),
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  Text(
+                      _t(
+                          '选择工具，开始本地工作。',
+                          'Choose a tool to start working locally.',
+                          'ツールを選んでローカルで作業を開始。'),
+                      style: TextStyle(color: t.textSecondary)),
+                ])),
+            FilledButton.icon(
+                onPressed: controller.openSearch,
+                icon: const Icon(Icons.search, size: 16),
+                label: Text('${controller.t('app.nav.search')}  $shortcut')),
+          ]),
+          const SizedBox(height: 20),
+          if (quick.isNotEmpty) ...[
+            QuietPanel(
+                motif: QuietMotif.both,
+                child: Padding(
+                    padding: const EdgeInsets.all(16),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _t(
-                                      '把繁杂变简单。',
-                                      'Make the complex simple.',
-                                      '複雑を、シンプルに。',
-                                    ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .headlineLarge
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w600,
-                                          height: 1.23,
-                                          letterSpacing: -.7,
-                                        ),
-                                  ),
-                                  const SizedBox(height: 9),
-                                  Text(
-                                    _t(
-                                      '你的个人工具工作台。给想法留空间，让工具专注于工作。',
-                                      'Your personal toolkit. More room for ideas, less friction in the work.',
-                                      'あなただけのツールスタジオ。作業を軽く、発想を自由に。',
-                                    ),
-                                    style: TextStyle(
-                                      color: t.textSecondary,
-                                      height: 1.6,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (constraints.maxWidth >= 540)
-                              const StudioMark(size: 116),
-                          ],
-                        ),
-                        const SizedBox(height: 24),
-                        Material(
-                          color: t.workspace,
-                          borderRadius: BorderRadius.circular(10),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: controller.openSearch,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 13,
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.search, size: 20, color: t.accent),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      controller.t('app.search.placeholder'),
-                                      style: TextStyle(color: t.textSecondary),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      border: Border.all(color: t.border),
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Text(
-                                      shortcut,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: t.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 30),
-                  _heading(
-                    context,
-                    _t('开始工作', 'Start working', '作業を始める'),
-                    _t('常用入口', 'Essentials', 'よく使うツール'),
-                  ),
-                  const SizedBox(height: 12),
-                  LayoutBuilder(
-                    builder: (context, c) {
-                      final columns = c.maxWidth >= 820
-                          ? 3
-                          : c.maxWidth >= 520
-                          ? 2
-                          : 1;
-                      final width = (c.maxWidth - (columns - 1) * 12) / columns;
-                      return Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final entry in [
-                            (
-                              'quickNote',
-                              _t(
-                                '记录思路与片段',
-                                'Capture an idea or snippet',
-                                'アイデアとメモを記録',
-                              ),
-                            ),
-                            (
-                              'json',
-                              _t(
-                                '检查、整理和转换数据',
-                                'Inspect and shape data',
-                                'データを確認・整形',
-                              ),
-                            ),
-                            (
-                              'http',
-                              _t(
-                                '构建和检查请求',
-                                'Build and inspect requests',
-                                'リクエストを作成・確認',
-                              ),
-                            ),
+                          Text(_t('快捷入口', 'Quick access', 'クイックアクセス'),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 10),
+                          Wrap(spacing: 8, runSpacing: 8, children: [
+                            for (final id in quick)
+                              OutlinedButton.icon(
+                                  onPressed: () => controller.openTool(id),
+                                  icon: Icon(iconFor(toolById[id]!.icon),
+                                      size: 16, color: t.accent),
+                                  label: Text(
+                                      controller.t(toolById[id]!.titleKey))),
                           ])
-                            SizedBox(
-                              width: width,
-                              child: StudioAction(
-                                label: controller.t(
-                                  toolById[entry.$1]!.titleKey,
-                                ),
-                                detail: entry.$2,
-                                icon: iconFor(toolById[entry.$1]!.icon),
-                                onPressed: () => controller.openTool(entry.$1),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 28),
-                  _heading(
-                    context,
-                    _t('继续上次', 'Pick up where you left off', '前回の続き'),
-                    _t('最近使用', 'Recent tools', '最近使ったツール'),
-                  ),
-                  const SizedBox(height: 12),
-                  if (recent.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: t.border),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.history, color: t.textSecondary, size: 20),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              _t(
-                                '还没有最近工具。打开任意工具就可以在这里继续。',
-                                'No recent tools yet. Open a tool to return to it here.',
-                                '履歴はまだありません。ツールを開くとここに表示されます。',
-                              ),
-                              style: TextStyle(
-                                color: t.textSecondary,
-                                height: 1.5,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final id in recent)
-                          ActionChip(
-                            avatar: Icon(iconFor(toolById[id]!.icon), size: 16),
-                            label: Text(controller.t(toolById[id]!.titleKey)),
-                            onPressed: () => controller.openTool(id),
-                          ),
-                      ],
-                    ),
-                  const SizedBox(height: 28),
-                  const Divider(),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Text(
-                        _t(
-                          '独立 Flutter 实验版本',
-                          'Independent Flutter preview',
-                          '独立した Flutter プレビュー',
-                        ),
-                        style: TextStyle(color: t.textSecondary, fontSize: 12),
-                      ),
-                      const Spacer(),
-                      TextButton(
-                        onPressed: () => controller.openSettings('about'),
-                        child: Text(controller.t('settings.category.about')),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
+                        ]))),
+            const SizedBox(height: 22),
+          ],
+          Text(_t('全部工具', 'All tools', 'すべてのツール'),
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 12),
+          Wrap(spacing: gap, runSpacing: gap, children: [
+            for (final group in controller.settings.customGroups)
+              if (group.toolIds.any((id) =>
+                  toolById.containsKey(id) &&
+                  id != 'mootool' &&
+                  !hidden.contains(id)))
+                SizedBox(
+                    width: width,
+                    child: _group(
+                        context,
+                        group.name,
+                        group.toolIds.where((id) =>
+                            toolById.containsKey(id) &&
+                            id != 'mootool' &&
+                            !hidden.contains(id)))),
+            for (final group in toolGroups)
+              if (group.toolIds.any((id) => !hidden.contains(id)))
+                SizedBox(
+                    width: width,
+                    child: _group(context, controller.t(group.titleKey),
+                        group.toolIds.where((id) => !hidden.contains(id)))),
+          ]),
+          const SizedBox(height: 18),
+          Text('MooTool  ·  v${Product.version}',
+              style: TextStyle(fontSize: 11, color: t.textSecondary)),
+        ]),
+      );
+    });
   }
 
-  Widget _heading(BuildContext context, String title, String subtitle) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleLarge
-                ?.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            subtitle,
-            style: TextStyle(
-              color: tokensOf(context).textSecondary,
-              fontSize: 12,
-            ),
-          ),
-        ],
-      );
+  Widget _group(BuildContext context, String title, Iterable<String> ids) {
+    final t = tokensOf(context);
+    return QuietPanel(
+        child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
+                    child: Text(title,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: t.textSecondary))),
+                for (final id in ids)
+                  Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => controller.openTool(id),
+                        child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 9),
+                            child: Row(children: [
+                              Icon(iconFor(toolById[id]!.icon),
+                                  size: 17, color: t.accent),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                  child: Text(
+                                      controller.t(toolById[id]!.titleKey))),
+                              Icon(Icons.arrow_forward_ios,
+                                  size: 12, color: t.textSecondary),
+                            ])),
+                      )),
+              ],
+            )));
+  }
 }

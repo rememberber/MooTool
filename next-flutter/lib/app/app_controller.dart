@@ -101,6 +101,7 @@ class JsonSession {
   JsonFormatOptions formatOptions;
   bool wrap = true;
   bool inspectorOpen = true;
+  bool vaultOpen = false;
   bool findOpen = false;
   bool historyOpen = false;
   bool pathPickerOpen = false;
@@ -114,6 +115,9 @@ class JsonSession {
   String conversionInput = '';
   String outputTitle = '';
   String outputBody = '';
+  String? previewSource;
+  String? previewDocumentId;
+  int? previewRevision;
   double vaultWidth = 220;
   double inspectorWidth = 280;
   String? documentId;
@@ -129,6 +133,7 @@ class JsonSession {
         'formatOptions': formatOptions.toJson(),
         'wrap': wrap,
         'inspectorOpen': inspectorOpen,
+        'vaultOpen': vaultOpen,
         'findOpen': findOpen,
         'jsonPath': jsonPath,
         'className': className,
@@ -153,6 +158,7 @@ class JsonSession {
         Map<String, Object?>.from(json['formatOptions'] as Map? ?? {}));
     wrap = json['wrap'] as bool? ?? true;
     inspectorOpen = json['inspectorOpen'] as bool? ?? true;
+    vaultOpen = json['vaultOpen'] as bool? ?? false;
     findOpen = json['findOpen'] as bool? ?? false;
     jsonPath = json['jsonPath'] as String? ?? r'$';
     className = json['className'] as String? ?? 'Root';
@@ -724,9 +730,68 @@ class AppController extends ChangeNotifier {
         _recordHistory('compress', next);
       });
 
+  /// User-approved Field visual: transform into a local preview, preserving
+  /// the input until an explicit apply. Source guards are never persisted.
+  void previewJson({bool compact = false, bool advanced = false}) {
+    try {
+      final source = json.document.text;
+      final next = compact
+          ? jsonEngine.compress(source)
+          : advanced
+              ? jsonEngine.formatAdvanced(source, json.formatOptions)
+              : jsonEngine.format(source, spaces: json.formatOptions.spaces);
+      json.outputTitle =
+          compact ? t('json.action.compress') : t('json.action.format');
+      json.outputBody = next;
+      json.previewSource = source;
+      json.previewDocumentId = json.documentId;
+      json.previewRevision = json.document.revision;
+      json.notice = jsonEngine.validate(next).message;
+    } catch (error) {
+      json.notice = error.toString();
+      // Preserve existing preview as read-only, but never let a previous
+      // successful result silently overwrite invalid/new input.
+      json.previewSource = null;
+      json.previewRevision = null;
+      json.previewDocumentId = null;
+    }
+    notifyListeners();
+  }
+
+  bool get canApplyJsonPreview =>
+      json.previewSource != null &&
+      json.previewDocumentId == json.documentId &&
+      json.previewRevision == json.document.revision &&
+      json.previewSource == json.document.text;
+
+  void applyJsonPreview() {
+    if (!canApplyJsonPreview) return;
+    final value = json.outputBody;
+    json.document.apply(value, selectionStart: 0, selectionEnd: 0);
+    json.notice = jsonEngine.validate(value).message;
+    _recordHistory('preview', value);
+    json.previewSource = null;
+    json.previewRevision = null;
+    json.previewDocumentId = null;
+    json.outputBody = '';
+    scheduleSave();
+    notifyListeners();
+  }
+
+  void clearJsonPreview() {
+    json.previewSource = null;
+    json.previewDocumentId = null;
+    json.previewRevision = null;
+    json.outputBody = '';
+    notifyListeners();
+  }
+
   void convertJson(String title, String Function(String input) convert,
           {String? source}) =>
       runJson(() {
+        json.previewSource = null;
+        json.previewDocumentId = null;
+        json.previewRevision = null;
         json.outputTitle = title;
         json.outputBody = convert(source ?? json.document.text);
       });
@@ -751,6 +816,9 @@ class AppController extends ChangeNotifier {
   void restoreHistory(HistoryRecord record) {
     if (record.toolId == 'json') {
       json.document.apply(record.input);
+      json.previewSource = null;
+      json.previewDocumentId = null;
+      json.previewRevision = null;
       json.outputBody = record.output;
       json.historyOpen = false;
     } else {

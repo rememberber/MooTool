@@ -8,6 +8,9 @@ import '../../app/app_controller.dart';
 import '../../core/editor/find_replace.dart';
 import '../../core/storage/document_vault.dart';
 import '../../design/theme.dart';
+import '../../design/quiet_canvas.dart';
+import '../../design/surfaces.dart';
+import '../../design/studio.dart';
 import '../../design/widgets.dart';
 import 'json_engine.dart';
 
@@ -50,7 +53,7 @@ class JsonToolPage extends StatelessWidget {
             return null;
           }),
           _FormatIntent: CallbackAction<_FormatIntent>(onInvoke: (_) {
-            controller.formatJson();
+            controller.previewJson();
             return null;
           }),
         },
@@ -59,37 +62,61 @@ class JsonToolPage extends StatelessWidget {
             _toolbar(context, tokens),
             if (session.findOpen) _findBar(tokens),
             Expanded(
-              child: Row(
-                children: [
-                  if (!compact || session.inspectorOpen == false)
-                    SizedBox(
-                      width: session.vaultWidth.clamp(180.0, 320.0).toDouble(),
-                      child: _vault(tokens, compact),
-                    ),
-                  Expanded(
-                    child: MooCodeEditor(
-                      document: session.document,
-                      wrap: session.wrap,
-                      fontSize: controller.settings.editorFontSize,
-                      onChanged: (value) {
-                        session.notice =
-                            controller.jsonEngine.validate(value).message;
-                        controller.scheduleSave();
-                        controller.refresh();
-                      },
-                    ),
-                  ),
-                  if (!compact && session.inspectorOpen)
-                    SizedBox(
-                        width: session.inspectorWidth
-                            .clamp(240.0, 360.0)
-                            .toDouble(),
-                        child: _inspector(tokens)),
-                ],
-              ),
+              child: LayoutBuilder(builder: (context, c) {
+                final result = session.outputBody.isNotEmpty;
+                final showVault = session.vaultOpen && c.maxWidth >= 850;
+                final showInspector =
+                    session.inspectorOpen && !result && c.maxWidth >= 1030;
+                final editor = MooCodeEditor(
+                  key: const ValueKey('json-source-editor'),
+                  document: session.document,
+                  motif: QuietMotif.sprig,
+                  wrap: session.wrap,
+                  fontSize: controller.settings.editorFontSize,
+                  onChanged: (value) {
+                    session.notice =
+                        controller.jsonEngine.validate(value).message;
+                    controller.scheduleSave();
+                    controller.refresh();
+                  },
+                );
+                return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showVault) ...[
+                        SizedBox(
+                            width: session.vaultWidth
+                                .clamp(180.0, 260.0)
+                                .toDouble(),
+                            child: QuietPanel(child: _vault(tokens, compact))),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(child: LayoutBuilder(builder: (context, inner) {
+                        if (!result) return editor;
+                        return inner.maxWidth >= 700
+                            ? Row(children: [
+                                Expanded(child: editor),
+                                const SizedBox(width: 12),
+                                Expanded(child: _output(tokens))
+                              ])
+                            : Column(children: [
+                                Expanded(child: editor),
+                                const SizedBox(height: 10),
+                                Expanded(child: _output(tokens))
+                              ]);
+                      })),
+                      if (showInspector) ...[
+                        const SizedBox(width: 10),
+                        SizedBox(
+                            width: session.inspectorWidth
+                                .clamp(240.0, 320.0)
+                                .toDouble(),
+                            child: QuietPanel(child: _inspector(tokens))),
+                      ],
+                    ]);
+              }),
             ),
             _status(tokens),
-            if (session.outputBody.isNotEmpty) _output(tokens),
             if (session.pathPickerOpen) _pathPicker(tokens),
             if (session.historyOpen) _history(tokens),
           ],
@@ -100,67 +127,131 @@ class JsonToolPage extends StatelessWidget {
 
   Widget _toolbar(BuildContext context, tokens) {
     final session = controller.json;
-    return Material(
-      color: tokens.toolbar,
+    final language = controller.settings.language;
+    String local(String zh, String en, String ja) =>
+        studioText(language, zh, en, ja);
+    void pane(bool vault) {
+      if (MediaQuery.sizeOf(context).width < 1030 ||
+          (!vault && session.outputBody.isNotEmpty)) {
+        showDialog<void>(
+            context: context,
+            builder: (ctx) => Dialog(
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24)),
+                  child: SizedBox(
+                      width: 360,
+                      height: 500,
+                      child: AnimatedBuilder(
+                          animation: controller,
+                          builder: (context, _) => vault
+                              ? _vault(tokens, true)
+                              : _inspector(tokens))),
+                ));
+      } else {
+        if (vault) {
+          session.vaultOpen = !session.vaultOpen;
+        } else {
+          session.inspectorOpen = !session.inspectorOpen;
+        }
+        controller.scheduleSave();
+        controller.refresh();
+      }
+    }
+
+    return FrostSurface(
+        child: Material(
+      color: appearanceOf(context).frostedSurfaces
+          ? tokens.toolbar.withValues(alpha: .85)
+          : tokens.toolbar,
+      borderRadius: BorderRadius.circular(16),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            CompactButton(
-                label: controller.t('json.action.format'),
-                icon: Icons.auto_fix_high,
-                primary: true,
-                onPressed: () => controller.formatJson()),
-            CompactButton(
-                label: controller.t('json.action.compress'),
-                icon: Icons.compress,
-                onPressed: controller.compressJson),
-            CompactButton(
-                label: session.wrap
-                    ? controller.t('json.action.wrap')
-                    : controller.t('json.action.nowrap'),
-                onPressed: () {
-                  session.wrap = !session.wrap;
-                  controller.refresh();
-                }),
-            CompactButton(
-                label: controller.t('json.action.copy'),
-                onPressed: () => controller.copyJson()),
-            CompactButton(
-                label: controller.t('json.action.find'),
-                icon: Icons.search,
-                onPressed: () {
-                  session.findOpen = !session.findOpen;
-                  controller.refresh();
-                }),
-            CompactButton(
-                label: controller.t('json.action.import'),
-                onPressed: () => _import()),
-            CompactButton(
-                label: controller.t('json.action.export'),
-                onPressed: () => _export()),
-            CompactButton(
-                label: controller.t('json.action.history'),
-                onPressed: () {
-                  session.historyOpen = !session.historyOpen;
-                  controller.refresh();
-                }),
-            CompactButton(
-                label: controller.t('json.action.more'),
-                onPressed: () {
-                  session.inspectorOpen = !session.inspectorOpen;
-                  controller.refresh();
-                }),
-            CompactButton(
-                label: controller.t('json.action.clear'),
-                onPressed: controller.clearJson),
-          ],
-        ),
-      ),
-    );
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('JSON',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(width: 8),
+              CompactButton(
+                  label: controller.t('json.action.format'),
+                  icon: Icons.auto_fix_high,
+                  primary: !controller.canApplyJsonPreview,
+                  onPressed: () => controller.previewJson()),
+              CompactButton(
+                  label: controller.t('json.action.compress'),
+                  icon: Icons.compress,
+                  onPressed: () => controller.previewJson(compact: true)),
+              CompactButton(
+                  label: controller.t('json.action.find'),
+                  icon: Icons.search,
+                  onPressed: () {
+                    session.findOpen = !session.findOpen;
+                    controller.refresh();
+                  }),
+              CompactButton(
+                  label: local('文档库', 'Library', 'ライブラリ'),
+                  icon: Icons.folder_outlined,
+                  onPressed: () => pane(true)),
+              CompactButton(
+                  label: local('检查器', 'Inspector', 'インスペクタ'),
+                  icon: Icons.view_sidebar_outlined,
+                  onPressed: () => pane(false)),
+              PopupMenuButton<String>(
+                tooltip: controller.t('json.action.more'),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+                icon: const Icon(Icons.more_horiz),
+                onSelected: (action) {
+                  switch (action) {
+                    case 'copy':
+                      controller.copyJson();
+                      break;
+                    case 'import':
+                      _import();
+                      break;
+                    case 'export':
+                      _export();
+                      break;
+                    case 'history':
+                      session.historyOpen = !session.historyOpen;
+                      controller.refresh();
+                      break;
+                    case 'wrap':
+                      session.wrap = !session.wrap;
+                      controller.scheduleSave();
+                      controller.refresh();
+                      break;
+                    case 'clear':
+                      controller.clearJson();
+                      controller.clearJsonPreview();
+                      break;
+                  }
+                },
+                itemBuilder: (_) => [
+                  for (final item in [
+                    ('copy', controller.t('json.action.copy')),
+                    ('import', controller.t('json.action.import')),
+                    ('export', controller.t('json.action.export')),
+                    ('history', controller.t('json.action.history')),
+                    (
+                      'wrap',
+                      controller.t(session.wrap
+                          ? 'json.action.wrap'
+                          : 'json.action.nowrap')
+                    ),
+                    ('clear', controller.t('json.action.clear')),
+                  ])
+                    PopupMenuItem(value: item.$1, child: Text(item.$2)),
+                ],
+              ),
+            ],
+          )),
+    ));
   }
 
   Widget _findBar(tokens) {
@@ -420,7 +511,7 @@ class JsonToolPage extends StatelessWidget {
           CompactButton(
               label: controller.t('json.format.apply'),
               primary: true,
-              onPressed: () => controller.formatJson(advanced: true)),
+              onPressed: () => controller.previewJson(advanced: true)),
           const SizedBox(height: 16),
           Text(controller.t('json.panel.convert'),
               style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -535,30 +626,97 @@ class JsonToolPage extends StatelessWidget {
   }
 
   Widget _output(tokens) {
-    return Material(
-      color: tokens.surface,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 180),
-        child: Column(children: [
-          ListTile(
-            dense: true,
-            title: Text(controller.json.outputTitle),
-            trailing: IconButton(
-                icon: const Icon(Icons.close, size: 16),
-                onPressed: () {
-                  controller.json.outputBody = '';
-                  controller.refresh();
-                }),
-          ),
+    final session = controller.json;
+    final language = controller.settings.language;
+    String local(String zh, String en, String ja) =>
+        studioText(language, zh, en, ja);
+    return QuietPanel(
+        motif: QuietMotif.moth,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(session.outputTitle,
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                    CompactButton(
+                        label: local('复制结果', 'Copy result', '結果をコピー'),
+                        icon: Icons.copy_outlined,
+                        onPressed: () => Clipboard.setData(
+                            ClipboardData(text: session.outputBody))),
+                    if (session.previewSource != null ||
+                        controller.canApplyJsonPreview)
+                      CompactButton(
+                          label: local('应用到原文', 'Apply to input', '入力に適用'),
+                          icon: Icons.check,
+                          primary: true,
+                          onPressed: controller.canApplyJsonPreview
+                              ? controller.applyJsonPreview
+                              : null),
+                    IconButton(
+                        tooltip: controller.t('common.close'),
+                        icon: const Icon(Icons.close, size: 16),
+                        onPressed: controller.clearJsonPreview),
+                  ])),
+          const Divider(),
           Expanded(
               child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(12),
-                  child: SelectableText(controller.json.outputBody,
-                      style: const TextStyle(
-                          fontFamily: 'monospace', fontSize: 12)))),
-        ]),
-      ),
-    );
+                  padding: const EdgeInsets.all(14),
+                  child: SelectableText.rich(
+                      _outputSyntax(tokens, session.outputBody),
+                      style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: controller.settings.editorFontSize,
+                          height: 1.5,
+                          color: tokens.textPrimary)))),
+          Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(
+                  local('输出预览 · 原文保持不变', 'Result preview · input unchanged',
+                      '結果プレビュー · 入力は変更されません'),
+                  style: TextStyle(fontSize: 11, color: tokens.textSecondary))),
+        ]));
+  }
+
+  TextSpan _outputSyntax(MooTokens tokens, String value) {
+    final session = controller.json;
+    if (value.length > 64 * 1024 ||
+        (session.outputTitle != controller.t('json.action.format') &&
+            session.outputTitle != controller.t('json.action.compress'))) {
+      return TextSpan(text: value);
+    }
+    final dark = tokens.surface.computeLuminance() < .45;
+    final pattern =
+        RegExp(r'"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?');
+    final spans = <TextSpan>[];
+    var start = 0;
+    for (final match in pattern.allMatches(value)) {
+      if (spans.length > 8_000) return TextSpan(text: value);
+      if (match.start > start)
+        spans.add(TextSpan(text: value.substring(start, match.start)));
+      final token = match.group(0)!;
+      var cursor = match.end;
+      while (cursor < value.length &&
+          const [9, 10, 13, 32].contains(value.codeUnitAt(cursor))) {
+        cursor++;
+      }
+      final key = token.startsWith('"') &&
+          cursor < value.length &&
+          value[cursor] == ':';
+      final color = key
+          ? (dark ? const Color(0xFFCBD8EE) : const Color(0xFF284D70))
+          : token.startsWith('"')
+              ? (dark ? const Color(0xFFB6DDA9) : const Color(0xFF376340))
+              : tokens.accent;
+      spans.add(TextSpan(text: token, style: TextStyle(color: color)));
+      start = match.end;
+    }
+    if (start < value.length) spans.add(TextSpan(text: value.substring(start)));
+    return TextSpan(children: spans);
   }
 
   Widget _pathPicker(tokens) {

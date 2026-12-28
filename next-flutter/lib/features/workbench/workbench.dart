@@ -8,6 +8,7 @@ import '../../app/app_controller.dart';
 import '../../app/settings.dart';
 import '../../app/tool_registry.dart';
 import '../../design/theme.dart';
+import '../../design/surfaces.dart';
 import '../../design/widgets.dart';
 import '../hardware/hardware_page.dart';
 import '../home/studio_home.dart';
@@ -90,18 +91,32 @@ class _WorkbenchState extends State<Workbench> {
                   return Stack(
                     fit: StackFit.expand,
                     children: [
+                      const QuietBackdrop(),
                       Offstage(
                         offstage: settings,
                         child: ExcludeFocus(
                           excluding: settings || search,
-                          child: Row(
-                            children: [
-                              _sidebar(context, tokens, compact),
-                              if (controller.settings.showSidebarDivider)
-                                VerticalDivider(width: 1, color: tokens.border),
-                              Expanded(child: _workspace(tokens)),
-                            ],
-                          ),
+                          child: Column(children: [
+                            _topHeader(context, tokens),
+                            Expanded(
+                                child: Row(
+                              children: [
+                                if (controller.settings.showToolSidebar)
+                                  _sidebar(context, tokens, compact),
+                                if (controller.settings.showToolSidebar &&
+                                    controller.settings.showSidebarDivider)
+                                  VerticalDivider(
+                                      width: 1, color: tokens.border),
+                                Expanded(
+                                    key: const ValueKey('persistent-workspace'),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          12, 10, 12, 10),
+                                      child: _workspace(tokens),
+                                    )),
+                              ],
+                            )),
+                          ]),
                         ),
                       ),
                       if (settings)
@@ -135,6 +150,128 @@ class _WorkbenchState extends State<Workbench> {
         ),
       ),
     );
+  }
+
+  Widget _topHeader(BuildContext context, MooTokens t) {
+    final language = controller.settings.language;
+    String local(String zh, String en, String ja) =>
+        studioText(language, zh, en, ja);
+    final set = <String>{
+      'mootool',
+      'json',
+      'quickNote',
+      controller.activeToolId
+    };
+    final hidden = controller.settings.hiddenNavigationToolIds.toSet();
+    final ids = set
+        .where((id) =>
+            toolById.containsKey(id) &&
+            (id == controller.activeToolId || !hidden.contains(id)))
+        .toList();
+    final frosted = appearanceOf(context).frostedSurfaces;
+    return FrostSurface(
+        child: Material(
+      color: frosted ? t.toolbar.withValues(alpha: .81) : t.toolbar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(children: [
+          Image.asset('assets/brand/mootool-logo.png', width: 28, height: 28),
+          const SizedBox(width: 7),
+          if (MediaQuery.sizeOf(context).width >= 620)
+            Text('MooTool',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(width: 12),
+          Expanded(
+              child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    for (final id in ids)
+                      Padding(
+                          padding: const EdgeInsets.only(right: 5),
+                          child: _toolPill(context, t, toolById[id]!))
+                  ]))),
+          const SizedBox(width: 6),
+          IconButton(
+              tooltip: local('工具舱 · 搜索', 'Tool deck · search', 'ツールデッキ・検索'),
+              onPressed: controller.openSearch,
+              icon: Icon(Icons.grid_view_rounded, color: t.accent, size: 20)),
+          IconButton(
+              tooltip: controller.settings.showToolSidebar
+                  ? local('隐藏工具侧栏', 'Hide tool sidebar', 'ツールバーを非表示')
+                  : local('显示工具侧栏', 'Show tool sidebar', 'ツールバーを表示'),
+              onPressed: () {
+                controller.settings.showToolSidebar =
+                    !controller.settings.showToolSidebar;
+                controller.scheduleSave();
+                controller.refresh();
+              },
+              icon: Icon(Icons.view_sidebar_outlined,
+                  color: controller.settings.showToolSidebar
+                      ? t.accent
+                      : t.textSecondary,
+                  size: 20)),
+          IconButton(
+              tooltip: controller.t('app.nav.settings'),
+              onPressed: controller.openSettings,
+              icon: Icon(Icons.settings_outlined,
+                  color: t.textSecondary, size: 20)),
+        ]),
+      ),
+    ));
+  }
+
+  Widget _toolPill(BuildContext context, MooTokens t, ToolDefinition tool) {
+    final active = controller.activeToolId == tool.id;
+    final label = controller.t(tool.titleKey);
+    final detached = controller.detachedToolIds.contains(tool.id);
+    return Tooltip(
+        message: label,
+        child: Semantics(
+            selected: active,
+            button: true,
+            label: label,
+            child: Material(
+              color: active
+                  ? t.surface.withValues(alpha: .92)
+                  : Colors.transparent,
+              shape: StadiumBorder(
+                  side: BorderSide(
+                      color: active ? t.border : Colors.transparent)),
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: () => controller.openTool(tool.id),
+                onLongPress: tool.id == 'mootool'
+                    ? null
+                    : () {
+                        if (detached) {
+                          controller.dockTool(tool.id);
+                        } else {
+                          controller.detachTool(tool.id);
+                        }
+                      },
+                child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(_iconFor(tool.icon),
+                          size: 16, color: active ? t.accent : t.textSecondary),
+                      const SizedBox(width: 7),
+                      Text(label,
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: active ? t.textPrimary : t.textSecondary,
+                              fontWeight:
+                                  active ? FontWeight.w600 : FontWeight.w400)),
+                      if (detached) ...[
+                        const SizedBox(width: 5),
+                        const Icon(Icons.open_in_new, size: 12)
+                      ],
+                    ])),
+              ),
+            )));
   }
 
   Widget _sidebar(BuildContext context, MooTokens tokens, bool collapsed) {
