@@ -64,7 +64,7 @@ class SnapshotBackup {
 
   static Future<void> _mode(File file) async {
     if (!Platform.isWindows) {
-      final result = await Process.run('chmod', ['600', file.path]);
+      final result = await Process.run('/bin/chmod', ['600', file.path]);
       if (result.exitCode != 0)
         throw const FormatException('Cannot protect backup file');
     }

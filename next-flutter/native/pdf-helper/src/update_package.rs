@@ -123,6 +123,12 @@ fn unzip(mut file: File, root: &Path, c: &Cancel) -> Result<PathBuf, String> {
     if zip.is_empty() || zip.len() > MAX_ENTRIES {
         return Err("Archive entry count exceeds limits".into());
     }
+    // Require full local/central header consistency and reject overlaps,
+    // duplicate or unlisted local entries before any extraction. The parser's
+    // default by_index methods do not enforce this automatically.
+    zip.validate_header_consistency()
+        .map_err(|_| "Inconsistent ZIP headers")?;
+    c.check()?;
     // First validate the entire directory, including implicit directories,
     // before creating files. Case-folded NFC collisions are rejected.
     let mut actual = BTreeSet::new();
@@ -502,6 +508,28 @@ mod tests {
                 .join("Contents/Frameworks/App.framework/Versions/Current")
                 .exists()
         );
+    }
+    #[test]
+    fn rejects_local_central_header_differential() {
+        let input = tempfile::tempdir().unwrap();
+        let archive = input.path().join("fixture.zip");
+        let name = format!("{APP}/Contents/Resources/safe.txt");
+        let mut writer = zip::ZipWriter::new(File::create(&archive).unwrap());
+        writer
+            .start_file(&name, SimpleFileOptions::default().unix_permissions(0o644))
+            .unwrap();
+        writer.write_all(b"synthetic").unwrap();
+        writer.finish().unwrap();
+        let mut bytes = fs::read(&archive).unwrap();
+        let at = bytes
+            .windows(name.len())
+            .position(|b| b == name.as_bytes())
+            .unwrap();
+        bytes[at + name.len() - 8] = b'x';
+        fs::write(&archive, bytes).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        assert!(unzip(File::open(archive).unwrap(), out.path(), &Cancel::default()).is_err());
+        assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
     }
     #[test]
     #[ignore = "Uses actual isolated ARM/X64 Flutter release zip fixture"]

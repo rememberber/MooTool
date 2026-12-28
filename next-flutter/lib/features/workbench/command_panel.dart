@@ -78,210 +78,230 @@ class _CommandPanelState extends State<CommandPanel> {
   Widget build(BuildContext context) {
     final t = tokensOf(context);
     final hits = _hits;
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: ModalBarrier(
-            color: Colors.black.withValues(alpha: .35),
-            dismissible: true,
-            semanticsLabel: widget.controller.t('common.close'),
-            onDismiss: widget.controller.closeOverlays,
-          ),
-        ),
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 570, maxHeight: 470),
-              child: FrostSurface(
-                  radius: 24,
-                  sigma: 18,
-                  child: Material(
-                    color: appearanceOf(context).frostedSurfaces
-                        ? t.surface.withValues(alpha: .88)
-                        : t.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      side: BorderSide(color: t.border),
-                    ),
-                    elevation: 6,
-                    shadowColor: Colors.black.withValues(alpha: .25),
-                    clipBehavior: Clip.antiAlias,
-                    child: FocusScope(
-                      autofocus: true,
-                      child: CallbackShortcuts(
-                        bindings: {
-                          const SingleActivator(LogicalKeyboardKey.arrowUp):
-                              () => _move(-1),
-                          const SingleActivator(LogicalKeyboardKey.arrowDown):
-                              () => _move(1),
-                          const SingleActivator(LogicalKeyboardKey.escape):
-                              widget.controller.closeOverlays,
-                        },
-                        child: Column(
-                          children: [
-                            Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(18, 16, 18, 0),
-                                child: Row(children: [
-                                  Icon(Icons.grid_view_rounded,
-                                      color: t.accent, size: 24),
-                                  const SizedBox(width: 10),
-                                  Text(_t('工具舱', 'Tool deck', 'ツールデッキ'),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleLarge
-                                          ?.copyWith(
-                                              fontWeight: FontWeight.w600)),
-                                  const Spacer(),
-                                  Text('MooTool',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: t.textSecondary)),
-                                ])),
-                            Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: TextField(
-                                controller: _text,
-                                focusNode: _focus,
-                                autofocus: true,
-                                decoration: InputDecoration(
-                                  prefixIcon: const Icon(Icons.search),
-                                  hintText: widget.controller.t(
-                                    'app.search.placeholder',
-                                  ),
-                                  suffixIcon: IconButton(
-                                    tooltip:
-                                        widget.controller.t('common.close'),
-                                    onPressed: widget.controller.closeOverlays,
-                                    icon: const Icon(Icons.close),
+    return Semantics(
+        scopesRoute: true,
+        explicitChildNodes: true,
+        namesRoute: true,
+        label: _t('工具舱', 'Tool deck', 'ツールデッキ'),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: ModalBarrier(
+                color: Colors.black.withValues(alpha: .35),
+                dismissible: true,
+                semanticsLabel: widget.controller.t('common.close'),
+                onDismiss: widget.controller.closeOverlays,
+              ),
+            ),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(maxWidth: 570, maxHeight: 470),
+                  child: FrostSurface(
+                      radius: 24,
+                      sigma: 18,
+                      child: Material(
+                        color: appearanceOf(context).frostedSurfaces
+                            ? t.surface.withValues(alpha: .88)
+                            : t.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          side: BorderSide(color: t.border),
+                        ),
+                        elevation: 6,
+                        shadowColor: Colors.black.withValues(alpha: .25),
+                        clipBehavior: Clip.antiAlias,
+                        child: FocusScope(
+                          autofocus: true,
+                          child: CallbackShortcuts(
+                            bindings: {
+                              const SingleActivator(LogicalKeyboardKey.arrowUp):
+                                  () => _move(-1),
+                              const SingleActivator(
+                                  LogicalKeyboardKey.arrowDown): () => _move(1),
+                              const SingleActivator(LogicalKeyboardKey.escape):
+                                  widget.controller.closeOverlays,
+                            },
+                            child: Column(
+                              children: [
+                                Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        18, 16, 18, 0),
+                                    child: Row(children: [
+                                      Icon(Icons.grid_view_rounded,
+                                          color: t.accent, size: 24),
+                                      const SizedBox(width: 10),
+                                      Text(_t('工具舱', 'Tool deck', 'ツールデッキ'),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleLarge
+                                              ?.copyWith(
+                                                  fontWeight: FontWeight.w600)),
+                                      const Spacer(),
+                                      Text('MooTool',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: t.textSecondary)),
+                                    ])),
+                                Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: TextField(
+                                    controller: _text,
+                                    focusNode: _focus,
+                                    autofocus: true,
+                                    decoration: InputDecoration(
+                                      prefixIcon: const Icon(Icons.search),
+                                      hintText: widget.controller.t(
+                                        'app.search.placeholder',
+                                      ),
+                                      suffixIcon: IconButton(
+                                        tooltip:
+                                            widget.controller.t('common.close'),
+                                        onPressed:
+                                            widget.controller.closeOverlays,
+                                        icon: const Icon(Icons.close),
+                                      ),
+                                    ),
+                                    onChanged: (_) =>
+                                        setState(() => _index = 0),
+                                    onSubmitted: (_) => _choose(),
                                   ),
                                 ),
-                                onChanged: (_) => setState(() => _index = 0),
-                                onSubmitted: (_) => _choose(),
-                              ),
-                            ),
-                            const Divider(),
-                            Expanded(
-                              child: hits.isEmpty
-                                  ? StudioEmpty(
-                                      icon: Icons.search_off,
-                                      title: widget.controller.t(
-                                        'app.search.empty',
-                                      ),
-                                      detail: _t(
-                                        '试试工具名称、缩写或关键词。',
-                                        'Try a name, abbreviation, or keyword.',
-                                        '名前や略語、キーワードで検索してください。',
-                                      ),
-                                    )
-                                  : ListView.builder(
-                                      controller: _list,
-                                      itemExtent: 54,
-                                      itemCount: hits.length,
-                                      padding: const EdgeInsets.all(8),
-                                      itemBuilder: (context, i) {
-                                        final tool = hits[i];
-                                        final selected = i == _index;
-                                        return Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 2,
+                                const Divider(),
+                                Expanded(
+                                  child: hits.isEmpty
+                                      ? StudioEmpty(
+                                          icon: Icons.search_off,
+                                          title: widget.controller.t(
+                                            'app.search.empty',
                                           ),
-                                          child: Material(
-                                            color: selected
-                                                ? t.accent
-                                                    .withValues(alpha: .10)
-                                                : Colors.transparent,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            child: InkWell(
-                                              onTap: () => widget.controller
-                                                  .openTool(tool.id),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                8,
+                                          detail: _t(
+                                            '试试工具名称、缩写或关键词。',
+                                            'Try a name, abbreviation, or keyword.',
+                                            '名前や略語、キーワードで検索してください。',
+                                          ),
+                                        )
+                                      : ListView.builder(
+                                          controller: _list,
+                                          itemExtent: 54,
+                                          itemCount: hits.length,
+                                          padding: const EdgeInsets.all(8),
+                                          itemBuilder: (context, i) {
+                                            final tool = hits[i];
+                                            final selected = i == _index;
+                                            return Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 2,
                                               ),
-                                              child: Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 12,
-                                                ),
-                                                child: Row(
-                                                  children: [
-                                                    Icon(
-                                                      widget.iconFor(tool.icon),
-                                                      color: selected
-                                                          ? t.accent
-                                                          : t.textSecondary,
-                                                      size: 19,
+                                              child: Semantics(
+                                                selected: selected,
+                                                button: true,
+                                                child: Material(
+                                                  color: selected
+                                                      ? t.accent.withValues(
+                                                          alpha: .10)
+                                                      : Colors.transparent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                  child: InkWell(
+                                                    onTap: () => widget
+                                                        .controller
+                                                        .openTool(tool.id),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                      8,
                                                     ),
-                                                    const SizedBox(width: 12),
-                                                    Expanded(
-                                                      child: Text(
-                                                        widget.controller.t(
-                                                          tool.titleKey,
-                                                        ),
-                                                        style: TextStyle(
-                                                          fontWeight: selected
-                                                              ? FontWeight.w600
-                                                              : FontWeight.w400,
-                                                        ),
+                                                    child: Padding(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        horizontal: 12,
+                                                      ),
+                                                      child: Row(
+                                                        children: [
+                                                          Icon(
+                                                            widget.iconFor(
+                                                                tool.icon),
+                                                            color: selected
+                                                                ? t.accent
+                                                                : t.textSecondary,
+                                                            size: 19,
+                                                          ),
+                                                          const SizedBox(
+                                                              width: 12),
+                                                          Expanded(
+                                                            child: Text(
+                                                              widget.controller
+                                                                  .t(
+                                                                tool.titleKey,
+                                                              ),
+                                                              style: TextStyle(
+                                                                fontWeight: selected
+                                                                    ? FontWeight
+                                                                        .w600
+                                                                    : FontWeight
+                                                                        .w400,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          if (selected)
+                                                            Icon(
+                                                              Icons
+                                                                  .keyboard_return,
+                                                              size: 16,
+                                                              color: t.accent,
+                                                            ),
+                                                        ],
                                                       ),
                                                     ),
-                                                    if (selected)
-                                                      Icon(
-                                                        Icons.keyboard_return,
-                                                        size: 16,
-                                                        color: t.accent,
-                                                      ),
-                                                  ],
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                            ),
-                            const Divider(),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 12,
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    _t(
-                                      '↑ ↓ 选择    ↵ 打开',
-                                      '↑ ↓ Select    ↵ Open',
-                                      '↑ ↓ 選択    ↵ 開く',
-                                    ),
-                                    style: TextStyle(
-                                      color: t.textSecondary,
-                                      fontSize: 12,
-                                    ),
+                                            );
+                                          },
+                                        ),
+                                ),
+                                const Divider(),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 12,
                                   ),
-                                  const Spacer(),
-                                  Text(
-                                    'Esc',
-                                    style: TextStyle(
-                                      color: t.textSecondary,
-                                      fontSize: 12,
-                                    ),
+                                  child: Row(
+                                    children: [
+                                      Text(
+                                        _t(
+                                          '↑ ↓ 选择    ↵ 打开',
+                                          '↑ ↓ Select    ↵ Open',
+                                          '↑ ↓ 選択    ↵ 開く',
+                                        ),
+                                        style: TextStyle(
+                                          color: t.textSecondary,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Text(
+                                        'Esc',
+                                        style: TextStyle(
+                                          color: t.textSecondary,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
-                  )),
+                      )),
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
-    );
+          ],
+        ));
   }
 }

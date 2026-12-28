@@ -54,7 +54,7 @@ class AppPaths {
   }
 
   Future<void> ensure() async {
-    for (final directory in [
+    final directories = [
       dataRoot,
       cacheRoot,
       updatesDir,
@@ -66,17 +66,51 @@ class AppPaths {
       imagesDir,
       importsDir,
       migrationsDir,
-    ]) {
+    ];
+    Future<void> regular(Directory directory) async {
       final kind =
           await FileSystemEntity.type(directory.path, followLinks: false);
       if (kind != FileSystemEntityType.notFound &&
-          kind != FileSystemEntityType.directory)
+          kind != FileSystemEntityType.directory) {
         throw StateError('Local data directory is linked or not a directory');
-      await directory.create(recursive: true);
-      if (!Platform.isWindows) {
-        await Process.run('chmod', ['700', directory.path]);
+      }
+      if (kind == FileSystemEntityType.notFound)
+        await directory.create(recursive: true);
+      if (await FileSystemEntity.type(directory.path, followLinks: false) !=
+          FileSystemEntityType.directory)
+        throw StateError('Local data directory changed');
+    }
+
+    Future<void> protect(List<Directory> candidates) async {
+      if (Platform.isWindows) return;
+      final changed = <Directory>[];
+      for (final d in candidates) {
+        if ((await d.stat()).mode & 0xfff != 0x1c0) changed.add(d);
+      }
+      if (changed.isNotEmpty) {
+        // Use the system executable, never a PATH-provided program. One
+        // bounded invocation for sibling directories, zero for a warm profile.
+        final result = await Process.run(
+            '/bin/chmod', ['700', ...changed.map((d) => d.absolute.path)]);
+        if (result.exitCode != 0)
+          throw StateError('Cannot protect local data directories');
+      }
+      for (final d in candidates) {
+        if (await FileSystemEntity.type(d.path, followLinks: false) !=
+                FileSystemEntityType.directory ||
+            (await d.stat()).mode & 0xfff != 0x1c0)
+          throw StateError('Local directory permissions are unsafe');
       }
     }
+
+    // Tighten the profile root before creating or touching any descendants.
+    await regular(dataRoot);
+    await protect([dataRoot]);
+    final children = directories.skip(1).toList();
+    for (final directory in children) {
+      await regular(directory);
+    }
+    await protect(children);
   }
 
   Future<void> verifyIsolation() async {

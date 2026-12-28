@@ -53,9 +53,13 @@ Future<void> main(List<String> args) async {
 /// Start rendering immediately while the local workspace is being validated.
 /// Never expose raw filesystem paths or exception strings in the first-launch UI.
 class MooToolBoot extends StatefulWidget {
-  const MooToolBoot({super.key, required this.controller, this.trial});
+  const MooToolBoot(
+      {super.key, required this.controller, this.trial, this.onWorkbenchFrame});
   final AppController controller;
   final UpdateTrialClient? trial;
+
+  /// Optional isolated acceptance callback. Production main never supplies it.
+  final VoidCallback? onWorkbenchFrame;
   @override
   State<MooToolBoot> createState() => _MooToolBootState();
 }
@@ -63,6 +67,7 @@ class MooToolBoot extends StatefulWidget {
 class _MooToolBootState extends State<MooToolBoot> {
   late Future<void> _load;
   bool _trialScheduled = false;
+  bool _workbenchReported = false;
   @override
   void initState() {
     super.initState();
@@ -100,6 +105,12 @@ class _MooToolBootState extends State<MooToolBoot> {
             _trialScheduled = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _acceptTrial();
+            });
+          }
+          if (!_workbenchReported && widget.onWorkbenchFrame != null) {
+            _workbenchReported = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) widget.onWorkbenchFrame?.call();
             });
           }
           return MooToolApp(controller: widget.controller);
@@ -236,6 +247,26 @@ class MooToolApp extends StatelessWidget {
             quietTextures: controller.settings.quietTextures,
             frostedSurfaces: controller.settings.frostedSurfaces,
           ),
+          highContrastTheme: buildTheme(
+            brightness: Brightness.light,
+            uiFontSize: controller.settings.uiFontSize,
+            accent: _accent(controller.settings.accentColor),
+            style: controller.settings.interfaceStyle,
+            highContrast: true,
+          ),
+          highContrastDarkTheme: buildTheme(
+            brightness: Brightness.dark,
+            uiFontSize: controller.settings.uiFontSize,
+            accent: _accent(controller.settings.accentColor),
+            style: controller.settings.interfaceStyle,
+            highContrast: true,
+          ),
+          themeAnimationDuration: (WidgetsBinding.instance.platformDispatcher
+                      .accessibilityFeatures.disableAnimations ||
+                  WidgetsBinding.instance.platformDispatcher
+                      .accessibilityFeatures.reduceMotion)
+              ? Duration.zero
+              : const Duration(milliseconds: 160),
           themeMode: switch (controller.settings.theme) {
             ThemePreference.light => ThemeMode.light,
             ThemePreference.dark => ThemeMode.dark,
@@ -246,19 +277,30 @@ class MooToolApp extends StatelessWidget {
               : CallbackShortcuts(
                   bindings: {
                     const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-                        controller.openSearch,
+                        () {
+                      if (!controller.closePrompt) controller.openSearch();
+                    },
                     const SingleActivator(LogicalKeyboardKey.keyK,
-                        control: true): controller.openSearch,
+                        control: true): () {
+                      if (!controller.closePrompt) controller.openSearch();
+                    },
                   },
                   child: Stack(
                     children: [
                       Scaffold(
                         body: SafeArea(
-                            child: ExcludeFocus(
-                                excluding: controller.updateRestartBusy,
-                                child: AbsorbPointer(
-                                    absorbing: controller.updateRestartBusy,
-                                    child: Workbench(controller: controller)))),
+                            child: ExcludeSemantics(
+                                excluding: controller.updateRestartBusy ||
+                                    controller.closePrompt,
+                                child: ExcludeFocus(
+                                    excluding: controller.updateRestartBusy ||
+                                        controller.closePrompt,
+                                    child: AbsorbPointer(
+                                        absorbing:
+                                            controller.updateRestartBusy ||
+                                                controller.closePrompt,
+                                        child: Workbench(
+                                            controller: controller))))),
                       ),
                       if (controller.updateRestartBusy)
                         Positioned.fill(
@@ -302,70 +344,91 @@ class MooToolApp extends StatelessWidget {
                                           ))),
                                 )))),
                       if (controller.closePrompt)
-                        ColoredBox(
-                          color: const Color(0x66000000),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 420),
-                              child: Material(
-                                borderRadius: BorderRadius.circular(24),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        controller.t('settings.closeBehavior'),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 16,
+                        Semantics(
+                            scopesRoute: true,
+                            explicitChildNodes: true,
+                            namesRoute: true,
+                            label: controller.t('settings.closeBehavior'),
+                            child: FocusScope(
+                                autofocus: true,
+                                child: CallbackShortcuts(
+                                    bindings: {
+                                      const SingleActivator(
+                                              LogicalKeyboardKey.escape):
+                                          controller.cancelClosePrompt,
+                                    },
+                                    child: ColoredBox(
+                                      color: const Color(0x66000000),
+                                      child: Center(
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                              maxWidth: 420),
+                                          child: Material(
+                                            borderRadius:
+                                                BorderRadius.circular(24),
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(20),
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    controller.t(
+                                                        'settings.closeBehavior'),
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontSize: 16,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 8),
+                                                  Text(controller.t(
+                                                      'settings.close.askBody')),
+                                                  const SizedBox(height: 16),
+                                                  Wrap(
+                                                    spacing: 8,
+                                                    children: [
+                                                      TextButton(
+                                                        autofocus: true,
+                                                        onPressed: controller
+                                                            .cancelClosePrompt,
+                                                        child: Text(
+                                                          controller.t(
+                                                              'common.cancel'),
+                                                        ),
+                                                      ),
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            controller
+                                                                .confirmClose(
+                                                          CloseDecision.hide,
+                                                        ),
+                                                        child: Text(
+                                                          controller.t(
+                                                              'settings.close.hide'),
+                                                        ),
+                                                      ),
+                                                      FilledButton(
+                                                        onPressed: () =>
+                                                            controller
+                                                                .confirmClose(
+                                                          CloseDecision.quit,
+                                                        ),
+                                                        child: Text(
+                                                          controller.t(
+                                                              'settings.close.quit'),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                      const SizedBox(height: 8),
-                                      Text(controller
-                                          .t('settings.close.askBody')),
-                                      const SizedBox(height: 16),
-                                      Wrap(
-                                        spacing: 8,
-                                        children: [
-                                          TextButton(
-                                            onPressed:
-                                                controller.cancelClosePrompt,
-                                            child: Text(
-                                              controller.t('common.cancel'),
-                                            ),
-                                          ),
-                                          TextButton(
-                                            onPressed: () =>
-                                                controller.confirmClose(
-                                              CloseDecision.hide,
-                                            ),
-                                            child: Text(
-                                              controller
-                                                  .t('settings.close.hide'),
-                                            ),
-                                          ),
-                                          FilledButton(
-                                            onPressed: () =>
-                                                controller.confirmClose(
-                                              CloseDecision.quit,
-                                            ),
-                                            child: Text(
-                                              controller
-                                                  .t('settings.close.quit'),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                                    )))),
                     ],
                   ),
                 ),
@@ -383,11 +446,12 @@ class _TrialWorkbench extends StatelessWidget {
     final lang = controller.settings.language;
     return Stack(children: [
       Positioned.fill(
-          child: ExcludeFocus(
-              child: AbsorbPointer(
-                  child: Scaffold(
-                      body: SafeArea(
-                          child: Workbench(controller: controller)))))),
+          child: ExcludeSemantics(
+              child: ExcludeFocus(
+                  child: AbsorbPointer(
+                      child: Scaffold(
+                          body: SafeArea(
+                              child: Workbench(controller: controller))))))),
       SafeArea(
           child: Align(
               alignment: Alignment.topCenter,

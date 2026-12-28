@@ -172,17 +172,27 @@ class _DetachedEditorAppState extends State<DetachedEditorApp> {
     final accent = Color(int.parse(
         'FF${resolveAccentHex(initial['accent'] as String? ?? 'yellow').substring(1)}',
         radix: 16));
-    ThemeData makeTheme(Brightness brightness) => buildTheme(
-        brightness: brightness,
-        uiFontSize: 13,
-        accent: accent,
-        style: style,
-        quietTextures: initial['quietTextures'] != false,
-        frostedSurfaces: initial['frostedSurfaces'] != false);
+    ThemeData makeTheme(Brightness brightness, {bool highContrast = false}) =>
+        buildTheme(
+            brightness: brightness,
+            uiFontSize: 13,
+            accent: accent,
+            style: style,
+            highContrast: highContrast,
+            quietTextures: initial['quietTextures'] != false,
+            frostedSurfaces: initial['frostedSurfaces'] != false);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: makeTheme(Brightness.light),
       darkTheme: makeTheme(Brightness.dark),
+      highContrastTheme: makeTheme(Brightness.light, highContrast: true),
+      highContrastDarkTheme: makeTheme(Brightness.dark, highContrast: true),
+      themeAnimationDuration: (WidgetsBinding.instance.platformDispatcher
+                  .accessibilityFeatures.disableAnimations ||
+              WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
+                  .reduceMotion)
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
       themeMode: switch (theme) {
         ThemePreference.system => ThemeMode.system,
         ThemePreference.dark => ThemeMode.dark,

@@ -11,9 +11,11 @@ String studioText(AppLanguage language, String zh, String en, String ja) =>
     };
 
 Duration studioMotion(BuildContext context, [int ms = 160]) =>
-    MediaQuery.disableAnimationsOf(context)
-    ? Duration.zero
-    : Duration(milliseconds: ms);
+    (MediaQuery.disableAnimationsOf(context) ||
+            WidgetsBinding
+                .instance.platformDispatcher.accessibilityFeatures.reduceMotion)
+        ? Duration.zero
+        : Duration(milliseconds: ms);
 
 /// The signature: two measured rings and a single registration mark.
 class StudioMark extends StatelessWidget {
@@ -112,7 +114,9 @@ class StudioAction extends StatelessWidget {
                   children: [
                     Text(
                       label,
-                      style: Theme.of(context).textTheme.titleSmall
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleSmall
                           ?.copyWith(fontWeight: FontWeight.w600),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -121,7 +125,9 @@ class StudioAction extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         detail!,
-                        style: Theme.of(context).textTheme.bodySmall
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
                             ?.copyWith(color: t.textSecondary, height: 1.4),
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -175,7 +181,9 @@ class StudioEmpty extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
                     ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),

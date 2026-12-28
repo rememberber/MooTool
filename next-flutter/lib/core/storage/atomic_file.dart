@@ -12,7 +12,7 @@ Future<void> _regularOrAbsent(File file) async {
 Future<void> _privateMode(File file, int permission) async {
   if (Platform.isWindows) return;
   final result =
-      await Process.run('chmod', [permission.toRadixString(8), file.path]);
+      await Process.run('/bin/chmod', [permission.toRadixString(8), file.path]);
   if (result.exitCode != 0)
     throw FileSystemException(
         'Could not set local file permissions', file.path);

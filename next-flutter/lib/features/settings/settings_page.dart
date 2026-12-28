@@ -217,7 +217,8 @@ class SettingsPage extends StatelessWidget {
                                                   'runtime' => _runtime(),
                                                   'tools' => _tools(),
                                                   'shortcuts' => _shortcuts(),
-                                                  'about' => _about(tokens),
+                                                  'about' =>
+                                                    _about(context, tokens),
                                                   _ => _general(context),
                                                 },
                                               ),
@@ -992,7 +993,13 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _about(tokens) {
+  Widget _about(BuildContext context, tokens) {
+    final executable = File(Platform.resolvedExecutable);
+    final nativeNotices = File(Platform.isMacOS
+        ? '${executable.parent.parent.path}/Resources/pdf-helper-licenses/TRANSITIVE-NOTICES.txt'
+        : '${executable.parent.path}/pdf-helper-licenses/TRANSITIVE-NOTICES.txt');
+    String local(String zh, String en, String ja) =>
+        studioText(controller.settings.language, zh, en, ja);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1016,6 +1023,37 @@ class SettingsPage extends StatelessWidget {
               'プロジェクト・貢献者・支援',
             ),
           ),
+        ),
+        TextButton.icon(
+          onPressed: () => showLicensePage(
+              context: context,
+              applicationName: Product.displayName,
+              applicationVersion: Product.version),
+          icon: const Icon(Icons.article_outlined, size: 18),
+          label: Text(local(
+              '开源许可（Flutter 与 Dart）',
+              'Open-source licenses (Flutter and Dart)',
+              'オープンソースライセンス（Flutter・Dart）')),
+        ),
+        TextButton.icon(
+          onPressed: nativeNotices.existsSync()
+              ? () async {
+                  var opened = false;
+                  try {
+                    opened = await launchUrl(Uri.file(nativeNotices.path),
+                        mode: LaunchMode.externalApplication);
+                  } catch (_) {}
+                  if (!opened && context.mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(local(
+                            '无法打开本地许可文本',
+                            'Could not open the local notices',
+                            'ローカル通知を開けません'))));
+                }
+              : null,
+          icon: const Icon(Icons.description_outlined, size: 18),
+          label: Text(local('本地助手第三方许可', 'Native helper third-party notices',
+              'ネイティブ補助の第三者ライセンス')),
         ),
         Text(
           Product.applicationId,

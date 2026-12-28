@@ -17,8 +17,8 @@ print(re.search(r"^version:\s*([0-9][^\s+]+)", text, re.M).group(1))
 PY
 )"
 
-flutter pub get
-flutter build windows --release
+flutter pub get --enforce-lockfile
+flutter build windows --release --no-pub
 
 RELEASE_DIR=""
 for candidate in \

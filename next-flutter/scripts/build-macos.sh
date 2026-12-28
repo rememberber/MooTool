@@ -55,8 +55,8 @@ export CODE_SIGN_IDENTITY=""
 unset CSC_LINK CSC_NAME CSC_IDENTITY_AUTO_DISCOVERY || true
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 
-flutter pub get
-flutter build macos --release
+flutter pub get --enforce-lockfile
+flutter build macos --release --no-pub
 
 APP="build/macos/Build/Products/Release/MooTool Next Flutter.app"
 if [[ ! -d "$APP" ]]; then
@@ -90,4 +90,4 @@ rm -f "$ZIP"
 (cd "$(dirname "$APP")" && COPYFILE_DISABLE=1 /usr/bin/zip -qry -y "$ZIP" "$(basename "$APP")")
 python3 "$ROOT/scripts/verify-package.py" --root "$ROOT" "$OUT" "$ZIP"
 echo "ad-hoc sealed (not notarized) dmg: $OUT"
-echo "Gatekeeper will warn; users must open the app from Finder. This product does not auto-install."
+echo "macOS Gatekeeper may warn; this is an experimental candidate. Production restart updates require independent trusted signing and explicit confirmation."

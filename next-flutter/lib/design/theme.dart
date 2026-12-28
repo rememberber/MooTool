@@ -250,15 +250,33 @@ ThemeData buildTheme({
   InterfaceStyle style = InterfaceStyle.modern,
   bool quietTextures = true,
   bool frostedSurfaces = true,
+  bool highContrast = false,
 }) {
-  final initial = tokensFor(style, brightness);
+  final normal = tokensFor(style, brightness);
+  final dark = brightness == Brightness.dark;
+  // Keep the approved visual language for normal appearance; a system request
+  // for increased contrast takes precedence over translucency and engravings.
+  final initial = highContrast
+      ? normal.copyWith(
+          workspace: dark ? Colors.black : Colors.white,
+          surface: dark ? const Color(0xFF111111) : Colors.white,
+          sidebar: dark ? Colors.black : const Color(0xFFF2F2F2),
+          toolbar: dark ? const Color(0xFF111111) : Colors.white,
+          border: dark ? const Color(0xFFB3B3B3) : const Color(0xFF535353),
+          textPrimary: dark ? Colors.white : Colors.black,
+          textSecondary:
+              dark ? const Color(0xFFE0E0E0) : const Color(0xFF333333),
+        )
+      : normal;
   final requested = accent ?? initial.accent;
-  final adjusted = _accessibleAccent(requested, initial.surface);
+  final adjusted = _accessibleAccent(requested, initial.surface,
+      minimum: highContrast ? 7 : 4.5);
   final onAccent =
       _contrast(adjusted, Colors.white) >= _contrast(adjusted, Colors.black)
           ? Colors.white
           : Colors.black;
-  final brand = style == InterfaceStyle.modern &&
+  final brand = !highContrast &&
+      style == InterfaceStyle.modern &&
       (accent == null || accent == const Color(0xFFFFCF46));
   final fill = brand
       ? (brightness == Brightness.dark
@@ -327,7 +345,8 @@ ThemeData buildTheme({
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: tokens.focus, width: 1.5),
+        borderSide:
+            BorderSide(color: tokens.focus, width: highContrast ? 2.5 : 1.5),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -374,7 +393,8 @@ ThemeData buildTheme({
     extensions: [
       tokens,
       MooAppearance(
-          quietTextures: quietTextures, frostedSurfaces: frostedSurfaces)
+          quietTextures: quietTextures && !highContrast,
+          frostedSurfaces: frostedSurfaces && !highContrast)
     ],
   );
 }
@@ -397,11 +417,12 @@ double _contrast(Color a, Color b) {
   return (l1 > l2 ? l1 + .05 : l2 + .05) / (l1 > l2 ? l2 + .05 : l1 + .05);
 }
 
-Color _accessibleAccent(Color accent, Color background) {
+Color _accessibleAccent(Color accent, Color background,
+    {double minimum = 4.5}) {
   final target =
       background.computeLuminance() > .45 ? Colors.black : Colors.white;
   var adjusted = accent;
-  for (var i = 1; i <= 20 && _contrast(adjusted, background) < 4.5; i++) {
+  for (var i = 1; i <= 20 && _contrast(adjusted, background) < minimum; i++) {
     adjusted = Color.lerp(accent, target, i / 20)!;
   }
   return adjusted;

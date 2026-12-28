@@ -40,6 +40,33 @@ class Workbench extends StatefulWidget {
 class _WorkbenchState extends State<Workbench> {
   AppController get controller => widget.controller;
   final Set<String> _visitedEditors = {};
+  FocusNode? _preSearchFocus;
+  String? _preSearchTool;
+  bool _searchWasOpen = false;
+
+  void _syncSearchFocus(bool search) {
+    if (search == _searchWasOpen) return;
+    _searchWasOpen = search;
+    if (search) {
+      _preSearchFocus = FocusManager.instance.primaryFocus;
+      _preSearchTool = controller.activeToolId;
+    } else {
+      final node = _preSearchFocus;
+      final tool = _preSearchTool;
+      _preSearchFocus = null;
+      _preSearchTool = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            !controller.searchOpen &&
+            !controller.settingsOpen &&
+            !controller.updateRestartBusy &&
+            !controller.closePrompt &&
+            tool == controller.activeToolId &&
+            node?.context != null &&
+            node!.canRequestFocus) node.requestFocus();
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,35 +116,40 @@ class _WorkbenchState extends State<Workbench> {
                       !controller.searchOpen;
                   final search =
                       controller.searchOpen && controller.storeError == null;
+                  _syncSearchFocus(search);
                   return Stack(
                     fit: StackFit.expand,
                     children: [
                       const QuietBackdrop(),
                       Offstage(
                         offstage: settings,
-                        child: ExcludeFocus(
+                        child: ExcludeSemantics(
                           excluding: settings || search,
-                          child: Column(children: [
-                            _topHeader(context, tokens),
-                            Expanded(
-                                child: Row(
-                              children: [
-                                if (controller.settings.showToolSidebar)
-                                  _sidebar(context, tokens, compact),
-                                if (controller.settings.showToolSidebar &&
-                                    controller.settings.showSidebarDivider)
-                                  VerticalDivider(
-                                      width: 1, color: tokens.border),
-                                Expanded(
-                                    key: const ValueKey('persistent-workspace'),
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          12, 10, 12, 10),
-                                      child: _workspace(tokens),
-                                    )),
-                              ],
-                            )),
-                          ]),
+                          child: ExcludeFocus(
+                            excluding: settings || search,
+                            child: Column(children: [
+                              _topHeader(context, tokens),
+                              Expanded(
+                                  child: Row(
+                                children: [
+                                  if (controller.settings.showToolSidebar)
+                                    _sidebar(context, tokens, compact),
+                                  if (controller.settings.showToolSidebar &&
+                                      controller.settings.showSidebarDivider)
+                                    VerticalDivider(
+                                        width: 1, color: tokens.border),
+                                  Expanded(
+                                      key: const ValueKey(
+                                          'persistent-workspace'),
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            12, 10, 12, 10),
+                                        child: _workspace(tokens),
+                                      )),
+                                ],
+                              )),
+                            ]),
+                          ),
                         ),
                       ),
                       if (settings)
@@ -592,10 +624,13 @@ class _WorkbenchState extends State<Workbench> {
         ),
       );
     }
-    if (controller.groupManagerOpen) return _groups(tokens);
     final tool = toolById[controller.activeToolId] ?? toolById['mootool']!;
-    if (controller.detachedToolIds.contains(tool.id) && tool.id != 'mootool') {
-      return Center(
+    Widget? overlay;
+    if (controller.groupManagerOpen) {
+      overlay = _groups(tokens);
+    } else if (controller.detachedToolIds.contains(tool.id) &&
+        tool.id != 'mootool') {
+      overlay = Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -623,13 +658,17 @@ class _WorkbenchState extends State<Workbench> {
             .where((id) => !controller.detachedToolIds.contains(id)))
           Offstage(
             key: ValueKey('resident-$id'),
-            offstage: id != active,
+            offstage: id != active || overlay != null,
             child: ExcludeFocus(
-              excluding: id != active,
-              child: TickerMode(enabled: id == active, child: _toolPage(id)),
+              excluding: id != active || overlay != null,
+              child: TickerMode(
+                  enabled: id == active && overlay == null,
+                  child: _toolPage(id)),
             ),
           ),
-        if (!resident.contains(active))
+        if (overlay != null)
+          overlay
+        else if (!resident.contains(active))
           KeyedSubtree(
             key: ValueKey('active-$active'),
             child: _toolPage(active),

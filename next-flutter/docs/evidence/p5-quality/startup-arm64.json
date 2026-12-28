@@ -1,0 +1,110 @@
+{
+  "rows": [
+    {
+      "kind": "fresh",
+      "launch": 1,
+      "externalReadyMs": 769.4,
+      "dartPaintMs": 42.0,
+      "nativeVisibleMs": 42.2,
+      "rssMiB": 207.8,
+      "idleCpuPercent": 0.3
+    },
+    {
+      "kind": "fresh",
+      "launch": 2,
+      "externalReadyMs": 234.8,
+      "dartPaintMs": 31.5,
+      "nativeVisibleMs": 31.6,
+      "rssMiB": 206.0,
+      "idleCpuPercent": 0.3
+    },
+    {
+      "kind": "fresh",
+      "launch": 3,
+      "externalReadyMs": 235.5,
+      "dartPaintMs": 35.1,
+      "nativeVisibleMs": 35.2,
+      "rssMiB": 206.0,
+      "idleCpuPercent": 0.3
+    },
+    {
+      "kind": "fresh",
+      "launch": 4,
+      "externalReadyMs": 236.0,
+      "dartPaintMs": 32.0,
+      "nativeVisibleMs": 32.1,
+      "rssMiB": 206.5,
+      "idleCpuPercent": 0.0
+    },
+    {
+      "kind": "fresh",
+      "launch": 5,
+      "externalReadyMs": 241.9,
+      "dartPaintMs": 36.0,
+      "nativeVisibleMs": 36.1,
+      "rssMiB": 206.0,
+      "idleCpuPercent": 0.3
+    },
+    {
+      "kind": "repeat",
+      "launch": 6,
+      "externalReadyMs": 240.6,
+      "dartPaintMs": 36.5,
+      "nativeVisibleMs": 36.6,
+      "rssMiB": 205.8,
+      "idleCpuPercent": 0.0
+    },
+    {
+      "kind": "repeat",
+      "launch": 7,
+      "externalReadyMs": 240.0,
+      "dartPaintMs": 37.0,
+      "nativeVisibleMs": 37.2,
+      "rssMiB": 205.8,
+      "idleCpuPercent": 0.0
+    },
+    {
+      "kind": "repeat",
+      "launch": 8,
+      "externalReadyMs": 206.9,
+      "dartPaintMs": 36.1,
+      "nativeVisibleMs": 36.3,
+      "rssMiB": 206.2,
+      "idleCpuPercent": 0.0
+    },
+    {
+      "kind": "repeat",
+      "launch": 9,
+      "externalReadyMs": 236.8,
+      "dartPaintMs": 27.8,
+      "nativeVisibleMs": 28.0,
+      "rssMiB": 205.9,
+      "idleCpuPercent": 0.0
+    },
+    {
+      "kind": "repeat",
+      "launch": 10,
+      "externalReadyMs": 227.7,
+      "dartPaintMs": 29.3,
+      "nativeVisibleMs": 29.5,
+      "rssMiB": 205.8,
+      "idleCpuPercent": 0.3
+    }
+  ],
+  "summary": {
+    "fresh": {
+      "n": 5,
+      "p50Ms": 236.0,
+      "p95Ms": 769.4
+    },
+    "repeat": {
+      "n": 5,
+      "p50Ms": 236.8,
+      "p95Ms": 240.6
+    },
+    "all": {
+      "rssMiBMedian": 206.0,
+      "idleCpuMedian": 0.15
+    }
+  }
+}
