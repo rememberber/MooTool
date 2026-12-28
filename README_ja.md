@@ -38,7 +38,7 @@ MooTool には現在 7 つの独立した製品ラインがあり、コード、
 | 製品 / ソース | 技術と概要 | 対象プラットフォーム | 状況 / ダウンロード |
 | --- | --- | --- | --- |
 | [**MooTool Next Electron**](next/README.md) | Electron、Vite、React、TypeScript。現在推奨する主力デスクトップ版。 | Windows / Linux / macOS | 安定版：[1.4.2 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2) |
-| [**MooTool Java**](src/) | Java、Swing。保守を継続している従来のデスクトップ版。 | Windows / Linux / macOS | 安定版：[1.8.9 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/v1.8.9) · [Gitee ミラー](https://gitee.com/zhoubochina/MooTool/releases) |
+| [**MooTool Java**](src/) | Java、Swing。保守を継続している従来のデスクトップ版。 | Windows / Linux / macOS | 安定版：[2.0.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/v2.0.0) · [Gitee ミラー](https://gitee.com/zhoubochina/MooTool/releases) |
 | [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2、Rust、React、TypeScript。27 種類のツールを別ウィンドウで開けます。クイックノートと JSON 文書は Git で同期できます。 | Windows / Linux / macOS | 安定版：[1.0.2 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.2) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI、AppKit、システムフレームワーク。ネイティブワークスペース、JSON ライブラリ、クイックメモ、画像添付。 | macOS 14+ | プレリリース：[0.8.0 をダウンロード](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
 | [**MooTool Next Flutter**](next-flutter/README.md) | Flutter、Dart。ツールとデスクトップチャネルを実装済み。プラットフォーム検証と一部機能は対応中。 | Windows / Linux / macOS | 0.1.0 開発版。ローカル実行・未署名パッケージ作成スクリプトあり。 |
@@ -77,9 +77,9 @@ Windows x64、macOS（Apple シリコンまたは Intel）、Linux x64（DEB ま
 
 他のローカル stdio MCP クライアントには MCP 設定のコピー機能を使えます。インストール先、制限、単独 Skill の使い方、検証記録は [AI 連携ガイド（中国語）](next/doc/mootool-ai-integration.md) をご覧ください。
 
-## MooTool Classic 2.0.0 開発候補版
+## MooTool Classic 2.0.0
 
-従来のインターフェース、ナビゲーション、タブ配置を維持します。HTTP、Groovy、JSON/YAML、テキスト比較、正規表現の非同期処理と制限、機密ログの削減、安全なファイル出力、SQLite の整合性エクスポート、クロスプラットフォーム回帰テストなど内部の品質を改善します。Groovy は現在のユーザー権限で実行され、セキュリティサンドボックスではありません。ダウンロードリンクは公開安定版を指します。
+従来のインターフェース、ナビゲーション、タブ配置を維持します。HTTP、Groovy、JSON/YAML、テキスト比較、正規表現の非同期処理と制限、機密ログの削減、安全なファイル出力、SQLite の整合性エクスポート、クロスプラットフォーム回帰テストなど内部の品質を改善します。Groovy は現在のユーザー権限で実行され、セキュリティサンドボックスではありません。
 
 
 ## スクリーンショット
@@ -129,7 +129,7 @@ Windows x64、macOS（Apple シリコンまたは Intel）、Linux x64（DEB ま
 ## ダウンロード
 
 - [MooTool Next Electron 1.4.2（推奨）](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2)
-- [MooTool Java 1.8.9](https://github.com/rememberber/MooTool/releases/tag/v1.8.9)
+- [MooTool Java 2.0.0](https://github.com/rememberber/MooTool/releases/tag/v2.0.0)
 - [MooTool Next Tauri 1.0.2（安定版）](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.2)
 - [MooTool Next macOS Native 0.8.0（プレリリース）](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0)
 - [GitHub Releases 一覧](https://github.com/rememberber/MooTool/releases)
