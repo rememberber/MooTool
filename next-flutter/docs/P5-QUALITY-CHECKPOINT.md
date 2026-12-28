@@ -63,3 +63,13 @@
 - 以上为原生 ARM 与 widget 质量中间阶段，仍非其他平台物理 IME/拖放/VoiceOver/sleep/wake 证明。保持认可的胶囊/磨砂/暗纹语言，未推送或发行。
 
 07:55 最新中间候选：197 Flutter 全量测试通过，分析零问题，157 Dart 文件格式检查与 diff 检查通过。真实生产入口 ARM Release 59.6MB（预嵌助手），嵌入105目标依赖许可/原生助手后 ad-hoc 深度封印，25,281,069 B ZIP 原生安全预检与架构/版本校验、28,767,347 B DMG hdiutil 校验和通过。独立合成长时进程中间抽检持久化 Note 和 JSON 两份实际文本与独立生成原文精确一致，SHA 记录于 evidence。仍为本机源阶段，不 push、不 tag、不发布。
+
+07:56 三语真实 ARM 独立原生重验（精确源码含最终词条/有界控件，全部合成原文）：
+
+| 界面 | 分栏首现 | 两工具常驻即时 RSS | 10s RSS |
+|---|---:|---:|---:|
+| 英文深色 | 158 ms | 278.9 MiB | 264.9 MiB |
+| 日文浅色 | 171 ms | 286.4 MiB | 279.9 MiB |
+| 中文深色 | 171 ms | 284.2 MiB | 273.8 MiB |
+
+每组实际 20,000 行 Markdown 15,101 块、仅29 Text 控件，Note/JSON 原文哈希和持久化一致。检查自有工作台截图，原先英日文的“搜索正文 / 新建文件夹”中文回落消失；仍保留用户认可的原始胶囊/暗纹/磨砂与浅色质感。截图：[EN](screenshots/p5-quality/markdown-split-enUS.png) · [JA](screenshots/p5-quality/markdown-split-jaJP.png) · [ZH](screenshots/p5-quality/markdown-split-zhCN.png)。[原始数据](evidence/p5-quality/markdown-three-locales-arm64.json)。全部测试进程按精确自有路径退出，原本长时测试仍在运行。随后已恢复默认生产 ARM Release 构建。
