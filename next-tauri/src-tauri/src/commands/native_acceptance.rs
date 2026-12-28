@@ -759,9 +759,10 @@ async fn exercise_tool(
             1,
         )
         .await?;
-        fs::write(path, "Updated from disk").map_err(|error| error.to_string())?;
+        fs::write(&path, "Updated from disk").map_err(|error| error.to_string())?;
         wait_for_quick_note_fixture(state.inner(), "acceptance-note.md", "Updated from disk", 1)
             .await?;
+        verify_quick_note_select_all(app, state.inner(), &path).await?;
         verify_quick_note_import(app, state.inner()).await?;
         verify_quick_note_workspace_bootstrap(app, state.inner()).await?;
         verify_quick_note_attachment(app, state.inner()).await?;
@@ -1933,6 +1934,186 @@ async fn wait_for_pdf_rows(
     Err(format!(
         "PDF {queue} fixtures did not reach status {status}"
     ))
+}
+
+// Activate the native menu entry that owns the actual Command+A accelerator,
+// rather than synthesizing a DOM keydown that bypasses Apple's responder chain.
+#[cfg(target_os = "macos")]
+async fn native_select_all(app: &AppHandle, _webview: &tauri::Webview) -> Result<(), String> {
+    use objc2::{MainThreadMarker, class, msg_send, runtime::AnyObject};
+    use std::ffi::{CStr, c_char};
+    fn trigger(menu: &AnyObject, depth: u8) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        // SAFETY: These are AppKit NSMenu / NSMenuItem objects owned by the
+        // running app, accessed on the main thread for this synchronous action.
+        let count: isize = unsafe { msg_send![menu, numberOfItems] };
+        for index in 0..count {
+            let item: *mut AnyObject = unsafe { msg_send![menu, itemAtIndex: index] };
+            let Some(item) = (unsafe { item.as_ref() }) else {
+                continue;
+            };
+            let submenu: *mut AnyObject = unsafe { msg_send![item, submenu] };
+            if let Some(submenu) = unsafe { submenu.as_ref() }
+                && trigger(submenu, depth + 1)
+            {
+                return true;
+            }
+            let equivalent: *mut AnyObject = unsafe { msg_send![item, keyEquivalent] };
+            let Some(equivalent) = (unsafe { equivalent.as_ref() }) else {
+                continue;
+            };
+            let key: *const c_char = unsafe { msg_send![equivalent, UTF8String] };
+            let flags: usize = unsafe { msg_send![item, keyEquivalentModifierMask] };
+            // Device-independent NSEvent modifier flags: command only.
+            if !key.is_null()
+                && unsafe { CStr::from_ptr(key) }.to_bytes() == b"a"
+                && flags & 0x00fe_0000 == 1 << 20
+            {
+                unsafe {
+                    let _: () = msg_send![menu, performActionForItemAtIndex: index];
+                }
+                return true;
+            }
+        }
+        false
+    }
+    let (send, receive) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let found = MainThreadMarker::new().is_some() && {
+            let application: *mut AnyObject =
+                unsafe { msg_send![class!(NSApplication), sharedApplication] };
+            if let Some(application) = unsafe { application.as_ref() } {
+                let menu: *mut AnyObject = unsafe { msg_send![application, mainMenu] };
+                unsafe { menu.as_ref() }.is_some_and(|menu| trigger(menu, 0))
+            } else {
+                false
+            }
+        };
+        let _ = send.send(found);
+    })
+    .map_err(|error| error.to_string())?;
+    require(
+        tokio::time::timeout(SESSION_TIMEOUT, receive)
+            .await
+            .map_err(|_| "Select All menu timed out")?
+            .map_err(|_| "Select All menu callback was dropped")?,
+        "Command+A native menu item unavailable",
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn native_select_all(_app: &AppHandle, webview: &tauri::Webview) -> Result<(), String> {
+    webview.eval("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'a',code:'KeyA',ctrlKey:true,bubbles:true,cancelable:true}))").map_err(|error| error.to_string())
+}
+
+async fn verify_quick_note_select_all(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let content = (0..1100)
+        .map(|index| format!("Line {index:04} — synthetic note"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(path, &content).map_err(|error| error.to_string())?;
+    wait_for_quick_note_fixture(state, "acceptance-note.md", &content, 1).await?;
+    let webview = app
+        .get_webview(ManagedToolId::QuickNote.webview_label())
+        .ok_or("Quick Note WebView unavailable")?;
+    webview
+        .window()
+        .set_focus()
+        .map_err(|error| error.to_string())?;
+    webview.set_focus().map_err(|error| error.to_string())?;
+    webview
+        .eval(
+            r#"(() => {
+        const editor = document.querySelector('.quick-note-content .cm-content');
+        editor.focus();
+        const scroller = editor.closest('.cm-editor').querySelector('.cm-scroller');
+        scroller.scrollTop = scroller.scrollHeight / 2;
+    })()"#,
+        )
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview, r#"(() => {
+        const editor = document.querySelector('.quick-note-content .cm-content');
+        const scroller = editor.closest('.cm-editor').querySelector('.cm-scroller');
+        const bounds = scroller.getBoundingClientRect();
+        const firstVisible = [...editor.querySelectorAll('.cm-line')].some(line => line.textContent.startsWith('Line 0000') && line.getBoundingClientRect().bottom > bounds.top && line.getBoundingClientRect().top < bounds.bottom);
+        return document.activeElement === editor && scroller.scrollTop > 1000
+           && editor.querySelectorAll('.cm-line').length < 1100 && !firstVisible;
+    })()"#).await?, "Quick Note did not scroll/virtualize the synthetic document")?;
+    native_select_all(app, &webview).await?;
+    // CodeMirror owns the clipboard event; a synthetic DataTransfer lets us
+    // inspect what would be copied without touching the actual OS clipboard.
+    let whole_copy = r#"(() => {
+        const editor = document.querySelector('.quick-note-content .cm-content');
+        const payload = new DataTransfer();
+        editor.dispatchEvent(new ClipboardEvent('copy', {clipboardData:payload, bubbles:true,cancelable:true}));
+        const expected = Array.from({length:1100}, (_, index) => 'Line ' + String(index).padStart(4,'0') + ' — synthetic note').join('\n');
+        window.__mootoolAcceptanceCopiedLength = payload.getData('text/plain').length;
+        return payload.getData('text/plain') === expected;
+    })()"#;
+    if !wait_for_webview_predicate(&webview, whole_copy).await? {
+        let copied = evaluate_webview(&webview, "window.__mootoolAcceptanceCopiedLength").await?;
+        return Err(format!(
+            "Quick Note native Select All copied only {copied:?} of {} characters",
+            content.chars().count()
+        ));
+    }
+    let cut = r#"(() => {
+        const editor = document.querySelector('.quick-note-content .cm-content');
+        const payload = new DataTransfer();
+        editor.dispatchEvent(new ClipboardEvent('cut', {clipboardData:payload, bubbles:true,cancelable:true}));
+        const expected = Array.from({length:1100}, (_, index) => 'Line ' + String(index).padStart(4,'0') + ' — synthetic note').join('\n');
+        return payload.getData('text/plain') === expected;
+    })()"#;
+    require(
+        evaluate_webview(&webview, cut).await?.as_deref() == Some("true"),
+        "Quick Note Cut did not copy the whole selected document",
+    )?;
+    wait_for_quick_note_fixture(state, "acceptance-note.md", "", 1).await?;
+    // Put the same note back, exercise Select All + Paste, and verify no suffix survives.
+    fs::write(path, &content).map_err(|error| error.to_string())?;
+    wait_for_quick_note_fixture(state, "acceptance-note.md", &content, 1).await?;
+    webview
+        .eval("document.querySelector('.quick-note-content .cm-content').focus()")
+        .map_err(|error| error.to_string())?;
+    native_select_all(app, &webview).await?;
+    require(
+        wait_for_webview_predicate(&webview, whole_copy).await?,
+        "Quick Note Select All failed at the top of the document",
+    )?;
+    webview.eval(r#"(() => {
+        const data = new DataTransfer(); data.setData('text/plain', 'replacement synthetic text');
+        document.querySelector('.quick-note-content .cm-content').dispatchEvent(new ClipboardEvent('paste', {clipboardData:data,bubbles:true,cancelable:true}));
+    })()"#).map_err(|error| error.to_string())?;
+    wait_for_quick_note_fixture(state, "acceptance-note.md", "replacement synthetic text", 1)
+        .await?;
+    // The macOS test uses the real native menu. On other platforms the
+    // synthetic keyboard event tests CodeMirror only; ordinary input default
+    // handling requires a trusted key event (covered by the browser test).
+    #[cfg(target_os = "macos")]
+    {
+        // The same shortcut should continue selecting text in an ordinary field.
+        webview
+            .eval(
+                r#"(() => { const field = document.querySelector('.quick-note-search input');
+            field.focus(); field.value = 'temporary search'; field.setSelectionRange(2, 2); })()"#,
+            )
+            .map_err(|error| error.to_string())?;
+        native_select_all(app, &webview).await?;
+        require(wait_for_webview_predicate(&webview, r#"(() => {const field = document.querySelector('.quick-note-search input');return document.activeElement === field && field.selectionStart === 0 && field.selectionEnd === field.value.length;})()"#).await?, "Select All did not stay in the focused Quick Note search field")?;
+        webview
+            .eval("document.querySelector('.quick-note-search input').value = ''")
+            .map_err(|error| error.to_string())?;
+    }
+    fs::write(path, "Updated from disk").map_err(|error| error.to_string())?;
+    wait_for_quick_note_fixture(state, "acceptance-note.md", "Updated from disk", 1).await?;
+    eprintln!("[native-acceptance] quick-note: native Select All / copy / cut / replace passed");
+    Ok(())
 }
 
 async fn wait_for_quick_note_fixture(

@@ -1,4 +1,4 @@
-import { history, isolateHistory } from '@codemirror/commands'
+import { history, isolateHistory, selectAll } from '@codemirror/commands'
 import { Annotation, Compartment, EditorState, Text, Transaction, type Extension } from '@codemirror/state'
 import { EditorView, placeholder as editorPlaceholder } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
@@ -111,6 +111,15 @@ export function CodeEditor({
       })
     })
     viewRef.current = view
+    // On macOS the native Edit menu owns Command+A. Route that action to the
+    // CodeMirror model, never the viewport's contenteditable DOM. The event is
+    // targeted only to the active WebView and consumed only by its focused editor.
+    const selectEntireDocument = (event: Event) => {
+      if (event.target !== view.contentDOM || view.root.activeElement !== view.contentDOM) return
+      event.preventDefault()
+      selectAll(view)
+    }
+    view.contentDOM.addEventListener('mootool:native-select-all', selectEntireDocument)
     const saved = initialViewStateRef.current
     const restoreFrame = window.requestAnimationFrame(() => {
       if (saved) {
@@ -128,6 +137,7 @@ export function CodeEditor({
     return () => {
       window.cancelAnimationFrame(restoreFrame)
       view.scrollDOM.removeEventListener('scroll', handleScroll)
+      view.contentDOM.removeEventListener('mootool:native-select-all', selectEntireDocument)
       cleanup?.()
       viewRef.current = undefined
       view.destroy()

@@ -1,6 +1,6 @@
 [package]
 name = "mootool-next-tauri"
-version = "1.1.0"
+version = "1.1.1"
 description = "MooTool Next Tauri independent desktop product"
 authors = ["Zhou Bo <rememberber@163.com>"]
 license = "MIT"

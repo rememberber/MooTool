@@ -36,6 +36,8 @@ pub const CLOSE_REQUESTED_EVENT: &str = "mootool://close-requested";
 const OPEN_COMMAND_PALETTE_EVENT: &str = "mootool://open-command-palette";
 const RUN_COMMAND_ACTION_EVENT: &str = "mootool://run-command-action";
 const OPEN_TOOL_EVENT: &str = "mootool://open-tool";
+#[cfg(target_os = "macos")]
+const MENU_SELECT_ALL: &str = "mootool-select-all";
 const MENU_SHOW: &str = "mootool-show";
 const MENU_SEARCH: &str = "mootool-search";
 const MENU_SETTINGS: &str = "mootool-settings";
@@ -693,11 +695,22 @@ fn build_application_menu_for(
         .separator()
         .cut_with_text(labels.cut)
         .copy_with_text(labels.copy)
-        .paste_with_text(labels.paste)
-        .select_all_with_text(labels.select_all)
-        .separator()
-        .item(&search)
-        .build()?;
+        .paste_with_text(labels.paste);
+    // AppKit's predefined Select All calls selectAll: on WKWebView, bypassing
+    // CodeMirror's Mod-a command and selecting only its virtualized DOM.
+    #[cfg(target_os = "macos")]
+    let select_all = MenuItem::with_id(
+        app,
+        MENU_SELECT_ALL,
+        labels.select_all,
+        true,
+        Some("CmdOrCtrl+A"),
+    )?;
+    #[cfg(target_os = "macos")]
+    let edit = edit.item(&select_all);
+    #[cfg(not(target_os = "macos"))]
+    let edit = edit.select_all_with_text(labels.select_all);
+    let edit = edit.separator().item(&search).build()?;
     let actual_size = MenuItem::with_id(
         app,
         MENU_ACTUAL_SIZE,
@@ -858,6 +871,56 @@ pub(super) fn change_window_zoom(window: &Window, action: ZoomAction) -> Result<
     result
 }
 
+// The menu is application-wide, but the action belongs to the exact WKWebView
+// that owns the native first responder. A docked tool and the shell can coexist
+// in the same window; broadcasting selection would also hit hidden editors.
+#[cfg(target_os = "macos")]
+fn select_all_focused_webview(app: &AppHandle) -> Result<(), String> {
+    use objc2_app_kit::NSView;
+    const SCRIPT: &str = r#"(() => {
+        const active = document.activeElement;
+        if (!active || !document.hasFocus()) return;
+        // The shared CodeEditor consumes this event using the document model.
+        // Other controls keep ordinary WebKit selection, not editor selection.
+        const unhandled = active.dispatchEvent(new Event('mootool:native-select-all', {cancelable: true}));
+        if (unhandled) document.execCommand('selectAll');
+    })()"#;
+    let Some(window) = app.get_focused_window() else {
+        return Ok(());
+    };
+    for webview in window.webviews() {
+        let target = webview.clone();
+        webview
+            .with_webview(move |native| {
+                // SAFETY: Tauri executes this callback on the owning UI thread;
+                // the borrowed WKWebView is an NSView and remains alive here.
+                let Some(view) = (unsafe { native.inner().cast::<NSView>().as_ref() }) else {
+                    return;
+                };
+                let Some(window) = view.window() else {
+                    return;
+                };
+                let Some(responder) = window.firstResponder() else {
+                    return;
+                };
+                let Some(responder) = responder.downcast_ref::<NSView>() else {
+                    return;
+                };
+                if responder.isDescendantOf(view) {
+                    // Do not re-enter Tauri's WebView dispatcher from this
+                    // callback: it may still hold the WebView window lock.
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) = target.eval(SCRIPT) {
+                            tracing::warn!(%error, "Could not select all in the focused WebView");
+                        }
+                    });
+                }
+            })
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref().to_string();
     let result = if let Some(category) = id.strip_prefix(SETTINGS_MENU_PREFIX) {
@@ -875,6 +938,8 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         })
     } else {
         match id.as_str() {
+            #[cfg(target_os = "macos")]
+            MENU_SELECT_ALL => select_all_focused_webview(app),
             MENU_SHOW => show_main_window(app),
             MENU_ACTUAL_SIZE | MENU_ZOOM_IN | MENU_ZOOM_OUT => {
                 let action = match id.as_str() {
