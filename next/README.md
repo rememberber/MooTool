@@ -4,16 +4,16 @@
 
 The currently recommended full-featured developer toolbox, built with Electron, Vite, React and TypeScript. Independent installation, data and updates from Classic and Tauri.
 
-## Stable release 1.5.1
+## Stable release 1.6.0
 
-[Release 1.5.1](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.1) · [Release notes (EN/中文/日本語)](release-notes/1.5.1.md)
+[Release 1.6.0](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.0) · [Release notes (EN/中文/日本語)](release-notes/1.6.0.md)
 
 | Platform | Installer / download | Installation |
 | --- | --- | --- |
-| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-mac-arm64.dmg) | Open DMG and drag app to Applications |
-| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-mac-x64.dmg) | Open DMG and drag app to Applications |
-| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-win-x64-portable.exe) | Run installer; portable EXE/ZIP if preferred |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-linux-x64.AppImage) | Install with package manager; portable archive if preferred |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-mac-arm64.dmg) | Open DMG and drag app to Applications |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-mac-x64.dmg) | Open DMG and drag app to Applications |
+| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-win-x64-portable.exe) | Run installer; portable EXE/ZIP if preferred |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-linux-x64.AppImage) | Install with package manager; portable archive if preferred |
 
 The official release covers Apple Silicon and Intel macOS, Windows x64 and Linux x64. Choose DMG for macOS first install, not OTA ZIP or signature assets. Linux AppImage requires execute permission; DEB uses the package manager. Installed ordinary tools use the bundled runtime. macOS ad-hoc signing is not Apple notarization; Windows packages have no Authenticode signature. Follow the OS prompts and do not disable system protections.
 
@@ -238,6 +238,6 @@ Open the command palette and choose **Workflows** to build a reusable sequence o
 
 Since 1.5.1, in **Settings → Data & Backup → Privacy & automatic records**, private mode (off by default, existing preferences retained) pauses supported automatic history and temporary draft writes. It does not delete prior records, block explicit saves, encrypt files or prevent network requests. You can separately configure the history limit and clear older records/drafts. See [privacy mode details](doc/privacy-mode.md#english). Environment-variable tables mask values by default, with scoped redacted export. HTTP requests use folders, named environment profiles, origin-bound credential references, metadata-only automatic history and protected explicit persistence. A history summary may open a linked current saved request; it does not restore the old request/response or replay a send. Older entries remain until explicitly removed. When secure OS storage is unavailable or locked, protected saves fail closed; there is no plaintext fallback. See [HTTP workspace and privacy](doc/http-workspace.md).
 
-PDF page organization saves a new PDF without changing the source. The development checkout also includes [local PDF compression](doc/pdf-compression.md#english): target-size search, presets/custom DPI and JPEG quality, batch output and page-by-page before/after comparison. Batch Rename adds bounded regex preview and named rule presets while keeping conflict checks and undo.
+PDF page organization saves a new PDF without changing the source. Stable 1.6.0 also includes [local PDF compression](doc/pdf-compression.md#english): target-size search, presets/custom DPI and JPEG quality, batch output and page-by-page before/after comparison. Batch Rename adds bounded regex preview and named rule presets while keeping conflict checks and undo.
 
 Release targets run `npm run test:product` after building (macOS ARM, Windows and Linux via Xvfb), then perform the existing packaged AI/OCR acceptance. The focused suite checks cache retention and draft recovery, privacy, HTTP, PDF, rename, compact UI and saved processing workflows with isolated test profiles.

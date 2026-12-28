@@ -4,16 +4,16 @@
 
 当前推荐的主力桌面版，基于 Electron、Vite、React 和 TypeScript。与 Classic、Tauri 独立安装、保存数据及接收更新。
 
-## 当前稳定版：1.5.1
+## 当前稳定版：1.6.0
 
-[1.5.1 发布页](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.1) · [三语更新说明](release-notes/1.5.1.md)
+[1.6.0 发布页](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.0) · [三语更新说明](release-notes/1.6.0.md)
 
 | 平台 | 安装包 / 下载 | 安装方式 |
 | --- | --- | --- |
-| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-mac-arm64.dmg) | 打开 DMG，将应用拖入「应用程序」 |
-| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-mac-x64.dmg) | 打开 DMG，将应用拖入「应用程序」 |
-| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-win-x64-portable.exe) | 运行安装程序；也可选择便携包 |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-linux-x64.AppImage) | 使用软件包管理器安装；也可选择便携包 |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-mac-arm64.dmg) | 打开 DMG，将应用拖入「应用程序」 |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-mac-x64.dmg) | 打开 DMG，将应用拖入「应用程序」 |
+| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-win-x64-portable.exe) | 运行安装程序；也可选择便携包 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-linux-x64.AppImage) | 使用软件包管理器安装；也可选择便携包 |
 
 发布支持 Apple Silicon / Intel macOS、Windows x64 和 Linux x64。macOS 初次安装选 DMG（OTA ZIP、blockmap、签名是更新用资产）；Linux AppImage 需要先添加执行权限，DEB 由系统安装器处理。普通工具使用内置运行时，无需另外安装 Node.js。macOS 使用 ad-hoc 签名、未获 Apple 公证；Windows 无 Authenticode 签名。确认官方来源，遵循操作系统安全提示，不必关闭系统保护。
 
@@ -23,7 +23,7 @@
 - 随手记与 JSON 工作台首次打开后常驻内存；其他干净闲置视图有界缓存和超时回收。正在编辑、分离窗口和运行中的视图不自动回收。
 - 需要迁移 Classic 时，从设置中的「旧版数据迁移」扫描并预览可导入的数据，先备份现有内容。随手记和 JSON 文档可分别设置 Vault/Git 文件目录。
 - HTTP 支持文件夹、环境变量和按源站绑定的凭据引用。显式保存的请求/响应使用系统安全存储加密；不支持或锁定的安全存储不降级为明文。自动 HTTP 历史仅保存脱敏元数据，不恢复旧请求/响应或自动重放；旧记录保留至明确清理。环境变量默认遮蔽。自 1.5.1 起，**设置 → 数据与备份 → 隐私与自动记录 → 私密模式**默认关闭；开启后暂停受控的自动历史和临时草稿，既有记录、明确保存的文件及 Git 同步不受影响，不提供网络匿名或加密能力。详见[私密模式用途与范围](doc/privacy-mode.md#简体中文)。
-- 批量重命名可保存预设、有界正则、预览冲突与撤销；PDF 支持页缩略图、重排、旋转、删除后另存；源文件不覆盖。开发版新增[本地 PDF 压缩](doc/pdf-compression.md#简体中文)：目标大小自动寻优、预设与自定义 DPI/JPEG 质量、批量及逐页前后对比。
+- 批量重命名可保存预设、有界正则、预览冲突与撤销；PDF 支持页缩略图、重排、旋转、删除后另存；源文件不覆盖。1.6.0 稳定版新增[本地 PDF 压缩](doc/pdf-compression.md#简体中文)：目标大小自动寻优、预设与自定义 DPI/JPEG 质量、批量及逐页前后对比。
 - 图片助手 OCR：macOS 13+ 使用本地系统 Vision；公开 Windows/Linux x64 安装包使用按需下载的 PP-OCR 组件，首次下载需确认并校验组件摘要，重启后离线识别。其他工具不依赖该组件。
 
 ![Electron JSON 工作台示例（仓库现有截图）](doc/screenshots/p7-json-1440-light.png)
