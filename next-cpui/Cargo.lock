@@ -1368,13 +1368,14 @@ dependencies = [
 
 [[package]]
 name = "mootool-next-cpui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64",
  "chrono",
  "cpui",
  "directories",
  "hex",
+ "libc",
  "regex",
  "serde",
  "serde_json",

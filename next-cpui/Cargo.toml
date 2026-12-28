@@ -1,6 +1,6 @@
 [package]
 name = "mootool-next-cpui"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -20,6 +20,9 @@ urlencoding = "2"
 directories = "6"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [profile.dev.package."*"]
 opt-level = 2

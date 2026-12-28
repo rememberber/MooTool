@@ -1,0 +1,701 @@
+mod settings;
+mod tools;
+mod workspace;
+use crate::{
+    core,
+    services::{backup, task::Task},
+    store,
+};
+use std::path::PathBuf;
+
+use chrono::Utc;
+use core::Codec;
+use cpui::{App, Appearance, BaseColor, Color, IconName, Options, Shortcut, Theme, Ui, Window};
+use std::time::{Duration, Instant};
+use store::{Language, Mode, Settings, Store};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const ACCENTS: [u32; 5] = [0x3976dc, 0x168475, 0x815ac0, 0xd07828, 0xc94d75];
+const TOOLS: [Tool; 10] = [
+    Tool::Home,
+    Tool::Note,
+    Tool::Json,
+    Tool::Encode,
+    Tool::Time,
+    Tool::Hash,
+    Tool::Regex,
+    Tool::Compare,
+    Tool::Uuid,
+    Tool::Calculator,
+];
+const SECTIONS: [Section; 6] = [
+    Section::General,
+    Section::Appearance,
+    Section::Editor,
+    Section::Data,
+    Section::Shortcuts,
+    Section::About,
+];
+
+fn tr(l: Language, zh: &'static str, en: &'static str, ja: &'static str) -> &'static str {
+    match l {
+        Language::Chinese => zh,
+        Language::English => en,
+        Language::Japanese => ja,
+    }
+}
+fn themes(s: &Settings) -> (Theme, Theme) {
+    let tune = |mut t: Theme| {
+        t = t
+            .with_base_color(BaseColor::Neutral)
+            .with_accent(Color::hex(ACCENTS[s.accent]))
+            .with_font_size(s.font_size as f32)
+            .with_radius(5.0);
+        if t.is_dark() {
+            t.background = Color::hex(0x202124);
+            t.surface = Color::hex(0x28292d);
+            t.muted = Color::hex(0x363940);
+            t.border = Color::hex(0x3c3e43);
+            t.muted_foreground = Color::hex(0xaeb1b9);
+        } else {
+            t.background = Color::hex(0xf8f9fb);
+            t.surface = Color::hex(0xffffff);
+            t.muted = Color::hex(0xe4e9f0);
+            t.border = Color::hex(0xdce0e6);
+            t.muted_foreground = Color::hex(0x5c6370);
+        }
+        if s.compact { t.compact() } else { t }
+    };
+    (tune(Theme::light()), tune(Theme::dark()))
+}
+fn appearance(mode: Mode) -> Appearance {
+    match mode {
+        Mode::Dark => Appearance::Dark,
+        Mode::Light => Appearance::Light,
+        Mode::System => Appearance::System,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+enum Tool {
+    #[default]
+    Home,
+    Note,
+    Json,
+    Encode,
+    Time,
+    Hash,
+    Regex,
+    Compare,
+    Uuid,
+    Calculator,
+}
+impl Tool {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Note => "note",
+            Self::Json => "json",
+            Self::Encode => "encode",
+            Self::Time => "time",
+            Self::Hash => "hash",
+            Self::Regex => "regex",
+            Self::Compare => "compare",
+            Self::Uuid => "uuid",
+            Self::Calculator => "calculator",
+        }
+    }
+    fn name(self, l: Language) -> &'static str {
+        match self {
+            Self::Home => tr(l, "工作台", "Workbench", "ワークベンチ"),
+            Self::Note => tr(l, "随手记", "Quick Note", "クイックノート"),
+            Self::Json => tr(l, "JSON 工作台", "JSON Workbench", "JSON ワークベンチ"),
+            Self::Encode => tr(l, "编码转换", "Encoding", "エンコード変換"),
+            Self::Time => tr(l, "时间转换", "Timestamp", "時刻変換"),
+            Self::Hash => tr(l, "哈希摘要", "Hash Digest", "ハッシュ"),
+            Self::Regex => tr(l, "正则测试", "Regex", "正規表現"),
+            Self::Compare => tr(l, "文本逐行对比", "Line Compare", "行比較"),
+            Self::Uuid => tr(l, "UUID 生成", "UUID Generator", "UUID 生成"),
+            Self::Calculator => tr(l, "计算器", "Calculator", "計算機"),
+        }
+    }
+    fn description(self, l: Language) -> &'static str {
+        match self {
+            Self::Home => tr(
+                l,
+                "常用工具，随时可用。",
+                "Your everyday local tools.",
+                "日常のローカルツール。",
+            ),
+            Self::Note => tr(
+                l,
+                "独立的本地文本与 Markdown 笔记",
+                "Local plain text and Markdown notes",
+                "ローカルテキスト・Markdown ノート",
+            ),
+            Self::Json => tr(
+                l,
+                "格式化、压缩与合法性检查",
+                "Format, minify and validate JSON",
+                "JSON の整形・圧縮・検証",
+            ),
+            Self::Encode => tr(
+                l,
+                "Base64、URL、Hex 编解码",
+                "Base64, URL and Hex encode/decode",
+                "Base64・URL・Hex 変換",
+            ),
+            Self::Time => tr(
+                l,
+                "Unix 秒、毫秒与带时区时间互转",
+                "Unix seconds, milliseconds and zoned dates",
+                "Unix 秒・ミリ秒・時刻の変換",
+            ),
+            Self::Hash => tr(
+                l,
+                "计算 SHA-256 和 SHA-512",
+                "Calculate SHA-256 and SHA-512",
+                "SHA-256・SHA-512 の計算",
+            ),
+            Self::Regex => tr(
+                l,
+                "匹配内容与字节范围，限制资源消耗",
+                "Find matches with byte ranges and resource limits",
+                "マッチとバイト範囲を表示",
+            ),
+            Self::Compare => tr(
+                l,
+                "按行号比较文本，不修改原文件",
+                "Compare text by line number, without writing files",
+                "行番号ごとの比較・元ファイル変更なし",
+            ),
+            Self::Uuid => tr(
+                l,
+                "OS 随机 UUID v4、批量生成及大小写",
+                "OS-random UUID v4, batch and case options",
+                "OS 乱数の UUID v4、一括生成",
+            ),
+            Self::Calculator => tr(
+                l,
+                "安全四则运算、括号与取余",
+                "Safe arithmetic, parentheses and remainder",
+                "安全な四則演算・括弧・剰余",
+            ),
+        }
+    }
+    fn icon(self) -> IconName {
+        match self {
+            Self::Home => IconName::Home,
+            Self::Note => IconName::Edit,
+            Self::Json => IconName::Braces,
+            Self::Encode => IconName::Code,
+            Self::Time => IconName::Clock,
+            Self::Hash => IconName::Hash,
+            Self::Regex => IconName::Search,
+            Self::Compare => IconName::ArrowLeftRight,
+            Self::Uuid => IconName::Hash,
+            Self::Calculator => IconName::Code,
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Section {
+    #[default]
+    General,
+    Appearance,
+    Editor,
+    Data,
+    Shortcuts,
+    About,
+}
+impl Section {
+    fn name(self, l: Language) -> &'static str {
+        match self {
+            Self::General => tr(l, "通用", "General", "一般"),
+            Self::Appearance => tr(l, "外观", "Appearance", "外観"),
+            Self::Editor => tr(l, "编辑器与笔记", "Editor & notes", "エディター・ノート"),
+            Self::Data => tr(l, "数据与隐私", "Data & privacy", "データ・プライバシー"),
+            Self::Shortcuts => tr(l, "快捷键", "Shortcuts", "ショートカット"),
+            Self::About => tr(l, "关于", "About", "情報"),
+        }
+    }
+    fn icon(self) -> IconName {
+        match self {
+            Self::General => IconName::Settings,
+            Self::Appearance => IconName::Palette,
+            Self::Editor => IconName::Edit,
+            Self::Data => IconName::Shield,
+            Self::Shortcuts => IconName::Code,
+            Self::About => IconName::Info,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Work {
+    input: String,
+    output: String,
+    error: String,
+}
+impl Work {
+    fn apply(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(s) => {
+                self.output = s;
+                self.error.clear();
+            }
+            Err(e) => {
+                self.error = e;
+                self.output.clear();
+            }
+        }
+    }
+    fn clear(&mut self) {
+        self.input.clear();
+        self.output.clear();
+        self.error.clear();
+    }
+}
+enum BackupResult {
+    Exported(PathBuf),
+    Inspected(backup::Snapshot),
+    Restored(PathBuf),
+}
+
+struct Moo {
+    settings: Settings,
+    store: Store,
+    settings_readonly: bool,
+    note_readonly: bool,
+    tool: Tool,
+    nav_search: String,
+    section: Section,
+    settings_search: String,
+    note: String,
+    saved_note: String,
+    note_due: Option<Instant>,
+    selected_note: Option<String>,
+    note_names: Vec<String>,
+    note_search: String,
+    new_note: String,
+    json_pointer: String,
+    palette_search: String,
+    json: Work,
+    codec: Work,
+    time: Work,
+    hash: Work,
+    regex: Work,
+    compare: Work,
+    uuid: Work,
+    calculator: Work,
+    uuid_count: u32,
+    uuid_uppercase: bool,
+    uuid_hyphens: bool,
+    codec_kind: Codec,
+    milliseconds: bool,
+    pattern: String,
+    insensitive: bool,
+    compare_right: String,
+    load_error: String,
+    save_error: String,
+    close_warning: bool,
+    ask_discard: bool,
+    settings_preview: bool,
+    logo: Option<cpui::Bitmap>,
+    backup_task: Option<Task<BackupResult>>,
+    backup_preview: Option<backup::Snapshot>,
+    backup_message: String,
+    restored_path: Option<PathBuf>,
+    pending_prefs: bool,
+}
+impl Moo {
+    fn new(store: Store, settings_preview: bool) -> Self {
+        let (settings, settings_readonly, mut load_error) = match store.load_settings() {
+            Ok(s) => (s, false, String::new()),
+            Err(e) => (
+                Settings::default(),
+                true,
+                format!("Settings: {e}. Existing file protected."),
+            ),
+        };
+        let (note, note_readonly) = match store.note() {
+            Ok(s) => (s, false),
+            Err(e) => {
+                load_error.push_str(&format!(" Note: {e}. Existing note protected."));
+                (String::new(), true)
+            }
+        };
+        let note_names = match store.note_names() {
+            Ok(names) => names,
+            Err(e) => {
+                load_error.push_str(&format!(" Notes: {e}."));
+                Vec::new()
+            }
+        };
+        let tool = if settings.remember_tool {
+            TOOLS
+                .into_iter()
+                .find(|t| t.key() == settings.last_tool)
+                .unwrap_or_default()
+        } else {
+            Tool::Home
+        };
+        Self {
+            settings,
+            store,
+            settings_readonly,
+            note_readonly,
+            tool,
+            nav_search: String::new(),
+            section: Section::default(),
+            settings_search: String::new(),
+            saved_note: note.clone(),
+            note,
+            note_due: None,
+            selected_note: None,
+            note_names,
+            note_search: String::new(),
+            new_note: String::new(),
+            json_pointer: String::new(),
+            palette_search: String::new(),
+            json: Work::default(),
+            codec: Work::default(),
+            time: Work::default(),
+            hash: Work::default(),
+            regex: Work::default(),
+            compare: Work::default(),
+            uuid: Work::default(),
+            calculator: Work::default(),
+            uuid_count: 5,
+            uuid_uppercase: false,
+            uuid_hyphens: true,
+            codec_kind: Codec::Base64,
+            milliseconds: false,
+            pattern: String::new(),
+            insensitive: false,
+            compare_right: String::new(),
+            load_error,
+            save_error: String::new(),
+            close_warning: false,
+            ask_discard: false,
+            settings_preview,
+            logo: cpui::Bitmap::from_png(include_bytes!("../../../assets/logo/logo-128.png")).ok(),
+            backup_task: None,
+            backup_preview: None,
+            backup_message: String::new(),
+            restored_path: None,
+            pending_prefs: false,
+        }
+    }
+    fn save_prefs(&mut self) {
+        if self.backup_task.is_some() {
+            self.pending_prefs = true;
+            return;
+        }
+        if self.settings_readonly {
+            return;
+        }
+        self.settings.normalize();
+        if let Err(e) = self.store.save_settings(&self.settings) {
+            self.save_error = e.to_string();
+        } else {
+            self.save_error.clear();
+        }
+    }
+    fn save_note(&mut self) -> bool {
+        if self.backup_task.is_some() {
+            self.save_error = tr(
+                self.settings.language,
+                "备份任务运行中，保存暂缓。",
+                "Backup task running; save deferred.",
+                "バックアップ中のため保存を保留。",
+            )
+            .into();
+            return false;
+        }
+        if self.note_readonly {
+            return false;
+        }
+        let result = match self.selected_note.as_deref() {
+            Some(name) => self.store.save_named_note(name, &self.note),
+            None => self.store.save_note(&self.note),
+        };
+        match result {
+            Ok(()) => {
+                self.saved_note = self.note.clone();
+                self.note_due = None;
+                self.save_error.clear();
+                true
+            }
+            Err(e) => {
+                self.save_error = e.to_string();
+                self.note_due = None;
+                false
+            }
+        }
+    }
+    fn choose_note(&mut self, name: Option<String>) -> bool {
+        if self.selected_note == name {
+            return true;
+        }
+        if self.note != self.saved_note {
+            if !self.settings.autosave_note {
+                self.save_error = tr(
+                    self.settings.language,
+                    "请先保存当前笔记再切换。",
+                    "Save the current note before switching.",
+                    "切り替える前に現在のノートを保存してください。",
+                )
+                .into();
+                return false;
+            }
+            if !self.save_note() {
+                return false;
+            }
+        }
+        let loaded = match name.as_deref() {
+            Some(n) => self.store.read_named_note(n),
+            None => self.store.note(),
+        };
+        match loaded {
+            Ok(text) => {
+                self.selected_note = name;
+                self.note = text;
+                self.saved_note = self.note.clone();
+                self.note_readonly = false;
+                self.note_due = None;
+                self.save_error.clear();
+                true
+            }
+            Err(e) => {
+                self.save_error = e.to_string();
+                false
+            }
+        }
+    }
+    fn add_note(&mut self) -> bool {
+        if self.backup_task.is_some() {
+            self.save_error = tr(
+                self.settings.language,
+                "备份任务运行中。",
+                "Backup task running.",
+                "バックアップ中。",
+            )
+            .into();
+            return false;
+        }
+
+        if self.note != self.saved_note && (!self.settings.autosave_note || !self.save_note()) {
+            self.save_error = tr(
+                self.settings.language,
+                "请先保存当前笔记。",
+                "Save the current note first.",
+                "先に現在のノートを保存してください。",
+            )
+            .into();
+            return false;
+        }
+        let name = self.new_note.trim().to_owned();
+        match self.store.create_named_note(&name) {
+            Ok(()) => {
+                match self.store.note_names() {
+                    Ok(names) => self.note_names = names,
+                    Err(e) => {
+                        self.save_error = e.to_string();
+                        return false;
+                    }
+                }
+                self.new_note.clear();
+                self.note_search.clear();
+                self.choose_note(Some(name))
+            }
+            Err(e) => {
+                self.save_error = e.to_string();
+                false
+            }
+        }
+    }
+    fn go(&mut self, tool: Tool) {
+        self.tool = tool;
+        if self.settings.remember_tool {
+            self.settings.last_tool = tool.key().into();
+            self.save_prefs();
+        }
+    }
+    fn open_settings(&mut self, ui: &mut Ui<'_>) {
+        let (light, dark) = themes(&self.settings);
+        ui.open_window(
+            Window::named("mootool-settings"),
+            Options::new(tr(
+                self.settings.language,
+                "MooTool 设置",
+                "MooTool Settings",
+                "MooTool 設定",
+            ))
+            .size(860, 600)
+            .min_size(680, 470)
+            .themes(light, dark)
+            .appearance(appearance(self.settings.mode)),
+        );
+    }
+    fn note_timer(&mut self, ui: &mut Ui<'_>) {
+        if self.backup_task.is_some() {
+            return;
+        }
+        if let Some(due) = self.note_due {
+            if due <= Instant::now() {
+                if self.settings.autosave_note {
+                    self.save_note();
+                } else {
+                    self.note_due = None;
+                }
+            } else {
+                ui.request_repaint_after(due.saturating_duration_since(Instant::now()));
+            }
+        }
+    }
+    fn backup_poll(&mut self, ui: &mut Ui<'_>) {
+        let result = self.backup_task.as_ref().and_then(Task::poll);
+        if let Some(result) = result {
+            self.backup_task = None;
+            match result {
+                Ok(BackupResult::Exported(path)) => {
+                    self.backup_message = format!(
+                        "{}: {}",
+                        tr(
+                            self.settings.language,
+                            "备份已保存",
+                            "Backup saved",
+                            "バックアップ保存済み"
+                        ),
+                        path.display()
+                    )
+                }
+                Ok(BackupResult::Inspected(snapshot)) => {
+                    self.backup_preview = Some(snapshot);
+                    self.backup_message = tr(
+                        self.settings.language,
+                        "备份校验通过，请确认创建恢复副本。",
+                        "Backup verified. Confirm creation of a recovered copy.",
+                        "バックアップ検証済み。復元コピーの作成を確認。",
+                    )
+                    .into();
+                }
+                Ok(BackupResult::Restored(path)) => {
+                    self.restored_path = Some(path);
+                    self.backup_preview = None;
+                    self.backup_message = tr(
+                        self.settings.language,
+                        "恢复副本已创建，现有数据未修改。",
+                        "Recovered copy created; current data unchanged.",
+                        "復元コピーを作成。現在のデータは未変更。",
+                    )
+                    .into();
+                }
+                Err(error) => self.backup_message = error,
+            }
+            self.save_error.clear();
+            if std::mem::take(&mut self.pending_prefs) {
+                self.save_prefs();
+            }
+            if self.settings.autosave_note && self.note != self.saved_note {
+                self.note_due = Some(Instant::now());
+                ui.request_repaint();
+            }
+        }
+        if self.backup_task.is_some() {
+            ui.request_repaint_after(Duration::from_millis(75));
+        }
+    }
+}
+
+impl App for Moo {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.backup_poll(ui);
+        if ui.window() == Window::named("mootool-settings") {
+            self.settings_ui(ui);
+        } else {
+            self.main_ui(ui);
+        }
+    }
+    fn close_requested(&mut self, window: Window) -> bool {
+        if window != Window::named("mootool-settings")
+            && let Some(task) = &self.backup_task
+        {
+            task.cancel();
+            self.backup_message = tr(
+                self.settings.language,
+                "正在取消任务，完成后再关闭。",
+                "Cancelling background task; close again when done.",
+                "処理を中止中です。完了後に閉じてください。",
+            )
+            .into();
+            self.save_error = self.backup_message.clone();
+            return false;
+        }
+        if window == Window::named("mootool-settings")
+            || self.note == self.saved_note
+            || std::mem::take(&mut self.ask_discard)
+        {
+            return true;
+        }
+        if self.settings.autosave_note && self.save_note() {
+            return true;
+        }
+        self.close_warning = true;
+        false
+    }
+}
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let store = match Store::standard() {
+        Ok(store) => store,
+        Err(error) => {
+            struct StartupError(String);
+            impl App for StartupError {
+                fn ui(&mut self, ui: &mut Ui<'_>) {
+                    ui.column().fill().p(24).gap(12).children(|ui|{
+                        ui.title("MooTool · 数据目录不可用 / Data folder unavailable");
+                        ui.text(&self.0).muted();
+                        ui.text("Existing data is protected. Close the other instance or check the directory.");
+                        if ui.button("关闭 / Close").primary().clicked(){ui.close_window();}
+                    });
+                }
+            }
+            cpui::run(
+                Options::new("MooTool CPUI").size(520, 230),
+                StartupError(error.to_string()),
+            )?;
+            return Ok(());
+        }
+    };
+    let args: Vec<String> = std::env::args().collect();
+    let preview = args
+        .iter()
+        .any(|s| s == "--settings" || s.starts_with("--settings="));
+    let mut app = Moo::new(store, preview);
+    if let Some(name) = args.iter().find_map(|s| s.strip_prefix("--settings=")) {
+        app.section = match name {
+            "appearance" => Section::Appearance,
+            "editor" => Section::Editor,
+            "data" => Section::Data,
+            "shortcuts" => Section::Shortcuts,
+            "about" => Section::About,
+            _ => Section::General,
+        };
+    }
+    if let Some(name) = args.iter().find_map(|s| s.strip_prefix("--tool="))
+        && let Some(tool) = TOOLS.into_iter().find(|tool| tool.key() == name)
+    {
+        app.tool = tool;
+    }
+    let (light, dark) = themes(&app.settings);
+    cpui::run(
+        Options::new("MooTool Next CPUI")
+            .size(1120, 740)
+            .min_size(820, 580)
+            .themes(light, dark)
+            .appearance(appearance(app.settings.mode)),
+        app,
+    )?;
+    Ok(())
+}

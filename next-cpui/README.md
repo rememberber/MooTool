@@ -1,8 +1,8 @@
-# MooTool Next CPUI · 0.2.0 (Experimental)
+# MooTool Next CPUI · 0.3.0 (Experimental)
 
 一种独立的 Rust + [CPUI](https://github.com/DEEIX-AI/cpui) 原生桌面工具箱。受 [Winc](https://github.com/DEEIX-AI/Winc) 的低开销桌面体验、搜索式双栏设置窗口启发，采用 CPU 渲染，不嵌入 WebView、Chromium 或 Node.js。
 
-0.2.0 是 0.1.0 基线后的本地迭代：多笔记管理、JSON Pointer、快捷工具面板、UUID v4 与计算器。此版本仅是实验性本地预览，**不是已发布版本，也不是 Classic、Electron 或 Tauri 的替代品**。
+0.3.0 是 P1 基础及数据安全源码迭代：模块化、数据目录独占锁、版本化设置、原子存储、可验证备份及独立恢复。保留 0.2.0 的9个工具。此版本仅实验性本地预览，不是已发布版本。
 
 [完整产品路线图：0.2.0 → 1.0.0](doc/ROADMAP.md) · [阶段进度](doc/PROGRESS.md)
 
@@ -56,10 +56,10 @@ open -n --env "MOOTOOL_CPUI_DATA_DIR=$preview" "dist/MooTool Next CPUI.app" --ar
 
 ## 验证状态
 
-- Apple Silicon 上实际编译、签名、运行独立设置窗与工作台；13 项 Rust 单元测试、严格 Clippy 通过。
+- Apple Silicon 上实际编译、签名、运行独立设置窗与工作台；20 项 Rust 单元测试、严格 Clippy 通过。
 - CPUI 真实原生交互：深浅色切换、语言切换、JSON 样例格式化，1,100 行合成笔记 Command+A 替换后实际落盘。0.2.0 另已真机验证默认旧笔记保留、新命名笔记保存及切换、Command+K 搜索回车、5个UUID v4、计算结果11、JSON Pointer查询结果2与设置搜索跳转。
-- macOS 预览包约 7.4 MiB（0.2.0 未压缩 app，非 DMG）；同一 Retina 桌面主窗+设置窗一次静态 RSS 约 143 MiB、CPU 瞬时 0.0%（0.1.0 测量），不是跨平台基准或启动时间承诺。
-- 0.1.0 Windows/Linux GitHub CI 已构建和测试通过；macOS runner 未分配，本机 Apple Silicon 验证通过。0.2.0 尚未触发 Windows/Linux 远端 CI。
+- 0.3.0 本地预览包 7.7 MiB（未压缩 app）；使用九工具及设置后的实际 RSS 约 189.5 MiB，瞬时 CPU 0.0%。内存目标尚未达到，后续需统一测量冷启、小窗与内存分布。
+- 0.1.0 Windows/Linux GitHub CI 已构建和测试通过；macOS runner 未分配，本机 Apple Silicon 验证通过。0.2.0/0.3.0 远端精确 SHA 的结果另行核验。
 - 尚未实现完整的 27 工具、历史迁移、命令面板、全量文件工作流、产品级签名自动更新。公共发布前须完成平台验收、完整依赖许可清单/审查以及应用身份与独立签名更新设计。
 - 未来新产品 release 标识拟采用 `next-cpui-v{version}`；这次未打 tag 或创建发行。
 
@@ -70,3 +70,9 @@ MooTool source uses MIT. CPUI uses Apache-2.0; Winc's current version uses GPL-3
 **English:** The experimental native CPUI edition has nine local tools, a searchable settings window and independent data. Run the commands above to build, test, and package on macOS. The current preview is macOS-verified only.
 
 **日本語:** Rust/CPUI 製の独立した実験版です。9種類のローカルツール、検索可能な設定ウィンドウ、独立したデータを備えています。上記コマンドでビルド・テストできます。現時点では macOS だけを検証済みです。
+
+## P1 0.3.0 数据安全
+
+- 设置 → 数据与隐私提供显式本地 JSON 备份（未加密，含设置、默认及命名笔记）、SHA-256 校验、恢复预览、明确确认创建独立恢复目录和可选独立打开，不覆盖正在使用的数据。后台任务可取消。
+- 同一数据目录独占锁、旧版本设置兼容、未知 schema / 损坏 / 链接 / 超限安全、原子持久化。原生文件对话框实际导出、导入预览及创建恢复副本通过，原文件和副本逐字节一致。九工具、中英日设置通过。精确小窗矩阵、起动性能、Windows/Linux/Mac 远端 CI 待验。
+- [0.3.0 阶段说明](release-notes/0.3.0.md)
