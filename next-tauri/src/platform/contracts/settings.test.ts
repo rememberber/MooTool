@@ -22,6 +22,7 @@ describe('settings contract', () => {
     expect(settings.layout.compactNavigation).toBe(false)
     expect(settings.layout.showSeparators).toBe(true)
     expect(settings.layout.showRecent).toBe(false)
+    expect(settings.general.autoCheckUpdates).toBe(true)
     expect(settings.general.autoDownloadUpdates).toBe(true)
     expect(settings.general.escapeHidesWindow).toBe(true)
     expect(settings.data).toEqual({ directory: '' })

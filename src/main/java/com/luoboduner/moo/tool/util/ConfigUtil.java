@@ -20,9 +20,9 @@ public class ConfigUtil extends ConfigBaseUtil {
         super();
     }
 
-    private boolean autoCheckUpdate;
+    private static final boolean DEFAULT_AUTO_CHECK_UPDATE = true;
 
-    private boolean autoDownloadUpdate;
+    private static final boolean DEFAULT_AUTO_DOWNLOAD_UPDATE = true;
 
     private boolean defaultMaxWindow;
 
@@ -132,7 +132,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     private String regexText;
 
     public boolean isAutoCheckUpdate() {
-        return setting.getBool("autoCheckUpdate", "setting.common", true);
+        return setting.getBool("autoCheckUpdate", "setting.common", DEFAULT_AUTO_CHECK_UPDATE);
     }
 
     public void setAutoCheckUpdate(boolean autoCheckUpdate) {
@@ -140,7 +140,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public boolean isAutoDownloadUpdate() {
-        return setting.getBool("autoDownloadUpdate", "setting.common", true);
+        return setting.getBool("autoDownloadUpdate", "setting.common", DEFAULT_AUTO_DOWNLOAD_UPDATE);
     }
 
     public void setAutoDownloadUpdate(boolean autoDownloadUpdate) {

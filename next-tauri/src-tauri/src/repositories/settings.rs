@@ -288,6 +288,42 @@ mod tests {
     }
 
     #[test]
+    fn update_defaults_and_saved_opt_outs_are_independent() {
+        let directory = TempDir::new().expect("temporary directory");
+        let path = directory.path().join(SETTINGS_FILE_NAME);
+        let repository = SettingsRepository::open(path.clone()).expect("fresh settings");
+        let mut settings = repository.snapshot();
+        assert!(settings.general.auto_check_updates);
+        assert!(settings.general.auto_download_updates);
+        settings.general.auto_check_updates = false;
+        settings.general.auto_download_updates = false;
+        repository.replace(settings).expect("save opt-outs");
+        drop(repository);
+        let repository = SettingsRepository::open(path.clone()).expect("reopen");
+        let saved = repository.snapshot();
+        assert!(!saved.general.auto_check_updates);
+        assert!(!saved.general.auto_download_updates);
+        drop(repository);
+        fs::write(
+            &path,
+            br#"{"general":{"autoDownloadUpdates":false,"language":"en-US"}}"#,
+        )
+        .expect("older preferences");
+        let repository = SettingsRepository::open(path.clone()).expect("migrate");
+        let saved = repository.snapshot();
+        assert!(saved.general.auto_check_updates);
+        assert!(!saved.general.auto_download_updates);
+        assert_eq!(saved.general.language, AppLanguage::English);
+        drop(repository);
+        fs::write(&path, br#"{"general":{"autoCheckUpdates":null,"autoDownloadUpdates":false,"language":"en-US"}}"#)
+            .expect("partially malformed preferences");
+        let saved = SettingsRepository::open(path).expect("repair").snapshot();
+        assert!(saved.general.auto_check_updates);
+        assert!(!saved.general.auto_download_updates);
+        assert_eq!(saved.general.language, AppLanguage::English);
+    }
+
+    #[test]
     fn persists_settings_and_restores_them_after_reopen() {
         let directory = TempDir::new().expect("temporary directory");
         let path = directory.path().join(SETTINGS_FILE_NAME);

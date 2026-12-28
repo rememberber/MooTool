@@ -58,7 +58,7 @@ describe('LegacyMigrationService', () => {
     expect(result.imported.quickNotes).toBe(1)
     expect(result.imported.jsonItems).toBe(1)
     expect(result.settingsPatch).toMatchObject({
-      general: { language: 'zh-CN', autoCheckUpdates: false, startMaximized: true },
+      general: { language: 'zh-CN', autoCheckUpdates: false, autoDownloadUpdates: false, startMaximized: true },
       appearance: { theme: 'dark', fontFamily: 'PingFang SC', fontSize: 13 },
       network: { proxyEnabled: true, proxyHost: '127.0.0.1', proxyPort: '7890', proxyUsername: 'moo' },
       layout: { compactNavigation: true },
@@ -171,6 +171,7 @@ async function makeLegacySource(): Promise<string> {
 [setting.common]
 locale = zh_CN
 autoCheckUpdate = false
+autoDownloadUpdate = false
 
 [setting.normal]
 defaultMaxWindow = true

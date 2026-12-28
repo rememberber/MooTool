@@ -1,5 +1,5 @@
 {
-  "currentVersion": "v2.0.0",
+  "currentVersion": "v2.0.1",
   "versionIndex": {
     "v0.0.0": "0",
     "v1.0.0": "1",
@@ -61,7 +61,8 @@
     "v1.8.7": "57",
     "v1.8.8": "58",
     "v1.8.9": "59",
-    "v2.0.0": "60"
+    "v2.0.0": "60",
+    "v2.0.1": "61"
   },
   "versionDetailList": [
     {
@@ -416,6 +417,15 @@
       "logEn": "● Retain the original Classic interface, layout and secure restart updates.\n● Improve HTTP, Groovy, JSON/YAML, regex and text comparison reliability.\n● Improve credential privacy, file write safety, SQLite export consistency and cross-platform tests.\n",
       "titleJa": "Classic の安定性と安全性の改善",
       "logJa": "● 従来の画面、レイアウト、安全な再起動アップデートを維持。\n● HTTP、Groovy、JSON/YAML、正規表現、テキスト比較の安定性を改善。\n● 機密情報保護、ファイル出力、SQLite エクスポートの整合性と回帰テストを改善。\n"
+    },
+    {
+      "version": "v2.0.1",
+      "title": "自动更新默认设置与 PDF 修复",
+      "log": "● 明确默认开启自动检查更新、静默下载，保留用户已保存的关闭选项，安装仍须确认。\n● 修复 Windows PDF 文件句柄占用，及时释放文件以便删除、移动和替换。\n",
+      "titleEn": "Update defaults and PDF fix",
+      "logEn": "● Enable automatic checks and silent downloads by default; preserve saved opt-outs and require confirmation to install.\n● Fix Windows PDF file handle retention so files can be deleted, moved and replaced promptly.\n",
+      "titleJa": "更新の既定値と PDF 修正",
+      "logJa": "● 更新の自動確認とサイレントダウンロードを既定で有効化。保存済みの無効設定を維持し、インストールには確認が必要です。\n● Windows の PDF ファイルハンドルを速やかに解放し、削除・移動・置換できるよう修正しました。\n"
     }
   ]
 }

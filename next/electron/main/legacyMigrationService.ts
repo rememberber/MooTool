@@ -502,6 +502,7 @@ function legacySettingsPatch(config: LegacySetting): SettingsPatch {
   const general: NonNullable<SettingsPatch['general']> = {}
   if (hasSetting(config, 'setting.common', 'locale')) general.language = legacyLanguage(settingValue(config, 'setting.common', 'locale'))
   if (hasSetting(config, 'setting.common', 'autoCheckUpdate')) general.autoCheckUpdates = booleanValue(settingValue(config, 'setting.common', 'autoCheckUpdate'), true)
+  if (hasSetting(config, 'setting.common', 'autoDownloadUpdate')) general.autoDownloadUpdates = booleanValue(settingValue(config, 'setting.common', 'autoDownloadUpdate'), true)
   if (hasSetting(config, 'setting.normal', 'defaultMaxWindow')) general.startMaximized = booleanValue(settingValue(config, 'setting.normal', 'defaultMaxWindow'), false)
   if (Object.keys(general).length) patch.general = general
 

@@ -10,10 +10,23 @@ it('uses the MooTool Next visual defaults', () => {
   expect(defaultAppSettings.editor.quickNoteFontSize).toBe(14)
   expect(defaultAppSettings.editor.jsonFontName).toBe('ui-monospace')
   expect(defaultAppSettings.editor.quickNoteFontName).toBe('ui-monospace')
+  expect(defaultAppSettings.general.autoCheckUpdates).toBe(true)
   expect(defaultAppSettings.general.autoDownloadUpdates).toBe(true)
 })
 
 describe('mergeSettings', () => {
+  it('enables both update preferences by default and retains explicit opt-outs after reload', () => {
+    const fresh = mergeSettings(defaultAppSettings, { general: { language: 'en-US' } })
+    expect(fresh.general).toMatchObject({ autoCheckUpdates: true, autoDownloadUpdates: true })
+    const disabled = mergeSettings(fresh, { general: { autoCheckUpdates: false, autoDownloadUpdates: false } })
+    expect(mergeSettings(defaultAppSettings, JSON.parse(JSON.stringify(disabled))).general)
+      .toMatchObject({ autoCheckUpdates: false, autoDownloadUpdates: false })
+    expect(mergeSettings(defaultAppSettings, { general: { autoDownloadUpdates: false } }).general)
+      .toMatchObject({ autoCheckUpdates: true, autoDownloadUpdates: false })
+    expect(mergeSettings(defaultAppSettings, { general: {
+      autoCheckUpdates: null as unknown as boolean, autoDownloadUpdates: 'invalid' as unknown as boolean
+    } }).general).toMatchObject({ autoCheckUpdates: true, autoDownloadUpdates: true })
+  })
   it('merges one section without dropping unrelated values', () => {
     const settings = mergeSettings(defaultAppSettings, {
       general: { language: 'en-US' },

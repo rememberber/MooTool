@@ -176,8 +176,9 @@ pub struct GeneralSettings {
     pub launch_at_login: bool,
     #[serde(deserialize_with = "deserialize_preference")]
     pub close_behavior: CloseBehavior,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", deserialize_with = "deserialize_enabled")]
     pub auto_check_updates: bool,
+    #[serde(default = "default_true", deserialize_with = "deserialize_enabled")]
     pub auto_download_updates: bool,
     pub start_maximized: bool,
     #[serde(default = "default_true")]

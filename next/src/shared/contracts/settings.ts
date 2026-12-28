@@ -260,6 +260,8 @@ export function normalizeSettings(value: AppSettings): AppSettings {
       ...value.general,
       language: languages.includes(value.general.language) ? value.general.language : defaultAppSettings.general.language,
       closeBehavior: closeBehaviors.includes(value.general.closeBehavior) ? value.general.closeBehavior : defaultAppSettings.general.closeBehavior,
+      autoCheckUpdates: typeof value.general.autoCheckUpdates === 'boolean' ? value.general.autoCheckUpdates : defaultAppSettings.general.autoCheckUpdates,
+      autoDownloadUpdates: typeof value.general.autoDownloadUpdates === 'boolean' ? value.general.autoDownloadUpdates : defaultAppSettings.general.autoDownloadUpdates,
       escapeHidesWindow: typeof value.general.escapeHidesWindow === 'boolean' ? value.general.escapeHidesWindow : true,
       legacyMigrationHintDismissed: Boolean(value.general.legacyMigrationHintDismissed)
     },

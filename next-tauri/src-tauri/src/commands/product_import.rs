@@ -2421,6 +2421,10 @@ fn parse_java_settings(values: &HashMap<String, String>) -> SafeSettingsPatch {
     SafeSettingsPatch {
         language: get("setting.common", "locale").and_then(parse_language),
         auto_check_updates: get("setting.common", "autoCheckUpdate").and_then(parse_bool),
+        automation_preferences: AutomationPreferences {
+            auto_download_updates: get("setting.common", "autoDownloadUpdate").and_then(parse_bool),
+            ..AutomationPreferences::default()
+        },
         theme: get("setting.appearance", "theme").and_then(parse_theme),
         hide_navigation_titles: get("setting.custom", "tabCompact").and_then(parse_bool),
         editor_font_size: get("func.jsonBeauty", "jsonBeautyFontSize").and_then(parse_font_size),
@@ -4467,13 +4471,17 @@ mod tests {
     #[test]
     fn parses_only_safe_settings_and_skips_secrets() {
         let patch = parse_java_settings(&parse_sectioned_settings(
-            "[setting.common]\nlocale=ja_JP\nautoCheckUpdate=false\n\
+            "[setting.common]\nlocale=ja_JP\nautoCheckUpdate=false\nautoDownloadUpdate=false\n\
              [setting.http]\nhttpProxyPassword=secret\n\
              [setting.custom]\ntabCompact=true\n\
              [func.jsonBeauty]\njsonBeautyFontSize=16",
         ));
         assert_eq!(patch.language, Some(AppLanguage::Japanese));
         assert_eq!(patch.auto_check_updates, Some(false));
+        let mut imported = AppSettings::default();
+        patch.apply(&mut imported);
+        assert!(!imported.general.auto_check_updates);
+        assert!(!imported.general.auto_download_updates);
         assert_eq!(patch.hide_navigation_titles, Some(true));
         assert_eq!(patch.editor_font_size, Some(16));
 

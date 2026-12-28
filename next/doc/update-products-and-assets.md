@@ -1,5 +1,7 @@
 # MooTool Next Electron 独立更新机制
 
+**默认更新策略：** 首次安装或缺失对应配置时，自动检查更新与静默下载均开启。已明确关闭的选项在重启、升级及支持的设置导入后继续生效；下载完成后仍需要用户明确确认才会重启安装。
+
 > 仓库级版本、Git tag、Release 与产品边界以 [RELEASE_CONVENTIONS.md](../../RELEASE_CONVENTIONS.md) 为准。本文仅说明 Electron 客户端，不改变其他产品的更新协议。
 
 ## 产品、版本与通道
