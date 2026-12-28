@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { HashAlgorithm } from '../../features/crypto/cryptoTools'
 
 export interface UserFileDigest {

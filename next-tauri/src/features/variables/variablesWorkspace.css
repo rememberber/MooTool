@@ -207,7 +207,7 @@
 }
 
 .variables-data-table th:first-child { width: 34%; }
-.variables-data-table th:last-child { width: 116px; }
+.variables-data-table th:last-child { width: 164px; }
 
 .variables-data-table td {
   height: 36px;
@@ -347,4 +347,7 @@
     padding-inline: 6px;
   }
   .variables-data-table th:first-child { width: 30%; }
+  .variables-data-table th:last-child { width: 134px; }
+  .variables-row-actions button { width: 26px; flex-basis: 26px; }
+  .variables-header-actions { flex-wrap: wrap; }
 }

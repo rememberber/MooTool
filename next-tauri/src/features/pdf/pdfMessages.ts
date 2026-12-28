@@ -2,6 +2,22 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const pdfMessages = defineMessages({
   'zh-CN': {
+    'tab.organize': '整理页面',
+    'session.organize': '整理',
+    'help.organize.title': 'PDF 页面整理',
+    'organize.choose': '选择 PDF',
+    'organize.save': '另存为新 PDF',
+    'organize.caveat': '可以排序、旋转、删除或恢复页面。原文件保持不变；新副本可能不保留书签、表单、签名等文档级功能。',
+    'organize.limit': '请选择未加密 PDF（最多 50 MiB、500 页）。',
+    'organize.previous': '上一组',
+    'organize.next': '下一组',
+    'organize.position': '第 {position} 页（原第 {original} 页）',
+    'organize.rotate': '顺时针旋转',
+    'organize.restore': '恢复全部页面',
+    'organize.confirm': '将当前页面顺序、旋转和删除结果另存为新副本？不会覆盖原文件或现有文件。',
+    'organize.done': '已保存新 PDF，共 {pages} 页',
+    'organize.previewFailed': '无法预览 PDF',
+
     'notice.splitDone': '拆分完成，共输出 {pages} 页',
     'notice.processingFailed': '处理失败：{message}',
     'notice.mergeDone': '合并完成，共 {pages} 页',
@@ -77,6 +93,22 @@ export const pdfMessages = defineMessages({
     'report.error': 'PDF 状态上报失败：{error}', 'host.loading': '正在加载 PDF 工具…'
   },
   'en-US': {
+    'tab.organize': 'Organize pages',
+    'session.organize': 'Organize',
+    'help.organize.title': 'PDF page organizer help',
+    'organize.choose': 'Choose PDF',
+    'organize.save': 'Save new PDF',
+    'organize.caveat': 'Reorder, rotate, delete or restore pages. The original stays unchanged; bookmarks, forms, signatures and other document-level features may not be preserved.',
+    'organize.limit': 'Choose an unencrypted PDF (up to 50 MiB and 500 pages).',
+    'organize.previous': 'Previous group',
+    'organize.next': 'Next group',
+    'organize.position': 'Page {position} (original {original})',
+    'organize.rotate': 'Rotate clockwise',
+    'organize.restore': 'Restore all pages',
+    'organize.confirm': 'Save the current page order, rotation and deletions as a new copy? No original or existing file will be replaced.',
+    'organize.done': 'New PDF saved, {pages} pages',
+    'organize.previewFailed': 'Unable to preview PDF',
+
     'notice.splitDone': 'Split complete, {pages} pages written',
     'notice.processingFailed': 'Processing failed: {message}',
     'notice.mergeDone': 'Merge complete, {pages} pages',
@@ -152,6 +184,22 @@ export const pdfMessages = defineMessages({
     'report.error': 'PDF status reporting failed: {error}', 'host.loading': 'Loading PDF tools…'
   },
   'ja-JP': {
+    'tab.organize': 'ページ整理',
+    'session.organize': '整理',
+    'help.organize.title': 'PDF ページ整理ヘルプ',
+    'organize.choose': 'PDF を選択',
+    'organize.save': '新しい PDF を保存',
+    'organize.caveat': 'ページの並べ替え、回転、削除、復元ができます。元のファイルは変更されません。ブックマーク、フォーム、署名などの文書機能は保持されない場合があります。',
+    'organize.limit': '暗号化されていない PDF を選択（最大 50 MiB、500 ページ）。',
+    'organize.previous': '前のグループ',
+    'organize.next': '次のグループ',
+    'organize.position': '{position} ページ（元の {original} ページ）',
+    'organize.rotate': '時計回りに回転',
+    'organize.restore': 'すべてのページを復元',
+    'organize.confirm': '現在の並び順、回転、削除結果を新しいコピーとして保存しますか？元のファイルや既存ファイルは上書きしません。',
+    'organize.done': '新しい PDF を保存しました（{pages} ページ）',
+    'organize.previewFailed': 'PDF をプレビューできません',
+
     'notice.splitDone': '分割完了、{pages} ページを出力しました',
     'notice.processingFailed': '処理に失敗しました: {message}',
     'notice.mergeDone': '結合完了、全 {pages} ページ',

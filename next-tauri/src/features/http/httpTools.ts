@@ -85,7 +85,7 @@ export function emptyHttpRequest(timeoutMs = 30_000, name = ''): HttpRequestSpec
     body: '',
     bodyType: 'application/json',
     timeoutMs,
-    followRedirects: true
+    followRedirects: false
   }
 }
 

@@ -2,7 +2,7 @@ use tauri::Emitter;
 
 use crate::{
     contracts::{error::AppResult, local_data::OperationHistory},
-    repositories::local_data::LocalDataRepository,
+    repositories::{local_data::LocalDataRepository, settings::SettingsRepository},
 };
 
 pub const HISTORY_CHANGED_EVENT: &str = "mootool://operation-history-changed";
@@ -11,12 +11,20 @@ pub const HISTORY_CHANGED_EVENT: &str = "mootool://operation-history-changed";
 pub fn record_operation_history(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
+    settings: tauri::State<'_, SettingsRepository>,
     entry: OperationHistory,
     history_limit: u16,
     workspace: Option<String>,
 ) -> AppResult<OperationHistory> {
     let repository = repository.for_workspace(workspace);
-    let saved = repository.record_operation(entry, history_limit)?;
+    if entry.tool_id.eq_ignore_ascii_case("crypto") {
+        return Ok(entry);
+    }
+    let Some(saved) = settings
+        .with_automatic_persistence(|| repository.record_operation(entry.clone(), history_limit))?
+    else {
+        return Ok(entry);
+    };
     app.emit(HISTORY_CHANGED_EVENT, ())
         .map_err(|error| format!("history was saved but synchronization failed: {error}"))?;
     Ok(saved)
@@ -53,9 +61,14 @@ pub fn clear_operation_history(
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     workspace: Option<String>,
+    tool_id: Option<String>,
 ) -> AppResult<usize> {
     let repository = repository.for_workspace(workspace);
-    let deleted = repository.clear_operations()?;
+    let deleted = match tool_id.as_deref() {
+        Some("crypto") => repository.clear_crypto_operations()?,
+        Some(_) => return Err("Unsupported history purge scope".into()),
+        None => repository.clear_operations()?,
+    };
     if deleted > 0 {
         app.emit(HISTORY_CHANGED_EVENT, ())
             .map_err(|error| format!("history was cleared but synchronization failed: {error}"))?;

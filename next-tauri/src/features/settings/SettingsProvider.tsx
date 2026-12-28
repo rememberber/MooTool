@@ -35,7 +35,7 @@ interface SettingsContextValue {
 const SettingsContext = createContext<SettingsContextValue | undefined>(undefined)
 
 export function SettingsProvider({ children }: PropsWithChildren) {
-  const [settings, setSettings] = useState(defaultAppSettings)
+  const [settings, setSettings] = useState(() => ({ ...defaultAppSettings(), privacy: { privateMode: true } }))
   const [workspace, setWorkspace] = useState<DataWorkspace>()
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
@@ -59,7 +59,6 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       })
       .catch((cause: unknown) => {
         if (!cancelled && !receivedUpdate) {
-          setReady(true)
           setError(errorMessage(cause))
         }
       })

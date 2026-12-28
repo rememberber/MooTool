@@ -163,6 +163,7 @@ pub(crate) async fn pick_screen_color_from_tray(app: &AppHandle) -> Result<(), S
         .lock()
         .map_err(|_| "pending screen color is unavailable")? = Some(color);
     let tool = ManagedToolId::Color;
+    super::super::tool_webview::idle_cache::protect_tool(app, tool);
     if app.state::<ToolWebviewManager>().snapshot(tool).placement == ToolWebviewPlacement::Detached
     {
         super::super::tool_webview::focus_detached_tool_webview_owned(app, tool)
@@ -249,6 +250,7 @@ async fn capture_pin(app: &AppHandle) -> AppResult<()> {
         },
         workspace,
     )?;
+    super::super::tool_webview::idle_cache::protect_tool(app, ManagedToolId::Image);
     let _ = app.emit_to(
         EventTarget::webview(ManagedToolId::Image.webview_label()),
         CAPTURE_SAVED_EVENT,

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../../platform/api/toolCacheGuard'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useMemo, useRef } from 'react'
 import { quickNoteGitApi } from '../../platform/api/quickNoteGitApi'

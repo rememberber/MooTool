@@ -10,6 +10,7 @@ use sysinfo::{Pid, System};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize};
 use tokio::time::sleep;
 
+mod cache;
 mod ocr;
 
 use crate::{
@@ -72,6 +73,7 @@ struct NativeAcceptanceReport {
     isolation: CheckResult,
     renderer_recovery: CheckResult,
     stress: CheckResult,
+    idle_cache: cache::CacheAcceptance,
     #[serde(skip_serializing_if = "Option::is_none")]
     performance: Option<PerformanceReport>,
     failures: Vec<String>,
@@ -117,6 +119,18 @@ struct MemoryScalingReport {
     one_tool_bytes: u64,
     ten_tools_bytes: u64,
     all_tools_bytes: u64,
+    memory_scope: &'static str,
+    external_webkit_candidates_idle: Option<ExternalWebKitSample>,
+    external_webkit_candidates_one: Option<ExternalWebKitSample>,
+    external_webkit_candidates_ten: Option<ExternalWebKitSample>,
+    external_webkit_candidates_all: Option<ExternalWebKitSample>,
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExternalWebKitSample {
+    process_count: usize,
+    rss_bytes: u64,
 }
 
 #[derive(Default, Serialize)]
@@ -182,6 +196,12 @@ pub fn start(app: AppHandle, config: NativeAcceptanceConfig) {
     tauri::async_runtime::spawn(async move {
         if let Some(phase) = config.ocr_phase {
             let report = ocr::run(&app, phase).await;
+            report_and_exit(&app, &config, &report, report.passed);
+            return;
+        }
+        if std::env::var("MOOTOOL_NATIVE_ACCEPTANCE_CACHE_ONLY").as_deref() == Ok("1") {
+            sleep(Duration::from_millis(1_500)).await;
+            let report = cache::run(&app).await;
             report_and_exit(&app, &config, &report, report.passed);
             return;
         }
@@ -375,6 +395,18 @@ async fn run_acceptance(
     };
     cleanup_all_tool_webviews(app).await;
 
+    let idle_cache = cache::run(app).await;
+    eprintln!(
+        "[native-acceptance] idle cache: {}",
+        if idle_cache.passed {
+            "passed"
+        } else {
+            "failed"
+        }
+    );
+    if !idle_cache.passed {
+        failures.push("idle native cache".into());
+    }
     let performance = if config.collect_performance {
         let stress_duration_ms = stress_started_at.elapsed().as_millis();
         eprintln!("[native-acceptance] memory: start");
@@ -442,6 +474,7 @@ async fn run_acceptance(
         isolation,
         renderer_recovery,
         stress,
+        idle_cache,
         performance,
         failures,
     }
@@ -981,13 +1014,15 @@ async fn verify_batch_rename(
     require(
         wait_for_webview_predicate(
             &tool,
-            "!!document.querySelector('header.batch-rename-toolbar button:last-child:enabled')",
+            "!!document.querySelector('header.batch-rename-toolbar button[data-rename-undo]:enabled')",
         )
         .await?,
         "Batch Rename did not receive the undo status",
     )?;
-    tool.eval("document.querySelector('header.batch-rename-toolbar button:last-child').click()")
-        .map_err(|error| error.to_string())?;
+    tool.eval(
+        "document.querySelector('header.batch-rename-toolbar button[data-rename-undo]').click()",
+    )
+    .map_err(|error| error.to_string())?;
     require(
         wait_for_webview_predicate(&tool, "!!document.querySelector('.batch-rename-notice')")
             .await?
@@ -1002,6 +1037,28 @@ async fn prepare_variables(app: &AppHandle) -> Result<(), String> {
         .get_webview(ManagedToolId::Variables.webview_label())
         .ok_or("Variables WebView is unavailable")?;
     // Exercise the editor with a non-sensitive test value. Never save host environment changes.
+    tool.eval(
+        r#"(() => {
+        const key = [...document.querySelectorAll('.variables-data-table code')]
+            .find(item => item.textContent === 'MOOTOOL_NATIVE_ACCEPTANCE_CYCLES');
+        const row = key?.closest('tr');
+        if (row?.children[1].textContent !== '••••••••') return;
+        row.querySelector('.variables-row-actions button').click();
+    })()"#,
+    )
+    .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &tool,
+            r#"
+        [...document.querySelectorAll('.variables-data-table code')].some(item =>
+            item.textContent === 'MOOTOOL_NATIVE_ACCEPTANCE_CYCLES' &&
+            item.closest('td').nextElementSibling.textContent !== '••••••••')
+    "#,
+        )
+        .await?,
+        "Variables synthetic row was not revealed",
+    )?;
     tool.eval(
         r#"(() => {
         const key = [...document.querySelectorAll('.variables-data-table code')]
@@ -1034,7 +1091,7 @@ async fn verify_runtime_properties(app: &AppHandle) -> Result<(), String> {
         !!document.querySelector('[data-tab="runtime"][aria-selected="true"]')
         && !document.querySelector('[data-variable-edit]')
         && [...document.querySelectorAll('.variables-data-table code')].some(item =>
-            item.textContent === 'process.platform' && item.closest('td').nextElementSibling.textContent.length > 0)
+            item.textContent === 'os.platform' && item.closest('td').nextElementSibling.textContent === '••••••••')
     "#).await?, "Variables runtime properties were missing or editable")
 }
 
@@ -1086,7 +1143,7 @@ async fn prepare_file_preview(app: &AppHandle) -> Result<(), String> {
 
 async fn wait_for_preview_page(tool: &tauri::Webview, page: usize) -> Result<(), String> {
     let predicate = format!(
-        r#"!!document.querySelector('.file-preview-pdf canvas[data-rendered="true"][data-page="{page}"]')"#
+        r#"(() => {{ const canvas = document.querySelector('.file-preview-pdf canvas[data-rendered="true"][data-page="{page}"]'); return !!canvas && canvas.width > 0 && canvas.height > 0 && canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 !== 3 && value < 200) }})()"#
     );
     if wait_for_webview_predicate(tool, &predicate).await? {
         return Ok(());
@@ -1500,20 +1557,68 @@ async fn verify_image_pins(app: &AppHandle) -> Result<(), String> {
         const input = document.querySelector('dialog[open] input');
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'gallery copy.JPEG');
         input.dispatchEvent(new Event('input', { bubbles: true }));
-        requestAnimationFrame(() => document.querySelector('dialog[open] button[type=submit]').click());
+        input.dispatchEvent(new Event('change', { bubbles: true }));
     })()"#).map_err(|error| error.to_string())?;
     require(
-        wait_for_webview_predicate(&tool,
-            r#"document.querySelector('.image-preview img[alt="gallery_copy.JPEG"]')?.src.startsWith('data:image/jpeg;base64,')"#
-        ).await?,
-        "saving a PNG as JPEG did not display a JPEG snapshot",
+        wait_for_webview_predicate(
+            &tool,
+            r#"document.querySelector('dialog[open] input')?.value === 'gallery copy.JPEG'
+               && !document.querySelector('dialog[open] button[type=submit]')?.disabled"#,
+        )
+        .await?,
+        "the filename prompt did not accept the JPEG name",
     )?;
+    // Submit in a separate WebView dispatch after the controlled input update,
+    // and force a focus refresh as may occur when the desktop regains focus.
+    tool.eval(
+        r#"(() => {
+        document.querySelector('dialog[open] button[type=submit]').click();
+        window.dispatchEvent(new Event('focus'));
+    })()"#,
+    )
+    .map_err(|error| error.to_string())?;
+    let preview_saved = wait_for_webview_predicate(
+        &tool,
+        r#"(() => {
+            const img = document.querySelector('.image-preview img[alt="gallery_copy.JPEG"]');
+            return Boolean(img?.src.startsWith('data:image/jpeg;base64,/9j/')
+                && img.complete && img.naturalWidth === 31 && img.naturalHeight === 17
+                && !document.querySelector('dialog[open]'));
+        })()"#,
+    )
+    .await?;
+    if !preview_saved {
+        let diagnostic = evaluate_webview(
+            &tool,
+            r#"JSON.stringify({ prompt: Boolean(document.querySelector('dialog[open]')),
+              error: document.querySelector('dialog[open] [role=alert]')?.textContent,
+              preview: document.querySelector('.image-preview img')?.alt,
+              mime: document.querySelector('.image-preview img')?.src.split(';')[0],
+              hasSaveButton: Boolean(document.querySelector('[data-image-action=save]')) })"#,
+        )
+        .await?;
+        return Err(format!(
+            "saving a PNG as JPEG did not display a JPEG snapshot: {diagnostic:?}; saved entry: {:?}",
+            repository
+                .get_image_asset("gallery_copy.JPEG")?
+                .map(|saved| (saved.mime_type, saved.width, saved.height))
+        ));
+    }
     let saved = repository
         .get_image_asset("gallery_copy.JPEG")?
         .ok_or("missing saved JPEG")?;
     require(
         saved.mime_type == "image/jpeg" && saved.width == 31 && saved.height == 17,
         "saving as JPEG did not preserve the original dimensions",
+    )?;
+    require(
+        repository.list_image_assets()?.iter().any(|asset| {
+            asset.name.starts_with("Untitled-")
+                && asset.mime_type == "image/png"
+                && asset.width == 31
+                && asset.height == 17
+        }),
+        "saving as JPEG changed or removed the original PNG",
     )?;
 
     // Exercise a filesystem-only change with the actual WebView and SQLite.
@@ -1721,6 +1826,89 @@ async fn verify_pdf_exports(app: &AppHandle, state: &ToolWebviewManager) -> Resu
             "document.querySelectorAll('.pdf-output-item').length === 1 && document.querySelector('.pdf-output-item code')?.title.endsWith('merge.pdf')"
         ).await?,
         "PDF merge did not replace the recent split outputs",
+    )?;
+    let source_path = fixture.join("first/Report.PDF");
+    let original = fs::read(&source_path).map_err(|error| error.to_string())?;
+    webview
+        .eval("document.querySelector('#pdf-tab-organize').click()")
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            "document.querySelector('.pdf-toolbar .primary-command')?.disabled === true",
+        )
+        .await?,
+        "Empty organizer save must be disabled",
+    )?;
+    webview
+        .eval("document.querySelector('.pdf-toolbar button.secondary-button').click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview, r#"document.querySelectorAll('.pdf-organizer-thumb canvas[data-rendered=true]').length >= 2 && !!document.querySelector('.pdf-organizer-main canvas[data-rendered=true]') && !document.querySelector('.pdf-toolbar .primary-command').disabled"#).await?, "PDF organizer did not render thumbnails and a page")?;
+    webview.eval("document.querySelectorAll('.pdf-organizer-main .pdf-organizer-actions button')[1].click();")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview, "document.querySelector('.pdf-organizer-thumb:nth-child(2)')?.dataset.sourcePage === '1'").await?, "PDF organizer did not reorder page")?;
+    webview
+        .eval("document.querySelector('.pdf-organizer-thumb:first-child').click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview, "document.querySelector('.pdf-organizer-thumb:first-child')?.getAttribute('aria-pressed') === 'true'").await?, "PDF organizer did not select page 2")?;
+    webview.eval("document.querySelectorAll('.pdf-organizer-main .pdf-organizer-actions button')[2].click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview, r#"!!document.querySelector('.pdf-organizer-main canvas[data-rendered=true]') && !document.querySelector('.pdf-toolbar .primary-command').disabled"#).await?, "PDF organizer rotation preview did not render")?;
+    webview
+        .eval("document.querySelector('.pdf-organizer-thumb:nth-child(2)').click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview, "document.querySelector('.pdf-organizer-thumb:nth-child(2)')?.getAttribute('aria-pressed') === 'true'").await?, "PDF organizer did not select page 1")?;
+    webview.eval("document.querySelectorAll('.pdf-organizer-main .pdf-organizer-actions button')[3].click()")
+        .map_err(|error| error.to_string())?;
+    require(wait_for_webview_predicate(&webview, "document.querySelectorAll('.pdf-organizer-thumb').length === 1 && !document.querySelector('.pdf-toolbar .primary-command').disabled").await?, "PDF organizer did not delete a page")?;
+    webview
+        .eval(format!("{split}.click()"))
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&webview, &format!("Boolean({confirm})")).await?,
+        "PDF organizer save confirmation missing",
+    )?;
+    webview
+        .eval(format!("{confirm}.click()"))
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            "document.querySelector('.pdf-output-item code')?.title.endsWith('organized.pdf')",
+        )
+        .await?,
+        "PDF organizer did not save a new PDF",
+    )?;
+    require(
+        fs::read(&source_path).map_err(|error| error.to_string())? == original,
+        "PDF organizer changed its original source",
+    )?;
+    let organized = fs::read(fixture.join("organized.pdf")).map_err(|error| error.to_string())?;
+    require(
+        organized.starts_with(b"%PDF-"),
+        "PDF organizer did not write a PDF",
+    )?;
+    webview
+        .eval(format!("{split}.click()"))
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(&webview, &format!("Boolean({confirm})")).await?,
+        "PDF organizer duplicate save confirmation missing",
+    )?;
+    webview
+        .eval(format!("{confirm}.click()"))
+        .map_err(|error| error.to_string())?;
+    require(
+        wait_for_webview_predicate(
+            &webview,
+            "!!document.querySelector('.pdf-operation-summary[role=alert]')",
+        )
+        .await?,
+        "Duplicate organizer output must fail",
+    )?;
+    require(
+        fs::read(fixture.join("organized.pdf")).map_err(|error| error.to_string())? == organized,
+        "PDF organizer replaced the previously saved file",
     )
 }
 
@@ -2977,6 +3165,10 @@ async fn wait_for_command_json(state: &ToolWebviewManager, content: &str) -> Res
 async fn measure_memory_scaling(app: &AppHandle) -> Result<MemoryScalingReport, String> {
     sleep(Duration::from_millis(750)).await;
     let idle_bytes = process_tree_memory_bytes()?;
+    let external_webkit_candidates_idle = external_webkit_candidates();
+    let mut external_webkit_candidates_one = None;
+    let mut external_webkit_candidates_ten = None;
+    let mut external_webkit_candidates_all = None;
     let mut one_tool_bytes = 0;
     let mut ten_tools_bytes = 0;
     let mut all_tools_bytes = 0;
@@ -2989,10 +3181,13 @@ async fn measure_memory_scaling(app: &AppHandle) -> Result<MemoryScalingReport, 
         let opened = index + 1;
         if opened == 1 {
             one_tool_bytes = process_tree_memory_bytes()?;
+            external_webkit_candidates_one = external_webkit_candidates();
         } else if opened == 10 {
             ten_tools_bytes = process_tree_memory_bytes()?;
+            external_webkit_candidates_ten = external_webkit_candidates();
         } else if opened == PRODUCT_TOOLS.len() {
             all_tools_bytes = process_tree_memory_bytes()?;
+            external_webkit_candidates_all = external_webkit_candidates();
         }
     }
     require(
@@ -3012,7 +3207,80 @@ async fn measure_memory_scaling(app: &AppHandle) -> Result<MemoryScalingReport, 
         one_tool_bytes,
         ten_tools_bytes,
         all_tools_bytes,
+        memory_scope: memory_scope(),
+        external_webkit_candidates_idle,
+        external_webkit_candidates_one,
+        external_webkit_candidates_ten,
+        external_webkit_candidates_all,
     })
+}
+
+// WebKit's macOS XPC helpers are often parented by launchd. Do not count all
+// similarly named WebKit processes (Safari or other apps), which would
+// overstate this application. This fallback counts only the host and processes
+// with a proven parent chain to it, not full renderer memory on macOS.
+fn memory_scope() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "host-and-descendants-only; excludes launchd-owned WebKit XPC processes"
+    } else {
+        "host-and-descendants RSS; excludes externally parented processes and may count shared pages"
+    }
+}
+
+// Parentage alone misses external WKWebView renderers. Compare process IDs
+// to a pre-launch baseline, report fresh launchd-owned WebKit helpers instead
+// of attributing unrelated Safari/other-app processes to MooTool. Other apps
+// started during the test can still contribute; never add this metric to the
+// proven process tree total or compare it as an exact footprint.
+#[cfg(target_os = "macos")]
+fn external_webkit_candidates() -> Option<ExternalWebKitSample> {
+    let baseline = std::env::var("MOOTOOL_NATIVE_ACCEPTANCE_WEBKIT_BASELINE").ok()?;
+    let baseline: HashSet<u32> = baseline
+        .split(',')
+        .filter(|value| !value.is_empty())
+        .filter_map(|value| value.parse().ok())
+        .collect();
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-axo", "pid=,ppid=,rss=,comm="])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut sample = ExternalWebKitSample::default();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let mut fields = line.split_whitespace();
+        let Some(pid) = fields.next().and_then(|value| value.parse::<u32>().ok()) else {
+            continue;
+        };
+        let Some(parent) = fields.next().and_then(|value| value.parse::<u32>().ok()) else {
+            continue;
+        };
+        let Some(rss) = fields.next().and_then(|value| value.parse::<u64>().ok()) else {
+            continue;
+        };
+        let path = fields.collect::<Vec<_>>().join(" ");
+        if parent != 1 || baseline.contains(&pid) {
+            continue;
+        }
+        if [
+            "/com.apple.WebKit.WebContent",
+            "/com.apple.WebKit.GPU",
+            "/com.apple.WebKit.Networking",
+        ]
+        .iter()
+        .any(|suffix| path.ends_with(suffix))
+        {
+            sample.process_count += 1;
+            sample.rss_bytes = sample.rss_bytes.saturating_add(rss.saturating_mul(1024));
+        }
+    }
+    Some(sample)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn external_webkit_candidates() -> Option<ExternalWebKitSample> {
+    None
 }
 
 fn process_tree_memory_bytes() -> Result<u64, String> {

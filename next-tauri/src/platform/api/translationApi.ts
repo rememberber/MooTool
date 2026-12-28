@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { TranslationApi, TranslationResult } from '../contracts/translation'
 
 export const translationApi: TranslationApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__

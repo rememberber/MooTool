@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useEffect, useRef } from 'react'
 import type { AppSettings } from '../contracts/settings'

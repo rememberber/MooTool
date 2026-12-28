@@ -377,6 +377,8 @@ jobs:
           updater="$(find src-tauri/target/release/bundle/macos -maxdepth 1 -type f -name '*.app.tar.gz' -print -quit)"
           test -n "${app}" && test -n "${dmg}" && test -n "${updater}" && test -s "${updater}.sig"
           node scripts/verify-macos-dmg.mjs --app="${app}" --dmg="${dmg}"
+          # The already signed candidate executable, not a separately compiled build.
+          node scripts/native-acceptance.mjs --skip-build --executable="${app}/Contents/MacOS/mootool-next-tauri" --report=reports/release/native-${{ matrix.target }}.json
       - name: Verify Windows updater, install, first launch, and uninstall
         if: runner.os == 'Windows'
         shell: powershell
@@ -397,6 +399,8 @@ jobs:
           try {
             node scripts/native-ocr-acceptance.mjs "--executable=$($executable.FullName)"
             if ($LASTEXITCODE -ne 0) { throw "Installed Windows OCR acceptance failed with exit code $LASTEXITCODE" }
+            node scripts/native-acceptance.mjs --skip-build "--executable=$($executable.FullName)" "--report=reports/release/native-${{ matrix.target }}.json"
+            if ($LASTEXITCODE -ne 0) { throw "Installed Windows product acceptance failed with exit code $LASTEXITCODE" }
           } finally {
             $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
             if ($uninstall.ExitCode -ne 0) { throw "NSIS uninstall failed with exit code $($uninstall.ExitCode)" }
@@ -435,11 +439,20 @@ jobs:
           installed_executable="$(dpkg-query -L "${package_name}" | awk '/^\/usr\/bin\/[^/]+$/ { print; exit }')"
           test -n "${installed_executable}" && test -x "${installed_executable}"
           dbus-run-session -- xvfb-run -a node scripts/native-ocr-acceptance.mjs --executable="${installed_executable}"
+          WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session -- xvfb-run -a node scripts/native-acceptance.mjs --skip-build --executable="${installed_executable}" --report=reports/release/native-${{ matrix.target }}.json
 
           sudo apt-get remove -y "${package_name}"
           package_status="$(dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null || true)"
           test "${package_status}" != 'install ok installed'
           package_name=''
+      - name: Upload native product verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MooTool-Tauri-Native-${{ matrix.target }}
+          path: next-tauri/reports/release/native-${{ matrix.target }}.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Stage verified platform bundle with exact-commit receipt
         shell: bash
         env:

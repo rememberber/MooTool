@@ -225,6 +225,10 @@ select {
   }
 }
 
+@media (max-width: 960px) {
+  :root .app-shell { --navigation-width: 208px; }
+}
+
 :root .app-shell--compact {
   --navigation-width: 84px;
 }
@@ -440,7 +444,9 @@ dialog > .tooltip {
 }
 
 :root .tool-button:focus-visible,
-:root .recent-item:focus-visible {
+:root .recent-item:focus-visible,
+:root .sidebar .icon-ghost:focus-visible,
+:root .sidebar .language-menu select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -453,9 +459,9 @@ dialog > .tooltip {
   background: var(--navigation-hover);
 }
 
-:root .tool-button-row > .tool-button--active,
-:root .tool-button-row:hover > .tool-button--active,
-:root .tool-button-row > .tool-button:active,
+:root .tool-button.tool-button--active,
+:root .tool-button.tool-button--active:hover,
+:root .tool-button-row .tool-button:active,
 :root .recent-item:active {
   color: var(--navigation-selected-text);
   background: var(--navigation-selected);
@@ -481,13 +487,16 @@ dialog > .tooltip {
 }
 
 :root .sidebar-footer {
+  flex: 0 0 auto;
   min-height: 0;
+  min-width: 0;
   margin-top: auto;
   padding: 0;
   border-top: 0;
 }
 
 :root .footer-actions {
+  flex: 0 0 auto;
   align-items: center;
   gap: 5px;
 }
@@ -498,6 +507,13 @@ dialog > .tooltip {
   color: var(--text-body);
   font-size: 13px;
   font-weight: 600;
+}
+
+:root .sidebar-footer .brand-lockup span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :root .sidebar .brand-symbol {
@@ -524,8 +540,8 @@ dialog > .tooltip {
   box-shadow: none;
 }
 
-:root .sidebar .icon-button:hover,
-:root .icon-ghost:hover {
+:root .sidebar .icon-button:hover:not(:disabled),
+:root .icon-ghost:hover:not(:disabled) {
   color: var(--text-strong);
   background: var(--control-hover);
 }
@@ -554,7 +570,7 @@ dialog > .tooltip {
 :root .app-shell--compact .nav-button span,
 :root .app-shell--compact .nav-button i,
 :root .app-shell--compact .recent-group,
-:root .app-shell--compact .footer-actions,
+:root .app-shell--compact .footer-actions .language-menu,
 :root .app-shell--compact .brand-lockup span {
   display: none;
 }
@@ -565,7 +581,13 @@ dialog > .tooltip {
   padding: 0;
 }
 
+:root .app-shell--compact .tool-button.tool-button--active {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 :root .app-shell--compact .sidebar-footer {
+  flex-direction: column;
+  gap: 7px;
   justify-content: center;
   padding-inline: 0;
 }
@@ -893,5 +915,16 @@ dialog > .tooltip {
 
 button:disabled,
 select:disabled {
+  cursor: not-allowed;
   opacity: 0.42;
 }
+
+
+/* Private mode state remains visible even on the collapsed tool rail. */
+:root .sidebar-brand-icon { position: relative; display: grid; place-items: center; flex: 0 0 auto; }
+:root .sidebar-private-badge {
+  position: absolute; right: -3px; bottom: -3px; padding: 1px;
+  display: grid; place-items: center; color: var(--accent); background: var(--surface);
+  border: 1px solid currentColor; border-radius: 5px;
+}
+:root .sidebar-private-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

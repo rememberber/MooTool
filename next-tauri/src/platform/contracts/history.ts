@@ -24,6 +24,6 @@ export interface HistoryApi {
   record(entry: OperationHistory, historyLimit: number): Promise<OperationHistory>
   list(limit: number): Promise<OperationHistory[]>
   delete(id: string): Promise<boolean>
-  clear(): Promise<number>
+  clear(toolId?: 'crypto'): Promise<number>
   subscribe(listener: () => void): Promise<() => void>
 }

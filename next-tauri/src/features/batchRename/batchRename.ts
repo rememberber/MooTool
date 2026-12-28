@@ -5,6 +5,8 @@ export type RenameOptions = {
   suffix: string
   caseSensitive: boolean
   preserveExtension: boolean
+  regex: boolean
+  replaceAll: boolean
   numbering: boolean
   start: number
   width: number
@@ -18,10 +20,35 @@ export const defaultRenameOptions: RenameOptions = {
   suffix: '',
   caseSensitive: true,
   preserveExtension: true,
+  regex: false,
+  replaceAll: true,
   numbering: false,
   start: 1,
   width: 3,
   separator: '_'
+}
+
+export type RenamePreset = { name: string; options: RenameOptions }
+export const maxRenamePresets = 30
+export function validPresetName(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 64 && !/[\u0000-\u001f\u007f-\u009f]/.test(value)
+}
+export function presetKey(name: string): string { return name.trim().normalize('NFC').toLowerCase() }
+
+export function normalizeRenamePresets(value: unknown): RenamePreset[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  return value.slice(0, maxRenamePresets).flatMap(item => {
+    if (!item || typeof item !== 'object' || !validPresetName(item.name)) return []
+    const name = item.name.trim()
+    const key = presetKey(name)
+    if (seen.has(key)) return []
+    try {
+      const options = normalizeRenameOptions(item.options)
+      seen.add(key)
+      return [{ name, options }]
+    } catch { return [] }
+  })
 }
 
 export type RenameFile = { id: string; name: string; path: string }
@@ -42,7 +69,17 @@ export function normalizeRenameOptions(value: unknown): RenameOptions {
   }
   if (!Number.isInteger(source.start) || Number(source.start) < 0 || Number(source.start) > 1_000_000
     || !Number.isInteger(source.width) || Number(source.width) < 1 || Number(source.width) > 8) throw new Error('batchRename.error.options')
-  return Object.fromEntries(Object.keys(defaultRenameOptions).map((key) => [key, source[key]])) as RenameOptions
+  for (const key of ['regex', 'replaceAll'] as const) {
+    if (source[key] !== undefined && typeof source[key] !== 'boolean') throw new Error('batchRename.error.options')
+  }
+  const options = Object.fromEntries(Object.keys(defaultRenameOptions).map((key) => [key, source[key] ?? defaultRenameOptions[key as keyof RenameOptions]])) as RenameOptions
+  if (options.regex && options.find) for (let index = 0; index < options.replacement.length; index += 1) {
+    if (options.replacement[index] !== '$') continue
+    const token = options.replacement.slice(index + 1).match(/^(?:\$|&|[1-9][0-9]?(?![0-9]))/)?.[0]
+    if (!token) throw new Error('batchRename.error.regexReplacement')
+    index += token.length
+  }
+  return options
 }
 
 export function renameCandidate(name: string, options: RenameOptions, index: number): string {
@@ -51,8 +88,9 @@ export function renameCandidate(name: string, options: RenameOptions, index: num
   const extension = name.slice(split)
   let stem = name.slice(0, split)
   if (options.find) {
+    if (options.regex) throw new Error('batchRename.error.regexNative')
     const escaped = options.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    stem = stem.replace(new RegExp(escaped, options.caseSensitive ? 'g' : 'gi'), () => options.replacement)
+    stem = stem.replace(new RegExp(escaped, (options.replaceAll ? 'g' : '') + (options.caseSensitive ? '' : 'i')), () => options.replacement)
   }
   const number = options.numbering ? options.separator + String(options.start + index).padStart(options.width, '0') : ''
   return options.prefix + stem + options.suffix + number + extension

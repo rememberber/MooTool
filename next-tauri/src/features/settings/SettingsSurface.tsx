@@ -1,3 +1,5 @@
+import { workspaceLocalData } from '../../platform/api/localDataApi'
+import { workspaceHistoryApi } from '../../platform/api/historyApi'
 import {
   ArrowLeft,
   Code2,
@@ -915,6 +917,25 @@ export function SettingsSurface({ active = true, categoryRequest, onBack }: {
 
               <SettingsSection active={activeCategory === 'shortcuts'} title={t('settings.globalShortcut.title')}>
                 <GlobalShortcutSettings />
+              </SettingsSection>
+
+              <SettingsSection active={activeCategory === 'data'} className="settings-group--data" title={t('settings.privacy.title')}>
+                <SettingRow label={t('settings.privacy.mode')} hint={t('settings.privacy.hint')}>
+                  <Toggle label={t('settings.privacy.mode')} checked={settings.privacy.privateMode}
+                    onChange={() => void commit(current => ({ ...current, privacy: { privateMode: !current.privacy.privateMode } }))} />
+                </SettingRow>
+                <SettingRow label={t('settings.privacy.purge')} hint={t('settings.privacy.purgeHint')}>
+                  <button className="secondary-button" type="button" disabled={busy || !workspace} onClick={async () => {
+                    if (!workspace || !await dialog.confirm(t('settings.privacy.purgeConfirm'), { dangerous: true })) return
+                    setBusy(true)
+                    try {
+                      await workspaceLocalData(workspace.key).clearFuncHistory('crypto')
+                      await workspaceHistoryApi(workspace.key).clear('crypto')
+                      setStatus(t('settings.privacy.purged'))
+                    } catch (cause) { setStatus(errorMessage(cause)) }
+                    finally { setBusy(false) }
+                  }}>{t('settings.privacy.purge')}</button>
+                </SettingRow>
               </SettingsSection>
 
               <SettingsSection active={activeCategory === 'data'} className="settings-group--data" title={t('settings.group.storage')}>

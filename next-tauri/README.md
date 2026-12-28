@@ -4,16 +4,27 @@ MooTool Next Tauri 是一款面向开发者的桌面工具箱，内置 **27 个�
 
 [安装与更新](#安装与更新) · [工具与工作区](#工具与工作区) · [数据迁移与备份](#数据迁移与备份) · [AI 接入](#ai-接入) · [本地开发](#本地开发)
 
+## 1.1.0 开发版本
+
+- **更轻量的工作区**：JSON 和随手记常驻；其他干净、未使用的闲置工具最多缓存三个，两分钟后回收。编辑中、任务运行中、分离窗口和恢复中的视图不自动回收。详见 [原生视图缓存](doc/idle-tool-webview-cache.md)。
+- **私密模式**：在设置 → 数据与备份启用，暂停自动历史和工具草稿，显式文件/文档保存不受影响。环境变量默认遮蔽，逐行显示和确认导出；真实 Tauri 运行属性替代旧 Electron 标签。旧敏感历史不自动删除，可明确清理。
+- **HTTP 工作区**：文件夹、环境变量、HTTPS 源站绑定凭据，显式保存的请求和响应加密；默认历史只保存源站等元数据，安全 cURL 和禁用自动重定向。详见 [HTTP 隐私与凭据](doc/http-workspace.md)。
+- **页面与文件助手**：PDF 实际页面缩略图、重排、旋转、删除和另存，原文件不覆盖；空任务提交禁用。图片 JPEG 保存和 PDF 预览稳定性修复。
+- **复用处理**：批量重命名支持预设、安全正则替换、预览、冲突检查和撤销；命令面板支持保存有界的处理步骤，不保存执行时的输入和结果。
+- 900×600 紧凑布局、三语深浅主题、折叠侧栏选中态与设置入口。保留首页、独立更新通道、系统安全边界和已保存的用户选项。
+
+1.1.0 使用数据库结构版本 18。旧版完整备份仍可验证恢复；加密 HTTP 数据依赖本机系统凭据库，跨机器恢复时可显示锁定条目，不能降级为明文。重命名预设保留在当前应用配置目录，暂未包含在通用数据备份中。
+
 ## 安装与更新
 
-[1.0.2 发布页](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.2) · [中英日版本说明](release-notes/1.0.2.md)
+[1.0.3 发布页](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.3) · [中英日版本说明](release-notes/1.0.3.md)
 
-| 平台 | 1.0.2 安装包 | 安装方式 |
+| 平台 | 1.0.3 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-win-x64-setup.exe) | 运行安装程序 |
-| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-mac-arm64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
-| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-mac-x64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.2/MooTool-Next-Tauri-1.0.2-linux-x64.AppImage) | Debian / Ubuntu 可用软件安装器打开 DEB。使用 AppImage 时先赋予文件执行权限 |
+| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-win-x64-setup.exe) | 运行安装程序 |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-mac-arm64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-mac-x64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.0.3/MooTool-Next-Tauri-1.0.3-linux-x64.AppImage) | Debian / Ubuntu 可用软件安装器打开 DEB。使用 AppImage 时先赋予文件执行权限 |
 
 Windows 安装包未使用 Authenticode 签名。macOS 使用 ad-hoc 签名，未经 Apple 公证。首次打开时系统可能提示无法验证开发者，请确认文件来自本仓库的 Tauri 发布页。
 
@@ -44,7 +55,7 @@ Windows 安装包未使用 Authenticode 签名。macOS 使用 ad-hoc 签名，�
 2. 确认后，应用会先备份当前 Tauri 数据，再导入所选内容。来源文件保持不变。Electron 用户可以迁移 HTTP 请求、随手记、编辑器草稿、布局和应用内快捷键等。
 3. 查看迁移报告，检查常用工具和文档库。凭据、Git 远程地址和全局快捷键沿用本机配置，需要时请单独设置。
 
-**升级前请保留旧版备份。** 1.0.2 使用数据库结构版本 17。完整备份采用 v4 格式，包含数据库、设置、图库、JSON 文档和随手记，恢复前会校验文件内容。也可恢复 v2 和 v3 备份。恢复随手记时会切换到新目录，原目录保留。
+**升级前请保留旧版备份。** 已发布的 1.0.3 使用数据库结构版本 17。完整备份采用 v4 格式，包含数据库、设置、图库、JSON 文档和随手记，恢复前会校验文件内容。也可恢复 v2 和 v3 备份。恢复随手记时会切换到新目录，原目录保留。
 
 ## AI 接入
 

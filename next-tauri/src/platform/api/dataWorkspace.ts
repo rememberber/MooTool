@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import { listen } from '@tauri-apps/api/event'
 
 export interface DataWorkspace {

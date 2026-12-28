@@ -12,7 +12,8 @@ import {
   PanelTopOpen,
   Search,
   Star,
-  Settings
+  Settings,
+  ShieldCheck
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import brandLogo from '../assets/brand/mootool-logo.png'
@@ -218,7 +219,7 @@ export function App() {
       return rect.top >= bounds.top && rect.bottom <= bounds.bottom
     })) return
     selected[0]?.scrollIntoView({ block: 'nearest' })
-  }, [activeTool, commandPaletteOpen, settingsOpen, settingsReady])
+  }, [activeTool, commandPaletteOpen, settingsOpen, settingsReady, settings.layout.hideNavigationTitles, settings.layout.compactNavigation, locale])
 
   const hideNavigationTitles = settings.layout.hideNavigationTitles
   const sidebarToggleLabel = hideNavigationTitles ? t('shell.expand') : t('shell.collapse')
@@ -715,7 +716,15 @@ export function App() {
         <SidebarUpdateSlot onOverlayChange={setUpdateOverlay} />
         <footer className="sidebar-footer">
           <div className="brand-lockup brand-mark">
-            <img className="brand-symbol" src={brandLogo} alt="" aria-hidden="true" draggable={false} />
+            <div className="sidebar-brand-icon">
+              <img className="brand-symbol" src={brandLogo} alt="" aria-hidden="true" draggable={false} />
+              {settings.privacy.privateMode && settingsReady && (
+                <button className="sidebar-private-badge" type="button" aria-label={t('settings.privacy.mode')}
+                  title={t('settings.privacy.mode')} onClick={() => openSettings('data')}>
+                  <ShieldCheck size={12} aria-hidden="true" />
+                </button>
+              )}
+            </div>
             <span>MooTool</span>
           </div>
           <div className="footer-actions footer-controls">

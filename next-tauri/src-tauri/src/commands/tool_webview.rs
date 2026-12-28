@@ -22,6 +22,7 @@ use crate::{
 
 #[cfg(target_os = "linux")]
 pub(crate) mod gtk_layout;
+pub(crate) mod idle_cache;
 pub(crate) mod renderer_recovery;
 
 const MAIN_WINDOW_LABEL: &str = "main";
@@ -66,6 +67,7 @@ pub(crate) fn queue_tool_destination_owned(
     if !valid_destination(tool_id, &destination) {
         return Err("Invalid tool destination".into());
     }
+    idle_cache::protect_tool(app, tool_id);
     app.state::<ToolDestinations>()
         .0
         .lock()
@@ -124,6 +126,7 @@ pub(crate) fn queue_tool_operation_restore_owned(
         .into_iter()
         .find(|tool_id| tool_id.as_str() == entry.tool_id)
         .ok_or("operation restore must target a product tool")?;
+    idle_cache::protect_tool(app, tool_id);
     app.state::<ToolOperationRestores>()
         .0
         .lock()
@@ -298,6 +301,7 @@ pub(crate) fn open_tool_webview_owned(
     bounds: ToolWebviewBounds,
 ) -> AppResult<ToolWebviewSnapshot> {
     let bounds = bounds.validate()?;
+    idle_cache::reserve_use(app, state, tool_id);
     if app.get_webview(tool_id.webview_label()).is_some() {
         return Ok(state.snapshot(tool_id));
     }
@@ -308,6 +312,9 @@ pub(crate) fn open_tool_webview_owned(
         tool_id.webview_label(),
         WebviewUrl::App(PathBuf::from(tool_id.app_path())),
     )
+    .initialization_script(format!(
+        "Object.defineProperty(window, '__MOOTOOL_CACHE_INSTANCE__', {{value: {instance}}});"
+    ))
     .on_page_load(move |webview, payload| {
         if payload.event() == PageLoadEvent::Finished {
             webview
@@ -404,6 +411,7 @@ pub(crate) fn update_tool_webview_bounds_owned(
     bounds: ToolWebviewBounds,
 ) -> AppResult<ToolWebviewSnapshot> {
     let bounds = bounds.validate()?;
+    idle_cache::reserve_use(app, state, tool_id);
     let snapshot = state.snapshot(tool_id);
     if snapshot.exists && snapshot.placement == ToolWebviewPlacement::Docked {
         let webview = tool_webview(app, tool_id)?;
@@ -447,6 +455,9 @@ pub(crate) fn set_tool_webview_visible_owned(
     tool_id: ManagedToolId,
     visible: bool,
 ) -> AppResult<ToolWebviewSnapshot> {
+    if visible {
+        idle_cache::reserve_use(app, state, tool_id);
+    }
     let snapshot = state.snapshot(tool_id);
     if snapshot.exists && snapshot.placement == ToolWebviewPlacement::Docked {
         let webview = tool_webview(app, tool_id)?;
@@ -483,6 +494,7 @@ pub(crate) fn detach_tool_webview_owned(
     state: &ToolWebviewManager,
     tool_id: ManagedToolId,
 ) -> AppResult<ToolWebviewSnapshot> {
+    idle_cache::reserve_use(app, state, tool_id);
     let snapshot = state.snapshot(tool_id);
     if !snapshot.exists {
         return Err("tool WebView has not been created".into());
@@ -633,6 +645,7 @@ pub(crate) fn dock_tool_webview_with_visibility(
     bounds: ToolWebviewBounds,
     visible: bool,
 ) -> AppResult<ToolWebviewSnapshot> {
+    idle_cache::reserve_use(app, state, tool_id);
     let bounds = bounds.validate()?;
     let snapshot = state.snapshot(tool_id);
     if !snapshot.exists {
@@ -697,6 +710,7 @@ pub(crate) fn stress_tool_webview_reparent_owned(
     bounds: ToolWebviewBounds,
     cycles: u32,
 ) -> AppResult<ToolWebviewSnapshot> {
+    idle_cache::reserve_use(app, state, tool_id);
     let bounds = bounds.validate()?;
     if !(1..=500).contains(&cycles) {
         return Err("stress cycles must be between 1 and 500".into());
@@ -776,6 +790,7 @@ pub(crate) fn close_tool_webview_owned(
     state: &ToolWebviewManager,
     tool_id: ManagedToolId,
 ) -> AppResult<ToolWebviewSnapshot> {
+    idle_cache::reserve_use(app, state, tool_id);
     let detached = app.get_window(tool_id.detached_window_label());
     if let Some(detached) = &detached
         && state.snapshot(tool_id).placement == ToolWebviewPlacement::Detached

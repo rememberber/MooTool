@@ -10,7 +10,9 @@ export function useHistoryApi() {
 
 export function useOperationHistory(toolId: string) {
   const historyApi = useHistoryApi()
+  const { settings, ready } = useSettings()
   return useCallback((action: string, summary: string, status: OperationStatus = 'success', payload: OperationHistoryPayload = {}) => {
+    if (!ready || settings.privacy.privateMode || toolId === 'crypto') return
     void historyApi.record({
       id: crypto.randomUUID(),
       toolId,
@@ -22,7 +24,7 @@ export function useOperationHistory(toolId: string) {
       metadataJson: serializeMetadata(payload.metadata),
       createdAt: Date.now()
     }, OPERATION_HISTORY_LIMIT).catch(() => undefined)
-  }, [historyApi, toolId])
+  }, [historyApi, toolId, ready, settings.privacy.privateMode])
 }
 
 function truncateUtf8(value = '', maxBytes = 512 * 1024): string {

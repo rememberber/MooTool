@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import {
   closedToolWebviewSnapshot,
   type ManagedToolId,
@@ -51,7 +51,7 @@ function createBrowserPreviewApi(toolId: ManagedToolId): ToolWebviewApi {
   return {
     getSnapshot: async () => snapshot,
     open: async () => {
-      snapshot = { ...snapshot, exists: true, visible: true, placement: 'docked', pageLoads: 1 }
+      if (!snapshot.exists) snapshot = { ...snapshot, exists: true, visible: true, placement: 'docked', pageLoads: 1 }
       return snapshot
     },
     updateBounds: withBounds,

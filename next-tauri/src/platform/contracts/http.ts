@@ -24,6 +24,9 @@ export interface HttpRequestSpec {
   timeoutMs: number
   followRedirects: boolean
   savedId?: number
+  folder?: string
+  profileId?: string
+  privateMode?: boolean
 }
 
 export interface HttpResponseData {
@@ -44,6 +47,8 @@ export interface HttpResponseData {
 
 export interface SaveHttpRequestInput {
   id?: number
+  folder?: string
+  profileId?: string
   name: string
   method: string
   url: string
@@ -59,6 +64,7 @@ export interface SaveHttpRequestInput {
 
 export interface SavedHttpRequest extends SaveHttpRequestInput {
   id: number
+  locked?: boolean
   responseBody: string
   responseHeaders: string
   responseCookies: string
@@ -68,6 +74,7 @@ export interface SavedHttpRequest extends SaveHttpRequestInput {
 
 export interface HttpRequestHistory extends SavedHttpRequest {
   requestIdValue: number | null
+  metadataOnly?: boolean
   title: string
   status: string
   costTime: number
@@ -78,7 +85,12 @@ export type HttpProgressEvent =
   | { kind: 'headers'; status: number }
   | { kind: 'download'; receivedBytes: number }
 
+export interface HttpProfile { id: string; name: string; origin: string; variables: Record<string,string>; secrets: string[] }
 export interface HttpApi {
+  listProfiles(): Promise<HttpProfile[]>
+  saveProfile(profile: HttpProfile): Promise<HttpProfile>
+  setSecret(profileId: string, name: string, value: string): Promise<HttpProfile>
+  deleteProfile(profileId: string): Promise<boolean>
   execute(request: HttpRequestSpec, onProgress: (event: HttpProgressEvent) => void): Promise<HttpResponseData>
   cancel(requestId: string): Promise<boolean>
   listSaved(query?: string): Promise<SavedHttpRequest[]>

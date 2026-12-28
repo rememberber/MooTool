@@ -712,7 +712,7 @@ impl LocalDataRepository {
                 .prepare(
                     "SELECT id, func_type, summary, input_text, output_text, extra_data, create_time
                      FROM t_func_history
-                     WHERE func_type = ?1
+                     WHERE lower(func_type) = lower(?1)
                      ORDER BY create_time DESC, id DESC",
                 )
                 .map_err(database_error)?
@@ -721,7 +721,9 @@ impl LocalDataRepository {
                 .prepare(
                     "SELECT id, func_type, summary, input_text, output_text, extra_data, create_time
                      FROM t_func_history
-                     WHERE func_type = ?1 AND (
+                     WHERE lower(func_type) = lower(?1) AND (
+                       lower(func_type) <> 'crypto' OR extra_data IN ('random|uuid','digest|file')
+                     ) AND (
                        summary LIKE ?2 OR input_text LIKE ?3 OR output_text LIKE ?4 OR extra_data LIKE ?5
                      )
                      ORDER BY create_time DESC, id DESC",
@@ -746,6 +748,14 @@ impl LocalDataRepository {
         input: crate::contracts::local_data::SaveFuncHistoryInput,
     ) -> Result<Option<crate::contracts::local_data::FuncHistoryRecord>, String> {
         let func_type = normalize_func_type(&input.func_type)?;
+        if func_type.eq_ignore_ascii_case("crypto")
+            && !matches!(
+                input.extra_data.as_deref(),
+                Some("random|uuid" | "digest|file")
+            )
+        {
+            return Ok(None);
+        }
         let input_text = history_prefix(&input.input_text, 20 * 1024 * 1024);
         let output_text = history_prefix(&input.output_text, 20 * 1024 * 1024);
         if input_text.trim().is_empty() && output_text.trim().is_empty() {
@@ -787,9 +797,9 @@ impl LocalDataRepository {
         connection
             .execute(
                 "DELETE FROM t_func_history
-                 WHERE func_type = ?1 AND id NOT IN (
+                 WHERE lower(func_type) = lower(?1) AND (lower(func_type) <> 'crypto' OR extra_data IN ('random|uuid','digest|file')) AND id NOT IN (
                    SELECT id FROM t_func_history
-                   WHERE func_type = ?1
+                   WHERE lower(func_type) = lower(?1) AND (lower(func_type) <> 'crypto' OR extra_data IN ('random|uuid','digest|file'))
                    ORDER BY create_time DESC, id DESC
                    LIMIT ?2
                  )",
@@ -1062,7 +1072,7 @@ impl LocalDataRepository {
         let func_type = normalize_func_type(func_type)?;
         self.lock()?
             .execute(
-                "DELETE FROM t_func_history WHERE func_type = ?1",
+                "DELETE FROM t_func_history WHERE lower(func_type) = lower(?1)",
                 params![func_type],
             )
             .map_err(database_error)
@@ -1184,10 +1194,10 @@ impl LocalDataRepository {
         let trimmed = query.trim();
         let mut statement = connection
             .prepare(if trimmed.is_empty() {
-                "SELECT id, msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies
+                "SELECT id, msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies, folder, profile_id
                  FROM t_msg_http ORDER BY modified_time DESC, id DESC"
             } else {
-                "SELECT id, msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies
+                "SELECT id, msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies, folder, profile_id
                  FROM t_msg_http WHERE msg_name LIKE ?1 ORDER BY modified_time DESC, id DESC"
             })
             .map_err(database_error)?;
@@ -1201,11 +1211,19 @@ impl LocalDataRepository {
         rows.collect::<Result<Vec<_>, _>>().map_err(database_error)
     }
 
+    #[cfg(test)]
     pub fn save_http_request(
         &self,
         mut input: SaveHttpRequestInput,
     ) -> Result<SavedHttpRequest, String> {
         input.normalize()?;
+        self.save_http_record(input)
+    }
+
+    pub fn save_http_record(
+        &self,
+        input: SaveHttpRequestInput,
+    ) -> Result<SavedHttpRequest, String> {
         let name = &input.name;
         let body_type = &input.body_type;
         let id = input.id.filter(|id| *id > 0);
@@ -1219,8 +1237,8 @@ impl LocalDataRepository {
                 .map_err(database_error)?,
             None => connection
                 .query_row(
-                    "SELECT id FROM t_msg_http WHERE msg_name = ?1",
-                    [name],
+                    "SELECT id FROM t_msg_http WHERE msg_name = ?1 AND folder = ?2",
+                    params![name, input.folder],
                     |row| row.get::<_, i64>(0),
                 )
                 .optional()
@@ -1232,25 +1250,45 @@ impl LocalDataRepository {
         let cookies_json = json_text(&input.cookies)?;
         let saved_id = if let Some(id) = existing {
             connection.execute(
-                "UPDATE t_msg_http SET msg_name = ?1, method = ?2, url = ?3, params = ?4, headers = ?5, cookies = ?6, body = ?7, body_type = ?8, modified_time = ?9, response_body = ?10, response_headers = ?11, response_cookies = ?12 WHERE id = ?13",
-                params![name, input.method, input.url, params_json, headers_json, cookies_json, input.body, body_type, now, input.response_body, input.response_headers, input.response_cookies, id],
+                "UPDATE t_msg_http SET msg_name = ?1, method = ?2, url = ?3, params = ?4, headers = ?5, cookies = ?6, body = ?7, body_type = ?8, modified_time = ?9, response_body = ?10, response_headers = ?11, response_cookies = ?12, folder = ?14, profile_id = ?15 WHERE id = ?13",
+                params![name, input.method, input.url, params_json, headers_json, cookies_json, input.body, body_type, now, input.response_body, input.response_headers, input.response_cookies, id,input.folder,input.profile_id],
             ).map_err(database_error)?;
             id
         } else {
             connection.execute(
-                "INSERT INTO t_msg_http (msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12)",
-                params![name, input.method, input.url, params_json, headers_json, cookies_json, input.body, body_type, now, input.response_body, input.response_headers, input.response_cookies],
+                "INSERT INTO t_msg_http (msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies, folder, profile_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?14)",
+                params![name, input.method, input.url, params_json, headers_json, cookies_json, input.body, body_type, now, input.response_body, input.response_headers, input.response_cookies,input.folder,input.profile_id],
             ).map_err(database_error)?;
             connection.last_insert_rowid()
         };
         connection.query_row(
-            "SELECT id, msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies FROM t_msg_http WHERE id = ?1",
+            "SELECT id, msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies, folder, profile_id FROM t_msg_http WHERE id = ?1",
             [saved_id],
             map_saved_http_request,
         ).map_err(database_error)
     }
 
+    pub fn http_profiles(&self) -> Result<Vec<(String, String)>, String> {
+        let connection = self.lock()?;
+        let mut statement = connection
+            .prepare("SELECT id,payload FROM http_profiles ORDER BY id")
+            .map_err(database_error)?;
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(database_error)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(database_error)
+    }
+    pub fn put_http_profile(&self, id: &str, payload: &str) -> Result<(), String> {
+        self.lock()?.execute("INSERT INTO http_profiles(id,payload) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",params![id,payload]).map_err(database_error)?;
+        Ok(())
+    }
+    pub fn delete_http_profile(&self, id: &str) -> Result<bool, String> {
+        self.lock()?
+            .execute("DELETE FROM http_profiles WHERE id=?1", [id])
+            .map(|n| n > 0)
+            .map_err(database_error)
+    }
     pub fn delete_http_request(&self, id: i64) -> Result<bool, String> {
         if id <= 0 {
             return Err("Invalid HTTP request".into());
@@ -1268,32 +1306,25 @@ impl LocalDataRepository {
     ) -> Result<(), String> {
         let connection = self.lock()?;
         let now = sqlite_date_now();
-        let title = request.name.trim();
-        let status = format!("{} {}", response.status, response.status_text.trim());
+        let title = "";
+        let status = sanitised_http_status(response.status, &response.status_text);
         let status = status.trim();
         connection.execute(
-            "INSERT INTO t_http_request_history (request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)",
+            "INSERT INTO t_http_request_history (request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time, metadata_only)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15, 1)",
             params![
                 request.saved_id.filter(|id| *id > 0),
                 title,
                 request.method,
-                request.url,
-                json_text(&request.params)?,
-                json_text(&request.headers)?,
-                json_text(&request.cookies)?,
-                request.body,
-                request.body_type,
-                response.body_text,
-                response.headers.iter().map(|(name, value)| format!("{name}: {value}")).collect::<Vec<_>>().join("\n"),
-                response.headers.iter().filter(|(name, _)| name.eq_ignore_ascii_case("set-cookie")).map(|(_, value)| value.as_str()).collect::<Vec<_>>().join("\n"),
+                http_origin(&request.url),
+                "[]", "[]", "[]", "", "", "", "", "",
                 status,
                 i64::try_from(response.duration_ms).unwrap_or(i64::MAX),
                 now
             ],
         ).map_err(database_error)?;
         connection.execute(
-            "DELETE FROM t_http_request_history WHERE id NOT IN (SELECT id FROM t_http_request_history ORDER BY id DESC LIMIT 500)",
+            "DELETE FROM t_http_request_history WHERE metadata_only = 1 AND id NOT IN (SELECT id FROM t_http_request_history WHERE metadata_only = 1 ORDER BY id DESC LIMIT 500)",
             [],
         ).map_err(database_error)?;
         Ok(())
@@ -1302,23 +1333,17 @@ impl LocalDataRepository {
     pub fn list_http_history(&self, query: &str) -> Result<Vec<HttpRequestHistory>, String> {
         let connection = self.lock()?;
         let trimmed = query.trim();
-        let mut statement = connection
-            .prepare(if trimmed.is_empty() {
-                "SELECT id, request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time
-                 FROM t_http_request_history ORDER BY id DESC LIMIT 500"
-            } else {
-                "SELECT id, request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time
-                 FROM t_http_request_history WHERE title LIKE ?1 OR url LIKE ?1 ORDER BY id DESC LIMIT 500"
-            })
+        let mut statement = connection.prepare("SELECT id, request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time FROM t_http_request_history ORDER BY id DESC LIMIT 500").map_err(database_error)?;
+        let rows = statement
+            .query_map([], masked_http_history)
             .map_err(database_error)?;
-        let pattern = format!("%{trimmed}%");
-        let rows = if trimmed.is_empty() {
-            statement.query_map([], map_http_history)
-        } else {
-            statement.query_map(params![pattern], map_http_history)
-        }
-        .map_err(database_error)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(database_error)
+        let mut rows = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(database_error)?;
+        rows.retain(|item| {
+            trimmed.is_empty() || item.url.to_lowercase().contains(&trimmed.to_lowercase())
+        });
+        Ok(rows)
     }
 
     pub fn delete_http_history(&self, id: i64) -> Result<bool, String> {
@@ -1643,6 +1668,9 @@ impl LocalDataRepository {
         history_limit: u16,
     ) -> Result<OperationHistory, String> {
         entry.validate()?;
+        if entry.tool_id.eq_ignore_ascii_case("crypto") {
+            return Ok(entry);
+        }
         if !(10..=5000).contains(&history_limit) {
             return Err("operation history limit must be between 10 and 5000".into());
         }
@@ -1668,8 +1696,8 @@ impl LocalDataRepository {
         connection
             .execute(
                 "DELETE FROM operation_history
-                 WHERE id NOT IN (
-                   SELECT id FROM operation_history ORDER BY created_at DESC, id DESC LIMIT ?1
+                 WHERE lower(tool_id) <> 'crypto' AND id NOT IN (
+                   SELECT id FROM operation_history WHERE lower(tool_id) <> 'crypto' ORDER BY created_at DESC, id DESC LIMIT ?1
                  )",
                 [i64::from(history_limit)],
             )
@@ -1717,6 +1745,15 @@ impl LocalDataRepository {
     pub fn clear_operations(&self) -> Result<usize, String> {
         self.lock()?
             .execute("DELETE FROM operation_history", [])
+            .map_err(database_error)
+    }
+
+    pub fn clear_crypto_operations(&self) -> Result<usize, String> {
+        self.lock()?
+            .execute(
+                "DELETE FROM operation_history WHERE lower(tool_id) = 'crypto'",
+                [],
+            )
             .map_err(database_error)
     }
 
@@ -2210,6 +2247,7 @@ fn initialize(connection: &Connection) -> Result<(), String> {
     connection
         .execute_batch(
             "PRAGMA journal_mode = WAL;
+             PRAGMA secure_delete = ON;
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 5000;
              CREATE TABLE IF NOT EXISTS local_workspace (
@@ -2565,6 +2603,24 @@ fn initialize(connection: &Connection) -> Result<(), String> {
     )?;
     migrate_host_profiles(connection)?;
     migrate_translation_records(connection)?;
+    ensure_column(
+        connection,
+        "t_msg_http",
+        "folder",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(connection, "t_msg_http", "profile_id", "TEXT")?;
+    ensure_column(
+        connection,
+        "t_http_request_history",
+        "metadata_only",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    connection
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS http_profiles (id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+        )
+        .map_err(database_error)?;
     migrate_http_records(connection)?;
     // Earlier Electron imports retained Java's original tool names.
     connection
@@ -2870,6 +2926,17 @@ fn map_saved_http_request(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedHttp
     let cookies: String = row.get(6)?;
     Ok(SavedHttpRequest {
         id: row.get(0)?,
+        locked: false,
+        folder: if row.as_ref().column_count() > 14 {
+            row.get(14)?
+        } else {
+            String::new()
+        },
+        profile_id: if row.as_ref().column_count() > 15 {
+            row.get(15)?
+        } else {
+            None
+        },
         name: row.get(1)?,
         method: row.get(2)?,
         url: row.get(3)?,
@@ -2886,6 +2953,25 @@ fn map_saved_http_request(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedHttp
     })
 }
 
+fn http_origin(value: &str) -> String {
+    reqwest::Url::parse(value)
+        .or_else(|_| reqwest::Url::parse(&format!("http://{value}")))
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .map(|url| url.origin().ascii_serialization())
+        .unwrap_or_default()
+}
+fn sanitised_http_status(status: u16, reason: &str) -> String {
+    if status == 0
+        && matches!(
+            reason,
+            "TIMEOUT" | "ABORTED" | "NETWORK" | "INVALID_REQUEST" | "RESPONSE_TOO_LARGE"
+        )
+    {
+        return format!("0 {reason}");
+    }
+    status.to_string()
+}
 fn map_http_history(row: &rusqlite::Row<'_>) -> rusqlite::Result<HttpRequestHistory> {
     let title: String = row.get(2)?;
     let params: String = row.get(5)?;
@@ -2911,6 +2997,32 @@ fn map_http_history(row: &rusqlite::Row<'_>) -> rusqlite::Result<HttpRequestHist
         create_time: row.get(15)?,
         modified_time: row.get(16)?,
     })
+}
+
+fn masked_http_history(row: &rusqlite::Row<'_>) -> rusqlite::Result<HttpRequestHistory> {
+    let mut item = map_http_history(row)?;
+    let code = item
+        .status
+        .split_whitespace()
+        .next()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    item.status = sanitised_http_status(
+        code,
+        item.status.split_whitespace().nth(1).unwrap_or_default(),
+    );
+    item.title.clear();
+    item.name.clear();
+    item.url = http_origin(&item.url);
+    item.params.clear();
+    item.headers.clear();
+    item.cookies.clear();
+    item.body.clear();
+    item.body_type.clear();
+    item.response_body.clear();
+    item.response_headers.clear();
+    item.response_cookies.clear();
+    Ok(item)
 }
 
 fn migrate_http_records(connection: &Connection) -> Result<(), String> {
@@ -3948,6 +4060,48 @@ mod tests {
     }
 
     #[test]
+    fn migrates_v17_http_data_without_deleting_or_exposing_legacy_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(DATABASE_FILE_NAME);
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch("
+            CREATE TABLE t_msg_http(id INTEGER PRIMARY KEY AUTOINCREMENT,msg_name TEXT UNIQUE,method TEXT,url TEXT,params TEXT,headers TEXT,cookies TEXT,body TEXT,body_type TEXT,create_time TEXT,modified_time TEXT,response_body TEXT,response_headers TEXT,response_cookies TEXT);
+            INSERT INTO t_msg_http VALUES (1,'Old request','GET','https://example.invalid/secret','[]','[]','[]','legacy-body','text/plain','','','old-response','','');
+            CREATE TABLE t_http_request_history(id INTEGER PRIMARY KEY AUTOINCREMENT,request_id INTEGER,title TEXT,method TEXT,url TEXT,params TEXT,headers TEXT,cookies TEXT,body TEXT,body_type TEXT,response_body TEXT,response_headers TEXT,response_cookies TEXT,status TEXT,cost_time INTEGER,create_time TEXT,modified_time TEXT);
+            INSERT INTO t_http_request_history VALUES(1,1,'Legacy label','GET','https://example.invalid/hidden?token=sample','[]','[]','[]','legacy-history-body','text/plain','old-response','','','201 Created',12,'','');
+            PRAGMA user_version=17;
+        ").unwrap();
+        drop(old);
+        let repo = LocalDataRepository::open(path.clone()).unwrap();
+        let saved = repo.list_http_requests("").unwrap().pop().unwrap();
+        assert_eq!(saved.body, "legacy-body");
+        assert!(saved.folder.is_empty() && saved.profile_id.is_none() && !saved.locked);
+        let history = repo.list_http_history("").unwrap().pop().unwrap();
+        assert_eq!(history.url, "https://example.invalid");
+        assert!(
+            history.title.is_empty() && history.body.is_empty() && history.response_body.is_empty()
+        );
+        drop(repo);
+        let connection = Connection::open(path).unwrap();
+        assert_eq!(
+            connection
+                .query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
+                .unwrap(),
+            DATABASE_SCHEMA_VERSION
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT body FROM t_http_request_history WHERE id=1",
+                    [],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+            "legacy-history-body"
+        );
+    }
+
+    #[test]
     fn persists_http_collections_and_limits_request_history() {
         use crate::contracts::network::{
             HttpHeader, HttpRequestSpec, HttpResponseData, SaveHttpRequestInput,
@@ -3972,12 +4126,17 @@ mod tests {
                 timeout_ms: 30_000,
                 follow_redirects: true,
                 saved_id: None,
+                profile_id: None,
+                folder: String::new(),
+                private_mode: false,
             }
         }
 
         let repository = LocalDataRepository::open_in_memory().expect("open repository");
         let saved = repository
             .save_http_request(SaveHttpRequestInput {
+                profile_id: None,
+                folder: String::new(),
                 id: None,
                 name: " Create item ".into(),
                 method: "POST".into(),
@@ -4002,6 +4161,8 @@ mod tests {
         assert_eq!(saved.body_type, "application/json");
         let updated = repository
             .save_http_request(SaveHttpRequestInput {
+                profile_id: None,
+                folder: String::new(),
                 id: None,
                 name: "Create item".into(),
                 method: "PUT".into(),
@@ -4065,13 +4226,16 @@ mod tests {
                 .record_http_history(&spec, &response)
                 .expect("record history");
         }
-        assert_eq!(repository.list_http_history("item 500").unwrap()[0].id, 501);
+        assert!(repository.list_http_history("item 500").unwrap().is_empty());
         let history = repository.list_http_history("").expect("history");
         assert_eq!(history.len(), 500);
         assert_eq!(history[0].id, 501);
         assert_eq!(history[0].request_id_value, Some(1));
         assert_eq!(history[0].status, "201");
         assert_eq!(history[0].cost_time, 12);
+        assert_eq!(history[0].url, "https://example.com");
+        assert!(history[0].body.is_empty());
+        assert!(history[0].params.is_empty());
         assert!(
             repository
                 .list_http_history("example.com")

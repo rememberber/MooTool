@@ -466,12 +466,15 @@ pub fn list_func_history(
 
 #[tauri::command]
 pub fn save_func_history(
+    settings: tauri::State<'_, SettingsRepository>,
     repository: tauri::State<'_, LocalDataRepository>,
     input: SaveFuncHistoryInput,
     workspace: Option<String>,
 ) -> AppResult<Option<FuncHistoryRecord>> {
     let repository = repository.for_workspace(workspace);
-    Ok(repository.save_func_history(input)?)
+    Ok(settings
+        .with_automatic_persistence(|| repository.save_func_history(input))?
+        .flatten())
 }
 
 #[tauri::command]
@@ -590,13 +593,15 @@ pub fn get_tool_draft(
 
 #[tauri::command]
 pub fn save_tool_draft(
+    settings: tauri::State<'_, SettingsRepository>,
     repository: tauri::State<'_, LocalDataRepository>,
     kind: String,
     value: String,
     workspace: Option<String>,
 ) -> AppResult<()> {
     let repository = repository.for_workspace(workspace);
-    Ok(repository.save_tool_draft(&kind, &value)?)
+    settings.with_automatic_persistence(|| repository.save_tool_draft(&kind, &value))?;
+    Ok(())
 }
 
 #[tauri::command]

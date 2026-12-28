@@ -1,3 +1,4 @@
+import { initializeToolCacheGuard } from './platform/api/toolCacheGuard'
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { productToolCatalog } from './app/toolCatalog'
@@ -19,6 +20,7 @@ import './styles/glassControls.css'
 import './styles/functionArea.css'
 
 const surface = new URLSearchParams(window.location.search).get('surface')
+initializeToolCacheGuard()
 const root = document.getElementById('root')!
 if (productToolCatalog.some(tool => tool.id === surface)) root.classList.add('tool-view-shell')
 

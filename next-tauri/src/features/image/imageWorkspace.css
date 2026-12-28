@@ -282,16 +282,31 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  height: 100%;
-  color: var(--text-faint);
+  min-width: 0;
+  width: min(100%, 340px);
+  height: auto;
+  min-height: 0;
+  margin: auto;
+  padding: 18px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--desktop-control-radius);
   font-size: 12px;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.image-preview-placeholder svg {
-  width: 48px;
-  height: 48px;
+.image-preview-placeholder > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
 }
+
+.image-preview-placeholder strong { color: var(--text-body); font-size: 14px; }
+.image-preview-placeholder .image-preview-formats { color: var(--text-muted); }
+.image-preview-placeholder .primary-button { margin-top: 4px; }
+.image-preview-placeholder :disabled { cursor: not-allowed; }
 
 .image-preview > footer {
   display: flex;

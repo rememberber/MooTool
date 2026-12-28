@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import { acceptedTextFiles, defaultTextFileName, textFileLimit, type TextFileKind, type UserFilesApi, type UserTextFile } from '../contracts/userFiles'
 
 export async function readTextFile(file: File, kind: TextFileKind): Promise<UserTextFile> {

@@ -1,4 +1,5 @@
-import { invoke } from '@tauri-apps/api/core'
+import { getTauriVersion, getVersion } from '@tauri-apps/api/app'
+import { invoke } from '../../platform/api/toolCacheGuard'
 import { diagnosticsApi } from '../../platform/api/diagnosticsApi'
 import {
   mergeProcessEntries, parseEnvironmentContent, updateEnvironmentContent,
@@ -44,7 +45,7 @@ export async function readEnvironmentSnapshot(): Promise<EnvironmentSnapshot> {
   return {
     user, system,
     environment: mergeProcessEntries(inherited, user, system, modifiedKeys, info.platform === 'win32'),
-    runtime: runtimeProperties(info)
+    runtime: await runtimeProperties(info)
   }
 }
 
@@ -68,19 +69,22 @@ interface RuntimeProcessInfo {
   cwd: string
 }
 
-function runtimeProperties(info: RuntimeProcessInfo): EnvironmentEntry[] {
+async function runtimeProperties(info: RuntimeProcessInfo): Promise<EnvironmentEntry[]> {
   const locale = Intl.DateTimeFormat().resolvedOptions()
+  const native = Boolean(window.__TAURI_INTERNALS__)
+  const [tauri, app] = native ? await Promise.all([getTauriVersion().catch(() => 'Unknown'), getVersion().catch(() => 'Unknown')]) : ['Not available (browser preview)', 'Unknown']
   return [
-    ['process.version', ''],
-    ['process.versions.electron', ''],
-    ['process.versions.chrome', ''],
-    ['process.versions.node', ''],
-    ['process.execPath', info.execPath],
-    ['process.platform', info.platform],
-    ['process.arch', info.arch],
-    ['process.cwd', info.cwd],
-    ['process.locale', locale.locale],
-    ['process.timeZone', locale.timeZone ?? '']
+    ['tauri.version', tauri],
+    ['app.version', app],
+    ['rust.version', 'Unknown'],
+    ['os.platform', info.platform === 'darwin' ? 'macOS' : info.platform === 'win32' ? 'Windows' : info.platform],
+    ['os.arch', info.arch || 'Unknown'],
+    ['runtime.executable', info.execPath || 'Unknown'],
+    ['runtime.cwd', info.cwd || 'Unknown'],
+    ['webview.userAgent', navigator.userAgent || 'Unknown'],
+    ['webview.version', 'Unknown'],
+    ['locale', locale.locale],
+    ['timeZone', locale.timeZone || 'Unknown']
   ].map(([key, value]) => ({ key, value })).sort((left, right) => left.key.localeCompare(right.key))
 }
 

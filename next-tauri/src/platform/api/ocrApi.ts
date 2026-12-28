@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { OcrComponentState, OcrEngine, OcrRequest, OcrResult, OcrStatus } from '../contracts/ocr'
 
 export interface OcrApi {

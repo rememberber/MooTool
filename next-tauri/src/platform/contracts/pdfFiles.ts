@@ -20,8 +20,8 @@ export interface NativePdfSource {
 }
 
 export interface PdfFilesApi {
-  chooseSources?(): Promise<NativePdfSource[]>
-  readSource?(path: string, signal: AbortSignal): Promise<ArrayBuffer>
-  begin(names: string[], splitSources?: string[]): Promise<PdfExportSession | null>
+  chooseSources?(single?: boolean): Promise<NativePdfSource[]>
+  readSource?(path: string, signal: AbortSignal, maxBytes?: number): Promise<ArrayBuffer>
+  begin(names: string[], splitSources?: string[], newCopy?: boolean): Promise<PdfExportSession | null>
   actOnOutput?(path: string, action: 'open' | 'reveal'): Promise<void>
 }

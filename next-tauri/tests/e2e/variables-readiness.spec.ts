@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     window.variablesReadinessTest = { reports: [] }
   })
   // Delay only the diagnostics transport; run the real component and report hook.
-  await page.route('**/src/platform/api/diagnosticsApi.ts', async route => {
+  await page.route('**/src/platform/api/diagnosticsApi.ts*', async route => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
 diagnosticsApi.environment = () => new Promise((resolve, reject) => {
@@ -29,7 +29,7 @@ diagnosticsApi.environment = () => new Promise((resolve, reject) => {
 });
 ` })
   })
-  await page.route('**/src/platform/api/toolWebviewApi.ts', async route => {
+  await page.route('**/src/platform/api/toolWebviewApi.ts*', async route => {
     const response = await route.fetch()
     await route.fulfill({ response, body: `${await response.text()}
 const originalVariablesReport = toolWebviewApis.variables.report;

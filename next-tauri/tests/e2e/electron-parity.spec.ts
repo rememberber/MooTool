@@ -853,7 +853,7 @@ test('crypto reflows both asymmetric editor pairs without losing text or moving 
   await expect(plain).toHaveText('Unsaved message')
 })
 
-test('crypto keeps paired editors independent and restores reverse operations to the original sides', async ({ page, context }) => {
+test('crypto keeps paired editors independent without persisting sensitive content', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/?surface=crypto')
   const plain = page.getByRole('textbox', { name: 'Plain text' })
@@ -889,22 +889,10 @@ test('crypto keeps paired editors independent and restores reverse operations to
   await expect(plain).toHaveText('local sample')
   await page.getByRole('button', { name: 'History', exact: true }).click()
   const history = page.getByRole('dialog', { name: 'History', exact: true })
-  await history.getByRole('button', { name: /^Base32 Decode/ }).click()
-  await expect(encoding).toHaveValue('Base32')
-  await expect(encoded).toHaveText('NBSWY3DP')
-  await expect(plain).toHaveText('hello')
+  await expect(history).toContainText('No history yet')
+  expect(await page.evaluate(() => localStorage.getItem('mootool.func-history.v1') ?? '')).not.toContain('local sample')
+  expect(await page.evaluate(() => localStorage.getItem('mootool-next-tauri:operation-history:v1') ?? '')).not.toContain('local sample')
 
-  await page.evaluate(() => {
-    const records = JSON.parse(localStorage.getItem('mootool-next-tauri:operation-history:v1') ?? '[]')
-    const entry = records.find((record: { metadataJson: string }) => JSON.parse(record.metadataJson).operation === 'decrypt')
-    const legacyMetadata = JSON.parse(entry.metadataJson)
-    delete legacyMetadata.operation
-    window.dispatchEvent(new CustomEvent('mootool-operation-restore', {
-      detail: { ...entry, action: '復号', metadataJson: JSON.stringify(legacyMetadata) }
-    }))
-  })
-  await expect(cipher).toHaveText(encrypted)
-  await expect(plain).toHaveText('local sample')
 })
 
 test('crypto asymmetric uses the right editor for decryption and signatures without changing the other panes', async ({ page }) => {
@@ -935,9 +923,8 @@ test('crypto asymmetric uses the right editor for decryption and signatures with
   await expect(page.getByRole('alert')).toContainText('Signature verification failed')
 
   await page.getByRole('button', { name: 'History', exact: true }).click()
-  await page.getByRole('dialog', { name: 'History', exact: true }).getByRole('button', { name: /^SM2 Private-key decrypt/ }).click()
-  await expect(plain).toHaveText('message to sign')
-  expect(await cipher.textContent()).toBe(encrypted)
+  await expect(page.getByRole('dialog', { name: 'History', exact: true })).toContainText('No history yet')
+  expect(await page.evaluate(() => localStorage.getItem('mootool.func-history.v1') ?? '')).not.toContain('message to sign')
   expect([await publicKey.textContent(), await privateKey.textContent()]).toEqual(keys)
 })
 
@@ -1037,12 +1024,24 @@ test('Java conversion history restores the recorded tab, options and panes', asy
   await expect(page.getByRole('textbox', { name: 'ASCII', exact: true })).toHaveText('0x41')
 
   await page.goto('/?surface=crypto')
-  await applyRecord(/^Base32 解码/)
+  async function revealLegacyRecord(name: RegExp) {
+    await page.getByRole('button', { name: 'History', exact: true }).click()
+    const hidden = history.getByRole('button', { name: /^Legacy sensitive record/ })
+    await expect(hidden).toHaveCount(2)
+    await expect(hidden.first()).toBeDisabled()
+    await expect(hidden.last()).toBeDisabled()
+    await expect(history.getByRole('button', { name })).toHaveCount(0)
+    const reveal = history.getByRole('button', { name: 'Reveal values' })
+    await reveal.first().click()
+    if (!await history.getByRole('button', { name }).count()) await reveal.first().click()
+    await history.getByRole('button', { name }).click()
+  }
+  await revealLegacyRecord(/^Base32 解码/)
   await expect(page.getByRole('tab', { name: 'Base64 / Base32' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('combobox', { name: 'Algorithm' })).toHaveValue('Base32')
   await expect(page.getByRole('textbox', { name: 'Plain text' })).toHaveText('foo')
   await expect(page.getByRole('textbox', { name: 'Base32', exact: true })).toHaveText('MZXW6===')
-  await applyRecord(/^8位随机数/)
+  await revealLegacyRecord(/^8位随机数/)
   await expect(page.getByRole('tab', { name: 'Random', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('spinbutton', { name: 'Length' })).toHaveValue('8')
   await expect(page.getByText('01234567', { exact: true })).toBeVisible()
@@ -1695,8 +1694,12 @@ test('a tool that finishes opening after navigation stays hidden and reuses its 
     const { toolWebviewApis: { calculator } } = await import(path)
     const open = calculator.open
     calculator.open = async (bounds: unknown) => {
-      sessionStorage.setItem('opens', String(Number(sessionStorage.getItem('opens')) + 1))
-      await new Promise(resolve => window.addEventListener('finish-open', resolve, { once: true }))
+      // Native open now also claims an existing WebView against concurrent
+      // eviction. Delay only actual creation, not the idempotent claim.
+      if (!(await calculator.getSnapshot()).exists) {
+        sessionStorage.setItem('opens', String(Number(sessionStorage.getItem('opens')) + 1))
+        await new Promise(resolve => window.addEventListener('finish-open', resolve, { once: true }))
+      }
       return open(bounds)
     }
   }, sessions)
@@ -1802,9 +1805,9 @@ test('sidebar keeps labels below 1320px and exposes its entire toolbar above the
   await expect(sidebar.locator('.sidebar-scroll')).toBeVisible()
   expect((await sidebar.locator('.sidebar-scroll').boundingBox())!.y).toBe(62)
   await expect(sidebar.locator('.nav-button').first()).toHaveCSS('min-height', '36px')
-  for (const width of [1320, 720]) {
+  for (const [width, navigationWidth] of [[1320, 232], [900, 208], [720, 208]]) {
     await page.setViewportSize({ width, height: 820 })
-    await expect(sidebar).toHaveCSS('width', '232px')
+    await expect(sidebar).toHaveCSS('width', `${navigationWidth}px`)
     await expect(sidebar.locator('.nav-button span').first()).toBeVisible()
     await expect(sidebar.locator('.language-menu')).toBeVisible()
   }
@@ -1922,7 +1925,8 @@ test('sidebar density and icon-only mode work independently with custom groups a
   await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect(sidebar).toHaveCSS('width', '84px')
   await expect(json).toHaveCount(1)
-  await expect(sidebar.locator('.footer-actions')).toBeHidden()
+  await expect(sidebar.locator('.footer-actions .language-menu')).toBeHidden()
+  await expect(sidebar.locator('.sidebar-settings-button')).toBeInViewport({ ratio: 1 })
   await expect(sidebar.locator('.brand-symbol')).toBeVisible()
   await expect(sidebar.locator('.recent-group')).toBeHidden()
   await expect(home.locator('span')).toBeHidden()
@@ -3642,8 +3646,14 @@ test('Quick Note keeps the editor and selection when resizing and opening quick 
   await expect(editor).toHaveText('alpha BETA gamma')
   await action.press('Escape')
   await expect(replace).toHaveCount(0)
-  await expect(layout.locator('.quick-note-toolbar')).toHaveAttribute('data-size', 'tiny')
-  await expect(layout.getByRole('button', { name: 'More actions', exact: true })).toBeFocused()
+  const toolbar = layout.locator('.quick-note-toolbar')
+  await expect(toolbar).toHaveAttribute('data-size', /^(small|tiny)$/)
+  // The narrower rail gives the note an actual compact (small) toolbar rather
+  // than forcing the action into the tiny overflow menu. Restore focus to its
+  // visible originating control in both presentations.
+  await expect(await toolbar.getAttribute('data-size') === 'tiny'
+    ? layout.getByRole('button', { name: 'More actions', exact: true })
+    : toggle).toBeFocused()
   expect((await center.boundingBox())!.width).toBeCloseTo(widthWithOverlay, 0)
   await editor.press('ControlOrMeta+z')
   await expect(editor).toHaveText('alpha beta gamma')
@@ -6158,8 +6168,10 @@ test('Sidebar keeps downloaded updates available and restores the tool after vie
     await route.fulfill({ response, body: `${await response.text()}
       productUpdateApi.check = async () => ({
         status: 'available', currentVersion: '0.1.0', latestVersion: '0.2.0',
+        productId: 'next-tauri', productName: 'MooTool Next Tauri',
+        target: { platform: 'linux', architecture: 'x86_64' }, checkedAt: '2025-06-15T08:30:00.000Z', download: null,
         releaseNotes: '## Bug fixes\\n\\nUpdated the editor.\\n\\n<img src="https://example.invalid/note">',
-        publishedAt: null, releaseUrl: null, downloadFileName: 'MooTool_0.2.0.app.tar.gz', downloadReady: true
+        publishedAt: null, releaseUrl: null, downloadFileName: 'MooTool_0.2.0.AppImage', downloadReady: true
       });
       productUpdateApi.install = async () => {
         const count = Number(sessionStorage.getItem('test-update-installs') || 0);
@@ -6324,7 +6336,7 @@ test('PDF reports each saved file, locks the commit and cancels only selected me
   await expect(page.getByLabel('two.pdf Merge pages')).toBeEditable()
 })
 
-test('PDF keeps a failed range visible until a corrected export succeeds', async ({ page }) => {
+test('PDF disables an invalid range until a corrected export succeeds', async ({ page }) => {
   const document = await PDFDocument.create()
   document.addPage([100, 300])
   document.addPage([200, 300])
@@ -6340,17 +6352,13 @@ test('PDF keeps a failed range visible until a corrected export succeeds', async
   const start = page.getByRole('button', { name: 'Start split' })
   const confirm = page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true })
   await pages.fill('3')
-  await start.click()
-  await confirm.click()
+  await expect(start).toBeDisabled()
+  await expect(page.locator('.pdf-validation')).toContainText('Page range is outside 1-2')
   const summary = page.locator('.pdf-operation-summary')
-  await expect(summary).toHaveAttribute('role', 'alert')
-  await expect(page.locator('.pdf-status')).toHaveText('Error')
-  await expect(page.locator('.toast--error')).toContainText('Page range is outside 1-2')
-  await page.locator('.toast--error .toast__dismiss').click()
-  await expect(summary).toHaveText('Error')
   await expect(page.locator('.pdf-output-item')).toHaveCount(0)
   await pages.fill('2')
-  await expect(page.locator('.pdf-status')).toHaveText('Error')
+  await expect(start).toBeEnabled()
+  await expect(page.locator('.pdf-status')).toHaveText('Ready')
   await start.click()
   const download = page.waitForEvent('download')
   await confirm.click()
@@ -6692,25 +6700,13 @@ test('HTTP preserves saved response panes in the naming dialog, collection and d
   await expect(save).toBeFocused()
   await save.click()
   await field.fill('  Renamed  ')
-  await page.evaluate(() => {
-    const write = Storage.prototype.setItem
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'mootool-next-tauri:http-saved:v2') {
-        Storage.prototype.setItem = write
-        throw new Error('Save failed once')
-      }
-      write.call(this, key, value)
-    }
-  })
   await field.press('Enter')
-  await expect(dialog.getByRole('alert')).toHaveText('Save failed once')
+  await expect(dialog.getByRole('alert')).toContainText('OS protected storage unavailable')
   await expect(field).toHaveValue('  Renamed  ')
   await expect(page.locator('.http-saved-request strong')).toHaveText('Snapshot')
-  await field.press('Enter')
-  await expect(dialog).toHaveCount(0)
-  await expect(page.locator('.http-saved-request strong')).toHaveText('Renamed')
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:http-saved:v2')!))
-  expect(saved).toEqual([expect.objectContaining({ ...stored, name: 'Renamed', modifiedTime: expect.any(String) })])
+  expect(saved).toEqual([stored])
+
 })
 
 test('HTTP imports multiline cURL with editable validation and keeps a late response out of the imported draft', async ({ page }) => {
@@ -6861,7 +6857,7 @@ test('HTTP keeps non-2xx bodies, finds CRLF text in both windows and copies the 
   await popup.close()
   const history = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:http-history:v2')!))
   expect(history).toHaveLength(1)
-  expect(history[0]).toMatchObject({ status: '404 Not Found', responseBody: source })
+  expect(history[0]).toMatchObject({ status: '404', responseBody: '', headers: [], cookies: [], body: '' })
 })
 
 test('HTTP invalid URLs release the send button and restore the failure without a duplicated zero', async ({ page }) => {
@@ -6892,11 +6888,11 @@ test('HTTP history search follows the latest query and restoring a record uses i
     ]))
     localStorage.setItem('mootool-next-tauri:http-history:v2', JSON.stringify([
       {
-        ...details, id: 12, requestIdValue: 2, name: 'Linked record', title: 'Linked record', url: 'https://example.test/linked',
+        ...details, id: 12, requestIdValue: 2, name: 'Linked record', title: 'Linked record', url: 'https://linked.example.test/secret',
         status: '201 Created', costTime: 42, responseBody: '{"linked":true}', responseHeaders: 'Content-Type: application/json'
       },
       {
-        ...details, id: 13, requestIdValue: 999, name: 'Orphan record', title: 'Orphan record', url: 'https://example.test/orphan',
+        ...details, id: 13, requestIdValue: 999, name: 'Orphan record', title: 'Orphan record', url: 'https://orphan.example.test/secret',
         status: '404 Not Found', costTime: 13, responseBody: 'historical response'
       }
     ]))
@@ -6931,26 +6927,22 @@ test('HTTP history search follows the latest query and restoring a record uses i
   await expect(history.locator('article')).toHaveCount(1)
   await page.evaluate(() => window.dispatchEvent(new Event('resume-http-history')))
   await expect(history.getByText('Linked record')).toHaveCount(0)
-  await history.getByRole('button', { name: /Orphan record/ }).click()
+  await expect(history).not.toContainText('/secret')
+  await history.getByRole('button', { name: /GET.*orphan.example.test/ }).click()
   await expect(opener).toBeFocused()
-  await expect(url).toHaveValue('https://example.test/orphan')
+  await expect(url).toHaveValue('')
   await expect(page.getByRole('button', { name: 'Delete request' })).toBeDisabled()
 
   await page.getByPlaceholder('Search', { exact: true }).fill('Unrelated')
   await expect(page.getByRole('button', { name: /Original saved request/ })).toHaveCount(0)
   await opener.click()
-  await history.getByRole('button', { name: /Linked record/ }).click()
-  await expect(url).toHaveValue('https://example.test/linked')
-  await expect(page.getByRole('textbox', { name: 'HTTP response' })).toHaveText('{"linked":true}')
-  await expect(page.locator('.http-status')).toHaveText('201')
+  await history.getByRole('button', { name: /GET.*linked.example.test/ }).click()
+  await expect(url).toHaveValue('https://example.test/original')
+  await expect(page.getByRole('textbox', { name: 'HTTP response' })).not.toContainText('linked')
   await expect(page.getByRole('button', { name: 'Delete request' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Save request' }).click()
-  await page.getByRole('dialog', { name: 'Request name' }).getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.locator('.toast--success')).toContainText('Request saved: Linked record')
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mootool-next-tauri:http-saved:v2')!))
   expect(saved).toHaveLength(2)
-  expect(saved).toContainEqual(expect.objectContaining({ id: 12, name: 'Unrelated saved request', url: 'https://example.test/unrelated' }))
-  expect(saved).toContainEqual(expect.objectContaining({ id: 2, name: 'Linked record', url: 'https://example.test/linked' }))
+  expect(saved).toContainEqual(expect.objectContaining({ id: 2, name: 'Original saved request', url: 'https://example.test/original' }))
 
   await opener.click()
   await clear.click()
@@ -8922,6 +8914,7 @@ test('Environment Variables keeps saved values in the process view after refresh
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
   await expect(scope).toHaveValue('process')
   await scope.selectOption('user')
+  await variable.getByRole('button', { name: 'Reveal DEMO' }).click()
   await expect(variable).toContainText('user before')
   const edit = variable.getByRole('button', { name: 'Edit', exact: true })
   await variable.getByText('user before').dblclick()
@@ -8936,20 +8929,24 @@ test('Environment Variables keeps saved values in the process view after refresh
   await page.keyboard.press('Escape')
   await expect(edit).toBeFocused()
 
+  await variable.getByRole('button', { name: 'Reveal DEMO' }).click()
   await edit.click()
   await field.fill("user's new value")
   await page.evaluate((key) => localStorage.setItem(key, `${localStorage.getItem(key)}export EXTERNAL='added while editing'\n`), userKey)
   await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await variable.getByRole('button', { name: 'Reveal DEMO' }).click()
   await expect(variable).toContainText("user's new value")
-  await expect(table.getByText('added while editing')).toBeVisible()
+  await expect(table.getByText('EXTERNAL', { exact: true })).toBeVisible()
   const saved = await page.evaluate((key) => localStorage.getItem(key), userKey)
   expect(saved).toContain("# Keep this comment\nexport DEMO='user'\\''s new value'\n")
 
   await scope.selectOption('process')
+  await variable.getByRole('button', { name: 'Reveal DEMO' }).click()
   await expect(variable).toContainText("user's new value")
   await expect(variable.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
   await refresh.click()
   await expect(refresh).toBeEnabled()
+  await variable.getByRole('button', { name: 'Reveal DEMO' }).click()
   await expect(variable).toContainText("user's new value")
 
   await scope.selectOption('user')
@@ -8966,8 +8963,10 @@ test('Environment Variables keeps saved values in the process view after refresh
   await expect(variable).toHaveCount(0)
   await expect(page.locator('.toast--success').filter({ hasText: 'Environment variable deleted' })).toBeVisible()
   await scope.selectOption('process')
+  await variable.getByRole('button', { name: 'Reveal DEMO' }).click()
   await expect(variable).toContainText('updated fallback')
   await page.reload()
+  await variable.getByRole('button', { name: 'Reveal DEMO' }).click()
   await expect(variable).toContainText('updated fallback')
   await scope.selectOption('system')
   await variable.getByRole('button', { name: 'Delete' }).click()
@@ -8977,59 +8976,58 @@ test('Environment Variables keeps saved values in the process view after refresh
   await expect(variable).toHaveCount(0)
 })
 
-test('Environment Variables exposes runtime properties, filtered rows and the full export', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+test('Environment Variables masks values, reveals one row, exports only selected scope, and labels the runtime honestly', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('mootool-next-tauri:environment-system', 'SYSTEM_TEST="stored value"\n')
+    localStorage.setItem('mootool-next-tauri:environment-user', 'CUSTOM_TEST="my synthetic value"\nCUSTOM_OTHER="other synthetic value"')
+    localStorage.setItem('mootool-next-tauri:environment-system', 'SYSTEM_TEST="different scope"')
   })
   await page.goto('/?surface=variables')
   const scope = page.getByRole('combobox', { name: 'Scope', exact: true })
-  const add = page.getByRole('button', { name: 'Add', exact: true })
-  await add.click()
-  const editor = page.getByRole('dialog', { name: 'Add Environment Variable' })
-  await expect(editor.getByRole('combobox', { name: 'Save to' })).toHaveValue('user')
-  await expect(editor.getByRole('textbox', { name: 'Key', exact: true })).toBeFocused()
-  await editor.getByRole('textbox', { name: 'Key', exact: true }).fill('CUSTOM_TEST')
-  await editor.getByRole('textbox', { name: 'Value', exact: true }).fill('my test value')
-  await editor.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(add).toBeFocused()
-  const search = page.getByRole('textbox', { name: 'Search', exact: true })
-  await search.fill('MY TEST VALUE')
+  await scope.selectOption('user')
+  const search = page.getByRole('textbox', { name: 'Search names', exact: true })
   const dataRows = page.getByRole('table').locator('tbody tr')
+  const first = dataRows.filter({ hasText: 'CUSTOM_TEST' })
+  const second = dataRows.filter({ hasText: 'CUSTOM_OTHER' })
+  await expect(first).not.toContainText('my synthetic value')
+  await first.getByRole('button', { name: 'Reveal CUSTOM_TEST' }).click()
+  await expect(first).toContainText('my synthetic value')
+  await second.getByRole('button', { name: 'Reveal CUSTOM_OTHER' }).click()
+  await expect(first).not.toContainText('my synthetic value')
+  await expect(second).toContainText('other synthetic value')
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await expect(second).not.toContainText('other synthetic value')
+  await search.fill('my synthetic value')
+  await expect(dataRows.filter({ hasText: 'CUSTOM_TEST' })).toHaveCount(0)
+  await search.fill('CUSTOM_TEST')
   await expect(dataRows).toHaveCount(1)
-  await expect(dataRows).toHaveText('CUSTOM_TESTmy test value')
-  await dataRows.getByRole('button', { name: 'Copy', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('CUSTOM_TEST=my test value')
+  await first.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Copy the raw value')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
   const exported = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await page.getByRole('button', { name: 'Export redacted', exact: true }).click()
   const download = await exported
-  expect(download.suggestedFilename()).toBe('mootool-environment.txt')
-  const content = await readFile(await download.path(), 'utf8')
-  expect(content).toContain('------------Persistent user environment---------------\nCUSTOM_TEST=my test value')
-  expect(content).toContain('------------Persistent system environment---------------\nSYSTEM_TEST=stored value')
-  expect(content).toContain('------------Current process environment---------------\nCUSTOM_TEST=my test value')
-  expect(content).toContain('------------Electron runtime---------------\nprocess.arch=')
-
+  expect(download.suggestedFilename()).toBe('mootool-environment-user-redacted.txt')
+  expect(await readFile(await download.path(), 'utf8')).toBe('CUSTOM_TEST=[REDACTED]')
+  await page.getByRole('button', { name: 'Export raw values…' }).click()
+  await expect(page.getByRole('dialog')).toContainText('1 unmasked values')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
   const environment = page.getByRole('tab', { name: 'System Environment' })
   await environment.focus()
   await environment.press('ArrowRight')
-  const runtime = page.getByRole('tab', { name: 'Electron Runtime Properties' })
+  const runtime = page.getByRole('tab', { name: 'Tauri Runtime Properties' })
   await expect(runtime).toBeFocused()
-  await expect(runtime).toHaveAttribute('aria-selected', 'true')
-  await expect(scope).toHaveCount(0)
-  await expect(add).toHaveCount(0)
-  await expect(search).toHaveValue('MY TEST VALUE')
   await search.clear()
-  await expect(page.getByRole('tabpanel', { name: 'Electron Runtime Properties' }).getByText('process.platform', { exact: true })).toBeVisible()
+  await expect(page.getByRole('tabpanel', { name: 'Tauri Runtime Properties' }).getByText('os.platform', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
 })
 
 test('Environment Variables saves a process entry to the selected scope and reloads both sources', async ({ page }) => {
   await page.goto('/?surface=variables')
   const scope = page.getByRole('combobox', { name: 'Scope', exact: true })
-  const search = page.getByRole('textbox', { name: 'Search' })
+  const search = page.getByRole('textbox', { name: 'Search names' })
   await search.fill('TAURI_PREVIEW')
   const row = page.getByRole('row').filter({ hasText: 'TAURI_PREVIEW' })
+  await row.getByRole('button', { name: 'Reveal TAURI_PREVIEW' }).click()
   await row.getByRole('button', { name: 'Edit' }).click()
   const editor = page.getByRole('dialog', { name: 'Edit Environment Variable' })
   const destination = editor.getByRole('combobox', { name: 'Save to' })
@@ -9039,14 +9037,18 @@ test('Environment Variables saves a process entry to the selected scope and relo
   await page.evaluate(() => localStorage.setItem('mootool-next-tauri:environment-user', 'TAURI_PREVIEW="user wins"'))
   await editor.getByRole('button', { name: 'Save' }).click()
   await expect(page.locator('.toast--success')).toContainText('Environment variable updated')
+  await row.getByRole('button', { name: 'Reveal TAURI_PREVIEW' }).click()
   await expect(row).toContainText('user wins')
   await scope.selectOption('system')
+  await row.getByRole('button', { name: 'Reveal TAURI_PREVIEW' }).click()
   await expect(row).toContainText('system change')
   await scope.selectOption('user')
+  await row.getByRole('button', { name: 'Reveal TAURI_PREVIEW' }).click()
   await expect(row).toContainText('user wins')
   await expect(search).toHaveValue('TAURI_PREVIEW')
   await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Denied') } })
   await row.getByRole('button', { name: 'Copy' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Copy', exact: true }).click()
   await expect(page.locator('.toast--error')).toContainText('Copy failed')
 })
 
@@ -10752,4 +10754,27 @@ test('Calculator restores the selection on activation unless a new input event s
     expect(selection.slice(0, 2)).toEqual(cancel ? [0, 0] : [1, 4])
     if (!cancel) expect(selection[2]).toBe('backward')
   }
+})
+
+test('private mode blocks browser-preview history, tool drafts and legacy crypto secret searches', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mootool-next-tauri:settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('mootool-next-tauri:settings') ?? '{}'), privacy: { privateMode: true } }))
+    localStorage.setItem('mootool.func-history.v1', JSON.stringify([{ id: 1, funcType: 'Crypto', summary: 'LEGACY_SYNTHETIC_SECRET', inputText: 'LEGACY_SYNTHETIC_SECRET', outputText: 'LEGACY_SYNTHETIC_SECRET', extraData: 'random|password', createTime: '2020-01-01 00:00:00' }]))
+  })
+  await page.goto('/?surface=crypto')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History', exact: true })
+  await expect(history).toContainText('Legacy sensitive record (hidden)')
+  await expect(history).not.toContainText('LEGACY_SYNTHETIC_SECRET')
+  await history.getByRole('button', { name: 'Reveal values' }).click()
+  await expect(history).toContainText('LEGACY_SYNTHETIC_SECRET')
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await expect(history).not.toContainText('LEGACY_SYNTHETIC_SECRET')
+  await history.getByRole('textbox').fill('LEGACY_SYNTHETIC_SECRET')
+  await expect(history).toContainText('No history yet')
+  await page.goto('/?surface=regex')
+  const pattern = page.locator('#regex-pattern')
+  await pattern.fill('PRIVATE_SYNTHETIC_PATTERN')
+  await page.waitForTimeout(600)
+  expect(await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.includes('regex.draft')).map(([, value]) => value).join(''))).not.toContain('PRIVATE_SYNTHETIC_PATTERN')
 })

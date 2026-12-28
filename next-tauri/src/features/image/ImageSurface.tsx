@@ -140,6 +140,7 @@ function ImageWorkspace({ active, workspace }: { active: boolean; workspace: str
   const previewRevision = useRef(0)
   const disposedWorkspace = useRef(false)
   const clipboardPending = useRef(false)
+  const nameDialogPending = useRef(false)
   const [selected, setSelected] = useState<string[]>([])
   const { canvasRef, fit, fitImage, effectiveZoom, manualZoom, zoomIn, zoomOut, actualSize } =
     useImagePreviewZoom(current?.width ?? 0, current?.height ?? 0)
@@ -207,7 +208,7 @@ function ImageWorkspace({ active, workspace }: { active: boolean; workspace: str
   }, [fitImage])
 
   const refreshLibrary = useEffectEvent(() => {
-    if (!active || busy || batchController.current || panel || ocrSession || ocrComponentOpener) return
+    if (!active || busy || clipboardPending.current || nameDialogPending.current || batchController.current || panel || ocrSession || ocrComponentOpener) return
     void load(undefined, true, true).catch(fail)
   })
   useEffect(() => {
@@ -252,7 +253,7 @@ function ImageWorkspace({ active, workspace }: { active: boolean; workspace: str
     let disposed = false
     let unlisten: (() => void) | undefined
     void getCurrentWebview().onDragDropEvent((event) => {
-      if (batchController.current) return
+      if (batchController.current || nameDialogPending.current) return
       if (event.payload.type === 'enter' || event.payload.type === 'over') {
         setNativeDragActive(true)
         return
@@ -318,7 +319,7 @@ function ImageWorkspace({ active, workspace }: { active: boolean; workspace: str
   }
 
   async function importFiles(files: File[]) {
-    if (!files.length || busy || batchController.current) return
+    if (!files.length || busy || nameDialogPending.current || batchController.current) return
     setBusy(true)
     let firstError: unknown
     const names: string[] = []
@@ -348,7 +349,7 @@ function ImageWorkspace({ active, workspace }: { active: boolean; workspace: str
   }
 
   async function importClipboard(file?: File) {
-    if (!active || busy || batchController.current || clipboardPending.current) return
+    if (!active || busy || nameDialogPending.current || batchController.current || clipboardPending.current) return
     clipboardPending.current = true
     setBusy(true)
     try {
@@ -659,33 +660,41 @@ function ImageWorkspace({ active, workspace }: { active: boolean; workspace: str
   }
 
   async function nameImage(action: 'rename' | 'save') {
-    if (!current || busy) return
-    const rename = action === 'rename'
-    const label = t(rename ? 'action.rename' : 'action.save')
-    await dialog.prompt(t(rename ? 'prompt.rename' : 'prompt.save'), current.name, {
-      title: label, confirmLabel: label,
-      async submit(value) {
-        try {
-          const name = imageLibraryName(value, rename ? current.name : undefined)
-          if (rename && name === current.name) return
-          if (rename && assets.some(asset => asset.name === name)) throw new Error(t('error.nameExists'))
-          const pixels = rename ? undefined : await encodeLibraryImage(current.dataUrl, name)
-          if (disposedWorkspace.current) throw new ImageLocalizedError('error.changed')
-          const saved = pixels
-            ? await imageApi.save({
-              name, ...pixels, createOnly: name !== current.name,
-              expectedUpdatedAt: name === current.name ? current.updatedAt : undefined
-            })
-            : await imageApi.rename(current.name, name, current.updatedAt)
-          await load(saved.name)
-          succeed(rename ? 'notice.renamed' : 'notice.saved')
-        } catch (cause) {
-          const detail = imageError(cause)
-          if (!('raw' in detail)) throw new Error(t(detail.key, detail.values))
-          throw cause
+    if (!current || busy || nameDialogPending.current) return
+    // A native focus event can arrive while the filename dialog is open or
+    // while the new asset is being read. Do not let the background refresh
+    // supersede the explicitly requested selection or its saved snapshot.
+    nameDialogPending.current = true
+    try {
+      const rename = action === 'rename'
+      const label = t(rename ? 'action.rename' : 'action.save')
+      await dialog.prompt(t(rename ? 'prompt.rename' : 'prompt.save'), current.name, {
+        title: label, confirmLabel: label,
+        async submit(value) {
+          try {
+            const name = imageLibraryName(value, rename ? current.name : undefined)
+            if (rename && name === current.name) return
+            if (rename && assets.some(asset => asset.name === name)) throw new Error(t('error.nameExists'))
+            const pixels = rename ? undefined : await encodeLibraryImage(current.dataUrl, name)
+            if (disposedWorkspace.current) throw new ImageLocalizedError('error.changed')
+            const saved = pixels
+              ? await imageApi.save({
+                name, ...pixels, createOnly: name !== current.name,
+                expectedUpdatedAt: name === current.name ? current.updatedAt : undefined
+              })
+              : await imageApi.rename(current.name, name, current.updatedAt)
+            await load(saved.name)
+            succeed(rename ? 'notice.renamed' : 'notice.saved')
+          } catch (cause) {
+            const detail = imageError(cause)
+            if (!('raw' in detail)) throw new Error(t(detail.key, detail.values))
+            throw cause
+          }
         }
-      }
-    })
+      })
+    } finally {
+      nameDialogPending.current = false
+    }
   }
 
   async function deleteSelected() {
@@ -834,7 +843,13 @@ function ImageWorkspace({ active, workspace }: { active: boolean; workspace: str
             }}>
             {current
               ? <img src={current.dataUrl} alt={current.name} style={{ width: `${current.width * effectiveZoom}px`, height: `${current.height * effectiveZoom}px` }} />
-              : <div className="image-preview-placeholder"><FileImage /><span>{t('preview.empty')}</span></div>}
+              : <div className="image-preview-placeholder">
+                <FileImage aria-hidden="true" />
+                <strong>{t('preview.empty')}</strong>
+                <span>{desktop ? t('drop.title') : t('preview.choose')}</span>
+                <span className="image-preview-formats">{t('drop.hint')}</span>
+                <button className="primary-button" type="button" disabled={busy} onClick={() => void selectImages()}>{t('action.importImages')}</button>
+              </div>}
           </div>
           <footer>
             <button type="button" aria-label={t('action.zoomIn')} title={t('action.zoomIn')} disabled={!current} onClick={zoomIn}><Plus /></button>

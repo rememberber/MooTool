@@ -20,11 +20,14 @@ import { EditorView } from '@codemirror/view'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages, type LocalizedMessageKey, type MessageValues } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
-import { workspaceHttpApi } from '../../platform/api/httpApi'
+import { HttpProfileDialog } from "./HttpProfileDialog"
+import { httpWorkspaceCopy } from "./httpProfileMessages"
+import { workspaceHttpApi, safeOrigin } from '../../platform/api/httpApi'
 import { openHttpResponseWindow, prepareHttpResponseWindow } from '../../platform/api/httpResponseWindowApi'
 import { useProductImportRevision } from '../../platform/api/useProductImportRevision'
 import type {
   HttpCookieEntry,
+  HttpProfile,
   HttpEntry,
   HttpRequestHistory,
   HttpRequestSpec,
@@ -41,7 +44,6 @@ import { defaultFindReplaceOptions, scanMatches, findNextMatchWithWrap, type Fin
 import { FindReplaceBar, useFindBar, useFindShortcuts } from '../../shared/FindReplaceBar'
 import { useSettings } from '../settings/SettingsProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
-import { useOperationHistory } from '../history/useOperationHistory'
 import { useOperationRestore } from '../history/operationRestore'
 import { CurlImportDialog, HttpHistoryDialog, SaveRequestDialog } from './HttpDialogs'
 import { ToolTabs } from '../../shared/components/ToolTabs'
@@ -66,7 +68,13 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
   const currentData = useRef(httpApi)
   const dialog = useDesktopDialog()
   const showToast = useToast()
-  const { t } = useLocalizedMessages(httpMessages)
+  const { t, locale } = useLocalizedMessages(httpMessages)
+  const workspaceText = httpWorkspaceCopy[locale]
+  const [profiles,setProfiles] = useState<HttpProfile[]>([])
+  const [profileOpen,setProfileOpen] = useState(false)
+  const [folderFilter,setFolderFilter] = useState('')
+  const [profileRevision,setProfileRevision] = useState(0)
+  useEffect(() => { let live = true; setProfiles([]); void httpApi.listProfiles().then(rows => { if(live) setProfiles(rows) }).catch(() => { if(live) setProfiles([]) }); return () => {live=false} }, [httpApi,profileRevision])
   const [request, setRequest] = useState<HttpRequestSpec>(() => emptyHttpRequest(settings.network.requestTimeoutMs, t('prompt.unnamed')))
   const [saved, setSaved] = useState<SavedHttpRequest[]>([])
   const [stacked, setStacked] = useState(true)
@@ -74,6 +82,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
   const [savedRevision, setSavedRevision] = useState(0)
   const importRevision = useProductImportRevision()
   const activeSavedId = request.savedId
+  const lockedSaved = saved.some(item=>item.id===activeSavedId && item.locked)
   const [response, setResponse] = useState<HttpResponseData>()
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<HttpNotice>({ key: 'progress.ready' })
@@ -100,7 +109,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
     workspaceRevision.current += 1
     setSaved([])
     setSaveOpen(false)
-    setRequest(current => current.savedId ? { ...current, savedId: undefined, name: t('prompt.unnamed') } : current)
+    setRequest(current => ({ ...current, savedId: undefined, profileId:undefined, name: t('prompt.unnamed') }))
   }, [httpApi])
 
   useEffect(() => {
@@ -134,7 +143,6 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
     summary: `${request.method} · ${response ? `${response.status} · ${response.durationMs} ms` : running ? progressText : t('session.pending')}`
   }), [progressText, request.body, request.method, request.url, response, running, t])
   const { reportError } = useToolSessionReport('http', session.digest, session.summary)
-  const recordOperation = useOperationHistory('http')
   useOperationRestore('http', (entry) => {
     try {
       const restored = JSON.parse(entry.inputText) as HttpRequestSpec
@@ -164,6 +172,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
 
   async function send(separateWindow = false) {
     if (activeExchange.current) return
+    if (lockedSaved) { fail(new Error(workspaceText.locked)); return }
     if (!request.url.trim()) { fail(new HttpLocalizedError('error.url')); return }
     const next: HttpRequestSpec = {
       ...request,
@@ -195,11 +204,6 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
           showToast({ tone: 'error', message: issue })
         }
       }
-      const safeRequest = redactRequest(next)
-      recordOperation(t('operation.send'), `${next.method} ${next.url} · HTTP ${result.status || result.statusText || 0} · ${result.durationMs} ms`, isSuccessfulHttpStatus(result.status) ? 'success' : 'error', {
-        inputText: JSON.stringify(safeRequest, null, 2),
-        metadata: { status: result.status, durationMs: result.durationMs, redacted: JSON.stringify(safeRequest) !== JSON.stringify(next) }
-      })
       if (responseWindow) {
         await responseWindow.show(result).catch((cause) => {
           responseWindow.close()
@@ -209,9 +213,6 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
     } catch (cause) {
       responseWindow?.close()
       if (isCurrent()) fail(cause)
-      recordOperation(t('operation.send'), `${next.method} ${next.url} · ${errorText(cause, t)}`, 'error', {
-        inputText: JSON.stringify(redactRequest(next), null, 2), metadata: { redacted: true }
-      })
     } finally {
       activeExchange.current = undefined
       setRunning(false)
@@ -244,13 +245,19 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
   }
 
   function openSaved(item: SavedHttpRequest) {
-    openRequest(savedToRequest(item, request.timeoutMs, request.followRedirects, item.id), recordToResponse(item))
+    openRequest(savedToRequest(item, request.timeoutMs, request.followRedirects, item.id), item.locked ? undefined : recordToResponse(item))
+    if (item.locked) { showToast({tone:'info',message:workspaceText.locked}); return }
     succeed('notice.opened', { name: item.name })
   }
 
-  function openHistory(item: HttpRequestHistory, savedId: number | undefined) {
-    openRequest(savedToRequest(item, request.timeoutMs, request.followRedirects, savedId), recordToResponse(item, item.status, item.costTime))
-    succeed('notice.historyRestored')
+  async function openHistory(_item: HttpRequestHistory, savedId: number | undefined) {
+    const revision = workspaceRevision.current
+    try {
+      const item = savedId === undefined ? undefined : (await httpApi.listSaved()).find(row => row.id === savedId)
+      if (workspaceRevision.current !== revision) return
+      if (item) openSaved(item)
+      else showToast({tone:'info',message:workspaceText.historyOnly})
+    } catch(cause) { fail(cause) }
   }
 
   async function saveRequest(name: string): Promise<void> {
@@ -258,6 +265,7 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
     const item = await httpApi.save({
       id: activeSavedId,
       name,
+      folder: request.folder, profileId: request.profileId,
       method: request.method,
       url: request.url,
       params: request.params,
@@ -303,9 +311,14 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
     succeed('notice.curlImported')
   }
 
-  async function copyCurl() {
+  async function copyCurl(raw = false) {
     try {
-      await clipboardApi.writeText(buildCurl(request))
+      if (raw) {
+        if (!await dialog.confirm(workspaceText.rawCurl, { dangerous: true })) return
+        await clipboardApi.writeText(buildCurl(request))
+      } else {
+        await clipboardApi.writeText(buildCurl({ ...request, url: safeOrigin(request.url) || 'https://example.invalid', params:[], headers:[], cookies:[], body:'', followRedirects:false }))
+      }
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1_200)
       succeed('notice.curlCopied')
@@ -376,16 +389,22 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
       <ResizableColumns id="http-workspace" legacyId="http-collection" className="http-workspace-layout" defaultSizes={[230, 770]} minPaneWidths={[180, 420]}>
         <aside className="http-collection-panel">
           <header><label className="compound-field"><Search /><input aria-label={t('search.saved')} value={savedQuery} placeholder={t('search.saved')} onChange={(event) => setSavedQuery(event.target.value)} /></label><button type="button" title={t('action.new')} onClick={createNew}><Plus /></button></header>
-          <div>{saved.length ? saved.map((item) => <button className={item.id === activeSavedId ? 'http-saved-request http-saved-request--active' : 'http-saved-request'} type="button" key={item.id} onClick={() => openSaved(item)}><strong>{item.name}</strong><span><em>{item.method}</em>{item.url || t('saved.noUrl')}</span></button>) : <p>{t('saved.empty')}</p>}</div>
-          <footer><button type="button" title={t('action.history')} onClick={(event) => { event.currentTarget.focus(); setHistoryOpen(true) }}><History /></button><button type="button" title={t('action.importCurl')} onClick={(event) => { event.currentTarget.focus(); setCurlOpen(true) }}><FileInput /></button><button type="button" title={t('action.copyCurl')} onClick={() => void copyCurl()}>{copied ? <Clipboard /> : <Code2 />}</button><button type="button" title={t('action.save')} onClick={(event) => { event.currentTarget.focus(); setSaveOpen(true) }}><Save /></button><button type="button" title={t('action.delete')} disabled={!activeSavedId} onClick={() => void removeSaved()}><Trash2 /></button></footer>
+          <div style={{display:'flex',flexDirection:'column',gap:4}}>
+            <select aria-label={workspaceText.folders} value={folderFilter} onChange={e=>setFolderFilter(e.target.value)}><option value="">{workspaceText.allFolders}</option>{[...new Set(saved.map(item=>item.folder||'').filter(Boolean))].map(folder=><option key={folder}>{folder}</option>)}</select>
+            <select aria-label={workspaceText.environment} value={request.profileId||''} onChange={e=>setRequest({...request,profileId:e.target.value||undefined})}><option value="">{workspaceText.noEnvironment}</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name}</option>)}</select>
+            <button type="button" onClick={()=>setProfileOpen(true)}>{workspaceText.manage}</button>
+            <input aria-label={workspaceText.folder} placeholder={workspaceText.folder} value={request.folder||''} onChange={e=>setRequest({...request,folder:e.target.value})}/>
+            <label><input type="checkbox" checked={request.privateMode||false} onChange={e=>setRequest({...request,privateMode:e.target.checked})}/>{workspaceText.privateMode}</label>
+            <small>{lockedSaved ? workspaceText.locked : workspaceText.historyOnly}</small><button type="button" title={workspaceText.rawCurl} onClick={()=>void copyCurl(true)}>cURL (raw)</button>
+            {saved.length ? saved.filter(item=>!folderFilter || item.folder===folderFilter).map((item) => <button className={item.id === activeSavedId ? 'http-saved-request http-saved-request--active' : 'http-saved-request'} type="button" key={item.id} onClick={() => openSaved(item)}><strong>{item.name}</strong><span><em>{item.method}</em>{item.locked ? '🔒' : item.folder || ''}</span></button>) : <p>{t('saved.empty')}</p>}</div>
+          <footer><button type="button" title={t('action.history')} onClick={(event) => { event.currentTarget.focus(); setHistoryOpen(true) }}><History /></button><button type="button" title={t('action.importCurl')} onClick={(event) => { event.currentTarget.focus(); setCurlOpen(true) }}><FileInput /></button><button type="button" title={workspaceText.safeCurl} onClick={() => void copyCurl()}>{copied ? <Clipboard /> : <Code2 />}</button><button type="button" title={t('action.save')} disabled={lockedSaved} onClick={(event) => { event.currentTarget.focus(); setSaveOpen(true) }}><Save /></button><button type="button" title={t('action.delete')} disabled={!activeSavedId} onClick={() => void removeSaved()}><Trash2 /></button></footer>
         </aside>
         <section className="http-editor-grid" data-pane-layout={stacked ? 'stacked' : 'side-by-side'}>
           <div className="http-url-line">
             <select aria-label={t('aria.method')} value={request.method} onChange={(event) => setRequest({ ...request, method: event.target.value as HttpMethod })}>{['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((item) => <option key={item}>{item}</option>)}</select>
             <input aria-label="URL" value={request.url} placeholder="https://api.example.com" spellCheck={false} onChange={(event) => setRequest({ ...request, url: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && !running) void send() }} />
             <div className="http-timeout compound-field" title={t('option.timeoutHint')}>
-              <button type="button" aria-label={t('option.follow')} aria-pressed={request.followRedirects} title={t('option.follow')}
-                onClick={() => setRequest({ ...request, followRedirects: !request.followRedirects })}><Clock3 size={13} /></button>
+              <button type="button" aria-label={t('option.follow')} aria-pressed={false} title={workspaceText.redirects} disabled><Clock3 size={13} /></button>
               <input type="number" aria-label={t('aria.timeout')} min="1000" max="120000" step="1000" value={Number.isFinite(request.timeoutMs) ? request.timeoutMs : ''}
                 onChange={(event) => setRequest({ ...request, timeoutMs: event.target.valueAsNumber })} onBlur={() => updateTimeout(request.timeoutMs)}
                 onKeyDown={(event) => {
@@ -448,44 +467,13 @@ export function HttpSurface({ active = true }: { active?: boolean }) {
         </section>
       </ResizableColumns>
       <span className="visually-hidden" role="status">{running ? progressText : noticeText}</span>
+      {profileOpen && <HttpProfileDialog api={httpApi} profiles={profiles} onClose={()=>setProfileOpen(false)} onChange={()=>setProfileRevision(v=>v+1)} />}
       {saveOpen && <SaveRequestDialog initialName={request.name || t('prompt.unnamed')} onClose={() => setSaveOpen(false)} onSave={saveRequest} />}
-      {historyOpen && <HttpHistoryDialog key={workspace?.key} httpApi={httpApi} importRevision={importRevision} onClose={() => setHistoryOpen(false)} onApply={openHistory} />}
+      {historyOpen && <HttpHistoryDialog key={workspace?.key} httpApi={httpApi} importRevision={importRevision} onClose={() => setHistoryOpen(false)} onApply={(item,id)=>void openHistory(item,id)} />}
       {curlOpen && <CurlImportDialog onClose={() => setCurlOpen(false)} onImport={importCurl} />}
       {reportError && <p className="tool-surface-report-error">{t('report.error', { error: reportError })}</p>}
     </main>
   )
-}
-
-const SENSITIVE_FIELD = /authorization|cookie|token|secret|password|api[-_]?key|session/i
-
-function redactRequest(request: HttpRequestSpec): HttpRequestSpec {
-  return {
-    ...request,
-    requestId: '',
-    params: request.params.map(redactEntry),
-    headers: request.headers.map(redactEntry),
-    cookies: request.cookies.map((item) => ({ ...item, value: item.value ? '[REDACTED]' : '' })),
-    body: redactBody(request.body, request.bodyType)
-  }
-}
-
-function redactEntry<T extends HttpEntry>(item: T): T {
-  return SENSITIVE_FIELD.test(item.name) ? { ...item, value: item.value ? '[REDACTED]' : '' } : item
-}
-
-function redactBody(body: string, bodyType: string): string {
-  if (!body.trim()) return body
-  if (!bodyType.toLowerCase().includes('json')) return '[REDACTED FROM GLOBAL HISTORY]'
-  try {
-    const redact = (value: unknown): unknown => {
-      if (Array.isArray(value)) return value.map(redact)
-      if (!value || typeof value !== 'object') return value
-      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, SENSITIVE_FIELD.test(key) ? '[REDACTED]' : redact(item)]))
-    }
-    return JSON.stringify(redact(JSON.parse(body)), null, 2)
-  } catch {
-    return '[REDACTED FROM GLOBAL HISTORY]'
-  }
 }
 
 function EntryEditor({ values, onChange }: { values: HttpEntry[]; onChange: (values: HttpEntry[]) => void }) {
@@ -563,6 +551,7 @@ function savedToRequest(item: SavedHttpRequest, timeoutMs: number, followRedirec
     requestId: crypto.randomUUID(),
     savedId,
     name: item.name,
+    folder: item.folder, profileId: item.profileId,
     method: item.method,
     url: item.url,
     params: item.params,

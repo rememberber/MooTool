@@ -71,6 +71,97 @@ fn release_client(timeout: Duration) -> AppResult<Client> {
         .build()
         .map_err(update_error)
 }
+// Only the bounded, read-only metadata requests are retried. A failed signature,
+// unexpected release identity, or oversized body is never accepted or retried.
+fn transient_metadata_status(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504)
+}
+
+async fn fetch_metadata(
+    client: &Client,
+    url: impl AsRef<str>,
+    limit: usize,
+    missing_allowed: bool,
+) -> AppResult<Option<Vec<u8>>> {
+    let url = Url::parse(url.as_ref()).map_err(update_error)?;
+    if !trusted_url(&url) {
+        return Err(update_error("Untrusted update metadata URL"));
+    }
+    fetch_metadata_with_retry(client, url, limit, missing_allowed).await
+}
+
+async fn fetch_metadata_with_retry(
+    client: &Client,
+    url: Url,
+    limit: usize,
+    missing_allowed: bool,
+) -> AppResult<Option<Vec<u8>>> {
+    let backoff = [Duration::from_millis(400), Duration::from_millis(1100)];
+    for attempt in 0..=backoff.len() {
+        let response = client
+            .get(url.clone())
+            .header(
+                "Accept",
+                "application/json, text/plain, application/octet-stream",
+            )
+            .send()
+            .await;
+        let result = match response {
+            Ok(response) => {
+                let status = response.status();
+                if missing_allowed && status == reqwest::StatusCode::NOT_FOUND {
+                    return Ok(None);
+                }
+                if transient_metadata_status(status) && attempt < backoff.len() {
+                    let retry_after = response
+                        .headers()
+                        .get(reqwest::header::RETRY_AFTER)
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(|value| value.parse::<u64>().ok())
+                        .map(|seconds| Duration::from_secs(seconds.min(4)))
+                        .unwrap_or(backoff[attempt]);
+                    drop(response);
+                    tokio::time::sleep(retry_after.max(backoff[attempt])).await;
+                    continue;
+                }
+                match response.error_for_status() {
+                    Ok(response) => read_limited(response, limit).await.map(Some),
+                    Err(error) => {
+                        return Err(AppError::new(
+                            "update_network",
+                            format!("Failed to fetch update metadata: {error}"),
+                            transient_metadata_status(status),
+                        ));
+                    }
+                }
+            }
+            Err(error) => {
+                // A redirect-policy or malformed URL error is not transient.
+                let retryable = error.is_timeout()
+                    || error.is_connect()
+                    || (!error.is_redirect() && !error.is_builder() && error.is_request());
+                Err(AppError::new(
+                    "update_network",
+                    format!("Failed to fetch update metadata: {error}"),
+                    retryable,
+                ))
+            }
+        };
+        match result {
+            Err(error)
+                if error.code == "update_network" && error.retryable && attempt < backoff.len() =>
+            {
+                tokio::time::sleep(backoff[attempt]).await;
+            }
+            result => return result,
+        }
+    }
+    Err(update_network_error(
+        "fetch update metadata",
+        "retry limit reached",
+    ))
+}
+
 fn pinned_key() -> AppResult<String> {
     let config: Value =
         serde_json::from_str(include_str!("../../tauri.conf.json")).map_err(update_error)?;
@@ -99,30 +190,27 @@ async fn signed_manifest(
     version: &Version,
     expected_asset: &RegistryAsset,
 ) -> AppResult<Option<Value>> {
-    let client = release_client(Duration::from_secs(30))?;
-    let signature = client
-        .get(asset_url(version, "latest.json.sig"))
-        .send()
-        .await
-        .map_err(update_error)?;
-    // Old releases remain manually installable; new clients never install an
-    // archive based on unsigned metadata.
-    if signature.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(None);
-    }
-    let signature = read_limited(
-        signature.error_for_status().map_err(update_error)?,
+    let client = release_client(Duration::from_secs(12))?;
+    // Older releases without a metadata signature remain manually installable.
+    // A transient failure is never mistaken for an unsigned legacy release.
+    let Some(signature) = fetch_metadata(
+        &client,
+        asset_url(version, "latest.json.sig"),
         MAX_SIGNATURE_BYTES,
+        true,
     )
-    .await?;
-    let response = client
-        .get(asset_url(version, "latest.json"))
-        .send()
-        .await
-        .map_err(update_error)?
-        .error_for_status()
-        .map_err(update_error)?;
-    let bytes = read_limited(response, MAX_REGISTRY_BYTES).await?;
+    .await?
+    else {
+        return Ok(None);
+    };
+    let bytes = fetch_metadata(
+        &client,
+        asset_url(version, "latest.json"),
+        MAX_REGISTRY_BYTES,
+        false,
+    )
+    .await?
+    .ok_or_else(|| update_error("Missing signed update metadata"))?;
     verify_signature(
         &bytes,
         std::str::from_utf8(&signature).map_err(update_error)?,
@@ -139,14 +227,14 @@ async fn signed_manifest(
             "Signed update metadata has an unexpected product, version or release identity",
         ));
     }
-    let registry = client
-        .get(asset_url(version, "next-tauri-release.json"))
-        .send()
-        .await
-        .map_err(update_error)?
-        .error_for_status()
-        .map_err(update_error)?;
-    let registry = read_limited(registry, MAX_REGISTRY_BYTES).await?;
+    let registry = fetch_metadata(
+        &client,
+        asset_url(version, "next-tauri-release.json"),
+        MAX_REGISTRY_BYTES,
+        false,
+    )
+    .await?
+    .ok_or_else(|| update_error("Missing signed release registry"))?;
     if raw["registry_sha512"] != STANDARD.encode(Sha512::digest(&registry)) {
         return Err(update_error(
             "Signed Tauri release registry digest mismatch",
@@ -887,21 +975,15 @@ fn commands_before_restart(app: &AppHandle) {
 }
 
 async fn fetch_product_feed() -> AppResult<ProductFeed> {
-    let client = Client::builder()
-        .https_only(true)
-        .redirect(trusted_redirect())
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|error| update_network_error("create update registry client", error))?;
-    let response = client
-        .get(UPDATE_REGISTRY_URL)
-        .header("Accept", "application/json")
-        .send()
-        .await
-        .map_err(|error| update_network_error("fetch update registry", error))?
-        .error_for_status()
-        .map_err(|error| update_network_error("fetch update registry", error))?;
-    let registry_bytes = read_limited(response, MAX_REGISTRY_BYTES).await?;
+    let client = release_client(Duration::from_secs(12))?;
+    let registry_bytes = fetch_metadata(
+        &client,
+        Url::parse(UPDATE_REGISTRY_URL).map_err(update_error)?,
+        MAX_REGISTRY_BYTES,
+        false,
+    )
+    .await?
+    .ok_or_else(|| update_error("Missing update registry"))?;
     let registry: UpdateRegistry = serde_json::from_slice(&registry_bytes).map_err(|error| {
         AppError::new(
             "update_manifest_invalid",
@@ -1045,6 +1127,58 @@ fn update_error(error: impl std::fmt::Display) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn update_metadata_retries_transient_response_but_not_missing_or_oversized() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!(
+            "http://{}/registry",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let server = tokio::spawn(async move {
+            for reply in [
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n1234",
+            ] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).await.unwrap();
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap();
+        assert!(
+            fetch_metadata(&client, url.clone(), 8, false)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            fetch_metadata_with_retry(&client, url.clone(), 8, false)
+                .await
+                .unwrap(),
+            Some(b"{}".to_vec())
+        );
+        assert_eq!(
+            fetch_metadata_with_retry(&client, url.clone(), 8, true)
+                .await
+                .unwrap(),
+            None
+        );
+        let error = fetch_metadata_with_retry(&client, url, 2, false)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "update_manifest_too_large");
+        server.await.unwrap();
+    }
 
     fn registry(status: &str, endpoint: Option<&str>) -> UpdateRegistry {
         let mut products = HashMap::new();

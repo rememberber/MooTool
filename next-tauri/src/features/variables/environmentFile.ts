@@ -61,20 +61,9 @@ export function mergeProcessEntries(
   return [...entries.values()].sort(compareEntries)
 }
 
-export function formatEnvironment(snapshot: EnvironmentSnapshot): string {
-  return [
-    '------------Persistent user environment---------------',
-    ...snapshot.user.map((entry) => `${entry.key}=${entry.value}`),
-    '',
-    '------------Persistent system environment---------------',
-    ...snapshot.system.map((entry) => `${entry.key}=${entry.value}`),
-    '',
-    '------------Current process environment---------------',
-    ...snapshot.environment.map((entry) => `${entry.key}=${entry.value}`),
-    '',
-    '------------Electron runtime---------------',
-    ...snapshot.runtime.map((entry) => `${entry.key}=${entry.value}`)
-  ].join('\n')
+/** Export only the visible scope/filter. Raw values require explicit confirmation in the UI. */
+export function formatEnvironment(entries: EnvironmentEntry[], includeValues = false): string {
+  return entries.map(entry => `${entry.key}=${includeValues ? entry.value : '[REDACTED]'}`).join('\n')
 }
 
 function serializeEnvironmentValue(key: string, value: string, shellExport: boolean): string {

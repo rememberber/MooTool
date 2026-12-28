@@ -1,7 +1,8 @@
-import { ClipboardCopy, Download, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { ClipboardCopy, Download, Eye, EyeOff, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
+import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
 import { useToast } from '../../shared/ToastProvider'
 import { userFilesApi } from '../../platform/api/userFilesApi'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
@@ -21,6 +22,8 @@ const tabs = ['environment', 'runtime'] as const
 export function VariablesSurface({ active = true }: { active?: boolean }) {
   const { t } = useLocalizedMessages(variablesMessages)
   const toast = useToast()
+  const dialog = useDesktopDialog()
+  const [revealed, setRevealed] = useState<string | null>(null)
   const id = useId()
   const [tab, setTab] = useState<VariableTab>('environment')
   const [scope, setScope] = useState<DisplayScope>('process')
@@ -42,7 +45,7 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
     : scope === 'process' ? snapshot.environment : snapshot[scope]
   const entries = useMemo(() => {
     const needle = query.toLowerCase()
-    return needle ? sourceEntries.filter((entry) => `${entry.key}\n${entry.value}`.toLowerCase().includes(needle)) : sourceEntries
+    return needle ? sourceEntries.filter((entry) => entry.key.toLowerCase().includes(needle)) : sourceEntries
   }, [query, sourceEntries])
   const canEdit = tab === 'environment'
   const session = useMemo(() => ({
@@ -56,7 +59,17 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
     return () => { refreshRevision.current += 1 }
   }, [])
 
+  useEffect(() => { setRevealed(null) }, [active, tab, scope, query])
+  useEffect(() => {
+    if (revealed === null) return
+    const hide = () => setRevealed(null)
+    const timeout = window.setTimeout(hide, 30_000)
+    window.addEventListener('blur', hide)
+    return () => { window.clearTimeout(timeout); window.removeEventListener('blur', hide) }
+  }, [revealed])
+
   async function refresh(): Promise<boolean> {
+    setRevealed(null)
     const revision = ++refreshRevision.current
     setLoading(true)
     try {
@@ -74,8 +87,10 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
     }
   }
 
-  function openEditor(entry?: EnvironmentEntry): void {
+  async function openEditor(entry?: EnvironmentEntry): Promise<void> {
     if (loading || writePending.current) return
+    if (entry && revealed !== entry.key && !await dialog.confirm(t('confirm.editValue', { key: entry.key }), { confirmLabel: t('action.edit') })) return
+    setRevealed(null)
     dialogOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setEditError('')
     setEditing(entry ?? null)
@@ -111,15 +126,19 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
     }
   }
 
-  async function exportValues(): Promise<void> {
+  async function exportValues(includeValues = false): Promise<void> {
+    const selected = [...entries]
+    const exportScope = tab === 'runtime' ? 'runtime' : scope
+    if (includeValues && !await dialog.confirm(t('confirm.exportValues', { count: selected.length }), { dangerous: true, confirmLabel: t('action.exportRaw') })) return
     try {
-      await userFilesApi.exportText('mootool-environment.txt', formatEnvironment(snapshot))
+      await userFilesApi.exportText(`mootool-environment-${exportScope}${includeValues ? '' : '-redacted'}.txt`, formatEnvironment(selected, includeValues))
     } catch (cause) {
       toast({ tone: 'error', message: t('error.processing', { message: errorMessage(cause) }) })
     }
   }
 
   async function copy(entry: EnvironmentEntry): Promise<void> {
+    if (!await dialog.confirm(t('confirm.copyValue', { key: entry.key }), { dangerous: true, confirmLabel: t('action.copy') })) return
     try {
       await clipboardApi.writeText(`${entry.key}=${entry.value}`)
       toast({ tone: 'success', message: t('notice.copied') })
@@ -137,19 +156,19 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
             const next = event.key === 'Home' ? 'environment' : event.key === 'End' ? 'runtime' : tab === 'environment' ? 'runtime' : 'environment'
-            setTab(next)
+            setRevealed(null); setTab(next)
             event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus()
           }}>
             {tabs.map((name) => (
               <button key={name} type="button" role="tab" data-tab={name} id={`${id}-${name}`}
                 aria-selected={tab === name} aria-controls={`${id}-panel`} tabIndex={tab === name ? 0 : -1}
-                onClick={() => setTab(name)}>{t(`tab.${name}`)}</button>
+                onClick={() => { setRevealed(null); setTab(name) }}>{t(`tab.${name}`)}</button>
             ))}
             <span className="variables-drag-zone" data-tauri-drag-region aria-hidden="true" />
           </div>
           {tab === 'environment' && (
             <label className="variables-scope"><span>{t('scope.label')}</span>
-              <select value={scope} onChange={(event) => setScope(event.target.value as DisplayScope)}>
+              <select value={scope} onChange={(event) => { setRevealed(null); setScope(event.target.value as DisplayScope) }}>
                 <option value="user">{t('scope.user')}</option>
                 <option value="system">{t('scope.system')}</option>
                 <option value="process">{t('scope.current')}</option>
@@ -157,14 +176,15 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
             </label>
           )}
           <label className="variables-search compound-field"><Search size={13} /><input aria-label={t('search.placeholder')} value={query}
-            placeholder={t('search.placeholder')} onChange={(event) => setQuery(event.target.value)} /></label>
+            placeholder={t('search.placeholder')} onChange={(event) => { setRevealed(null); setQuery(event.target.value) }} /></label>
           <div className="variables-header-actions">
             {canEdit && <button ref={addButton} className="variables-toolbar-button" type="button" disabled={loading || saving} onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true })
               openEditor()
             }}><Plus size={14} />{t('action.add')}</button>}
             <button className="variables-toolbar-button" type="button" disabled={loading || saving} onClick={() => void refresh()}><RefreshCw size={14} className={loading ? 'spin' : undefined} />{t('action.refresh')}</button>
-            <button className="variables-toolbar-button" type="button" disabled={loading || saving} onClick={() => void exportValues()}><Download size={14} />{t('action.export')}</button>
+            <button className="variables-toolbar-button" type="button" disabled={loading || saving || !entries.length} onClick={() => void exportValues()}><Download size={14} />{t('action.export')}</button>
+            <button className="variables-toolbar-button" type="button" disabled={loading || saving || !entries.length} onClick={() => void exportValues(true)}>{t('action.exportRaw')}</button>
           </div>
         </header>
         <div className="variables-table-wrap" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`} aria-busy={loading}>
@@ -178,8 +198,9 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
                   openEditor(entry)
                 }}>
                   <td><code>{entry.key}</code></td>
-                  <td title={entry.value}>{entry.value}</td>
+                  <td>{active && revealed === entry.key ? entry.value : '••••••••'}</td>
                   <td><div className="variables-row-actions">
+                    <button type="button" aria-label={t(revealed === entry.key ? 'action.hideRow' : 'action.revealRow', { key: entry.key })} onClick={() => setRevealed(current => current === entry.key ? null : entry.key)}>{revealed === entry.key ? <EyeOff size={13} /> : <Eye size={13} />}</button>
                     <button type="button" aria-label={t('action.copy')} onClick={() => void copy(entry)}><ClipboardCopy size={13} /></button>
                     {canEdit && <button type="button" aria-label={t('action.edit')} data-variable-edit disabled={loading || saving} onClick={(event) => {
                       event.currentTarget.focus({ preventScroll: true })
@@ -199,6 +220,7 @@ export function VariablesSurface({ active = true }: { active?: boolean }) {
         </div>
         <footer className="variables-footer">
           <span>{t('count.line', { count: entries.length, total: sourceEntries.length })}</span>
+          <span>{t('maskHint')}</span>
           {tab === 'environment' && <span>{t(`scopeHint.${scope}`)}</span>}
         </footer>
       </div>

@@ -973,6 +973,7 @@ mod tests {
         let mut older_tauri = manifest;
         older_tauri.product_id = BACKUP_PRODUCT_ID.into();
         older_tauri.settings_schema_version = SETTINGS_SCHEMA_VERSION - 1;
+        older_tauri.database_schema_version = 17;
         older_tauri.format_version = LEGACY_BACKUP_FORMAT_VERSION;
         assert!(validate_manifest(&older_tauri).is_ok());
         older_tauri.format_version = BACKUP_FORMAT_VERSION;
@@ -1008,6 +1009,7 @@ mod tests {
             command_palette: Some(crate::contracts::command_palette::CommandPaletteState {
                 pinned_action_ids: vec!["json-format".into(), "uuid".into()],
                 recent_action_ids: vec!["base64-encode".into()],
+                recipes: Vec::new(),
             }),
             ..Default::default()
         };

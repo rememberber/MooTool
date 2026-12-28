@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 
 export interface ProxyCredentialStatus {
   secureStore: string

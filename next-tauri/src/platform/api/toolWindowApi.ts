@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { errorMessage } from '../../shared/errors'
 import type { ManagedToolId, ToolWebviewBounds, ToolWebviewPlacement, ToolWebviewSnapshot } from '../contracts/toolWebview'

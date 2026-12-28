@@ -1,3 +1,4 @@
+import { organizePdf } from './pageOrganization'
 import { PDFDocument } from 'pdf-lib'
 import { PdfPageRangeError, parsePageSelection, selectSplitPages } from './pageRanges'
 import type { PdfRequest, PdfResponse } from './pdfProcessing'
@@ -7,6 +8,12 @@ let output: PDFDocument | undefined
 self.onmessage = async ({ data }: MessageEvent<PdfRequest>) => {
   const send = (response: PdfResponse, transfer: Transferable[] = []) => self.postMessage(response, { transfer })
   try {
+    if (data.kind === 'organize') {
+      const bytes = await organizePdf(data.bytes, data.plan)
+      const buffer = bytes.buffer as ArrayBuffer
+      send({ kind: 'organize', value: buffer }, [buffer])
+      return
+    }
     if (data.kind === 'save') {
       if (!output) throw new Error('No PDF output to save')
       const bytes = await output.save()

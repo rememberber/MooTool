@@ -39,6 +39,35 @@ impl SettingsRepository {
             .clone()
     }
 
+    pub fn allows_automatic_persistence(&self) -> bool {
+        self.current
+            .lock()
+            .is_ok_and(|settings| !settings.privacy.private_mode)
+    }
+
+    pub fn with_automatic_persistence<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        let current = self.current.lock().map_err(|_| "settings unavailable")?;
+        if current.privacy.private_mode {
+            return Ok(None);
+        }
+        operation().map(Some)
+    }
+
+    pub fn with_automatic_persistence_at_revision<T>(
+        &self,
+        revision: u64,
+        operation: impl FnOnce() -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        let current = self.current.lock().map_err(|_| "settings unavailable")?;
+        if current.privacy.private_mode || current.revision != revision {
+            return Ok(None);
+        }
+        operation().map(Some)
+    }
+
     pub(crate) fn file_path(&self) -> &Path {
         &self.file_path
     }
@@ -63,6 +92,13 @@ impl SettingsRepository {
         // Ordinary saves can come from another tool with an older snapshot.
         if !restore_palette {
             next.command_palette.clone_from(&current.command_palette);
+            if next.revision != current.revision {
+                next.privacy.clone_from(&current.privacy);
+            }
+            if current.privacy.private_mode || next.privacy.private_mode {
+                next.runtime.drafts.clone_from(&current.runtime.drafts);
+                next.runtime.options.clone_from(&current.runtime.options);
+            }
         }
         next.revision = current.revision.saturating_add(1);
         self.revoke_moved_vaults(&current, &next)?;
@@ -150,7 +186,8 @@ fn load_or_recover(file_path: &Path) -> Result<AppSettings, String> {
                     recovered_path.display()
                 )
             })?;
-            let settings = AppSettings::default();
+            let mut settings = AppSettings::default();
+            settings.privacy.private_mode = true;
             write_atomically(file_path, &settings)?;
             Ok(settings)
         }
@@ -324,6 +361,44 @@ mod tests {
     }
 
     #[test]
+    fn private_mode_blocks_automatic_persistence_and_stale_settings_cannot_disable_it() {
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join(SETTINGS_FILE_NAME);
+        let repo = SettingsRepository::open(path.clone()).unwrap();
+        let stale = repo.snapshot();
+        assert!(repo.allows_automatic_persistence());
+        let mut next = stale.clone();
+        next.privacy.private_mode = true;
+        repo.replace(next).unwrap();
+        assert!(!repo.allows_automatic_persistence());
+        assert_eq!(repo.with_automatic_persistence(|| Ok(42)).unwrap(), None);
+        let mut outdated = stale.clone();
+        outdated
+            .runtime
+            .drafts
+            .insert("java".into(), "SYNTHETIC_PRIVATE_DRAFT".into());
+        let saved = repo.replace(outdated).unwrap();
+        assert!(saved.privacy.private_mode);
+        assert_ne!(
+            saved.runtime.drafts.get("java").map(String::as_str),
+            Some("SYNTHETIC_PRIVATE_DRAFT")
+        );
+        let mut next = saved;
+        next.privacy.private_mode = false;
+        let newer = repo.replace(next).unwrap();
+        assert_eq!(
+            repo.with_automatic_persistence_at_revision(stale.revision, || Ok(42))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            repo.with_automatic_persistence_at_revision(newer.revision, || Ok(42))
+                .unwrap(),
+            Some(42)
+        );
+    }
+
+    #[test]
     fn persists_settings_and_restores_them_after_reopen() {
         let directory = TempDir::new().expect("temporary directory");
         let path = directory.path().join(SETTINGS_FILE_NAME);
@@ -426,7 +501,9 @@ mod tests {
 
         let repository = SettingsRepository::open(path.clone()).expect("recover repository");
 
-        assert_eq!(repository.snapshot(), AppSettings::default());
+        let mut expected = AppSettings::default();
+        expected.privacy.private_mode = true;
+        assert_eq!(repository.snapshot(), expected);
         assert!(path.exists());
         assert!(
             fs::read_dir(directory.path())

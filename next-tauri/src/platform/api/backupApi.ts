@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import { documentDir } from '@tauri-apps/api/path'
 import { open } from '@tauri-apps/plugin-dialog'
 import type { BackupApi, BackupExportResult, BackupImportResult, BackupInfo, BackupPreview } from '../contracts/backup'

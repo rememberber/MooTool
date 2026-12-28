@@ -120,17 +120,21 @@ pub async fn translate_text(
     let source_text = request.text.clone();
     let source_lang = request.source_lang.clone();
     let target_lang = request.target_lang.clone();
-    let result =
-        execute_translation(&manager, &request, cancelled, &settings.snapshot().network).await;
+    let before = settings.snapshot();
+    let result = execute_translation(&manager, &request, cancelled, &before.network).await;
     manager.finish(&request_id);
     let result = result?;
-    if let Err(error) = repository.save_translation_history(SaveTranslationHistoryInput {
-        source_text,
-        target_text: result.text.clone(),
-        source_lang,
-        target_lang,
-        translator_type: result.provider,
-    }) {
+    if !before.privacy.private_mode
+        && let Err(error) = settings.with_automatic_persistence_at_revision(before.revision, || {
+            repository.save_translation_history(SaveTranslationHistoryInput {
+                source_text,
+                target_text: result.text.clone(),
+                source_lang,
+                target_lang,
+                translator_type: result.provider,
+            })
+        })
+    {
         eprintln!("Failed to save translation history: {error}");
     }
     Ok(result)

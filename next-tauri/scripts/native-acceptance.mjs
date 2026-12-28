@@ -80,8 +80,10 @@ try {
 
   for (const [directory, width] of [['first', 100], ['second', 300]]) {
     const pdf = await PDFDocument.create()
-    pdf.addPage([width, 500])
-    pdf.addPage([width + 100, 500])
+    for (const pageWidth of [width, width + 100]) {
+      const page = pdf.addPage([pageWidth, 500])
+      page.drawRectangle({ x: 10, y: 200, width: 70, height: 80 })
+    }
     // Keep the preview fixture small, but exercise multiple native IPC reads
     // during inspection, splitting and merging of the second document.
     if (directory === 'second') pdf.context.register(pdf.context.stream(new Uint8Array(512 * 1024)))
@@ -92,6 +94,18 @@ try {
   }
   await writeFile(join(dataRoot, 'pdf-fixtures', 'first', 'report_split.pdf'), 'existing output')
 
+  // WKWebView XPC helpers often have launchd as parent. Record pre-launch
+  // WebKit PIDs without command arguments or contents, and report only the
+  // newly observed external helpers as an explicitly un-attributed candidate.
+  const webKitBaseline = process.platform === 'darwin'
+    ? spawnSync('/bin/ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' })
+    : undefined
+  const webKitBaselinePids = webKitBaseline?.status === 0
+    ? webKitBaseline.stdout.split('\n').flatMap(line => {
+      const match = line.match(/^\s*(\d+)\s+.*\/com\.apple\.WebKit\.(?:WebContent|GPU|Networking)$/)
+      return match ? [Number(match[1])] : []
+    }).join(',')
+    : undefined
   const spawnEpochMs = Date.now()
   child = spawn(executable, [], {
     cwd: root,
@@ -101,7 +115,8 @@ try {
       MOOTOOL_NATIVE_ACCEPTANCE_DATA: dataRoot,
       MOOTOOL_NATIVE_ACCEPTANCE_CYCLES: String(cycles),
       MOOTOOL_NATIVE_ACCEPTANCE_PERFORMANCE: collectPerformance ? '1' : '0',
-      MOOTOOL_NATIVE_ACCEPTANCE_SPAWN_EPOCH_MS: String(spawnEpochMs)
+      MOOTOOL_NATIVE_ACCEPTANCE_SPAWN_EPOCH_MS: String(spawnEpochMs),
+      ...(webKitBaselinePids !== undefined ? { MOOTOOL_NATIVE_ACCEPTANCE_WEBKIT_BASELINE: webKitBaselinePids } : {})
     },
     stdio: ['ignore', 'pipe', 'pipe']
   })
@@ -138,6 +153,18 @@ try {
     throw new Error(`Native acceptance did not produce a readable report (code ${outcome.code}, signal ${outcome.signal})\n${stderr}\n${stdout}\n${error}`)
   }
   if (outcome.code !== 0 || !report.passed) {
+    if (preservedReportPath) {
+      // Exclude tool session IDs/digests and raw user content: isolated fixtures
+      // only, report failure explicitly, keep the diagnostics for CI triage.
+      await mkdir(dirname(preservedReportPath), { recursive: true })
+      const diagnostic = {
+        passed: false, platform: report.platform, architecture: report.architecture,
+        durationMs: report.durationMs, failures: report.failures,
+        tools: report.tools?.map(({ toolId, passed, openDurationMs, detachDockDurationMs, failure }) => ({ toolId, passed, openDurationMs, detachDockDurationMs, failure })),
+        performance: report.performance, recordedAt: new Date().toISOString()
+      }
+      await writeFile(preservedReportPath, JSON.stringify(diagnostic, null, 2) + '\n', 'utf8')
+    }
     await printFrontendFailures(dataRoot)
     const failures = Array.isArray(report.failures) ? report.failures.join('\n- ') : 'unknown failure'
     throw new Error(`Native acceptance failed (code ${outcome.code}, signal ${outcome.signal})\n- ${failures}\n${stderr}`)
@@ -145,10 +172,12 @@ try {
   for (const [name, expected] of [
     ['first/report_split-2.pdf', [100]],
     ['second/report_split.pdf', [300]],
-    ['merge.pdf', [300, 400, 100, 200]]
+    ['merge.pdf', [300, 400, 100, 200]],
+    ['organized.pdf', [200]]
   ]) {
     const output = await PDFDocument.load(await readFile(join(dataRoot, 'pdf-fixtures', name)))
     const widths = output.getPages().map(page => page.getWidth())
+    if (name === 'organized.pdf' && output.getPage(0).getRotation().angle !== 90) throw new Error('Organized PDF rotation was not written')
     if (widths.join() !== expected.join()) {
       throw new Error(`Unexpected PDF pages in ${name}: ${widths.join(', ')}`)
     }
@@ -180,7 +209,7 @@ try {
     ...(collectPerformance ? [
       `Performance: first tool ${performance.acceptanceStartToFirstToolReadyMs}ms; median open ${performance.medianToolOpenMs}ms; median detach/dock ${performance.medianDetachDockMs}ms.`,
       `JSON: 10 MiB validate ${performance.json10Mib.validationMs}ms; format ${performance.json10Mib.formatMs}ms.`,
-      `Memory: idle ${formatMiB(performance.memory.idleBytes)} MiB; 1 tool ${formatMiB(performance.memory.oneToolBytes)} MiB; 10 tools ${formatMiB(performance.memory.tenToolsBytes)} MiB; 25 tools ${formatMiB(performance.memory.allToolsBytes)} MiB.`,
+      `Memory (${performance.memory.memoryScope}): idle ${formatMiB(performance.memory.idleBytes)} MiB; 1 tool ${formatMiB(performance.memory.oneToolBytes)} MiB; 10 tools ${formatMiB(performance.memory.tenToolsBytes)} MiB; 27 tools ${formatMiB(performance.memory.allToolsBytes)} MiB.`,
       `Data: ${performance.quickNote.records} Quick Notes listed in ${performance.quickNote.listMs}ms; 100 MiB SHA-256 in ${performance.digest100MibMs}ms.`
     ] : []),
     ...(preservedReportPath ? [`Report: ${preservedReportPath}`] : []),

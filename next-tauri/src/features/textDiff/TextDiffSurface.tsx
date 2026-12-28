@@ -1,3 +1,4 @@
+import { usePrivateLocalDraft } from '../usePrivateLocalDraft'
 import { PaneLayoutButton } from '../../shared/components/PaneLayoutButton'
 import { ArrowDownAZ, ArrowDownZA, ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Play, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -147,16 +148,7 @@ export function TextDiffSurface({ active = true }: { active?: boolean }) {
     return stopComparison
   }, [active, compareNow, input, stopComparison])
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        window.localStorage.setItem(textDiffDraftKey, JSON.stringify({ left, right, formatJsonOnPaste, pasteSort }))
-      } catch {
-        // Draft persistence is best effort when storage is unavailable.
-      }
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [left, right, formatJsonOnPaste, pasteSort])
+  usePrivateLocalDraft(textDiffDraftKey, { left, right, formatJsonOnPaste, pasteSort }, 250)
 
   function changeInput(changes: Partial<TextDiffInput>): void {
     const current = latestInput.current

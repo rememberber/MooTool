@@ -14,8 +14,6 @@ export function PdfPreview({ file, initialPage = 1, initialZoom = 1, onViewChang
   onViewChange?: (patch: { pdfPage?: number; pdfZoom?: number }) => void
 }) {
   const { t } = useLocalizedMessages(filePreviewMessages)
-  const [document, setDocument] = useState<PDFDocumentProxy | null>(null)
-  const [error, setError] = useState<'pdf' | 'password' | 'tooLarge' | null>(null)
   const [page, setPage] = useState(initialPage)
   const [zoom, setZoom] = useState(initialZoom)
   const report = useRef(onViewChange)
@@ -31,15 +29,49 @@ export function PdfPreview({ file, initialPage = 1, initialZoom = 1, onViewChang
     report.current?.({ pdfZoom: next })
   }
 
+  const { document, error } = usePdfDocument(file)
   useEffect(() => {
+    if (document) {
+      const nextPage = Math.max(1, Math.min(initialPage, document.numPages))
+      setPage(nextPage)
+      report.current?.({ pdfPage: nextPage })
+    }
+  }, [document, initialPage])
+
+  return (
+    <div className="file-preview-content">
+      <div className="file-preview-options">
+        <button className="toolbar-button file-preview-icon" type="button" disabled={!document || page <= 1} aria-label={t('previousPage')} onClick={() => changePage(page - 1)}><ChevronLeft size={15} /></button>
+        <label>{t('page')}<input type="number" aria-label={t('page')} min={1} max={document?.numPages ?? 1} value={page} disabled={!document} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= (document?.numPages ?? 1)) changePage(value) }} /></label>
+        <span>/ {document?.numPages ?? '—'}</span>
+        <button className="toolbar-button file-preview-icon" type="button" disabled={!document || page >= document.numPages} aria-label={t('nextPage')} onClick={() => changePage(page + 1)}><ChevronRight size={15} /></button>
+        <button className="toolbar-button" type="button" onClick={() => changeZoom(1)}>{t('pdf.fit')}</button>
+        <button className="toolbar-button file-preview-icon" type="button" disabled={zoom <= 0.25} aria-label={t('image.zoomOut')} onClick={() => changeZoom(Math.max(0.25, zoom / 1.25))}><Minus size={14} /></button>
+        <button className="toolbar-button file-preview-icon" type="button" disabled={zoom >= 3} aria-label={t('image.zoomIn')} onClick={() => changeZoom(Math.min(3, zoom * 1.25))}><Plus size={14} /></button>
+        <span>{Math.round(zoom * 100)}%</span>
+      </div>
+      {error === 'tooLarge' ? <p className="file-preview-empty" role="status">{t('tooLarge', { limit: formatPreviewSize(previewLimits.pdf) })}</p>
+        : error ? <p className="file-preview-empty" role="status">{t(`error.${error}`)}</p>
+          : document ? <PdfPage document={document} page={page} zoom={zoom} /> : <p className="file-preview-empty" role="status">{t('loading')}</p>}
+    </div>
+  )
+}
+
+export function usePdfDocument(file: File | null) {
+  const [document, setDocument] = useState<PDFDocumentProxy | null>(null)
+  const [error, setError] = useState<'pdf' | 'password' | 'tooLarge' | null>(null)
+  useEffect(() => {
+    if (!file) { setDocument(null); setError(null); return }
     let active = true
     const port = new PdfWorker()
     const worker = PDFWorker.create({ port })
     let task: ReturnType<typeof getDocument> | undefined
     let disposed = false
+    const deadline = window.setTimeout(() => { if (active) { active = false; setError('pdf'); dispose() } }, 30_000)
     function dispose(): void {
       if (disposed) return
       disposed = true
+      clearTimeout(deadline)
       void (task?.destroy() ?? Promise.resolve()).catch(() => {}).finally(() => { worker.destroy(); port.terminate() })
     }
     void worker.promise.catch(() => {})
@@ -63,9 +95,7 @@ export function PdfPreview({ file, initialPage = 1, initialZoom = 1, onViewChang
       return task.promise
     }).then((pdf) => {
       if (active && pdf) {
-        const nextPage = Math.max(1, Math.min(initialPage, pdf.numPages))
-        setPage(nextPage)
-        report.current?.({ pdfPage: nextPage })
+        clearTimeout(deadline)
         setDocument(pdf)
       }
     }).catch((cause: unknown) => {
@@ -80,34 +110,23 @@ export function PdfPreview({ file, initialPage = 1, initialZoom = 1, onViewChang
     }
   }, [file])
 
-  return (
-    <div className="file-preview-content">
-      <div className="file-preview-options">
-        <button className="toolbar-button file-preview-icon" type="button" disabled={!document || page <= 1} aria-label={t('previousPage')} onClick={() => changePage(page - 1)}><ChevronLeft size={15} /></button>
-        <label>{t('page')}<input type="number" aria-label={t('page')} min={1} max={document?.numPages ?? 1} value={page} disabled={!document} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= (document?.numPages ?? 1)) changePage(value) }} /></label>
-        <span>/ {document?.numPages ?? '—'}</span>
-        <button className="toolbar-button file-preview-icon" type="button" disabled={!document || page >= document.numPages} aria-label={t('nextPage')} onClick={() => changePage(page + 1)}><ChevronRight size={15} /></button>
-        <button className="toolbar-button" type="button" onClick={() => changeZoom(1)}>{t('pdf.fit')}</button>
-        <button className="toolbar-button file-preview-icon" type="button" disabled={zoom <= 0.25} aria-label={t('image.zoomOut')} onClick={() => changeZoom(Math.max(0.25, zoom / 1.25))}><Minus size={14} /></button>
-        <button className="toolbar-button file-preview-icon" type="button" disabled={zoom >= 3} aria-label={t('image.zoomIn')} onClick={() => changeZoom(Math.min(3, zoom * 1.25))}><Plus size={14} /></button>
-        <span>{Math.round(zoom * 100)}%</span>
-      </div>
-      {error === 'tooLarge' ? <p className="file-preview-empty" role="status">{t('tooLarge', { limit: formatPreviewSize(previewLimits.pdf) })}</p>
-        : error ? <p className="file-preview-empty" role="status">{t(`error.${error}`)}</p>
-          : document ? <PdfPage document={document} page={page} zoom={zoom} /> : <p className="file-preview-empty" role="status">{t('loading')}</p>}
-    </div>
-  )
+  return { document, error }
 }
 
-function PdfPage({ document, page, zoom }: { document: PDFDocumentProxy; page: number; zoom: number }) {
+export function PdfPage({ document, page, zoom = 1, rotation = 0, thumbnail = false, onRendered }: {
+  document: PDFDocumentProxy; page: number; zoom?: number; rotation?: number; thumbnail?: boolean; onRendered?: (ready: boolean) => void
+}) {
   const { t } = useLocalizedMessages(filePreviewMessages)
   const container = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
+  const notify = useRef(onRendered)
+  notify.current = onRendered
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   useEffect(() => {
     const element = container.current
     if (!element) return
     const observer = new ResizeObserver((entries) => setWidth(Math.floor(entries[0].contentRect.width)))
+    setWidth(Math.floor(element.clientWidth))
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
@@ -122,30 +141,38 @@ function PdfPage({ document, page, zoom }: { document: PDFDocumentProxy; page: n
     canvas.dataset.page = String(page)
     host.replaceChildren(canvas)
     setStatus('loading')
+    notify.current?.(false)
+    const deadline = window.setTimeout(() => { if (active) { active = false; render?.cancel(); setStatus('error') } }, 30_000)
     void document.getPage(page).then(async (pdfPage) => {
       if (!active) return
-      const base = pdfPage.getViewport({ scale: 1 })
-      const scale = Math.max(0.01, (Math.max(100, width - 48) / base.width) * zoom)
-      const viewport = pdfPage.getViewport({ scale })
+      const angle = (pdfPage.rotate + rotation) % 360
+      const base = pdfPage.getViewport({ scale: 1, rotation: angle })
+      const scale = Math.max(0.01, Math.min((Math.max(60, width - (thumbnail ? 8 : 48)) / base.width) * zoom, thumbnail ? 160 / base.height : Infinity))
+      const viewport = pdfPage.getViewport({ scale, rotation: angle })
       const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8_000_000 / (viewport.width * viewport.height)), 8192 / viewport.width, 8192 / viewport.height)
       canvas.width = Math.max(1, Math.floor(viewport.width * ratio))
       canvas.height = Math.max(1, Math.floor(viewport.height * ratio))
       canvas.style.width = `${viewport.width}px`
       canvas.style.height = `${viewport.height}px`
-      render = pdfPage.render({ canvas, viewport, transform: [ratio, 0, 0, ratio, 0, 0] })
+      // Native WKWebViews can be hidden/occluded while still executing JS.
+      // Static page rendering must not depend on display requestAnimationFrame.
+      render = pdfPage.render({ canvas, viewport, intent: 'print', transform: [ratio, 0, 0, ratio, 0, 0] })
       await render.promise
       if (active) {
+        clearTimeout(deadline)
         canvas.dataset.rendered = 'true'
         setStatus('ready')
+        notify.current?.(true)
         pdfPage.cleanup()
       }
     }).catch((cause: unknown) => {
       if (!active) return
+      clearTimeout(deadline)
       errorMessage(cause, 'filePreview.pdf.render')
       setStatus('error')
     })
-    return () => { active = false; render?.cancel(); canvas.remove(); canvas.width = 0; canvas.height = 0 }
-  }, [document, page, t, width, zoom])
+    return () => { active = false; clearTimeout(deadline); render?.cancel(); canvas.remove(); canvas.width = 0; canvas.height = 0 }
+  }, [document, page, t, width, zoom, rotation, thumbnail])
   return (
     <div className="file-preview-pdf-area">
       {status !== 'ready' && <p className="file-preview-pdf-status" role="status">{t(status === 'error' ? 'error.pdf' : 'loading')}</p>}

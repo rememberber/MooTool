@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { QuickNoteGitAction, QuickNoteGitActionResult, QuickNoteGitCommit, QuickNoteGitDiffResult, QuickNoteGitStatus } from '../contracts/quickNoteGit'
 
 export interface QuickNoteGitApi {

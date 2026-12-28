@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { HostApi, SystemHostsFile } from '../contracts/host'
 
 export const hostApi: HostApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__

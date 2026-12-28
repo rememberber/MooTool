@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../../../platform/api/toolCacheGuard'
 import type { OcrRequest, OcrResult } from '../../../platform/contracts/ocr'
 import type { PpOcrInput, PpOcrOutput } from './ppOcr.worker'
 

@@ -2,6 +2,7 @@ import { defineMessages } from '../../app/localizedMessages'
 
 export const funcHistoryMessages = defineMessages({
   'zh-CN': {
+    'legacyHidden': '旧版敏感记录（已隐藏）', 'reveal': '显示原值', 'hide': '隐藏原值',
     'title': '历史记录',
     'search': '搜索历史记录…',
     'empty': '暂无历史记录',
@@ -17,6 +18,7 @@ export const funcHistoryMessages = defineMessages({
     'close': '关闭'
   },
   'en-US': {
+    'legacyHidden': 'Legacy sensitive record (hidden)', 'reveal': 'Reveal values', 'hide': 'Hide values',
     'title': 'History',
     'search': 'Search history…',
     'empty': 'No history yet',
@@ -32,6 +34,7 @@ export const funcHistoryMessages = defineMessages({
     'close': 'Close'
   },
   'ja-JP': {
+    'legacyHidden': '旧版の機密履歴（非表示）', 'reveal': '原値を表示', 'hide': '原値を隠す',
     'title': '履歴',
     'search': '履歴を検索…',
     'empty': '履歴はありません',

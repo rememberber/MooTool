@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { WindowMaterial } from '../contracts/settings'
 import type { WindowMaterialStatus } from '../contracts/windowMaterial'
 

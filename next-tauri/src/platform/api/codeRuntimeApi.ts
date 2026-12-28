@@ -1,4 +1,5 @@
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { Channel } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { CodeOutputEvent, CodeRunResult, CodeRuntimeApi, CodeRuntimeStatus } from '../contracts/codeRuntime'
 
 export const codeRuntimeApi: CodeRuntimeApi = typeof window !== 'undefined' && window.__TAURI_INTERNALS__ ? {

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import { listen } from '@tauri-apps/api/event'
 import {
   defaultAppSettings,
@@ -74,6 +74,7 @@ function normalizeBrowserSettings(parsed: Partial<AppSettings>): AppSettings {
   return {
     ...defaults,
     ...parsed,
+    privacy: { privateMode: parsed.privacy === undefined ? false : parsed.privacy?.privateMode !== false },
     commandPalette: parsed.commandPalette && normalizeCommandPaletteState(parsed.commandPalette),
     general: {
       ...defaults.general,
@@ -101,7 +102,7 @@ function loadBrowserSettings(): AppSettings {
     const saved = window.localStorage.getItem(BROWSER_SETTINGS_KEY)
     return saved ? normalizeBrowserSettings(JSON.parse(saved)) : defaultAppSettings()
   } catch {
-    return defaultAppSettings()
+    return { ...defaultAppSettings(), privacy: { privateMode: true } }
   }
 }
 
@@ -109,6 +110,8 @@ function saveBrowserSettings(settings: AppSettings, palette?: CommandPaletteStat
   const current = loadBrowserSettings()
   const saved = normalizeBrowserSettings({
     ...settings,
+    privacy: settings.revision === current.revision ? settings.privacy : current.privacy,
+    runtime: current.privacy.privateMode || settings.privacy.privateMode ? { ...settings.runtime, drafts: current.runtime.drafts, options: current.runtime.options } : settings.runtime,
     commandPalette: palette ?? current.commandPalette,
     revision: current.revision + 1
   })

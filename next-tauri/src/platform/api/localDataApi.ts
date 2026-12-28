@@ -1,7 +1,8 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { listStoredHostProfiles, replaceStoredHostProfile, saveStoredHostProfile } from '../../features/host/hostProfileStore'
 import { listStoredTranslationHistory, listStoredTranslationWords, saveStoredTranslationWord } from '../../features/translation/translationRecords'
+import { privacyAllowsAutomaticPersistence } from './privacy'
 import { createFuncHistoryStore } from './funcHistoryStore'
 import { draftKey, workspaceInvoke } from './dataWorkspace'
 import {
@@ -267,11 +268,12 @@ function createBrowserLocalDataApi(workspace = ''): LocalDataApi {
       return next.length !== values.length
     },
     listFuncHistory: async (funcType, keyword = '') => history.list(funcType, keyword),
-    saveFuncHistory: async (input) => history.save(input),
+    saveFuncHistory: async (input) => await privacyAllowsAutomaticPersistence() ? history.save(input) : null,
     deleteFuncHistory: async (id) => history.delete(id),
     clearFuncHistory: async (funcType) => history.clear(funcType),
     getToolDraft: async (kind) => window.localStorage.getItem(draftKey(kind, workspace)),
     saveToolDraft: async (kind, value) => {
+      if (!await privacyAllowsAutomaticPersistence()) return
       JSON.parse(value)
       window.localStorage.setItem(draftKey(kind, workspace), value)
     },

@@ -1,13 +1,19 @@
-import { FilePlus2, Play, RefreshCw, Undo2 } from 'lucide-react'
+import { FilePlus2, Play, RefreshCw, Save, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useLocalizedMessages } from '../../app/localizedMessages'
-import { defaultRenameOptions, type RenameFile, type RenameOptions, type RenamePreview, type RenameStatus } from './batchRename'
+import { useDesktopDialog } from '../../shared/DesktopDialogProvider'
+import { defaultRenameOptions, normalizeRenameOptions, presetKey, validPresetName, type RenamePreset, type RenameFile, type RenameOptions, type RenamePreview, type RenameStatus } from './batchRename'
 import { batchRenameApi } from './batchRenameApi'
 import { batchRenameMessages } from './batchRenameMessages'
+import './renamePresets.css'
 
 export function BatchRenameSurface() {
   const { t } = useLocalizedMessages(batchRenameMessages)
+  const dialog = useDesktopDialog()
+  const [presets, setPresets] = useState<RenamePreset[]>([])
+  const [presetName, setPresetName] = useState('')
+  const [presetsReady, setPresetsReady] = useState(false)
   const [files, setFiles] = useState<RenameFile[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [options, setOptions] = useState(defaultRenameOptions)
@@ -57,7 +63,13 @@ export function BatchRenameSurface() {
       } catch (reason) {
         if (!disposed) report(reason)
       }
-      if (!disposed) void refreshStatus()
+      if (!disposed) {
+        void refreshStatus()
+        try {
+          const values = await batchRenameApi.presets()
+          if (!disposed) { setPresets(values); setPresetsReady(true) }
+        } catch (reason) { if (!disposed) report(reason) }
+      }
     }
     void connect()
     return () => {
@@ -69,6 +81,40 @@ export function BatchRenameSurface() {
 
   function invalidate(): void { revision.current += 1; setPreview(null); setError(''); setNotice('') }
   function change(patch: Partial<RenameOptions>): void { invalidate(); setOptions((current) => ({ ...current, ...patch })) }
+
+  function applyPreset(name: string): void {
+    setPresetName(name)
+    const preset = presets.find(item => item.name === name)
+    if (preset) { invalidate(); setOptions({ ...preset.options }) }
+  }
+
+  async function savePreset(): Promise<void> {
+    try {
+      const normalized = normalizeRenameOptions(options)
+      const name = await dialog.prompt(t('preset.prompt'), presetName)
+      if (name === null) return
+      if (!validPresetName(name)) throw new Error('batchRename.error.presetName')
+      const existing = presets.find(item => presetKey(item.name) === presetKey(name))
+      if (existing && !await dialog.confirm(t('preset.overwrite', { name: existing.name }))) return
+      setBusy(true)
+      setError('')
+      const next = await batchRenameApi.savePreset(name, normalized, Boolean(existing))
+      setPresets(next)
+      setPresetName(name.trim())
+    } catch (reason) { report(reason) }
+    finally { setBusy(false) }
+  }
+
+  async function deletePreset(): Promise<void> {
+    if (!presets.some(item => item.name === presetName)) return
+    if (!await dialog.confirm(t('preset.remove', { name: presetName }), { dangerous: true })) return
+    setBusy(true)
+    try {
+      setPresets(await batchRenameApi.deletePreset(presetName))
+      setPresetName('')
+    } catch (reason) { report(reason) }
+    finally { setBusy(false) }
+  }
 
   async function chooseFiles(): Promise<void> {
     setBusy(true)
@@ -124,17 +170,26 @@ export function BatchRenameSurface() {
           <strong>{t('title')}</strong>
           <span className="batch-rename-toolbar__space" data-tauri-drag-region />
           <button className="secondary-button" type="button" disabled={busy} onClick={() => void chooseFiles()}><FilePlus2 size={14} />{t('action.selectFiles')}</button>
-          <button className="secondary-button" type="button" disabled={busy || !status?.undoAvailable} onClick={() => void execute('undo')}><Undo2 size={14} />{t(status?.recoveryRequired ? 'action.recover' : 'action.undo')}</button>
+          <button className="secondary-button" type="button" data-rename-undo disabled={busy || !status?.undoAvailable} onClick={() => void execute('undo')}><Undo2 size={14} />{t(status?.recoveryRequired ? 'action.recover' : 'action.undo')}</button>
+          <div className="batch-rename-presets">
+          <label>{t('preset.title')}<select aria-label={t('preset.title')} value={presetName} disabled={busy || !presetsReady} onChange={event => applyPreset(event.target.value)}>
+            <option value="">{t('preset.custom')}</option>
+            {presets.map(preset => <option key={preset.name} value={preset.name}>{preset.name}</option>)}
+          </select></label>
+          <button className="secondary-button" type="button" disabled={busy || !presetsReady} onClick={() => void savePreset()}><Save size={14} />{t('preset.save')}</button>
+          <button className="secondary-button" type="button" disabled={busy || !presetsReady || !presetName} onClick={() => void deletePreset()}><Trash2 size={14} />{t('preset.delete')}</button>
+          </div>
         </header>
         <div className="batch-rename-rules">
           {(['find', 'replacement', 'prefix', 'suffix'] as const).map((key) => (
-            <label key={key}>{t(`field.${key}`)}<input value={options[key]} maxLength={120} disabled={busy} onChange={(event) => change({ [key]: event.target.value })} /></label>
+            <label key={key}>{t(key === 'find' && options.regex ? 'field.regexPattern' : `field.${key}`)}<input value={options[key]} maxLength={120} disabled={busy} onChange={(event) => change({ [key]: event.target.value })} /></label>
           ))}
           <div className="batch-rename-toggles">
-            {(['caseSensitive', 'preserveExtension', 'numbering'] as const).map((key) => (
+            {(['regex', 'caseSensitive', 'replaceAll', 'preserveExtension', 'numbering'] as const).map((key) => (
               <label key={key}><input type="checkbox" checked={options[key]} disabled={busy} onChange={(event) => change({ [key]: event.target.checked })} />{t(`field.${key}`)}</label>
             ))}
           </div>
+          {options.regex && <p className="batch-rename-regex-hint">{t('regexHint')}</p>}
           <label>{t('field.start')}<input type="number" min={0} max={1_000_000} value={options.start} disabled={busy || !options.numbering} onChange={(event) => change({ start: Number(event.target.value) })} /></label>
           <label>{t('field.width')}<input type="number" min={1} max={8} value={options.width} disabled={busy || !options.numbering} onChange={(event) => change({ width: Number(event.target.value) })} /></label>
           <label>{t('field.separator')}<input value={options.separator} maxLength={120} disabled={busy || !options.numbering} onChange={(event) => change({ separator: event.target.value })} /></label>
@@ -161,7 +216,7 @@ export function BatchRenameSurface() {
               </tr>
             </thead>
             <tbody>
-              {files.length === 0 ? <tr><td colSpan={5} className="batch-rename-empty">{t('empty')}</td></tr> : files.map((file, index) => {
+              {files.length === 0 ? <tr><td colSpan={5} className="batch-rename-empty"><div className="batch-rename-empty-actions"><FilePlus2 size={28} aria-hidden="true"/><p>{t('empty')}</p><button className="secondary-button" type="button" disabled={busy} onClick={() => void chooseFiles()}>{t('action.chooseFilesNow')}</button></div></td></tr> : files.map((file, index) => {
                 const row = rows.get(file.id)
                 return (
                   <tr key={file.id} data-rename-id={file.id} className={row?.status === 'conflict' ? 'batch-rename-row--conflict' : ''}>

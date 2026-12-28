@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react'
+import { privacyAllowsAutomaticPersistence } from '../platform/api/privacy'
 import { draftKey } from '../platform/api/dataWorkspace'
 import type { LocalDataApi } from '../platform/contracts/localData'
 import { useSettings } from './settings/SettingsProvider'
@@ -33,7 +34,7 @@ async function saveLatest(key: string, kind: ToolDraftKind, value: string, local
   while (true) {
     const latest = pending.get(key)!
     try {
-      await localDataApi.saveToolDraft(kind, latest)
+      if (await privacyAllowsAutomaticPersistence()) await localDataApi.saveToolDraft(kind, latest)
     } catch { /* Keep the local copy and allow the next edit to retry. */ }
     if (latest === pending.get(key)) {
       pending.delete(key)
@@ -44,7 +45,7 @@ async function saveLatest(key: string, kind: ToolDraftKind, value: string, local
 
 export function useStoredToolDraft<T extends object>(kind: ToolDraftKind, normalize: (value: unknown) => T) {
   const localDataApi = useWorkspaceData()
-  const { workspace, settings } = useSettings()
+  const { workspace, settings, ready: settingsReady } = useSettings()
   const key = draftKey(kind, workspace!.key)
   const [initial] = useState(() => readObject(pending.get(key) ?? null) ?? readLocal(key))
   // Pre-1.0 builds had just one local cache. Only use it as a fallback
@@ -56,6 +57,7 @@ export function useStoredToolDraft<T extends object>(kind: ToolDraftKind, normal
   const edited = useRef(false)
   const importRevision = useProductImportRevision()
   const restored = useRef(false)
+  const previousDraft = useRef<T | undefined>(undefined)
 
   useEffect(() => {
     if (initial || edited.current || restored.current) return
@@ -76,14 +78,20 @@ export function useStoredToolDraft<T extends object>(kind: ToolDraftKind, normal
   }, [importRevision, key, kind, initial, legacy, localDataApi, normalize])
 
   useLayoutEffect(() => {
+    const changed = previousDraft.current !== draft
+    previousDraft.current = draft
+    if (!changed || !settingsReady || settings.privacy.privateMode) return
     // Example content must not reserve a SQLite row and block a later import.
     if (!edited.current && !initial && !restored.current) return
     const value = JSON.stringify(draft)
-    try {
-      window.localStorage.setItem(key, value)
-    } catch { /* SQLite can still store the draft when WebView storage is full. */ }
-    if (edited.current || initial) void saveLatest(key, kind, value, localDataApi)
-  }, [draft, initial, key, kind, localDataApi])
+    let alive = true
+    void privacyAllowsAutomaticPersistence().then(allowed => {
+      if (!alive || !allowed) return
+      try { window.localStorage.setItem(key, value) } catch { /* SQLite can still store the draft when WebView storage is full. */ }
+      if (edited.current || initial) void saveLatest(key, kind, value, localDataApi)
+    })
+    return () => { alive = false }
+  }, [draft, initial, key, kind, localDataApi, settingsReady, settings.privacy.privateMode])
 
   function update(action: SetStateAction<T>) {
     edited.current = true

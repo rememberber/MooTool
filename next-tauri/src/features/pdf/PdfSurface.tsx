@@ -1,5 +1,5 @@
 import { CircleHelp, FilePlus2, Merge, Play, Split, Trash2 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { clipboardApi } from '../../platform/api/clipboardApi'
 import { pdfFilesApi } from '../../platform/api/pdfFilesApi'
@@ -10,12 +10,15 @@ import { toProductError } from '../../shared/errors'
 import { useToast } from '../../shared/ToastProvider'
 import { useToolSessionReport } from '../toolWebview/useToolSessionReport'
 import { useOperationHistory } from '../history/useOperationHistory'
-import { PdfPageRangeError, pdfPageRangeLimit, splitOutputName, type PdfSplitRule } from './pageRanges'
+import { PdfPageRangeError, parsePageSelection, selectSplitPages, pdfPageRangeLimit, splitOutputName, type PdfSplitRule } from './pageRanges'
+import { organizationMaxBytes, originalPages, type OrganizedPage } from './pageOrganization'
 import { PdfProcessor } from './pdfProcessing'
 import { pdfMessages } from './pdfMessages'
 import './pdfWorkspace.css'
 
-type Tab = 'split' | 'merge'
+const PdfOrganizer = lazy(() => import('./PdfOrganizer').then(module => ({ default: module.PdfOrganizer })))
+
+type Tab = 'split' | 'merge' | 'organize'
 type TaskStatus = 'ready' | 'running' | 'done' | 'error' | 'cancelled'
 type PdfSource = File | NativePdfSource
 interface TaskFile {
@@ -46,6 +49,12 @@ export function PdfSurface() {
   const activeJob = useRef<AbortController | null>(null)
   const splitTab = useRef<HTMLButtonElement>(null)
   const mergeTab = useRef<HTMLButtonElement>(null)
+  const organizeTab = useRef<HTMLButtonElement>(null)
+  const [organizedFile, setOrganizedFile] = useState<File | null>(null)
+  const [originalCount, setOriginalCount] = useState(0)
+  const [organizedPages, setOrganizedPages] = useState<OrganizedPage[]>([])
+  const [organizationId, setOrganizationId] = useState(0)
+  const [previewReady, setPreviewReady] = useState(false)
   const outputStrip = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState<Tab>('split')
   const [splitTasks, setSplitTasks] = useState<SplitTask[]>([])
@@ -58,10 +67,13 @@ export function PdfSurface() {
   const hasOutputs = outputs.length > 0
   const busy = progress !== undefined
   const exportButtonBusy = busy && progress.phase !== 'confirming'
-  const currentTasks = tab === 'split' ? splitTasks : mergeTasks
+  const currentTasks = tab === 'split' ? splitTasks : tab === 'merge' ? mergeTasks : []
+  const selectedTasks = currentTasks.filter(task => task.selected)
+  const validation = tab === 'organize' ? null : taskSelectionError(selectedTasks, tab)
+  const mayExport = tab === 'organize' ? !!organizedFile && previewReady && organizedPages.length > 0 : validation === null
   const { reportError } = useToolSessionReport('pdf',
-    JSON.stringify({ tab, split: splitTasks.map(taskDigest), merge: mergeTasks.map(taskDigest), busy }),
-    t('session.summary', { mode: t(`session.${tab}`), count: currentTasks.length, busy: busy ? t('session.busy') : '' })
+    JSON.stringify({ tab, split: splitTasks.map(taskDigest), merge: mergeTasks.map(taskDigest), organize: organizedFile ? [organizedFile.name, organizedPages] : null, busy }),
+    t('session.summary', { mode: t(`session.${tab}`), count: tab === 'organize' ? Number(!!organizedFile) : currentTasks.length, busy: busy ? t('session.busy') : '' })
   )
   const recordOperation = useOperationHistory('pdf')
 
@@ -173,7 +185,68 @@ export function PdfSurface() {
     }
   }
 
+  async function loadOrganization(pickSources: () => Promise<PdfSource[]>) {
+    if (activeJob.current) return
+    const signal = startJob({ phase: 'choosing' })
+    let processor: PdfProcessor | undefined
+    try {
+      const [source] = await pickSources()
+      signal.throwIfAborted()
+      if (!source) return
+      if (!source.name.toLowerCase().endsWith('.pdf') || source.size < 1 || source.size > organizationMaxBytes) throw new Error(t('organize.limit'))
+      setProgress({ phase: 'reading', completed: 0, total: 1 })
+      const bytes = await readSource(source, signal, organizationMaxBytes)
+      signal.throwIfAborted()
+      if (bytes.byteLength < 1 || bytes.byteLength > organizationMaxBytes) throw new Error(t('organize.limit'))
+      // Keep the exact reviewed immutable byte snapshot; never reread a mutable path for export.
+      const file = new File([bytes], source.name, { type: 'application/pdf' })
+      processor = new PdfProcessor(signal)
+      const count = await processor.request({ kind: 'inspect', bytes })
+      if (count < 1 || count > 500) throw new Error(t('organize.limit'))
+      setPreviewReady(false)
+      setOriginalCount(count)
+      setOrganizedPages(originalPages(count))
+      setOrganizedFile(file)
+      setOrganizationId(id => id + 1)
+    } catch (cause) {
+      if (signal.aborted) setSummary({ kind: 'cancelled', text: t('status.cancelled') })
+      else failJob(cause)
+    } finally { processor?.close(); finishJob() }
+  }
+
+  async function exportOrganization() {
+    if (activeJob.current || !organizedFile || !mayExport) return
+    const signal = startJob({ phase: 'confirming' })
+    let processor: PdfProcessor | undefined
+    let session: PdfExportSession | null = null
+    try {
+      if (!await dialog.confirm(t('organize.confirm'))) return
+      signal.throwIfAborted()
+      setProgress({ phase: 'choosing' })
+      session = await pdfFilesApi.begin([organizedFile.name.replace(/\.pdf$/i, '') + '_organized.pdf'], undefined, true)
+      signal.throwIfAborted()
+      if (!session) { setSummary({ kind: 'cancelled', text: t('status.cancelled') }); return }
+      setProgress({ phase: 'processing', completed: 0, total: 1 })
+      processor = new PdfProcessor(signal)
+      const bytes = await processor.request({ kind: 'organize', bytes: await organizedFile.arrayBuffer(), plan: organizedPages })
+      await session.write(0, new Uint8Array(bytes), () => signal.throwIfAborted())
+      signal.throwIfAborted()
+      setProgress({ phase: 'saving', completed: 0, total: 1 })
+      const paths = await session.finish((event) => setProgress(event))
+      setOutputs(paths)
+      const text = t('organize.done', { pages: organizedPages.length })
+      setSummary({ kind: 'done', text })
+      showToast({ tone: 'success', message: text })
+      recordOperation(t('tab.organize'), text, 'success')
+    } catch (cause) {
+      await session?.cancel().catch(() => undefined)
+      if (signal.aborted) setSummary({ kind: 'cancelled', text: t('status.cancelled') })
+      else failJob(cause)
+    } finally { processor?.close(); finishJob() }
+  }
+
   async function exportSelected() {
+    if (tab === 'organize') { await exportOrganization(); return }
     if (activeJob.current) return
     const selected = currentTasks.filter((task) => task.selected)
     if (selected.length < (tab === 'split' ? 1 : 2)) {
@@ -276,14 +349,16 @@ export function PdfSurface() {
           <div className="pdf-tabs" role="tablist" aria-label={t('title')} onKeyDown={(event) => {
             if (busy || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
-            const next = event.key === 'Home' || (event.key !== 'End' && tab === 'merge') ? 'split' : 'merge'
+            const modes = ['split', 'merge', 'organize'] as const
+            const next = modes[event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (modes.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : 2)) % 3]!
+            if (next === 'organize') setPreviewReady(false)
             setTab(next)
-            const button = next === 'split' ? splitTab : mergeTab
+            const button = next === 'split' ? splitTab : next === 'merge' ? mergeTab : organizeTab
             button.current?.focus()
           }}>
-            {(['split', 'merge'] as const).map((mode) => (
-              <button key={mode} id={`pdf-tab-${mode}`} ref={mode === 'split' ? splitTab : mergeTab} type="button" role="tab"
-                aria-selected={tab === mode} aria-controls="pdf-task-panel" tabIndex={tab === mode ? 0 : -1} disabled={busy} onClick={() => setTab(mode)}>
+            {(['split', 'merge', 'organize'] as const).map((mode) => (
+              <button key={mode} id={`pdf-tab-${mode}`} ref={mode === 'split' ? splitTab : mode === 'merge' ? mergeTab : organizeTab} type="button" role="tab"
+                aria-selected={tab === mode} aria-controls="pdf-task-panel" tabIndex={tab === mode ? 0 : -1} disabled={busy} onClick={() => { if (mode === 'organize' && mode !== tab) setPreviewReady(false); setTab(mode) }}>
                 {t(`tab.${mode}`)}
               </button>
             ))}
@@ -291,21 +366,22 @@ export function PdfSurface() {
           <button className="pdf-help-button toolbar-button" type="button" aria-label={t('action.help')} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setHelpOpen(true) }}><CircleHelp size={16} /></button>
         </div>
         <div className="pdf-toolbar">
-          {!pdfFilesApi.chooseSources && <input ref={input} hidden multiple type="file" accept="application/pdf,.pdf" onChange={(event) => {
+          {!pdfFilesApi.chooseSources && <input ref={input} hidden multiple={tab !== 'organize'} type="file" accept="application/pdf,.pdf" onChange={(event) => {
             const files = Array.from(event.currentTarget.files ?? [])
             event.currentTarget.value = ''
-            if (files.length) void addFiles(async () => files)
+            if (files.length) void (tab === 'organize' ? loadOrganization : addFiles)(async () => files)
           }} />}
           <button className="secondary-button" type="button" disabled={busy || currentTasks.length >= 20} onClick={() => {
             const chooseSources = pdfFilesApi.chooseSources
-            if (chooseSources) void addFiles(chooseSources)
+            if (chooseSources) void (tab === 'organize' ? loadOrganization : addFiles)(() => chooseSources(tab === 'organize'))
             else input.current?.click()
           }}>
-            <FilePlus2 size={14} />{t(tab === 'split' ? 'action.addSplit' : 'action.addMerge')}
+            <FilePlus2 size={14} />{t(tab === 'split' ? 'action.addSplit' : tab === 'merge' ? 'action.addMerge' : 'organize.choose')}
           </button>
-          <button className="primary-command" type="button" disabled={exportButtonBusy} onClick={() => void exportSelected()}>
+          {validation && <span role="status" className="pdf-validation">{t(`error.${validation.code}`, validation.values)}</span>}
+          <button className="primary-command" type="button" disabled={exportButtonBusy || !mayExport} onClick={() => void exportSelected()}>
             {tab === 'split' ? <Split size={14} /> : <Merge size={14} />}
-            {t(exportButtonBusy ? 'action.processing' : tab === 'split' ? 'action.startSplit' : 'action.startMerge')}
+            {t(exportButtonBusy ? 'action.processing' : tab === 'split' ? 'action.startSplit' : tab === 'merge' ? 'action.startMerge' : 'organize.save')}
           </button>
         </div>
         {progress && progress.phase !== 'confirming' && (
@@ -323,7 +399,9 @@ export function PdfSurface() {
           </div>
         )}
         <div className="pdf-table-wrap" id="pdf-task-panel" role="tabpanel" aria-labelledby={`pdf-tab-${tab}`} inert={busy}>
-          {tab === 'split' ? <SplitTable tasks={splitTasks} setTasks={setSplitTasks} t={t} /> : <MergeTable tasks={mergeTasks} setTasks={setMergeTasks} t={t} />}
+          {tab === 'split' ? <SplitTable tasks={splitTasks} setTasks={setSplitTasks} t={t} /> : tab === 'merge' ? <MergeTable tasks={mergeTasks} setTasks={setMergeTasks} t={t} /> : organizedFile
+            ? <Suspense fallback={<p role="status">{t('phase.reading')}</p>}><PdfOrganizer key={organizationId} file={organizedFile} pages={organizedPages} setPages={setOrganizedPages} reset={() => setOrganizedPages(originalPages(originalCount))} onReady={setPreviewReady} /></Suspense>
+            : <div className="pdf-organizer-empty">{t('organize.limit')}</div>}
         </div>
         {summary && <p className={`pdf-operation-summary pdf-status--${summary.kind}`} role={summary.kind === 'error' ? 'alert' : 'status'}>{summary.text}</p>}
         <div className="pdf-output-strip pdf-output-strip--results" ref={outputStrip}>
@@ -356,10 +434,11 @@ function PdfHelp({ tab, t, onClose }: { tab: Tab; t: Translate; onClose: () => v
   const title = t(`help.${tab}.title`)
   const lines = tab === 'split'
     ? (['split.1', 'split.2', 'split.3', pdfFilesApi.chooseSources ? 'split.nativeOutput' : 'split.4'] as const)
-    : (['merge.1', 'merge.2', 'merge.3'] as const)
+    : tab === 'merge' ? (['merge.1', 'merge.2', 'merge.3'] as const) : []
   return (
     <ToolDialog title={title} closeLabel={t('action.close')} width={620} onClose={onClose}>
       <div className="pdf-help">
+        {tab === 'organize' && <p>{t('organize.caveat')} {t('organize.limit')}</p>}
         {lines.map((line) => <p className="tool-dialog-message" key={line}>{t(`help.${line}`)}</p>)}
       </div>
     </ToolDialog>
@@ -445,9 +524,9 @@ function sourceIdentity(source: PdfSource): string {
   return 'path' in source ? source.path : JSON.stringify([source.name, source.size])
 }
 
-function readSource(source: PdfSource, signal: AbortSignal): Promise<ArrayBuffer> {
+function readSource(source: PdfSource, signal: AbortSignal, maxBytes?: number): Promise<ArrayBuffer> {
   if (!('path' in source)) return source.arrayBuffer()
-  return pdfFilesApi.readSource!(source.path, signal)
+  return pdfFilesApi.readSource!(source.path, signal, maxBytes)
 }
 
 function updateTask<T extends PdfTask>(setter: Dispatch<SetStateAction<T[]>>, id: string, patch: Partial<T>) {
@@ -470,4 +549,15 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+}
+
+function taskSelectionError(selected: PdfTask[], tab: 'split' | 'merge'): { code: PdfPageRangeError['code'] | 'selectSplit' | 'selectMerge'; values?: PdfPageRangeError['values'] } | null {
+  if (selected.length < (tab === 'split' ? 1 : 2)) return { code: tab === 'split' ? 'selectSplit' : 'selectMerge' }
+  try {
+    for (const task of selected) {
+      if (isSplitTask(task)) selectSplitPages(task.pageRange, task.rule, task.customRule, task.pageCount)
+      else parsePageSelection(task.pages, task.pageCount)
+    }
+    return null
+  } catch (cause) { return cause instanceof PdfPageRangeError ? cause : { code: 'invalidPageCount' } }
 }

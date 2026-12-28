@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { HttpResponseData } from '../contracts/http'
 
 const readyMessage = 'mootool:http-response-ready'

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import { open } from '@tauri-apps/plugin-dialog'
 import type {
   DiagnosticsApi,

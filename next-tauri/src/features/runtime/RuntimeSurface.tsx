@@ -65,7 +65,7 @@ type RuntimeEdits = Partial<Record<CodeRuntimeId, RuntimeEdit>>
 function RuntimeWorkbench({ active }: { active: boolean }) {
   const localDataApi = useWorkspaceData()
   const { t } = useLocalizedMessages(runtimeMessages)
-  const { settings, save } = useSettings()
+  const { settings, save, ready } = useSettings()
   const [primaryTab, setPrimaryTab] = useState<PrimaryTab>('java')
   const [javaMode, setJavaMode] = useState<JavaMode>('java')
   const [edits, setEdits] = useState<RuntimeEdits>({})
@@ -136,12 +136,16 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
     setEdits(current => ({ ...current, [id]: { ...current[id], ...patch } }))
   }
 
+  const previousEdits = useRef<typeof edits | undefined>(undefined)
   useEffect(() => {
-    if (!Object.keys(edits).length) return
+    const changed = previousEdits.current !== edits
+    previousEdits.current = edits
+    if (!changed || !ready || settings.privacy.privateMode || !Object.keys(edits).length) return
     const timer = window.setTimeout(() => {
       // Merge only edited fields into the newest settings, including changes
       // from another window that arrived during the debounce interval.
       void save(current => {
+        if (current.privacy.privateMode) return current
         const drafts = { ...current.runtime.drafts }
         const options = { ...current.runtime.options }
         for (const id of runtimeIds) {
@@ -152,7 +156,8 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
           options[id] = { ...options[id], ...fields }
         }
         return { ...current, runtime: { ...current.runtime, drafts, options } }
-      }).then(() => {
+      }).then(saved => {
+        if (saved.privacy.privateMode) return
         // A second edit may have arrived before the first save completed.
         setEdits(current => {
           if (current === edits) return {}
@@ -172,7 +177,7 @@ function RuntimeWorkbench({ active }: { active: boolean }) {
       }).catch((cause: unknown) => toast({ tone: 'error', message: errorMessage(cause, 'runtime.save') }))
     }, 500)
     return () => window.clearTimeout(timer)
-  }, [edits, save, toast])
+  }, [edits, save, toast, ready, settings.privacy.privateMode])
 
   useOperationRestore('runtime', setPendingRestore)
   useEffect(() => {

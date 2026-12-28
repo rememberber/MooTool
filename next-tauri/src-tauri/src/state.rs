@@ -13,6 +13,16 @@ use crate::contracts::tool_webview::{
 };
 
 const RENDERER_RETRY_WINDOW: Duration = Duration::from_secs(30);
+const CACHE_IDLE_TTL: Duration = Duration::from_secs(120);
+const CACHE_PROBE_TTL: Duration = Duration::from_secs(10);
+const CACHE_IDLE_LIMIT: usize = 3;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CacheProbe {
+    pub tool: ManagedToolId,
+    pub instance: u64,
+    pub token: u64,
+}
 
 #[derive(Default)]
 pub struct ToolWebviewManager {
@@ -47,6 +57,11 @@ struct ToolWebviewRuntime {
     stress_expected_page_loads: u32,
     stress_expected_session_id: Option<String>,
     stress_expected_state_digest: String,
+    cache_known: bool,
+    cache_protected: bool,
+    idle_since: Option<Instant>,
+    cache_probe: Option<(u64, Instant)>,
+    last_cache_probe: Option<Instant>,
 }
 
 impl ToolWebviewManager {
@@ -83,6 +98,8 @@ impl ToolWebviewManager {
         state.visible = true;
         state.placement = ToolWebviewPlacement::Docked;
         state.bounds = Some(bounds);
+        state.idle_since = None;
+        state.cache_probe = None;
     }
 
     pub fn mark_detached(&self, tool_id: ManagedToolId) {
@@ -91,15 +108,148 @@ impl ToolWebviewManager {
         state.exists = true;
         state.visible = true;
         state.placement = ToolWebviewPlacement::Detached;
+        state.idle_since = None;
+        state.cache_probe = None;
     }
 
     pub fn mark_visible(&self, tool_id: ManagedToolId, visible: bool) {
-        self.inner
-            .lock()
-            .expect("tool WebView state poisoned")
-            .entry(tool_id)
-            .or_default()
-            .visible = visible;
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        if let Some(state) = sessions.get_mut(&tool_id) {
+            if visible {
+                state.idle_since = None;
+                state.cache_probe = None;
+            } else if state.visible || state.idle_since.is_none() {
+                state.idle_since = Some(Instant::now());
+            }
+            state.visible = visible;
+        }
+    }
+
+    /// Cancel a probe before native navigation/reparent begins. Once marked in
+    /// use, a view is not reclaimable until a later completed hide.
+    pub(crate) fn reserve_cache_use(&self, tool: ManagedToolId) -> Option<u64> {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let state = sessions.get_mut(&tool)?;
+        state.idle_since = None;
+        state.cache_probe.take().map(|(token, _)| token)
+    }
+
+    pub(crate) fn register_cache_guard(&self, tool: ManagedToolId, instance: u64) -> bool {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let Some(state) = sessions
+            .get_mut(&tool)
+            .filter(|state| state.exists && state.instance == instance)
+        else {
+            return false;
+        };
+        state.cache_known = true;
+        true
+    }
+
+    pub(crate) fn protect_cache(&self, tool: ManagedToolId, instance: Option<u64>) -> Option<u64> {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let state = sessions.get_mut(&tool)?;
+        if instance.is_some_and(|instance| state.instance != instance) {
+            return None;
+        }
+        state.cache_protected = true;
+        state.cache_probe.take().map(|(token, _)| token)
+    }
+
+    fn cache_eligible(tool: ManagedToolId, state: &ToolWebviewRuntime, active: &str) -> bool {
+        !matches!(
+            tool,
+            ManagedToolId::Json
+                | ManagedToolId::QuickNote
+                | ManagedToolId::EditorLab
+                | ManagedToolId::WebviewProbe
+        ) && tool.as_str() != active
+            && state.exists
+            && !state.visible
+            && state.placement == ToolWebviewPlacement::Docked
+            && state.renderer_status == ToolRendererStatus::Ready
+            && state.page_loads > 0
+            && state.session_id.is_some()
+            && state.cache_known
+            && !state.cache_protected
+            && state.idle_since.is_some()
+    }
+
+    /// Select only reviewed, hidden, ready and unmodified candidates.
+    /// A busy, unknown or dirty tool deliberately does not count toward the
+    /// clean-idle limit. Every candidate still requires a fresh renderer ack.
+    pub(crate) fn cache_probes(&self, now: Instant, active: &str) -> Vec<CacheProbe> {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let mut eligible = sessions
+            .iter_mut()
+            .filter(|(tool, state)| Self::cache_eligible(**tool, state, active))
+            .collect::<Vec<_>>();
+        eligible.sort_by_key(|(_, state)| (state.idle_since, state.instance));
+        let excess = eligible.len().saturating_sub(CACHE_IDLE_LIMIT);
+        let mut probes = Vec::new();
+        for (i, (tool, state)) in eligible.into_iter().enumerate() {
+            if state
+                .cache_probe
+                .is_some_and(|(_, sent)| now.saturating_duration_since(sent) > CACHE_PROBE_TTL)
+            {
+                state.cache_probe = None;
+            }
+            if state.cache_probe.is_some()
+                || state.last_cache_probe.is_some_and(|sent| {
+                    now.saturating_duration_since(sent) < Duration::from_secs(2)
+                })
+            {
+                continue;
+            }
+            if i < excess
+                || now.saturating_duration_since(state.idle_since.unwrap()) >= CACHE_IDLE_TTL
+            {
+                let token = self.next_id.fetch_add(1, Ordering::Relaxed);
+                state.cache_probe = Some((token, now));
+                state.last_cache_probe = Some(now);
+                probes.push(CacheProbe {
+                    tool: *tool,
+                    instance: state.instance,
+                    token,
+                });
+            }
+        }
+        probes
+    }
+
+    /// The close callback only closes the exact native WebView, and never
+    /// calls back into this state lock. Reserve/use and evict are atomic
+    /// relative to each other; native view removal cannot race a shell open.
+    pub(crate) fn finish_cache_probe(
+        &self,
+        probe: CacheProbe,
+        result: &str,
+        active: &str,
+        now: Instant,
+        close: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let Some(state) = sessions.get_mut(&probe.tool) else {
+            return Ok(false);
+        };
+        if state.instance != probe.instance
+            || state.cache_probe.map(|(token, _)| token) != Some(probe.token)
+        {
+            return Ok(false);
+        }
+        let (_, sent) = state.cache_probe.take().unwrap();
+        if result == "protected" {
+            state.cache_protected = true;
+        }
+        if result != "clean"
+            || now.saturating_duration_since(sent) > CACHE_PROBE_TTL
+            || !Self::cache_eligible(probe.tool, state, active)
+        {
+            return Ok(false);
+        }
+        close()?;
+        sessions.remove(&probe.tool);
+        Ok(true)
     }
 
     pub fn update_bounds(&self, tool_id: ManagedToolId, bounds: ToolWebviewBounds) {
@@ -134,7 +284,9 @@ impl ToolWebviewManager {
 
     pub fn record_page_load(&self, tool_id: ManagedToolId) {
         let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
-        let state = sessions.entry(tool_id).or_default();
+        let Some(state) = sessions.get_mut(&tool_id) else {
+            return;
+        };
         state.page_loads = state.page_loads.saturating_add(1);
         if state.last_stress_cycles > 0 && state.page_loads > state.stress_expected_page_loads {
             state.last_stress_passed = Some(false);
@@ -143,7 +295,9 @@ impl ToolWebviewManager {
 
     pub fn report_session(&self, tool_id: ManagedToolId, report: ToolSessionReport) -> bool {
         let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
-        let state = sessions.entry(tool_id).or_default();
+        let Some(state) = sessions.get_mut(&tool_id) else {
+            return false;
+        };
 
         let same_session = state.session_id.as_deref() == Some(report.session_id.as_str());
         if state.renderer_status == ToolRendererStatus::Failed
@@ -197,6 +351,11 @@ impl ToolWebviewManager {
             now.saturating_duration_since(previous) < RENDERER_RETRY_WINDOW
         });
         state.last_renderer_exit = Some(now);
+        // A recovery may have replaced in-memory state. Keep the view until
+        // the user explicitly closes it; never infer a clean checkpoint.
+        state.cache_protected = true;
+        state.cache_probe = None;
+        state.cache_known = false;
         if repeated {
             state.renderer_status = ToolRendererStatus::Failed;
             state.recovery_attempt = None;
@@ -597,5 +756,129 @@ mod tests {
         assert_eq!(snapshot.page_loads, 0);
         assert_eq!(snapshot.session_id, None);
         assert!(snapshot.state_digest.is_empty());
+    }
+
+    fn cache_open(
+        manager: &ToolWebviewManager,
+        tool: ManagedToolId,
+        hidden: bool,
+        known: bool,
+    ) -> u64 {
+        let instance = manager.begin_open(tool, bounds());
+        manager.record_page_load(tool);
+        manager.report_session(tool, report("fixture", 1, "state"));
+        if known {
+            assert!(manager.register_cache_guard(tool, instance));
+        }
+        if hidden {
+            manager.mark_visible(tool, false);
+        }
+        instance
+    }
+
+    #[test]
+    fn cache_keeps_pinned_dirty_detached_active_unknown_and_recovering_views() {
+        use ManagedToolId::*;
+        let manager = ToolWebviewManager::default();
+        for tool in [
+            Json, QuickNote, Http, Calculator, Cron, Encode, Ua, Protobuf, Crypto, Timestamp,
+        ] {
+            cache_open(&manager, tool, true, true);
+        }
+        cache_open(&manager, Network, true, false);
+        manager.protect_cache(Http, None);
+        manager.mark_detached(Calculator);
+        let instance = manager.instance(Cron).unwrap();
+        manager.renderer_exited(Cron, instance, Instant::now());
+        let now = Instant::now() + CACHE_IDLE_TTL;
+        let probes = manager.cache_probes(now, "encode");
+        assert_eq!(probes.len(), 4);
+        for probe in probes {
+            assert!([Ua, Protobuf, Crypto, Timestamp].contains(&probe.tool));
+            assert!(
+                manager
+                    .finish_cache_probe(probe, "clean", "encode", now, || Ok(()))
+                    .unwrap()
+            );
+        }
+        for tool in [Json, QuickNote, Http, Calculator, Cron, Encode, Network] {
+            assert!(manager.snapshot(tool).exists);
+        }
+    }
+
+    #[test]
+    fn cache_caps_clean_idle_lru_and_rejects_busy_stale_forged_or_reactivated_probes() {
+        use ManagedToolId::*;
+        let manager = ToolWebviewManager::default();
+        for tool in [Ua, Encode, Protobuf, Crypto, Timestamp, Reformat] {
+            cache_open(&manager, tool, true, true);
+        }
+        let now = Instant::now();
+        let probes = manager.cache_probes(now, "home");
+        assert_eq!(probes.len(), 3);
+        assert_eq!(probes[0].tool, Ua);
+        let probe = probes[0];
+        assert!(
+            !manager
+                .finish_cache_probe(
+                    CacheProbe {
+                        instance: probe.instance + 99,
+                        ..probe
+                    },
+                    "clean",
+                    "home",
+                    now,
+                    || panic!("forged")
+                )
+                .unwrap()
+        );
+        assert!(
+            !manager
+                .finish_cache_probe(probe, "busy", "home", now, || panic!("busy"))
+                .unwrap()
+        );
+        let probe = probes[1];
+        assert_eq!(manager.reserve_cache_use(probe.tool), Some(probe.token));
+        assert!(
+            !manager
+                .finish_cache_probe(probe, "clean", "home", now, || panic!("reactivated"))
+                .unwrap()
+        );
+        let probe = probes[2];
+        assert!(
+            !manager
+                .finish_cache_probe(
+                    probe,
+                    "clean",
+                    "home",
+                    now + CACHE_PROBE_TTL + Duration::from_secs(1),
+                    || panic!("expired")
+                )
+                .unwrap()
+        );
+        assert!(manager.snapshot(probe.tool).exists);
+    }
+
+    #[test]
+    fn cache_reopens_a_fresh_instance_without_reusing_a_stale_probe() {
+        let manager = ToolWebviewManager::default();
+        let tool = ManagedToolId::Ua;
+        let instance = cache_open(&manager, tool, true, true);
+        let now = Instant::now() + CACHE_IDLE_TTL;
+        let probe = manager.cache_probes(now, "home")[0];
+        assert!(
+            manager
+                .finish_cache_probe(probe, "clean", "home", now, || Ok(()))
+                .unwrap()
+        );
+        assert!(!manager.snapshot(tool).exists);
+        let next = cache_open(&manager, tool, true, true);
+        assert_ne!(instance, next);
+        assert!(
+            !manager
+                .finish_cache_probe(probe, "clean", "home", now, || panic!("stale instance"))
+                .unwrap()
+        );
+        assert!(manager.snapshot(tool).exists);
     }
 }

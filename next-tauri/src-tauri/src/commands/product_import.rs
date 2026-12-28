@@ -3603,7 +3603,7 @@ mod tests {
             [&fingerprint],
         ).unwrap();
         connection.execute_batch(r#"
-            INSERT INTO t_msg_http VALUES (1, 'Catalog', 'GET', 'https://example.test/local',
+            INSERT INTO t_msg_http (id, msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies) VALUES (1, 'Catalog', 'GET', 'https://example.test/local',
                 '[]', '[]', '[]', '', 'text/plain', '', '', '', '', '');
             INSERT INTO t_next_favorite_folder VALUES (1, 'regex', 'Validation', '2025-06-01');
             INSERT INTO t_next_favorite (kind, folder_id, name, value, description, create_time, sort_order)
@@ -3659,7 +3659,7 @@ mod tests {
         assert_eq!(request.response_body, r#"{"id":1}"#);
         let history = repo.list_http_history("").unwrap();
         assert_eq!(history[0].request_id_value, Some(request.id));
-        assert_eq!(history[0].status, "201 Created");
+        assert_eq!(history[0].status, "201");
         assert_eq!(history[0].cost_time, 17);
         let regex = repo.list_named_favorites("regex", Some(1)).unwrap();
         assert_eq!(
@@ -4305,10 +4305,10 @@ mod tests {
         let repo = LocalDataRepository::open(target_path.clone()).unwrap();
         let conn = Connection::open(target_path).unwrap();
         conn.execute_batch(
-            "INSERT INTO t_msg_http VALUES
+            "INSERT INTO t_msg_http (id, msg_name, method, url, params, headers, cookies, body, body_type, create_time, modified_time, response_body, response_headers, response_cookies) VALUES
                (1, 'Status', 'GET', 'https://local.example/status', '[]', '[]', '[]',
                 '', 'text/plain', '2025-09-01 12:00:00', '2025-09-01 12:00:00', '', '', '');
-             INSERT INTO t_http_request_history VALUES
+             INSERT INTO t_http_request_history (id, request_id, title, method, url, params, headers, cookies, body, body_type, response_body, response_headers, response_cookies, status, cost_time, create_time, modified_time) VALUES
                (1, 1, 'Local history', 'GET', 'https://local.example/status', '[]', '[]', '[]',
                 '', 'text/plain', '', '', '', '200 OK', 2, '2025-09-01 12:00:00', '2025-09-01 12:00:00');",
         ).unwrap();
@@ -4379,10 +4379,10 @@ mod tests {
         // even when the source workspace clock predates the local workspace.
         assert_eq!(history[0].request_id_value, None);
         assert_eq!(history[1].request_id_value, Some(requests[1].id));
-        assert_eq!(history[1].status, "201 Created");
+        assert_eq!(history[1].status, "201");
         assert_eq!(history[1].cost_time, 12);
-        assert_eq!(history[1].response_cookies, "test=value");
-        assert_eq!(history[2].title, "Local history");
+        assert!(history[1].response_cookies.is_empty());
+        assert!(history[2].title.is_empty());
         assert_eq!(history[2].id, 1);
         assert_eq!(
             repo.product_import_status(&fingerprint).unwrap(),

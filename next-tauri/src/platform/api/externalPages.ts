@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import externalPages from '../contracts/externalPages.json'
 
 export type ExternalPageId = keyof typeof externalPages

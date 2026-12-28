@@ -1,7 +1,9 @@
 import { workspaceInvoke } from './dataWorkspace'
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { Channel } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type {
   HttpApi,
+  HttpProfile,
   HttpProgressEvent,
   HttpRequestHistory,
   HttpRequestSpec,
@@ -9,9 +11,10 @@ import type {
   SavedHttpRequest,
   SaveHttpRequestInput
 } from '../contracts/http'
+import { settingsApi } from './settingsApi'
 import { sqliteDate } from '../../features/host/hostProfileStore'
 import { sqliteContains } from '../../shared/sqliteLike'
-import { httpFailureCode, httpResponsePaneText, normalizeHttpDraft, prepareHttpExchange } from '../../features/http/httpTools'
+import { httpFailureCode, normalizeHttpDraft, prepareHttpExchange } from '../../features/http/httpTools'
 
 const browserControllers = new Map<string, AbortController>()
 const SAVED_KEY = 'mootool-next-tauri:http-saved:v2'
@@ -25,6 +28,10 @@ export function createHttpApi(
   createChannel: () => ProgressChannel = () => new Channel<HttpProgressEvent>()
 ): HttpApi {
   return {
+    listProfiles: () => invokeCommand<HttpProfile[]>('list_http_profiles'),
+    saveProfile: (profile) => invokeCommand<HttpProfile>('save_http_profile', { profile }),
+    setSecret: (profileId, name, value) => invokeCommand<HttpProfile>('set_http_profile_secret', { profileId, name, value }),
+    deleteProfile: (profileId) => invokeCommand<boolean>('delete_http_profile', { profileId }),
     execute: async (input, onProgress) => {
       const request = normalizeHttpDraft(input)
       const progress = createChannel()
@@ -45,8 +52,14 @@ function browserHttpApi(workspace = ''): HttpApi {
   const savedKey = workspace ? SAVED_KEY + ':' + workspace : SAVED_KEY
   const historyKey = workspace ? HISTORY_KEY + ':' + workspace : HISTORY_KEY
   return {
+    listProfiles: async () => [],
+    saveProfile: async () => { throw new Error('OS protected storage unavailable') },
+    setSecret: async () => { throw new Error('OS protected storage unavailable') },
+    deleteProfile: async () => { throw new Error('OS protected storage unavailable') },
     execute: async (input, onProgress) => {
       const request = normalizeHttpDraft(input)
+      const initialPrivacy = await browserPrivacy()
+      if (request.profileId || JSON.stringify(request).includes('{{')) throw new Error('HTTP environment references require the desktop client')
       const controller = new AbortController()
       browserControllers.set(request.requestId, controller)
       const timeout = window.setTimeout(() => controller.abort(new Error('TIMEOUT')), request.timeoutMs)
@@ -67,7 +80,7 @@ function browserHttpApi(workspace = ''): HttpApi {
           method: request.method,
           headers,
           body: prepared.body,
-          redirect: request.followRedirects ? 'follow' : 'manual',
+          redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer',
           signal: controller.signal
         })
         onProgress({ kind: 'headers', status: response.status })
@@ -106,9 +119,9 @@ function browserHttpApi(workspace = ''): HttpApi {
       }
       // Storage quota errors must not turn a completed exchange into a network failure.
       try {
-        recordBrowserHistory(request, result, historyKey)
+        if (!request.privateMode && initialPrivacy !== undefined && initialPrivacy === await browserPrivacy()) recordBrowserHistory(request, result, historyKey)
       } catch (error) {
-        console.warn('Unable to store HTTP history', error)
+        console.warn('Unable to store HTTP history')
       }
       return result
     },
@@ -118,30 +131,12 @@ function browserHttpApi(workspace = ''): HttpApi {
       return Boolean(controller)
     },
     listSaved: async (query = '') => filterSaved(readList<SavedHttpRequest>(savedKey), query),
-    save: async (input: SaveHttpRequestInput) => {
-      const item = normalizeHttpDraft(input)
-      const values = readList<SavedHttpRequest>(savedKey)
-      const { name } = item
-      const now = sqliteDate()
-      const index = item.id && item.id > 0
-        ? values.findIndex((value) => value.id === item.id)
-        : values.findIndex((value) => value.name === name)
-      const current = index >= 0 ? values[index] : undefined
-      const saved: SavedHttpRequest = {
-        ...item,
-        id: current?.id ?? nextSavedId(values, historyKey),
-        responseBody: item.responseBody ?? '',
-        responseHeaders: item.responseHeaders ?? '',
-        responseCookies: item.responseCookies ?? '',
-        createTime: current?.createTime ?? now,
-        modifiedTime: now
-      }
-      const next = index >= 0 ? values.map((value, valueIndex) => valueIndex === index ? saved : value) : [saved, ...values]
-      writeList(savedKey, next)
-      return saved
+    save: async (_input: SaveHttpRequestInput) => {
+      throw new Error('OS protected storage unavailable; no plaintext fallback')
+
     },
     deleteSaved: async (id) => deleteItem<SavedHttpRequest>(savedKey, id),
-    listHistory: async (query = '') => filterHistory(readList<HttpRequestHistory>(historyKey), query),
+    listHistory: async (query = '') => filterHistory(readList<HttpRequestHistory>(historyKey).map(metadataHistory), query),
     deleteHistory: async (id) => deleteItem<HttpRequestHistory>(historyKey, id),
     clearHistory: async () => {
       const count = readList<HttpRequestHistory>(historyKey).length
@@ -188,29 +183,37 @@ function browserFailure(request: HttpRequestSpec, statusText: string, started: n
 
 function recordBrowserHistory(request: HttpRequestSpec, result: HttpResponseData, historyKey: string): void {
   const values = readList<HttpRequestHistory>(historyKey)
+  const legacy = values.filter(item=>!item.metadataOnly)
+  const recent = values.filter(item=>item.metadataOnly).slice(-499)
   const now = sqliteDate()
-  writeList(historyKey, [...values, {
+  writeList(historyKey, [...legacy, ...recent, {
     id: nextId(values),
     requestIdValue: request.savedId ?? null,
-    title: request.name.trim(),
-    name: request.name.trim(),
+    title: '',
+    name: '',
     method: request.method,
-    url: request.url,
-    params: request.params,
-    headers: request.headers,
-    cookies: request.cookies,
-    body: request.body,
-    bodyType: request.bodyType,
-    responseBody: result.bodyText,
-    responseHeaders: httpResponsePaneText(result, 'headers', ''),
-    responseCookies: httpResponsePaneText(result, 'cookies', ''),
-    status: `${result.status} ${result.statusText ?? ''}`.trim(),
+    url: safeOrigin(request.url),
+    params: [], headers: [], cookies: [], body: '', bodyType: '', responseBody: '', responseHeaders: '', responseCookies: '',
+    status: safeStatus(result.status, result.statusText),
+    metadataOnly: true,
     costTime: result.durationMs,
     createTime: now,
     modifiedTime: now
-  }].sort((left, right) => left.id - right.id).slice(-500))
+  }].sort((left, right) => left.id - right.id))
 }
 
+export function safeOrigin(value:string):string {
+  try { const url = new URL(value.includes('://') ? value : 'http://' + value); return ['http:', 'https:'].includes(url.protocol) ? url.origin : '' } catch { return '' }
+}
+function metadataHistory(item:HttpRequestHistory):HttpRequestHistory {
+  return { ...item, title:'', name:'', url:safeOrigin(item.url), params:[], headers:[], cookies:[], body:'', bodyType:'', responseBody:'',responseHeaders:'',responseCookies:'',status:safeStatus(Number(item.status.split(/\s/)[0])||0,item.status.split(/\s/)[1]) }
+}
+function safeStatus(code:number,reason?:string):string {
+  return code===0 && reason && ['TIMEOUT','ABORTED','NETWORK','INVALID_REQUEST','RESPONSE_TOO_LARGE'].includes(reason)?`0 ${reason}`:String(code)
+}
+async function browserPrivacy():Promise<number|undefined> {
+  try { const settings = await settingsApi.get(); return (settings as unknown as { privacy?: { privateMode?: boolean } }).privacy?.privateMode === false ? settings.revision : undefined } catch { return undefined }
+}
 function prettyJson(value: string): string {
   try {
     return JSON.stringify(JSON.parse(value), null, 2)
@@ -221,11 +224,6 @@ function prettyJson(value: string): string {
 
 function nextId(values: Array<{ id: number }>): number {
   return values.reduce((highest, item) => Math.max(highest, item.id), 0) + 1
-}
-
-function nextSavedId(values: SavedHttpRequest[], historyKey: string): number {
-  const history = readList<HttpRequestHistory>(historyKey)
-  return history.reduce((next, item) => Math.max(next, (item.requestIdValue ?? 0) + 1), nextId(values))
 }
 
 function filterSaved(values: SavedHttpRequest[], query: string): SavedHttpRequest[] {

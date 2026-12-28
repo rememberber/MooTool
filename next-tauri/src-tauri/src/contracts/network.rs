@@ -43,6 +43,12 @@ pub struct HttpRequestSpec {
     pub follow_redirects: bool,
     #[serde(default)]
     pub saved_id: Option<i64>,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub folder: String,
+    #[serde(default)]
+    pub private_mode: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -71,6 +77,10 @@ pub struct HttpResponseData {
 pub struct SaveHttpRequestInput {
     #[serde(default)]
     pub id: Option<i64>,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub folder: String,
     pub name: String,
     pub method: String,
     pub url: String,
@@ -95,6 +105,10 @@ pub struct SaveHttpRequestInput {
 #[serde(rename_all = "camelCase")]
 pub struct SavedHttpRequest {
     pub id: i64,
+    #[serde(default)]
+    pub locked: bool,
+    pub profile_id: Option<String>,
+    pub folder: String,
     pub name: String,
     pub method: String,
     pub url: String,

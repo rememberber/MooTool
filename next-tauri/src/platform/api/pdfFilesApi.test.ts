@@ -95,6 +95,20 @@ describe('PDF files API adapter', () => {
     ])
   })
 
+  it('requests a single authorized source and never-overwriting new copy, and closes an oversized source before reading', async () => {
+    const invoke = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(null).mockResolvedValueOnce({ rid: 4, size: 1024 }).mockResolvedValueOnce(undefined)
+    const api = createPdfFilesApi(invoke)
+    await api.chooseSources!(true)
+    await api.begin(['organized.pdf'], undefined, true)
+    await expect(api.readSource!('/docs/oversize.pdf', new AbortController().signal, 512)).rejects.toThrow('size limit')
+    expect(invoke.mock.calls).toEqual([
+      ['choose_pdf_sources', { single: true }],
+      ['begin_pdf_export', { names: ['organized.pdf'], newCopy: true }],
+      ['open_pdf_source', { path: '/docs/oversize.pdf' }],
+      ['close_pdf_source', { rid: 4 }]
+    ])
+  })
+
   it('delegates output actions to the native export manager', async () => {
     const invoke = vi.fn().mockResolvedValue(undefined)
     const api = createPdfFilesApi(invoke)

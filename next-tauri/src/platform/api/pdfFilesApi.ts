@@ -1,4 +1,5 @@
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { Channel } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { NativePdfSource, PdfFilesApi, PdfSaveProgress } from '../contracts/pdfFiles'
 
 interface NativePdfExportPlan { sessionId: string; targetPaths: string[] }
@@ -14,12 +15,13 @@ export function createPdfFilesApi(
   createChannel: () => SaveChannel = () => new Channel<PdfSaveProgress>()
 ): PdfFilesApi {
   return {
-    chooseSources: () => call<NativePdfSource[]>('choose_pdf_sources'),
-    readSource: async (path, signal) => {
+    chooseSources: (single) => call<NativePdfSource[]>('choose_pdf_sources', ...(single ? [{ single: true }] : [])),
+    readSource: async (path, signal, maxBytes) => {
       signal.throwIfAborted()
       const { rid, size } = await call<{ rid: number; size: number }>('open_pdf_source', { path })
       try {
         signal.throwIfAborted()
+        if (maxBytes !== undefined && size > maxBytes) throw new Error('Selected PDF exceeds the preview size limit')
         const bytes = new Uint8Array(size)
         for (let offset = 0; offset < size; offset += CHUNK_BYTES) {
           const raw = await call<ArrayBuffer | number[]>('read_pdf_source', { rid })
@@ -34,8 +36,8 @@ export function createPdfFilesApi(
       }
     },
     actOnOutput: (path, action) => call('act_on_pdf_output', { path, action }),
-    begin: async (names, splitSources) => {
-      const plan = await call<NativePdfExportPlan | null>('begin_pdf_export', splitSources ? { names, splitSources } : { names })
+    begin: async (names, splitSources, newCopy) => {
+      const plan = await call<NativePdfExportPlan | null>('begin_pdf_export', { names, ...(splitSources ? { splitSources } : {}), ...(newCopy ? { newCopy: true } : {}) })
       if (!plan) return null
       let closed = false
       return {

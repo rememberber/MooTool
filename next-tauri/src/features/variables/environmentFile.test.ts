@@ -39,23 +39,9 @@ OTHER="value"
     expect(mergeProcessEntries(inherited, user, system, ['PATH'], false)).toHaveLength(2)
   })
 
-  it('exports the four Electron sections in order', () => {
-    expect(formatEnvironment({
-      user: [{ key: 'A', value: '1' }],
-      system: [],
-      environment: [{ key: 'PATH', value: '/bin' }],
-      runtime: [{ key: 'process.platform', value: 'darwin' }]
-    })).toBe([
-      '------------Persistent user environment---------------',
-      'A=1',
-      '',
-      '------------Persistent system environment---------------',
-      '',
-      '------------Current process environment---------------',
-      'PATH=/bin',
-      '',
-      '------------Electron runtime---------------',
-      'process.platform=darwin'
-    ].join('\n'))
+  it('exports only scoped rows with values redacted unless explicitly requested', () => {
+    const rows = [{ key: 'SYNTHETIC', value: 'secret-value' }]
+    expect(formatEnvironment(rows)).toBe('SYNTHETIC=[REDACTED]')
+    expect(formatEnvironment(rows, true)).toBe('SYNTHETIC=secret-value')
   })
 })

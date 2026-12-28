@@ -1,3 +1,4 @@
+import { usePrivateLocalDraft } from '../usePrivateLocalDraft'
 import { listen } from '@tauri-apps/api/event'
 import { AlignCenter, AlignLeft, Maximize2, Minimize2, Sparkles, Sun } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -68,9 +69,7 @@ function MessageBoard({ active }: { active: boolean }) {
     messageHash: contentFingerprint(message), theme, alignment, size, presenting
   }), `${theme} · ${alignment} · ${message.length}/${maximumMessageLength}`)
 
-  useEffect(() => {
-    window.localStorage.setItem(storageKey, JSON.stringify(preferences))
-  }, [preferences])
+  usePrivateLocalDraft(storageKey, preferences)
 
   useLayoutEffect(() => {
     const frame = frameRef.current

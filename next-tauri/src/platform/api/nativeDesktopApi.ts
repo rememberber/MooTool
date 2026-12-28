@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type {
   DisplaySleepStatus,
   NativeDesktopApi,

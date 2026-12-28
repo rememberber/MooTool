@@ -1,4 +1,4 @@
-import { ArrowLeft, Copy, FileInput, History, Save, Search, Star, WandSparkles, CircleX } from 'lucide-react'
+import { ArrowLeft, Copy, FileInput, History, ListPlus, Save, Search, Star, WandSparkles, CircleX } from 'lucide-react'
 import { Fragment, lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { homeTool, navigationToolCatalog, productToolCatalog, searchTools, type ToolDestination, type ToolId } from '../../app/toolCatalog'
@@ -10,6 +10,8 @@ import { userFilesApi } from '../../platform/api/userFilesApi'
 import { useSettings } from '../settings/SettingsProvider'
 import { commandActions, runCommandAction, searchCommandActions, type CommandAction, type CommandActionMatch } from './commandActions'
 import { commandPaletteMessages } from './commandPaletteMessages'
+import { CommandRecipePanel } from './CommandRecipePanel'
+import type { ProcessingRecipe } from '../../platform/contracts/commandPalette'
 import {
   commandFileExtensions,
   commandImportTarget,
@@ -38,6 +40,7 @@ type PaletteMessageKey = LocalizedMessageKey<typeof commandPaletteMessages>
 type Result =
   | { kind: 'tool'; id: ToolId; label: string; detail: string; destination?: ToolDestination; section?: 'tools' | 'favorites' }
   | { kind: 'action'; match: CommandActionMatch; label: string; detail: string; section?: CommandSection }
+  | { kind: 'recipe'; recipe: ProcessingRecipe; label: string; detail: string; section: 'recipes' }
 
 const CommandPreview = lazy(() => import('./CommandPreview'))
 
@@ -56,6 +59,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const preferences = settings.commandPalette ?? defaultCommandPaletteState
+  const [recipe, setRecipe] = useState<ProcessingRecipe | 'new' | null>(null)
   const [preview, setPreview] = useState<{ actionId: CommandActionId; title: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -73,6 +77,10 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
       kind: 'tool', id, label, destination,
       detail: destination ? (id === 'encode' ? destination.toUpperCase() : destination) : group ? groupTitle(group) : ''
     }))
+    const normalized = query.trim().toLocaleLowerCase()
+    const recipes: Array<Extract<Result, { kind: 'recipe' }>> = (preferences.recipes ?? [])
+      .filter(recipe => !normalized || recipe.name.toLocaleLowerCase().includes(normalized) || recipe.steps.some(step => step.operation.includes(normalized)))
+      .map(recipe => ({ kind: 'recipe', recipe, label: recipe.name, detail: t('recipe.steps', { count: recipe.steps.length }), section: 'recipes' }))
     const actions = searchCommandActions(query, (action) => t(action.titleKey))
     if (!query.trim()) {
       const ordered = orderedCommandActions(preferences).map(item => actionResult(commandActions.find(action => action.id === item.actionId)!, t, item.section))
@@ -83,12 +91,13 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
       return [
         ...ordered.filter(item => item.section === 'pinned'),
         ...favoriteTools,
+        ...recipes,
         ...ordered.filter(item => item.section !== 'pinned'),
         ...tools.filter(tool => !favorites.includes(tool.id)).map(tool => ({ ...tool, section: 'tools' as const }))
       ]
     }
     if (actions.some((match) => match.argument !== undefined)) return actions.map((match) => actionResult(match.action, t, undefined, match.argument))
-    return [...tools, ...actions.map((match) => actionResult(match.action, t))]
+    return [...recipes, ...tools, ...actions.map((match) => actionResult(match.action, t))]
   }, [favorites, groupTitle, open, preferences, query, t, toolTitle])
 
   useLayoutEffect(() => {
@@ -99,6 +108,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     setQuery('')
     setSelectedIndex(0)
     setPreview(null)
+    setRecipe(null)
     setError('')
     setCopied(false)
     setSaved('')
@@ -124,12 +134,12 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
   }, [results])
 
   useLayoutEffect(() => {
-    if (open && focusReady) (preview ? copyRef.current : inputRef.current)?.focus({ preventScroll: true })
-  }, [open, preview, focusReady])
+    if (open && focusReady && !recipe) (preview ? copyRef.current : inputRef.current)?.focus({ preventScroll: true })
+  }, [open, preview, focusReady, recipe])
 
   useEffect(() => {
-    if (open && !preview) dialogRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [open, preview, selectedIndex, results])
+    if (open && !preview && !recipe) dialogRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [open, preview, recipe, selectedIndex, results])
 
   useEffect(() => {
     if (!open || !actionRequest || handledRequest.current === actionRequest.sequence) return
@@ -142,15 +152,15 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
   if (!open) return null
 
   const selected = results[selectedIndex]
-  const selectedActionId = preview?.actionId ?? (selected?.kind === 'action' ? selected.match.action.id : null)
-  const selectedTool = !preview && selected?.kind === 'tool' && productToolCatalog.some(tool => tool.id === selected.id) ? selected : null
+  const selectedActionId = recipe ? null : preview?.actionId ?? (selected?.kind === 'action' ? selected.match.action.id : null)
+  const selectedTool = !preview && !recipe && selected?.kind === 'tool' && productToolCatalog.some(tool => tool.id === selected.id) ? selected : null
   const favorite = !!selectedTool && favorites.includes(selectedTool.id)
   const pinned = selectedActionId !== null && preferences.pinnedActionIds.includes(selectedActionId)
 
   async function applyPreference(operation: CommandPaletteOperation): Promise<void> {
     requestedSelection.current = operation.type === 'clear-recent'
       ? selected && resultId(selected)
-      : actionResultId(operation.actionId)
+      : 'actionId' in operation ? actionResultId(operation.actionId) : undefined
     try {
       await updateCommandPalette(operation)
       setPreferenceError('')
@@ -195,6 +205,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
       setSelectedIndex(Math.max(0, index))
     }
     setPreview(null)
+    setRecipe(null)
     setError('')
     setCopied(false)
     setSaved('')
@@ -221,6 +232,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     const request = beginRequest(replace)
     if (request === undefined) return
     if (replace) {
+      setRecipe(null)
       requestedSelection.current = actionResultId(match.action.id)
       setQuery(match.action.aliases[0])
       setPreview(null)
@@ -294,7 +306,8 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     if (result.kind === 'tool') {
       onOpenTool(result.id, result.destination)
       closePalette()
-    } else void chooseAction(result.match)
+    } else if (result.kind === 'recipe') { invalidate(); setRecipe(result.recipe); setError('') }
+    else void chooseAction(result.match)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>): void {
@@ -309,10 +322,10 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     } else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      if (preview) back()
+      if (preview || recipe) back()
       else closePalette()
     } else if (event.key === 'Tab') {
-      const controls = dialogRef.current?.querySelectorAll<HTMLElement>('input, select:not(:disabled), button:not(:disabled):not([tabindex="-1"]), .cm-content[tabindex="0"]')
+      const controls = dialogRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled):not([tabindex="-1"]), .cm-content[tabindex="0"]')
       const first = controls?.[0]
       const last = controls?.[controls.length - 1]
       if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
@@ -323,7 +336,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
     } else if (event.key === 'Enter' && event.target === copyRef.current) {
       event.preventDefault()
       if (!event.repeat) void copyResult()
-    } else if (!preview && event.target === inputRef.current) {
+    } else if (!preview && !recipe && event.target === inputRef.current) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
         const offset = event.key === 'ArrowDown' ? 1 : -1
@@ -340,8 +353,8 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
       <section ref={dialogRef} className="command-palette" role="dialog" aria-modal="true" aria-label={t('title')} aria-busy={busy}
         onKeyDown={handleKeyDown} onMouseDown={(event) => event.stopPropagation()}>
         <div className="command-palette__search">
-          {preview ? <button className="icon-ghost" type="button" aria-label={t('back')} onClick={back}><ArrowLeft /></button> : <Search aria-hidden="true" />}
-          {preview ? <strong>{preview.title}</strong> : (
+          {preview || recipe ? <button className="icon-ghost" type="button" aria-label={t('back')} onClick={back}><ArrowLeft /></button> : <Search aria-hidden="true" />}
+          {recipe ? <strong>{t('recipe.title')}</strong> : preview ? <strong>{preview.title}</strong> : (
             <input
               ref={inputRef}
               value={query}
@@ -359,10 +372,11 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
               }}
             />
           )}
-          {!preview && <button className="icon-ghost" type="button" aria-label={shell('shell.history')} title={shell('shell.history')} onClick={() => { invalidate(); onOpenHistory() }}><History /></button>}
+          {!preview && !recipe && <button className="icon-ghost" type="button" aria-label={t('recipe.new')} title={t('recipe.new')} onClick={() => { invalidate(); setRecipe('new'); setError('') }}><ListPlus /></button>}
+          {!preview && !recipe && <button className="icon-ghost" type="button" aria-label={shell('shell.history')} title={shell('shell.history')} onClick={() => { invalidate(); onOpenHistory() }}><History /></button>}
           <button className="icon-ghost" type="button" aria-label={t('close')} onClick={closePalette}><CircleX /></button>
         </div>
-        {preview ? (
+        {recipe ? <CommandRecipePanel key={recipe === 'new' ? 'new' : recipe.id} recipe={recipe === 'new' ? undefined : recipe} onDeleted={back} /> : preview ? (
           <div className="command-palette__preview">
             <Suspense fallback={<div className="command-palette__code" aria-busy="true" />}>
               <CommandPreview ariaLabel={t('preview')} value={preview.text} format={commandOutputFormat(preview.actionId)} />
@@ -395,7 +409,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
                     type="button"
                     role="option"
                     data-command-kind={result.kind}
-                    data-command-id={result.kind === 'tool' ? result.id : result.match.action.id}
+                    data-command-id={result.kind === 'tool' ? result.id : result.kind === 'recipe' ? result.recipe.id : result.match.action.id}
                     tabIndex={-1}
                     aria-selected={index === selectedIndex}
                     onMouseEnter={() => setSelectedIndex(index)}
@@ -403,14 +417,14 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
                   >
                     <Icon aria-hidden="true" />
                     <span className="command-result__label"><span>{result.label}</span><small>{result.detail}</small></span>
-                    <small>{(result.kind === 'action' ? preferences.pinnedActionIds.includes(result.match.action.id) : favorites.includes(result.id)) ? <Star aria-label={t('pinned')} /> : t(result.kind === 'action' ? 'action' : 'tool')}</small>
+                    <small>{(result.kind === 'action' ? preferences.pinnedActionIds.includes(result.match.action.id) : result.kind === 'tool' && favorites.includes(result.id)) ? <Star aria-label={t('pinned')} /> : t(result.kind === 'action' ? 'action' : result.kind === 'recipe' ? 'recipe.title' : 'tool')}</small>
                   </button>
                 </Fragment>
               )
             })}
           </div>
         )}
-        {(selectedTool || selectedActionId || preferences.recentActionIds.length > 0) && (
+        {!recipe && (selectedTool || selectedActionId || preferences.recentActionIds.length > 0) && (
           <div className="command-palette__preferences">
             {(selectedTool || selectedActionId) && <button className="tool-dialog-command" type="button" aria-pressed={favorite || pinned} aria-disabled={preferenceBusy || busy} onClick={pinSelected}>
               <Star fill={favorite || pinned ? 'currentColor' : 'none'} />
@@ -426,7 +440,7 @@ export function CommandPalette({ open, focusReady, actionRequest = null, onClose
         )}
         {error && <p className="command-palette__error" role="alert">{error}</p>}
         {preferenceError && <p className="command-palette__error" role="alert">{preferenceError}</p>}
-        <footer className="command-palette__hint" role="status">{busy ? t('busy') : t(preview ? 'previewHint' : 'hint', { mod })}</footer>
+        <footer className="command-palette__hint" role="status">{busy ? t('busy') : t(recipe ? 'recipe.footer' : preview ? 'previewHint' : 'hint', { mod })}</footer>
       </section>
     </div>,
     document.body
@@ -448,7 +462,7 @@ function actionResultId(id: CommandActionId): string {
 }
 
 function resultId(result: Result): string {
-  return result.kind === 'tool' ? `command-result-${result.id}` : actionResultId(result.match.action.id)
+  return result.kind === 'tool' ? `command-result-${result.id}` : result.kind === 'recipe' ? `command-result-recipe-${result.recipe.id}` : actionResultId(result.match.action.id)
 }
 
 function toolIcon(id: ToolId) {

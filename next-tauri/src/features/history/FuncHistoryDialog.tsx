@@ -1,5 +1,6 @@
+import { cryptoHistoryAllowed } from '../../platform/api/privacy'
 import { useSettings } from '../settings/SettingsProvider'
-import { Copy, Search, Trash2 } from 'lucide-react'
+import { Copy, Eye, EyeOff, Search, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocalizedMessages } from '../../app/localizedMessages'
 import { useWorkspaceData } from '../settings/useWorkspaceData'
@@ -40,6 +41,16 @@ function HistoryWindow({ funcType, onClose, onApply, query, setQuery }: HistoryP
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [feedback, setFeedback] = useState<Feedback>()
   const busy = loading || mutating
+  const [revealed, setRevealed] = useState<number | null>(null)
+  useEffect(() => { setRevealed(null) }, [funcType, query, revision])
+  useEffect(() => {
+    if (revealed === null) return
+    const hide = () => setRevealed(null)
+    const timer = window.setTimeout(hide, 30_000)
+    window.addEventListener('blur', hide)
+    return () => { window.clearTimeout(timer); window.removeEventListener('blur', hide) }
+  }, [revealed])
+
 
   useEffect(() => {
     let disposed = false
@@ -106,29 +117,33 @@ function HistoryWindow({ funcType, onClose, onApply, query, setQuery }: HistoryP
         <input data-dialog-initial-focus aria-label={t('search')} value={query} placeholder={t('search')} onChange={(event) => {
           setLoading(true)
           setFeedback(undefined)
+          setRevealed(null)
           setQuery(event.currentTarget.value)
         }} />
       </div>
       <div className="func-history-list" aria-busy={busy}>
         {records.length === 0 ? (
           <div className="func-history-empty">{loading ? t('loading') : t('empty')}</div>
-        ) : records.map((record) => (
-          <article className="func-history-item" key={record.id}>
-            <button className="func-history-item__main" type="button" disabled={busy} onClick={() => {
+        ) : records.map((record) => {
+          const sensitive = !cryptoHistoryAllowed(record.funcType, record.extraData)
+          const hidden = sensitive && revealed !== record.id
+          return <article className="func-history-item" key={record.id}>
+            <button className="func-history-item__main" type="button" disabled={busy || hidden} onClick={() => {
               onApply(record)
               onClose()
             }}>
-              <strong>{record.summary}</strong>
+              <strong>{hidden ? t('legacyHidden') : record.summary}</strong>
               <time dateTime={record.createTime.replace(' ', 'T')}>{new Date(record.createTime.replace(' ', 'T')).toLocaleString(locale)}</time>
-              <span className="func-history-item__preview">{record.outputText || record.inputText}</span>
+              <span className="func-history-item__preview">{hidden ? '••••••••' : record.outputText || record.inputText}</span>
             </button>
             <div className="func-history-item__actions">
-              <button className="tool-dialog-icon" type="button" disabled={busy} aria-label={t('copyInput')} title={t('copyInput')} onClick={() => void copy(record.inputText)}><Copy size={14} /></button>
-              <button className="tool-dialog-icon" type="button" disabled={busy} aria-label={t('copyOutput')} title={t('copyOutput')} onClick={() => void copy(record.outputText)}><Copy size={14} /></button>
+              {sensitive && <button className="tool-dialog-icon" type="button" aria-label={t(hidden ? 'reveal' : 'hide')} onClick={() => setRevealed(hidden ? record.id : null)}>{hidden ? <Eye size={14} /> : <EyeOff size={14} />}</button>}
+              <button className="tool-dialog-icon" type="button" disabled={busy || hidden} aria-label={t('copyInput')} title={t('copyInput')} onClick={() => void copy(record.inputText)}><Copy size={14} /></button>
+              <button className="tool-dialog-icon" type="button" disabled={busy || hidden} aria-label={t('copyOutput')} title={t('copyOutput')} onClick={() => void copy(record.outputText)}><Copy size={14} /></button>
               <button className="tool-dialog-icon" type="button" disabled={busy} aria-label={t('delete')} title={t('delete')} onClick={() => void mutate(() => localDataApi.deleteFuncHistory(record.id))}><Trash2 size={14} /></button>
             </div>
           </article>
-        ))}
+        })}
       </div>
       {feedback?.kind === 'error' && <p className="func-history-error" role="alert">{feedback.message}</p>}
       {feedback?.kind === 'copied' && <p className="func-history-copy-notice" role="status">{t('copied')}</p>}

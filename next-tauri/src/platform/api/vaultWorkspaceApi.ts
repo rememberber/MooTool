@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 
 // Native commands infer the vault kind from the caller and validate the root.
 // Keep the local selection usable if the vault was switched or the file moved.

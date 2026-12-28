@@ -91,8 +91,16 @@ export function useToolWebviewSession({
     void (opening.current ?? api.getSnapshot()).then(async (current) => {
       if (cancelled) return
       let next = current
-      if (active && !current.exists && autoOpen) {
+      if (active && autoOpen) {
+        // Atomically claim the native view before reading/updating its bounds;
+        // a cache retirement racing the preceding read causes a fresh open.
         next = await open()
+        if (cancelled) return
+        if (next.placement === 'docked') {
+          next = await api.updateBounds(readBounds())
+          if (cancelled) return
+          next = await setVisible(true)
+        }
       } else if (current.exists && current.placement === 'docked') {
         if (active) {
           next = await api.updateBounds(readBounds())

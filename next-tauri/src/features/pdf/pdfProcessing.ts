@@ -1,15 +1,17 @@
+import type { OrganizedPage } from './pageOrganization'
 import { PdfPageRangeError, type PdfSplitRule } from './pageRanges'
 
 export type PdfSelection = { pageRange: string; split?: { rule: PdfSplitRule; customRule: string } }
 export type PdfRequest =
   | { kind: 'inspect'; bytes: ArrayBuffer }
   | { kind: 'append'; bytes: ArrayBuffer; selection: PdfSelection }
+  | { kind: 'organize'; bytes: ArrayBuffer; plan: OrganizedPage[] }
   | { kind: 'save' }
 
-type PdfResult = { inspect: number; append: number; save: ArrayBuffer }
+type PdfResult = { inspect: number; append: number; save: ArrayBuffer; organize: ArrayBuffer }
 export type PdfResponse =
   | { kind: 'inspect' | 'append'; value: number }
-  | { kind: 'save'; value: ArrayBuffer }
+  | { kind: 'save' | 'organize'; value: ArrayBuffer }
   | { kind: 'error'; message: string; rangeError?: { code: PdfPageRangeError['code']; values: PdfPageRangeError['values'] } }
 
 export class PdfProcessor {

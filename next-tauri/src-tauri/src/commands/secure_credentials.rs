@@ -159,7 +159,7 @@ fn store_secret(account: &str, secret: &str) -> Result<ProxyCredentialStatus, St
     })
 }
 
-fn credential_entry(account: &str) -> Result<Entry, String> {
+pub(super) fn credential_entry(account: &str) -> Result<Entry, String> {
     Entry::new(CREDENTIAL_SERVICE, account)
         .map_err(|error| format!("OS credential store is unavailable: {error}"))
 }

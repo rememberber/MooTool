@@ -344,6 +344,7 @@ export function CryptoSurface() {
   }
 
   function rememberCrypto(summary: string, inputText: string, outputText: string, extraData: string): void {
+    if (extraData !== 'random|uuid' && extraData !== 'digest|file') return
     if (!inputText.trim() && !outputText.trim()) return
     void localDataApi.saveFuncHistory({ funcType: 'crypto', summary, inputText, outputText, extraData }).catch(() => undefined)
   }

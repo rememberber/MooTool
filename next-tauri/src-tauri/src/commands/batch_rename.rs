@@ -6,6 +6,7 @@ use std::{
     sync::{Mutex, TryLockError},
 };
 
+use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview};
@@ -16,6 +17,9 @@ use crate::{contracts::tool_webview::ManagedToolId, state::ToolWebviewManager};
 
 const STATUS_CHANGED: &str = "mootool://batch-rename-status-changed";
 const JOURNAL_LIMIT: u64 = 2_000_000;
+const PRESET_LIMIT: usize = 30;
+const PRESET_FILE_LIMIT: u64 = 128 * 1024;
+const REGEX_OUTPUT_LIMIT: usize = 4096;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,7 +65,8 @@ pub struct RenameResult {
     pub status: RenameStatus,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Options {
     find: String,
     replacement: String,
@@ -69,10 +74,18 @@ struct Options {
     suffix: String,
     case_sensitive: bool,
     preserve_extension: bool,
+    regex: bool,
+    replace_all: bool,
     numbering: bool,
     start: i64,
     width: usize,
     separator: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RenamePreset {
+    pub name: String,
+    pub options: Value,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -188,6 +201,7 @@ impl BatchRenameService {
         if self.status()?.recovery_required {
             return fail("recovery");
         }
+        self.plans.retain(|_, plan| plan.owner != owner);
         let ids = ids.as_array().ok_or_else(|| coded("selection"))?;
         if ids.is_empty()
             || ids.len() > 500
@@ -196,6 +210,7 @@ impl BatchRenameService {
             return fail("selection");
         }
         let options = normalize_options(input)?;
+        let regex = compile_regex(&options)?;
         let selection = self
             .selections
             .get(&owner)
@@ -215,7 +230,7 @@ impl BatchRenameService {
         let mut target_keys: HashMap<String, Vec<usize>> = HashMap::new();
         let mut identities: HashMap<String, Vec<usize>> = HashMap::new();
         for (index, file) in files.iter().enumerate() {
-            let new_name = rename_candidate(&file.name, &options, index);
+            let new_name = rename_candidate(&file.name, &options, regex.as_ref(), index)?;
             let mut row = RenameRow {
                 id: file.id.clone(),
                 name: file.name.clone(),
@@ -330,6 +345,7 @@ impl BatchRenameService {
             return fail("preview");
         }
         let moves = plan.moves.clone();
+        self.plans.remove(token);
         self.preflight(&moves)?;
         let previous = self.read_journal()?;
         if previous
@@ -338,7 +354,6 @@ impl BatchRenameService {
         {
             return fail("recovery");
         }
-        self.plans.remove(token);
         let journal = Journal {
             version: 1,
             phase: "pending".into(),
@@ -559,6 +574,98 @@ impl BatchRenameService {
         self.plans.clear();
     }
 
+    fn presets_path(&self) -> PathBuf {
+        self.journal_path
+            .with_file_name("batch-rename-presets.json")
+    }
+
+    fn presets(&self) -> Result<Vec<RenamePreset>, String> {
+        let path = self.presets_path();
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(_) => return fail("presetFile"),
+        };
+        if !metadata.is_file()
+            || metadata.file_type().is_symlink()
+            || metadata.len() > PRESET_FILE_LIMIT
+        {
+            return fail("presetFile");
+        }
+        let bytes = fs::read(path).map_err(|_| coded("presetFile"))?;
+        if bytes.len() as u64 > PRESET_FILE_LIMIT {
+            return fail("presetFile");
+        }
+        let stored: Vec<RenamePreset> =
+            serde_json::from_slice(&bytes).map_err(|_| coded("presetFile"))?;
+        if stored.len() > PRESET_LIMIT {
+            return fail("presetFile");
+        }
+        let mut seen = HashSet::new();
+        stored
+            .into_iter()
+            .map(|preset| {
+                let preset = validated_preset(&preset.name, &preset.options)?;
+                if !seen.insert(rename_name_key(&preset.name)) {
+                    return fail("presetFile");
+                }
+                Ok(preset)
+            })
+            .collect()
+    }
+
+    fn write_presets(&self, presets: &[RenamePreset]) -> Result<(), String> {
+        let path = self.presets_path();
+        let parent = path.parent().ok_or_else(|| coded("presetFile"))?;
+        fs::create_dir_all(parent).map_err(|_| coded("presetFile"))?;
+        let bytes = serde_json::to_vec(presets).map_err(|_| coded("presetFile"))?;
+        if bytes.len() as u64 > PRESET_FILE_LIMIT {
+            return fail("presetLimit");
+        }
+        let mut temporary =
+            tempfile::NamedTempFile::new_in(parent).map_err(|_| coded("presetFile"))?;
+        std::io::Write::write_all(&mut temporary, &bytes).map_err(|_| coded("presetFile"))?;
+        temporary
+            .as_file()
+            .sync_all()
+            .map_err(|_| coded("presetFile"))?;
+        temporary.persist(path).map_err(|_| coded("presetFile"))?;
+        Ok(())
+    }
+
+    fn save_preset(
+        &self,
+        name: &str,
+        options: &Value,
+        overwrite: bool,
+    ) -> Result<Vec<RenamePreset>, String> {
+        let preset = validated_preset(name, options)?;
+        let mut presets = self.presets()?;
+        if let Some(index) = presets
+            .iter()
+            .position(|item| rename_name_key(&item.name) == rename_name_key(&preset.name))
+        {
+            if !overwrite {
+                return fail("presetExists");
+            }
+            presets[index] = preset;
+        } else {
+            if presets.len() >= PRESET_LIMIT {
+                return fail("presetLimit");
+            }
+            presets.push(preset);
+        }
+        self.write_presets(&presets)?;
+        Ok(presets)
+    }
+
+    fn delete_preset(&self, name: &str) -> Result<Vec<RenamePreset>, String> {
+        let mut presets = self.presets()?;
+        presets.retain(|preset| preset.name != name);
+        self.write_presets(&presets)?;
+        Ok(presets)
+    }
+
     fn save_journal(&self, journal: &Journal) -> Result<(), String> {
         let parent = self.journal_path.parent().ok_or_else(|| coded("journal"))?;
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -712,6 +819,35 @@ pub async fn undo_batch_rename(caller: Webview) -> Result<RenameResult, String> 
 #[tauri::command]
 pub async fn get_batch_rename_status(caller: Webview) -> Result<RenameStatus, String> {
     with_service(caller, Access::Status, |service, _| service.status()).await
+}
+
+#[tauri::command]
+pub async fn get_batch_rename_presets(caller: Webview) -> Result<Vec<RenamePreset>, String> {
+    with_service(caller, Access::Status, |service, _| service.presets()).await
+}
+
+#[tauri::command]
+pub async fn save_batch_rename_preset(
+    caller: Webview,
+    name: String,
+    options: Value,
+    overwrite: bool,
+) -> Result<Vec<RenamePreset>, String> {
+    with_service(caller, Access::Modify, move |service, _| {
+        service.save_preset(&name, &options, overwrite)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_batch_rename_preset(
+    caller: Webview,
+    name: String,
+) -> Result<Vec<RenamePreset>, String> {
+    with_service(caller, Access::Modify, move |service, _| {
+        service.delete_preset(&name)
+    })
+    .await
 }
 
 async fn change_files(
@@ -979,6 +1115,11 @@ fn normalize_options(value: &Value) -> Result<Options, String> {
             return fail("options");
         }
     }
+    for key in ["regex", "replaceAll"] {
+        if source.get(key).is_some_and(|item| !item.is_boolean()) {
+            return fail("options");
+        }
+    }
     let start = source
         .get("start")
         .and_then(Value::as_i64)
@@ -997,6 +1138,14 @@ fn normalize_options(value: &Value) -> Result<Options, String> {
         suffix: source["suffix"].as_str().unwrap().into(),
         case_sensitive: source["caseSensitive"].as_bool().unwrap(),
         preserve_extension: source["preserveExtension"].as_bool().unwrap(),
+        regex: source
+            .get("regex")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        replace_all: source
+            .get("replaceAll")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
         numbering: source["numbering"].as_bool().unwrap(),
         start,
         width: width as usize,
@@ -1004,7 +1153,120 @@ fn normalize_options(value: &Value) -> Result<Options, String> {
     })
 }
 
-fn rename_candidate(name: &str, options: &Options, index: usize) -> String {
+fn validated_preset(name: &str, input: &Value) -> Result<RenamePreset, String> {
+    let name = name.trim();
+    if name.is_empty() || name.encode_utf16().count() > 64 || name.chars().any(char::is_control) {
+        return fail("presetName");
+    }
+    let options = normalize_options(input)?;
+    let _ = compile_regex(&options)?;
+    Ok(RenamePreset {
+        name: name.into(),
+        options: serde_json::to_value(options).map_err(|_| coded("options"))?,
+    })
+}
+
+// Rust regex avoids catastrophic backtracking. The compiler limits program
+// size and nesting, and filename, selection and output bounds limit each batch.
+fn compile_regex(options: &Options) -> Result<Option<Regex>, String> {
+    if !options.regex || options.find.is_empty() {
+        return Ok(None);
+    }
+    let regex = RegexBuilder::new(&options.find)
+        .case_insensitive(!options.case_sensitive)
+        .size_limit(256 * 1024)
+        .dfa_size_limit(256 * 1024)
+        .nest_limit(32)
+        .build()
+        .map_err(|_| coded("regexSyntax"))?;
+    let _ = replacement_tokens(&options.replacement, regex.captures_len())?;
+    Ok(Some(regex))
+}
+
+enum Replacement<'a> {
+    Text(&'a str),
+    Capture(usize),
+}
+
+fn replacement_tokens(
+    replacement: &str,
+    captures_len: usize,
+) -> Result<Vec<Replacement<'_>>, String> {
+    let mut tokens = Vec::new();
+    let mut rest = replacement;
+    while let Some(index) = rest.find('$') {
+        if index > 0 {
+            tokens.push(Replacement::Text(&rest[..index]));
+        }
+        rest = &rest[index + 1..];
+        if let Some(tail) = rest.strip_prefix('$') {
+            tokens.push(Replacement::Text("$"));
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix('&') {
+            tokens.push(Replacement::Capture(0));
+            rest = tail;
+        } else {
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0 || digits > 2 || rest.starts_with('0') {
+                return fail("regexReplacement");
+            }
+            let index = rest[..digits]
+                .parse::<usize>()
+                .map_err(|_| coded("regexReplacement"))?;
+            if index >= captures_len {
+                return fail("regexReplacement");
+            }
+            tokens.push(Replacement::Capture(index));
+            rest = &rest[digits..];
+        }
+    }
+    if !rest.is_empty() {
+        tokens.push(Replacement::Text(rest));
+    }
+    Ok(tokens)
+}
+
+fn replace_regex(stem: &str, regex: &Regex, options: &Options) -> Result<String, String> {
+    if stem.len() > 1024 {
+        return fail("regexOutput");
+    }
+    let tokens = replacement_tokens(&options.replacement, regex.captures_len())?;
+    let mut output = String::new();
+    let mut offset = 0;
+    for captures in regex.captures_iter(stem) {
+        let full = captures.get(0).expect("regex captures contain full match");
+        output.push_str(&stem[offset..full.start()]);
+        for token in &tokens {
+            match token {
+                Replacement::Text(text) => output.push_str(text),
+                Replacement::Capture(index) => {
+                    if let Some(value) = captures.get(*index) {
+                        output.push_str(value.as_str());
+                    }
+                }
+            }
+            if output.len() > REGEX_OUTPUT_LIMIT {
+                return fail("regexOutput");
+            }
+        }
+        offset = full.end();
+        if !options.replace_all {
+            break;
+        }
+    }
+    output.push_str(&stem[offset..]);
+    if output.len() > REGEX_OUTPUT_LIMIT {
+        return fail("regexOutput");
+    }
+    Ok(output)
+}
+
+fn rename_candidate(
+    name: &str,
+    options: &Options,
+    regex: Option<&Regex>,
+    index: usize,
+) -> Result<String, String> {
     let dot = name.rfind('.').unwrap_or(name.len());
     let split = if options.preserve_extension && dot > 0 {
         dot
@@ -1014,12 +1276,15 @@ fn rename_candidate(name: &str, options: &Options, index: usize) -> String {
     let (stem, extension) = name.split_at(split);
     let stem = if options.find.is_empty() {
         stem.to_string()
+    } else if let Some(regex) = regex {
+        replace_regex(stem, regex, options)?
     } else {
-        replace_literal(
+        replace_literal_with_limit(
             stem,
             &options.find,
             &options.replacement,
             options.case_sensitive,
+            options.replace_all,
         )
     };
     let number = if options.numbering {
@@ -1032,13 +1297,24 @@ fn rename_candidate(name: &str, options: &Options, index: usize) -> String {
     } else {
         String::new()
     };
-    format!(
+    Ok(format!(
         "{}{}{}{}{}",
         options.prefix, stem, options.suffix, number, extension
-    )
+    ))
 }
 
+#[cfg(test)]
 fn replace_literal(stem: &str, find: &str, replacement: &str, case_sensitive: bool) -> String {
+    replace_literal_with_limit(stem, find, replacement, case_sensitive, true)
+}
+
+fn replace_literal_with_limit(
+    stem: &str,
+    find: &str,
+    replacement: &str,
+    case_sensitive: bool,
+    replace_all: bool,
+) -> String {
     let source: Vec<char> = stem.chars().collect();
     let needle: Vec<char> = find.chars().collect();
     let mut result = String::new();
@@ -1052,6 +1328,10 @@ fn replace_literal(stem: &str, find: &str, replacement: &str, case_sensitive: bo
         if matches {
             result.push_str(replacement);
             index += needle.len();
+            if !replace_all {
+                result.extend(source[index..].iter());
+                break;
+            }
         } else {
             result.push(source[index]);
             index += 1;
@@ -1442,6 +1722,56 @@ mod tests {
             "original"
         );
         assert!(service.status().expect("status").undo_available);
+    }
+
+    #[test]
+    fn bounded_regex_preview_and_undo_with_fresh_token() {
+        let (directory, mut service) = fixture();
+        let original = write_file(directory.path(), "photo-123.jpg", "content");
+        let files = service
+            .select(1, std::slice::from_ref(&original))
+            .expect("select");
+        let ids = serde_json::json!([files[0].id]);
+        let mut rule = options(r"^photo-(\d+)$", "image-$1", "");
+        rule["regex"] = Value::Bool(true);
+        let first = service.preview(1, &ids, &rule).expect("regex preview");
+        assert_eq!(first.rows[0].new_name, "image-123.jpg");
+        let mut invalid = rule.clone();
+        invalid["replacement"] = Value::String("$2".into());
+        assert!(service.preview(1, &ids, &invalid).is_err());
+        assert!(
+            service
+                .execute(1, &Value::String(first.token.expect("token")))
+                .is_err()
+        );
+        let second = service.preview(1, &ids, &rule).expect("fresh preview");
+        service
+            .execute(1, &Value::String(second.token.expect("token")))
+            .expect("execute");
+        assert!(directory.path().join("image-123.jpg").is_file());
+        service.undo(1).expect("undo");
+        assert_eq!(fs::read_to_string(original).expect("restored"), "content");
+        rule["find"] = Value::String(r"(a)\1".into());
+        assert!(service.preview(1, &ids, &rule).is_err());
+    }
+
+    #[test]
+    fn rename_presets_persist_rule_only_and_reject_implicit_overwrite() {
+        let (directory, service) = fixture();
+        let rule = options("old", "new", "");
+        service.save_preset("Reusable", &rule, false).expect("save");
+        assert!(service.save_preset("reusable", &rule, false).is_err());
+        let reopened = BatchRenameService::new(directory.path().join("state"));
+        let presets = reopened.presets().expect("presets");
+        assert_eq!(presets.len(), 1);
+        assert_eq!(presets[0].options["find"], "old");
+        assert_eq!(presets[0].options["regex"], false);
+        assert!(
+            reopened
+                .delete_preset("Reusable")
+                .expect("delete")
+                .is_empty()
+        );
     }
 
     fn options(find: &str, replacement: &str, prefix: &str) -> Value {

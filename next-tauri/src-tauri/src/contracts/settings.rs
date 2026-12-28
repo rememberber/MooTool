@@ -982,6 +982,13 @@ impl Default for ToolSettings {
     }
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PrivacySettings {
+    #[serde(deserialize_with = "deserialize_private_mode")]
+    pub private_mode: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
@@ -990,6 +997,7 @@ pub struct AppSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command_palette: Option<super::command_palette::CommandPaletteState>,
     pub general: GeneralSettings,
+    pub privacy: PrivacySettings,
     pub appearance: AppearanceSettings,
     pub layout: LayoutSettings,
     pub editor: EditorSettings,
@@ -1008,6 +1016,7 @@ impl Default for AppSettings {
             revision: 0,
             command_palette: None,
             general: GeneralSettings::default(),
+            privacy: PrivacySettings::default(),
             appearance: AppearanceSettings::default(),
             layout: LayoutSettings::default(),
             editor: EditorSettings::default(),
@@ -1019,6 +1028,11 @@ impl Default for AppSettings {
             tools: ToolSettings::default(),
         }
     }
+}
+
+fn deserialize_private_mode<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(true))
 }
 
 fn deserialize_sql_dialect<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {

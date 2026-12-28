@@ -43,6 +43,7 @@ export interface AppSettings {
   schemaVersion: typeof SETTINGS_SCHEMA_VERSION
   revision: number
   commandPalette?: CommandPaletteState
+  privacy: { privateMode: boolean }
   general: {
     language: AppLanguage
     launchAtLogin: boolean
@@ -156,6 +157,7 @@ export function defaultAppSettings(): AppSettings {
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     revision: 0,
+    privacy: { privateMode: false },
     general: {
       language: 'zh-CN',
       launchAtLogin: false,

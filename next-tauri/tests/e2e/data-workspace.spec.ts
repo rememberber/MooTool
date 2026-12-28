@@ -206,7 +206,7 @@ test('restoring a backup at the same path invalidates the old draft cache and sk
   expect(await page.evaluate(() => localStorage.getItem('mootool.calculator.draft:empty'))).toBeNull()
 })
 
-test('a late HTTP response belongs only to the database that started the request', async ({ page }) => {
+test('a late HTTP response is not persisted across a settings and database boundary', async ({ page }) => {
   let complete!: () => void
   const released = new Promise<void>(resolve => { complete = resolve })
   await page.route('**/late-response', async route => {
@@ -216,6 +216,7 @@ test('a late HTTP response belongs only to the database that started the request
   await page.goto('/?surface=http')
   await page.getByPlaceholder('https://api.example.com').fill(new URL('/late-response', page.url()).href)
   const started = page.waitForRequest('**/late-response')
+  const ended = page.waitForResponse('**/late-response')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await started
   try {
@@ -225,7 +226,12 @@ test('a late HTTP response belongs only to the database that started the request
   } finally {
     complete()
   }
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('mootool-next-tauri:http-history:v2'))).toContain('First database only')
+  const response = await ended
+  await response.finished()
+  // A settings revision is a conservative privacy barrier, including a
+  // private-on then private-off transition while an HTTP request is pending.
+  await page.waitForTimeout(250)
+  expect(await page.evaluate(() => localStorage.getItem('mootool-next-tauri:http-history:v2'))).toBeNull()
   expect(await page.evaluate(other => localStorage.getItem('mootool-next-tauri:http-history:v2:' + other), other)).toBeNull()
 })
 

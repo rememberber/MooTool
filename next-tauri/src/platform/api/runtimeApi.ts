@@ -1,5 +1,5 @@
 import { version } from '../../../package.json'
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { CodeRuntimeStatus, RuntimeApi, RuntimeInfo } from '../contracts/runtime'
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>

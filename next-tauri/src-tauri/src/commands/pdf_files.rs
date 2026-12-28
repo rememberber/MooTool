@@ -68,23 +68,29 @@ pub async fn choose_pdf_sources(
     app: tauri::AppHandle,
     webview: tauri::Webview,
     manager: tauri::State<'_, PdfExportManager>,
+    single: Option<bool>,
 ) -> AppResult<Vec<PdfSource>> {
     ensure_pdf_view(webview.label())?;
+    let single = single.unwrap_or(false);
     if let Some(acceptance) = app.try_state::<super::native_acceptance::NativeAcceptanceConfig>() {
         let fixture = acceptance.data_root.join("pdf-fixtures");
         let paths = ["first", "second"]
             .into_iter()
+            .take(if single { 1 } else { MAX_FILES })
             .map(|directory| fixture.join(directory).join("Report.PDF"))
             .collect();
         return register_sources(&manager, paths);
     }
-    let Some(selected) = app
+    let dialog = app
         .dialog()
         .file()
         .set_parent(&webview.window())
-        .add_filter("PDF document", &["pdf"])
-        .blocking_pick_files()
-    else {
+        .add_filter("PDF document", &["pdf"]);
+    let Some(selected) = (if single {
+        dialog.blocking_pick_file().map(|file| vec![file])
+    } else {
+        dialog.blocking_pick_files()
+    }) else {
         return Ok(Vec::new());
     };
     let paths = selected
@@ -278,6 +284,7 @@ pub async fn begin_pdf_export(
     settings: tauri::State<'_, SettingsRepository>,
     names: Vec<String>,
     split_sources: Option<Vec<String>>,
+    new_copy: Option<bool>,
 ) -> AppResult<Option<PdfExportPlan>> {
     ensure_pdf_view(webview.label())?;
     if names.is_empty() || names.len() > MAX_FILES {
@@ -289,6 +296,10 @@ pub async fn begin_pdf_export(
     }
 
     let acceptance = app.try_state::<super::native_acceptance::NativeAcceptanceConfig>();
+    let new_copy = new_copy.unwrap_or(false);
+    if new_copy && split_sources.is_some() {
+        return Err("new-copy export must use the save dialog".into());
+    }
     let mut allow_overwrite = false;
     let targets = if let Some(paths) = split_sources {
         if paths.len() != names.len() {
@@ -302,7 +313,11 @@ pub async fn begin_pdf_export(
     } else if names.len() != 1 {
         return Err("a merge produces a single PDF".into());
     } else if let Some(config) = acceptance {
-        vec![config.data_root.join("pdf-fixtures/merge.pdf")]
+        vec![config.data_root.join(if new_copy {
+            "pdf-fixtures/organized.pdf"
+        } else {
+            "pdf-fixtures/merge.pdf"
+        })]
     } else {
         let mut dialog = app
             .dialog()
@@ -323,10 +338,16 @@ pub async fn begin_pdf_export(
             .into_path()
             .map_err(|_| "selected PDF export target is not a local filesystem path")?;
         let target = merge_export_target(&selected)?;
-        allow_overwrite = target == selected && target.exists();
+        allow_overwrite = !new_copy && target == selected && target.exists();
+        if new_copy && target.exists() {
+            return Err("New PDF copy must not replace an existing file".into());
+        }
         vec![target]
     };
 
+    if new_copy && targets.iter().any(|path| path.exists()) {
+        return Err("New PDF copy must not replace an existing file".into());
+    }
     let mut files = Vec::with_capacity(targets.len());
     for target in &targets {
         let parent = target

@@ -1,3 +1,4 @@
+import { cryptoHistoryAllowed } from './privacy'
 import { sqliteContains } from '../../shared/sqliteLike'
 import type { FuncHistoryRecord, SaveFuncHistoryInput } from '../contracts/localData'
 
@@ -33,8 +34,8 @@ function listFrom(storage: DraftStorage, funcType: string, keyword: string): Fun
   const needle = truncate(keyword, 200).trim()
   const matches = sqliteContains(needle)
   return readRecords(storage)
-    .filter((record) => record.funcType === type)
-    .filter((record) => !needle || [record.summary, record.inputText, record.outputText, record.extraData ?? ''].some(matches))
+    .filter((record) => record.funcType.toLowerCase() === type.toLowerCase())
+    .filter((record) => !needle || (cryptoHistoryAllowed(record.funcType, record.extraData) && [record.summary, record.inputText, record.outputText, record.extraData ?? ''].some(matches)))
     .sort(newestFirst)
 }
 
@@ -44,6 +45,7 @@ export function saveFuncHistory(input: SaveFuncHistoryInput, now = new Date()): 
 
 function saveTo(storage: DraftStorage, input: SaveFuncHistoryInput, now: Date): FuncHistoryRecord | null {
   const funcType = normalizeFuncType(input.funcType)
+  if (!cryptoHistoryAllowed(funcType, input.extraData)) return null
   const inputText = truncate(input.inputText, 20 * 1024 * 1024)
   const outputText = truncate(input.outputText, 20 * 1024 * 1024)
   if (!inputText.trim() && !outputText.trim()) return null
@@ -60,8 +62,8 @@ function saveTo(storage: DraftStorage, input: SaveFuncHistoryInput, now: Date): 
     extraData: extra,
     createTime: sqliteDate(now)
   }
-  const next = [saved, ...records.filter((record) => record.funcType === funcType)].sort(newestFirst).slice(0, 200)
-  writeRecords(storage, [...records.filter((record) => record.funcType !== funcType), ...next])
+  const next = [saved, ...records.filter((record) => record.funcType.toLowerCase() === funcType.toLowerCase() && cryptoHistoryAllowed(record.funcType, record.extraData))].sort(newestFirst).slice(0, 200)
+  writeRecords(storage, [...records.filter((record) => record.funcType.toLowerCase() !== funcType.toLowerCase() || !cryptoHistoryAllowed(record.funcType, record.extraData)), ...next])
   return next.includes(saved) ? saved : null
 }
 
@@ -84,8 +86,8 @@ export function clearFuncHistory(funcType: string): number {
 function clearFrom(storage: DraftStorage, funcType: string): number {
   const type = normalizeFuncType(funcType)
   const records = readRecords(storage)
-  const removed = records.filter((record) => record.funcType === type).length
-  writeRecords(storage, records.filter((record) => record.funcType !== type))
+  const removed = records.filter((record) => record.funcType.toLowerCase() === type.toLowerCase()).length
+  writeRecords(storage, records.filter((record) => record.funcType.toLowerCase() !== type.toLowerCase()))
   return removed
 }
 

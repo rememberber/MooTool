@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "mootool-next-tauri"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "arboard",
  "base64 0.23.0",
@@ -3093,6 +3093,7 @@ dependencies = [
  "plist",
  "regex",
  "reqwest",
+ "ring",
  "rusqlite",
  "rustls",
  "semver",

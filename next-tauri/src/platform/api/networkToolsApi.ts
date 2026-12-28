@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './toolCacheGuard'
 import type { NetworkRangeScanResult, NetworkToolsApi, NetworkInterfaceInfo, PingRangeResult, PingResult, PortScanResult, WhoisResult } from '../contracts/networkTools'
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>

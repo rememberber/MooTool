@@ -13,7 +13,7 @@ use reqwest::{
     },
     redirect::Policy,
 };
-use tauri::{Emitter, ipc::Channel};
+use tauri::{Emitter, Manager, ipc::Channel};
 use tokio::sync::Notify;
 
 use crate::contracts::{
@@ -28,6 +28,7 @@ use crate::repositories::{local_data::LocalDataRepository, settings::SettingsRep
 
 mod compression;
 pub(crate) mod response_window;
+pub(crate) mod workspace;
 
 const MAX_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
 
@@ -79,7 +80,7 @@ impl HttpRequestManager {
 
 #[tauri::command]
 pub async fn execute_http_request(
-    app: tauri::AppHandle,
+    webview: tauri::Webview,
     manager: tauri::State<'_, HttpRequestManager>,
     repository: tauri::State<'_, LocalDataRepository>,
     settings: tauri::State<'_, SettingsRepository>,
@@ -87,6 +88,8 @@ pub async fn execute_http_request(
     progress: Channel<HttpProgressEvent>,
     workspace: Option<String>,
 ) -> AppResult<HttpResponseData> {
+    workspace::check_view(&webview)?;
+    let app = webview.app_handle().clone();
     let current = repository.workspace()?;
     if workspace.is_some_and(|key| key != current.key) {
         return Err("The active database changed. Reopen this request.".into());
@@ -95,10 +98,20 @@ pub async fn execute_http_request(
     let mut request = request;
     // Reject oversized drafts before they can be written into history.
     request.normalize()?;
+    let snapshot = settings.snapshot();
+    let private = request.private_mode || snapshot.privacy.private_mode;
+    let settings_revision = snapshot.revision;
+    let persist = settings.allows_automatic_persistence();
+    let resolved = workspace::resolve_request(&repository, &request)?;
     let notify = manager.register(&request.request_id)?;
-    let response = run_exchange(&request, notify, progress, settings.snapshot().network).await;
+    let response = run_exchange(&resolved, notify, progress, settings.snapshot().network).await;
     manager.finish(&request.request_id);
-    if let Err(error) = repository.record_http_history(&request, &response) {
+    if private || !persist || settings_revision != settings.snapshot().revision {
+        return Ok(response);
+    }
+    if let Err(error) = settings.with_automatic_persistence_at_revision(settings_revision, || {
+        repository.record_http_history(&resolved, &response)
+    }) {
         tracing::warn!(error = %error, "HTTP request completed but history could not be saved");
     } else if let Err(error) = app.emit("mootool://local-data-changed", "http-history") {
         tracing::warn!(error = %error, "HTTP history saved but synchronization event failed");
@@ -108,42 +121,49 @@ pub async fn execute_http_request(
 
 #[tauri::command]
 pub fn cancel_http_request(
+    webview: tauri::Webview,
     manager: tauri::State<'_, HttpRequestManager>,
     request_id: String,
 ) -> bool {
-    manager.cancel(&request_id)
+    workspace::check_view(&webview).is_ok() && manager.cancel(&request_id)
 }
 
 #[tauri::command]
 pub fn list_saved_http_requests(
+    webview: tauri::Webview,
     repository: tauri::State<'_, LocalDataRepository>,
     query: String,
     workspace: Option<String>,
 ) -> AppResult<Vec<SavedHttpRequest>> {
+    workspace::check_view(&webview)?;
     let repository = repository.for_workspace(workspace);
-    Ok(repository.list_http_requests(&query)?)
+    workspace::load_saved(&repository, &query).map_err(Into::into)
 }
 
 #[tauri::command]
 pub fn save_http_request(
+    webview: tauri::Webview,
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     item: SaveHttpRequestInput,
     workspace: Option<String>,
 ) -> AppResult<SavedHttpRequest> {
+    workspace::check_view(&webview)?;
     let repository = repository.for_workspace(workspace);
-    let saved = repository.save_http_request(item)?;
+    let saved = workspace::save_request(&repository, item)?;
     let _ = app.emit("mootool://local-data-changed", "http-saved");
     Ok(saved)
 }
 
 #[tauri::command]
 pub fn delete_saved_http_request(
+    webview: tauri::Webview,
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
     workspace: Option<String>,
 ) -> AppResult<bool> {
+    workspace::check_view(&webview)?;
     let repository = repository.for_workspace(workspace);
     let deleted = repository.delete_http_request(id)?;
     if deleted {
@@ -154,21 +174,25 @@ pub fn delete_saved_http_request(
 
 #[tauri::command]
 pub fn list_http_request_history(
+    webview: tauri::Webview,
     repository: tauri::State<'_, LocalDataRepository>,
     query: String,
     workspace: Option<String>,
 ) -> AppResult<Vec<HttpRequestHistory>> {
+    workspace::check_view(&webview)?;
     let repository = repository.for_workspace(workspace);
     Ok(repository.list_http_history(&query)?)
 }
 
 #[tauri::command]
 pub fn delete_http_request_history(
+    webview: tauri::Webview,
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     id: i64,
     workspace: Option<String>,
 ) -> AppResult<bool> {
+    workspace::check_view(&webview)?;
     let repository = repository.for_workspace(workspace);
     let deleted = repository.delete_http_history(id)?;
     if deleted {
@@ -179,10 +203,12 @@ pub fn delete_http_request_history(
 
 #[tauri::command]
 pub fn clear_http_request_history(
+    webview: tauri::Webview,
     app: tauri::AppHandle,
     repository: tauri::State<'_, LocalDataRepository>,
     workspace: Option<String>,
 ) -> AppResult<usize> {
+    workspace::check_view(&webview)?;
     let repository = repository.for_workspace(workspace);
     let deleted = repository.clear_http_history()?;
     if deleted > 0 {
@@ -555,6 +581,9 @@ mod tests {
             timeout_ms: 30_000,
             follow_redirects: true,
             saved_id: None,
+            profile_id: None,
+            folder: String::new(),
+            private_mode: false,
         }
     }
 
