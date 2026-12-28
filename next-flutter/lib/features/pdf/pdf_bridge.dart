@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
 const maxPdfBytes = 50 * 1024 * 1024;
+const maxMediaBytes = 20 * 1024 * 1024;
 const _maxHeader = 64 * 1024;
 
 class PdfCancelled implements Exception {
@@ -161,6 +162,39 @@ class PdfBridge implements PdfEngine {
     if (response.body.isNotEmpty || response.header['output_size'] != 0) {
       throw const FormatException('Invalid export response');
     }
+  }
+
+  Future<Uint8List> readMedia(
+      String selectedPath, PdfCancellation cancel) async {
+    final result =
+        await _exchange({'op': 'read_media', 'path': selectedPath}, cancel);
+    if (result.body.isEmpty ||
+        result.body.length > maxMediaBytes ||
+        result.header['output_size'] != result.body.length) {
+      throw const FormatException('Invalid local image response');
+    }
+    return result.body;
+  }
+
+  Future<void> exportMedia(
+      String path, Uint8List bytes, PdfCancellation cancel) async {
+    if (bytes.isEmpty || bytes.length > maxMediaBytes)
+      throw const FormatException('Image exceeds 20 MiB');
+    final result = await _exchange(
+        {'op': 'export_media', 'path': path, 'bytes': bytes.length}, cancel,
+        body: bytes);
+    if (result.body.isNotEmpty || result.header['output_size'] != 0)
+      throw const FormatException('Invalid media export response');
+  }
+
+  Future<String> recognizeQr(String path, PdfCancellation cancel) async {
+    final result = await _exchange({'op': 'scan_qr', 'path': path}, cancel);
+    if (result.body.isEmpty ||
+        result.body.length > 150 * 1024 ||
+        result.header['output_size'] != result.body.length) {
+      throw const FormatException('Invalid QR result');
+    }
+    return utf8.decode(result.body);
   }
 
   PdfPrepared _prepared(_PdfResponse response) {

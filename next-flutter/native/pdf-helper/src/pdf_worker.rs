@@ -95,7 +95,7 @@ fn read_frame<T: for<'de> Deserialize<'de>>(mut input: impl Read) -> Result<(T, 
 }
 
 #[cfg(unix)]
-fn establish_limits() -> Result<(), String> {
+pub(crate) fn establish_limits() -> Result<(), String> {
     fn set(resource: libc::c_int, soft: u64, hard: u64) -> Result<(), String> {
         let limit = libc::rlimit {
             rlim_cur: soft as libc::rlim_t,
@@ -125,7 +125,7 @@ fn establish_limits() -> Result<(), String> {
     Ok(())
 }
 #[cfg(not(unix))]
-fn establish_limits() -> Result<(), String> {
+pub(crate) fn establish_limits() -> Result<(), String> {
     Ok(())
 }
 
@@ -180,7 +180,7 @@ pub fn worker_main() -> Result<(), String> {
     }
 }
 #[cfg(target_os = "macos")]
-fn resident_bytes(child: &Child) -> Option<u64> {
+pub(crate) fn resident_bytes(child: &Child) -> Option<u64> {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
     // SAFETY: libproc expects a pointer to a correctly sized rusage_info_v4;
     // the pid is the child this process just launched and monitors.
@@ -198,7 +198,7 @@ fn resident_bytes(child: &Child) -> Option<u64> {
     }
 }
 #[cfg(target_os = "linux")]
-fn resident_bytes(child: &Child) -> Option<u64> {
+pub(crate) fn resident_bytes(child: &Child) -> Option<u64> {
     let value = std::fs::read_to_string(format!("/proc/{}/statm", child.id())).ok()?;
     let pages = value.split_whitespace().nth(1)?.parse::<u64>().ok()?;
     // SAFETY: sysconf requires no pointer argument.
@@ -210,7 +210,7 @@ fn resident_bytes(child: &Child) -> Option<u64> {
     }
 }
 #[cfg(windows)]
-fn resident_bytes(child: &Child) -> Option<u64> {
+pub(crate) fn resident_bytes(child: &Child) -> Option<u64> {
     use std::os::windows::io::AsRawHandle;
     #[repr(C)]
     struct Counters {
@@ -247,7 +247,7 @@ fn resident_bytes(child: &Child) -> Option<u64> {
     }
 }
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-fn resident_bytes(_: &Child) -> Option<u64> {
+pub(crate) fn resident_bytes(_: &Child) -> Option<u64> {
     None
 }
 

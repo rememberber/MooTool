@@ -11,3 +11,8 @@ monitors/reaps the parser; stdin EOF cancels an interrupted bridge.
 
 The shared image and lopdf licenses are included. Full transitive dependency
 audit/SBOM and platform package acceptance remain release gates.
+
+P3 extends the same independently packaged companion for bounded local media
+file reads, atomic new image export and isolated QR recognition (quircs 0.10.3;
+no URL opening). The name remains compatible with the original PDF companion.
+Actual selected bytes reach the QR child through anonymous descriptors.

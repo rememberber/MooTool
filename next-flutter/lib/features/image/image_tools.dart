@@ -3,10 +3,14 @@ typedef WatermarkPosition = String;
 
 class CompressImageOptions {
   CompressImageOptions(
-      {this.quality = 0.8, this.scale = 1, this.format = 'auto'});
+      {this.quality = 0.8,
+      this.scale = 1,
+      this.format = 'auto',
+      this.whiteMatte = false});
   final double quality;
   final double scale;
   final String format;
+  final bool whiteMatte;
 }
 
 class WatermarkImageOptions {

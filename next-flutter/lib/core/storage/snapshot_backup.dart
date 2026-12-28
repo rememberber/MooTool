@@ -190,7 +190,9 @@ class SnapshotBackup {
                   'variables',
                   'translation',
                   'java',
-                  'pdf'
+                  'pdf',
+                  'qrCode',
+                  'image'
                 ].contains('$id'.split(':').first);
             for (final key in ['drafts', 'locals']) {
               if (json[key] is Map)

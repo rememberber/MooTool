@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 import 'image_tools.dart';
+import 'safe_image.dart';
 
 Uint8List compressImageBytes(Uint8List bytes, CompressImageOptions options) {
   final decoded = _decode(bytes);
@@ -13,12 +14,14 @@ Uint8List compressImageBytes(Uint8List bytes, CompressImageOptions options) {
       width: size.width,
       height: size.height,
       interpolation: img.Interpolation.linear);
-  return _encode(resized, options.format, bytes, options.quality);
+  return _encode(
+      resized, options.format, bytes, options.quality, options.whiteMatte);
 }
 
 Uint8List watermarkImageBytes(Uint8List bytes, WatermarkImageOptions options) {
   final text = options.text.trim();
-  if (text.isEmpty) throw const FormatException('Watermark text is required');
+  if (text.isEmpty || utf8.encode(text).length > 256)
+    throw const FormatException('Watermark text must be 1–256 UTF-8 bytes');
   final decoded = _decode(bytes);
   final font = _watermarkFont(decoded.width, decoded.height, options.fontSize);
   final color = _color(options.color, options.opacity);
@@ -60,19 +63,33 @@ String vectorizeImage(Uint8List bytes, VectorizeOptions options) {
     throw const FormatException('Invalid speckle filter');
   }
   final decoded = _decode(bytes);
+  if (decoded.width * decoded.height > 1024 * 1024)
+    throw const FormatException(
+        'Vectorization supports up to 1 megapixel; resize first');
   final simplify = options.detail == 'low'
       ? 3
       : options.detail == 'high'
           ? 1
           : 2;
   final paths = <String>[];
+  int pathBytes = 0;
+  void appendPaths(List<String> next) {
+    for (final path in next) {
+      pathBytes += path.length;
+      if (pathBytes > 4 * 1024 * 1024 || paths.length >= 20000)
+        throw const FormatException(
+            "Vector complexity exceeds limit; simplify input");
+      paths.add(path);
+    }
+  }
+
   if (options.preset == 'bw') {
-    paths.addAll(_traceColor(
+    appendPaths(_traceColor(
         decoded, const _Rgb(0, 0, 0), true, options.filterSpeckle, simplify));
   } else {
     final palette = _quantize(decoded, options.colorCount);
     for (final color in palette) {
-      paths.addAll(
+      appendPaths(
           _traceColor(decoded, color, false, options.filterSpeckle, simplify));
     }
   }
@@ -80,7 +97,8 @@ String vectorizeImage(Uint8List bytes, VectorizeOptions options) {
     throw const FormatException('Vectorizer returned invalid SVG output');
   final svg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${decoded.width} ${decoded.height}" width="${decoded.width}" height="${decoded.height}">\n${paths.join('\n')}\n</svg>';
-  if (!svg.contains('<path') ||
+  if (svg.length > 4 * 1024 * 1024 ||
+      !svg.contains('<path') ||
       svg.contains('<image') ||
       svg.contains('data:image/')) {
     throw const FormatException(
@@ -89,23 +107,22 @@ String vectorizeImage(Uint8List bytes, VectorizeOptions options) {
   return svg;
 }
 
-img.Image _decode(Uint8List bytes) {
-  final decoded = img.decodeImage(bytes);
-  if (decoded == null) throw const FormatException('Unable to load image');
-  if (decoded.width * decoded.height > 4096 * 4096) {
-    throw const FormatException('Image exceeds 16 megapixel limit');
-  }
-  return decoded;
-}
-
-Uint8List _encode(
-    img.Image image, String format, Uint8List source, double quality) {
+img.Image _decode(Uint8List bytes) => boundedDecodeRaster(bytes);
+Uint8List _encode(img.Image image, String format, Uint8List source,
+    double quality, bool matte) {
+  if (!quality.isFinite || !{'auto', 'png', 'jpeg'}.contains(format))
+    throw const FormatException('Invalid compression options');
   final jpeg = format == 'jpeg' || (format == 'auto' && _looksJpeg(source));
-  if (jpeg) {
-    return Uint8List.fromList(
-        img.encodeJpg(image, quality: (quality.clamp(0.01, 1) * 100).round()));
-  }
-  return Uint8List.fromList(img.encodePng(image));
+  if (jpeg && hasTransparency(image) && !matte)
+    throw const FormatException(
+        'JPEG cannot preserve alpha. Choose PNG or explicitly enable white background.');
+  final encoded = Uint8List.fromList(jpeg
+      ? img.encodeJpg(whiteMatte(image),
+          quality: (quality.clamp(0.01, 1) * 100).round())
+      : img.encodePng(image));
+  if (encoded.length > maxRasterBytes)
+    throw const FormatException('Encoded image exceeds 20 MiB');
+  return encoded;
 }
 
 ({int width, int height}) imagePixelSize(Uint8List bytes) {
@@ -229,6 +246,7 @@ List<String> _traceColor(
   }
   final visited = List<bool>.filled(mask.length, false);
   final paths = <String>[];
+  var pathBytes = 0;
   for (var y = 0; y < height; y++) {
     for (var x = 0; x < width; x++) {
       final index = y * width + x;
@@ -273,8 +291,12 @@ List<String> _traceColor(
         for (final point in simplified.skip(1)) 'L ${point.$1} ${point.$2}',
         'Z'
       ].join(' ');
-      paths.add(
-          '<path fill="${bw ? '#000000' : color.hex}" fill-rule="evenodd" d="$d"/>');
+      final path =
+          '<path fill="${bw ? '#000000' : color.hex}" fill-rule="evenodd" d="$d"/>';
+      pathBytes += path.length;
+      if (pathBytes > 4 * 1024 * 1024 || paths.length >= 20000)
+        throw const FormatException('Vector complexity exceeds limit');
+      paths.add(path);
     }
   }
   return paths;
@@ -313,6 +335,8 @@ List<(int, int)> _moore(
     }
     if (!found) break;
     contour.add((x, y));
+    if (contour.length > 50000)
+      throw const FormatException("Vector contour exceeds limit");
     if (x == startX && y == startY && contour.length > 2) break;
   }
   return contour;

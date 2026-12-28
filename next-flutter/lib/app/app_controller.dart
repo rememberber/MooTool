@@ -31,6 +31,7 @@ import '../features/http/http_models.dart';
 import '../features/http/http_session.dart';
 import '../features/image/image_library.dart';
 import '../features/image/image_process.dart';
+import '../features/image/image_job.dart';
 import '../features/image/image_tools.dart';
 import '../features/json/json_engine.dart';
 import '../features/json/json_path.dart';
@@ -261,7 +262,9 @@ class AppController extends ChangeNotifier {
         'variables',
         'translation',
         'java',
-        'pdf'
+        'pdf',
+        'qrCode',
+        'image'
       ].contains(id.split(':').first);
   bool get hasPrivateLegacy =>
       _privateLegacy.isNotEmpty || translation.hasLegacy || runtime.hasLegacy;
@@ -292,6 +295,15 @@ class AppController extends ChangeNotifier {
   String imagePanel = '';
   String imageNotice = '';
   String imageBase64Draft = '';
+  String imageBase64Result = '';
+  bool imageBusy = false;
+  bool _imageCancelled = false;
+  int imageDone = 0, imageTotal = 0;
+  int _imageSelectionGeneration = 0;
+  bool _imageRefreshing = false;
+  ImageJob? _imageWorker;
+  final List<PreparedImageVariant> imagePrepared = [];
+
   String imageRenameDraft = '';
   Uint8List? screenshotDraft;
   int screenshotCropLeft = 0;
@@ -663,6 +675,14 @@ class AppController extends ChangeNotifier {
     settingsCategory = null;
     searchOpen = false;
     groupManagerOpen = false;
+    if (activeToolId == 'image' && id != 'image') {
+      cancelImageTask();
+      imagePrepared.clear();
+      imageBase64Result = '';
+      imageBase64Draft = '';
+      screenshotDraft = null;
+      if (imagePanel == 'screenshot' || imagePanel == 'base64') imagePanel = '';
+    }
     activeToolId = id;
     if (id != 'mootool') {
       recentToolIds =
@@ -2087,29 +2107,51 @@ class AppController extends ChangeNotifier {
       : [if (imageCurrentName != null) imageCurrentName!];
 
   Future<void> refreshImages({String? preferred}) async {
-    imageAssets = await imageLibrary.list();
-    final name = preferred ??
-        imageCurrentName ??
-        (imageAssets.isEmpty ? null : imageAssets.first.name);
-    if (name == null) {
-      imageCurrent = null;
-      imageCurrentName = null;
-      imageSelected.clear();
-    } else {
-      await selectImage(name);
-      imageSelected.removeWhere(
-          (item) => imageAssets.every((asset) => asset.name != item));
+    if (_imageRefreshing) return;
+    _imageRefreshing = true;
+    try {
+      imageAssets = await imageLibrary.list();
+      if (_closed) return;
+      final existing = imageAssets.map((v) => v.name).toSet();
+      final candidate = preferred ?? imageCurrentName;
+      final name = candidate != null && existing.contains(candidate)
+          ? candidate
+          : (imageAssets.isEmpty ? null : imageAssets.first.name);
+      imageSelected.removeWhere((item) => !existing.contains(item));
+      if (name == null) {
+        imageCurrent = null;
+        imageCurrentName = null;
+        imageSelected.clear();
+      } else {
+        await selectImage(name);
+      }
+      if (!_closed) notifyListeners();
+    } catch (error) {
+      if (!_closed) {
+        imageNotice = error.toString();
+        notifyListeners();
+      }
+    } finally {
+      _imageRefreshing = false;
     }
-    if (_closed) return;
-    notifyListeners();
   }
 
   Future<void> selectImage(String name) async {
-    imageCurrent = await imageLibrary.read(name);
-    imageCurrentName = name;
-    imageFit = true;
-    if (imageSelected.isEmpty) imageSelected.add(name);
-    notifyListeners();
+    final token = ++_imageSelectionGeneration;
+    try {
+      final loaded = await imageLibrary.read(name);
+      if (_closed || token != _imageSelectionGeneration) return;
+      imageCurrent = loaded;
+      imageCurrentName = name;
+      imageFit = true;
+      if (imageSelected.isEmpty) imageSelected.add(name);
+    } catch (error) {
+      if (_closed || token != _imageSelectionGeneration) return;
+      imageCurrent = null;
+      imageCurrentName = null;
+      imageNotice = error.toString();
+    }
+    if (!_closed) notifyListeners();
   }
 
   void toggleImageSelection(String name, bool selected) {
@@ -2122,16 +2164,36 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> importImageFiles(List<File> files) async {
-    ImageAsset? last;
-    for (final file in files) {
-      last = await imageLibrary.save(
-          name: file.uri.pathSegments.last, bytes: await file.readAsBytes());
+    if (imageBusy) return;
+    if (files.length > 20) {
+      imageNotice = 'Choose at most 20 images at once.';
+      notifyListeners();
+      return;
     }
-    await refreshImages(preferred: last?.name);
+    String? last;
+    final messages = <String>[];
+    for (final file in files) {
+      if (_closed) break;
+      try {
+        final asset = await imageLibrary.saveUnique(
+            name: file.uri.pathSegments.last,
+            bytes: await imageLibrary.readSelected(file));
+        last = asset.name;
+        messages.add('✓ ${asset.name}');
+      } catch (e) {
+        messages.add('✕ ${file.uri.pathSegments.last}: $e');
+      }
+    }
+    if (!_closed) {
+      imageNotice = messages.join('\n');
+      await refreshImages(preferred: last);
+    }
   }
 
   Future<void> importImageBase64(String value) async {
     try {
+      if (value.length > ImageLibrary.maxBytes * 2)
+        throw const FormatException('Base64 exceeds size limit');
       final dataUrl = ensureImageDataUrl(value);
       final saved = await imageLibrary.saveDataUrl(
           name: 'Base64-${DateTime.now().millisecondsSinceEpoch}.png',
@@ -2148,30 +2210,60 @@ class AppController extends ChangeNotifier {
   Future<void> exportCurrentImageBase64() async {
     final current = imageCurrent;
     if (current == null) return;
-    imageNotice = imageToDataUrl(current.bytes);
+    imageBase64Result = imageToDataUrl(current.bytes,
+        mime: current.name.toLowerCase().endsWith('.svg')
+            ? 'image/svg+xml'
+            : current.name.toLowerCase().endsWith('.jpg') ||
+                    current.name.toLowerCase().endsWith('.jpeg')
+                ? 'image/jpeg'
+                : current.name.toLowerCase().endsWith('.webp')
+                    ? 'image/webp'
+                    : current.name.toLowerCase().endsWith('.gif')
+                        ? 'image/gif'
+                        : current.name.toLowerCase().endsWith('.bmp')
+                            ? 'image/bmp'
+                            : 'image/png');
+    imageNotice = '${current.size} B · Base64 ready';
     imagePanel = 'base64';
     notifyListeners();
   }
 
   Future<void> renameCurrentImage() async {
-    final current = imageCurrentName;
-    final next = (localFor('image').options['rename'] ?? '').trim();
-    if (current == null || next.isEmpty) return;
-    final renamed = await imageLibrary.rename(current, next);
-    await refreshImages(preferred: renamed.name);
+    final current = imageCurrentName,
+        next = (localFor('image').options['rename'] ?? '').trim();
+    if (current == null || next.isEmpty || imageBusy) return;
+    try {
+      final renamed = await imageLibrary.rename(current, next);
+      await refreshImages(preferred: renamed.name);
+    } catch (e) {
+      imageNotice = e.toString();
+      if (!_closed) notifyListeners();
+    }
   }
 
-  Future<void> deleteSelectedImages() async {
-    await imageLibrary.delete(imageTargets);
-    imageCurrent = null;
-    imageCurrentName = null;
-    imageSelected.clear();
-    await refreshImages();
+  Future<void> deleteSelectedImages({List<String>? confirmedNames}) async {
+    // UI supplies the exact frozen selection after explicit confirmation.
+    if (confirmedNames == null || confirmedNames.isEmpty || imageBusy) return;
+    try {
+      await imageLibrary.delete(List<String>.of(confirmedNames));
+      imageCurrent = null;
+      imageCurrentName = null;
+      imageSelected.clear();
+      await refreshImages();
+    } catch (e) {
+      imageNotice = e.toString();
+      if (!_closed) notifyListeners();
+    }
   }
 
   Future<void> exportImages(Directory directory) async {
-    imageNotice = await imageLibrary.exportTo(imageTargets, directory);
-    notifyListeners();
+    final frozen = List<String>.of(imageTargets);
+    try {
+      imageNotice = await imageLibrary.exportTo(frozen, directory);
+    } catch (e) {
+      imageNotice = e.toString();
+    }
+    if (!_closed) notifyListeners();
   }
 
   Future<void> setMessageBoardPresenting(bool value) async {
@@ -2243,16 +2335,17 @@ class AppController extends ChangeNotifier {
       return;
     }
     try {
-      final size = imagePixelSize(bytes);
+      final size = await ImageJob()
+          .run<Map<String, Object?>>({'op': 'inspect', 'bytes': bytes});
       screenshotDraft = bytes;
       screenshotCropLeft = 0;
       screenshotCropTop = 0;
-      screenshotCropWidth = size.width;
-      screenshotCropHeight = size.height;
+      screenshotCropWidth = size['width'] as int;
+      screenshotCropHeight = size['height'] as int;
       imagePanel = 'screenshot';
       imageNotice = t('image.screenshotCropHint', {
-        'width': '${size.width}',
-        'height': '${size.height}',
+        'width': '$screenshotCropWidth',
+        'height': '$screenshotCropHeight',
       });
       notifyListeners();
     } catch (error) {
@@ -2265,13 +2358,16 @@ class AppController extends ChangeNotifier {
     if (draft == null) return;
     try {
       final bytes = crop
-          ? cropImageBytes(draft,
-              left: screenshotCropLeft,
-              top: screenshotCropTop,
-              width: screenshotCropWidth,
-              height: screenshotCropHeight)
+          ? await ImageJob().run<Uint8List>({
+              'op': 'crop',
+              'bytes': draft,
+              'left': screenshotCropLeft,
+              'top': screenshotCropTop,
+              'width': screenshotCropWidth,
+              'height': screenshotCropHeight
+            })
           : draft;
-      final saved = await imageLibrary.save(
+      final saved = await imageLibrary.saveUnique(
           name: 'Screenshot-${DateTime.now().millisecondsSinceEpoch}.png',
           bytes: bytes);
       cancelScreenshotDraft();
@@ -2308,7 +2404,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     try {
-      final saved = await imageLibrary.save(
+      final saved = await imageLibrary.saveUnique(
           name: clipboardImageFileName(bytes), bytes: bytes);
       await refreshImages(preferred: saved.name);
     } catch (error) {
@@ -2380,58 +2476,123 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> compressSelectedImages(
-      CompressImageOptions options, String mode) async {
-    await _processImages((bytes) => compressImageBytes(bytes, options),
-        'compressed', mode, options.format);
+          CompressImageOptions options, String mode) =>
+      _prepareImages('compress', options, 'compressed', options.format);
+  Future<void> watermarkSelectedImages(WatermarkImageOptions options) =>
+      _prepareImages('watermark', options, 'watermarked', 'auto');
+  Future<void> vectorizeSelectedImages(VectorizeOptions options) =>
+      _prepareImages('svg', options, 'vector', 'svg');
+
+  void cancelImageTask() {
+    _imageCancelled = true;
+    _imageWorker?.cancel();
   }
 
-  Future<void> watermarkSelectedImages(WatermarkImageOptions options) async {
-    await _processImages((bytes) => watermarkImageBytes(bytes, options),
-        'watermarked', 'keep', 'auto');
+  void clearPreparedImages() {
+    if (imageBusy) return;
+    imagePrepared.clear();
+    imageNotice = '';
+    if (!_closed) notifyListeners();
   }
 
-  Future<void> vectorizeSelectedImages(VectorizeOptions options) async {
-    try {
-      String? preferred;
-      for (final name in imageTargets) {
-        final asset = await imageLibrary.read(name);
-        final svg = vectorizeImage(asset.bytes, options);
-        final saved = await imageLibrary.save(
-            name: processedImageName(name, 'svg', 'png')
-                .replaceAll('.png', '.svg'),
-            bytes: Uint8List.fromList(svg.codeUnits));
-        preferred ??= saved.name;
-      }
-      imageNotice = t('image.svgComplete', {'count': '${imageTargets.length}'});
-      await refreshImages(preferred: preferred);
-    } catch (error) {
-      imageNotice = error.toString();
+  Future<void> _prepareImages(
+      String operation, Object options, String suffix, String format) async {
+    if (imageBusy) return;
+    final names = List<String>.of(imageTargets);
+    if (names.isEmpty || names.length > 20) {
+      imageNotice = 'Choose 1–20 library images.';
       notifyListeners();
+      return;
+    }
+    imageBusy = true;
+    _imageCancelled = false;
+    imageDone = 0;
+    imageTotal = names.length;
+    imagePrepared.clear();
+    imageNotice = '';
+    notifyListeners();
+    final errors = <String>[];
+    var total = 0;
+    try {
+      for (final name in names) {
+        if (_closed || _imageCancelled) break;
+        try {
+          final source = await imageLibrary.read(name);
+          if (_closed || _imageCancelled) break;
+          if (name.toLowerCase().endsWith('.svg'))
+            throw const FormatException(
+                'Choose a raster image for this operation');
+          final job = ImageJob();
+          _imageWorker = job;
+          final bytes = await job.run<Uint8List>(
+              {'op': operation, 'options': options, 'bytes': source.bytes});
+          if (_closed || _imageCancelled) break;
+          if (bytes.length > 64 * 1024 * 1024 - total)
+            throw const FormatException(
+                'Prepared batch exceeds 64 MiB; use smaller batches');
+          final outputName = operation == 'svg'
+              ? processedImageName(name, suffix, 'png')
+                  .replaceFirst(RegExp(r'\.png$'), '.svg')
+              : processedImageName(name, suffix, format);
+          imagePrepared.add(PreparedImageVariant(
+              sourceName: name,
+              outputName: outputName,
+              before: source.size,
+              bytes: bytes));
+          total += bytes.length;
+        } catch (e) {
+          if (!_imageCancelled) errors.add('$name: $e');
+        }
+        imageDone++;
+        if (!_closed) notifyListeners();
+      }
+      if (!_closed)
+        imageNotice = [
+          if (_imageCancelled) 'Cancelled — completed previews retained.',
+          ...errors
+        ].join('\n');
+    } finally {
+      _imageWorker = null;
+      imageBusy = false;
+      if (!_closed) notifyListeners();
     }
   }
 
-  Future<void> _processImages(Uint8List Function(Uint8List bytes) transform,
-      String suffix, String mode, String format) async {
+  Future<void> savePreparedImages() async {
+    if (imageBusy || imagePrepared.isEmpty) return;
+    final frozen = List<PreparedImageVariant>.of(imagePrepared);
+    imageBusy = true;
+    _imageCancelled = false;
+    imageDone = 0;
+    imageTotal = frozen.length;
+    imageNotice = '';
+    notifyListeners();
+    String? preferred;
+    final saved = <PreparedImageVariant>[];
+    final notices = <String>[];
     try {
-      String? preferred;
-      for (final name in imageTargets) {
-        final asset = await imageLibrary.read(name);
-        final bytes = transform(asset.bytes);
-        final outputName = mode == 'overwrite'
-            ? overwriteName(asset.name, format)
-            : processedImageName(asset.name, suffix, format);
-        final saved = await imageLibrary.save(name: outputName, bytes: bytes);
-        if (mode == 'overwrite' && saved.name != asset.name) {
-          await imageLibrary.delete([asset.name]);
+      for (final item in frozen) {
+        if (_closed || _imageCancelled) break;
+        try {
+          final asset = await imageLibrary.saveUnique(
+              name: item.outputName, bytes: item.bytes);
+          preferred ??= asset.name;
+          saved.add(item);
+          notices.add('✓ ${asset.name}');
+        } catch (e) {
+          notices.add('✕ ${item.outputName}: $e');
         }
-        preferred ??= saved.name;
+        imageDone++;
+        if (!_closed) notifyListeners();
       }
-      imageNotice =
-          t('image.processComplete', {'count': '${imageTargets.length}'});
-      await refreshImages(preferred: preferred);
-    } catch (error) {
-      imageNotice = error.toString();
-      notifyListeners();
+      if (!_closed) {
+        imagePrepared.removeWhere(saved.contains);
+        imageNotice = notices.join('\n');
+        await refreshImages(preferred: preferred);
+      }
+    } finally {
+      imageBusy = false;
+      if (!_closed) notifyListeners();
     }
   }
 
@@ -2641,6 +2802,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    cancelImageTask();
     _saveTimer?.cancel();
     if (http.activeRequestId.isNotEmpty)
       httpSender.cancel(http.activeRequestId);

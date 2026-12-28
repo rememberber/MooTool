@@ -7,3 +7,5 @@ mod pdf_organize;
 mod pdf_placement;
 pub mod pdf_worker;
 pub mod task;
+
+pub mod media;

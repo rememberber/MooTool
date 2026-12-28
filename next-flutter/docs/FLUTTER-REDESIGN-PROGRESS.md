@@ -67,3 +67,9 @@
 - 旧 PDF 路径/输出记录不自动重新打开，冻结到可明确导出的 privateLegacy；新备份排除旧路径。实际文件选择与结果仅当前会话；仅明确选择文件/目录执行，原件从不修改。保存使用 helper 原子无覆盖而非 Dart create/write 两步骤。
 - Flutter 150 全量测试与 analyze 零问题；Rust 8 单元 + 实际双进程 bridge 集成 1 项全部通过、strict Clippy；真实 Dart→Rust 签名嵌入 helper 合成 PDF 压缩（1.125MB 级别噪声图到 ≤560KB）、排序合并、无覆盖导出和取消通过。Flutter 54 组填充布局（三模式×三语×两主题×三宽）及 18 空态、36 widget 合成截图，检查后修正大小单位、单一金色主行动与所选胶囊。ARM 开发候选真实独立 1120×792 非前台窗口、ad-hoc 代码完整性验证、已嵌 helper 实际调用通过；不冒称实际 OS 文件对话框点击或跨平台原生验收。截图为 widget 合成渲染，不是真机窗口截图。
 - [压缩中文深色](screenshots/p3-pdf/compression-zh-dark.png) · [合并日文紧凑浅色](screenshots/p3-pdf/organize-ja-light-compact.png)。P3 后续继续图像/QR/颜色/时间/计算器/加密/正则/Cron/Protobuf，正式版本及发布仍未完成。
+
+## 02:58 P3 图片与二维码中间源码检查点（仍为 0.4.0）
+- 现有独立 Rust companion 新增明确选择的本地媒体读取（普通文件、稳定描述符身份、20 MiB）、同文件系统原子无覆盖导出，QR 解析使用同仓库 CPUI 的纯 Rust quircs 0.10.3 / bounded image decoder，在独立子进程仅接收匿名字节，30 秒、RSS 采样、取消、有限 16 结果/4KiB payload。真实合成英文、中文/日文及 URL 的 Dart→Rust→独立 worker 识别验证通过。二维码输入与结果是私密会话，不自动打开 URL、不写历史，旧资料冻结。
+- 保留用户主动导入的产品独立图片库；列表不递归、不跟链接、仅读取有限文件头（最多1000 项，不删除其余文件），选图经字节、格式、像素与静态帧预检后在 Dart worker 解码，应用 EXIF 方向、只重编码像素而不复制原元数据，JPEG 显式白底。压缩/水印/矢量转换仅准备结果，批量 20项/64MiB、18秒可取消 worker、体积对比，另存新副本不自动覆盖/删除。矢量输出有 1MP、路径/轮廓/字节约束。截图、剪贴板仍需明确操作。旧图片选项和二维码内容不自动恢复或备份；应用自身已导入图库数据保留。开发无 companion 时静态链接检查和排他创建退化路径并非同 UID 竞态防御；正式包使用 Rust atomic no-clobber。现有库重命名为安全新副本后显式删除旧名，原件变化则保留两份，仍需 native 原子 rename 校验。
+- 测试：154 Flutter 全量、analyze 零问题；Rust 8单元+2真实 bridge 集成/0、strict Clippy。媒体 54 组页面（两工具和压缩面板×三语×两主题×三宽）、24 合成 widget 截图，实看后修正单一金色行动、百分比数值和窄窗滚动。最终小布局调整后针对性 4 tests 和 analyze 全绿；之前 ARM build 通过，最终精确 ARM 和实际新 media bundle 运行尚待。仍未发版，不宣称物理截图权限、Windows/Linux 或硬内存隔离已验证。
+- [紧凑图片工作台](screenshots/p3-media/image-compact-light.png) · [二维码识别](screenshots/p3-media/qr-dark.png)。继续日常工具及完整 P3 门禁。

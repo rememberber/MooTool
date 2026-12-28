@@ -124,3 +124,62 @@ fn actual_bridge_compress_organize_export_and_cancel() {
         assert!(!meta["error"].is_null());
     }
 }
+
+#[test]
+fn actual_qr_media_read_export_and_rejection() {
+    let root = tempfile::tempdir().unwrap();
+    for (index, payload) in [
+        "MooTool synthetic QR",
+        "中文 QR 日本語",
+        "https://example.invalid/local",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let qr = qrcode::QrCode::new(payload.as_bytes()).unwrap();
+        let side = (qr.width() + 8) * 8;
+        let image = image::GrayImage::from_fn(side as u32, side as u32, |x, y| {
+            let x = x as isize / 8 - 4;
+            let y = y as isize / 8 - 4;
+            let dark = x >= 0
+                && y >= 0
+                && (x as usize) < qr.width()
+                && (y as usize) < qr.width()
+                && qr[(x as usize, y as usize)] == qrcode::Color::Dark;
+            image::Luma([if dark { 0 } else { 255 }])
+        });
+        let file = root.path().join(format!("{index}.png"));
+        image.save(&file).unwrap();
+        let (meta, body) = bridge(json!({"op":"scan_qr","path":file}), &[], false);
+        assert!(meta["error"].is_null(), "{meta}");
+        assert!(String::from_utf8(body).unwrap().contains(payload));
+        let (meta, body) = bridge(json!({"op":"read_media","path":file}), &[], false);
+        assert!(meta["error"].is_null());
+        assert_eq!(body, std::fs::read(&file).unwrap());
+        let out = root.path().join(format!("export-{index}.png"));
+        let (meta, _) = bridge(
+            json!({"op":"export_media","path":out,"bytes":body.len()}),
+            &body,
+            false,
+        );
+        assert!(meta["error"].is_null());
+        let (meta, _) = bridge(
+            json!({"op":"export_media","path":out,"bytes":1}),
+            b"x",
+            false,
+        );
+        assert!(!meta["error"].is_null());
+        assert_eq!(std::fs::read(out).unwrap(), body);
+    }
+    let invalid = root.path().join("invalid.png");
+    std::fs::write(&invalid, b"not PNG").unwrap();
+    let (meta, _) = bridge(json!({"op":"scan_qr","path":invalid}), &[], false);
+    assert!(!meta["error"].is_null());
+    #[cfg(unix)]
+    {
+        let link = root.path().join("link.png");
+        std::os::unix::fs::symlink(&invalid, &link).unwrap();
+        let (meta, _) = bridge(json!({"op":"read_media","path":link}), &[], false);
+        assert!(!meta["error"].is_null());
+    }
+}

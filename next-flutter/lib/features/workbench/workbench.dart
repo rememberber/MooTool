@@ -21,6 +21,7 @@ import '../local/local_tool_pages.dart';
 import '../message_board/message_board_page.dart';
 import '../net/net_page.dart';
 import '../pdf/pdf_page.dart';
+import '../qr/qr_page.dart';
 import '../quick_note/quick_note_page.dart';
 import '../runtime/runtime_page.dart';
 import '../settings/settings_page.dart';

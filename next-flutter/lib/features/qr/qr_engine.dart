@@ -7,6 +7,9 @@ import 'package:qr/qr.dart';
 class QrEngine {
   Uint8List generatePng(String content,
       {int size = 300, String errorCorrectionLevel = 'M'}) {
+    if (utf8.encode(content).length > 2953) {
+      throw const FormatException('QR content exceeds 2953 UTF-8 bytes');
+    }
     if (content.trim().isEmpty) {
       throw const FormatException('QR content is required');
     }

@@ -2,7 +2,7 @@
 //! protocol; the actual PDF parser child receives anonymous frozen bytes.
 //! Closing stdin (caller exit/cancellation) cancels and reaps the parser.
 use crate::{
-    files,
+    files, media,
     pdf::{MAX_PDF, PdfResult},
     pdf_worker,
     task::{Cancel, Progress},
@@ -30,6 +30,16 @@ enum Request {
     Export {
         path: PathBuf,
         bytes: usize,
+    },
+    ReadMedia {
+        path: PathBuf,
+    },
+    ExportMedia {
+        path: PathBuf,
+        bytes: usize,
+    },
+    ScanQr {
+        path: PathBuf,
     },
 }
 #[derive(Deserialize)]
@@ -125,15 +135,20 @@ pub fn main() -> Result<(), String> {
         .map_err(|_| "Truncated bridge header")?;
     let request: Request = serde_json::from_slice(&header).map_err(|_| "Invalid bridge request")?;
     let mut export = vec![];
-    if let Request::Export { bytes, .. } = &request {
-        if *bytes == 0 || *bytes > MAX_PDF {
-            return Err("Export exceeds 50 MiB".into());
+    if let Request::Export { bytes, .. } | Request::ExportMedia { bytes, .. } = &request {
+        let limit = if matches!(request, Request::ExportMedia { .. }) {
+            media::MAX_MEDIA
+        } else {
+            MAX_PDF
+        };
+        if *bytes == 0 || *bytes > limit {
+            return Err("Export exceeds limit".into());
         }
         export.resize(*bytes, 0);
         input
             .read_exact(&mut export)
             .map_err(|_| "Truncated export")?;
-        if !export.starts_with(b"%PDF-") {
+        if matches!(request, Request::Export { .. }) && !export.starts_with(b"%PDF-") {
             return Err("Invalid prepared PDF".into());
         }
     }
@@ -146,7 +161,12 @@ pub fn main() -> Result<(), String> {
         let _ = std::io::stdin().read(&mut [0u8; 1]);
         signal.request();
     });
-    let result = (|| -> Result<Option<PdfResult>, String> {
+    enum Value {
+        Pdf(PdfResult),
+        Raw(Vec<u8>),
+        Empty,
+    }
+    let result = (|| -> Result<Value, String> {
         cancel.check()?;
         match request {
             Request::Compress {
@@ -166,7 +186,7 @@ pub fn main() -> Result<(), String> {
                     cancel.clone(),
                     Progress::default(),
                 )
-                .map(Some)
+                .map(Value::Pdf)
             }
             Request::Organize { sources } => {
                 if sources.is_empty() || sources.len() > 20 {
@@ -183,19 +203,32 @@ pub fn main() -> Result<(), String> {
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 pdf_worker::organize_selected(&sources, cancel.clone(), Progress::default())
-                    .map(Some)
+                    .map(Value::Pdf)
             }
             Request::Export { path, .. } => {
                 validate_path(&path)?;
                 cancel.check()?;
                 files::export_new(&path, &export)?;
-                Ok(None)
+                Ok(Value::Empty)
+            }
+            Request::ReadMedia { path } => media::read_selected(&path, &cancel).map(Value::Raw),
+            Request::ScanQr { path } => media::recognize(&path, cancel.clone()).map(Value::Raw),
+            Request::ExportMedia { path, .. } => {
+                media::validate_path(&path)?;
+                cancel.check()?;
+                files::export_new(&path, &export)?;
+                Ok(Value::Empty)
             }
         }
     })();
     match result {
-        Ok(Some(result)) => reply(&Reply::from_result(&result), &result.data),
-        Ok(None) => reply(&Reply::empty(None), &[]),
+        Ok(Value::Pdf(result)) => reply(&Reply::from_result(&result), &result.data),
+        Ok(Value::Empty) => reply(&Reply::empty(None), &[]),
+        Ok(Value::Raw(data)) => {
+            let mut meta = Reply::empty(None);
+            meta.output_size = data.len();
+            reply(&meta, &data)
+        }
         Err(error) => reply(&Reply::empty(Some(error)), &[]),
     }
 }

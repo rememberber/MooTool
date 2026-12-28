@@ -1,5 +1,4 @@
-import 'dart:convert';
-
+import 'dart:convert' show JsonEncoder;
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
@@ -10,7 +9,6 @@ import '../cron/cron_engine.dart';
 import '../crypto/crypto_engine.dart';
 import '../encode/encode_engine.dart';
 import '../protobuf/protobuf_engine.dart';
-import '../qr/qr_engine.dart';
 import '../regex/regex_engine.dart';
 import '../time/time_engine.dart';
 import '../ua/ua_engine.dart';
@@ -533,46 +531,6 @@ class TextDiffToolPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       TextWorkbench(controller: controller, toolId: 'textDiff');
-}
-
-class QrCodeToolPage extends StatelessWidget {
-  const QrCodeToolPage({super.key, required this.controller});
-  final AppController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final engine = QrEngine();
-    final session = controller.localFor('qrCode');
-    return IoWorkspace(
-      controller: controller,
-      toolId: 'qrCode',
-      leftLabel: controller.t('qr.content'),
-      rightLabel: controller.t('qr.note'),
-      actions: [
-        ToolActionButton(
-            label: controller.t('qr.generate'),
-            onPressed: () => controller.runLocal('qrCode', (session) {
-                  final png = engine.generatePng(session.left,
-                      errorCorrectionLevel: session.options['level'] ?? 'M');
-                  session.right = 'png:${base64.encode(png)}';
-                  session.notice = controller.t('qr.generated');
-                  controller.recordToolHistory(
-                      toolId: 'qrCode',
-                      title: 'generate',
-                      input: session.left,
-                      output: '${png.length} bytes');
-                })),
-        if (session.right.startsWith('png:'))
-          SizedBox(
-              width: 120,
-              height: 120,
-              child: Image.memory(base64.decode(session.right.substring(4)),
-                  fit: BoxFit.contain)),
-        Text(controller.t('qr.recognizePending'),
-            textAlign: TextAlign.center, style: const TextStyle(fontSize: 11)),
-      ],
-    );
-  }
 }
 
 class ReformatToolPage extends StatelessWidget {
