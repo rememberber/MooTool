@@ -18,6 +18,7 @@ MooTool 采用“同一仓库、多个独立产品线”的发布方式。本文
 | `next-electron` | MooTool Next Electron | `next/package.json` | `next-electron-v{version}` | `MooTool Next Electron 1.0.0` |
 | `next-tauri` | MooTool Next Tauri | `next-tauri/package.json`、Cargo.toml、tauri.conf.json | `next-tauri-v{version}` | `MooTool Next Tauri 1.0.0` |
 | `next-macos-native` | MooTool Next macOS Native | `next-macos-native/VERSION` | `next-macos-native-v{version}` | `MooTool Next macOS Native 1.0.0` |
+| `next-cpui` | MooTool Next CPUI（实验性） | `next-cpui/Cargo.toml` | `next-cpui-v{version}`（预留） | `MooTool Next CPUI 0.1.0` |
 
 示例：
 
