@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../core/editor/editor_document.dart';
@@ -13,6 +14,8 @@ class MooCodeEditor extends StatefulWidget {
     super.key,
     required this.document,
     required this.onChanged,
+    this.onViewChanged,
+    this.documentIdentity,
     this.readOnly = false,
     this.wrap = true,
     this.fontSize = 14,
@@ -23,6 +26,8 @@ class MooCodeEditor extends StatefulWidget {
 
   final EditorDocument document;
   final ValueChanged<String> onChanged;
+  final VoidCallback? onViewChanged;
+  final Object? documentIdentity;
   final bool readOnly;
   final bool wrap;
   final double fontSize;
@@ -37,53 +42,119 @@ class MooCodeEditor extends StatefulWidget {
 class _MooCodeEditorState extends State<MooCodeEditor> {
   late final TextEditingController _controller;
   late final FocusNode _focus;
-  TextRange _composing = TextRange.empty;
+  late final ScrollController _vertical, _horizontal;
+  final _fieldKey = GlobalKey(), _gutterKey = GlobalKey();
+  final _lineIndex = _EditorLineIndex();
+  bool _syncing = false;
+  bool _compositionActive = false;
+  late int _revision;
+  String? _measuredText;
+  TextStyle? _measuredStyle;
+  TextScaler? _measuredScaler;
+  double _measuredWidth = 0;
+
+  bool get _hasComposition =>
+      _controller.value.composing.isValid &&
+      !_controller.value.composing.isCollapsed;
 
   @override
   void initState() {
     super.initState();
+    _revision = widget.document.revision;
     _controller = TextEditingController(text: widget.document.text)
       ..selection = TextSelection(
-        baseOffset: widget.document.selectionStart,
-        extentOffset: widget.document.selectionEnd,
+        baseOffset: widget.document.selectionStart
+            .clamp(0, widget.document.text.length),
+        extentOffset:
+            widget.document.selectionEnd.clamp(0, widget.document.text.length),
       );
     _focus = FocusNode();
+    _vertical = ScrollController(
+        initialScrollOffset: _safeOffset(widget.document.scrollY));
+    _horizontal = ScrollController(
+        initialScrollOffset: _safeOffset(widget.document.scrollX));
+    _vertical.addListener(_recordScroll);
+    _horizontal.addListener(_recordScroll);
     _controller.addListener(_onController);
   }
+
+  double _safeOffset(double offset) =>
+      offset.isFinite ? math.max(0, offset) : 0;
 
   @override
   void didUpdateWidget(covariant MooCodeEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_controller.value.composing.isValid) return;
+    final changedDocument = oldWidget.document != widget.document ||
+        oldWidget.documentIdentity != widget.documentIdentity;
+    // A pending marked range belongs to the original revision. A document
+    // switch or explicit external transformation must not commit stale text.
+    if (_hasComposition &&
+        !changedDocument &&
+        _revision == widget.document.revision) return;
     final selectionChanged =
         widget.document.selectionStart != _controller.selection.start ||
             widget.document.selectionEnd != _controller.selection.end;
-    if (oldWidget.document != widget.document ||
+    if (changedDocument ||
         widget.document.text != _controller.text ||
         selectionChanged) {
       _syncFromDocument();
     }
+    if (changedDocument || oldWidget.wrap != widget.wrap) {
+      final x = widget.document.scrollX, y = widget.document.scrollY;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _syncing = true;
+        if (_vertical.hasClients)
+          _vertical.jumpTo(
+              _safeOffset(y).clamp(0, _vertical.position.maxScrollExtent));
+        if (_horizontal.hasClients)
+          _horizontal.jumpTo(
+              _safeOffset(x).clamp(0, _horizontal.position.maxScrollExtent));
+        _syncing = false;
+      });
+    }
+  }
+
+  void _recordScroll() {
+    if (_syncing || _compositionActive) return;
+    if (_vertical.hasClients) widget.document.scrollY = _vertical.offset;
+    if (!widget.wrap && _horizontal.hasClients)
+      widget.document.scrollX = _horizontal.offset;
+    widget.onViewChanged?.call();
   }
 
   void _onController() {
-    _composing = _controller.value.composing;
+    if (_syncing) return;
+    _compositionActive = _hasComposition;
+    // Flutter's marked text is an IME preview, not a committed edit. Do not
+    // write autosave/undo/history or publish a changing selection until commit.
+    if (_compositionActive) {
+      setState(() {});
+      return;
+    }
     final selection = _controller.selection;
     if (_controller.text != widget.document.text) {
-      widget.document.apply(
-        _controller.text,
-        selectionStart: selection.start,
-        selectionEnd: selection.end,
-        recordUndo: true,
-      );
+      widget.document.apply(_controller.text,
+          selectionStart: selection.start,
+          selectionEnd: selection.end,
+          recordUndo: true);
+      _revision = widget.document.revision;
       widget.onChanged(_controller.text);
-    } else {
+      setState(() {});
+    } else if (selection.isValid) {
       widget.document.restoreView(start: selection.start, end: selection.end);
+      widget.onViewChanged?.call();
+      setState(() {});
     }
   }
 
   @override
   void dispose() {
     _controller.removeListener(_onController);
+    _vertical.removeListener(_recordScroll);
+    _horizontal.removeListener(_recordScroll);
+    _vertical.dispose();
+    _horizontal.dispose();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -92,7 +163,6 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
   @override
   Widget build(BuildContext context) {
     final tokens = tokensOf(context);
-    final lineCount = '\n'.allMatches(widget.document.text).length + 1;
     return Shortcuts(
       shortcuts: {
         LogicalKeySet(LogicalKeyboardKey.meta, LogicalKeyboardKey.keyZ):
@@ -107,14 +177,14 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
       child: Actions(
         actions: {
           UndoIntent: CallbackAction<UndoIntent>(onInvoke: (_) {
-            if (_composing.isValid) return null;
+            if (_hasComposition || widget.readOnly) return null;
             widget.document.undo();
             _syncFromDocument();
             widget.onChanged(widget.document.text);
             return null;
           }),
           RedoIntent: CallbackAction<RedoIntent>(onInvoke: (_) {
-            if (_composing.isValid) return null;
+            if (_hasComposition || widget.readOnly) return null;
             widget.document.redo();
             _syncFromDocument();
             widget.onChanged(widget.document.text);
@@ -127,28 +197,21 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                width: 44,
-                child: ColoredBox(
-                  color: tokens.toolbar,
-                  child: ListView.builder(
-                    itemCount: lineCount,
-                    itemBuilder: (context, index) => SizedBox(
-                      height: widget.fontSize * 1.5,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Text('${index + 1}',
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  color: tokens.textSecondary,
-                                  fontFamily: 'monospace')),
-                        ),
+                  width: 48,
+                  child: ColoredBox(
+                    color: tokens.toolbar,
+                    child: CustomPaint(
+                      key: _gutterKey,
+                      painter: _EditorGutterPainter(
+                        controller: _controller,
+                        scroll: _vertical,
+                        fieldKey: _fieldKey,
+                        gutterKey: _gutterKey,
+                        index: _lineIndex,
+                        color: tokens.textSecondary,
                       ),
                     ),
-                  ),
-                ),
-              ),
+                  )),
               Expanded(child: _editorField(tokens)),
             ],
           ),
@@ -158,18 +221,22 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
   }
 
   Widget _editorField(MooTokens tokens) {
+    final style = TextStyle(
+        fontFamily: widget.fontFamily ?? 'monospace',
+        fontSize: widget.fontSize,
+        fontWeight: FontWeight.w400,
+        height: 1.5,
+        color: tokens.textPrimary);
     final field = TextField(
+      key: _fieldKey,
       controller: _controller,
+      scrollController: _vertical,
       focusNode: _focus,
       autofocus: widget.autofocus,
       readOnly: widget.readOnly,
       maxLines: null,
       expands: true,
-      style: TextStyle(
-          fontFamily: widget.fontFamily ?? 'monospace',
-          fontSize: widget.fontSize,
-          height: 1.5,
-          color: tokens.textPrimary),
+      style: style,
       decoration: const InputDecoration(
           border: InputBorder.none,
           filled: false,
@@ -182,23 +249,37 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
     );
     if (widget.wrap) return field;
     return LayoutBuilder(builder: (context, constraints) {
-      final longest = widget.document.text
-          .split('\n')
-          .fold<int>(1, (max, line) => math.max(max, line.length));
-      final width =
-          math.max(constraints.maxWidth, longest * widget.fontSize * 0.62 + 24);
+      // Actual glyph metrics, not a character-count estimate: CJK, emoji,
+      // proportional fonts and ligatures can be much wider than ASCII.
+      final scaler = MediaQuery.textScalerOf(context);
+      if (_measuredText != _controller.text ||
+          style != _measuredStyle ||
+          scaler != _measuredScaler) {
+        final painter = TextPainter(
+            text: TextSpan(text: _controller.text, style: style),
+            textDirection: Directionality.of(context),
+            textScaler: scaler)
+          ..layout();
+        _measuredWidth = painter.width + 32;
+        painter.dispose();
+        _measuredText = _controller.text;
+        _measuredStyle = style;
+        _measuredScaler = scaler;
+      }
+      final width = math.max(constraints.maxWidth, _measuredWidth);
       return SingleChildScrollView(
+        controller: _horizontal,
         scrollDirection: Axis.horizontal,
-        child: SizedBox(
-          width: width,
-          height: constraints.maxHeight,
-          child: field,
-        ),
+        child:
+            SizedBox(width: width, height: constraints.maxHeight, child: field),
       );
     });
   }
 
   void _syncFromDocument() {
+    _syncing = true;
+    _revision = widget.document.revision;
+    _compositionActive = false;
     _controller.value = TextEditingValue(
       text: widget.document.text,
       selection: TextSelection(
@@ -210,7 +291,96 @@ class _MooCodeEditorState extends State<MooCodeEditor> {
             .toInt(),
       ),
     );
+    _syncing = false;
   }
+}
+
+class _EditorLineIndex {
+  String? _text;
+  List<int> _starts = const [0];
+  List<int> starts(String text) {
+    if (_text != text) {
+      _text = text;
+      _starts = [0, for (final match in '\n'.allMatches(text)) match.end];
+    }
+    return _starts;
+  }
+}
+
+/// Numbers attach to the actual RenderEditable caret geometry. Wrapped visual
+/// continuation rows are unnumbered; scrolling does not create an independent
+/// list or rely on an assumed fixed font height.
+class _EditorGutterPainter extends CustomPainter {
+  _EditorGutterPainter(
+      {required this.controller,
+      required ScrollController scroll,
+      required this.fieldKey,
+      required this.gutterKey,
+      required this.index,
+      required this.color})
+      : super(repaint: Listenable.merge([controller, scroll]));
+  final TextEditingController controller;
+  final GlobalKey fieldKey, gutterKey;
+  final _EditorLineIndex index;
+  final Color color;
+  RenderEditable? _editable(RenderObject? object) {
+    if (object is RenderEditable) return object;
+    RenderEditable? result;
+    object?.visitChildren((child) {
+      result ??= _editable(child);
+    });
+    return result;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final editable = _editable(fieldKey.currentContext?.findRenderObject());
+    final gutter = gutterKey.currentContext?.findRenderObject();
+    if (editable == null ||
+        !editable.hasSize ||
+        gutter is! RenderBox ||
+        !gutter.hasSize) return;
+    final starts = index.starts(controller.text);
+    final dy = gutter.globalToLocal(editable.localToGlobal(Offset.zero)).dy;
+    double center(int i) =>
+        editable
+            .getLocalRectForCaret(TextPosition(offset: starts[i]))
+            .center
+            .dy +
+        dy;
+    // Locate first visible logical line by binary search, then draw only what
+    // actually intersects the gutter. Handles mixed widths and soft wraps.
+    int lo = 0, hi = starts.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (center(mid) < -14) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    for (var i = lo; i < starts.length; i++) {
+      final y = center(i);
+      if (y > size.height + 14) break;
+      final label = TextPainter(
+          text: TextSpan(
+              text: '${i + 1}',
+              style: TextStyle(
+                  fontSize: 11, color: color, fontFamily: 'monospace')),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      label.paint(
+          canvas, Offset(size.width - label.width - 8, y - label.height / 2));
+      label.dispose();
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _EditorGutterPainter oldDelegate) =>
+      true; // Parent width or text style may change the actual caret geometry.
 }
 
 class UndoIntent extends Intent {

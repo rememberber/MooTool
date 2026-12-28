@@ -23,7 +23,7 @@ class QuickNoteSession {
   String viewMode = 'editor';
   bool wrap = true;
   bool treeOpen = true;
-  bool quickReplaceOpen = true;
+  bool quickReplaceOpen = false;
   bool findOpen = false;
   bool gitOpen = false;
   String findQuery = '';
@@ -70,7 +70,7 @@ class QuickNoteSession {
     viewMode = json['viewMode'] as String? ?? 'editor';
     wrap = json['wrap'] as bool? ?? true;
     treeOpen = json['treeOpen'] as bool? ?? true;
-    quickReplaceOpen = json['quickReplaceOpen'] as bool? ?? true;
+    quickReplaceOpen = json['quickReplaceOpen'] as bool? ?? false;
     findOpen = json['findOpen'] as bool? ?? false;
     findQuery = json['findQuery'] as String? ?? '';
     replaceText = json['replaceText'] as String? ?? '';

@@ -27,3 +27,11 @@
 用户认可 Capsule Visual Lab 风格；HeroUI 是后续 UI 不确定时优先参考的设计语言，原生 Flutter 实现，保留 MooTool 品牌及现有用户数据。真实工作台已整合暖金主要操作、完整胶囊、16/24 层级圆角、轻量渐变网格与矢量叶枝/蝶、局部磨砂且可独立关闭，默认横向工具标签、工具舱、可选旧导航侧栏；首页是真实工具目录与最近入口，不是宣传页。保留26工具和旧主题、自定义 accent、设置与常驻编辑器。JSON实际工作面双栏/窄窗上下，格式化/压缩先预览、源文档ID+revision+正文校验后才明确应用，转换和历史结果不会自动覆盖原文。已验证117条全量测试、analyze零问题、20张2宽×2主题×5路由实际 widget 截图、最终确切ARM debug构建及一次ARM真包合成数据隔离启动（产品输入画面，输出高亮另在Widget验证）。未推送/未发版。P1仍需深度随手记、真实滚动/gutter/IME/全选、格式化/对比/配置工具和安全持久化等门禁。
 
 [实际 ARM 输入窗口](screenshots/p1-approved-foundation/actual-arm-json-input.png) · [JSON 深色双面](screenshots/p1-approved-foundation/json-dark-1440.png) · [JSON 浅色窄窗](screenshots/p1-approved-foundation/json-light-760.png) · [工具目录](screenshots/p1-approved-foundation/home-light-1440.png) · [随手记](screenshots/p1-approved-foundation/note-light-1440.png)。
+
+## 23:55 P1 随手记与编辑器（中间源码检查点）
+
+- 随手记沿用获批 Capsule/HeroUI 风格：唯一暖金保存操作、编辑/分栏/预览胶囊选择、查找/文档库/快速替换；次要文件、图片、列/列表、换行操作收进菜单。窄窗文档库与替换独立弹窗、分栏改上下而非丢失预览；新的配置默认收起快速替换，保留已有用户配置。
+- 共用编辑器的行号由 Flutter RenderEditable 实际 caret 几何计算，使用同一个滚动坐标与逻辑行索引，软换行续行不伪编号；无换行使用实测字形宽度，滚动保存、真实文档切换重置。标记文本（IME composing）只显示、不写正文/撤销/自动保存；提交后单次变更，期间切换文档或外部变换不得提交旧标记。
+- 新建空白笔记与保存区分，重复打开同一笔记/JSON 不丢草稿，切换前保护无名编辑内容；导入/导出快照，附件迟到不插错笔记、保存时不自动删除可能被撤销/历史引用的图片，图片副本独立，普通本地文件、有界读取、拒绝符号链接、独占文件创建。安全边界仍需完整跨平台和已导入旧资料验证；不承诺抵抗同账号的竞态篡改。
+- **验证**：123 项全量 Flutter test 零失败，静态分析零问题；新增 2200 行合成测试（Cmd+A 整文档、模拟系统 marked text 提交前不写、提交后一次 undo、滚动保存、切换软换行、右键菜单）、3 宽度 UI/窄窗操作、四项数据保护（撤销附件保留、新建/重复打开、多笔记附件复制、迟到剪贴板、链接/命名边界）。真实 ARM debug 包使用独立 app ID、HOME、数据目录后台启动，2200 行合成文档恢复 1250 px 滚动，实际截图从逻辑 60 行至 97 行，数字与正文序号匹配。 [真实 ARM 截图](screenshots/p1-note-editor/actual-arm-2200-line-scroll.png)、[宽深色](screenshots/p1-note-editor/note-dark-1440.png)、[窄浅色](screenshots/p1-note-editor/note-light-760.png)。截图仅合成数据。实体键盘系统 IME、完整备份及旧平台仍未实际验证。
+- 下一步：JSON 多文档独立草稿和检查器、文本对比/格式化/配置转换产品布局与文件安全、Git/备份验收；P1 0.3.0 仍在进行，未推送或发布。

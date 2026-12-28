@@ -97,7 +97,13 @@ class MarkdownPreview extends StatelessWidget {
             ? attachments!.resolve(noteId!, block.text)
             : null;
         if (file != null) {
-          return Image.file(file, height: 180, fit: BoxFit.contain);
+          return Image.file(file,
+              height: 180,
+              fit: BoxFit.contain,
+              cacheWidth: 1200,
+              errorBuilder: (_, __, ___) => Text(
+                  '![${block.alt}](${block.text})',
+                  style: TextStyle(color: tokens.textSecondary)));
         }
         return Text('![${block.alt}](${block.text})',
             style: TextStyle(color: tokens.textSecondary));

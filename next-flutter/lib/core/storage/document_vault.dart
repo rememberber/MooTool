@@ -379,6 +379,16 @@ class DocumentVault {
     }
   }
 
+  /// Reserve a fresh identity without publishing a document. Attachment
+  /// copies can use it before the new note is added to the vault.
+  String allocateDocumentId() {
+    var id = _id();
+    while (toolOf(id) != null) {
+      id = _id();
+    }
+    return id;
+  }
+
   String duplicate(String id) {
     final file = documents
         .cast<VaultDocument?>()

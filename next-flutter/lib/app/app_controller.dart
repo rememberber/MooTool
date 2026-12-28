@@ -867,7 +867,12 @@ class AppController extends ChangeNotifier {
 
   void openJsonDocument(String id) {
     final file = _document(id);
-    if (file == null) return;
+    if (file == null || file.toolId != 'json' || json.documentId == id) return;
+    if (json.documentId == null &&
+        json.document.dirty &&
+        json.document.text.isNotEmpty) {
+      createJsonDocument(name: vault.uniqueName('untitled.json', 'json', null));
+    }
     final switching = json.documentId != id;
     if (switching && json.document.dirty && json.documentId != null) {
       final current = _document(json.documentId);
@@ -875,7 +880,11 @@ class AppController extends ChangeNotifier {
     }
     json.documentId = id;
     json.document.apply(file.content, recordUndo: false);
-    if (switching) json.document.resetHistory();
+    if (switching) {
+      json.document.resetHistory();
+      json.document.scrollX = 0;
+      json.document.scrollY = 0;
+    }
     json.document.markSaved();
     json.jsonPath = file.query.isEmpty ? json.jsonPath : file.query;
     jsonVaultPrefs.selectedEntryId = id;
@@ -886,7 +895,7 @@ class AppController extends ChangeNotifier {
 
   void saveJsonDocument() {
     if (json.documentId == null) {
-      createJsonDocument();
+      createJsonDocument(name: vault.uniqueName('untitled.json', 'json', null));
       return;
     }
     final file = _document(json.documentId);
@@ -953,7 +962,9 @@ class AppController extends ChangeNotifier {
 
   void openNoteDocument(String id) {
     final file = _document(id);
-    if (file == null) return;
+    if (file == null || file.toolId != 'quickNote' || note.documentId == id)
+      return;
+    _preserveUntitledNote();
     if (note.documentId != id && note.documentId != null) {
       if (note.document.dirty) {
         final current = _document(note.documentId);
@@ -965,6 +976,7 @@ class AppController extends ChangeNotifier {
         saveNoteDocument();
       }
     }
+    final switching = note.documentId != id;
     note.documentId = id;
     final parsed = parseNoteDocument(file.content);
     final packed = file.content.startsWith('---\n');
@@ -975,8 +987,13 @@ class AppController extends ChangeNotifier {
             ...file.metadata,
             'title': file.title,
           });
+    note.wrap = note.metadata.lineWrap;
     note.document.apply(body, recordUndo: false);
     note.document.resetHistory();
+    if (switching) {
+      note.document.scrollX = 0;
+      note.document.scrollY = 0;
+    }
     note.document.markSaved();
     noteVaultPrefs.selectedEntryId = id;
     noteVaultPrefs.expanded.addAll(vault.ancestorsOf(id));
@@ -986,7 +1003,8 @@ class AppController extends ChangeNotifier {
 
   void saveNoteDocument() {
     if (note.documentId == null) {
-      createNoteDocument();
+      createNoteDocument(
+          name: vault.uniqueName('untitled.md', 'quickNote', null));
       return;
     }
     final file = _document(note.documentId);
@@ -998,7 +1016,8 @@ class AppController extends ChangeNotifier {
     file.modified = DateTime.now();
     note.document.markSaved();
     unawaited(_exportNoteFile(file));
-    unawaited(attachments.deleteOrphans(file.id, file.content));
+    // Attachments not referenced by the current text may still be needed by
+    // undo, history, backups or an in-flight import. Never delete on save.
     scheduleSave();
     notifyListeners();
   }
@@ -1025,28 +1044,57 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _noteUnchanged(String? id, int revision) =>
+      note.documentId == id && note.document.revision == revision;
+
+  void _noteAttachmentChanged() {
+    note.notice = t('note.attachmentChanged');
+    notifyListeners();
+  }
+
   Future<void> importNoteImage(File source) async {
     final id = note.documentId ?? createNoteDocument();
-    final relative = await attachments.importFile(id, source);
-    _insertNoteMarkdownImage(
-        source.uri.pathSegments.isEmpty
-            ? relative
-            : source.uri.pathSegments.last,
-        relative);
+    final revision = note.document.revision;
+    try {
+      final relative = await attachments.importFile(id, source);
+      if (!_noteUnchanged(id, revision)) {
+        _noteAttachmentChanged();
+        return;
+      }
+      _insertNoteMarkdownImage(
+          source.uri.pathSegments.isEmpty
+              ? relative
+              : source.uri.pathSegments.last,
+          relative);
+    } catch (error) {
+      note.notice = error.toString();
+      notifyListeners();
+    }
   }
 
   Future<void> pasteNoteImageFromClipboard() async {
-    final bytes = await desktopHost.readClipboardImage();
-    if (bytes == null || bytes.isEmpty) {
-      note.notice = t('note.clipboardEmpty');
-      notifyListeners();
-      return;
-    }
+    final originalId = note.documentId;
+    final originalRevision = note.document.revision;
     try {
+      final bytes = await desktopHost.readClipboardImage();
+      if (!_noteUnchanged(originalId, originalRevision)) {
+        _noteAttachmentChanged();
+        return;
+      }
+      if (bytes == null || bytes.isEmpty) {
+        note.notice = t('note.clipboardEmpty');
+        notifyListeners();
+        return;
+      }
       final id = note.documentId ?? createNoteDocument();
+      final revision = note.document.revision;
       final name = clipboardImageFileName(bytes);
       final relative =
           await attachments.importBytes(id, name: name, bytes: bytes);
+      if (!_noteUnchanged(id, revision)) {
+        _noteAttachmentChanged();
+        return;
+      }
       _insertNoteMarkdownImage(name, relative);
     } catch (error) {
       note.notice = error.toString();
@@ -1055,6 +1103,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _insertNoteMarkdownImage(String alt, String relative) {
+    alt = alt.replaceAll(RegExp(r'[\[\]\r\n]'), '_');
     final insertion = prepareMarkdownImageInsertion(
       note.document.text,
       TextSelectionRange(
@@ -1069,20 +1118,47 @@ class AppController extends ChangeNotifier {
     saveNoteDocument();
   }
 
-  void importNoteMarkdown(String source, {String name = 'imported.md'}) {
-    if (note.documentId != null && note.document.dirty) {
+  void _preserveUntitledNote() {
+    if (note.documentId == null &&
+        note.document.text.isNotEmpty &&
+        (note.document.dirty || note.document.text != noteSample)) {
       saveNoteDocument();
     }
+  }
+
+  /// New is distinct from Save/Save As. Preserve prior work before starting
+  /// a blank note; never duplicate a previous note's attachment references.
+  String newBlankNote() {
+    _preserveUntitledNote();
+    if (note.documentId != null && note.document.dirty) saveNoteDocument();
+    note.documentId = null;
+    note.metadata = NoteMetadata();
+    note.wrap = true;
+    note.document
+        .apply('', selectionStart: 0, selectionEnd: 0, recordUndo: false);
+    note.document.resetHistory();
+    note.document.scrollX = 0;
+    note.document.scrollY = 0;
+    return createNoteDocument(
+        name: vault.uniqueName('untitled.md', 'quickNote', null));
+  }
+
+  void importNoteMarkdown(String source, {String name = 'imported.md'}) {
+    _preserveUntitledNote();
+    if (note.documentId != null && note.document.dirty) saveNoteDocument();
+    // Validate the filename before replacing any active editor state.
+    final unique =
+        vault.uniqueName(DocumentVault.validName(name), 'quickNote', null);
     note.documentId = null;
     final parsed = parseNoteDocument(source);
-    if (source.startsWith('---\n')) {
-      note.metadata = parsed.metadata;
-      note.document.apply(parsed.body, recordUndo: false);
-    } else {
-      note.document.apply(source, recordUndo: false);
-    }
+    note.metadata = parsed.metadata;
+    note.wrap = note.metadata.lineWrap;
+    note.document.apply(parsed.body,
+        selectionStart: 0, selectionEnd: 0, recordUndo: false);
     note.document.resetHistory();
-    createNoteDocument(name: name);
+    note.document.scrollX = 0;
+    note.document.scrollY = 0;
+    createNoteDocument(name: unique);
   }
 
   Future<void> copyNote() async {
@@ -1140,10 +1216,82 @@ class AppController extends ChangeNotifier {
     return copyId;
   }
 
+  Future<String?> duplicateNoteDocument(String id) async {
+    final source = _document(id);
+    if (source == null || source.toolId != 'quickNote') return null;
+    if (note.documentId == id && note.document.dirty) saveNoteDocument();
+    final content = source.content,
+        parent = source.parentId,
+        title = source.title;
+    final metadata = Map<String, Object?>.from(source.metadata);
+    final duplicateId = vault.allocateDocumentId();
+    try {
+      await attachments.copyForDuplicate(id, duplicateId);
+      if (_document(id) != source ||
+          source.content != content ||
+          source.parentId != parent ||
+          source.title != title)
+        throw const FormatException('Original note changed before duplication');
+      final name = vault.uniqueName(title, 'quickNote', parent);
+      final prepared = VaultDocument(
+          id: duplicateId,
+          toolId: 'quickNote',
+          title: name,
+          content: content,
+          parentId: parent,
+          metadata: {...metadata, 'title': name});
+      await _exportNoteFile(prepared);
+      if (_document(id) != source ||
+          source.content != content ||
+          source.parentId != parent ||
+          source.title != title ||
+          vault.uniqueName(name, 'quickNote', parent) != name) {
+        throw const FormatException(
+            'Original note or destination changed before duplication');
+      }
+      vault.createDocument(
+          id: duplicateId,
+          toolId: 'quickNote',
+          name: name,
+          content: content,
+          parent: parent);
+      _document(duplicateId)!.metadata.addAll(prepared.metadata);
+      scheduleSave();
+      notifyListeners();
+      return duplicateId;
+    } catch (error) {
+      note.notice = error.toString();
+      notifyListeners();
+      return null;
+    }
+  }
+
   Future<void> _writeNoteFile(VaultDocument file) async {
+    if (file.id == '.' ||
+        file.id == '..' ||
+        !RegExp(r'^[A-Za-z0-9._-]{1,128}$').hasMatch(file.id)) {
+      throw const FormatException('Invalid local note identifier');
+    }
     await paths.noteVaultDir.create(recursive: true);
+    if (await FileSystemEntity.type(paths.noteVaultDir.path,
+            followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw const FormatException(
+          'Local note vault is not a regular directory');
+    }
     final target = File('${paths.noteVaultDir.path}/${file.id}.md');
-    if (!target.path.startsWith(paths.noteVaultDir.path)) return;
+    for (final path in [
+      target.path,
+      '${target.path}.prev',
+      '${target.path}.tmp.$pid'
+    ]) {
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type != FileSystemEntityType.notFound &&
+          type != FileSystemEntityType.file) {
+        throw const FormatException(
+            'Local note destination is not a regular file');
+      }
+    }
     final packed = serializeNoteDocument(NoteDocument(
       metadata: NoteMetadata.fromJson({
         ...file.metadata,

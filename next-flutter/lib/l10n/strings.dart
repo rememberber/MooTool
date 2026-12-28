@@ -185,6 +185,8 @@ const _zh = {
   'note.replace.hint': '有选区只改选区，否则全文；一次操作一次撤销。',
   'note.vault.search': '搜索笔记',
   'note.vault.new': '新建笔记',
+  'note.vault.duplicate': '复制笔记',
+  'note.attachmentChanged': '笔记已变化，为防止插错位置，没有插入附件。',
   'note.vault.empty': '暂无笔记',
   'note.unsaved': '未保存草稿',
   'http.send': '发送',
@@ -611,6 +613,9 @@ const _en = {
       'Applies to the selection when present, otherwise the whole note. One undo step.',
   'note.vault.search': 'Search notes',
   'note.vault.new': 'New note',
+  'note.vault.duplicate': 'Duplicate note',
+  'note.attachmentChanged':
+      'The note changed; the attachment was not inserted to avoid editing the wrong note.',
   'note.vault.empty': 'No notes yet',
   'note.unsaved': 'Unsaved draft',
   'http.send': 'Send',
@@ -876,6 +881,8 @@ const _en = {
 };
 
 const _ja = {
+  'note.vault.duplicate': 'ノートを複製',
+  'note.attachmentChanged': 'ノートが変更されたため、添付ファイルの挿入を中止しました。',
   'app.nav.home': 'ホーム',
   'app.nav.quickNote': 'クイックメモ',
   'app.nav.textDiff': 'テキスト比較',

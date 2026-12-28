@@ -70,6 +70,8 @@ class JsonToolPage extends StatelessWidget {
                 final editor = MooCodeEditor(
                   key: const ValueKey('json-source-editor'),
                   document: session.document,
+                  documentIdentity: session.documentId,
+                  onViewChanged: controller.scheduleSave,
                   motif: QuietMotif.sprig,
                   wrap: session.wrap,
                   fontSize: controller.settings.editorFontSize,
