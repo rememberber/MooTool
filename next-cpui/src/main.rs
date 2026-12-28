@@ -4,6 +4,13 @@ mod services;
 mod store;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(all(target_os = "macos", feature = "native-benchmark"))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--isolated-native-benchmark")
+    {
+        return app::run_native_benchmark();
+    }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == services::pdf_worker::ARG {
         if services::pdf_worker::worker_main().is_err() {

@@ -44,7 +44,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev libdbus-1-dev
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev libdbus-1-dev dpkg-dev desktop-file-utils
       - run: cargo fmt --check
       - run: cargo clippy --release --locked --all-targets -- -D warnings
       - run: cargo test --release --locked
@@ -91,6 +91,9 @@ jobs:
           cd dist/candidate
           sha256sum MooTool-CPUI-Linux-x64-ci.tar.gz > MooTool-CPUI-Linux-x64-ci.tar.gz.sha256
           sha512sum MooTool-CPUI-Linux-x64-ci.tar.gz > MooTool-CPUI-Linux-x64-ci.tar.gz.sha512
+      - name: Build and verify Linux x64 Debian candidate
+        if: runner.os == 'Linux'
+        run: bash scripts/package-candidate-deb.sh
       - name: CPUI target inventory
         shell: bash
         run: |

@@ -110,3 +110,13 @@ ZIP 4.6.1 受限解析（仅 deflate/stored）、签名后二次冻结与大小/
 06:38 双头回归明确拒绝，实际0.8.0 ARM 6.7MiB ZIP 深度封印与精确版本/架构校验通过；strict Clippy 及114主程序+9集成测试通过。准备独立 P7 检查分支触发四平台 CI，尚未完成P7/合并master/发布。
 
 07:05 CI 精确检查分支 5ec38b99：Ubuntu 及 Intel macOS 完整候选验收成功；Windows strict Clippy 通过但 ZIP synthetic fixture 默认 DOS host 丢 Unix mode，采用显式 Unix metadata、保留生产检查，本机4项专项及 strict Clippy通过；ARM runner 未执行取消，本机完整候选验证通过。397 实际依赖通知汇总及24缺失归档文本按精确上游补全，MPL对应归档随附；dispatch MIT仅元数据及 objc2 SDK caveat 如实记录。各目标候选嵌入通知，Mac ARM 6.8MiB 真包预检通过。独立诊断分支继续 CI，P7仍进行中、不合并、不发布。
+
+07:08 P7 独立候选分支 ed6d42e4 已推送，Windows 单目标诊断 [52405211861](https://github.com/rememberber/MooTool/actions/runs/52405211861) 进行中。实际 CPUI 离屏主壳、空结果模态及键盘回车选择共 24 组合（3语言×2主题×2宽度×2状态）通过；访问树中模态遮挡背景导航，空结果不可选，PDF 别名正确进入文件工作台。日语暗色820截图确认可读；命令舱首帧处于淡入过渡，重新保存 250ms 稳定帧进行中。实际离屏笔记 20,000 行、668,890 UTF-8 字节：渲染48.3ms，全选/剪切至0字节/撤销/逐字节落盘17.7ms；非物理事件或真实窗口性能。后续实际原生冷启/闲置/长文档和跨平台稳定候选，仍为 P7 源码中间阶段。
+
+07:34 P7 中间检查：先后精确 Windows / Linux / Intel CI 及本机 ARM 验收通过，最终候选仍需统一。发现命令面板离屏实际渲染出现背景文字透过的过渡，禁用 Popup 动画（不禁用全部交互反馈），立即显示不透明高可读面板；三语双主题双宽度 Home/命令舱 24 组通过。还补充空搜索的简短指引与自适应高度。新增 Linux x64 独立 Debian 候选：使用系统 dpkg-shlibdeps 推导实际 ELF 依赖，附目标依赖库存/许可、desktop entry、图标及 SHA256/512、解包逐字节检查和 desktop 文件校验；无 maintainer 脚本或修改其他产品，暂未在 Linux CI 运行。已有 TAR 仍明确不是 AppImage。
+
+07:34 本机实际 CPUI 进程性能（显式 opt-in benchmark feature，生产包未包含；非前台合成数据目录）。五次全新资料与五次重复资料启动，从进程创建到检测到实际 Home 绘制的中位 142.3 / 143.6ms，样本最大 566.3 / 147.2ms（未清 OS 缓存，也不等于桌面合成器已显示或物理冷启动）；十次 Home RSS 122.8–123.0 MiB。0.5s 后 ps CPU 3.2–4.9% 仍包含启动过程，**不是稳定 idle CPU**。另一个独立 20,000 行中文/日文/Emoji 笔记 888,890 bytes，实际原生 Note 绘制约13ms，10s RSS 142.5 MiB、ps CPU 0.0%，原文保持完全一致。跨段/全文剪切撤销与真实原文持久化已在 Offscreen 专项验收。不是物理 IME、sleep/wake或30分钟测试；原始数据 [p7-native-performance-arm64.json](../docs/evidence/p7-native-performance-arm64.json)。
+
+将独立源码候选版本推进至 0.9.0，P7 未标记完成；统一精确候选再验收，绝非正式发行。
+
+07:35 0.9.0 精确源码 116 主程序 + 9 集成测试通过（7 个独立 fixture 入口默认忽略）；strict Clippy / fmt / diff 检查通过；ARM 实际 6.8 MiB sealed ZIP、安全解包/架构/身份/错误版本拒绝、SHA256/512、248目标组件许可汇总通过。仅作为 P7 独立分支候选继续统一 CI，未正式发布。

@@ -1,8 +1,8 @@
-# MooTool Next CPUI · 0.8.0 (Experimental)
+# MooTool Next CPUI · 0.9.0 (Experimental candidate)
 
 一种独立的 Rust + [CPUI](https://github.com/DEEIX-AI/cpui) 原生桌面工具箱。受 [Winc](https://github.com/DEEIX-AI/Winc) 的低开销桌面体验、搜索式双栏设置窗口启发，采用 CPU 渲染，不嵌入 WebView、Chromium 或 Node.js。
 
-0.8.0 是 P6 兼容与独立安全更新源码迭代：只读迁移、JSON 保存副本、备份兼容及 macOS 独立签名更新、重启与失败回滚。保留 P5 的 Protobuf、系统概况、本地 OCR、Git、运行时审阅、区域截图等共 24 个入口。生产信任根仍未配置，实验源码并非公开发行。
+0.9.0 为进行中的 P7 预发布验收候选，包含跨平台候选构建、许可清单、ZIP 安全修复和工作台体验检查。0.8.0 是 P6 兼容与独立安全更新源码迭代：只读迁移、JSON 保存副本、备份兼容及 macOS 独立签名更新、重启与失败回滚。保留 P5 的 Protobuf、系统概况、本地 OCR、Git、运行时审阅、区域截图等共 24 个入口。生产信任根仍未配置，实验源码并非公开发行。
 
 [完整产品路线图：0.2.0 → 1.0.0](doc/ROADMAP.md) · [阶段进度](doc/PROGRESS.md)
 
@@ -75,6 +75,8 @@ preview=$(mktemp -d)
 open -n --env "MOOTOOL_CPUI_DATA_DIR=$preview" "dist/MooTool Next CPUI.app" --args --settings=appearance
 ```
 
+Linux x64 CI 候选除原便携 TAR 外，新增系统 Debian 包构建脚本 `scripts/package-candidate-deb.sh`（需 Linux、dpkg-dev、desktop-file-utils 和本项目构建依赖）。Windows 为便携 ZIP。所有候选包含目标依赖清单与校验和；签名生产更新尚未启用，尚非可下载正式发行。
+
 包使用独立 ID `com.rememberber.mootool.next.cpui` 与 ad-hoc 签名，没有 Apple 公证。不要关闭系统安全防护。正常数据目录由 `ProjectDirs` 决定；可在设置 → 数据与隐私查看。CPUI 所有工具输入/输出局限于本进程，默认笔记 `quick-note.md`、额外笔记 `notes/**/*.md` 和设置 `settings.json` 独立持久化，不读取现有 MooTool 版本的数据。数据损坏时保留原文件，禁止自动覆盖。
 
 ## 验证状态
@@ -93,9 +95,9 @@ open -n --env "MOOTOOL_CPUI_DATA_DIR=$preview" "dist/MooTool Next CPUI.app" --ar
 
 MooTool source uses MIT. CPUI uses Apache-2.0; Winc's current version uses GPL-3.0-or-later. This project uses CPUI directly, not Winc source code or branding. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-**English:** The 0.8.0 experimental CPUI edition has 24 tools, adding schema-free Protobuf inspection, explicit hardware summary, macOS local OCR and region selection, local-only Git metadata, and reviewed runtime execution on macOS/Linux (not a sandbox). Earlier tools include local file inspection, static image conversion/watermarking, QR recognition, palette, PDF compression/organization and protected batch rename, alongside explicit HTTP/DNS, protected Hosts review, OS credential storage, CIDR, environment, UA, TOML, Cron, crypto and QR. The workspaces retain folders and full-document find/replace, paginated local Markdown preview, independent JSON sessions, pointer/tree and bounded JSONPath, structured XML/YAML conversion, aligned text diff, favorites and keyboard shortcuts. It preserves independent local data. Run the commands above to build, test, and package on macOS. The current source stage is locally verified on Apple Silicon; full platform and real-dialog acceptance remain open.
+**English:** The 0.9.0 experimental CPUI candidate has 24 tools, adding schema-free Protobuf inspection, explicit hardware summary, macOS local OCR and region selection, local-only Git metadata, and reviewed runtime execution on macOS/Linux (not a sandbox). Earlier tools include local file inspection, static image conversion/watermarking, QR recognition, palette, PDF compression/organization and protected batch rename, alongside explicit HTTP/DNS, protected Hosts review, OS credential storage, CIDR, environment, UA, TOML, Cron, crypto and QR. The workspaces retain folders and full-document find/replace, paginated local Markdown preview, independent JSON sessions, pointer/tree and bounded JSONPath, structured XML/YAML conversion, aligned text diff, favorites and keyboard shortcuts. It preserves independent local data. Run the commands above to build, test, and package on macOS. The current source stage is locally verified on Apple Silicon; full platform and real-dialog acceptance remain open.
 
-**日本語:** Rust/CPUI 製の独立した実験版です。0.8.0 は24種類のツール。Protobuf・システム情報・macOS ローカル OCR と領域撮影・Git 概要・macOS/Linux 実行確認（サンドボックスではない）を追加。以前の機能（ファイル摘要、静止画像変換、透かし、QR 読み取り、PDF 圧縮・整理、一括名前変更を追加）。明示 HTTP/DNS、Hosts、安全な資格情報、CIDR、環境変数、UA、TOML、Cron、暗号・QR に加えて、フォルダ、全文検索・置換、ページ分割 Markdown、複数 JSON 文書、構造ツリー、JSONPath の制限付きサブセット、XML/YAML 変換、差分、ショートカットに対応します。独立したローカルデータを保持します。上記コマンドでビルド・テストできます。現時点では Apple Silicon でローカル検証済みです。全プラットフォームと実際のファイルダイアログの検証は未完了です。
+**日本語:** Rust/CPUI 製の独立した実験版です。0.9.0 の実験版候補は24種類のツール。Protobuf・システム情報・macOS ローカル OCR と領域撮影・Git 概要・macOS/Linux 実行確認（サンドボックスではない）を追加。以前の機能（ファイル摘要、静止画像変換、透かし、QR 読み取り、PDF 圧縮・整理、一括名前変更を追加）。明示 HTTP/DNS、Hosts、安全な資格情報、CIDR、環境変数、UA、TOML、Cron、暗号・QR に加えて、フォルダ、全文検索・置換、ページ分割 Markdown、複数 JSON 文書、構造ツリー、JSONPath の制限付きサブセット、XML/YAML 変換、差分、ショートカットに対応します。独立したローカルデータを保持します。上記コマンドでビルド・テストできます。現時点では Apple Silicon でローカル検証済みです。全プラットフォームと実際のファイルダイアログの検証は未完了です。
 
 ## P1 0.3.0 数据安全
 
