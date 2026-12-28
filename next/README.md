@@ -1,10 +1,47 @@
 # MooTool Next Electron
 
-The Electron + Vite + React + TypeScript desktop edition of MooTool.
+**English** · [简体中文](README_zh_CN.md) · [日本語](README_ja.md) · [MooTool](../README.md)
+
+The currently recommended full-featured developer toolbox, built with Electron, Vite, React and TypeScript. Independent installation, data and updates from Classic and Tauri.
+
+## Stable release 1.5.0
+
+[Release 1.5.0](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.0) · [Release notes (EN/中文/日本語)](release-notes/1.5.0.md)
+
+| Platform | Installer / download | Installation |
+| --- | --- | --- |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-mac-arm64.dmg) | Open DMG and drag app to Applications |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-mac-x64.dmg) | Open DMG and drag app to Applications |
+| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-win-x64-portable.exe) | Run installer; portable EXE/ZIP if preferred |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.0/MooTool-Next-Electron-1.5.0-linux-x64.AppImage) | Install with package manager; portable archive if preferred |
+
+The official release covers Apple Silicon and Intel macOS, Windows x64 and Linux x64. Choose DMG for macOS first install, not OTA ZIP or signature assets. Linux AppImage requires execute permission; DEB uses the package manager. Installed ordinary tools use the bundled runtime. macOS ad-hoc signing is not Apple notarization; Windows packages have no Authenticode signature. Follow the OS prompts and do not disable system protections.
+
+## Start using MooTool
+
+- Open a tool or press Cmd/Ctrl+K to find commands. JSON Workspace and Quick Notes stay resident after first open; clean inactive views are bounded and evicted, while edited, detached and busy views remain protected.
+- Save documents and optionally configure each local Vault/Git directory. Use the data/backup settings to preview supported Classic data migration and back up your existing data before importing.
+- For HTTP, select a folder/environment and use origin-bound references. Explicit saved request content uses OS-backed encryption; automatic history stores metadata only. Private mode pauses automatic history and draft persistence; existing records remain until deliberate cleanup.
+- Create local processing workflows, preview batch rename rules (including bounded regular expressions), or organize PDF pages into a new copy. Input/output of saved workflows is not stored.
+- Open Settings → AI integration to configure Codex, Claude Code or Cursor. No separate Node.js is required for the bundled AI runtime. Note/JSON vault read grants are off by default; one-click installation requires a permanent install location.
+
+Representative existing screenshot (earlier documentation capture, not new runtime acceptance).
+
+![Electron JSON workspace, existing documentation capture](doc/screenshots/p7-json-1440-light.png)
+
+[More example screenshots](doc/screenshots/) · [HTTP privacy](doc/http-workspace.md) · [Tool view lifecycle](doc/tool-view-cache.md)
+
+## Updates
+
+Automatic checking and silent downloads are enabled by default. Existing explicit opt-outs are preserved. Installation requires confirmation; signed metadata, package hash and supported installation location are checked first. Writable macOS apps, the supported Windows portable EXE and Linux AppImage can perform restart replacement and safe rollback where applicable. Windows NSIS and Linux DEB follow manual/system-managed installation. No update overwrites Classic or Tauri. Old-app and update-directory cleanup is bounded and preserves recovery data. See [independent update behavior and recovery](doc/update-products-and-assets.md).
+
+## Development and detailed workflows
+
+Use Node.js 24 (the release workflow uses Node 24), npm and the repository lockfile. Run the commands below from the repository root. For macOS source OCR development install Xcode Command Line Tools; for Windows/Linux source OCR see [optional components](doc/optional-components.md). These are development requirements, not first-install requirements.
 
 ## Design Direction
 
-The first shell follows the supplied macOS-style references:
+Historical design direction for the shared workspace:
 
 - light, native-feeling sidebar with hidden-inset traffic lights
 - quiet 1px separators and low-contrast hover states
@@ -16,7 +53,8 @@ The first shell follows the supplied macOS-style references:
 ## Commands
 
 ```bash
-npm install
+cd next
+npm ci
 npm run dev
 npm run typecheck
 npm run build
@@ -89,7 +127,7 @@ Validation: `npm run test -- src/features/calculator/calculatorTools.test.ts` an
 
 **Batch Rename** is available in the daily tools group and command-palette search (`rename` / `重命名`). Choose up to 500 regular files, set literal replacement, prefixes/suffixes or numbering, preview names/conflicts, then explicitly execute. The final extension is preserved by default. Changing rules or selection requires another preview.
 
-The latest batch can be undone after restarting the app. Failed operations attempt rollback and retain a recovery journal when restoration cannot finish. Existing destination files are not overwritten. This version requires a writable filesystem with hard-link support and does not rename directories or evaluate regex patterns. See [Batch Rename boundaries and verification](doc/batch-rename.md).
+The latest batch can be undone after restarting the app. Failed operations attempt rollback and retain a recovery journal when restoration cannot finish. Existing destination files are not overwritten. Requires a writable filesystem with hard-link support; it does not rename directories. Since 1.5.0, bounded regular-expression replacements and named presets are supported (preview validation still required). See [Batch Rename boundaries and verification](doc/batch-rename.md).
 
 ## Batch Image Resize
 
@@ -101,7 +139,7 @@ The command palette includes **Rich text to Markdown**, **Table to JSON**, **Cli
 
 ## Image and Screenshot OCR
 
-**Image Assistant → Recognize text** extracts text from the current image. **Screenshot OCR** opens the existing region selector and keeps the capture in the recognition preview. Start recognition, edit the result, then explicitly copy or save text. Recognition can be cancelled and does not modify the original image or automatically write the clipboard. macOS 13+ uses local Apple Vision and bundles no OCR model. Windows/Linux x64/arm64 use an isolated CPU PP-OCRv6 small process covering Simplified Chinese, Traditional Chinese, English and Japanese. On first use, confirm the component download, wait for verification, then restart the app. Components are cached in the user data directory and subsequent recognition works offline without Python. macOS source builds need Xcode Command Line Tools; Windows/Linux source development needs `npm run ocr:prepare`. Installer builds generate a separate, verified OCR release asset. See [OCR behavior](doc/image-ocr.md), [PP-OCR packaging](doc/ppocr-backend.md) and [package size and optional components](doc/optional-components.md).
+**Image Assistant → Recognize text** extracts text from the current image. **Screenshot OCR** opens the existing region selector and keeps the capture in the recognition preview. Start recognition, edit the result, then explicitly copy or save text. Recognition can be cancelled and does not modify the original image or automatically write the clipboard. macOS 13+ uses local Apple Vision and bundles no OCR model. Windows/Linux published x64 installers use an isolated CPU PP-OCRv6 small process covering Simplified Chinese, Traditional Chinese, English and Japanese. On first use, confirm the component download, wait for verification, then restart the app. Components are cached in the user data directory and subsequent recognition works offline without Python. macOS source builds need Xcode Command Line Tools; Windows/Linux source development needs `npm run ocr:prepare`; source backend architecture support is not a promise of public ARM installers.. Installer builds generate a separate, verified OCR release asset. See [OCR behavior](doc/image-ocr.md), [PP-OCR packaging](doc/ppocr-backend.md) and [package size and optional components](doc/optional-components.md).
 
 ## Quick File Preview
 
@@ -198,7 +236,7 @@ Tool pages live under `src/features/*`. Filesystem, storage, shell and OS capabi
 
 Open the command palette and choose **Workflows** to build a reusable sequence of up to 8 local text transforms. JSON Pointer extraction preserves numeric tokens and never evaluates code. Save rules, not inputs or results; explicitly preview and copy. JSON Workspace and Quick Note remain in memory once opened. Other clean idle native views use the bounded cache described in [Tool view lifecycle](doc/tool-view-cache.md).
 
-Use privacy settings to disable automatic history and draft persistence, configure the generic history limit, and explicitly clear older sensitive histories/drafts. Environment-variable tables mask values by default, with scoped redacted export. HTTP requests use namespaced environment profiles, credential references, redacted history and protected explicit persistence. When secure OS storage is not available, saving sensitive HTTP data fails safely.
+Use privacy settings to disable automatic history and draft persistence, configure the generic history limit, and explicitly clear older sensitive histories/drafts. Environment-variable tables mask values by default, with scoped redacted export. HTTP requests use folders, named environment profiles, origin-bound credential references, metadata-only automatic history and protected explicit persistence. A history summary may open a linked current saved request; it does not restore the old request/response or replay a send. Older entries remain until explicitly removed. When secure OS storage is unavailable or locked, protected saves fail closed; there is no plaintext fallback. See [HTTP workspace and privacy](doc/http-workspace.md).
 
 PDF page organization saves a new PDF without changing the source. Batch Rename adds bounded regex preview and named rule presets while keeping conflict checks and undo.
 

@@ -1,5 +1,7 @@
 # MooTool Next Tauri
 
+[English](README_en.md) · **简体中文** · [日本語](README_ja.md) · [MooTool](../README_zh_CN.md)
+
 MooTool Next Tauri 是一款面向开发者的桌面工具箱，内置 **27 个工具**，支持简体中文、英语和日语。它基于 Tauri 2、Rust、React 和 TypeScript 构建，可与 MooTool Java、MooTool Next Electron 并行安装，各自保存数据和接收更新。
 
 [安装与更新](#安装与更新) · [工具与工作区](#工具与工作区) · [数据迁移与备份](#数据迁移与备份) · [AI 接入](#ai-接入) · [本地开发](#本地开发)
@@ -26,9 +28,9 @@ MooTool Next Tauri 是一款面向开发者的桌面工具箱，内置 **27 个�
 | macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-mac-x64.dmg) | 打开磁盘映像，将应用拖入「应用程序」 |
 | Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-tauri-v1.1.0/MooTool-Next-Tauri-1.1.0-linux-x64.AppImage) | Debian / Ubuntu 可用软件安装器打开 DEB。使用 AppImage 时先赋予文件执行权限 |
 
-Windows 安装包未使用 Authenticode 签名。macOS 使用 ad-hoc 签名，未经 Apple 公证。首次打开时系统可能提示无法验证开发者，请确认文件来自本仓库的 Tauri 发布页。
+正式发布面向 Windows x64、Linux x64 和 Apple Silicon / Intel macOS。普通工具无需另装 Node.js 或 Rust；外部运行时、AI 接入及其他可选功能见下文。Windows 安装包未使用 Authenticode 签名。macOS 使用 ad-hoc 签名，未经 Apple 公证。首次打开时系统可能提示无法验证开发者，请确认文件来自本仓库的 Tauri 发布页。
 
-已安装的用户可在 **设置 → 关于与更新** 查看版本说明、下载更新并重启安装。正式版只提示升级到更高的正式版本。应用会检查更新包的 Tauri 专用签名、文件大小和 SHA-512 摘要。
+已安装的用户可在 **设置 → 关于与更新** 查看版本说明、下载更新并重启安装。自动检查与静默下载默认开启，保留用户已明确关闭的设置；新版安装仍需明确确认。正式版只提示升级到更高的正式版本，应用会检查 Tauri 专用签名、文件大小和 SHA-512 摘要。macOS 专用重启更新具有安全回滚条件；Windows/Linux 遵循原生安装器或包管理规则，不能承诺同等回滚能力。详见[重启更新安全边界](#重启更新安全边界)。
 
 ## 工具与工作区
 
@@ -43,10 +45,12 @@ Windows 安装包未使用 Authenticode 签名。macOS 使用 ad-hoc 签名，�
 | 实用工具 | 时间转换、留言板、翻译、计算器、调色板、图片工具、PDF、文件预览、批量重命名 |
 | 系统工具 | 硬件与系统 |
 
+以下为仓库已有的合成测试界面截图（部分为较早验收）。
+
 ![JSON 工作区中的文档树、编辑器、格式化选项与 JSONPath 查询](tests/e2e/__screenshots__/json-file-inspector-zh-light.png)
 
 - **JSON 与随手记**直接读写本地文件。在 **设置 → Vault** 分别选择目录，按需开启自动提交与定时拉取。在各自的 Git 面板中查看提交历史和文件差异。随手记支持 Markdown 预览、图片附件和正文搜索。
-- **HTTP 与代码运行**支持导入 cURL 请求、查看响应历史，以及调用本机 Java、Groovy、Python 或 Node.js。可在 **设置 → 运行环境** 指定路径。正则工具的 Java 模式需要 JDK 11 或更高版本。
+- **HTTP 与代码运行**：HTTP 支持导入 cURL、请求文件夹和环境配置；自动 HTTP 历史仅记录脱敏元数据（不会恢复或自动重放原请求及响应），代码运行可调用本机 Java、Groovy、Python 或 Node.js。可在 **设置 → 运行环境** 指定路径。正则工具的 Java 模式需要 JDK 11 或更高版本。
 - **图片与文件**支持截图、OCR、压缩、水印和批量导出。可在本地拆分或合并 PDF，批量重命名前可预览结果并检查冲突。
 
 ## 数据迁移与备份
@@ -67,7 +71,7 @@ Codex 和 Claude Code 支持 MCP、Skill 或两者一起安装，Cursor 支持 M
 
 ## 本地开发
 
-准备 Node.js 24+、Rust 1.88+ 和当前平台的 Tauri 2 构建依赖。以下命令从仓库根目录开始执行。
+准备 Node.js 24+、Rust 1.88+ 和当前平台的 Tauri 2 构建依赖。Linux 源码构建以 Ubuntu 24.04 / PipeWire 1.0 依赖为基准，详见 [平台验收](doc/platform-acceptance.md)。以下命令从仓库根目录开始执行。
 
 ```bash
 cd next-tauri
