@@ -41,6 +41,7 @@ class QuickNoteSession {
         'selectionEnd': document.selectionEnd,
         'scrollX': document.scrollX,
         'scrollY': document.scrollY,
+        'revision': document.revision,
         'savedRevision': document.savedRevision,
         'metadata': metadata.toJson(),
         'viewMode': viewMode,
@@ -64,7 +65,15 @@ class QuickNoteSession {
         recordUndo: false);
     document.scrollX = (json['scrollX'] as num?)?.toDouble() ?? 0;
     document.scrollY = (json['scrollY'] as num?)?.toDouble() ?? 0;
-    document.savedRevision = json['savedRevision'] as int? ?? document.revision;
+    final persistedRevision = json['revision'] as int?;
+    if (persistedRevision != null && persistedRevision >= 0) {
+      document.revision = persistedRevision;
+      document.savedRevision =
+          (json['savedRevision'] as int? ?? persistedRevision)
+              .clamp(0, persistedRevision);
+    } else {
+      document.markSaved();
+    }
     metadata = NoteMetadata.fromJson(
         Map<String, Object?>.from(json['metadata'] as Map? ?? {}));
     viewMode = json['viewMode'] as String? ?? 'editor';

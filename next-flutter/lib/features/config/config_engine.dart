@@ -7,7 +7,41 @@ class YamlValidation {
 }
 
 class ConfigEngine {
+  int _allocated = 0;
+  void _check(String source) {
+    if (source.length > 512 * 1024)
+      throw const FormatException(
+          'Configuration input exceeds 512 Ki characters');
+    _allocated = 0;
+  }
+
+  void _budget(int amount) {
+    _allocated += amount;
+    if (_allocated > 50000)
+      throw const FormatException(
+          'Configuration structure exceeds 50,000 entries');
+  }
+
+  Object? _safeYaml(String source) {
+    _check(source);
+    // Conservative parser boundary: no aliases, anchors or custom tags
+    // because flattening expansion can be cyclic or exponentially large.
+    if (RegExp(r'(^|[\s\[\{,])(?:[&*!][^\s,\]\}]+)', multiLine: true)
+        .hasMatch(source))
+      throw const FormatException(
+          'YAML aliases, anchors and custom tags are not supported by this local converter');
+    for (final line in source.split('\n')) {
+      if (line.length > 16384 ||
+          line.length - line.trimLeft().length > 256 ||
+          RegExp(r'(?:(?:-\s+|[\[\{]\s*)){65}').hasMatch(line))
+        throw const FormatException(
+            'YAML nesting or line length exceeds safe limit');
+    }
+    return _toPlain(loadYaml(source));
+  }
+
   String propertiesToYaml(String source) {
+    _check(source);
     final root = <String, Object?>{};
     for (final rawLine in source.split(RegExp(r'\r?\n'))) {
       final line = rawLine.trim();
@@ -19,29 +53,33 @@ class ConfigEngine {
           (separator < 0 ? rawLine : rawLine.substring(0, separator)).trim();
       final value =
           (separator < 0 ? '' : rawLine.substring(separator + 1)).trim();
-      _assignPath(root, _tokenizePath(key), _decodeProperty(value));
+      final tokens = _tokenizePath(key);
+      if (tokens.isEmpty || tokens.length > 64)
+        throw const FormatException('Property path exceeds 64 levels');
+      _budget(tokens.length);
+      _assignPath(root, tokens, _decodeProperty(value));
     }
     return _emitYaml(root, indentSize: 4);
   }
 
   String yamlToProperties(String source) {
-    final value = loadYaml(source);
+    final value = _safeYaml(source);
     if (value == null || value is! Map) {
       throw const FormatException('YAML root must be an object');
     }
     final lines = <String>[];
-    _flattenYaml(_toPlain(value), '', lines);
+    _flattenYaml(value, '', lines);
     return lines.join('\n');
   }
 
   String formatYaml(String source) {
-    final value = loadYaml(source);
-    return _emitYaml(_toPlain(value), indentSize: 2);
+    final value = _safeYaml(source);
+    return _emitYaml(value, indentSize: 2);
   }
 
   YamlValidation validateYaml(String source) {
     try {
-      loadYaml(source);
+      _safeYaml(source);
       return const YamlValidation(valid: true, message: '');
     } catch (error) {
       return YamlValidation(valid: false, message: '$error');
@@ -101,6 +139,9 @@ class ConfigEngine {
   }
 
   void _ensureListLength(List<Object?> list, int index) {
+    if (index > 10000)
+      throw const FormatException('Property array index exceeds 10,000');
+    _budget((index + 1 - list.length).clamp(0, 10001));
     while (list.length <= index) {
       list.add(null);
     }
@@ -140,15 +181,23 @@ class ConfigEngine {
         .replaceAllMapped(RegExp(r'\\([:= ])'), (match) => match.group(1)!);
   }
 
-  Object? _toPlain(Object? value) {
+  Object? _toPlain(Object? value, [int depth = 0]) {
+    if (depth > 64)
+      throw const FormatException('YAML nesting exceeds 64 levels');
+    _budget(1);
     if (value is YamlMap) {
-      return {
-        for (final entry in value.entries) '${entry.key}': _toPlain(entry.value)
-      };
+      final result = <String, Object?>{};
+      for (final entry in value.entries) {
+        if (entry.key is! String)
+          throw const FormatException('YAML object keys must be strings');
+        result[entry.key as String] = _toPlain(entry.value, depth + 1);
+      }
+      return result;
     }
-    if (value is YamlList) {
-      return [for (final item in value) _toPlain(item)];
-    }
+    if (value is YamlList)
+      return [for (final item in value) _toPlain(item, depth + 1)];
+    if (value is double && !value.isFinite)
+      throw const FormatException('Non-finite YAML numbers unsupported');
     return value;
   }
 

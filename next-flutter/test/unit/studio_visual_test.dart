@@ -53,7 +53,16 @@ void main() {
       tester.view.physicalSize = Size(width, 840);
       for (final theme in [ThemePreference.light, ThemePreference.dark]) {
         controller.settings.theme = theme;
-        for (final route in ['home', 'search', 'settings', 'json', 'note']) {
+        for (final route in [
+          'home',
+          'search',
+          'settings',
+          'json',
+          'note',
+          'diff',
+          'reformat',
+          'config'
+        ]) {
           controller.activeToolId = 'mootool';
           controller.closeOverlays();
           if (route == 'settings') controller.openSettings('general');
@@ -65,6 +74,27 @@ void main() {
             controller.previewJson();
           }
           if (route == 'note') controller.activeToolId = 'quickNote';
+          if (route == 'diff') {
+            controller.activeToolId = 'textDiff';
+            controller.localFor('textDiff').left =
+                'name: Studio\nmode: local\nport: 8080';
+            controller.localFor('textDiff').right =
+                'name: Studio\nmode: offline\nport: 8081';
+          }
+          if (route == 'reformat') {
+            controller.activeToolId = 'reformat';
+            controller.localFor('reformat').left =
+                'server {listen 8080; location / {return 200 "hello";}}';
+            controller.localFor('reformat').right =
+                'server {\n  listen 8080;\n  location / {\n    return 200 "hello";\n  }\n}';
+          }
+          if (route == 'config') {
+            controller.activeToolId = 'ymlProperties';
+            controller.localFor('ymlProperties').left =
+                'server.port=8080\nserver.name=MooTool';
+            controller.localFor('ymlProperties').right =
+                'server:\n    port: 8080\n    name: MooTool';
+          }
           await tester.pumpWidget(
             RepaintBoundary(
               key: boundary,

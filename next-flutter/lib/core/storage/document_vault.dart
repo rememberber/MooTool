@@ -399,10 +399,9 @@ class DocumentVault {
         name: uniqueName(file.title, file.toolId, file.parentId),
         content: file.content,
         parent: file.parentId);
-    documents
-        .firstWhere((item) => item.id == copyId)
-        .metadata
-        .addAll(file.metadata);
+    final copy = documents.firstWhere((item) => item.id == copyId);
+    copy.metadata.addAll(file.metadata);
+    if (file.toolId == 'json') copy.query = file.query;
     return copyId;
   }
 

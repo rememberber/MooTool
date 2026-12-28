@@ -391,6 +391,59 @@ class RedoIntent extends Intent {
   const RedoIntent();
 }
 
+/// Controlled single-line input without allocating a new controller on each
+/// notification. External changes are synchronized only when necessary.
+class BoundTextField extends StatefulWidget {
+  const BoundTextField(
+      {super.key,
+      required this.value,
+      required this.onChanged,
+      this.decoration = const InputDecoration(),
+      this.autofocus = false});
+  final String value;
+  final ValueChanged<String> onChanged;
+  final InputDecoration decoration;
+  final bool autofocus;
+  @override
+  State<BoundTextField> createState() => _BoundTextFieldState();
+}
+
+class _BoundTextFieldState extends State<BoundTextField> {
+  late final TextEditingController _controller;
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant BoundTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != _controller.text) {
+      final selection = _controller.selection;
+      _controller.value = TextEditingValue(
+          text: widget.value,
+          selection: TextSelection(
+              baseOffset: selection.baseOffset.clamp(0, widget.value.length),
+              extentOffset:
+                  selection.extentOffset.clamp(0, widget.value.length)));
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+      controller: _controller,
+      decoration: widget.decoration,
+      autofocus: widget.autofocus,
+      onChanged: widget.onChanged);
+}
+
 class CompactButton extends StatelessWidget {
   const CompactButton(
       {super.key,

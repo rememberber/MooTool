@@ -63,6 +63,18 @@ class EditorDocument {
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
   bool get composingBlocked => false;
+  int get retainedCodeUnits =>
+      _text.length +
+      _undo.fold<int>(0, (sum, item) => sum + item.text.length) +
+      _redo.fold<int>(0, (sum, item) => sum + item.text.length);
+  void _addSnapshot(List<EditorSnapshot> stack, EditorSnapshot snapshot) {
+    stack.add(snapshot);
+    var total = stack.fold<int>(0, (sum, item) => sum + item.text.length);
+    while (
+        stack.length > 1 && (stack.length > 100 || total > 8 * 1024 * 1024)) {
+      total -= stack.removeAt(0).text.length;
+    }
+  }
 
   void markSaved() => savedRevision = revision;
 
@@ -90,7 +102,7 @@ class EditorDocument {
   void apply(String next,
       {int? selectionStart, int? selectionEnd, bool recordUndo = true}) {
     if (recordUndo) {
-      _undo.add(_snapshot());
+      _addSnapshot(_undo, _snapshot());
       _redo.clear();
     }
     _text = next;
@@ -197,14 +209,14 @@ class EditorDocument {
 
   bool undo() {
     if (_undo.isEmpty) return false;
-    _redo.add(_snapshot());
+    _addSnapshot(_redo, _snapshot());
     _restore(_undo.removeLast());
     return true;
   }
 
   bool redo() {
     if (_redo.isEmpty) return false;
-    _undo.add(_snapshot());
+    _addSnapshot(_undo, _snapshot());
     _restore(_redo.removeLast());
     return true;
   }

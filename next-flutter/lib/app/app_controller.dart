@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -97,7 +98,7 @@ class JsonSession {
       : document = EditorDocument(id: 'json-draft', text: jsonSample),
         formatOptions = const JsonFormatOptions();
 
-  final EditorDocument document;
+  EditorDocument document;
   JsonFormatOptions formatOptions;
   bool wrap = true;
   bool inspectorOpen = true;
@@ -147,13 +148,23 @@ class JsonSession {
       };
 
   void restore(Map<String, Object?> json) {
+    document =
+        EditorDocument(id: json['documentId'] as String? ?? 'json-draft');
     document.apply(json['text'] as String? ?? jsonSample,
         selectionStart: json['selectionStart'] as int? ?? 0,
         selectionEnd: json['selectionEnd'] as int? ?? 0,
         recordUndo: false);
     document.scrollX = (json['scrollX'] as num?)?.toDouble() ?? 0;
     document.scrollY = (json['scrollY'] as num?)?.toDouble() ?? 0;
-    document.savedRevision = json['savedRevision'] as int? ?? document.revision;
+    final persistedRevision = json['revision'] as int?;
+    if (persistedRevision != null && persistedRevision >= 0) {
+      document.revision = persistedRevision;
+      document.savedRevision =
+          (json['savedRevision'] as int? ?? persistedRevision)
+              .clamp(0, persistedRevision);
+    } else {
+      document.markSaved();
+    }
     formatOptions = JsonFormatOptions.fromJson(
         Map<String, Object?>.from(json['formatOptions'] as Map? ?? {}));
     wrap = json['wrap'] as bool? ?? true;
@@ -168,6 +179,13 @@ class JsonSession {
     documentId = json['documentId'] as String?;
     findQuery = json['findQuery'] as String? ?? '';
     replaceText = json['replaceText'] as String? ?? '';
+    findOptions = FindReplaceOptions.fromJson(
+        Map<String, Object?>.from(json['findOptions'] as Map? ?? {}));
+    outputTitle = '';
+    outputBody = '';
+    previewSource = null;
+    previewDocumentId = null;
+    previewRevision = null;
     findOptions = FindReplaceOptions.fromJson(
         Map<String, Object?>.from(json['findOptions'] as Map? ?? {}));
   }
@@ -215,6 +233,9 @@ class AppController extends ChangeNotifier {
   final Map<String, LocalSession> locals = {};
   final List<FavoriteRecord> favorites = [];
   final JsonSession json = JsonSession();
+  // In-memory undo for the most recently visited documents; persisted content
+  // and view metadata live in each vault record, never in another document.
+  final Map<String, EditorDocument> _jsonEditors = {};
   final QuickNoteSession note = QuickNoteSession();
   final HttpSession http = HttpSession();
   final HttpSender httpSender = HttpSender();
@@ -346,6 +367,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _restoreWorkspace(Map<String, Object?> workspace) {
+    _jsonEditors.clear();
     activeToolId = workspace['activeToolId'] as String? ?? 'mootool';
     recentToolIds = [...?workspace['recentToolIds'] as List?];
     sidebarCollapsed = workspace['sidebarCollapsed'] as bool? ?? false;
@@ -480,37 +502,47 @@ class AppController extends ChangeNotifier {
   Future<void> _persistNow() async {
     if (_pauseAutosave) return;
     _syncSessionsIntoVault();
-    await writeAtomicJson(paths.settingsFile, settings.toJson());
-    await SecretStore(paths.secretsFile).save(ProductSecrets(
-      gitToken: settings.gitToken,
-      proxyPassword: settings.proxyPassword,
-    ));
-    await writeAtomicJson(paths.workspaceFile, _workspaceJson());
-    if (note.documentId != null) {
-      final file = _document(note.documentId);
-      if (file != null) {
-        await _writeNoteFile(file);
-      }
-    }
-    json.document.markSaved();
-    note.document.markSaved();
+    // Capture a coherent snapshot before the first await. Edits/switches while
+    // the files are being written must not be marked as saved by this write.
+    final jsonEditor = json.document, noteEditor = note.document;
+    final jsonRevision = jsonEditor.revision,
+        noteRevision = noteEditor.revision;
+    final workspace = _workspaceJson();
+    (workspace['json'] as Map)['savedRevision'] = jsonRevision;
+    (workspace['note'] as Map)['savedRevision'] = noteRevision;
+    final workspaceBytes =
+        const JsonEncoder.withIndent('  ').convert(workspace);
+    final settingsBytes =
+        const JsonEncoder.withIndent('  ').convert(settings.toJson());
+    final secrets = ProductSecrets(
+        gitToken: settings.gitToken, proxyPassword: settings.proxyPassword);
+    final activeNote = _document(note.documentId);
+    final noteSnapshot = activeNote == null
+        ? null
+        : VaultDocument.fromJson(Map<String, Object?>.from(
+            jsonDecode(jsonEncode(activeNote.toJson())) as Map));
+    await writeAtomicFile(paths.settingsFile, settingsBytes);
+    await SecretStore(paths.secretsFile).save(secrets);
+    await writeAtomicFile(paths.workspaceFile, workspaceBytes);
+    if (noteSnapshot != null) await _writeNoteFile(noteSnapshot);
+    if (identical(json.document, jsonEditor) &&
+        jsonEditor.revision == jsonRevision) jsonEditor.markSaved();
+    if (identical(note.document, noteEditor) &&
+        noteEditor.revision == noteRevision) noteEditor.markSaved();
   }
 
   void _syncSessionsIntoVault() {
     if (json.documentId != null) {
       final file = _document(json.documentId);
-      if (file != null) {
-        file.content = json.document.text;
-        file.query = json.jsonPath;
-        file.modified = DateTime.now();
-      }
+      if (file != null && file.toolId == 'json')
+        _saveJsonState(file, markSaved: false);
     }
     if (note.documentId != null) {
       final file = _document(note.documentId);
-      if (file != null) {
+      if (file != null && file.toolId == 'quickNote') {
+        if (file.content != note.document.text) file.modified = DateTime.now();
         file.content = note.document.text;
         file.metadata.addAll(note.metadata.toJson());
-        file.modified = DateTime.now();
       }
     }
   }
@@ -714,20 +746,22 @@ class AppController extends ChangeNotifier {
   }
 
   void formatJson({bool advanced = false}) => runJson(() {
+        final source = json.document.text;
         final next = advanced
             ? jsonEngine.formatAdvanced(json.document.text, json.formatOptions)
             : jsonEngine.format(json.document.text,
                 spaces: json.formatOptions.spaces);
         json.document.apply(next, selectionStart: 0, selectionEnd: 0);
         json.notice = jsonEngine.validate(next).message;
-        _recordHistory('format', next);
+        _recordHistory('format', next, input: source);
       });
 
   void compressJson() => runJson(() {
-        final next = jsonEngine.compress(json.document.text);
+        final source = json.document.text;
+        final next = jsonEngine.compress(source);
         json.document.apply(next, selectionStart: 0, selectionEnd: 0);
         json.notice = jsonEngine.validate(next).message;
-        _recordHistory('compress', next);
+        _recordHistory('compress', next, input: source);
       });
 
   /// User-approved Field visual: transform into a local preview, preserving
@@ -758,6 +792,35 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void previewJsonTransformation(
+      String title, String Function(String) transform) {
+    final source = json.document.text;
+    json.previewSource = null;
+    json.previewDocumentId = null;
+    json.previewRevision = null;
+    json.outputTitle = title;
+    json.outputBody = '';
+    try {
+      json.outputBody = transform(source);
+      json.previewSource = source;
+      json.previewDocumentId = json.documentId;
+      json.previewRevision = json.document.revision;
+      json.notice = '';
+    } catch (error) {
+      json.notice = error.toString();
+    }
+    notifyListeners();
+  }
+
+  void updateJsonFormatOptions(JsonFormatOptions options) {
+    json.formatOptions = options;
+    json.previewSource = null;
+    json.previewDocumentId = null;
+    json.previewRevision = null;
+    scheduleSave();
+    notifyListeners();
+  }
+
   bool get canApplyJsonPreview =>
       json.previewSource != null &&
       json.previewDocumentId == json.documentId &&
@@ -767,9 +830,10 @@ class AppController extends ChangeNotifier {
   void applyJsonPreview() {
     if (!canApplyJsonPreview) return;
     final value = json.outputBody;
+    final source = json.document.text;
     json.document.apply(value, selectionStart: 0, selectionEnd: 0);
     json.notice = jsonEngine.validate(value).message;
-    _recordHistory('preview', value);
+    _recordHistory('preview', value, input: source);
     json.previewSource = null;
     json.previewRevision = null;
     json.previewDocumentId = null;
@@ -793,6 +857,7 @@ class AppController extends ChangeNotifier {
         json.previewDocumentId = null;
         json.previewRevision = null;
         json.outputTitle = title;
+        json.outputBody = '';
         json.outputBody = convert(source ?? json.document.text);
       });
 
@@ -802,14 +867,15 @@ class AppController extends ChangeNotifier {
   void applyJsonPath(String path) {
     json.jsonPath = path;
     json.pathPickerOpen = false;
+    scheduleSave();
     notifyListeners();
   }
 
-  void _recordHistory(String title, String output) {
+  void _recordHistory(String title, String output, {String? input}) {
     recordToolHistory(
         toolId: 'json',
         title: title,
-        input: json.document.text,
+        input: input ?? json.document.text,
         output: output);
   }
 
@@ -843,18 +909,100 @@ class AppController extends ChangeNotifier {
         json.notice = jsonEngine.validate('').message;
       });
 
+  void _clearJsonResultForSwitch() {
+    json.previewSource = null;
+    json.previewDocumentId = null;
+    json.previewRevision = null;
+    json.outputTitle = '';
+    json.outputBody = '';
+    json.conversionInput = '';
+    json.pathPickerOpen = false;
+    json.historyOpen = false;
+  }
+
+  void _rememberJsonEditor(String id) {
+    _jsonEditors.remove(id);
+    _jsonEditors[id] = json.document;
+    while (_jsonEditors.length > 8 ||
+        _jsonEditors.values
+                .fold<int>(0, (sum, editor) => sum + editor.retainedCodeUnits) >
+            24 * 1024 * 1024) {
+      if (_jsonEditors.length <= 1) break;
+      _jsonEditors.remove(_jsonEditors.keys.first);
+    }
+  }
+
+  void _saveJsonState(VaultDocument file, {bool markSaved = true}) {
+    if (file.content != json.document.text || file.query != json.jsonPath)
+      file.modified = DateTime.now();
+    file.content = json.document.text;
+    file.query = json.jsonPath;
+    file.metadata['_editorView'] = {
+      'selectionStart': json.document.selectionStart,
+      'selectionEnd': json.document.selectionEnd,
+      'scrollX': json.document.scrollX,
+      'scrollY': json.document.scrollY,
+      'formatOptions': json.formatOptions.toJson(),
+      'wrap': json.wrap,
+      'className': json.className,
+      'findQuery': json.findQuery,
+      'replaceText': json.replaceText,
+      'findOptions': json.findOptions.toJson(),
+    };
+    if (markSaved) json.document.markSaved();
+    _rememberJsonEditor(file.id);
+  }
+
+  void _preserveCurrentJson() {
+    final current = _document(json.documentId);
+    if (current != null && current.toolId == 'json') {
+      _saveJsonState(current);
+    } else if (json.documentId == null &&
+        json.document.dirty &&
+        json.document.text.isNotEmpty) {
+      createJsonDocument(name: vault.uniqueName('untitled.json', 'json', null));
+    }
+  }
+
   String createJsonDocument({String name = 'untitled.json', String? parent}) {
+    final old = _document(json.documentId);
+    if (old != null && old.toolId == 'json') _saveJsonState(old);
+    final oldEditor = json.document;
     final id = vault.createDocument(
-        toolId: 'json',
-        name: name,
-        content: json.document.text,
-        parent: parent);
+        toolId: 'json', name: name, content: oldEditor.text, parent: parent);
+    json.document = EditorDocument(
+        id: id,
+        text: oldEditor.text,
+        selectionStart: oldEditor.selectionStart,
+        selectionEnd: oldEditor.selectionEnd)
+      ..scrollX = oldEditor.scrollX
+      ..scrollY = oldEditor.scrollY;
+    // A Save of an unnamed draft carries its existing undo stack; a new copy
+    // of a named document starts an independent history.
+    if (old == null) {
+      json.document = oldEditor;
+    }
     json.documentId = id;
     jsonVaultPrefs.selectedEntryId = id;
-    json.document.markSaved();
+    _clearJsonResultForSwitch();
+    _saveJsonState(_document(id)!);
     scheduleSave();
     notifyListeners();
     return id;
+  }
+
+  String newBlankJson({String? parent}) {
+    _preserveCurrentJson();
+    json.documentId = null;
+    json.document = EditorDocument(text: '');
+    json.jsonPath = r'$';
+    json.className = 'Root';
+    json.findQuery = '';
+    json.replaceText = '';
+    json.findOptions = const FindReplaceOptions();
+    json.notice = '';
+    final name = vault.uniqueName('untitled.json', 'json', parent);
+    return createJsonDocument(name: name, parent: parent);
   }
 
   String createJsonFolder({String name = 'folder', String? parent}) {
@@ -868,27 +1016,42 @@ class AppController extends ChangeNotifier {
   void openJsonDocument(String id) {
     final file = _document(id);
     if (file == null || file.toolId != 'json' || json.documentId == id) return;
-    if (json.documentId == null &&
-        json.document.dirty &&
-        json.document.text.isNotEmpty) {
-      createJsonDocument(name: vault.uniqueName('untitled.json', 'json', null));
-    }
-    final switching = json.documentId != id;
-    if (switching && json.document.dirty && json.documentId != null) {
-      final current = _document(json.documentId);
-      current?.content = json.document.text;
-    }
-    json.documentId = id;
-    json.document.apply(file.content, recordUndo: false);
-    if (switching) {
-      json.document.resetHistory();
-      json.document.scrollX = 0;
-      json.document.scrollY = 0;
+    _preserveCurrentJson();
+    final raw = file.metadata['_editorView'];
+    final view =
+        raw is Map ? Map<String, Object?>.from(raw) : <String, Object?>{};
+    final cached = _jsonEditors.remove(id);
+    if (cached != null && cached.text == file.content) {
+      json.document = cached;
+    } else {
+      json.document = EditorDocument(id: id, text: file.content);
+      json.document.restoreView(
+          start:
+              view['selectionStart'] is int ? view['selectionStart'] as int : 0,
+          end: view['selectionEnd'] is int ? view['selectionEnd'] as int : 0,
+          scrollX: (view['scrollX'] as num?)?.toDouble() ?? 0,
+          scrollY: (view['scrollY'] as num?)?.toDouble() ?? 0);
     }
     json.document.markSaved();
-    json.jsonPath = file.query.isEmpty ? json.jsonPath : file.query;
+    json.documentId = id;
+    json.jsonPath = file.query.isEmpty ? r'$' : file.query;
+    json.className = view['className'] as String? ?? 'Root';
+    json.wrap = view['wrap'] as bool? ?? true;
+    final format = view['formatOptions'];
+    json.formatOptions = format is Map
+        ? JsonFormatOptions.fromJson(Map<String, Object?>.from(format))
+        : const JsonFormatOptions();
+    json.findQuery = view['findQuery'] as String? ?? '';
+    json.replaceText = view['replaceText'] as String? ?? '';
+    final finds = view['findOptions'];
+    json.findOptions = finds is Map
+        ? FindReplaceOptions.fromJson(Map<String, Object?>.from(finds))
+        : const FindReplaceOptions();
+    json.notice = '';
+    _clearJsonResultForSwitch();
     jsonVaultPrefs.selectedEntryId = id;
     jsonVaultPrefs.expanded.addAll(vault.ancestorsOf(id));
+    _rememberJsonEditor(id);
     scheduleSave();
     notifyListeners();
   }
@@ -899,19 +1062,18 @@ class AppController extends ChangeNotifier {
       return;
     }
     final file = _document(json.documentId);
-    if (file == null) return;
-    file.content = json.document.text;
-    file.query = json.jsonPath;
-    file.modified = DateTime.now();
-    json.document.markSaved();
+    if (file == null || file.toolId != 'json') return;
+    _saveJsonState(file);
     scheduleSave();
     notifyListeners();
   }
 
   void deleteVaultEntry(String id) {
     final removed = vault.delete(id);
+    _jsonEditors.removeWhere((key, _) => removed.contains(key));
     if (json.documentId != null && removed.contains(json.documentId)) {
       json.documentId = null;
+      _clearJsonResultForSwitch();
     }
     if (note.documentId != null && removed.contains(note.documentId)) {
       note.documentId = null;

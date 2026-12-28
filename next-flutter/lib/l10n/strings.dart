@@ -151,6 +151,7 @@ const _zh = {
   'json.vault.delete': '删除',
   'json.vault.rename': '重命名',
   'json.vault.duplicate': '复制片段',
+  'json.history.restore': '确认将历史输入恢复到当前编辑器？',
   'json.vault.empty': '暂无 JSON 片段',
   'json.vault.search': '搜索',
   'json.vault.searchContent': '搜索正文',
@@ -486,6 +487,8 @@ const _zh = {
 };
 
 const _en = {
+  'json.vault.duplicate': 'Duplicate snippet',
+  'json.history.restore': 'Restore this history input to the current editor?',
   'app.nav.home': 'Home',
   'app.nav.quickNote': 'Quick Note',
   'app.nav.textDiff': 'Text Diff',
@@ -881,6 +884,8 @@ const _en = {
 };
 
 const _ja = {
+  'json.vault.duplicate': 'スニペットを複製',
+  'json.history.restore': '履歴の入力を現在のエディタに復元しますか？',
   'note.vault.duplicate': 'ノートを複製',
   'note.attachmentChanged': 'ノートが変更されたため、添付ファイルの挿入を中止しました。',
   'app.nav.home': 'ホーム',

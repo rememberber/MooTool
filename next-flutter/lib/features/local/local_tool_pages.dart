@@ -6,18 +6,16 @@ import '../../app/app_controller.dart';
 import '../../design/widgets.dart';
 import '../calculator/calculator_engine.dart';
 import '../color/color_engine.dart';
-import '../config/config_engine.dart';
 import '../cron/cron_engine.dart';
 import '../crypto/crypto_engine.dart';
-import '../diff/diff_engine.dart';
 import '../encode/encode_engine.dart';
 import '../protobuf/protobuf_engine.dart';
 import '../qr/qr_engine.dart';
-import '../reformat/reformat_engine.dart';
 import '../regex/regex_engine.dart';
 import '../time/time_engine.dart';
 import '../ua/ua_engine.dart';
 import 'io_workspace.dart';
+import 'text_workbench.dart';
 
 class EncodeToolPage extends StatelessWidget {
   const EncodeToolPage({super.key, required this.controller});
@@ -363,47 +361,9 @@ class UaParseToolPage extends StatelessWidget {
 class ConfigConvertToolPage extends StatelessWidget {
   const ConfigConvertToolPage({super.key, required this.controller});
   final AppController controller;
-
   @override
-  Widget build(BuildContext context) {
-    final engine = ConfigEngine();
-    return IoWorkspace(
-      controller: controller,
-      toolId: 'ymlProperties',
-      leftLabel: controller.t('tool.io.input'),
-      rightLabel: controller.t('tool.io.output'),
-      actions: [
-        ToolActionButton(
-            label: 'Properties → YAML',
-            onPressed: () => controller.runLocal('ymlProperties', (session) {
-                  session.right = engine.propertiesToYaml(session.left);
-                  controller.recordToolHistory(
-                      toolId: 'ymlProperties',
-                      title: 'propertiesToYaml',
-                      input: session.left,
-                      output: session.right);
-                })),
-        ToolActionButton(
-            label: 'YAML → Properties',
-            onPressed: () => controller.runLocal('ymlProperties', (session) {
-                  session.right = engine.yamlToProperties(session.left);
-                })),
-        ToolActionButton(
-            label: controller.t('config.format'),
-            onPressed: () => controller.runLocal('ymlProperties', (session) {
-                  session.right = engine.formatYaml(session.left);
-                })),
-        ToolActionButton(
-            label: controller.t('config.validate'),
-            onPressed: () => controller.runLocal('ymlProperties', (session) {
-                  final result = engine.validateYaml(session.left);
-                  session.right = result.valid
-                      ? controller.t('config.valid')
-                      : result.message;
-                })),
-      ],
-    );
-  }
+  Widget build(BuildContext context) =>
+      TextWorkbench(controller: controller, toolId: 'ymlProperties');
 }
 
 class CryptoToolPage extends StatelessWidget {
@@ -570,38 +530,9 @@ class ColorBoardToolPage extends StatelessWidget {
 class TextDiffToolPage extends StatelessWidget {
   const TextDiffToolPage({super.key, required this.controller});
   final AppController controller;
-
   @override
-  Widget build(BuildContext context) {
-    final engine = DiffEngine();
-    return IoWorkspace(
-      controller: controller,
-      toolId: 'textDiff',
-      leftLabel: controller.t('diff.left'),
-      rightLabel: controller.t('diff.right'),
-      actions: [
-        ToolActionButton(
-            label: controller.t('diff.compare'),
-            onPressed: () => controller.runLocal('textDiff', (session) {
-                  final result =
-                      engine.compareText(session.left, session.right, false);
-                  session.notice =
-                      '+${result.added} -${result.removed} ~${result.changed}';
-                  session.options['unified'] = result.unified;
-                  controller.recordToolHistory(
-                      toolId: 'textDiff',
-                      title: 'diff',
-                      input: session.left,
-                      output: result.unified);
-                })),
-        ToolActionButton(
-            label: controller.t('diff.unified'),
-            onPressed: () => controller.runLocal('textDiff', (session) {
-                  session.notice = session.options['unified'] ?? '';
-                })),
-      ],
-    );
-  }
+  Widget build(BuildContext context) =>
+      TextWorkbench(controller: controller, toolId: 'textDiff');
 }
 
 class QrCodeToolPage extends StatelessWidget {
@@ -647,38 +578,9 @@ class QrCodeToolPage extends StatelessWidget {
 class ReformatToolPage extends StatelessWidget {
   const ReformatToolPage({super.key, required this.controller});
   final AppController controller;
-
   @override
-  Widget build(BuildContext context) {
-    final engine = ReformatEngine();
-    final session = controller.localFor('reformat');
-    if (session.tab.isEmpty) session.tab = 'nginx';
-    return IoWorkspace(
-      controller: controller,
-      toolId: 'reformat',
-      leftLabel: controller.t('tool.io.input'),
-      rightLabel: controller.t('tool.io.output'),
-      tabs: [
-        ('nginx', 'Nginx'),
-        ('xml', 'XML'),
-        ('html', 'HTML'),
-        ('java', 'Java'),
-      ],
-      actions: [
-        ToolActionButton(
-            label: controller.t('reformat.run'),
-            onPressed: () => controller.runLocal('reformat', (session) {
-                  session.right =
-                      engine.formatCode(session.left, session.tab, 2);
-                  controller.recordToolHistory(
-                      toolId: 'reformat',
-                      title: session.tab,
-                      input: session.left,
-                      output: session.right);
-                })),
-      ],
-    );
-  }
+  Widget build(BuildContext context) =>
+      TextWorkbench(controller: controller, toolId: 'reformat');
 }
 
 class ProtobufToolPage extends StatelessWidget {
