@@ -1,0 +1,8 @@
+Exact released Cargo manifest declaration (no separate license/copyright file in this upstream commit):
+name = "dispatch"
+version = "0.2.0"
+authors = ["Steven Sheldon"]
+repository = "http://github.com/SSheldon/rust-dispatch"
+license = "MIT"
+
+Standard MIT license text is included separately as reference; it does not invent an upstream copyright notice. Formal distribution review remains open.

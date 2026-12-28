@@ -335,8 +335,13 @@ mod tests {
         let p = dir.join("fixture.zip");
         let mut w = zip::ZipWriter::new(File::create(&p).unwrap());
         for (name, bytes, mode) in entries {
-            w.start_file(*name, SimpleFileOptions::default().unix_permissions(*mode))
-                .unwrap();
+            w.start_file(
+                *name,
+                SimpleFileOptions::default()
+                    .system(zip::System::Unix)
+                    .unix_permissions(*mode),
+            )
+            .unwrap();
             w.write_all(bytes).unwrap();
         }
         w.finish().unwrap();
@@ -445,7 +450,7 @@ mod tests {
         w.add_symlink(
             "MooTool Next CPUI.app/Contents/link",
             "../../escape",
-            SimpleFileOptions::default(),
+            SimpleFileOptions::default().system(zip::System::Unix),
         )
         .unwrap();
         w.finish().unwrap();

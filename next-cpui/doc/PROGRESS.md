@@ -108,3 +108,5 @@ ZIP 4.6.1 受限解析（仅 deflate/stored）、签名后二次冻结与大小/
 [安全依赖检查](P7-SECURITY-REVIEW.md)：ZIP 4.6.1 九通报，升级 9.10.1 并明确要求全档双头一致性；升级后实际目标 397 组件（396 公共）OSV 查询仅 6 维护状态通报，源代码和具体许可仍待审核。待最终双头实测、全部测试与实际 ZIP seal，P7 未完成、未推送。
 
 06:38 双头回归明确拒绝，实际0.8.0 ARM 6.7MiB ZIP 深度封印与精确版本/架构校验通过；strict Clippy 及114主程序+9集成测试通过。准备独立 P7 检查分支触发四平台 CI，尚未完成P7/合并master/发布。
+
+07:05 CI 精确检查分支 5ec38b99：Ubuntu 及 Intel macOS 完整候选验收成功；Windows strict Clippy 通过但 ZIP synthetic fixture 默认 DOS host 丢 Unix mode，采用显式 Unix metadata、保留生产检查，本机4项专项及 strict Clippy通过；ARM runner 未执行取消，本机完整候选验证通过。397 实际依赖通知汇总及24缺失归档文本按精确上游补全，MPL对应归档随附；dispatch MIT仅元数据及 objc2 SDK caveat 如实记录。各目标候选嵌入通知，Mac ARM 6.8MiB 真包预检通过。独立诊断分支继续 CI，P7仍进行中、不合并、不发布。

@@ -1,0 +1,242 @@
+{
+  "accesskit@0.25.2": {
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+    "cratePath": "accesskit",
+    "files": [
+      "licenses/upstream/AccessKit-accesskit/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE-APACHE",
+      "licenses/upstream/AccessKit-accesskit/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE-MIT",
+      "licenses/upstream/AccessKit-accesskit/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE.chromium"
+    ]
+  },
+  "accesskit_atspi_common@0.21.2": {
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "cratePath": "adapters/atspi-common",
+    "files": [
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-APACHE",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE.chromium"
+    ]
+  },
+  "accesskit_consumer@0.39.3": {
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "cratePath": "accesskit_consumer",
+    "files": [
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-APACHE",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE.chromium"
+    ]
+  },
+  "accesskit_macos@0.27.3": {
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "cratePath": "adapters/macos",
+    "files": [
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-APACHE",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE.chromium"
+    ]
+  },
+  "accesskit_unix@0.24.2": {
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "cratePath": "adapters/unix",
+    "files": [
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-APACHE",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE.chromium"
+    ]
+  },
+  "accesskit_windows@0.35.3": {
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "cratePath": "adapters/windows",
+    "files": [
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-APACHE",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE.chromium"
+    ]
+  },
+  "accesskit_winit@0.34.3": {
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "cratePath": "adapters/winit",
+    "files": [
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-APACHE",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT",
+      "licenses/upstream/AccessKit-accesskit/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE.chromium"
+    ]
+  },
+  "alloc-stdlib@0.2.4": {
+    "repository": "https://github.com/dropbox/rust-alloc-no-stdlib",
+    "commit": "ae42d22078b98549e987d2f03d12df7b984fde47",
+    "cratePath": "alloc-stdlib",
+    "files": [
+      "licenses/upstream/dropbox-rust-alloc-no-stdlib/ae42d22078b98549e987d2f03d12df7b984fde47/LICENSE"
+    ]
+  },
+  "block2@0.5.1": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2",
+    "cratePath": "crates/block2",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/4fc083f1c6d6784577e38b0ee8dbd344481e2fd2/LICENSE.txt"
+    ]
+  },
+  "dispatch@0.2.0": {
+    "repository": "https://github.com/SSheldon/rust-dispatch",
+    "commit": "82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748",
+    "cratePath": "",
+    "files": [
+      "licenses/upstream/SSheldon-rust-dispatch/82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748/MIT-declaration.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt"
+    ],
+    "limitations": "MIT declared by exact published manifest; no copyright/license file in exact upstream commit. Standard text included, source review remains open."
+  },
+  "objc-sys@0.3.5": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2",
+    "cratePath": "crates/objc-sys",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/4fc083f1c6d6784577e38b0ee8dbd344481e2fd2/LICENSE.txt"
+    ]
+  },
+  "objc2@0.5.3": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "5237cbf081d04ef75a1f6a207b4018e7c1ae7438",
+    "cratePath": "crates/objc2",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/5237cbf081d04ef75a1f6a207b4018e7c1ae7438/LICENSE.txt"
+    ]
+  },
+  "objc2@0.6.5": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "d7d2fa23ceaa5e6096c923b081040e5d81b3b9df",
+    "cratePath": "crates/objc2",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Zlib.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Apache-2.0.txt"
+    ],
+    "limitations": "Exact upstream notice references SDK-derived bindings and standard license options; standard texts supplied as references, formal SDK distribution review remains open."
+  },
+  "objc2-app-kit@0.2.2": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+    "cratePath": "framework-crates/objc2-app-kit",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/e282618be4c3a3b9542957e0c8540e9588472ce8/LICENSE.txt"
+    ]
+  },
+  "objc2-core-foundation@0.3.2": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "cratePath": "framework-crates/objc2-core-foundation",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Zlib.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Apache-2.0.txt"
+    ],
+    "limitations": "Exact upstream notice references SDK-derived bindings and standard license options; standard texts supplied as references, formal SDK distribution review remains open."
+  },
+  "objc2-core-graphics@0.3.2": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "cratePath": "framework-crates/objc2-core-graphics",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Zlib.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Apache-2.0.txt"
+    ],
+    "limitations": "Exact upstream notice references SDK-derived bindings and standard license options; standard texts supplied as references, formal SDK distribution review remains open."
+  },
+  "objc2-core-text@0.3.2": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "cratePath": "framework-crates/objc2-core-text",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Zlib.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Apache-2.0.txt"
+    ],
+    "limitations": "Exact upstream notice references SDK-derived bindings and standard license options; standard texts supplied as references, formal SDK distribution review remains open."
+  },
+  "objc2-encode@4.1.0": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "8d214f5477365ffcbcbb7de058c86ed9a518efb7",
+    "cratePath": "crates/objc2-encode",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Zlib.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Apache-2.0.txt"
+    ],
+    "limitations": "Exact upstream notice references SDK-derived bindings and standard license options; standard texts supplied as references, formal SDK distribution review remains open."
+  },
+  "objc2-foundation@0.2.2": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+    "cratePath": "framework-crates/objc2-foundation",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/e282618be4c3a3b9542957e0c8540e9588472ce8/LICENSE.txt"
+    ]
+  },
+  "objc2-foundation@0.3.2": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "cratePath": "framework-crates/objc2-foundation",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Zlib.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Apache-2.0.txt"
+    ],
+    "limitations": "Exact upstream notice references SDK-derived bindings and standard license options; standard texts supplied as references, formal SDK distribution review remains open."
+  },
+  "objc2-io-surface@0.3.2": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "cratePath": "framework-crates/objc2-io-surface",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Zlib.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Apache-2.0.txt"
+    ],
+    "limitations": "Exact upstream notice references SDK-derived bindings and standard license options; standard texts supplied as references, formal SDK distribution review remains open."
+  },
+  "objc2-quartz-core@0.3.2": {
+    "repository": "https://github.com/madsmtm/objc2",
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "cratePath": "framework-crates/objc2-quartz-core",
+    "files": [
+      "licenses/upstream/madsmtm-objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/MIT.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Zlib.txt",
+      "licenses/standard-license-texts/67703f3a37fea2bb626dd88c4ac8adb7f8113209/Apache-2.0.txt"
+    ],
+    "limitations": "Exact upstream notice references SDK-derived bindings and standard license options; standard texts supplied as references, formal SDK distribution review remains open."
+  },
+  "xim-ctext@0.3.0": {
+    "repository": "https://github.com/Riey/xim-rs",
+    "commit": "65f77e44524ba487285a63aac4080faf2c05b4ed",
+    "cratePath": "xim-ctext",
+    "files": [
+      "licenses/upstream/Riey-xim-rs/65f77e44524ba487285a63aac4080faf2c05b4ed/LICENSE"
+    ]
+  },
+  "xim-parser@0.2.2": {
+    "repository": "https://github.com/Riey/xim-rs",
+    "commit": "7300de35a111de2df1a694bf70454532a8419685",
+    "cratePath": "xim-parser",
+    "files": [
+      "licenses/upstream/Riey-xim-rs/7300de35a111de2df1a694bf70454532a8419685/LICENSE"
+    ]
+  }
+}
