@@ -38,7 +38,7 @@ MooTool now has 7 independent product lines, each with its own code, build, vers
 | Product / source | Technology and overview | Target platforms | Status / download |
 | --- | --- | --- | --- |
 | [**MooTool Next Electron**](next/README.md) | Electron, Vite, React, TypeScript; the currently recommended desktop edition. | Windows / Linux / macOS | Stable: [Download 1.4.2](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2) |
-| [**MooTool Java**](src/) | Java, Swing; the original desktop edition, still maintained. | Windows / Linux / macOS | Stable: [Download 2.0.0](https://github.com/rememberber/MooTool/releases/tag/v2.0.0) · [Gitee mirror](https://gitee.com/zhoubochina/MooTool/releases) |
+| [**MooTool Java**](src/) | Java, Swing; the original desktop edition, still maintained. | Windows / Linux / macOS | Stable: [Download 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) · [Gitee mirror](https://gitee.com/zhoubochina/MooTool/releases) |
 | [**MooTool Next Tauri**](next-tauri/README.md) | Tauri 2, Rust, React and TypeScript. Includes 27 tools, detachable windows and Git support for notes and JSON files. | Windows / Linux / macOS | Stable release: [Download 1.0.2](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.2) |
 | [**MooTool Next macOS Native**](next-macos-native/README.md) | SwiftUI, AppKit, system frameworks; native workspaces, JSON vault, quick notes, and image attachments. | macOS 14+ | Pre-release: [Download 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) |
 | [**MooTool Next Flutter**](next-flutter/README.md) | Flutter, Dart; tools and desktop channels are implemented, with platform acceptance and some capabilities still in progress. | Windows / Linux / macOS | 0.1.0 development build; local run and unsigned packaging scripts available. |
@@ -129,7 +129,7 @@ The original Classic interface, navigation, and tab layout are unchanged. This r
 ## Download
 
 - [MooTool Next Electron 1.4.2 (recommended)](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.4.2)
-- [MooTool Java 2.0.0](https://github.com/rememberber/MooTool/releases/tag/v2.0.0)
+- [MooTool Java 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1)
 - [MooTool Next Tauri 1.0.2 (stable release)](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.0.2)
 - [MooTool Next macOS Native 0.8.0 (pre-release)](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0)
 - [All GitHub Releases](https://github.com/rememberber/MooTool/releases)
