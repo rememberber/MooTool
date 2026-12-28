@@ -1,0 +1,2 @@
+# Synthetic TLS fixture
+The DER certificate and associated PKCS#8 **test-only private key** were freshly generated for a local loopback server. They have never been trusted or used in a real service. This deliberately untrusted localhost identity is used only under Rust's `#[cfg(test)]` to ensure the production HTTP client refuses self-signed and untrusted certificates. Do not install this certificate in any trust store.

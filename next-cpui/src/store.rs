@@ -74,6 +74,14 @@ impl Settings {
                     | "compare"
                     | "uuid"
                     | "calculator"
+                    | "http"
+                    | "host"
+                    | "network"
+                    | "environment"
+                    | "useragent"
+                    | "config"
+                    | "cron"
+                    | "crypto"
             ) && seen.insert(key.clone())
         });
         if self.last_tool.len() > 32 {

@@ -1,6 +1,6 @@
 [package]
 name = "mootool-next-cpui"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -22,9 +22,31 @@ urlencoding = "2"
 directories = "6"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots"] }
+tokio = { version = "1", features = ["rt", "time", "net", "macros"] }
+url = "2"
+hmac = "=0.12.1"
+ring = "=0.17.14"
+toml = "=0.9.12"
+qrcode = { version = "=0.14.1", default-features = false }
+getrandom = "0.4"
+zeroize = "1"
+
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "=3.6.3", default-features = false, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "=3.6.3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 
 [profile.dev.package."*"]
 opt-level = 2

@@ -1,3 +1,5 @@
+mod developer_ui;
+mod network;
 mod settings;
 mod tools;
 mod workspace;
@@ -16,7 +18,7 @@ use store::{Language, Mode, Settings, Store};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const ACCENTS: [u32; 5] = [0x3976dc, 0x168475, 0x815ac0, 0xd07828, 0xc94d75];
-const TOOLS: [Tool; 10] = [
+const TOOLS: [Tool; 18] = [
     Tool::Home,
     Tool::Note,
     Tool::Json,
@@ -27,6 +29,14 @@ const TOOLS: [Tool; 10] = [
     Tool::Compare,
     Tool::Uuid,
     Tool::Calculator,
+    Tool::Http,
+    Tool::Host,
+    Tool::Network,
+    Tool::Environment,
+    Tool::UserAgent,
+    Tool::Config,
+    Tool::Cron,
+    Tool::Crypto,
 ];
 const SECTIONS: [Section; 6] = [
     Section::General,
@@ -89,6 +99,14 @@ enum Tool {
     Compare,
     Uuid,
     Calculator,
+    Http,
+    Host,
+    Network,
+    Environment,
+    UserAgent,
+    Config,
+    Cron,
+    Crypto,
 }
 impl Tool {
     fn key(self) -> &'static str {
@@ -103,6 +121,14 @@ impl Tool {
             Self::Compare => "compare",
             Self::Uuid => "uuid",
             Self::Calculator => "calculator",
+            Self::Http => "http",
+            Self::Host => "host",
+            Self::Network => "network",
+            Self::Environment => "environment",
+            Self::UserAgent => "useragent",
+            Self::Config => "config",
+            Self::Cron => "cron",
+            Self::Crypto => "crypto",
         }
     }
     fn name(self, l: Language) -> &'static str {
@@ -117,6 +143,14 @@ impl Tool {
             Self::Compare => tr(l, "文本差异", "Text Diff", "テキスト差分"),
             Self::Uuid => tr(l, "UUID 生成", "UUID Generator", "UUID 生成"),
             Self::Calculator => tr(l, "计算器", "Calculator", "計算機"),
+            Self::Http => tr(l, "HTTP 工作台", "HTTP Workbench", "HTTP ワークベンチ"),
+            Self::Host => tr(l, "Hosts 预览", "Hosts Preview", "Hosts プレビュー"),
+            Self::Network => tr(l, "网络与 IP", "Network & IP", "ネットワーク・IP"),
+            Self::Environment => tr(l, "环境变量", "Environment", "環境変数"),
+            Self::UserAgent => tr(l, "User-Agent", "User-Agent", "User-Agent"),
+            Self::Config => tr(l, "配置转换", "Config Conversion", "設定変換"),
+            Self::Cron => tr(l, "Cron 表达式", "Cron", "Cron 式"),
+            Self::Crypto => tr(l, "加密 / QR", "Crypto / QR", "暗号・QR"),
         }
     }
     fn description(self, l: Language) -> &'static str {
@@ -175,6 +209,54 @@ impl Tool {
                 "OS-random UUID v4, batch and case options",
                 "OS 乱数の UUID v4、一括生成",
             ),
+            Self::Http => tr(
+                l,
+                "显式HTTP请求、预览与取消、无自动历史",
+                "Explicit requests, preview/cancel, no automatic history",
+                "明示リクエスト・プレビュー・取消・履歴なし",
+            ),
+            Self::Host => tr(
+                l,
+                "系统 Hosts 差异审阅、确认备份与安全应用",
+                "Review Hosts differences, confirm backup and safe application",
+                "Hosts 差分確認・バックアップ・安全適用",
+            ),
+            Self::Network => tr(
+                l,
+                "CIDR 计算、显式 DNS 查询",
+                "CIDR calculation and explicit DNS lookup",
+                "CIDR・明示DNS",
+            ),
+            Self::Environment => tr(
+                l,
+                "变量名称与明确揭示值",
+                "Variable names; explicit value reveal",
+                "変数名・明示値表示",
+            ),
+            Self::UserAgent => tr(
+                l,
+                "浏览器和系统启发式识别",
+                "Browser and platform heuristic",
+                "ブラウザ・OS 推定",
+            ),
+            Self::Config => tr(
+                l,
+                "JSON / TOML 配置互转",
+                "JSON / TOML conversion",
+                "JSON / TOML 変換",
+            ),
+            Self::Cron => tr(
+                l,
+                "五字段 UTC 计划预览",
+                "Five-field UTC schedule preview",
+                "UTC 5フィールド",
+            ),
+            Self::Crypto => tr(
+                l,
+                "AES-GCM、HMAC、随机密码及二维码",
+                "AES-GCM, HMAC, secure random and QR",
+                "AES-GCM・HMAC・乱数・QR",
+            ),
             Self::Calculator => tr(
                 l,
                 "安全四则运算、括号与取余",
@@ -195,6 +277,12 @@ impl Tool {
             Self::Compare => IconName::ArrowLeftRight,
             Self::Uuid => IconName::Hash,
             Self::Calculator => IconName::Code,
+            Self::Http => IconName::Code,
+            Self::Host | Self::Network | Self::Environment | Self::UserAgent | Self::Config => {
+                IconName::Code
+            }
+            Self::Cron => IconName::Clock,
+            Self::Crypto => IconName::Shield,
         }
     }
 }
@@ -311,6 +399,7 @@ struct Moo {
     json_documents: Vec<(u64, Work, String)>,
     json_document: u64,
     json_next_id: u64,
+    json_pending_close: Option<u64>,
     codec: Work,
     time: Work,
     hash: Work,
@@ -318,6 +407,8 @@ struct Moo {
     compare: Work,
     uuid: Work,
     calculator: Work,
+    http: network::HttpUi,
+    developer: developer_ui::DeveloperUi,
     uuid_count: u32,
     uuid_uppercase: bool,
     uuid_hyphens: bool,
@@ -410,6 +501,7 @@ impl Moo {
             json_documents: Vec::new(),
             json_document: 1,
             json_next_id: 2,
+            json_pending_close: None,
             codec: Work::default(),
             time: Work::default(),
             hash: Work::default(),
@@ -417,6 +509,8 @@ impl Moo {
             compare: Work::default(),
             uuid: Work::default(),
             calculator: Work::default(),
+            http: network::HttpUi::new(),
+            developer: developer_ui::DeveloperUi::new(),
             uuid_count: 5,
             uuid_uppercase: false,
             uuid_hyphens: true,
@@ -587,6 +681,9 @@ impl Moo {
         self.save_prefs();
     }
     fn go(&mut self, tool: Tool) {
+        if tool != Tool::Environment {
+            self.developer.hide_environment();
+        }
         self.tool = tool;
         if self.settings.remember_tool {
             self.settings.last_tool = tool.key().into();
@@ -683,6 +780,8 @@ impl Moo {
 impl App for Moo {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         self.backup_poll(ui);
+        self.http.poll(ui);
+        self.developer.poll(ui);
         if ui.window() == Window::named("mootool-settings") {
             self.settings_ui(ui);
         } else {
@@ -690,6 +789,16 @@ impl App for Moo {
         }
     }
     fn close_requested(&mut self, window: Window) -> bool {
+        if window != Window::named("mootool-settings") && self.http.cancel_if_active() {
+            self.save_error = tr(
+                self.settings.language,
+                "正在取消网络任务，完成后再关闭。",
+                "Cancelling network task; close again when done.",
+                "通信処理を中止中。完了後に閉じてください。",
+            )
+            .into();
+            return false;
+        }
         if window != Window::named("mootool-settings")
             && let Some(task) = &self.backup_task
         {

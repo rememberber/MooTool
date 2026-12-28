@@ -362,7 +362,7 @@ impl Moo {
             if ui.button(tr(l,"复制路径","Copy path","パスをコピー")).icon(IconName::Copy).outline().clicked(){ui.copy_text(self.store.root.display());}
             ui.separator();
             ui.heading(tr(l,"隐私边界","Privacy boundary","プライバシー境界"));
-            ui.text(tr(l,"JSON、编码、哈希等输入与结果只保留在内存中，不写历史、不发网络请求。随手记和设置只写入本产品目录，旧版不会被读取或修改。","Tool inputs/results stay in memory. No history or network requests. Notes and preferences are written only to this edition's folder.","ツール入力・結果はメモリ内のみ。通信・履歴なし。ノートと設定だけを独立フォルダーへ保存。")).muted();
+            ui.text(tr(l,"JSON、编码、哈希等本地工具仅在内存中处理；HTTP/DNS 只在明确点击发送或查询时联网，且不记自动历史。明确保存的凭据使用操作系统安全存储。随手记和设置仅写本产品目录。","Local tool inputs/results stay in memory. HTTP/DNS require explicit Send/Lookup, without automatic history. Explicitly saved credentials use OS secure storage. Notes and preferences stay in this edition's folder.","ローカル処理はメモリ内のみ。HTTP/DNS は明示送信・照会、履歴なし。認証は明示保存のみ OS ストレージ。ノートと設定は独立保存。")).muted();
         });
         ui.text(tr(
             l,

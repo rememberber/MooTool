@@ -393,3 +393,5 @@ mod diff;
 pub mod jsonpath;
 
 pub mod structured;
+
+pub mod developer;

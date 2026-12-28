@@ -11,9 +11,9 @@ impl Moo {
         ));
         ui.text(tr(
             l,
-            "MooTool CPUI 原生实验版。轻量、响应迅速，工具全部在本机执行。",
-            "MooTool's native CPUI experiment. Tools run entirely on your device.",
-            "MooTool CPUI 実験版。すべて端末内で動作します。",
+            "MooTool CPUI 原生实验版。本地工具在本机处理，HTTP/DNS 仅按明确操作联网。",
+            "MooTool's native CPUI experiment. Local tools stay on your device; HTTP/DNS require explicit action.",
+            "MooTool CPUI 実験版。ローカル処理、HTTP/DNS は明示操作のみ。",
         ))
         .muted();
         let columns = if ui.available_width() >= 820.0 { 3 } else { 2 };
@@ -500,6 +500,7 @@ impl Moo {
         ui.title(Tool::Json.name(l));
         ui.text(Tool::Json.description(l)).muted();
         let mut chosen = None;
+        let mut ask_close = false;
         ui.row().w_fill().items_center().gap(6).children(|ui| {
             let mut ids: Vec<u64> = self.json_documents.iter().map(|d| d.0).collect();
             ids.push(self.json_document);
@@ -541,7 +542,60 @@ impl Moo {
                     .push((id, Work::default(), String::new()));
                 chosen = Some(id);
             }
+            if ui
+                .button(tr(l, "关闭文档", "Close doc", "文書を閉じる"))
+                .small()
+                .outline()
+                .clicked()
+            {
+                ask_close = true;
+            }
         });
+        if ask_close {
+            self.json_pending_close = Some(self.json_document);
+        }
+        if let Some(id) = self.json_pending_close {
+            if id != self.json_document {
+                self.json_pending_close = None;
+            } else {
+                ui.text(tr(
+                    l,
+                    "关闭将丢弃这份会话的输入与结果。",
+                    "Closing discards this session's input and result.",
+                    "この文書の入力・結果を破棄します。",
+                ))
+                .muted();
+                let mut confirm = false;
+                let mut cancel = false;
+                ui.row().gap(6).children(|ui| {
+                    confirm = ui
+                        .button(tr(l, "确认关闭", "Confirm close", "閉じる確認"))
+                        .outline()
+                        .clicked();
+                    cancel = ui.button(tr(l, "取消", "Cancel", "取消")).ghost().clicked();
+                });
+                if cancel {
+                    self.json_pending_close = None;
+                }
+                if confirm {
+                    self.json_pending_close = None;
+                    self.json = Work::default();
+                    self.json_pointer.clear();
+                    self.json_tree.clear();
+                    self.json_tree_source.clear();
+                    self.json_tree_selection = None;
+                    self.json_tree_open = false;
+                    if let Some((other, work, pointer)) = self.json_documents.pop() {
+                        self.json_document = other;
+                        self.json = work;
+                        self.json_pointer = pointer;
+                    } else {
+                        self.json_document = self.json_next_id;
+                        self.json_next_id += 1;
+                    }
+                }
+            }
+        }
         ui.text(tr(l, "最多 8 份会话文档，切换时保留输入和结果；退出不写入磁盘。", "Up to 8 session documents; switching preserves input and output. Nothing is persisted on exit.", "最大8文書。切り替え時に入力・結果を保持。終了時は保存しません。")).text_sm().muted();
         if let Some(id) = chosen
             && id != self.json_document

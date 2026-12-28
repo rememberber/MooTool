@@ -188,6 +188,8 @@ impl Moo {
                         Tool::Compare => self.compare_ui(ui),
                         Tool::Uuid => self.uuid_ui(ui),
                         Tool::Calculator => self.calculator_ui(ui),
+                        Tool::Http => self.http.show(ui, l),
+                        other => self.developer.show(ui, l, other, &self.store.root),
                     });
                 ui.separator();
                 ui.row().w_fill().px(20).py(6).gap(8).children(|ui| {
@@ -202,9 +204,9 @@ impl Moo {
                     ui.spacer();
                     ui.text(tr(
                         l,
-                        "本地处理，不上传输入",
-                        "Local processing · no input uploads",
-                        "ローカル処理・入力送信なし",
+                        "本地工具离线 · HTTP 仅明确发送",
+                        "Local tools offline · explicit HTTP/DNS only",
+                        "ローカル処理・HTTP は明示送信",
                     ))
                     .text_sm()
                     .muted();
