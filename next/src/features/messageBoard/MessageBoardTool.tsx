@@ -1,3 +1,4 @@
+import { usePrivateDraftPersistence } from '@/shared/hooks/usePrivateDraftPersistence'
 import { AlignCenter, AlignLeft, Maximize2, Minimize2, Sparkles, Sun } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useToolActivity } from '@/shared/components/ToolActivity'
@@ -79,9 +80,9 @@ export function MessageBoardTool() {
     return () => observer.disconnect()
   }, [alignment, presenting, size, visibleMessage])
 
-  useEffect(() => {
-    window.localStorage.setItem(storageKey, JSON.stringify({ message, theme, alignment, size } satisfies StoredPreferences))
-  }, [alignment, message, size, theme])
+  usePrivateDraftPersistence({ message, theme, alignment, size } satisfies StoredPreferences, (value) => {
+    try { window.localStorage.setItem(storageKey, JSON.stringify(value)) } catch { /* Storage may be unavailable. */ }
+  }, 0)
 
   useEffect(() => {
     if (!presenting) return

@@ -1,0 +1,15 @@
+.http-environment-picker { display: flex; align-items: center; gap: 6px; padding: 6px 8px; min-width: 0; border-bottom: 1px solid var(--border-soft); }
+.http-environment-picker select { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.http-saved-group-label { margin: 10px 8px 4px; font-size: 11px; opacity: .85; overflow-wrap: anywhere; }
+.http-private-toggle { display: inline-flex; gap: 5px; align-items: center; white-space: normal; font-size: 11px; padding: 3px 8px; }
+.http-environment-form, .http-environment-secrets { display: grid; gap: 9px; min-width: 0; }
+.http-environment-form { max-height: min(65vh, 510px); overflow-y: auto; padding: 2px 4px; }
+.http-environment-form p { margin: 2px 0; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.http-environment-remove { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.http-environment-form textarea { resize: vertical; }
+.http-history-summary { padding: 8px; font-size: 12px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.http-history-summary p { margin: 4px 0; }
+.http-history-note { line-height: 1.5; color: var(--text-body); font-size: 12px; }
+.http-save-privacy-hint { font-size: 12px; line-height: 1.5; margin: 8px 0; }
+.http-legacy-hint { padding: 6px 8px; margin: 0; }
+.http-history-list article { grid-template-columns: minmax(0, 1fr) auto auto; }

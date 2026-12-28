@@ -1,7 +1,10 @@
+import { useSettings } from '@/features/settings/SettingsProvider'
+import { shouldPersistToolHistory } from '@/shared/contracts/privacy'
 import { useToast } from '@/shared/feedback/ToastProvider'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 
 export function useToolActions(funcType: string) {
+  const { settings, ready } = useSettings()
   const toast = useToast()
   const { t } = useI18n()
 
@@ -15,6 +18,7 @@ export function useToolActions(funcType: string) {
   }
 
   async function saveHistory(summary: string, inputText: string, outputText: string, extraData?: string): Promise<void> {
+    if (!ready || settings.privacy.privateMode || !shouldPersistToolHistory({ funcType, extraData })) return
     if (!inputText.trim() && !outputText.trim()) return
     try {
       await window.mootool.saveHistory({ funcType, summary, inputText, outputText, extraData })

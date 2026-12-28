@@ -59,8 +59,10 @@
   color: var(--text-strong);
   background: var(--navigation-hover);
 }
-.tool-button-row > .tool-button--active,
-.tool-button-row:hover > .tool-button--active,
+/* Match the actual button whether it is a direct child or wrapped by
+ * Tooltip in the compact rail. Keep selected paint stronger than hover. */
+.tool-button-row .tool-button--active,
+.tool-button-row:hover .tool-button--active,
 .tool-button:active,
 .recent-item:active {
   color: var(--navigation-selected-text);
@@ -76,8 +78,18 @@
   .tool-button, .recent-item { transition: none; }
 }
 @media (forced-colors: active) {
-  .tool-button-row > .tool-button--active {
+  .tool-button-row .tool-button--active {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+}
+
+/* In a translucent collapsed rail color alone is easy to miss. The slim
+ * inset accent makes the active icon identifiable in either system theme. */
+.app-shell--hide-nav-titles .tool-button--active {
+  box-shadow: inset 3px 0 0 var(--accent-strong);
+}
+.app-shell--hide-nav-titles .tool-button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -2px;
 }

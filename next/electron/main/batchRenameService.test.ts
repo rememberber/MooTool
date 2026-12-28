@@ -26,6 +26,51 @@ describe('batch rename service', () => {
     expect(await readFile(path, 'utf8')).toBe('a.txt')
   })
 
+  it('previews bounded regex captures, whole matches and escaped dollar without modifying files', async () => {
+    const paths = [await file('IMG_001_extra.JPG', 'alpha'), await file('img_020_extra.JPG', 'beta')]
+    const files = await service.select(1, paths)
+    const preview = await service.preview(1, files.map(file => file.id), {
+      ...defaultRenameOptions, regex: true, caseSensitive: false, find: '^img_(\\d+)_', replacement: 'photo_$1_$$-$&'
+    })
+    expect(preview.rows.map(row => row.newName)).toEqual(['photo_001_$-IMG_001_extra.JPG', 'photo_020_$-img_020_extra.JPG'])
+    expect(preview.token).not.toBeNull()
+    expect(await readFile(paths[0], 'utf8')).toBe('alpha')
+    await service.execute(1, preview.token)
+    expect(await readFile(join(directory, 'photo_020_$-img_020_extra.JPG'), 'utf8')).toBe('beta')
+    await service.undo(1)
+    expect(await readFile(paths[1], 'utf8')).toBe('beta')
+    const noMatch = await service.preview(1, [files[0].id], { ...defaultRenameOptions, regex: true, find: '(no_match)', replacement: '$1' })
+    expect(noMatch.token).toBeNull()
+  })
+
+  it('supports regex first-match mode, literal replacement and extension flags', async () => {
+    const files = await service.select(1, [await file('a-a.txt')])
+    const input = { ...defaultRenameOptions, regex: true, find: 'a', replacement: 'b', replaceAll: false }
+    expect((await service.preview(1, [files[0].id], input)).rows[0].newName).toBe('b-a.txt')
+    const preview = await service.preview(1, [files[0].id], { ...input, find: '\\.txt$', replacement: '.md', preserveExtension: false })
+    expect(preview.rows[0].newName).toBe('a-a.md')
+  })
+
+  it('invalidates old tokens when a regex preview fails validation or timeout; keeps the main event loop responsive', async () => {
+    const filename = 'a'.repeat(195) + '!'
+    const path = await file(filename, 'original')
+    const files = await service.select(1, [path])
+    const existing = await service.preview(1, [files[0].id], { ...defaultRenameOptions, prefix: 'old_' })
+    await expect(service.preview(1, [files[0].id], { ...defaultRenameOptions, regex: true, find: '(z)', replacement: '$2' })).rejects.toThrow('regexReplacement')
+    await expect(service.execute(1, existing.token)).rejects.toThrow('preview')
+    let responsive = false
+    const idle = setTimeout(() => { responsive = true }, 20)
+    try {
+      await expect(service.preview(1, [files[0].id], { ...defaultRenameOptions, regex: true, find: '^(a+)+$', replacement: 'x' })).rejects.toThrow('regexTimeout')
+      expect(responsive).toBe(true)
+    } finally { clearTimeout(idle) }
+    expect(await readFile(path, 'utf8')).toBe('original')
+    const recovered = await service.preview(1, [files[0].id], { ...defaultRenameOptions, prefix: 'next_' })
+    expect(recovered.token).not.toBeNull()
+    await expect(service.preview(1, [files[0].id], { ...defaultRenameOptions, regex: true, find: 'a', replacement: 'b'.repeat(120) })).rejects.toThrow('regexOutput')
+    await expect(service.execute(1, recovered.token)).rejects.toThrow('preview')
+  })
+
   it('previews without writes, preserves file identity/content and persists undo after restart', async () => {
     const paths = [await file('a.txt', 'alpha'), await file('b.txt', 'beta')]
     const before = await lstat(paths[0], { bigint: true })

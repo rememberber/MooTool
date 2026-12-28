@@ -245,3 +245,14 @@ it('defaults Escape window dismissal on for existing installs and preserves an e
   expect(mergeSettings(defaultAppSettings, disabled).general.escapeHidesWindow).toBe(false)
   expect(mergeSettings(defaultAppSettings, { general: { escapeHidesWindow: 'invalid' as unknown as boolean } }).general.escapeHidesWindow).toBe(true)
 })
+
+it('fills new privacy fields for old profiles without resetting unrelated settings', () => {
+  const original = mergeSettings(defaultAppSettings, { data: { directory: '/existing' }, general: { language: 'ja-JP' } })
+  const patched = mergeSettings(original, { privacy: { privateMode: true, historyLimit: 100 } })
+  expect(patched.privacy).toEqual({ privateMode: true, historyLimit: 100 })
+  expect(patched.data).toEqual(original.data)
+  expect(patched.general.language).toBe('ja-JP')
+  expect(mergeSettings(defaultAppSettings, { privacy: { privateMode: 'wrong' as unknown as boolean, historyLimit: 9999 } }).privacy)
+    .toEqual({ privateMode: false, historyLimit: 1000 })
+  expect(mergeSettings(defaultAppSettings, {}).privacy).toEqual({ privateMode: false, historyLimit: 200 })
+})

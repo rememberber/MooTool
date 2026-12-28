@@ -1,3 +1,4 @@
+import { usePrivateDraftPersistence } from '@/shared/hooks/usePrivateDraftPersistence'
 import {
   ArrowDownAZ,
   ArrowDownZA,
@@ -95,16 +96,9 @@ export function TextDiffTool() {
     return () => { window.clearTimeout(timerRef.current); controllerRef.current?.abort() }
   }, [ignoreWhitespace, left, right])
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        window.localStorage.setItem(textDiffDraftKey, JSON.stringify({ left, right, formatJsonOnPaste, pasteSort }))
-      } catch {
-        // Draft persistence is best effort when storage is unavailable.
-      }
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [left, right, formatJsonOnPaste, pasteSort])
+  usePrivateDraftPersistence({ left, right, formatJsonOnPaste, pasteSort }, (value) => {
+    try { window.localStorage.setItem(textDiffDraftKey, JSON.stringify(value)) } catch { /* Storage may be unavailable. */ }
+  }, 250)
 
   function applyComparison(next: DiffResult, nextStatus: StatusState = { kind: 'complete' }): void {
     setComparison({

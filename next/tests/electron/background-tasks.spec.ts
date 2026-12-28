@@ -229,14 +229,16 @@ test('crash recovery retains the view and detached window and restores saved dra
   }, id)).toBe('40 + 2')
   await page.evaluate(() => window.mootool.detachToolWindow('calculator'))
   const before = await app.evaluate(({ BaseWindow, BrowserWindow }) => BaseWindow.getAllWindows().find(window => !(window instanceof BrowserWindow))!.id)
-  // The second crash exercises the explicit retry path through the native error dialog.
-  await app.evaluate(async ({ webContents, dialog }, id) => {
-    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false })
-    const contents = webContents.fromId(id)!
-    const loaded = new Promise<void>(resolve => contents.once('did-finish-load', () => resolve()))
-    contents.forcefullyCrashRenderer()
-    await loaded
+  // The second crash exercises explicit retry through the real recovery
+  // dialog, which is a BrowserWindow, not Electron's dialog.showMessageBox.
+  const recoveryDialogPromise = app.waitForEvent('window')
+  await app.evaluate(({ webContents }, id) => {
+    webContents.fromId(id)!.forcefullyCrashRenderer()
   }, id)
+  const recoveryDialog = await recoveryDialogPromise
+  await recoveryDialog.waitForURL(/window=message-dialog/)
+  await expect(recoveryDialog.locator('.desktop-dialog__message')).toBeVisible()
+  await recoveryDialog.locator('.dialog-button--primary').click()
   await expect.poll(() => app.evaluate(async ({ webContents }, id) => {
     try { return await webContents.fromId(id)?.executeJavaScript(`document.querySelector('#calculator-expression')?.value`) }
     catch { return null }

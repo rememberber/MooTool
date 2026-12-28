@@ -12,6 +12,8 @@ test('vault toolbars locate the open file after scrolling, multiselect and filte
   })
   try {
     const page = await app.firstWindow()
+    // A real compact window keeps this fixture scrollable on any monitor.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1080, 720))
     await page.evaluate(async (root) => {
       await window.mootool.updateSettings({ vault: {
         jsonPath: `${root}/json`, quickNotePath: `${root}/notes`,
@@ -52,8 +54,15 @@ test('vault toolbars locate the open file after scrolling, multiselect and filte
       await row.click()
       await expect(page.locator(tool.editor)).toContainText('zz-current')
 
-      // Scroll away from the open file without changing the editor.
-      await page.locator(tool.tree).evaluate((tree) => { tree.scrollTop = 0 })
+      // Opening a file schedules a requestAnimationFrame to reveal its row. Let
+      // that frame finish before simulating the user's independent tree scroll.
+      await expect(row).toBeInViewport()
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      const tree = page.locator(tool.tree)
+      expect(await tree.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(100)
+      await tree.hover()
+      await page.mouse.wheel(0, -3000)
+      await expect.poll(() => tree.evaluate((element) => element.scrollTop)).toBe(0)
       await expect(row).not.toBeInViewport()
       await locate.click()
       await expect(row).toBeInViewport()

@@ -1,3 +1,5 @@
+import { useSettings } from '@/features/settings/SettingsProvider'
+import { usePrivateDraftPersistence } from './usePrivateDraftPersistence'
 import { useEffect, useRef, useState, type SetStateAction } from 'react'
 
 /** A local write-through cache also preserves edits made while the database is loading. */
@@ -9,6 +11,10 @@ export function useToolDraft<T extends object>(kind: 'regex' | 'calculator', def
   }
   const [draft, setDraft] = useState<T>(() => mergeDraft(initial.current, readLocal()))
   const [ready, setReady] = useState(false)
+  const { ready: settingsReady, settings } = useSettings()
+  const persistenceAllowed = useRef(false)
+  persistenceAllowed.current = settingsReady && !settings.privacy.privateMode
+  const [confirmed, setConfirmed] = useState<{ value: string; revision: number } | null>(null)
   const revision = useRef(0)
   useEffect(() => {
     let alive = true
@@ -19,21 +25,35 @@ export function useToolDraft<T extends object>(kind: 'regex' | 'calculator', def
     return () => { alive = false }
   }, [kind])
   useEffect(() => {
+    if (!persistenceAllowed.current) setConfirmed(null)
+  }, [settingsReady, settings.privacy.privateMode])
+  useEffect(() => window.mootool.onPrivateDraftsCleared?.(() => { revision.current++; setConfirmed(null) }), [])
+  usePrivateDraftPersistence(draft, (next) => {
     if (!ready) return
-    const value = JSON.stringify(draft)
+    const value = JSON.stringify(next)
     try { localStorage.setItem(key, value) } catch { /* Database persistence remains available. */ }
-    void window.mootool.saveToolDraft(kind, value).catch(() => undefined)
-  }, [draft, ready, kind, key])
+    const version = revision.current
+    void window.mootool.saveToolDraft(kind, value).then(saved => {
+      if (saved === true && persistenceAllowed.current && revision.current === version) {
+        setConfirmed({ value, revision: version })
+      }
+    }).catch(() => undefined)
+  }, 0, ready)
+
   function setField<K extends keyof T>(field: K, action: SetStateAction<T[K]>) {
     revision.current++
     setDraft(current => {
       const value = typeof action === 'function' ? (action as (previous: T[K]) => T[K])(current[field]) : action
       const next = { ...current, [field]: value }
-      try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* Database persistence remains available. */ }
+      if (settingsReady && !settings.privacy.privateMode) {
+        try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* Database persistence remains available. */ }
+      }
       return next
     })
   }
-  return { draft, setField }
+  const canReleaseDraft = () => persistenceAllowed.current && ready
+    && (revision.current === 0 || (confirmed?.value === JSON.stringify(draft) && confirmed?.revision === revision.current))
+  return { draft, setField, canReleaseDraft }
 }
 
 export function mergeDraft<T extends object>(defaults: T, value: unknown): T {

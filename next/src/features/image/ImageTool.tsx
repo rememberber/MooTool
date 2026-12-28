@@ -2,11 +2,11 @@ import { OcrComponentDialog } from './OcrComponentDialog'
 import { runImageBatch, type ImageBatchProgress } from '@/shared/imageBatch'
 import { Dialog } from '@/shared/components/Dialog'
 import { ClipboardCopy, ClipboardPaste, Download, FileImage, FolderOpen, ImageDown, ImagePlus, List, Maximize2, Minimize2, Minus, Pencil, Pin, Plus, Save, ScanLine, ScanText, Shapes, Trash2, Type, Upload } from 'lucide-react'
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { ToolPageHeader, WorkspaceDragZone } from '@/shared/components/ToolPage'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
 import { useToolActivity } from '@/shared/components/ToolActivity'
-import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions } from '@/shared/contracts/images'
+import { imageImportExtensions, imageImportLimits, type ImageAsset, type ImageAssetSummary, type ImageVectorizeOptions } from '@/shared/contracts/images'
 import { useToolActions } from '@/shared/hooks/useToolActions'
 import { useDesktopDialog } from '@/shared/feedback/DesktopDialogProvider'
 import { useI18n } from '@/shared/i18n/I18nProvider'
@@ -60,6 +60,9 @@ export function ImageTool() {
   const [zoom, setZoom] = useState(1)
   const [fit, setFit] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const importInFlight = useRef(false)
+  const [importing, setImporting] = useState(false)
   const [captureShortcut, setCaptureShortcut] = useState<string | null>(null)
   const [pinning, setPinning] = useState(false)
   const [batch, setBatch] = useState<ImageBatchProgress | null>(null)
@@ -230,11 +233,48 @@ export function ImageTool() {
     setSelectedNames((currentSelection) => selected ? [...new Set([...currentSelection, name])] : currentSelection.filter((item) => item !== name))
   }
 
-  async function importImages(): Promise<void> {
+  async function importFiles(files?: File[]): Promise<void> {
+    if (busy || importInFlight.current) return
+    if (files && (!files.length || files.length > imageImportLimits.count ||
+      files.some(file => file.size < 1 || file.size > imageImportLimits.fileBytes ||
+        !imageImportExtensions.some(extension => file.name.toLowerCase().endsWith('.' + extension))) ||
+      files.reduce((total, file) => total + file.size, 0) > imageImportLimits.totalBytes)) {
+      actions.toast.error(t('image.drop.invalid'))
+      return
+    }
+    importInFlight.current = true
+    setImporting(true)
     try {
-      const imported = await window.mootool.importImageAssets()
-      if (imported.length) await loadAssets(imported[0].name)
+      const imported = files ? await window.mootool.importDroppedImageAssets(files) : await window.mootool.importImageAssets()
+      if (imported.length) {
+        await loadAssets(imported[0].name)
+        setSelectedNames(imported.map(asset => asset.name))
+        actions.toast.success(t('image.imported'))
+      }
+      if (files && imported.length < files.length) actions.toast.error(t('image.drop.invalid'))
     } catch (error) { actions.reportError(error) }
+    finally { importInFlight.current = false; setImporting(false) }
+  }
+
+  async function importImages(): Promise<void> { await importFiles() }
+
+  function canDrop(): boolean {
+    return !busy && !importing && !document.querySelector('[role="dialog"], [aria-modal="true"]')
+  }
+
+  function onDragOver(event: DragEvent<HTMLElement>): void {
+    event.preventDefault()
+    if (event.dataTransfer.types.includes('Files')) {
+      const allowed = canDrop()
+      event.dataTransfer.dropEffect = allowed ? 'copy' : 'none'
+      setDragging(allowed)
+    }
+  }
+
+  function onDrop(event: DragEvent<HTMLElement>): void {
+    event.preventDefault()
+    setDragging(false)
+    if (canDrop() && event.dataTransfer.files.length) void importFiles(Array.from(event.dataTransfer.files))
   }
 
   const importClipboard = useCallback(async (): Promise<void> => {
@@ -248,7 +288,7 @@ export function ImageTool() {
   }, [actions, loadAssets, t])
 
   useEffect(() => {
-    if (!toolActive || busy) return
+    if (!toolActive || busy || importing) return
     const handlePaste = (event: ClipboardEvent) => {
       if (event.defaultPrevented) return
       const target = event.target
@@ -259,7 +299,7 @@ export function ImageTool() {
     }
     window.addEventListener('paste', handlePaste)
     return () => window.removeEventListener('paste', handlePaste)
-  }, [busy, importClipboard, toolActive])
+  }, [busy, importing, importClipboard, toolActive])
 
   async function capture(): Promise<void> {
     if (busy) return
@@ -381,39 +421,40 @@ export function ImageTool() {
   }
 
   return (
-    <section className="tool-page p4-tool image-tool-page">
+    <section className="tool-page p4-tool image-tool-page" onDragOver={onDragOver} onDrop={onDrop}
+      onDragLeave={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false) }}>
       <ToolPageHeader title={t('image.title')} />
       <div className="local-tool-shell image-workspace">
         <div className="image-main-toolbar" ref={toolbarRef}>
           <div className="image-action-group">
-            <button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('image.toggleList')} onClick={() => setListVisible((value) => !value)}><List size={14} /></button>
-            <ImageAction icon={ScanLine} priority="primary" label={t('image.screenshot')} disabled={busy}
+            <button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('image.toggleList')} aria-pressed={listVisible} title={t('image.toggleList')} onClick={() => setListVisible((value) => !value)}><List size={14} /></button>
+            <ImageAction icon={ScanLine} priority="primary" label={t('image.screenshot')} disabled={busy || importing}
               title={captureShortcut ? `${t('image.screenshotHint')} (${captureShortcut})` : t('image.screenshotHint')}
               onClick={() => { void capture() }} />
-            <ImageAction icon={ScanText} priority="secondary" label={t('image.ocr.capture')} disabled={busy || !ocrCanOpen} title={`${t('image.ocr.capture')} · ${ocrHint}`} onClick={() => { void captureForOcr() }} />
-            <ImageAction icon={ClipboardPaste} priority="extra" label={t('image.fromClipboard')} onClick={() => { void importClipboard() }} />
-            <ImageAction icon={FolderOpen} priority="primary" label={t('image.import')} onClick={() => { void importImages() }} />
-            <ImageAction icon={ImageDown} priority="extra" label={t('image.fromBase64')} onClick={() => setBase64Mode('import')} />
+            <ImageAction icon={ScanText} priority="secondary" label={t('image.ocr.capture')} disabled={busy || importing || !ocrCanOpen} title={`${t('image.ocr.capture')} · ${ocrHint}`} onClick={() => { void captureForOcr() }} />
+            <ImageAction icon={ClipboardPaste} priority="extra" label={t('image.fromClipboard')} disabled={busy || importing} onClick={() => { void importClipboard() }} />
+            <ImageAction icon={FolderOpen} priority="primary" label={t('image.import')} disabled={busy || importing} onClick={() => { void importImages() }} />
+            <ImageAction icon={ImageDown} priority="extra" label={t('image.fromBase64')} disabled={busy || importing} onClick={() => setBase64Mode('import')} />
           </div>
           <WorkspaceDragZone className="p4-toolbar__spacer" />
           <div className="image-action-group">
-            <ImageAction icon={Pin} priority="extra" label={t('image.pin')} disabled={!processingNames.length || busy || pinning} title={t('image.pinHint')} onClick={() => { void pinSelectedImages() }} />
-            <ImageAction icon={ScanText} priority="secondary" label={t('image.ocr.title')} disabled={!current || busy || !ocrCanOpen} title={`${t('image.ocr.title')} · ${ocrHint}`} onClick={() => { if (current && ensureOcr()) setOcrSource({ name: current.name, dataUrl: current.dataUrl, width: current.width, height: current.height }) }} />
-            <ImageAction icon={Shapes} priority="extra" label={t('image.toSvg')} disabled={!processingNames.length || busy} onClick={() => setSvgOpen(true)} />
-            <ImageAction icon={Maximize2} priority="secondary" label={t('image.resize')} disabled={!processingNames.length || busy} onClick={() => setResizeOpen(true)} />
-            <ImageAction icon={Minimize2} priority="secondary" label={t('image.compress')} disabled={!processingNames.length || busy} onClick={() => setCompressOpen(true)} />
-            <ImageAction icon={Type} priority="extra" label={t('image.watermark')} disabled={!processingNames.length || busy} onClick={() => setWatermarkOpen(true)} />
+            <ImageAction icon={Pin} priority="extra" label={t('image.pin')} disabled={!processingNames.length || busy || importing || pinning} title={t('image.pinHint')} onClick={() => { void pinSelectedImages() }} />
+            <ImageAction icon={ScanText} priority="secondary" label={t('image.ocr.title')} disabled={!current || busy || importing || !ocrCanOpen} title={`${t('image.ocr.title')} · ${ocrHint}`} onClick={() => { if (current && ensureOcr()) setOcrSource({ name: current.name, dataUrl: current.dataUrl, width: current.width, height: current.height }) }} />
+            <ImageAction icon={Shapes} priority="extra" label={t('image.toSvg')} disabled={!processingNames.length || busy || importing} onClick={() => setSvgOpen(true)} />
+            <ImageAction icon={Maximize2} priority="secondary" label={t('image.resize')} disabled={!processingNames.length || busy || importing} onClick={() => setResizeOpen(true)} />
+            <ImageAction icon={Minimize2} priority="secondary" label={t('image.compress')} disabled={!processingNames.length || busy || importing} onClick={() => setCompressOpen(true)} />
+            <ImageAction icon={Type} priority="extra" label={t('image.watermark')} disabled={!processingNames.length || busy || importing} onClick={() => setWatermarkOpen(true)} />
           </div>
           <span className="toolbar-divider" aria-hidden="true" />
           <div className="image-action-group">
-            <ImageAction icon={Save} priority="primary" label={t('common.save')} disabled={!current} onClick={() => { void saveCurrent() }} />
-            <ImageAction icon={ClipboardCopy} priority="primary" label={t('image.copy')} disabled={!current} onClick={() => { void copyImage() }} />
-            <ImageAction icon={Upload} priority="extra" label={t('image.toBase64')} disabled={!current} onClick={() => setBase64Mode('export')} />
+            <ImageAction icon={Save} priority="primary" label={t('common.save')} disabled={!current || busy || importing} onClick={() => { void saveCurrent() }} />
+            <ImageAction icon={ClipboardCopy} priority="primary" label={t('image.copy')} disabled={!current || busy || importing} onClick={() => { void copyImage() }} />
+            <ImageAction icon={Upload} priority="extra" label={t('image.toBase64')} disabled={!current || busy || importing} onClick={() => setBase64Mode('export')} />
           </div>
         </div>
         <ResizableColumns className={listVisible ? 'image-layout' : 'image-layout image-layout--collapsed'} columns={listVisible ? 2 : 1} defaultSizes={listVisible ? [230, 770] : [1]} minPaneWidths={listVisible ? [180, 360] : [360]} storageKey="image-library">
-          {listVisible && <aside className="image-library"><header><span>{t('image.library')}</span><button className="icon-button" type="button" aria-label={t('image.import')} onClick={() => { void importImages() }}><ImagePlus size={14} /></button></header><div className="image-list">{assets.length === 0 ? <div className="history-empty">{t('image.empty')}</div> : assets.map((asset) => <div className={current?.name === asset.name ? 'image-list-item image-list-item--active' : 'image-list-item'} key={asset.name}><input type="checkbox" aria-label={`${t('image.select')} ${asset.name}`} checked={selectedNames.includes(asset.name)} onChange={(event) => toggleAsset(asset.name, event.target.checked)} /><button type="button" onClick={() => { void selectAsset(asset.name) }}><FileImage size={15} /><span><strong>{asset.name}</strong><small>{asset.width} × {asset.height} · {formatBytes(asset.size)}</small></span></button></div>)}</div><footer><button className="icon-button" type="button" disabled={!current} aria-label={t('common.rename')} onClick={() => { void renameCurrent() }}><Pencil size={14} /></button><button className="icon-button" type="button" disabled={!processingNames.length} aria-label={t('common.export')} onClick={() => { void exportSelected() }}><Download size={14} /></button><button className="icon-button icon-button--danger" type="button" disabled={!processingNames.length} aria-label={t('common.action.delete')} onClick={() => { void deleteSelected() }}><Trash2 size={14} /></button></footer></aside>}
-          <main className="image-canvas-panel" onDoubleClick={() => { if (current) void window.mootool.openImageAsset(current.name) }}><div ref={canvasRef} className={fit ? 'image-canvas image-canvas--fit' : 'image-canvas'}>{current ? <img src={current.dataUrl} alt={current.name} style={{ width: `${current.width * effectiveZoom}px`, height: `${current.height * effectiveZoom}px` }} /> : <div className="image-placeholder"><FileImage size={48} /><span>{t('image.emptyPreview')}</span></div>}</div><div className="image-zoom-toolbar" onDoubleClick={(event) => event.stopPropagation()}><button className="icon-button" type="button" aria-label={t('image.zoomIn')} disabled={!current} onClick={() => changeZoom(1.1)}><Plus size={14} /></button><button className="icon-button" type="button" aria-label={t('image.zoomOut')} disabled={!current} onClick={() => changeZoom(1 / 1.1)}><Minus size={14} /></button><button className="icon-button image-actual-size-button" type="button" aria-label={t('image.original')} aria-pressed={!fit && Math.abs(zoom - 1) < 0.001} title={t('image.original')} disabled={!current} onClick={showOriginalSize}>1:1</button><button className="icon-button" type="button" aria-label={t('image.fit')} aria-pressed={fit} title={t('image.fit')} disabled={!current} onClick={() => setFit(true)}><Maximize2 size={14} /></button><span>{current ? `${current.width} × ${current.height} · ${formatBytes(current.size)} · ${fit ? `${t('image.fit')} · ` : ''}${Math.round(effectiveZoom * 100)}%` : ''}</span></div></main>
+          {listVisible && <aside className="image-library"><header><span>{t('image.library')}</span><button className="icon-button" type="button" aria-label={t('image.import')} title={t('image.import')} disabled={busy || importing} onClick={() => { void importImages() }}><ImagePlus size={14} /></button></header><div className="image-list">{assets.length === 0 ? <div className="history-empty">{t('image.empty')}</div> : assets.map((asset) => <div className={current?.name === asset.name ? 'image-list-item image-list-item--active' : 'image-list-item'} key={asset.name}><input type="checkbox" aria-label={`${t('image.select')} ${asset.name}`} checked={selectedNames.includes(asset.name)} disabled={busy || importing} onChange={(event) => toggleAsset(asset.name, event.target.checked)} /><button type="button" disabled={busy || importing} onClick={() => { void selectAsset(asset.name) }}><FileImage size={15} /><span><strong>{asset.name}</strong><small>{asset.width} × {asset.height} · {formatBytes(asset.size)}</small></span></button></div>)}</div><footer><button className="icon-button" type="button" disabled={!current || busy || importing} aria-label={t('common.rename')} onClick={() => { void renameCurrent() }}><Pencil size={14} /></button><button className="icon-button" type="button" disabled={!processingNames.length || busy || importing} aria-label={t('common.export')} onClick={() => { void exportSelected() }}><Download size={14} /></button><button className="icon-button icon-button--danger" type="button" disabled={!processingNames.length || busy || importing} aria-label={t('common.action.delete')} onClick={() => { void deleteSelected() }}><Trash2 size={14} /></button></footer></aside>}
+          <main className={`image-canvas-panel ${dragging ? 'image-canvas-panel--dragging' : ''}`} onDoubleClick={() => { if (current) void window.mootool.openImageAsset(current.name) }}><div ref={canvasRef} className={fit ? 'image-canvas image-canvas--fit' : 'image-canvas'}>{current ? <img src={current.dataUrl} alt={current.name} style={{ width: `${current.width * effectiveZoom}px`, height: `${current.height * effectiveZoom}px` }} /> : <div className="image-placeholder image-empty-card"><FileImage size={36} aria-hidden="true" /><strong>{t('image.emptyPreview')}</strong><span>{t('image.drop.hint')}</span><button className="dialog-button dialog-button--primary" type="button" disabled={busy || importing} onClick={() => { void importImages() }}><FolderOpen size={15} />{t(importing ? 'common.processing' : 'image.import')}</button></div>}</div>{dragging && <span className="image-drop-notice" aria-hidden="true">{t('image.drop.release')}</span>}<div className="image-zoom-toolbar" onDoubleClick={(event) => event.stopPropagation()}><button className="icon-button" type="button" aria-label={t('image.zoomIn')} disabled={!current} onClick={() => changeZoom(1.1)}><Plus size={14} /></button><button className="icon-button" type="button" aria-label={t('image.zoomOut')} disabled={!current} onClick={() => changeZoom(1 / 1.1)}><Minus size={14} /></button><button className="icon-button image-actual-size-button" type="button" aria-label={t('image.original')} aria-pressed={!fit && Math.abs(zoom - 1) < 0.001} title={t('image.original')} disabled={!current} onClick={showOriginalSize}>1:1</button><button className="icon-button" type="button" aria-label={t('image.fit')} aria-pressed={fit} title={t('image.fit')} disabled={!current} onClick={() => setFit(true)}><Maximize2 size={14} /></button><span>{current ? `${current.width} × ${current.height} · ${formatBytes(current.size)} · ${fit ? `${t('image.fit')} · ` : ''}${Math.round(effectiveZoom * 100)}%` : ''}</span></div></main>
         </ResizableColumns>
       </div>
       <Dialog

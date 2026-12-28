@@ -76,6 +76,26 @@ export const messages = {
     'filePreview.error.password': '此 PDF 需要密码，暂不支持预览加密文档。',
     'app.nav.batchRename': '批量重命名',
     'batchRename.selectFiles': '选择文件',
+    'batchRename.regex': '正则表达式',
+    'batchRename.regexPattern': '正则表达式模式',
+    'batchRename.replaceAll': '替换全部匹配',
+    'batchRename.regexHint': '正则匹配仅处理文件名，默认保留扩展名。替换支持 $&（完整匹配）、$1–$99（捕获组）、$$（美元符号）；复杂模式超时将停止预览。',
+    'batchRename.presets': '规则预设',
+    'batchRename.presetNone': '自定义规则',
+    'batchRename.savePreset': '保存当前规则',
+    'batchRename.deletePreset': '删除预设',
+    'batchRename.presetPrompt': '为当前规则输入预设名称（最多 64 个字符）。',
+    'batchRename.presetOverwrite': '替换预设“{name}”？',
+    'batchRename.presetRemove': '删除预设“{name}”？不会修改任何文件。',
+    'batchRename.chooseFilesNow': '开始选择文件',
+    'batchRename.error.regexSyntax': '正则表达式语法无效。请修改模式并重新预览。',
+    'batchRename.error.regexReplacement': '替换表达式无效或引用了不存在的捕获组。支持 $&、$1–$99 和 $$。',
+    'batchRename.error.regexTimeout': '正则预览超时，未修改任何文件。请简化模式后重试。',
+    'batchRename.error.regexOutput': '正则匹配结果过长，未修改任何文件。请修改规则。',
+    'batchRename.error.regexWorker': '无法完成隔离的正则预览，未修改任何文件。请重试。',
+    'batchRename.error.presetName': '预设名称必须为 1–64 个字符，不能含控制字符。',
+    'batchRename.error.presetLimit': '最多保存 30 个预设。请先删除不需要的预设。',
+    'batchRename.error.presetChanged': '预设已在其他窗口更改，请确认后重试。',
     'batchRename.conflicts': '存在名称或文件冲突，本批不会执行。请修改规则或取消选择冲突文件，再重新预览。',
     'batchRename.find': '查找文本',
     'batchRename.replacement': '替换为',
@@ -100,7 +120,7 @@ export const messages = {
     'batchRename.complete': '已重命名 {count} 个文件，可撤销最近一批。',
     'batchRename.restored': '已恢复 {count} 个文件的名称。',
     'batchRename.recoveryHint': '上次操作未完整完成，请点击“恢复未完成操作”重试。恢复记录：',
-    'batchRename.help': '最多 500 个普通文件 · 普通文本替换 · 不递归目录 · 修改规则后需重新预览 · 撤销记录保留至下一批成功执行',
+    'batchRename.help': '最多 500 个普通文件 · 文本或正则替换 · 不递归目录 · 修改规则后需重新预览 · 撤销记录保留至下一批成功执行',
     'batchRename.status.ready': '待改名',
     'batchRename.status.unchanged': '无变化',
     'batchRename.status.conflict': '冲突',
@@ -374,6 +394,36 @@ export const messages = {
     'settings.group.editor': '编辑体验',
     'settings.group.proxy': 'HTTP 代理',
     'settings.group.timeouts': '超时与取消',
+    "privacy.title": "隐私与自动记录",
+    "privacy.privateMode": "私密模式",
+    "privacy.enabled": "私密模式 · 开启",
+    "privacy.disabled": "私密模式 · 关闭",
+    "privacy.toggleFailed": "无法更新私密模式",
+    "privacy.privateHint": "停止新增自动历史与临时工具草稿；原有记录、显式收藏、文档与备份不变。调用网络工具时仍会按其正常方式联网。关闭后，进一步编辑的内容可再次自动保存。",
+    "privacy.historyLimit": "每个通用工具的历史上限",
+    "privacy.limitHint": "仅在新增通用历史时应用；不自动清除既有历史。HTTP、翻译等独立历史仍有各自限制。",
+    "privacy.limitConfirm": "将上限改为 {count}？未来新增该工具的历史时，超出上限的最旧记录将被删除。",
+    "privacy.clearCrypto": "清理加解密旧历史",
+    "privacy.clearCryptoHint": "旧版本可能保存过明文或生成的密码。新版默认不再保存这些内容，旧记录由你决定清理。",
+    "privacy.clearCryptoConfirm": "永久清理加解密/随机工具的全部本地历史？不影响收藏、文档或既有备份。",
+    "privacy.clearDrafts": "清理自动保存的草稿",
+    "privacy.clearDraftsHint": "先开启私密模式。仅清理正则、计算器、文本对比、留言板和代码运行自动草稿/运行选项；不影响内存中的当前编辑内容、随手记或 JSON 文档。",
+    "privacy.clearDraftsConfirm": "清理上述自动保存的本地草稿？当前工具内容不会清空；私密模式关闭后新编辑的内容可能再次保存。既有备份不受影响。",
+    "privacy.cleared": "已清理所选本地记录",
+    "privacy.oldHistoryHint": "私密模式已开启，不再新增自动历史；下面仍是之前保存的记录。",
+    "privacy.crypto.noHistory": "保护敏感内容：仅 UUID 和文件摘要记录历史；其他加解密、转码、摘要文本及随机密码不会自动保存。",
+    "privacy.crypto.legacy": "旧敏感记录（已隐藏）",
+    "privacy.crypto.reveal": "显示该旧记录",
+    "privacy.crypto.hide": "隐藏该旧记录",
+    "privacy.variables.searchNames": "按变量名称搜索",
+    "privacy.variables.reveal": "显示 {key}",
+    "privacy.variables.hide": "隐藏 {key}",
+    "privacy.variables.maskHint": "默认隐藏所有值；逐行显示，30 秒后或离开页面时隐藏。导出仅包含当前范围和筛选结果。",
+    "privacy.variables.exportRedacted": "脱敏导出",
+    "privacy.variables.exportSensitive": "导出原值…",
+    "privacy.variables.exportSensitiveConfirm": "将当前范围及筛选的 {count} 个值以明文写入文件？其中可能包含口令、令牌和其他敏感信息。请仅保存到可信位置。",
+    "privacy.variables.copyConfirm": "复制 {key} 的原值到剪贴板？其他程序可能读取剪贴板。",
+    "privacy.variables.editConfirm": "编辑 {key} 将显示当前原值，可能包含敏感信息。继续吗？",
     'settings.group.storage': '数据目录',
     'settings.group.backup': '本地备份',
     'settings.backup.all': '完整备份',
@@ -1034,6 +1084,27 @@ export const messages = {
     ,'protobuf.history.hexToBase64': 'Hex 转 Base64'
     ,'protobuf.history.base64ToHex': 'Base64 转 Hex'
     ,'pdf.title': 'PDF'
+    ,'pdf.tab.organize': "整理页面"
+    ,'pdf.chooseEmpty': "选择 PDF 文件"
+    ,'pdf.organize.empty': "打开 PDF，预览并整理页面"
+    ,'pdf.organize.limits': "支持一个未加密的 PDF，最大 50 MiB、500 页。"
+    ,'pdf.organize.open': "打开 PDF"
+    ,'pdf.organize.count': "保留 {count} / {total} 页"
+    ,'pdf.organize.reset': "恢复原始顺序"
+    ,'pdf.organize.order': "输出页面顺序"
+    ,'pdf.organize.sourcePage': "原第 {page} 页"
+    ,'pdf.organize.pageDescription': "输出第 {position} 页 · 原第 {page} 页 · 额外旋转 {rotation}°"
+    ,'pdf.organize.up': "上移一页"
+    ,'pdf.organize.down': "下移一页"
+    ,'pdf.organize.rotateLeft': "逆时针旋转 90°"
+    ,'pdf.organize.rotateRight': "顺时针旋转 90°"
+    ,'pdf.organize.remove': "删除选中页"
+    ,'pdf.organize.save': "另存新 PDF"
+    ,'pdf.organize.confirmReplace': "当前有页面整理变更。确定丢弃此预览方案并打开其他 PDF 吗？"
+    ,'pdf.organize.confirmSave': "确认按照预览的顺序、旋转和删除方案，另存为包含 {count} 页的新 PDF？现有文件和原文件不会覆盖。"
+    ,'pdf.organize.complete': "页面整理完成，共输出 {count} 页"
+    ,'pdf.organize.note': "选择列表中的页面即可预览和调整。方案只在另存时生效，无法覆盖现有文件；新 PDF 不保证保留数字签名、书签及交互表单等原文档级功能。"
+    ,'pdf.organize.help': "PDF 页面整理说明"
     ,'pdf.tab.split': '拆分 PDF'
     ,'pdf.tab.merge': '合并 PDF'
     ,'pdf.addTask': '添加拆分任务'
@@ -1164,6 +1235,9 @@ export const messages = {
     ,'image.pin': '置顶贴图'
     ,'image.pinHint': '将所选图片分别显示在独立的置顶窗口'
     ,'image.emptyPreview': '选择或导入一张图片'
+    ,'image.drop.hint': '拖入图片文件，或从本机选择。支持 PNG、JPEG、GIF、BMP、WebP。'
+    ,'image.drop.release': '松开以导入图片'
+    ,'image.drop.invalid': '请选择有效的本地图片（最多 100 张，单张 50 MB，总计 200 MB）。'
     ,'image.zoomIn': '放大'
     ,'image.zoomOut': '缩小'
     ,'image.original': '原始尺寸'
@@ -1706,6 +1780,26 @@ export const messages = {
     'filePreview.error.password': 'This PDF requires a password. Encrypted previews are not supported yet.',
     'app.nav.batchRename': 'Batch Rename',
     'batchRename.selectFiles': 'Select files',
+    'batchRename.regex': 'Regular expression',
+    'batchRename.regexPattern': 'Regex pattern',
+    'batchRename.replaceAll': 'Replace all matches',
+    'batchRename.regexHint': 'Regex matches filenames; the extension is kept by default. Replacement supports $& (whole match), $1–$99 (capture groups), and $$ (literal dollar). Complex patterns time out safely.',
+    'batchRename.presets': 'Rule presets',
+    'batchRename.presetNone': 'Custom rules',
+    'batchRename.savePreset': 'Save current rules',
+    'batchRename.deletePreset': 'Delete preset',
+    'batchRename.presetPrompt': 'Enter a preset name for these rules (up to 64 characters).',
+    'batchRename.presetOverwrite': 'Replace preset “{name}”?',
+    'batchRename.presetRemove': 'Delete preset “{name}”? No files will be modified.',
+    'batchRename.chooseFilesNow': 'Choose files now',
+    'batchRename.error.regexSyntax': 'Invalid regex syntax. Change the pattern and preview again.',
+    'batchRename.error.regexReplacement': 'Invalid replacement or nonexistent capture group. Supported tokens are $&, $1–$99, and $$.',
+    'batchRename.error.regexTimeout': 'Regex preview timed out. No files were modified. Simplify the pattern and retry.',
+    'batchRename.error.regexOutput': 'Regex output is too long. No files were modified. Change the rules.',
+    'batchRename.error.regexWorker': 'The isolated regex preview could not finish. No files were modified. Try again.',
+    'batchRename.error.presetName': 'Preset names must contain 1–64 characters and no control characters.',
+    'batchRename.error.presetLimit': 'Save up to 30 presets. Delete an unused preset first.',
+    'batchRename.error.presetChanged': 'Presets changed in another window. Review and retry.',
     'batchRename.conflicts': 'This batch has conflicts and cannot run. Change rules or deselect conflicting files, then preview again.',
     'batchRename.find': 'Find text',
     'batchRename.replacement': 'Replace with',
@@ -1730,7 +1824,7 @@ export const messages = {
     'batchRename.complete': 'Renamed {count} files. The last batch can be undone.',
     'batchRename.restored': 'Restored the names of {count} files.',
     'batchRename.recoveryHint': 'The last operation is unfinished. Click Recover unfinished operation to retry. Recovery record:',
-    'batchRename.help': 'Up to 500 regular files · Literal text replacement · No directory recursion · Re-preview changed rules · Undo retained until the next successful batch',
+    'batchRename.help': 'Up to 500 regular files · Literal text or regex replacement · No directory recursion · Re-preview changed rules · Undo retained until the next successful batch',
     'batchRename.status.ready': 'Ready',
     'batchRename.status.unchanged': 'Unchanged',
     'batchRename.status.conflict': 'Conflict',
@@ -2004,6 +2098,36 @@ export const messages = {
     'settings.group.editor': 'Editing',
     'settings.group.proxy': 'HTTP Proxy',
     'settings.group.timeouts': 'Timeouts and Cancellation',
+    "privacy.title": "Privacy & automatic records",
+    "privacy.privateMode": "Private mode",
+    "privacy.enabled": "Private mode · On",
+    "privacy.disabled": "Private mode · Off",
+    "privacy.toggleFailed": "Could not update private mode",
+    "privacy.privateHint": "Stops new automatic history and temporary tool drafts. Existing records, explicit favorites, documents and backups are unchanged. Network tools still connect normally. Edits made after turning it off may be saved again.",
+    "privacy.historyLimit": "History limit per general tool",
+    "privacy.limitHint": "Applied when new general history is saved, not at startup. Independent histories such as HTTP and translation retain their own limits.",
+    "privacy.limitConfirm": "Set the limit to {count}? When future entries are saved, the oldest records over the limit will be removed.",
+    "privacy.clearCrypto": "Clear legacy crypto history",
+    "privacy.clearCryptoHint": "Older versions may have saved plaintext or generated passwords. New versions do not save such content by default; cleanup is your choice.",
+    "privacy.clearCryptoConfirm": "Permanently clear all local history for Crypto & Random? Favorites, documents and existing backups are unaffected.",
+    "privacy.clearDrafts": "Clear automatic drafts",
+    "privacy.clearDraftsHint": "Enable private mode first. Clears only automatic regex, calculator, text diff, message board and runtime drafts/run options. Current in-memory edits, Quick Note and JSON documents are unchanged.",
+    "privacy.clearDraftsConfirm": "Clear the listed automatic local drafts? Current tool contents are not reset. New edits after disabling private mode may be saved again. Existing backups are unaffected.",
+    "privacy.cleared": "Selected local records cleared",
+    "privacy.oldHistoryHint": "Private mode is on. New automatic history is not saved; previous records remain below.",
+    "privacy.crypto.noHistory": "Sensitive content stays out of auto-history. Only UUIDs and file digests are recorded; other crypto, encodings, text digests and passwords are not.",
+    "privacy.crypto.legacy": "Legacy sensitive record (hidden)",
+    "privacy.crypto.reveal": "Reveal this legacy record",
+    "privacy.crypto.hide": "Hide this legacy record",
+    "privacy.variables.searchNames": "Search variable names",
+    "privacy.variables.reveal": "Reveal {key}",
+    "privacy.variables.hide": "Hide {key}",
+    "privacy.variables.maskHint": "All values are hidden by default. Reveal one row for 30 seconds or until leaving the view. Export uses only the current scope and filter.",
+    "privacy.variables.exportRedacted": "Export redacted",
+    "privacy.variables.exportSensitive": "Export actual values…",
+    "privacy.variables.exportSensitiveConfirm": "Write {count} values from the current scope and filter as plaintext? They may contain passwords, tokens or other secrets. Save only to a trusted location.",
+    "privacy.variables.copyConfirm": "Copy the actual value of {key} to the clipboard? Other apps may read it.",
+    "privacy.variables.editConfirm": "Editing {key} reveals its current value, which may be sensitive. Continue?",
     'settings.group.storage': 'Data Directory',
     'settings.group.backup': 'Local Backup',
     'settings.backup.all': 'Full Backup',
@@ -2664,6 +2788,27 @@ export const messages = {
     ,'protobuf.history.hexToBase64': 'Hex to Base64'
     ,'protobuf.history.base64ToHex': 'Base64 to Hex'
     ,'pdf.title': 'PDF'
+    ,'pdf.tab.organize': "Organize pages"
+    ,'pdf.chooseEmpty': "Choose PDF files"
+    ,'pdf.organize.empty': "Open a PDF to preview and organize its pages"
+    ,'pdf.organize.limits': "One unencrypted PDF, up to 50 MiB and 500 pages."
+    ,'pdf.organize.open': "Open PDF"
+    ,'pdf.organize.count': "Keep {count} / {total} pages"
+    ,'pdf.organize.reset': "Reset all changes"
+    ,'pdf.organize.order': "Output page order"
+    ,'pdf.organize.sourcePage': "Source page {page}"
+    ,'pdf.organize.pageDescription': "Output page {position} · Source page {page} · Additional rotation {rotation}°"
+    ,'pdf.organize.up': "Move page up"
+    ,'pdf.organize.down': "Move page down"
+    ,'pdf.organize.rotateLeft': "Rotate left 90°"
+    ,'pdf.organize.rotateRight': "Rotate right 90°"
+    ,'pdf.organize.remove': "Remove selected page"
+    ,'pdf.organize.save': "Save new PDF"
+    ,'pdf.organize.confirmReplace': "There are page organization changes. Discard this preview plan and open another PDF?"
+    ,'pdf.organize.confirmSave': "Save a new PDF of {count} pages using the reviewed order, rotations, and removals? The source and existing files will not be overwritten."
+    ,'pdf.organize.complete': "Organized {count} pages into a new PDF"
+    ,'pdf.organize.note': "Select a page to preview and adjust it. Changes apply only when saving a new file; existing files cannot be overwritten. Document-level features such as signatures, bookmarks and interactive forms may not be preserved."
+    ,'pdf.organize.help': "PDF page organization help"
     ,'pdf.tab.split': 'Split PDF'
     ,'pdf.tab.merge': 'Merge PDF'
     ,'pdf.addTask': 'Add split task'
@@ -2794,6 +2939,9 @@ export const messages = {
     ,'image.pin': 'Pin to screen'
     ,'image.pinHint': 'Show each selected image in its own always-on-top window'
     ,'image.emptyPreview': 'Select or import an image'
+    ,'image.drop.hint': 'Drop images here or select local files. PNG, JPEG, GIF, BMP and WebP are supported.'
+    ,'image.drop.release': 'Release to import images'
+    ,'image.drop.invalid': 'Select valid local images (up to 100, 50 MB each, 200 MB total).'
     ,'image.zoomIn': 'Zoom in'
     ,'image.zoomOut': 'Zoom out'
     ,'image.original': 'Original size'
@@ -3336,6 +3484,26 @@ export const messages = {
     'filePreview.error.password': 'パスワード付き PDF のプレビューは未対応です。',
     'app.nav.batchRename': '一括リネーム',
     'batchRename.selectFiles': 'ファイルを選択',
+    'batchRename.regex': '正規表現',
+    'batchRename.regexPattern': '正規表現パターン',
+    'batchRename.replaceAll': 'すべての一致を置換',
+    'batchRename.regexHint': '正規表現はファイル名に適用され、既定では拡張子を保持します。置換には $&（一致全体）、$1–$99（捕捉グループ）、$$（ドル記号）が使えます。複雑なパターンはタイムアウトします。',
+    'batchRename.presets': 'ルールプリセット',
+    'batchRename.presetNone': 'カスタムルール',
+    'batchRename.savePreset': '現在のルールを保存',
+    'batchRename.deletePreset': 'プリセットを削除',
+    'batchRename.presetPrompt': '現在のルールのプリセット名（64文字以内）を入力してください。',
+    'batchRename.presetOverwrite': 'プリセット「{name}」を上書きしますか？',
+    'batchRename.presetRemove': 'プリセット「{name}」を削除しますか？ファイルは変更されません。',
+    'batchRename.chooseFilesNow': 'ファイルを選択して開始',
+    'batchRename.error.regexSyntax': '正規表現の構文が無効です。パターンを変更して再プレビューしてください。',
+    'batchRename.error.regexReplacement': '置換式が無効か、存在しない捕捉グループを参照しています。$&、$1–$99、$$ が使えます。',
+    'batchRename.error.regexTimeout': '正規表現のプレビューがタイムアウトしました。ファイルは変更されていません。パターンを簡略化して再試行してください。',
+    'batchRename.error.regexOutput': '正規表現の結果が長すぎます。ファイルは変更されていません。ルールを修正してください。',
+    'batchRename.error.regexWorker': '正規表現の分離プレビューを完了できません。ファイルは変更されていません。再試行してください。',
+    'batchRename.error.presetName': 'プリセット名は制御文字を含まない1～64文字にしてください。',
+    'batchRename.error.presetLimit': '最大30個のプリセットを保存できます。不要なプリセットを削除してください。',
+    'batchRename.error.presetChanged': '別のウィンドウでプリセットが変更されました。確認して再試行してください。',
     'batchRename.conflicts': '競合があるため実行できません。ルールを変更するか競合するファイルの選択を外して再プレビューしてください。',
     'batchRename.find': '検索テキスト',
     'batchRename.replacement': '置換後',
@@ -3360,7 +3528,7 @@ export const messages = {
     'batchRename.complete': '{count} 件を変更しました。直前の一括変更を取り消せます。',
     'batchRename.restored': '{count} 件の名前を復元しました。',
     'batchRename.recoveryHint': '直前の操作が未完了です。「未完了の操作を復元」で再試行してください。復元記録：',
-    'batchRename.help': '通常ファイル最大 500 件 · 文字列置換 · フォルダーの再帰処理なし · ルール変更後は再プレビュー · 次の一括変更成功まで取り消し記録を保持',
+    'batchRename.help': '通常ファイル最大 500 件 · 文字列または正規表現の置換 · フォルダーの再帰処理なし · ルール変更後は再プレビュー · 次の一括変更成功まで取り消し記録を保持',
     'batchRename.status.ready': '変更予定',
     'batchRename.status.unchanged': '変更なし',
     'batchRename.status.conflict': '競合',
@@ -3634,6 +3802,36 @@ export const messages = {
     'settings.group.editor': '編集',
     'settings.group.proxy': 'HTTP プロキシ',
     'settings.group.timeouts': 'タイムアウトとキャンセル',
+    "privacy.title": "プライバシーと自動記録",
+    "privacy.privateMode": "プライベートモード",
+    "privacy.enabled": "プライベートモード・オン",
+    "privacy.disabled": "プライベートモード・オフ",
+    "privacy.toggleFailed": "プライベートモードを更新できませんでした",
+    "privacy.privateHint": "新しい自動履歴と一時的なツール下書きの保存を停止します。既存の記録、明示的なお気に入り、文書、バックアップは変更しません。ネットワークツールは通常どおり通信します。オフにした後の編集は再び保存される場合があります。",
+    "privacy.historyLimit": "一般ツールごとの履歴上限",
+    "privacy.limitHint": "一般履歴を新規保存するときに適用します。起動時には消去しません。HTTP や翻訳などの個別履歴はそれぞれの上限を維持します。",
+    "privacy.limitConfirm": "上限を {count} 件に変更しますか？ 今後新しい履歴を保存すると、上限を超えた古い履歴が削除されます。",
+    "privacy.clearCrypto": "旧暗号化履歴を削除",
+    "privacy.clearCryptoHint": "旧バージョンで平文や生成パスワードが保存されている場合があります。新バージョンは既定で保存しません。削除は任意です。",
+    "privacy.clearCryptoConfirm": "暗号化・乱数ツールのすべてのローカル履歴を削除しますか？ お気に入り、文書、既存のバックアップには影響しません。",
+    "privacy.clearDrafts": "自動保存した下書きを削除",
+    "privacy.clearDraftsHint": "先にプライベートモードをオンにしてください。正規表現、電卓、テキスト比較、メッセージボード、コード実行の自動下書きと実行オプションのみ消去します。現在のメモリ内編集、クイックノート、JSON 文書は変更しません。",
+    "privacy.clearDraftsConfirm": "対象の自動ローカル下書きを消去しますか？ 現在のツール内容は保持されます。プライベートモードをオフにした後の編集は再び保存される場合があります。既存のバックアップには影響しません。",
+    "privacy.cleared": "選択したローカル記録を削除しました",
+    "privacy.oldHistoryHint": "プライベートモードはオンです。新しい自動履歴は保存しません。以前の記録は以下に残ります。",
+    "privacy.crypto.noHistory": "機密内容は自動履歴に保存されません。UUID とファイルダイジェストのみ記録し、他の暗号化、エンコード、テキストダイジェスト、パスワードは保存しません。",
+    "privacy.crypto.legacy": "旧機密履歴（非表示）",
+    "privacy.crypto.reveal": "この旧履歴を表示",
+    "privacy.crypto.hide": "この旧履歴を隠す",
+    "privacy.variables.searchNames": "変数名で検索",
+    "privacy.variables.reveal": "{key} を表示",
+    "privacy.variables.hide": "{key} を隠す",
+    "privacy.variables.maskHint": "すべての値は既定で非表示です。行ごとに表示し、30 秒後またはビューを離れると隠れます。エクスポートは現在の範囲とフィルターのみを対象にします。",
+    "privacy.variables.exportRedacted": "マスクして出力",
+    "privacy.variables.exportSensitive": "実際の値を出力…",
+    "privacy.variables.exportSensitiveConfirm": "現在の範囲とフィルターの {count} 件の値を平文ファイルに書き出しますか？ パスワード、トークンなどの機密情報が含まれる可能性があります。信頼できる場所にのみ保存してください。",
+    "privacy.variables.copyConfirm": "{key} の実際の値をクリップボードにコピーしますか？ 他のアプリが読み取る可能性があります。",
+    "privacy.variables.editConfirm": "{key} を編集すると、機密情報を含む可能性のある現在の値が表示されます。続行しますか？",
     'settings.group.storage': 'データディレクトリ',
     'settings.group.backup': 'ローカルバックアップ',
     'settings.backup.all': '完全バックアップ',
@@ -4294,6 +4492,27 @@ export const messages = {
     ,'protobuf.history.hexToBase64': 'Hex から Base64'
     ,'protobuf.history.base64ToHex': 'Base64 から Hex'
     ,'pdf.title': 'PDF'
+    ,'pdf.tab.organize': "ページ整理"
+    ,'pdf.chooseEmpty': "PDF ファイルを選択"
+    ,'pdf.organize.empty': "PDF を開いてプレビューし、ページを整理"
+    ,'pdf.organize.limits': "暗号化されていない PDF 1 件、最大 50 MiB・500 ページ。"
+    ,'pdf.organize.open': "PDF を開く"
+    ,'pdf.organize.count': "{total} ページ中 {count} ページを保持"
+    ,'pdf.organize.reset': "すべての変更をリセット"
+    ,'pdf.organize.order': "出力ページの順序"
+    ,'pdf.organize.sourcePage': "元の {page} ページ"
+    ,'pdf.organize.pageDescription': "出力 {position} ページ · 元の {page} ページ · 追加回転 {rotation}°"
+    ,'pdf.organize.up': "ページを上へ移動"
+    ,'pdf.organize.down': "ページを下へ移動"
+    ,'pdf.organize.rotateLeft': "左に 90° 回転"
+    ,'pdf.organize.rotateRight': "右に 90° 回転"
+    ,'pdf.organize.remove': "選択ページを削除"
+    ,'pdf.organize.save': "新しい PDF として保存"
+    ,'pdf.organize.confirmReplace': "ページ整理の変更があります。このプレビューを破棄して別の PDF を開きますか？"
+    ,'pdf.organize.confirmSave': "確認した順序・回転・削除の内容で {count} ページの新しい PDF を保存しますか？ 元ファイルや既存ファイルは上書きしません。"
+    ,'pdf.organize.complete': "{count} ページを新しい PDF に整理しました"
+    ,'pdf.organize.note': "一覧でページを選択して確認・調整できます。変更は新規保存時のみ適用され、既存ファイルは上書きできません。電子署名・しおり・インタラクティブフォーム等は保持されない場合があります。"
+    ,'pdf.organize.help': "PDF ページ整理ヘルプ"
     ,'pdf.tab.split': 'PDF 分割'
     ,'pdf.tab.merge': 'PDF 結合'
     ,'pdf.addTask': '分割タスクを追加'
@@ -4424,6 +4643,9 @@ export const messages = {
     ,'image.pin': '最前面に表示'
     ,'image.pinHint': '選択した画像をそれぞれ独立したウィンドウで最前面に表示'
     ,'image.emptyPreview': '画像を選択またはインポートしてください'
+    ,'image.drop.hint': '画像をドロップするか、ローカルファイルを選択してください。PNG、JPEG、GIF、BMP、WebP に対応。'
+    ,'image.drop.release': 'ドロップして画像をインポート'
+    ,'image.drop.invalid': '有効な画像ファイルを選択してください（最大 100 枚、各 50 MB、合計 200 MB）。'
     ,'image.zoomIn': '拡大'
     ,'image.zoomOut': '縮小'
     ,'image.original': '元のサイズ'

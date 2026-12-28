@@ -1,14 +1,18 @@
-import { CircleHelp, FilePlus2, Merge, Play, Split, Trash2 } from 'lucide-react'
+import { CircleHelp, FilePlus2, Merge, Play, Split, Trash2, Save } from 'lucide-react'
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Dialog } from '@/shared/components/Dialog'
 import { ToolPageHeader, ToolTabs } from '@/shared/components/ToolPage'
 import { isPdfCancellation } from '@/shared/contracts/pdf'
-import type { PdfFileInfo, PdfSplitRule, PdfProgress } from '@/shared/contracts/pdf'
+import type { PdfFileInfo, PdfSplitRule, PdfProgress, PdfOrganizeDocument, PdfOrganizePage } from '@/shared/contracts/pdf'
 import { useToolActions } from '@/shared/hooks/useToolActions'
 import { useDesktopDialog } from '@/shared/feedback/DesktopDialogProvider'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 
-type PdfTab = 'split' | 'merge'
+import { PdfOrganizePanel } from './PdfOrganizePanel'
+import { initialPagePlan, changedPlan } from './pdfOrganizePlan'
+import './pdfOrganize.css'
+
+type PdfTab = 'split' | 'merge' | 'organize'
 type TaskStatus = 'ready' | 'running' | 'done' | 'error' | 'cancelled'
 type SplitRow = PdfFileInfo & { selected: boolean; pageRange: string; rule: PdfSplitRule; customRule: string; status: TaskStatus }
 type MergeRow = PdfFileInfo & { selected: boolean; pages: string; status: TaskStatus }
@@ -20,6 +24,10 @@ export function PdfTool() {
   const [tab, setTab] = useState<PdfTab>('split')
   const [splitRows, setSplitRows] = useState<SplitRow[]>([])
   const [mergeRows, setMergeRows] = useState<MergeRow[]>([])
+  const [organizeSource, setOrganizeSource] = useState<PdfOrganizeDocument | null>(null)
+  const [organizePlan, setOrganizePlan] = useState<PdfOrganizePage[]>([])
+  const [organizeSelected, setOrganizeSelected] = useState(1)
+  const [previewReady, setPreviewReady] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [lastOutputs, setLastOutputs] = useState<string[]>([])
@@ -120,18 +128,77 @@ export function PdfTool() {
     } finally { finishJob() }
   }
 
+  const currentPage = organizePlan.find(item => item.page === organizeSelected)
+  const organizePreviewReady = !!organizeSource && !!currentPage
+    && previewReady === `${organizeSource.token}:${currentPage.page}:${currentPage.rotation}`
+
+  async function openOrganizer(): Promise<void> {
+    if (activeJob.current) return
+    if (organizeSource && changedPlan(organizePlan, organizeSource.pageCount)
+      && !await desktopDialog.confirm(t('pdf.organize.confirmReplace'))) return
+    if (activeJob.current) return
+    const id = startJob()
+    try {
+      const document = await window.mootool.openPdfOrganizer(id)
+      if (!document) return
+      setPreviewReady(null)
+      setOrganizeSource(document)
+      setOrganizePlan(initialPagePlan(document.pageCount))
+      setOrganizeSelected(1)
+      setLastOutputs([])
+    } catch (error) {
+      setSummary({ kind: isPdfCancellation(error) ? 'cancelled' : 'error', text: t(isPdfCancellation(error) ? 'pdf.status.cancelled' : 'pdf.status.error') })
+      if (!isPdfCancellation(error)) actions.reportError(error)
+    } finally { finishJob() }
+  }
+
+  async function saveOrganizer(): Promise<void> {
+    if (!organizeSource || !organizePreviewReady || activeJob.current) return
+    if (!await desktopDialog.confirm(t('pdf.organize.confirmSave', { count: String(organizePlan.length) }))) return
+    if (activeJob.current) return
+    const id = startJob()
+    setLastOutputs([])
+    try {
+      const result = await window.mootool.savePdfOrganizer({ token: organizeSource.token, pages: organizePlan }, id)
+      if (!result) { setSummary({ kind: 'cancelled', text: t('pdf.status.cancelled') }); return }
+      setLastOutputs(result.outputs)
+      const text = t('pdf.organize.complete', { count: String(result.pageCount) })
+      setSummary({ kind: 'done', text })
+      actions.toast.success(text)
+    } catch (error) {
+      setSummary({ kind: isPdfCancellation(error) ? 'cancelled' : 'error', text: t(isPdfCancellation(error) ? 'pdf.status.cancelled' : 'pdf.status.error') })
+      if (!isPdfCancellation(error)) actions.reportError(error)
+    } finally { finishJob() }
+  }
+
+  const onChoose = () => { void (tab === 'split' ? addSplitFiles() : tab === 'merge' ? addMergeFiles() : openOrganizer()) }
+  const canRun = tab === 'split' ? splitRows.some(row => row.selected)
+    : tab === 'merge' ? mergeRows.filter(row => row.selected).length >= 2 : organizePreviewReady
+
   return (
     <section className="tool-page p4-tool">
       <ToolPageHeader title={t('pdf.title')} />
       <div className="local-tool-shell pdf-workspace">
-        <ToolTabs tabs={[{ id: 'split', label: t('pdf.tab.split') }, { id: 'merge', label: t('pdf.tab.merge') }]} active={tab} onChange={next => { if (!busy) setTab(next) }} windowDrag actions={<button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.help')} onClick={() => setHelpOpen(true)}><CircleHelp size={15} /></button>} />
-        <div className="p4-toolbar"><span className="p4-toolbar__spacer" /><button className="dialog-button" type="button" disabled={busy || (tab === 'split' ? splitRows.length : mergeRows.length) >= 20} onClick={() => { void (tab === 'split' ? addSplitFiles() : addMergeFiles()) }}><FilePlus2 size={14} />{tab === 'split' ? t('pdf.addTask') : t('pdf.addFile')}</button><button className="primary-command" type="button" disabled={busy} onClick={() => { void (tab === 'split' ? splitFiles() : mergeFiles()) }}>{tab === 'split' ? <Split size={14} /> : <Merge size={14} />}{busy ? t('common.processing') : tab === 'split' ? t('pdf.startSplit') : t('pdf.startMerge')}</button></div>
+        <ToolTabs tabs={[{ id: 'split', label: t('pdf.tab.split') }, { id: 'merge', label: t('pdf.tab.merge') }, { id: 'organize', label: t('pdf.tab.organize') }]} active={tab} onChange={next => { if (!busy) { setPreviewReady(null); setTab(next) } }} windowDrag actions={<button className="toolbar-button toolbar-button--icon" type="button" aria-label={t('common.help')} onClick={() => setHelpOpen(true)}><CircleHelp size={15} /></button>} />
+        <div className="p4-toolbar">
+          <span className="p4-toolbar__spacer" />
+          <button className="dialog-button" type="button" disabled={busy || (tab === 'split' ? splitRows.length >= 20 : tab === 'merge' ? mergeRows.length >= 20 : false)} onClick={onChoose}>
+            <FilePlus2 size={14} />{tab === 'split' ? t('pdf.addTask') : tab === 'merge' ? t('pdf.addFile') : t('pdf.organize.open')}
+          </button>
+          <button className="primary-command" type="button" disabled={busy || !canRun} onClick={() => { void (tab === 'split' ? splitFiles() : tab === 'merge' ? mergeFiles() : saveOrganizer()) }}>
+            {tab === 'split' ? <Split size={14} /> : tab === 'merge' ? <Merge size={14} /> : <Save size={14} />}
+            {busy ? t('common.processing') : tab === 'split' ? t('pdf.startSplit') : tab === 'merge' ? t('pdf.startMerge') : t('pdf.organize.save')}
+          </button>
+        </div>
         {busy && <div className="pdf-output-strip" role="status">
           <span>{progress ? t(`pdf.phase.${progress.phase}`) : t('common.processing')}</span>
           {progress && <><progress value={progress.completed} max={Math.max(1, progress.total)} /><span>{progress.completed}/{progress.total}</span></>}
           <button type="button" className="dialog-button" disabled={cancelling || progress?.phase === 'saving'} onClick={() => { void cancelJob() }}>{t(cancelling ? 'pdf.cancelling' : 'common.cancel')}</button>
         </div>}
-        {tab === 'split' ? <SplitTable busy={busy} rows={splitRows} setRows={setSplitRows} t={t} /> : <MergeTable busy={busy} rows={mergeRows} setRows={setMergeRows} t={t} />}
+        {tab === 'split' ? <SplitTable busy={busy} rows={splitRows} setRows={setSplitRows} t={t} onChoose={onChoose} />
+          : tab === 'merge' ? <MergeTable busy={busy} rows={mergeRows} setRows={setMergeRows} t={t} onChoose={onChoose} />
+          : <PdfOrganizePanel source={organizeSource} plan={organizePlan} selected={organizeSelected} setPlan={setOrganizePlan} setSelected={setOrganizeSelected}
+            onPreviewReady={setPreviewReady} onOpen={onChoose} busy={busy} />}
         {summary && <p className={`pdf-operation-summary pdf-status--${summary.kind}`} role={summary.kind === 'error' ? 'alert' : 'status'}>{summary.text}</p>}
         <div className="pdf-output-strip pdf-output-strip--results"><span>{t('pdf.output')}</span>{lastOutputs.length === 0 ? <em>—</em> : lastOutputs.map(output => <div className="pdf-output-item" key={output}>
           <code title={output}>{output}</code>
@@ -142,19 +209,19 @@ export function PdfTool() {
           </div>
         </div>)}</div>
       </div>
-      <Dialog title={tab === 'split' ? t('pdf.helpSplitTitle') : t('pdf.helpMergeTitle')} open={helpOpen} width={620} onClose={() => setHelpOpen(false)}><div className="pdf-help">{(tab === 'split' ? ['pdf.help.split1', 'pdf.help.split2', 'pdf.help.split3', 'pdf.help.split4'] : ['pdf.help.merge1', 'pdf.help.merge2', 'pdf.help.merge3']).map((key) => <p key={key}>{t(key as 'pdf.help.split1')}</p>)}</div></Dialog>
+      <Dialog title={tab === 'split' ? t('pdf.helpSplitTitle') : tab === 'merge' ? t('pdf.helpMergeTitle') : t('pdf.organize.help')} open={helpOpen} width={620} onClose={() => setHelpOpen(false)}><div className="pdf-help">{(tab === 'split' ? ['pdf.help.split1', 'pdf.help.split2', 'pdf.help.split3', 'pdf.help.split4'] : tab === 'merge' ? ['pdf.help.merge1', 'pdf.help.merge2', 'pdf.help.merge3'] : ['pdf.organize.note', 'pdf.organize.limits']).map((key) => <p key={key}>{t(key as 'pdf.help.split1')}</p>)}</div></Dialog>
     </section>
   )
 }
 
 type Translate = ReturnType<typeof useI18n>['t']
 
-function SplitTable({ rows, setRows, t, busy }: { rows: SplitRow[]; setRows: Dispatch<SetStateAction<SplitRow[]>>; t: Translate; busy: boolean }) {
-  return <div className="pdf-table-wrap" inert={busy}><table className="pdf-table"><thead><tr><th>#</th><th>{t('pdf.fileName')}</th><th>{t('pdf.pageRange')}</th><th>{t('pdf.rule')}</th><th>{t('pdf.customRule')}</th><th>{t('pdf.progress')}</th><th /></tr></thead><tbody>{rows.length === 0 ? <tr><td className="pdf-empty" colSpan={7}>{t('pdf.empty')}</td></tr> : rows.map((row) => <tr key={row.path}><td><input type="checkbox" aria-label={`${t('pdf.select')} ${row.name}`} checked={row.selected} onChange={(event) => updateRow(setRows, row.path, { selected: event.target.checked })} /></td><td><strong>{row.name}</strong><small>{row.pageCount} {t('pdf.pages')} · {formatBytes(row.size)}</small></td><td><input aria-label={`${row.name} ${t('pdf.pageRange')}`} value={row.pageRange} onChange={(event) => updateRow(setRows, row.path, { pageRange: event.target.value })} /></td><td><select aria-label={`${row.name} ${t('pdf.rule')}`} value={row.rule} onChange={(event) => updateRow(setRows, row.path, { rule: event.target.value as PdfSplitRule })}><option value="odd">{t('pdf.rule.odd')}</option><option value="even">{t('pdf.rule.even')}</option><option value="custom">{t('pdf.rule.custom')}</option></select></td><td><input aria-label={`${row.name} ${t('pdf.customRule')}`} disabled={row.rule !== 'custom'} value={row.customRule} placeholder="1-5;8;10" onChange={(event) => updateRow(setRows, row.path, { customRule: event.target.value })} /></td><td><Status value={row.status} t={t} /></td><td><button className="icon-button" type="button" aria-label={t('common.action.delete')} onClick={() => setRows((current) => current.filter((item) => item.path !== row.path))}><Trash2 size={14} /></button></td></tr>)}</tbody></table></div>
+function SplitTable({ rows, setRows, t, busy, onChoose }: { rows: SplitRow[]; setRows: Dispatch<SetStateAction<SplitRow[]>>; t: Translate; busy: boolean; onChoose: () => void }) {
+  return <div className="pdf-table-wrap" inert={busy}><table className="pdf-table"><thead><tr><th>#</th><th>{t('pdf.fileName')}</th><th>{t('pdf.pageRange')}</th><th>{t('pdf.rule')}</th><th>{t('pdf.customRule')}</th><th>{t('pdf.progress')}</th><th /></tr></thead><tbody>{rows.length === 0 ? <tr><td className="pdf-empty" colSpan={7}><div className="pdf-empty-action"><p>{t('pdf.empty')}</p><button className="dialog-button" type="button" disabled={busy} onClick={onChoose}><FilePlus2 size={14} />{t('pdf.chooseEmpty')}</button></div></td></tr> : rows.map((row) => <tr key={row.path}><td><input type="checkbox" aria-label={`${t('pdf.select')} ${row.name}`} checked={row.selected} onChange={(event) => updateRow(setRows, row.path, { selected: event.target.checked })} /></td><td><strong>{row.name}</strong><small>{row.pageCount} {t('pdf.pages')} · {formatBytes(row.size)}</small></td><td><input aria-label={`${row.name} ${t('pdf.pageRange')}`} value={row.pageRange} onChange={(event) => updateRow(setRows, row.path, { pageRange: event.target.value })} /></td><td><select aria-label={`${row.name} ${t('pdf.rule')}`} value={row.rule} onChange={(event) => updateRow(setRows, row.path, { rule: event.target.value as PdfSplitRule })}><option value="odd">{t('pdf.rule.odd')}</option><option value="even">{t('pdf.rule.even')}</option><option value="custom">{t('pdf.rule.custom')}</option></select></td><td><input aria-label={`${row.name} ${t('pdf.customRule')}`} disabled={row.rule !== 'custom'} value={row.customRule} placeholder="1-5;8;10" onChange={(event) => updateRow(setRows, row.path, { customRule: event.target.value })} /></td><td><Status value={row.status} t={t} /></td><td><button className="icon-button" type="button" aria-label={t('common.action.delete')} onClick={() => setRows((current) => current.filter((item) => item.path !== row.path))}><Trash2 size={14} /></button></td></tr>)}</tbody></table></div>
 }
 
-function MergeTable({ rows, setRows, t, busy }: { rows: MergeRow[]; setRows: Dispatch<SetStateAction<MergeRow[]>>; t: Translate; busy: boolean }) {
-  return <div className="pdf-table-wrap" inert={busy}><table className="pdf-table"><thead><tr><th>#</th><th>{t('pdf.fileName')}</th><th>{t('pdf.mergeRange')}</th><th>{t('pdf.progress')}</th><th /></tr></thead><tbody>{rows.length === 0 ? <tr><td className="pdf-empty" colSpan={5}>{t('pdf.empty')}</td></tr> : rows.map((row) => <tr key={row.path}><td><input type="checkbox" aria-label={`${t('pdf.select')} ${row.name}`} checked={row.selected} onChange={(event) => updateRow(setRows, row.path, { selected: event.target.checked })} /></td><td><strong>{row.name}</strong><small>{row.pageCount} {t('pdf.pages')} · {formatBytes(row.size)}</small></td><td><input aria-label={`${row.name} ${t('pdf.mergeRange')}`} value={row.pages} onChange={(event) => updateRow(setRows, row.path, { pages: event.target.value })} /></td><td><Status value={row.status} t={t} /></td><td><button className="icon-button" type="button" aria-label={t('common.action.delete')} onClick={() => setRows((current) => current.filter((item) => item.path !== row.path))}><Trash2 size={14} /></button></td></tr>)}</tbody></table></div>
+function MergeTable({ rows, setRows, t, busy, onChoose }: { rows: MergeRow[]; setRows: Dispatch<SetStateAction<MergeRow[]>>; t: Translate; busy: boolean; onChoose: () => void }) {
+  return <div className="pdf-table-wrap" inert={busy}><table className="pdf-table"><thead><tr><th>#</th><th>{t('pdf.fileName')}</th><th>{t('pdf.mergeRange')}</th><th>{t('pdf.progress')}</th><th /></tr></thead><tbody>{rows.length === 0 ? <tr><td className="pdf-empty" colSpan={5}><div className="pdf-empty-action"><p>{t('pdf.empty')}</p><button className="dialog-button" type="button" disabled={busy} onClick={onChoose}><FilePlus2 size={14} />{t('pdf.chooseEmpty')}</button></div></td></tr> : rows.map((row) => <tr key={row.path}><td><input type="checkbox" aria-label={`${t('pdf.select')} ${row.name}`} checked={row.selected} onChange={(event) => updateRow(setRows, row.path, { selected: event.target.checked })} /></td><td><strong>{row.name}</strong><small>{row.pageCount} {t('pdf.pages')} · {formatBytes(row.size)}</small></td><td><input aria-label={`${row.name} ${t('pdf.mergeRange')}`} value={row.pages} onChange={(event) => updateRow(setRows, row.path, { pages: event.target.value })} /></td><td><Status value={row.status} t={t} /></td><td><button className="icon-button" type="button" aria-label={t('common.action.delete')} onClick={() => setRows((current) => current.filter((item) => item.path !== row.path))}><Trash2 size={14} /></button></td></tr>)}</tbody></table></div>
 }
 
 function Status({ value, t }: { value: TaskStatus; t: Translate }) {

@@ -41,6 +41,7 @@ import type { UpdateCheckResult } from '@/shared/contracts/update'
 import { useUpdateState } from '@/shared/hooks/useUpdateState'
 import { Dialog } from '@/shared/components/Dialog'
 import { useToast } from '@/shared/feedback/ToastProvider'
+import { useDesktopDialog } from '@/shared/feedback/DesktopDialogProvider'
 import { ResizableColumns } from '@/shared/components/ResizableColumns'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import type { MessageKey } from '@/shared/i18n/messages'
@@ -457,6 +458,7 @@ function DataSettings({ settings, commit }: SettingsPanelProps) {
           onCommit={(value) => commit({ data: { directory: value } })}
         />
       </SettingsGroup>
+      <PrivacySettings settings={settings} commit={commit} />
       <SettingsGroup
         title={t('settings.group.backup')}
         action={<button className="settings-command" type="button" disabled={busyKind !== null} onClick={() => exportBackup('all')}><Download size={14} />{t('settings.backup.all')}</button>}
@@ -468,6 +470,49 @@ function DataSettings({ settings, commit }: SettingsPanelProps) {
       <LegacyMigrationSettings />
     </>
   )
+}
+
+/** Automatic records only; explicitly managed Vault documents are not affected. */
+function PrivacySettings({ settings, commit }: SettingsPanelProps) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const dialog = useDesktopDialog()
+  const [busy, setBusy] = useState(false)
+
+  async function clear(kind: 'crypto' | 'drafts'): Promise<void> {
+    const message = kind === 'crypto' ? t('privacy.clearCryptoConfirm') : t('privacy.clearDraftsConfirm')
+    if (!await dialog.confirm(message, { confirmLabel: t('common.action.delete'), danger: true })) return
+    setBusy(true)
+    try {
+      if (kind === 'crypto') await window.mootool.clearHistory('crypto')
+      else await window.mootool.clearPrivateDrafts()
+      toast.success(t('privacy.cleared'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally { setBusy(false) }
+  }
+
+  async function changeLimit(value: number): Promise<void> {
+    if (value < settings.privacy.historyLimit && !await dialog.confirm(t('privacy.limitConfirm', { count: String(value) }), { confirmLabel: t('common.save'), danger: true })) return
+    commit({ privacy: { historyLimit: value } })
+  }
+
+  return <SettingsGroup title={t('privacy.title')}>
+    <SettingRow label={t('privacy.privateMode')} hint={t('privacy.privateHint')}>
+      <Toggle checked={settings.privacy.privateMode} label={t('privacy.privateMode')} onChange={(privateMode) => commit({ privacy: { privateMode } })} />
+    </SettingRow>
+    <SettingRow label={t('privacy.historyLimit')} hint={t('privacy.limitHint')}>
+      <select aria-label={t('privacy.historyLimit')} value={settings.privacy.historyLimit} onChange={(event) => { void changeLimit(Number(event.target.value)) }}>
+        {[...new Set([50, 100, 200, 500, 1000, settings.privacy.historyLimit])].sort((a, b) => a - b).map((limit) => <option key={limit} value={limit}>{limit}</option>)}
+      </select>
+    </SettingRow>
+    <SettingRow label={t('privacy.clearCrypto')} hint={t('privacy.clearCryptoHint')}>
+      <button className="settings-command" type="button" disabled={busy} onClick={() => { void clear('crypto') }}>{t('privacy.clearCrypto')}</button>
+    </SettingRow>
+    <SettingRow label={t('privacy.clearDrafts')} hint={t('privacy.clearDraftsHint')}>
+      <button className="settings-command" type="button" disabled={busy || !settings.privacy.privateMode} onClick={() => { void clear('drafts') }}>{t('privacy.clearDrafts')}</button>
+    </SettingRow>
+  </SettingsGroup>
 }
 
 function LegacyMigrationSettings() {

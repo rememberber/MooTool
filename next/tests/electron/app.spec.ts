@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { appSettingsSchemaVersion } from '../../src/shared/contracts/settings'
 
 let electronApp: ElectronApplication
 let mainPage: Page
@@ -55,6 +56,7 @@ test.beforeAll(async () => {
   })
   mainPage = await electronApp.firstWindow()
   await mainPage.waitForLoadState('domcontentloaded')
+  await expect(mainPage.locator('.app-shell')).toBeVisible()
 })
 
 test.afterAll(async () => {
@@ -80,6 +82,9 @@ test('uses native translucency for the macOS sidebar only', async () => {
 
     return {
       platform: document.documentElement.dataset.platform,
+      material: document.documentElement.dataset.windowMaterial,
+      sidebarGradient: getComputedStyle(document.querySelector('.sidebar')!).backgroundImage,
+      sidebarOpacity: getComputedStyle(document.querySelector('.sidebar')!).opacity,
       windowType: document.documentElement.dataset.window,
       bodyAlpha: alpha('body'),
       shellAlpha: alpha('.app-shell'),
@@ -90,11 +95,12 @@ test('uses native translucency for the macOS sidebar only', async () => {
 
   expect(appearance.platform).toBe(process.platform)
   expect(appearance.windowType).toBe('main')
-  if (process.platform === 'darwin') {
+  if (process.platform === 'darwin' && appearance.material !== 'solid') {
     expect(appearance.bodyAlpha).toBe(0)
     expect(appearance.shellAlpha).toBe(0)
-    expect(appearance.sidebarAlpha).toBeGreaterThan(0)
-    expect(appearance.sidebarAlpha).toBeLessThan(255)
+    expect(appearance.sidebarAlpha).toBe(0)
+    expect(appearance.sidebarGradient).toContain('linear-gradient')
+    expect(appearance.sidebarOpacity).toBe('1')
     expect(appearance.workspaceAlpha).toBe(255)
   } else {
     expect(appearance.bodyAlpha).toBe(255)
@@ -341,7 +347,7 @@ test('creates and persists custom navigation groups', async () => {
   await expect(customGroup).toBeVisible()
   await expect(customGroup.locator('.tool-button')).toHaveCount(2)
   await expect.poll(() => mainPage.evaluate(() => window.mootool.getSettings())).toMatchObject({
-    schemaVersion: 12,
+    schemaVersion: appSettingsSchemaVersion,
     layout: { customGroups: [{ name: '开发常用', toolIds: ['json', 'http'] }] }
   })
 
@@ -742,27 +748,27 @@ test('manages JSON Vault folders, rename, duplicate, and move workflows', async 
   await mainPage.getByRole('button', { name: '新建片段' }).click()
   await mainPage.getByLabel('文件名或相对路径').fill('archive/advanced')
   await mainPage.getByRole('button', { name: '创建', exact: true }).click()
-  await expect(mainPage.locator('.vault-node').filter({ hasText: 'advanced.json' })).toBeVisible()
+  await expect(mainPage.locator('.vault-node[data-path="archive/advanced.json"]')).toBeVisible()
 
   const more = mainPage.locator('.vault-more-menu')
   await more.locator('summary').click()
   await more.getByRole('button', { name: '重命名' }).click()
   await mainPage.getByLabel('新名称').fill('renamed')
   await mainPage.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(mainPage.locator('.vault-node').filter({ hasText: 'renamed.json' })).toBeVisible()
+  await expect(mainPage.locator('.vault-node[data-path="archive/renamed.json"]')).toBeVisible()
 
   await more.locator('summary').click()
   await more.getByRole('button', { name: '复制片段' }).click()
-  await expect(mainPage.locator('.vault-node').filter({ hasText: 'renamed Copy.json' })).toBeVisible()
+  await expect(mainPage.locator('.vault-node[data-path="archive/renamed Copy.json"]')).toBeVisible()
   await more.locator('summary').click()
   await more.getByRole('button', { name: '移动' }).click()
   await mainPage.getByLabel('目标文件夹').selectOption('')
   await mainPage.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(mainPage.locator('.vault-tree > div > .vault-node').filter({ hasText: 'renamed Copy.json' })).toBeVisible()
+  await expect(mainPage.locator('.vault-node[data-path="renamed Copy.json"]')).toBeVisible()
 
   await mainPage.getByRole('button', { name: '删除片段' }).click()
   await mainPage.getByRole('dialog', { name: '确认操作' }).getByRole('button', { name: '删除', exact: true }).click()
-  await expect(mainPage.locator('.vault-node').filter({ hasText: 'renamed Copy.json' })).toHaveCount(0)
+  await expect(mainPage.locator('.vault-node[data-path="renamed Copy.json"]')).toHaveCount(0)
 })
 
 test('restores the JSON Vault expanded folder and selected file after switching tools', async () => {
@@ -773,13 +779,13 @@ test('restores the JSON Vault expanded folder and selected file after switching 
   await mainPage.getByRole('button', { name: '新建片段' }).click()
   await mainPage.getByLabel('文件名或相对路径').fill('session-state/selected')
   await mainPage.getByRole('button', { name: '创建', exact: true }).click()
-  await expect(mainPage.locator('.vault-node--selected').filter({ hasText: 'selected.json' })).toBeVisible()
+  await expect(mainPage.locator('.vault-node--selected[data-path="session-state/selected.json"]')).toBeVisible()
 
   await mainPage.getByRole('button', { name: 'MooTool', exact: true }).click()
   await mainPage.locator('.tool-button').filter({ hasText: 'JSON' }).click()
 
   await expect(mainPage.locator('.vault-node--directory').filter({ hasText: 'session-state' })).toBeVisible()
-  await expect(mainPage.locator('.vault-node--selected').filter({ hasText: 'selected.json' })).toBeVisible()
+  await expect(mainPage.locator('.vault-node--selected[data-path="session-state/selected.json"]')).toBeVisible()
 })
 
 test('initializes the JSON Vault Git repository and commits a snippet', async () => {
@@ -894,7 +900,7 @@ test('opens settings as a workspace page and synchronizes appearance changes', a
 
   await mainPage.getByRole('button', { name: '搜索', exact: true }).click()
   await mainPage.locator('.command-palette__search input').fill('json')
-  await expect(mainPage.locator('.command-result[data-command-kind="tool"]')).toContainText('JSON')
+  await expect(mainPage.locator('.command-result[data-command-kind="tool"][data-command-id="json"]')).toContainText('JSON')
   await expect(mainPage.locator('.command-result[data-command-id="json-format"]')).toContainText('格式化 JSON')
   await mainPage.getByRole('button', { name: '关闭搜索', exact: true }).click()
   await mainPage.evaluate(() => window.mootool.updateSettings({ layout: { hiddenNavigationToolIds: [] } }))
@@ -930,7 +936,7 @@ test('opens settings as a workspace page and synchronizes appearance changes', a
       releaseNotes: null
     })
   })
-  await expect(mainPage.getByRole('button', { name: /更新已下载，打开 DMG 安装/ })).toContainText('新版本 9.9.9 已就绪')
+  await expect(mainPage.getByRole('button', { name: /已下载并校验，手动安装/ })).toContainText('新版本 9.9.9 已就绪')
   await electronApp.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows().find((window) => !window.getParentWindow())?.webContents.send('update:state-changed', {
       status: 'idle',
@@ -1021,7 +1027,7 @@ test('runs P3 regex, Cron and text Diff workflows with persistent favorites', as
   await expect(mainPage.locator('.regex-results article')).toHaveCount(2)
   await mainPage.getByRole('button', { name: '收藏夹' }).click()
   const regexFavorites = mainPage.getByRole('dialog', { name: '收藏夹' })
-  await regexFavorites.getByLabel('名称').fill('E2E regex')
+  await regexFavorites.getByLabel('名称', { exact: true }).fill('E2E regex')
   await regexFavorites.getByRole('button', { name: '保存', exact: true }).click()
   await expect(regexFavorites.locator('.favorite-item')).toContainText('E2E regex')
   await regexFavorites.getByRole('button', { name: '关闭' }).click()
@@ -1032,7 +1038,7 @@ test('runs P3 regex, Cron and text Diff workflows with persistent favorites', as
   await expect(mainPage.locator('.cron-runs li')).toHaveCount(10)
   await mainPage.getByRole('button', { name: '收藏夹' }).click()
   const cronFavorites = mainPage.getByRole('dialog', { name: '收藏夹' })
-  await cronFavorites.getByLabel('名称').fill('E2E hourly')
+  await cronFavorites.getByLabel('名称', { exact: true }).fill('E2E hourly')
   await cronFavorites.getByRole('button', { name: '保存', exact: true }).click()
   await expect(cronFavorites.locator('.favorite-item')).toContainText('E2E hourly')
   await cronFavorites.getByRole('button', { name: '关闭' }).click()
@@ -1325,11 +1331,17 @@ test('runs P5 HTTP requests and persists the request collection', async () => {
     await mainPage.getByRole('button', { name: '保存', exact: true }).click()
     const saveDialog = mainPage.getByRole('dialog', { name: '请求名称' })
     await saveDialog.getByRole('textbox', { name: '请求名称' }).fill('E2E local request')
-    await saveDialog.getByRole('button', { name: '保存', exact: true }).click()
-    await expect.poll(() => mainPage.evaluate(() => window.mootool.listHttpRequests())).toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: 'E2E local request' })])
-    )
-    await expect(mainPage.locator('.http-saved-item').filter({ hasText: 'E2E local request' })).toBeVisible()
+    if (await mainPage.evaluate(() => window.mootool.getHttpStorageStatus())) {
+      await saveDialog.getByRole('button', { name: '保存', exact: true }).click()
+      await expect.poll(() => mainPage.evaluate(() => window.mootool.listHttpRequests())).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: 'E2E local request' })])
+      )
+      await expect(mainPage.locator('.http-saved-item').filter({ hasText: 'E2E local request' })).toBeVisible()
+    } else {
+      await expect(saveDialog.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+      await expect(saveDialog.getByRole('alert')).toContainText('系统安全存储不可用')
+      await saveDialog.getByRole('button', { name: '取消', exact: true }).click()
+    }
 
     await mainPage.getByRole('button', { name: '历史', exact: true }).click()
     const historyDialog = mainPage.getByRole('dialog', { name: '请求历史' })
@@ -1425,7 +1437,9 @@ test('runs P5 Hosts, translation records, network and system workflows', async (
   await openTool('环境变量', '环境变量')
   await expect(mainPage.locator('.environment-table tbody tr')).not.toHaveCount(0)
   await mainPage.getByRole('tab', { name: 'Electron 运行属性' }).click()
-  await expect(mainPage.locator('.environment-table')).toContainText('Electron')
+  const electronRow = mainPage.locator('.environment-table tbody tr').filter({ hasText: 'process.versions.electron' })
+  await expect(electronRow).toBeVisible()
+  await expect(electronRow.locator('td').nth(1)).toContainText('••••••••')
 
   await openTool('系统信息', '系统信息')
   await expect(mainPage.locator('.hardware-group')).not.toHaveCount(0)
@@ -1966,26 +1980,26 @@ test('scans and migrates Java data from the Data & Backup settings page', async 
 test('preserves operation state across regular tools', async () => {
   await openTool('文本对比', '文本对比')
   await mainPage.getByLabel('显示模式').selectOption('side')
-  await mainPage.getByLabel('原始文本').fill('left session value')
-  await mainPage.getByLabel('新文本').fill('right session value')
+  await mainPage.getByRole('textbox', { name: '原始文本', exact: true }).fill('left session value')
+  await mainPage.getByRole('textbox', { name: '新文本', exact: true }).fill('right session value')
 
   await openTool('计算器', '计算器')
   await mainPage.locator('#calculator-expression').fill('123 * 456')
 
   await openTool('编码解码', '编码解码')
   await mainPage.getByRole('tab', { name: 'URL 转码' }).click()
-  await mainPage.getByLabel('URL 原文').fill('https://example.test/session?q=状态')
+  await mainPage.getByRole('textbox', { name: 'URL 原文', exact: true }).fill('https://example.test/session?q=状态')
 
   await openTool('文本对比', '文本对比')
-  await expect(mainPage.getByLabel('原始文本')).toContainText('left session value')
-  await expect(mainPage.getByLabel('新文本')).toContainText('right session value')
+  await expect(mainPage.getByRole('textbox', { name: '原始文本', exact: true })).toContainText('left session value')
+  await expect(mainPage.getByRole('textbox', { name: '新文本', exact: true })).toContainText('right session value')
 
   await openTool('计算器', '计算器')
   await expect(mainPage.locator('#calculator-expression')).toHaveValue('123 * 456')
 
   await openTool('编码解码', '编码解码')
   await expect(mainPage.getByRole('tab', { name: 'URL 转码' })).toHaveAttribute('aria-selected', 'true')
-  await expect(mainPage.getByLabel('URL 原文')).toContainText('https://example.test/session?q=状态')
+  await expect(mainPage.getByRole('textbox', { name: 'URL 原文', exact: true })).toContainText('https://example.test/session?q=状态')
 })
 
 test('keeps the application alive when the close behavior is set to hide', async () => {

@@ -1,4 +1,4 @@
-import { httpMethods, normalizeTranslationLanguagePair, type HttpCookieEntry, type HttpRequestDraft, type HttpResponseResult, type HttpSendInput, type KeyValueEntry, type SaveTranslationHistoryInput, type SaveTranslationWordInput, type TranslationInput } from '../../src/shared/contracts/network'
+import { httpMethods, normalizeTranslationLanguagePair, type HttpCookieEntry, type HttpRequestDraft, type HttpResponseResult, type HttpSendInput, type SaveHttpEnvironmentInput, type KeyValueEntry, type SaveTranslationHistoryInput, type SaveTranslationWordInput, type TranslationInput } from '../../src/shared/contracts/network'
 import type { DeleteEnvironmentVariableInput, EnvironmentVariableInput, NetworkCommandInput, SaveHostProfileInput } from '../../src/shared/contracts/system'
 
 const networkActions = ['interfaces', 'connections', 'ping', 'ping-range', 'port-scan', 'flush-dns', 'resolve', 'whois'] as const
@@ -10,6 +10,7 @@ export function normalizeHttpRequest(value: unknown): HttpRequestDraft {
   return {
     id: optionalId(record.id),
     name: stringValue(record.name, 200).trim() || 'Untitled',
+    folder: optionalString(record.folder, 100).trim(),
     method: method as HttpRequestDraft['method'],
     url: stringValue(record.url, 8_192).trim(),
     params: normalizeEntries(record.params),
@@ -22,7 +23,29 @@ export function normalizeHttpRequest(value: unknown): HttpRequestDraft {
 
 export function normalizeHttpSendInput(value: unknown): HttpSendInput {
   const record = objectValue(value, 'Invalid HTTP send input')
-  return { requestId: requestId(record.requestId), request: normalizeHttpRequest(record.request), timeoutMs: timeout(record.timeoutMs) }
+  return { requestId: requestId(record.requestId), request: normalizeHttpRequest(record.request), timeoutMs: timeout(record.timeoutMs), environmentId: optionalId(record.environmentId), privateMode: record.privateMode === true }
+}
+
+
+export function normalizeHttpEnvironment(value: unknown): SaveHttpEnvironmentInput {
+  const record = objectValue(value, 'Invalid HTTP environment')
+  const name = stringValue(record.name, 100).trim()
+  if (!name) throw new Error('Environment name is required')
+  const baseUrl = stringValue(record.baseUrl, 8192).trim()
+  let base: URL
+  try { base = new URL(baseUrl) } catch { throw new Error('Valid HTTP(S) base URL is required') }
+  if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) throw new Error('Base URL must be HTTP(S), without credentials, query, or fragment')
+  const normalizeMap = (value: unknown): Record<string, string> => {
+    const pairs = Object.entries(objectValue(value ?? {}, 'Invalid environment variables'))
+    if (pairs.length > 100) throw new Error('Too many environment variables')
+    return Object.fromEntries(pairs.map(([key, raw]) => {
+      if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(key) || key === 'baseUrl' || key === '__proto__' || key === 'constructor') throw new Error('Invalid environment variable name')
+      return [key, stringValue(raw, 50_000)]
+    }))
+  }
+  const removeSecrets = record.removeSecrets ?? []
+  if (!Array.isArray(removeSecrets) || removeSecrets.length > 100 || !removeSecrets.every(key => typeof key === 'string' && /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(key))) throw new Error('Invalid removed credentials')
+  return { id: optionalId(record.id), name, baseUrl: baseUrl.replace(/\/$/, ''), variables: normalizeMap(record.variables), secrets: normalizeMap(record.secrets), removeSecrets }
 }
 
 export function normalizeHttpResponse(value: unknown): HttpResponseResult {

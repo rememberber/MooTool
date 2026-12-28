@@ -5,6 +5,7 @@ import { useToolActivity } from '@/shared/components/ToolActivity'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
 import { WorkspaceDragZone } from '@/shared/components/ToolPage'
 import { Tooltip } from '@/shared/components/Tooltip'
+import { useSettings } from '@/features/settings/SettingsProvider'
 import { useToast } from '@/shared/feedback/ToastProvider'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import {
@@ -34,6 +35,7 @@ function updateState(state: TimeState, patch: Partial<TimeState>): TimeState {
 export function TimeConvertTool() {
   const { t } = useI18n()
   const toast = useToast()
+  const { settings } = useSettings()
   const systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const [state, update] = useReducer(updateState, systemZone, (zone): TimeState => {
     const now = Date.now()
@@ -55,6 +57,7 @@ export function TimeConvertTool() {
   }, [])
 
   async function saveHistory(summary: string, inputText: string, outputText: string): Promise<void> {
+    if (settings.privacy.privateMode) return
     try {
       await window.mootool.saveHistory({ funcType: 'timeConvert', summary, inputText, outputText, extraData: JSON.stringify({ zone: state.zone, unit: state.unit }) })
     } catch {

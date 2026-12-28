@@ -59,5 +59,5 @@ describe('runtime discovery', () => {
     const fallback = await getRuntimeEnvironment(true)
     expect(fallback.PATH?.split(delimiter)).toContain('/usr/local/bin')
     expect(fallback.PATH).not.toContain(bin)
-  })
+  }, 20_000)
 })

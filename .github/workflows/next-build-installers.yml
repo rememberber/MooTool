@@ -145,14 +145,25 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Install Linux GUI test dependencies
+        if: runner.os == 'Linux'
+        run: npx playwright install-deps chromium
+
+      # Run the focused product regression against the exact built source on
+      # all three systems before signing. Intel macOS still exercises the
+      # architecture-specific package verification below.
+      - name: Product experience and privacy regression (macOS and Windows)
+        if: runner.os != 'Linux' && matrix.target != 'mac-intel'
+        run: npm run test:product
+
+      - name: Product experience and privacy regression (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run test:product
+
       - name: Package
         run: ${{ matrix.command }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-
-      - name: Install Linux GUI test dependencies
-        if: runner.os == 'Linux'
-        run: npx playwright install-deps chromium
 
       - name: Verify packaged AI integration (macOS and Windows)
         if: runner.os != 'Linux'

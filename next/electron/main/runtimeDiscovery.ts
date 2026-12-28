@@ -33,8 +33,10 @@ function readShellEnvironment(): Promise<NodeJS.ProcessEnv> {
   const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
   return new Promise((resolve) => {
     // Fixed command only: configured executable paths and user code never enter a shell.
+    // Allow slower login-shell startup on a loaded desktop before falling back;
+    // otherwise the GUI may accidentally select a different runtime version.
     execFile(shell, ['-ilc', "printf '\\0MOOTOOL_ENV\\0'; /usr/bin/env -0"], {
-      timeout: 3000, maxBuffer: 1024 * 1024, cwd: homedir()
+      timeout: 8000, maxBuffer: 1024 * 1024, cwd: homedir()
     }, (error, stdout) => {
       if (error) return resolve({})
       const marker = '\0MOOTOOL_ENV\0'
@@ -68,7 +70,7 @@ export async function resolveRuntimeCommand(id: RuntimeId, configured: string | 
 export async function detectRuntime(id: RuntimeId, configured: string | undefined, env: NodeJS.ProcessEnv): Promise<RuntimeStatus> {
   const command = await resolveRuntimeCommand(id, configured, env)
   return new Promise((resolve) => {
-    execFile(command, [id === 'java' ? '-version' : '--version'], { env, timeout: 3000, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(command, [id === 'java' ? '-version' : '--version'], { env, timeout: 5000, windowsHide: true }, (error, stdout, stderr) => {
       resolve({ id, available: !error, command, version: !error ? `${stdout}\n${stderr}`.trim().split(/\r?\n/)[0] ?? '' : '' })
     })
   })

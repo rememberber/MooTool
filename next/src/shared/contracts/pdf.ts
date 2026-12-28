@@ -19,6 +19,22 @@ export type PdfSplitTask = {
   customRule: string
 }
 
+export const pdfOrganizeLimits = { maxBytes: 50 * 1024 ** 2, maxPages: 500 } as const
+
+/** Rotation is an additional clockwise quarter-turn, relative to the source page. */
+export type PdfOrganizePage = { page: number; rotation: 0 | 90 | 180 | 270 }
+export type PdfOrganizeDocument = {
+  token: string
+  name: string
+  pageCount: number
+  /** The exact bounded bytes displayed during the explicit review. */
+  bytes: Uint8Array
+}
+export type PdfOrganizeRequest = {
+  token: string
+  pages: PdfOrganizePage[]
+}
+
 export type PdfOperationResult = {
   outputs: string[]
   pageCount: number

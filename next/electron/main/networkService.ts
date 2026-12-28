@@ -51,7 +51,9 @@ export class NetworkService {
         body,
         signal: controller.signal,
         dispatcher: this.getProxyDispatcher(proxy),
-        redirect: 'follow'
+        // Even an ordinary request may contain sensitive body or custom headers.
+        // Expose 3xx and Location so following a redirect is always explicit.
+        redirect: 'manual'
       })
       const bytes = await readLimitedResponse(response)
       const text = new TextDecoder(response.headers.get('content-type')?.match(/charset=([^;]+)/i)?.[1] || 'utf-8').decode(bytes)
@@ -69,17 +71,19 @@ export class NetworkService {
         cookies
       }
     } catch (error) {
+      const errorCode = classifyNetworkError(error, controller.signal)
       return {
         requestId: input.requestId,
         ok: false,
         status: 0,
-        statusText: errorMessage(error),
-        url: input.request.url,
+        // Parser and transport errors can contain resolved credentials or URLs.
+        statusText: '',
+        url: '',
         durationMs: Date.now() - startedAt,
         body: '',
         headers: '',
         cookies: '',
-        errorCode: classifyNetworkError(error, controller.signal)
+        errorCode
       }
     } finally {
       this.finish(input.requestId)

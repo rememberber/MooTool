@@ -192,7 +192,7 @@ export function JsonTool() {
       const output = await calculate(operation)
       update({ content: output, notice: success })
       toast.success(success)
-      await persistHistory(summary, state.content, output)
+      if (!settings.privacy.privateMode) await persistHistory(summary, state.content, output)
     } catch (error) { showError(error) }
   }
 
@@ -209,7 +209,7 @@ export function JsonTool() {
     try {
       const output = await calculate(operation)
       update({ outputDialog: { title, value: output }, notice: title })
-      await persistHistory(title, state.content, output)
+      if (!settings.privacy.privateMode) await persistHistory(title, state.content, output)
     } catch (error) { showError(error) }
   }
 
@@ -255,7 +255,7 @@ export function JsonTool() {
       const title = state.inputConversion === 'xmlToJson' ? t('json.action.xmlToJson') : t('json.action.beanToJson')
       update({ content: output, inputConversion: null, conversionInput: '', notice: title })
       toast.success(title)
-      await persistHistory(title, state.conversionInput, output)
+      if (!settings.privacy.privateMode) await persistHistory(title, state.conversionInput, output)
     } catch (error) {
       showError(error)
     }

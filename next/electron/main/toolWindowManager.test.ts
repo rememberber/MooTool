@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { BrowserWindow, WebContentsView } from 'electron'
+import { describe, expect, it, vi, afterEach } from 'vitest'
+import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
 import { ToolWindowManager } from './toolWindowManager'
 
 vi.mock('electron', async () => {
@@ -7,24 +7,30 @@ vi.mock('electron', async () => {
   return {
     BaseWindow: class {}, BrowserWindow: class {},
     WebContentsView: class {
-      webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus: vi.fn(), send: vi.fn(), setWindowOpenHandler: vi.fn() })
+      webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus: vi.fn(), send: vi.fn(), setWindowOpenHandler: vi.fn(), close: vi.fn() })
       setBackgroundColor = vi.fn()
       setBounds = vi.fn()
       setVisible = vi.fn()
     }
   }
 })
-type MockView = { webContents: { emit: (event: string) => void; focus: ReturnType<typeof vi.fn> } }
-function fixture() {
+type MockView = { webContents: { emit: (event: string) => void; focus: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> } }
+const managers: ToolWindowManager[] = []
+afterEach(() => {
+  for (const manager of managers.splice(0)) manager.dispose()
+  vi.useRealTimers()
+})
+function fixture(checkpointsAllowed: () => boolean = () => true) {
   const views: MockView[] = []
   const main = { isDestroyed: vi.fn(() => false), isFocused: vi.fn(() => true), webContents: { focus: vi.fn(), send: vi.fn() }, contentView: { addChildView: vi.fn(), removeChildView: vi.fn() } }
   const manager = new ToolWindowManager({
     enabled: true, getMainWindow: () => main as unknown as BrowserWindow,
     loadTool: (view: WebContentsView) => { views.push(view as unknown as MockView) }, preloadPath: '',
     getWindowState: () => undefined, setWindowState: vi.fn(), backgroundColor: () => '#fff', icon: () => undefined,
-    onWindowFocusChanged: vi.fn(), materialMode: () => 'solid',
+    onWindowFocusChanged: vi.fn(), checkpointsAllowed, materialMode: () => 'solid',
     materialDependencies: { platform: 'linux', systemVersion: '', dark: () => false, highContrast: () => false, loadGlass: async () => ({ addView: () => 0 }) }
   })
+  managers.push(manager)
   manager.setWorkspaceBounds({ x: 100, y: 0, width: 900, height: 600 })
   return { manager, main, views }
 }
@@ -75,7 +81,9 @@ describe('tool renderer recovery', () => {
     manager.activate('calculator')
     const original = views[0]
     original.webContents.emit('did-finish-load')
+    original.webContents.send.mockClear()
     original.webContents.emit('render-process-gone')
+    expect(original.webContents.send).not.toHaveBeenCalled()
     expect(views).toHaveLength(2)
     expect(views[1]).toBe(original)
     expect(manager.snapshot().tools[0]).toMatchObject({ ready: false })
@@ -100,5 +108,94 @@ describe('tool renderer recovery', () => {
     original.webContents.emit('did-finish-load')
     expect(manager.snapshot().tools[0]).toMatchObject({ ready: true })
     expect(manager.snapshot().tools[0].failed).toBeUndefined()
+  })
+})
+
+
+describe('idle renderer cache', () => {
+  function open(manager: ToolWindowManager, views: MockView[], toolId: Parameters<ToolWindowManager['activate']>[0]): MockView {
+    const before = views.length
+    manager.activate(toolId)
+    expect(views.length).toBe(before + 1)
+    const view = views[views.length - 1]
+    view.webContents.emit('did-finish-load')
+    return view
+  }
+  function probe(view: MockView): number {
+    const token = view.webContents.send.mock.calls.filter(call => call[0] === 'tool-window:cache-probe').at(-1)?.[1]
+    expect(typeof token).toBe('number')
+    return token as number
+  }
+  const sender = (view: MockView) => view.webContents as unknown as WebContents
+
+  it('keeps JSON and quick note resident and evicts only acknowledged LRU views', () => {
+    const { manager, views } = fixture()
+    const json = open(manager, views, 'json')
+    const quickNote = open(manager, views, 'quickNote')
+    const oldest = open(manager, views, 'calculator')
+    for (const id of ['uaParse', 'encode', 'cron', 'protobuf'] as const) open(manager, views, id)
+    const token = probe(oldest)
+    expect(oldest.webContents.close).not.toHaveBeenCalled()
+    manager.resolveCacheProbe(sender(json), token, 'clean') // forged response from wrong tool
+    expect(oldest.webContents.close).not.toHaveBeenCalled()
+    manager.resolveCacheProbe(sender(oldest), token, 'clean')
+    expect(oldest.webContents.close).toHaveBeenCalledOnce()
+    expect(manager.getStatus('calculator').ready).toBe(false)
+    expect(manager.snapshot().tools.some(tool => tool.toolId === 'calculator')).toBe(false)
+    expect(json.webContents.close).not.toHaveBeenCalled()
+    expect(quickNote.webContents.close).not.toHaveBeenCalled()
+    open(manager, views, 'calculator') // recreates only on activation
+  })
+
+  it('does not evict protected, busy, or reactivated views', () => {
+    const { manager, views } = fixture()
+    const touched = open(manager, views, 'http')
+    manager.protectCacheView(sender(touched))
+    const busy = open(manager, views, 'pdf')
+    const reactivated = open(manager, views, 'calculator')
+    for (const id of ['uaParse', 'encode', 'cron', 'protobuf'] as const) open(manager, views, id)
+    expect(touched.webContents.send.mock.calls.some(call => call[0] === 'tool-window:cache-probe')).toBe(false)
+    manager.resolveCacheProbe(sender(busy), probe(busy), 'busy')
+    const stale = probe(reactivated)
+    manager.activate('calculator')
+    manager.resolveCacheProbe(sender(reactivated), stale, 'clean')
+    expect(reactivated.webContents.send).toHaveBeenCalledWith('tool-window:cache-cancelled', stale)
+    expect(reactivated.webContents.close).not.toHaveBeenCalled()
+    expect(touched.webContents.close).not.toHaveBeenCalled()
+    expect(busy.webContents.close).not.toHaveBeenCalled()
+  })
+
+  it('permits only reviewed durable checkpoints and invalidates them in private mode', () => {
+    let publicMode = true
+    const { manager, views } = fixture(() => publicMode)
+    const calculator = open(manager, views, 'calculator')
+    manager.protectCacheView(sender(calculator))
+    const http = open(manager, views, 'http')
+    manager.protectCacheView(sender(http))
+    for (const id of ['uaParse', 'encode', 'cron', 'protobuf'] as const) open(manager, views, id)
+    manager.allowDurableCacheView(sender(http))
+    expect(http.webContents.send.mock.calls.some(call => call[0] === 'tool-window:cache-probe')).toBe(false)
+    manager.allowDurableCacheView(sender(calculator))
+    const token = probe(calculator)
+    publicMode = false
+    manager.resolveCacheProbe(sender(calculator), token, 'clean')
+    expect(calculator.webContents.close).not.toHaveBeenCalled()
+    expect(calculator.webContents.send).toHaveBeenCalledWith('tool-window:cache-cancelled', token)
+    manager.protectCacheView(sender(calculator))
+    manager.allowDurableCacheView(sender(calculator))
+    expect(calculator.webContents.close).not.toHaveBeenCalled()
+  })
+
+  it('expires idle views over the timeout without forcing release of any protected draft', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1000)
+    const { manager, views } = fixture()
+    const pinned = open(manager, views, 'quickNote')
+    const idle = open(manager, views, 'uaParse')
+    manager.activate('mootool')
+    vi.advanceTimersByTime(120_000)
+    manager.resolveCacheProbe(sender(idle), probe(idle), 'clean')
+    expect(idle.webContents.close).toHaveBeenCalledOnce()
+    expect(pinned.webContents.close).not.toHaveBeenCalled()
   })
 })

@@ -1,20 +1,23 @@
 import { Worker } from 'node:worker_threads'
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdtemp, rename, rm } from 'node:fs/promises'
+import { copyFile, link, mkdtemp, rename, rm } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pdfCancellationCode } from '../../src/shared/contracts/pdf'
-import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfProgress, PdfSplitTask } from '../../src/shared/contracts/pdf'
+import type { PdfOrganizeReadResult, PdfOrganizeSource } from './pdfService'
+import type { PdfOrganizePage, PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfProgress, PdfSplitTask } from '../../src/shared/contracts/pdf'
 
 export type PdfWorkerTask =
   | { kind: 'inspect'; paths: string[] }
+  | { kind: 'organize-open'; path: string }
+  | { kind: 'organize'; source: PdfOrganizeSource; pages: PdfOrganizePage[]; outputPath: string }
   | { kind: 'merge'; sources: PdfMergeSource[]; outputPath: string }
   | { kind: 'split'; tasks: PdfSplitTask[] }
-type PdfResult<T extends PdfWorkerTask> = T extends { kind: 'inspect' } ? PdfFileInfo[] : PdfOperationResult
+type PdfResult<T extends PdfWorkerTask> = T extends { kind: 'inspect' } ? PdfFileInfo[] : T extends { kind: 'organize-open' } ? PdfOrganizeReadResult : PdfOperationResult
 type PdfWorkerMessage =
   | { type: 'progress'; progress: Omit<PdfProgress, 'jobId'> }
   | { type: 'error'; error: string }
-  | { type: 'done'; result: PdfFileInfo[] | PdfOperationResult; staged: { path: string; stagedPath: string }[] }
+  | { type: 'done'; result: PdfFileInfo[] | PdfOperationResult | PdfOrganizeReadResult; staged: { path: string; stagedPath: string }[] }
 
 export class PdfJob {
   private readonly controller = new AbortController()
@@ -60,7 +63,10 @@ export class PdfJob {
       this.committing = true
       this.progress({ jobId: this.id, phase: 'saving', completed: 0, total: adjacentFiles.length, name: '' })
       for (const [index, { path, temporary }] of adjacentFiles.entries()) {
-        await rename(temporary, path)
+        // A reviewed organizer always creates a new file. An exclusive link
+        // atomically refuses existing names, including symlink/hardlink aliases.
+        if (task.kind === 'organize') await link(temporary, path)
+        else await rename(temporary, path)
         this.progress({ jobId: this.id, phase: 'saving', completed: index + 1, total: adjacentFiles.length, name: path })
       }
       return message.result as PdfResult<T>

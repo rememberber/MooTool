@@ -1,4 +1,5 @@
 import { nativeImage } from 'electron'
+import { constants } from 'node:fs'
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join, parse } from 'node:path'
 import type { ImageAsset, ImageAssetSummary, RenameImageAssetInput, SaveImageAssetInput } from '../../src/shared/contracts/images'
@@ -30,8 +31,7 @@ export class ImageRepository {
       if (!imageExtensions.has(extension)) continue
       const image = nativeImage.createFromPath(source)
       if (image.isEmpty()) continue
-      const name = await this.uniqueName(basename(source))
-      await copyFile(source, this.resolveName(name))
+      const name = await this.copyUnique(source)
       imported.push(await this.summary(name))
     }
     return imported
@@ -89,16 +89,22 @@ export class ImageRepository {
     return { name: sanitizeImageName(name), size: fileStat.size, width: size.width, height: size.height, modifiedTime: fileStat.mtime.toISOString() }
   }
 
-  private async uniqueName(requested: string): Promise<string> {
-    const safe = sanitizeImageName(requested)
+  private async copyUnique(source: string): Promise<string> {
+    const raw = parse(basename(source))
+    // Keep a valid extension even when a file name needs truncation.
+    const extension = raw.ext.toLowerCase()
+    const safe = sanitizeImageName(raw.name.slice(0, 160 - extension.length) + extension)
     const parts = parse(safe)
-    let candidate = safe
-    let index = 2
-    while (await exists(this.resolveName(candidate))) {
-      candidate = `${parts.name}-${index}${parts.ext}`
-      index += 1
+    for (let index = 1; ; index++) {
+      const suffix = index === 1 ? '' : `-${index}`
+      const candidate = `${parts.name.slice(0, 160 - suffix.length - parts.ext.length)}${suffix}${parts.ext}`
+      try {
+        await copyFile(source, this.resolveName(candidate), constants.COPYFILE_EXCL)
+        return candidate
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
     }
-    return candidate
   }
 
   private resolveName(name: string): string {
@@ -119,8 +125,4 @@ function sanitizeImageName(value: string): string {
   const extension = extname(name).toLowerCase()
   if (extension && !imageExtensions.has(extension)) throw new Error('Unsupported image format')
   return name
-}
-
-async function exists(path: string): Promise<boolean> {
-  try { await stat(path); return true } catch { return false }
 }

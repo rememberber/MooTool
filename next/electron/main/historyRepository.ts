@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { shouldPersistToolHistory } from '../../src/shared/contracts/privacy'
 import type { FuncHistoryRecord, HistoryQuery, SaveFuncHistoryInput } from '../../src/shared/contracts/history'
 
 const maxHistoryCount = 200
@@ -14,6 +15,7 @@ export class HistoryRepository {
     this.database.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA busy_timeout = 3000;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS t_tool_draft (kind TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS t_func_history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,7 +50,9 @@ export class HistoryRepository {
       ? this.database.prepare(`
           SELECT id, func_type, summary, input_text, output_text, extra_data, create_time
           FROM t_func_history
-          WHERE func_type = ? AND (
+          WHERE lower(func_type) = lower(?) AND (
+            lower(func_type) <> 'crypto' OR extra_data IN ('random|uuid', 'digest|file')
+          ) AND (
             summary LIKE ? OR input_text LIKE ? OR output_text LIKE ? OR extra_data LIKE ?
           )
           ORDER BY create_time DESC, id DESC
@@ -56,13 +60,15 @@ export class HistoryRepository {
       : this.database.prepare(`
           SELECT id, func_type, summary, input_text, output_text, extra_data, create_time
           FROM t_func_history
-          WHERE func_type = ?
+          WHERE lower(func_type) = lower(?)
           ORDER BY create_time DESC, id DESC
         `).all(query.funcType)
     return rows.map(mapHistoryRow)
   }
 
-  save(input: SaveFuncHistoryInput): FuncHistoryRecord | null {
+  save(input: SaveFuncHistoryInput, retention = maxHistoryCount): FuncHistoryRecord | null {
+    if (!shouldPersistToolHistory(input)) return null
+    const limit = Number.isSafeInteger(retention) && retention >= 1 && retention <= 1000 ? retention : maxHistoryCount
     const funcType = input.funcType.trim()
     if (!funcType || (!input.inputText.trim() && !input.outputText.trim())) {
       return null
@@ -77,13 +83,13 @@ export class HistoryRepository {
 
     this.database.prepare(`
       DELETE FROM t_func_history
-      WHERE func_type = ? AND id NOT IN (
+      WHERE lower(func_type) = lower(?) AND (lower(func_type) <> 'crypto' OR extra_data IN ('random|uuid', 'digest|file')) AND id NOT IN (
         SELECT id FROM t_func_history
-        WHERE func_type = ?
+        WHERE lower(func_type) = lower(?) AND (lower(func_type) <> 'crypto' OR extra_data IN ('random|uuid', 'digest|file'))
         ORDER BY create_time DESC, id DESC
         LIMIT ?
       )
-    `).run(funcType, funcType, maxHistoryCount)
+    `).run(funcType, funcType, limit)
 
     const row = this.database.prepare(`
       SELECT id, func_type, summary, input_text, output_text, extra_data, create_time
@@ -97,7 +103,19 @@ export class HistoryRepository {
   }
 
   clear(funcType: string): void {
-    this.database.prepare('DELETE FROM t_func_history WHERE func_type = ?').run(funcType)
+    this.database.prepare('DELETE FROM t_func_history WHERE lower(func_type) = lower(?)').run(funcType)
+  }
+
+  clearDrafts(): void {
+    // Preserve unrelated data and remove only the two automatic draft tables plus legacy draft rows.
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      this.database.exec("DELETE FROM t_tool_draft WHERE kind IN ('regex', 'calculator'); DELETE FROM t_func_history WHERE lower(func_type) IN ('regex', 'calculator') AND extra_data LIKE '%t_func_content%'")
+      this.database.exec('COMMIT')
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
   }
 
   close(): void {

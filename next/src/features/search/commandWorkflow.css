@@ -1,0 +1,25 @@
+.command-workflow {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+  min-height: 0;
+  color: var(--text-body);
+}
+.command-workflow__hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.command-workflow__row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.command-workflow__field { display: grid; gap: 5px; min-width: 0; flex: 1; }
+.command-workflow__field span { font-size: 12px; font-weight: 600; color: var(--text-body); }
+.command-workflow input, .command-workflow select, .command-workflow textarea {
+  min-width: 0; width: 100%; padding: 8px; border: 1px solid var(--border-soft);
+  background: var(--surface); color: var(--text-strong); border-radius: 7px; font: inherit;
+}
+.command-workflow :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.command-workflow__steps { padding: 0; margin: 0; display: grid; gap: 6px; list-style: none; }
+.command-workflow__steps li { display: grid; gap: 5px; padding: 6px 8px; border: 1px solid var(--border-soft); border-radius: 8px; }
+.command-workflow__steps .command-workflow__row { flex-wrap: nowrap; align-items: center; }
+.command-workflow__steps select { flex: 1; }
+.command-workflow__io { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.command-workflow__io textarea { min-height: 136px; resize: vertical; font-family: ui-monospace, monospace; }
+.command-workflow__actions { align-items: center; }
+@media (max-width: 640px) { .command-workflow__io { grid-template-columns: 1fr; } }

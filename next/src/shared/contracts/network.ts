@@ -17,6 +17,8 @@ export type HttpCookieEntry = KeyValueEntry & {
 export type HttpRequestDraft = {
   id?: number
   name: string
+  /** Named folder; undefined/empty denotes unfiled requests. */
+  folder?: string
   method: HttpMethod
   url: string
   params: KeyValueEntry[]
@@ -33,12 +35,37 @@ export type SavedHttpRequest = HttpRequestDraft & {
   responseCookies: string
   createTime: string
   modifiedTime: string
+  /** Legacy requests can be re-saved explicitly to protect the original payload. */
+  legacyUnprotected?: boolean
+  locked?: boolean
+}
+
+export type HttpEnvironment = {
+  id: number
+  name: string
+  baseUrl: string
+  variables: Record<string, string>
+  secretNames: string[]
+  locked?: boolean
+}
+export type SaveHttpEnvironmentInput = {
+  id?: number
+  name: string
+  baseUrl: string
+  variables: Record<string, string>
+  // Write-only credentials. Missing names retain existing values. Explicit removals are separate.
+  secrets: Record<string, string>
+  removeSecrets: string[]
 }
 
 export type HttpSendInput = {
   requestId: string
   request: HttpRequestDraft
   timeoutMs: number
+  environmentId?: number
+  privateMode?: boolean
+  /** Main-process only. Renderer input cannot set this flag directly. */
+  protectRedirect?: boolean
 }
 
 export type HttpResponseResult = {

@@ -1,4 +1,5 @@
-import { ChevronDown, FolderCog, Languages, LocateFixed, Megaphone, PanelLeftClose, PanelLeftOpen, PanelTopClose, Search, Settings, Star } from 'lucide-react'
+import '@/shared/styles/privacy.css'
+import { ChevronDown, FolderCog, Languages, LocateFixed, Megaphone, PanelLeftClose, PanelLeftOpen, PanelTopClose, Search, Settings, Shield, ShieldOff, Star } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/app/appStore'
 import { toolById, toolGroups, type ToolId } from '@/app/toolRegistry'
@@ -7,6 +8,7 @@ import { BrandIcon } from '@/shared/components/BrandIcon'
 import { ToolButton } from '@/shared/components/ToolButton'
 import { Tooltip } from '@/shared/components/Tooltip'
 import { ToolActivityProvider } from '@/shared/components/ToolActivity'
+import { fallbackCleanTools, selectIdleToolEvictions, toolCacheSweepMs } from '@/shared/contracts/toolViewCache'
 import type { ToolDestination, ToolNavigation, ToolWindowSnapshot } from '@/shared/contracts/app'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import { LegacyMigrationHintDialog } from '@/features/settings/LegacyMigrationHintDialog'
@@ -35,6 +37,9 @@ export function Workbench() {
   const [settingsCategory, setSettingsCategory] = useState<string | null>(null)
   const [toolWindows, setToolWindows] = useState<ToolWindowSnapshot>({ enabled: window.mootool.toolWindowsEnabled, activeToolId: 'mootool', tools: [] })
   const [mountedToolIds, setMountedToolIds] = useState<ToolId[]>([])
+  const fallbackIdleTimes = useRef(new Map<ToolId, number>())
+  const fallbackProtected = useRef(new Set<ToolId>())
+  const fallbackActive = useRef<ToolId>('mootool')
   const workspaceRef = useRef<HTMLElement>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const pendingDestination = useRef<ToolDestination | undefined>(undefined)
@@ -153,12 +158,29 @@ export function Workbench() {
       return rect.top >= bounds.top && rect.bottom <= bounds.bottom
     })) return
     selected[0]?.scrollIntoView({ block: 'nearest' })
-  }, [activeTool.id, searchOpen, settingsPageOpen, hydrated])
+  }, [activeTool.id, searchOpen, settingsPageOpen, hydrated, settings.layout.hideNavigationTitles, settings.layout.compactNavigation, language])
+
+  function trimFallbackSessions(current: ToolId[]): ToolId[] {
+    const now = Date.now()
+    const removable = selectIdleToolEvictions(current
+      .filter(id => id !== fallbackActive.current && fallbackCleanTools.has(id) && !fallbackProtected.current.has(id))
+      .map(toolId => ({ toolId, idleSince: fallbackIdleTimes.current.get(toolId) ?? now })), now)
+    if (!removable.length) return current
+    return current.filter(id => !removable.includes(id))
+  }
 
   useLayoutEffect(() => {
     if (toolWindows.enabled) return
-    setMountedToolIds((current) => current.includes(activeTool.id) ? current : [...current, activeTool.id])
+    if (fallbackActive.current !== activeTool.id) fallbackIdleTimes.current.set(fallbackActive.current, Date.now())
+    fallbackActive.current = activeTool.id
+    setMountedToolIds(current => trimFallbackSessions(current.includes(activeTool.id) ? current : [...current, activeTool.id]))
   }, [activeTool.id, toolWindows.enabled])
+
+  useEffect(() => {
+    if (toolWindows.enabled) return
+    const timer = window.setInterval(() => setMountedToolIds(trimFallbackSessions), toolCacheSweepMs)
+    return () => window.clearInterval(timer)
+  }, [toolWindows.enabled])
 
   useLayoutEffect(() => {
     const workspace = workspaceRef.current
@@ -295,6 +317,13 @@ export function Workbench() {
         </div>
 
         <UpdateReadyAction onNotesVisibilityChange={setUpdateNotesOpen} />
+        <Tooltip content={t(settings.privacy.privateMode ? 'privacy.enabled' : 'privacy.disabled')} side="right">
+          <button className="sidebar-private-toggle" type="button" aria-label={t('privacy.privateMode')} aria-pressed={settings.privacy.privateMode}
+            onClick={() => { void updateSettings({ privacy: { privateMode: !settings.privacy.privateMode } }).catch(() => toast.error(t('privacy.toggleFailed'))) }}>
+            {settings.privacy.privateMode ? <Shield size={15} /> : <ShieldOff size={15} />}
+            {!settings.layout.hideNavigationTitles && <span>{t(settings.privacy.privateMode ? 'privacy.enabled' : 'privacy.disabled')}</span>}
+          </button>
+        </Tooltip>
 
         <div className="sidebar-footer">
           <div className="brand-mark">
@@ -331,7 +360,14 @@ export function Workbench() {
           if (!definition) return null
           return (
             <ToolActivityProvider active={active} key={toolId} navigation={inlineNavigation?.toolId === toolId ? inlineNavigation : undefined}>
-              <div className="workspace-tool-session" hidden={!active || settingsPageOpen}>
+              <div className="workspace-tool-session" hidden={!active || settingsPageOpen}
+                onPointerDownCapture={() => fallbackProtected.current.add(toolId)}
+                onClickCapture={() => fallbackProtected.current.add(toolId)}
+                onKeyDownCapture={() => fallbackProtected.current.add(toolId)}
+                onInputCapture={() => fallbackProtected.current.add(toolId)}
+                onChangeCapture={() => fallbackProtected.current.add(toolId)}
+                onDropCapture={() => fallbackProtected.current.add(toolId)}
+                onPasteCapture={() => fallbackProtected.current.add(toolId)}>
                 <Suspense fallback={active ? <div className="workspace-loading">{t('common.loading')}</div> : null}>
                   {ToolComponent ? <ToolComponent /> : null}
                 </Suspense>
@@ -379,7 +415,10 @@ export function Workbench() {
 
       <CommandPalette favorites={favorites} onToggleFavorite={toggleFavorite} focusReady={workspaceOverlayReady} onOpenTool={(toolId, destination) => {
         if (toolWindows.enabled) pendingDestination.current = destination
-        else if (destination) setInlineNavigation(previous => ({ toolId, destination, sequence: (previous?.sequence ?? 0) + 1 }))
+        else if (destination) {
+          fallbackProtected.current.add(toolId)
+          setInlineNavigation(previous => ({ toolId, destination, sequence: (previous?.sequence ?? 0) + 1 }))
+        }
         setSettingsCategory(null)
         openTool(toolId)
       }} />

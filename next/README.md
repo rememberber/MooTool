@@ -193,3 +193,13 @@ Tool pages live under `src/features/*`. Filesystem, storage, shell and OS capabi
 原生扩展作为 macOS 可选依赖安装，打包时解包其原生二进制。验证：`npm run check`，以及 `npx playwright test tests/electron/window-material.spec.ts tests/electron/tool-windows.spec.ts`。
 
 实现说明与打包验证见 [窗口材质与窗口布局](doc/window-material-and-chrome.md)。
+
+## Workflows and privacy (1.5.0)
+
+Open the command palette and choose **Workflows** to build a reusable sequence of up to 8 local text transforms. JSON Pointer extraction preserves numeric tokens and never evaluates code. Save rules, not inputs or results; explicitly preview and copy. JSON Workspace and Quick Note remain in memory once opened. Other clean idle native views use the bounded cache described in [Tool view lifecycle](doc/tool-view-cache.md).
+
+Use privacy settings to disable automatic history and draft persistence, configure the generic history limit, and explicitly clear older sensitive histories/drafts. Environment-variable tables mask values by default, with scoped redacted export. HTTP requests use namespaced environment profiles, credential references, redacted history and protected explicit persistence. When secure OS storage is not available, saving sensitive HTTP data fails safely.
+
+PDF page organization saves a new PDF without changing the source. Batch Rename adds bounded regex preview and named rule presets while keeping conflict checks and undo.
+
+Release targets run `npm run test:product` after building (macOS ARM, Windows and Linux via Xvfb), then perform the existing packaged AI/OCR acceptance. The focused suite checks cache retention and draft recovery, privacy, HTTP, PDF, rename, compact UI and saved processing workflows with isolated test profiles.

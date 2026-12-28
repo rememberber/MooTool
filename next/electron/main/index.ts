@@ -1,3 +1,4 @@
+import { PrivacyHistoryGate } from './privacyHistoryGate'
 import { windowChromeOptions, trackWindowChrome } from './windowChrome'
 import { showMessageDialog } from './messageDialog'
 import { GlobalCommandShortcut } from './globalCommandShortcut'
@@ -51,7 +52,7 @@ import Store from 'electron-store'
 import { randomUUID, createHash, getHashes } from 'node:crypto'
 import { createReadStream, readFileSync, watch, type FSWatcher } from 'node:fs'
 import { chmod, lstat, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, join, parse } from 'node:path'
+import { basename, extname, isAbsolute, join, parse } from 'node:path'
 import {
   defaultWorkspaceState,
   isDetachableToolId,
@@ -78,7 +79,7 @@ import {
 } from '../../src/shared/contracts/settings'
 import type { HistoryQuery, SaveFuncHistoryInput } from '../../src/shared/contracts/history'
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from '../../src/shared/contracts/files'
-import type { ImageVectorizeOptions, ImageVectorizeResult, RenameImageAssetInput, SaveImageAssetInput, ScreenCapture, ScreenCaptureOverlayData, ScreenCaptureRect, ScreenCaptureResult } from '../../src/shared/contracts/images'
+import { imageImportExtensions, imageImportLimits, type ImageVectorizeOptions, type ImageVectorizeResult, type RenameImageAssetInput, type SaveImageAssetInput, type ScreenCapture, type ScreenCaptureOverlayData, type ScreenCaptureRect, type ScreenCaptureResult } from '../../src/shared/contracts/images'
 import { digestAlgorithmIds, type DigestAlgorithmId, type DigestFileResult, type ImageFilePayload, type SaveBinaryFileInput } from '../../src/shared/contracts/nativeFiles'
 import type { PdfMergeSource, PdfSplitTask } from '../../src/shared/contracts/pdf'
 import type {
@@ -118,6 +119,7 @@ import type { RememberVaultFileInput } from '../../src/shared/contracts/vaultWor
 import { LegacyMigrationService } from './legacyMigrationService'
 import { NetworkService, parseChromiumProxyDirective, type ProxyConfiguration } from './networkService'
 import { P5Repository } from './p5Repository'
+import { resolveHttpEnvironment } from './httpSecurity'
 import { QuickNoteVaultRepository } from './quickNoteVaultRepository'
 import { RuntimeExecutionService } from './runtimeExecutionService'
 import { detectRuntime, getRuntimeEnvironment } from './runtimeDiscovery'
@@ -126,6 +128,7 @@ import {
   normalizeDeleteEnvironmentVariableInput,
   normalizeEnvironmentVariableInput,
   normalizeHttpRequest,
+  normalizeHttpEnvironment,
   normalizeHttpResponse,
   normalizeHttpSendInput,
   normalizeKeyword,
@@ -138,6 +141,7 @@ import {
 } from './p5Validation'
 import { PdfTaskService, type PdfJob } from './pdfTaskService'
 import { PdfOutputAccess } from './pdfOutputAccess'
+import { PdfOrganizeAccess } from './pdfOrganizeAccess'
 import { SystemService } from './systemService'
 import { currentUpdateProductId, defaultReleaseUrl, UpdateService } from './updateService'
 import { UpdateManager } from './updateManager'
@@ -210,6 +214,7 @@ const externalPages: Record<ExternalPageId, string> = {
 
 let store: Store<PersistedStore>
 let settingsUpdates: Promise<unknown> = Promise.resolve()
+const historyPrivacy = new PrivacyHistoryGate()
 let mainWindowShownForUpdate = false
 let workbenchHydratedForUpdate = false
 let readinessAttempted = false
@@ -262,6 +267,7 @@ const pdfTasks = new PdfTaskService()
 const pdfOutputs = new PdfOutputAccess()
 const pdfOutputOwners = new Set<number>()
 const allowedPdfPaths = new Set<string>()
+const pdfOrganizeAccess = new PdfOrganizeAccess()
 // Test feed overrides are allowed only in the unpackaged test runner, which
 // cannot download or install. Production discovery is pinned to GitHub.
 const updateTestMode = !app.isPackaged && process.env.NODE_ENV === 'test'
@@ -621,9 +627,15 @@ function registerIpc(): void {
     const update = settingsUpdates.then(async () => {
       const previous = store.get('settings')
       const settings = mergeSettings(previous, isRecord(patch) ? patch : {})
+      if (previous.privacy.privateMode || settings.privacy.privateMode) {
+        // Runtime code and arguments are automatic drafts, not explicit saved documents.
+        settings.runtime.drafts = previous.runtime.drafts
+        settings.runtime.options = previous.runtime.options
+      }
       if (previous.data.directory !== settings.data.directory || previous.vault.quickNotePath !== settings.vault.quickNotePath || previous.vault.jsonPath !== settings.vault.jsonPath) {
         await (await getAiIntegration()).setDataAccess({ notes: false, json: false })
       }
+      historyPrivacy.transition(previous.privacy.privateMode, settings.privacy.privateMode)
       store.set('settings', settings)
       if (previous.data.directory !== settings.data.directory) {
         closeDataRepositories()
@@ -631,6 +643,7 @@ function registerIpc(): void {
           openDataRepositories(settings)
           store.set('activeHostId', null)
         } catch (error) {
+          historyPrivacy.transition(settings.privacy.privateMode, previous.privacy.privateMode)
           store.set('settings', previous)
           openDataRepositories(previous)
           throw error
@@ -687,12 +700,12 @@ function registerIpc(): void {
     return {
       key: normalizedKey,
       stored: Boolean(store.get('secrets')[normalizedKey]),
-      encryptionAvailable: safeStorage.isEncryptionAvailable()
+      encryptionAvailable: httpSecureStorageAvailable()
     }
   })
   ipcMain.handle('secret:set', (_event, key: SecretKey, value: string): SecretStatus => {
     const normalizedKey = normalizeSecretKey(key)
-    if (!safeStorage.isEncryptionAvailable()) {
+    if (value && !httpSecureStorageAvailable()) {
       throw new Error('Secure storage is unavailable')
     }
     if (typeof value !== 'string' || value.length > 8192) {
@@ -705,14 +718,14 @@ function registerIpc(): void {
       delete secrets[normalizedKey]
     }
     store.set('secrets', secrets)
-    return { key: normalizedKey, stored: Boolean(value), encryptionAvailable: true }
+    return { key: normalizedKey, stored: Boolean(value), encryptionAvailable: httpSecureStorageAvailable() }
   })
   ipcMain.handle('secret:clear', (_event, key: SecretKey): SecretStatus => {
     const normalizedKey = normalizeSecretKey(key)
     const secrets = store.get('secrets')
     delete secrets[normalizedKey]
     store.set('secrets', secrets)
-    return { key: normalizedKey, stored: false, encryptionAvailable: safeStorage.isEncryptionAvailable() }
+    return { key: normalizedKey, stored: false, encryptionAvailable: httpSecureStorageAvailable() }
   })
   ipcMain.handle('workspace:get', () => store.get('workspace'))
   ipcMain.handle('command-palette:get', (event) => {
@@ -760,6 +773,17 @@ function registerIpc(): void {
     store.set('workspace', state)
     return state
   })
+  ipcMain.on('tool-window:cache-protected', (event) => {
+    toolWindowManager.protectCacheView(event.sender)
+  })
+  ipcMain.on('tool-window:cache-checkpoint', (event) => {
+    toolWindowManager.allowDurableCacheView(event.sender)
+  })
+  ipcMain.on('tool-window:cache-result', (event, token: unknown, result: unknown) => {
+    if (typeof token !== 'number' || !Number.isSafeInteger(token)
+      || (result !== 'clean' && result !== 'protected' && result !== 'busy')) return
+    toolWindowManager.resolveCacheProbe(event.sender, token, result)
+  })
   ipcMain.handle('tool-window:snapshot', () => toolWindowManager.snapshot())
   ipcMain.handle('tool-window:activate', (event, toolId: unknown, destination?: unknown) => {
     assertMainRenderer(event.sender)
@@ -801,17 +825,35 @@ function registerIpc(): void {
   })
   ipcMain.handle('draft:save', (_event, kind: string, value: string) => {
     if ((kind !== 'regex' && kind !== 'calculator') || typeof value !== 'string') throw new Error('Invalid draft')
+    if (store.get('settings').privacy.privateMode) return false
     historyRepository.saveDraft(kind, value)
+    return true
   })
   ipcMain.handle('history:list', (_event, query: HistoryQuery) => historyRepository.list(normalizeHistoryQuery(query)))
   ipcMain.handle('history:save', (_event, input: SaveFuncHistoryInput) => {
-    historyRepository.save(normalizeHistoryInput(input))
+    const settings = store.get('settings')
+    if (!settings.privacy.privateMode) historyRepository.save(normalizeHistoryInput(input), settings.privacy.historyLimit)
   })
   ipcMain.handle('history:delete', (_event, id: number) => {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid history id')
     historyRepository.delete(id)
   })
   ipcMain.handle('history:clear', (_event, funcType: string) => historyRepository.clear(normalizeFuncType(funcType)))
+  ipcMain.handle('privacy:clear-drafts', (event) => {
+    assertMainRenderer(event.sender)
+    const clear = settingsUpdates.then(async () => {
+      const current = store.get('settings')
+      // Prevent an active editor from restoring a just-deleted persisted draft.
+      if (!current.privacy.privateMode) throw new Error('Enable private mode before clearing automatic drafts.')
+      historyRepository.clearDrafts()
+      const settings = { ...current, runtime: { ...current.runtime, drafts: defaultAppSettings.runtime.drafts, options: defaultAppSettings.runtime.options } }
+      store.set('settings', settings)
+      broadcast('settings:changed', settings)
+      broadcast('privacy:drafts-cleared', null)
+    })
+    settingsUpdates = clear.catch(() => undefined)
+    return clear
+  })
   ipcMain.handle('favorite:list', (_event, kind: FavoriteKind, folderId?: unknown) => favoriteRepository.list(normalizeFavoriteKind(kind), normalizeOptionalPositiveId(folderId)))
   ipcMain.handle('favorite:save', (_event, input: SaveFavoriteInput) => favoriteRepository.save(normalizeFavoriteInput(input)))
   ipcMain.handle('favorite:move', (_event, id: unknown, direction: unknown) => {
@@ -826,17 +868,29 @@ function registerIpc(): void {
   ipcMain.handle('favorite-folder:create', (_event, input: SaveFavoriteFolderInput) => favoriteRepository.createFolder(normalizeFavoriteFolderInput(input)))
   ipcMain.handle('favorite-folder:rename', (_event, input: RenameFavoriteFolderInput) => favoriteRepository.renameFolder(normalizeRenameFavoriteFolderInput(input)))
   ipcMain.handle('favorite-folder:delete', (_event, id: unknown) => favoriteRepository.deleteFolder(normalizePositiveId(id)))
-  ipcMain.handle('http:list', (_event, keyword?: string) => p5Repository.listHttpRequests(normalizeKeyword(keyword)))
-  ipcMain.handle('http:save', (_event, request: unknown, response?: unknown) => p5Repository.saveHttpRequest(normalizeHttpRequest(request), response == null ? undefined : normalizeHttpResponse(response)))
-  ipcMain.handle('http:delete', (_event, id: unknown) => p5Repository.deleteHttpRequest(normalizePositiveId(id)))
-  ipcMain.handle('http:history-list', (_event, keyword?: string) => p5Repository.listHttpHistory(normalizeKeyword(keyword)))
-  ipcMain.handle('http:history-delete', (_event, id: unknown) => p5Repository.deleteHttpHistory(normalizePositiveId(id)))
-  ipcMain.handle('http:history-clear', () => p5Repository.clearHttpHistory())
+  ipcMain.handle('http:storage-status', (event) => { assertToolWindowAccess(event.sender, 'http'); return httpSecureStorageAvailable() })
+  ipcMain.handle('http:environment-list', (event) => { assertToolWindowAccess(event.sender, 'http'); return p5Repository.listHttpEnvironments() })
+  ipcMain.handle('http:environment-save', (event, input: unknown) => { assertToolWindowAccess(event.sender, 'http'); return p5Repository.saveHttpEnvironment(normalizeHttpEnvironment(input)) })
+  ipcMain.handle('http:environment-delete', (event, id: unknown) => { assertToolWindowAccess(event.sender, 'http'); p5Repository.deleteHttpEnvironment(normalizePositiveId(id)) })
+  ipcMain.handle('http:list', (event, keyword?: string) => { assertToolWindowAccess(event.sender, 'http'); return p5Repository.listHttpRequests(normalizeKeyword(keyword)) })
+  ipcMain.handle('http:save', (event, request: unknown, response?: unknown) => { assertToolWindowAccess(event.sender, 'http'); return p5Repository.saveHttpRequest(normalizeHttpRequest(request), response == null ? undefined : normalizeHttpResponse(response)) })
+  ipcMain.handle('http:delete', (event, id: unknown) => { assertToolWindowAccess(event.sender, 'http'); p5Repository.deleteHttpRequest(normalizePositiveId(id)) })
+  ipcMain.handle('http:history-list', (event, keyword?: string) => { assertToolWindowAccess(event.sender, 'http'); return p5Repository.listHttpHistory(normalizeKeyword(keyword)) })
+  ipcMain.handle('http:history-delete', (event, id: unknown) => { assertToolWindowAccess(event.sender, 'http'); p5Repository.deleteHttpHistory(normalizePositiveId(id)) })
+  ipcMain.handle('http:history-clear', (event) => { assertToolWindowAccess(event.sender, 'http'); p5Repository.clearHttpHistory() })
   registerHttpResponseWindows()
-  ipcMain.handle('http:send', async (_event, value: unknown) => {
+  ipcMain.handle('http:send', async (event, value: unknown) => {
+    assertToolWindowAccess(event.sender, 'http')
     const input = normalizeHttpSendInput(value)
-    const response = await networkService.sendHttp(input, getProxyConfiguration())
-    p5Repository.saveHttpHistory(input.request, response)
+    const historyToken = historyPrivacy.capture(store.get('settings').privacy.privateMode)
+    const resolved = resolveHttpEnvironment(input, input.environmentId ? p5Repository.readHttpEnvironment(input.environmentId) : undefined)
+    const response = await networkService.sendHttp(resolved, getProxyConfiguration())
+    const privacy = store.get('settings').privacy
+    if (!input.privateMode && historyPrivacy.permits(historyToken, privacy.privateMode)) {
+      // Never store resolved credentials, URL paths/query parameters, body, or headers.
+      try { p5Repository.saveHttpHistory(resolved.request, response, privacy.historyLimit) }
+      catch { /* History must not prevent an otherwise successful request. */ }
+    }
     return response
   })
   ipcMain.handle('network:cancel', (_event, requestId: unknown) => networkService.cancel(normalizeRequestId(requestId)))
@@ -844,10 +898,12 @@ function registerIpc(): void {
     const input = normalizeTranslationInput(value)
     const deeplApiKey = input.preferredProvider === 'deepl' ? readSecret('deeplApiKey') : undefined
     const proxyUrl = input.preferredProvider === 'deepl' ? deepLApiOrigin(deeplApiKey ?? '') : undefined
+    const historyToken = historyPrivacy.capture(store.get('settings').privacy.privateMode)
     const result = await networkService.translate(input, await getTranslationProxyConfiguration(proxyUrl), { deeplApiKey })
     // Return first; SQLite write should not delay the renderer.
     setImmediate(() => {
       try {
+        if (!historyPrivacy.permits(historyToken, store.get('settings').privacy.privateMode)) return
         p5Repository.saveTranslationHistory({ sourceText: input.text, targetText: result.text, sourceLang: input.sourceLang, targetLang: input.targetLang, translatorType: result.provider })
       } catch (error) {
         console.error('Failed to save translation history', error)
@@ -859,7 +915,7 @@ function registerIpc(): void {
   ipcMain.handle('translation:words-save', (_event, value: unknown) => p5Repository.saveTranslationWord(normalizeTranslationWordInput(value)))
   ipcMain.handle('translation:words-delete', (_event, id: unknown) => p5Repository.deleteTranslationWord(normalizePositiveId(id)))
   ipcMain.handle('translation:history-list', (_event, keyword?: string) => p5Repository.listTranslationHistory(normalizeKeyword(keyword)))
-  ipcMain.handle('translation:history-save', (_event, value: unknown) => p5Repository.saveTranslationHistory(normalizeTranslationHistoryInput(value)))
+  ipcMain.handle('translation:history-save', (_event, value: unknown) => store.get('settings').privacy.privateMode ? null : p5Repository.saveTranslationHistory(normalizeTranslationHistoryInput(value)))
   ipcMain.handle('translation:history-delete', (_event, id: unknown) => p5Repository.deleteTranslationHistory(normalizePositiveId(id)))
   ipcMain.handle('translation:history-clear', () => p5Repository.clearTranslationHistory())
   ipcMain.handle('host:list', (_event, value?: HostProfileListInput) => {
@@ -1156,6 +1212,22 @@ function registerIpc(): void {
     const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
     return result.canceled ? [] : createImageRepository().import(result.filePaths)
   })
+  ipcMain.handle('images:import-dropped', async (event, input: unknown) => {
+    assertToolWindowAccess(event.sender, 'image')
+    if (!Array.isArray(input) || input.length < 1 || input.length > imageImportLimits.count) throw new Error('Invalid image drop')
+    const paths = [...new Set(input)]
+    let size = 0
+    // Bound and validate all inputs before importing any. Explicit local
+    // selections only: no directories, symlinks, non-image types or URLs.
+    for (const path of paths) {
+      if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0') ||
+        !imageImportExtensions.some(extension => extname(path).toLowerCase() === '.' + extension)) throw new Error('Invalid image drop')
+      const info = await lstat(path)
+      size += info.size
+      if (!info.isFile() || info.size < 1 || info.size > imageImportLimits.fileBytes || size > imageImportLimits.totalBytes) throw new Error('Invalid or oversized image drop')
+    }
+    return createImageRepository().import(paths as string[])
+  })
   ipcMain.handle('images:save', (_event, input: SaveImageAssetInput) => {
     if (!isRecord(input) || typeof input.name !== 'string' || typeof input.dataUrl !== 'string') throw new Error('Invalid image')
     return createImageRepository().save({ name: normalizeImageName(input.name), dataUrl: normalizeDataUrl(input.dataUrl), createOnly: input.createOnly === true })
@@ -1240,7 +1312,7 @@ function registerIpc(): void {
     const owner = event.sender.id
     if (!pdfOutputOwners.has(owner)) {
       pdfOutputOwners.add(owner)
-      event.sender.once('destroyed', () => { pdfOutputs.forget(owner); pdfOutputOwners.delete(owner) })
+      event.sender.once('destroyed', () => { pdfOutputs.forget(owner); pdfOrganizeAccess.forget(owner); pdfOutputOwners.delete(owner) })
     }
     const cancel = () => { pdfTasks.cancel(event.sender.id, jobId) }
     event.sender.once('destroyed', cancel)
@@ -1269,6 +1341,29 @@ function registerIpc(): void {
     const files = await job.execute({ kind: 'inspect', paths: result.filePaths.slice(0, 20) })
     for (const file of files) allowedPdfPaths.add(file.path)
     return files
+  }))
+  ipcMain.handle('pdf:organize-open', (event, id?: unknown) => withPdfJob(event, id, async job => {
+    const owner = resolveOwnerWindow(event.sender) ?? mainWindow
+    const options: OpenDialogOptions = { properties: ['openFile'], filters: [pdfFileFilter] }
+    const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || !result.filePaths[0]) return null
+    const selected = await job.execute({ kind: 'organize-open', path: result.filePaths[0] })
+    if (event.sender.isDestroyed()) return null
+    return pdfOrganizeAccess.remember(event.sender.id, selected)
+  }))
+  ipcMain.handle('pdf:organize-save', (event, request: unknown, id?: unknown) => withPdfJob(event, id, async job => {
+    const { source, pages } = pdfOrganizeAccess.authorize(event.sender.id, request)
+    const owner = resolveOwnerWindow(event.sender) ?? mainWindow
+    const parsed = parse(source.path)
+    const options = { defaultPath: join(parsed.dir, `${parsed.name}_organized.pdf`), filters: [pdfFileFilter] }
+    const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return null
+    const outputPath = extname(result.filePath).toLowerCase() === '.pdf' ? result.filePath : `${result.filePath}.pdf`
+    // The worker writes to staging; exclusive publication rejects every existing
+    // file, including the original, case aliases, symbolic links and hard links.
+    const output = await job.execute({ kind: 'organize', source, pages, outputPath })
+    if (!event.sender.isDestroyed()) pdfOutputs.remember(event.sender.id, output.outputs)
+    return output
   }))
   ipcMain.handle('pdf:merge', (event, sources: PdfMergeSource[], id?: unknown) => withPdfJob(event, id, async job => {
     const normalizedSources = normalizePdfMergeSources(sources)
@@ -1561,7 +1656,9 @@ function registerIpc(): void {
       const backup = await createBackupService().export(backupTarget, 'all')
       backupDirectory = backup.directory
       const result = await service.migrate(normalized, backup.directory)
-      const settings = mergeSettings(store.get('settings'), result.settingsPatch)
+      const previous = store.get('settings')
+      const settings = mergeSettings(previous, result.settingsPatch)
+      historyPrivacy.transition(previous.privacy.privateMode, settings.privacy.privateMode)
       store.set('settings', settings)
       openDataRepositories(settings)
       repositoriesReopened = true
@@ -1627,7 +1724,11 @@ function openDataRepositories(settings: AppSettings = store.get('settings')): vo
   const databasePath = join(getDataDirectory(settings), 'MooToolNext.db')
   historyRepository = new HistoryRepository(databasePath)
   favoriteRepository = new FavoriteRepository(databasePath)
-  p5Repository = new P5Repository(databasePath)
+  p5Repository = new P5Repository(databasePath, {
+    available: httpSecureStorageAvailable,
+    encrypt: value => safeStorage.encryptString(value).toString('base64'),
+    decrypt: value => safeStorage.decryptString(Buffer.from(value, 'base64'))
+  })
 }
 
 function closeDataRepositories(): void {
@@ -1801,6 +1902,17 @@ async function pullJsonVault(): Promise<void> {
   const result = await service.action({ action: 'pull' })
   const updatedStatus = await service.status()
   if (result.success || updatedStatus.merging || updatedStatus.conflicts > 0) broadcast('json-vault:changed', '')
+}
+
+function httpSecureStorageAvailable(): boolean {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false
+    // Electron's Linux basic_text fallback does not actually protect data.
+    if (process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())) return false
+    return true
+  } catch {
+    return false
+  }
 }
 
 function readSecret(key: SecretKey): string {
@@ -2848,6 +2960,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     backgroundColor: () => nativeTheme.shouldUseDarkColors ? '#171719' : '#f7f7f8',
     icon: () => app.isPackaged ? undefined : getDevelopmentIconPath(),
     onWindowFocusChanged: updateApplicationWindowActivity,
+    // Checkpoints are never valid for deliberately non-persisted private edits.
+    checkpointsAllowed: () => (store.get('settings') as { privacy?: { privateMode?: boolean } }).privacy?.privateMode !== true,
     materialMode: () => mainWindowMaterial?.mode ?? store.get('settings').appearance.windowMaterial,
     materialDependencies: {
       platform: process.platform,

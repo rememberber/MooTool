@@ -58,14 +58,21 @@ export function PdfPreview({ file, initialState, onStateChange }: { file: File }
   </div>
 }
 
-function PdfPage({ document, page, zoom }: { document: PDFDocumentProxy; page: number; zoom: number }) {
+/** Shared bounded raster viewer; rotation is relative to the original PDF page. */
+export function PdfPage({ document, page, zoom, rotation = 0, fitPage = false, onRendered }: {
+  document: PDFDocumentProxy; page: number; zoom: number; rotation?: number; fitPage?: boolean; onRendered?: (ready: boolean) => void
+}) {
   const { t } = useI18n()
   const container = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const { width, height } = size
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   useEffect(() => {
     const element = container.current!
-    const observer = new ResizeObserver(entries => setWidth(Math.floor(entries[0].contentRect.width)))
+    const observer = new ResizeObserver(entries => {
+      const { width, height } = entries[0].contentRect
+      setSize({ width: Math.floor(width), height: Math.floor(height) })
+    })
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
@@ -80,21 +87,25 @@ function PdfPage({ document, page, zoom }: { document: PDFDocumentProxy; page: n
     canvas.dataset.page = String(page)
     host.replaceChildren(canvas)
     setStatus('loading')
+    onRendered?.(false)
     void document.getPage(page).then(async pdfPage => {
       if (!active) return
-      const base = pdfPage.getViewport({ scale: 1 })
-      const scale = Math.max(.01, (Math.max(100, width - 48) / base.width) * zoom)
-      const viewport = pdfPage.getViewport({ scale })
+      const turned = ((pdfPage.rotate + rotation) % 360 + 360) % 360
+      const base = pdfPage.getViewport({ scale: 1, rotation: turned })
+      const fitWidth = Math.max(100, width - 48) / base.width
+      const fitHeight = Math.max(80, height - 8) / base.height
+      const scale = Math.max(.01, (fitPage ? Math.min(fitWidth, fitHeight) : fitWidth) * zoom)
+      const viewport = pdfPage.getViewport({ scale, rotation: turned })
       // Bound raster memory independently of zoom and unusual PDF page dimensions.
       const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8_000_000 / (viewport.width * viewport.height)), 8192 / viewport.width, 8192 / viewport.height)
       canvas.width = Math.max(1, Math.floor(viewport.width * ratio)); canvas.height = Math.max(1, Math.floor(viewport.height * ratio))
       canvas.style.width = `${viewport.width}px`; canvas.style.height = `${viewport.height}px`
       render = pdfPage.render({ canvas, viewport, transform: [ratio, 0, 0, ratio, 0, 0] })
       await render.promise
-      if (active) { canvas.dataset.rendered = 'true'; setStatus('ready'); pdfPage.cleanup() }
-    }).catch(() => { if (active) setStatus('error') })
+      if (active) { canvas.dataset.rendered = 'true'; setStatus('ready'); onRendered?.(true); pdfPage.cleanup() }
+    }).catch(() => { if (active) { setStatus('error'); onRendered?.(false) } })
     return () => { active = false; render?.cancel(); canvas.remove(); canvas.width = 0; canvas.height = 0 }
-  }, [document, page, width, zoom, t])
+  }, [document, page, width, height, zoom, rotation, fitPage, t, onRendered])
   return <div className="file-preview-pdf-area">
     {status !== 'ready' && <p className="file-preview-pdf-status" role="status">{t(status === 'error' ? 'filePreview.error.pdf' : 'common.loading')}</p>}
     <div className="file-preview-pdf" ref={container} />

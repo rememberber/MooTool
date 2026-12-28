@@ -8,6 +8,7 @@ import { searchTools, toolById, toolGroups, toolRegistry, type ToolDefinition, t
 import type { ToolDestination } from '@/shared/contracts/app'
 import { TextCodeEditor } from '@/shared/components/TextCodeEditor'
 import { useI18n } from '@/shared/i18n/I18nProvider'
+import { CommandWorkflowPanel, useWorkflowTitle } from './CommandWorkflowPanel'
 
 type Result = ({ kind: 'tool'; tool: ToolDefinition; destination?: ToolDestination } | { kind: 'action'; match: ActionMatch }) & { section?: CommandSection | 'tools' | 'favorites' }
 
@@ -18,6 +19,8 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
   onToggleFavorite: (id: ToolId) => Promise<void>
 }) {
   const { t } = useI18n()
+  const workflowTitle = useWorkflowTitle()
+  const [workflowOpen, setWorkflowOpen] = useState(false)
   const open = useAppStore((state) => state.searchOpen)
   const setOpen = useAppStore((state) => state.setSearchOpen)
   const mod = window.mootool.platform === 'darwin' ? '⌘' : 'Ctrl+'
@@ -76,6 +79,7 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
     running.current = false
     setBusy(false)
     setPreview(null)
+    setWorkflowOpen(false)
     setError('')
     setCopied(false)
     setSaved('')
@@ -106,14 +110,15 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
 
   useLayoutEffect(() => {
     if (!open || !focusReady) return
-    if (preview) dialogRef.current?.querySelector<HTMLButtonElement>('[data-command-copy]')?.focus()
+    if (workflowOpen) dialogRef.current?.querySelector<HTMLElement>('.command-workflow input')?.focus()
+    else if (preview) dialogRef.current?.querySelector<HTMLButtonElement>('[data-command-copy]')?.focus()
     else inputRef.current?.focus()
-  }, [open, preview, focusReady])
+  }, [open, preview, focusReady, workflowOpen])
 
   useEffect(() => {
     if (!open || !actionRequest) return
     const action = actionRegistry.find((action) => action.id === actionRequest.actionId)
-    if (action) void choose({ kind: 'action', match: { action } }, true)
+    if (action) { setWorkflowOpen(false); void choose({ kind: 'action', match: { action } }, true) }
   }, [open, actionRequest])
 
   if (!open) return null
@@ -263,7 +268,7 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
   function handleKeyDown(event: KeyboardEvent<HTMLElement>): void {
     if (event.nativeEvent.isComposing) return
     const shortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
-    if (shortcut && event.key.toLowerCase() === 'd' && (selectedTool || selectedActionId)) {
+    if (!workflowOpen && shortcut && event.key.toLowerCase() === 'd' && (selectedTool || selectedActionId)) {
       event.preventDefault()
       if (!event.repeat) void pinSelected()
     } else if (shortcut && preview && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
@@ -272,7 +277,8 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
     } else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      if (preview) back()
+      if (workflowOpen) setWorkflowOpen(false)
+      else if (preview) back()
       else setOpen(false)
     } else if (event.key === 'Tab') {
       const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('input, button:not([disabled]):not([tabindex="-1"]), textarea, .cm-content[tabindex], select:not([disabled])') ?? [])
@@ -300,8 +306,8 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
         aria-label={t('app.search.title')} aria-busy={busy}
         onKeyDown={handleKeyDown} onMouseDown={(event) => event.stopPropagation()}>
         <div className="command-palette__search">
-          {preview ? <button className="icon-ghost" type="button" aria-label={t('app.command.back')} onClick={back}><ArrowLeft size={17} /></button> : <Search size={17} />}
-          {preview ? <strong>{preview.title}</strong> : <input ref={inputRef} value={query}
+          {workflowOpen || preview ? <button className="icon-ghost" type="button" aria-label={t('app.command.back')} onClick={() => workflowOpen ? setWorkflowOpen(false) : back()}><ArrowLeft size={17} /></button> : <Search size={17} />}
+          {workflowOpen ? <strong>{workflowTitle}</strong> : preview ? <strong>{preview.title}</strong> : <input ref={inputRef} value={query}
             placeholder={t('app.search.placeholder')} aria-label={t('app.search.placeholder')}
             role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls={listId}
             aria-activedescendant={results.length ? `${listId}-${selectedIndex}` : undefined}
@@ -316,7 +322,7 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
             }} />}
           <button className="icon-ghost command-palette__close" type="button" aria-label={t('app.search.close')} onClick={() => setOpen(false)}><CircleX size={20} /></button>
         </div>
-        {preview ? <div className="command-palette__preview">
+        {workflowOpen ? <CommandWorkflowPanel workflows={preferences.workflows ?? []} /> : preview ? <div className="command-palette__preview">
           <TextCodeEditor className="command-palette__code" readOnly value={preview.text} ariaLabel={t('app.command.preview')} language={commandOutputFormat(preview.actionId)} />
           <div className="command-palette__preview-actions">
             <span role="status" title={saved}>{copied ? t('app.command.copied') : saved ? t('app.command.saved') : ''}</span>
@@ -350,7 +356,8 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
             </button></Fragment>
           })}
         </div>}
-        {(selectedTool || selectedActionId || preferences.recentActionIds.length > 0) && <div className="command-palette__preferences">
+        {!workflowOpen && <div className="command-palette__preferences">
+          {!preview && <button className="dialog-button" type="button" disabled={busy} onClick={() => setWorkflowOpen(true)}><WandSparkles size={13} />{workflowTitle}</button>}
           {(selectedTool || selectedActionId) && <button className="dialog-button" type="button" aria-pressed={favorite ?? pinned} aria-disabled={preferenceBusy}
             onClick={() => void pinSelected()}><Star size={13} fill={favorite || pinned ? 'currentColor' : 'none'} />
             {selectedTool ? t(favorite ? 'app.nav.unfavorite' : 'app.nav.favorite', { tool: t(selectedTool.titleKey) }) : t(pinned ? 'app.command.unpin' : 'app.command.pin')}
@@ -358,9 +365,9 @@ export function CommandPalette({ onOpenTool, focusReady = true, favorites, onTog
           {preferences.recentActionIds.length > 0 && <button className="dialog-button" type="button"
             onClick={() => void clearRecent()}>{t('app.command.clearRecent')}</button>}
         </div>}
-        {error && <p className="command-palette__error" role="alert">{error}</p>}
+        {!workflowOpen && error && <p className="command-palette__error" role="alert">{error}</p>}
         {preferenceError && <p className="command-palette__error" role="alert">{preferenceError}</p>}
-        <footer className="command-palette__hint" role="status">{busy ? t('common.loading') : t(preview ? 'app.command.previewHint' : 'app.command.hint', { mod })}</footer>
+        <footer className="command-palette__hint" role="status">{workflowOpen ? workflowTitle : busy ? t('common.loading') : t(preview ? 'app.command.previewHint' : 'app.command.hint', { mod })}</footer>
       </section>
     </div>, document.body
   )

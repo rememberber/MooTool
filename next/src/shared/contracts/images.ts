@@ -1,3 +1,6 @@
+export const imageImportLimits = { count: 100, fileBytes: 50 * 1024 * 1024, totalBytes: 200 * 1024 * 1024 } as const
+export const imageImportExtensions = ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'] as const
+
 export type ImageAssetSummary = {
   name: string
   size: number

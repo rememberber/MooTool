@@ -13,13 +13,13 @@ import type { FuncHistoryRecord, HistoryQuery, SaveFuncHistoryInput } from './sr
 import type { SaveTextFileInput, TextFileKind, TextFileResult } from './src/shared/contracts/files'
 import type { ImageAsset, ImageAssetSummary, ImageVectorizeOptions, ImageVectorizeResult, PinnedImage, RenameImageAssetInput, SaveImageAssetInput, ScreenCapture, ScreenCaptureOverlayData, ScreenCaptureRect, ScreenCaptureResult } from './src/shared/contracts/images'
 import type { DigestAlgorithmId, DigestFileResult, ImageFilePayload, SaveBinaryFileInput } from './src/shared/contracts/nativeFiles'
-import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress } from './src/shared/contracts/pdf'
+import type { PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress, PdfOrganizeDocument, PdfOrganizeRequest } from './src/shared/contracts/pdf'
 import type { JsonVaultFile, JsonVaultListInput, JsonVaultNode, MoveJsonVaultEntryInput, RenameJsonVaultEntryInput, SaveJsonVaultFileInput } from './src/shared/contracts/jsonVault'
 import type { RememberVaultFileInput, VaultWorkspace } from './src/shared/contracts/vaultWorkspace'
 import type { CreateQuickNoteInput, MoveQuickNoteEntryInput, QuickNoteAttachment, QuickNoteFile, QuickNoteListInput, QuickNoteNode, RenameQuickNoteEntryInput, SaveQuickNoteInput } from './src/shared/contracts/quickNote'
 import type { VaultGitActionInput, VaultGitActionResult, VaultGitCommit, VaultGitDiffInput, VaultGitDiffResult, VaultGitStatus } from './src/shared/contracts/vaultGit'
 import type { FavoriteFolderRecord, FavoriteKind, FavoriteRecord, RenameFavoriteFolderInput, SaveFavoriteFolderInput, SaveFavoriteInput } from './src/shared/contracts/favorites'
-import type { HttpRequestDraft, HttpRequestHistory, HttpResponseResult, HttpSendInput, SaveTranslationHistoryInput, SaveTranslationWordInput, SavedHttpRequest, TranslationHistory, TranslationInput, TranslationResult, TranslationWord } from './src/shared/contracts/network'
+import type { HttpEnvironment, SaveHttpEnvironmentInput, HttpRequestDraft, HttpRequestHistory, HttpResponseResult, HttpSendInput, SaveTranslationHistoryInput, SaveTranslationWordInput, SavedHttpRequest, TranslationHistory, TranslationInput, TranslationResult, TranslationWord } from './src/shared/contracts/network'
 import type { DeleteEnvironmentVariableInput, EnvironmentSnapshot, EnvironmentVariableInput, HostProfile, HostProfileListInput, LocalAddressSnapshot, NetworkCommandInput, NetworkCommandResult, SaveHostProfileInput, SystemHostsFile, SystemInfoSnapshot } from './src/shared/contracts/system'
 import type { RuntimeExecutionInput, RuntimeExecutionResult, RuntimeOutputEvent } from './src/shared/contracts/runtime'
 import type { BackupExportResult, BackupInfo, BackupKind, BackupLocation } from './src/shared/contracts/backup'
@@ -86,12 +86,15 @@ declare global {
       dockToolWindow: (toolId: Exclude<ToolId, 'mootool'>) => Promise<ToolWindowStatus>
       focusToolWindow: (toolId: Exclude<ToolId, 'mootool'>) => Promise<boolean>
       setToolWindowTitle: (toolId: Exclude<ToolId, 'mootool'>, title: string) => Promise<void>
+      markToolCacheCheckpoint: () => boolean
       getToolDraft: (kind: 'regex' | 'calculator') => Promise<string | null>
-      saveToolDraft: (kind: 'regex' | 'calculator', value: string) => Promise<void>
+      saveToolDraft: (kind: 'regex' | 'calculator', value: string) => Promise<boolean>
       listHistory: (query: HistoryQuery) => Promise<FuncHistoryRecord[]>
       saveHistory: (input: SaveFuncHistoryInput) => Promise<void>
       deleteHistory: (id: number) => Promise<void>
       clearHistory: (funcType: string) => Promise<void>
+      clearPrivateDrafts: () => Promise<void>
+      onPrivateDraftsCleared: (callback: () => void) => () => void
       matchJavaRegex: (input: RegexInput) => Promise<RegexResult>
       cancelJavaRegex: () => Promise<void>
       listFavorites: (kind: FavoriteKind, folderId?: number) => Promise<FavoriteRecord[]>
@@ -102,6 +105,10 @@ declare global {
       createFavoriteFolder: (input: SaveFavoriteFolderInput) => Promise<FavoriteFolderRecord>
       renameFavoriteFolder: (input: RenameFavoriteFolderInput) => Promise<FavoriteFolderRecord>
       deleteFavoriteFolder: (id: number) => Promise<void>
+      getHttpStorageStatus: () => Promise<boolean>
+      listHttpEnvironments: () => Promise<HttpEnvironment[]>
+      saveHttpEnvironment: (input: SaveHttpEnvironmentInput) => Promise<HttpEnvironment>
+      deleteHttpEnvironment: (id: number) => Promise<void>
       listHttpRequests: (keyword?: string) => Promise<SavedHttpRequest[]>
       saveHttpRequest: (request: HttpRequestDraft, response?: HttpResponseResult) => Promise<SavedHttpRequest>
       deleteHttpRequest: (id: number) => Promise<void>
@@ -117,7 +124,7 @@ declare global {
       saveTranslationWord: (input: SaveTranslationWordInput) => Promise<TranslationWord>
       deleteTranslationWord: (id: number) => Promise<void>
       listTranslationHistory: (keyword?: string) => Promise<TranslationHistory[]>
-      saveTranslationHistory: (input: SaveTranslationHistoryInput) => Promise<TranslationHistory>
+      saveTranslationHistory: (input: SaveTranslationHistoryInput) => Promise<TranslationHistory | null>
       deleteTranslationHistory: (id: number) => Promise<void>
       clearTranslationHistory: () => Promise<void>
       listHostProfiles: (input?: HostProfileListInput) => Promise<HostProfile[]>
@@ -165,6 +172,7 @@ declare global {
       closePinnedImage: () => Promise<void>
       zoomPinnedImage: (direction: 1 | -1) => Promise<void>
       importImageAssets: () => Promise<ImageAssetSummary[]>
+      importDroppedImageAssets: (files: File[]) => Promise<ImageAssetSummary[]>
       saveImageAsset: (input: SaveImageAssetInput) => Promise<ImageAssetSummary>
       renameImageAsset: (input: RenameImageAssetInput) => Promise<ImageAssetSummary>
       deleteImageAssets: (names: string[]) => Promise<void>
@@ -176,6 +184,8 @@ declare global {
       actOnPdfOutput: (path: string, action: 'open' | 'reveal') => Promise<void>
       cancelPdfJob: (jobId: string) => Promise<boolean>
       onPdfProgress: (callback: (progress: PdfProgress) => void) => () => void
+      openPdfOrganizer: (jobId: string) => Promise<PdfOrganizeDocument | null>
+      savePdfOrganizer: (request: PdfOrganizeRequest, jobId: string) => Promise<PdfOperationResult | null>
       choosePdfFiles: (jobId?: string) => Promise<PdfFileInfo[]>
       mergePdfFiles: (sources: PdfMergeSource[], jobId?: string) => Promise<PdfOperationResult | null>
       splitPdfFiles: (tasks: PdfSplitTask[], jobId?: string) => Promise<PdfOperationResult>

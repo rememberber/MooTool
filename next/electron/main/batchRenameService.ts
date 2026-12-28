@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { link, lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { normalizeRenameOptions, renameCandidate, renameNameKey, validRenameName, type RenameFile, type RenamePreview, type RenameResult, type RenameRow, type RenameStatus } from '../../src/shared/contracts/batchRename'
+import { assembleRenameCandidate, normalizeRenameOptions, renameCandidate, renameParts, renameNameKey, validRenameName, type RenameFile, type RenamePreview, type RenameResult, type RenameRow, type RenameStatus } from '../../src/shared/contracts/batchRename'
+import { previewRegexStems } from './batchRenameRegex'
 
 type Identity = { dev: string; ino: string; size: string; mtimeNs: string }
 type Move = { source: string; target: string; temporary: string; identity: Identity }
@@ -63,16 +64,23 @@ export class BatchRenameService {
   async preview(owner: number, ids: unknown, input: unknown): Promise<RenamePreview> {
     return this.lock(async () => {
       if ((await this.status()).recoveryRequired) fail('recovery')
+      // Invalidate the prior plan before validating new rules, including a timed-out or malformed regex.
+      for (const [token, plan] of this.plans) if (plan.owner === owner) this.plans.delete(token)
       if (!Array.isArray(ids) || ids.length === 0 || ids.length > 500 || new Set(ids).size !== ids.length) fail('selection')
       const options = normalizeRenameOptions(input)
       const files = ids.map((id) => this.selections.get(owner)?.get(id))
       if (files.some((file) => !file)) fail('selection')
+      const selectedFiles = files as RenameFile[]
+      const nameParts = selectedFiles.map(file => renameParts(file.name, options))
+      const regexStems = options.regex && options.find ? await previewRegexStems(nameParts.map(parts => parts.stem), options) : null
       const rows: RenameRow[] = []
       const moves: Move[] = []
       const targetKeys = new Map<string, RenameRow[]>()
       const identities = new Map<string, RenameRow[]>()
-      for (const [index, file] of (files as RenameFile[]).entries()) {
-        const newName = renameCandidate(file.name, options, index)
+      for (const [index, file] of selectedFiles.entries()) {
+        const newName = regexStems
+          ? assembleRenameCandidate(regexStems[index], nameParts[index].extension, options, index)
+          : renameCandidate(file.name, options, index)
         const row: RenameRow = { ...file, newName, status: newName === file.name ? 'unchanged' : 'ready' }
         rows.push(row)
         const identity = await this.identity(file.path)
@@ -104,10 +112,10 @@ export class BatchRenameService {
     return this.lock(async () => {
       const plan = typeof token === 'string' ? this.plans.get(token) : null
       if (!plan || plan.owner !== owner) fail('preview')
+      this.plans.delete(String(token))
       await this.preflight(plan.moves)
       const previous = await this.readJournal()
       if (previous?.phase === 'pending') fail('recovery')
-      this.plans.delete(String(token))
       const journal: Journal = { version: 1, phase: 'pending', moves: plan.moves, ...(previous ? { previous } : {}) }
       await this.saveJournal(journal)
       try {

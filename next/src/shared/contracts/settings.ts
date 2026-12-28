@@ -1,5 +1,6 @@
 import { normalizeTranslationLanguagePair } from './network'
 import { isToolId, type ToolId } from './app'
+import { normalizeRenamePresets, type RenamePreset } from './batchRename'
 import { isVaultTreeExpandMode, type VaultTreeExpandMode } from '../vaultTreeExpand'
 
 export const appSettingsSchemaVersion = 15
@@ -74,6 +75,10 @@ export type AppSettings = {
   data: {
     directory: string
   }
+  privacy: {
+    privateMode: boolean
+    historyLimit: number
+  }
   vault: {
     quickNotePath: string
     jsonPath: string
@@ -103,6 +108,7 @@ export type AppSettings = {
     translationProvider: 'google' | 'bing' | 'deepl'
     translationSourceLang: string
     translationTargetLang: string
+    batchRenamePresets: RenamePreset[]
   }
   shortcuts: {
     search: string
@@ -176,6 +182,7 @@ export const defaultAppSettings: AppSettings = {
   data: {
     directory: ''
   },
+  privacy: { privateMode: false, historyLimit: 200 },
   vault: {
     quickNotePath: '',
     jsonPath: '',
@@ -209,7 +216,8 @@ export const defaultAppSettings: AppSettings = {
     exportDirectory: '',
     translationProvider: 'google',
     translationSourceLang: 'auto',
-    translationTargetLang: 'zh-CN'
+    translationTargetLang: 'zh-CN',
+    batchRenamePresets: []
   },
   shortcuts: {
     search: 'CommandOrControl+K',
@@ -229,6 +237,7 @@ export function mergeSettings(current: AppSettings, patch: SettingsPatch): AppSe
     editor: { ...current.editor, ...patch.editor },
     network: { ...current.network, ...patch.network },
     data: { ...current.data, ...patch.data },
+    privacy: { ...defaultAppSettings.privacy, ...current.privacy, ...patch.privacy },
     vault: { ...current.vault, ...patch.vault },
     runtime: { ...current.runtime, ...patch.runtime },
     tools: { ...current.tools, ...patch.tools },
@@ -300,6 +309,10 @@ export function normalizeSettings(value: AppSettings): AppSettings {
       requestTimeoutMs: clampNumber(value.network.requestTimeoutMs, 1_000, 120_000, defaultAppSettings.network.requestTimeoutMs),
       translationTimeoutMs: clampNumber(value.network.translationTimeoutMs, 1_000, 120_000, defaultAppSettings.network.translationTimeoutMs)
     },
+    privacy: {
+      privateMode: value.privacy?.privateMode === true,
+      historyLimit: clampNumber(value.privacy?.historyLimit, 1, 1000, defaultAppSettings.privacy.historyLimit)
+    },
     runtime: {
       ...value.runtime,
       drafts: normalizeRuntimeDrafts(value.runtime.drafts),
@@ -332,7 +345,8 @@ export function normalizeSettings(value: AppSettings): AppSettings {
       randomStringLength: clampNumber(value.tools.randomStringLength, 1, 4096, defaultAppSettings.tools.randomStringLength),
       translationProvider: translationProviders.includes(value.tools.translationProvider) ? value.tools.translationProvider : defaultAppSettings.tools.translationProvider,
       translationSourceLang: translationLanguages.sourceLang,
-      translationTargetLang: translationLanguages.targetLang
+      translationTargetLang: translationLanguages.targetLang,
+      batchRenamePresets: normalizeRenamePresets(value.tools.batchRenamePresets)
     }
   }
 }

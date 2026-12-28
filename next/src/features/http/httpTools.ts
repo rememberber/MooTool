@@ -48,12 +48,46 @@ export function parseCurlCommand(command: string): HttpRequestDraft {
 }
 
 export function toCurlCommand(request: HttpRequestDraft): string {
-  const parts = ['curl', '-X', request.method, shellQuote(request.url)]
+  const urlParams = request.params.filter(active).map(item => [item.name, item.value])
+  const query = ['GET', 'HEAD', 'OPTIONS'].includes(request.method)
+  const url = query && urlParams.length ? appendTemplateQuery(request.url, urlParams) : request.url
+  const parts = ['curl', '-X', request.method, shellQuote(url)]
   for (const header of request.headers.filter(active)) parts.push('-H', shellQuote(`${header.name}: ${header.value}`))
   const cookieValue = request.cookies.filter(active).map((item) => `${item.name}=${item.value}`).join('; ')
   if (cookieValue) parts.push('-b', shellQuote(cookieValue))
-  if (request.body) parts.push('--data-raw', shellQuote(request.body))
+  if (!query) {
+    const body = request.body || (urlParams.length ? new URLSearchParams(urlParams).toString() : '')
+    if (body) {
+      if (!request.headers.filter(active).some(header => header.name.toLowerCase() === 'content-type')) {
+        parts.push('-H', shellQuote(`Content-Type: ${request.body ? request.bodyType || 'text/plain' : 'application/x-www-form-urlencoded'}`))
+      }
+      parts.push('--data-raw', shellQuote(body))
+    }
+  }
   return parts.join(' ')
+}
+
+/** Never resolve environment references or expose current request values by default. */
+export function toRedactedCurlCommand(request: HttpRequestDraft): string {
+  const origin = 'https://example.invalid'
+  const marker = '[REDACTED]'
+  return toCurlCommand({
+    ...request,
+    url: `${origin}/${marker}`,
+    params: request.params.filter(active).map((item, index) => ({ ...item, name: `PARAM_${index + 1}`, value: marker })),
+    headers: request.headers.filter(active).map((item, index) => ({ ...item, name: `HEADER_${index + 1}`, value: marker })),
+    cookies: request.cookies.filter(active).map((item, index) => ({ ...item, name: `COOKIE_${index + 1}`, value: marker })),
+    body: request.body ? marker : ''
+  })
+}
+
+function appendTemplateQuery(url: string, params: string[][]): string {
+  // Preserve the draft's template syntax. Only parameter values are encoded.
+  const hashIndex = url.indexOf('#')
+  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url
+  const hash = hashIndex >= 0 ? url.slice(hashIndex) : ''
+  const raw = params.map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&')
+  return `${base}${base.includes('?') ? '&' : '?'}${raw}${hash}`
 }
 
 export function entry(name = '', value = ''): KeyValueEntry {

@@ -2241,10 +2241,11 @@ select:not([multiple]) {
 }
 
 .sidebar-scroll {
-  flex: 1;
+  flex: 1 1 0%;
   min-height: 0;
   margin: 10px -6px 0;
-  padding: 0 6px 18px;
+  padding: 2px 6px 18px;
+  scroll-padding-block: 2px 8px;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: none;
@@ -2257,6 +2258,7 @@ select:not([multiple]) {
 }
 
 .toolbar-spacer {
+  flex: 0 0 auto;
   height: 34px;
 }
 
@@ -2282,7 +2284,7 @@ select:not([multiple]) {
   cursor: pointer;
 }
 
-.icon-ghost:hover {
+.icon-ghost:hover:not(:disabled) {
   background: var(--control-hover);
   color: var(--text-strong);
 }
@@ -2487,8 +2489,11 @@ select:not([multiple]) {
 
 .sidebar-footer {
   display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   margin-top: auto;
 }
 
@@ -2509,6 +2514,7 @@ select:not([multiple]) {
 }
 
 .sidebar-update-ready {
+  flex: 0 0 auto;
   width: 100%;
   margin: 0 0 12px;
 }
@@ -2710,6 +2716,7 @@ select:not([multiple]) {
 
 .app-shell--hide-nav-titles .sidebar-footer {
   justify-content: center;
+  gap: 4px;
 }
 
 .app-shell--hide-nav-titles .sidebar-update-action {
@@ -2723,7 +2730,11 @@ select:not([multiple]) {
 }
 
 .app-shell--hide-nav-titles .footer-controls {
-  display: none;
+  gap: 0;
+}
+
+.app-shell--hide-nav-titles .brand-mark {
+  flex: 0 0 24px;
 }
 
 .app-shell--unified-background .workspace {
@@ -2732,10 +2743,18 @@ select:not([multiple]) {
 
 .brand-mark {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 9px;
   color: var(--text-body);
   font-weight: 600;
+}
+
+.brand-mark > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand-icon {
@@ -3564,7 +3583,7 @@ select:not([multiple]) {
   flex: 0 0 auto;
 }
 
-.toolbar-button:hover {
+.toolbar-button:hover:not(:disabled) {
   background: var(--control);
 }
 
@@ -5224,7 +5243,7 @@ select:not([multiple]) {
   cursor: pointer;
 }
 
-.icon-button:hover {
+.icon-button:hover:not(:disabled) {
   color: var(--text-body);
   background: var(--control-hover);
 }
@@ -5677,12 +5696,14 @@ select:not([multiple]) {
 
 .footer-controls {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 5px;
 }
 
 .language-menu {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: 3px;
   height: 30px;
@@ -7544,7 +7565,7 @@ select:not([multiple]) {
   font-size: 9px;
 }
 
-.icon-button--danger:hover {
+.icon-button--danger:hover:not(:disabled) {
   color: var(--error-text);
   background: var(--error-bg);
 }
@@ -7592,9 +7613,35 @@ select:not([multiple]) {
   max-height: none;
 }
 
+
 .image-canvas .image-placeholder {
-  height: 100%;
+  min-height: 180px;
+  height: auto;
 }
+.image-empty-card {
+  max-width: min(360px, 100%);
+  padding: 25px;
+  background: var(--surface);
+  border: 1px dashed var(--border-control-hover);
+  border-radius: 12px;
+  color: var(--text-body);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.image-empty-card strong { font-size: 14px; }
+.image-empty-card > span { color: var(--text-body); }
+.image-empty-card .dialog-button { display: inline-flex; align-items: center; gap: 6px; }
+.image-canvas-panel--dragging::after {
+  content: '';
+  position: absolute;
+  inset: 6px 6px 46px;
+  border: 2px dashed var(--accent-strong);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+.image-drop-notice { color: var(--text-strong); background: var(--surface); border-radius: 8px; padding: 6px 10px; position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1; pointer-events: none; white-space: nowrap; }
+
 
 .image-zoom-toolbar {
   display: flex;
@@ -10624,7 +10671,7 @@ input:focus-visible,
 textarea:focus-visible,
 [role='button']:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--desktop-control-focus);
+  outline: 2px solid var(--accent-strong);
   outline-offset: 2px;
 }
 
@@ -10658,7 +10705,7 @@ select:not([multiple]):focus {
 
 select:disabled,
 button:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.42;
 }
 

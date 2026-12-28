@@ -6,6 +6,7 @@ import { useToolActivity } from '@/shared/components/ToolActivity'
 import { ToolPageHeader, WorkspaceDragZone } from '@/shared/components/ToolPage'
 import { useFocusOnWindowActivate } from '@/shared/hooks/useFocusOnWindowActivate'
 import { useToolActions } from '@/shared/hooks/useToolActions'
+import { useDurableToolCheckpoint } from '@/shared/hooks/useDurableToolCheckpoint'
 import { useToolDraft } from '@/shared/hooks/useToolDraft'
 import { useI18n } from '@/shared/i18n/I18nProvider'
 import { combination, convertBase, evaluateExpression, gcd, hexFloatToDecimal, lcm, permutation } from './calculatorTools'
@@ -55,7 +56,7 @@ function useExpressionInput(enabled: boolean) {
 export function CalculatorTool() {
   const { t } = useI18n()
   const actions = useToolActions('calculator')
-  const { draft, setField } = useToolDraft('calculator', {
+  const { draft, setField, canReleaseDraft } = useToolDraft('calculator', {
     expression: '2 * (3 + 4)',
     result: '14',
     decimal: '255',
@@ -92,6 +93,7 @@ export function CalculatorTool() {
   const setLog = (value: React.SetStateAction<typeof draft.log>) => setField('log', value)
   const [historyOpen, setHistoryOpen] = useState(false)
   const toolActive = useToolActivity()
+  useDurableToolCheckpoint(toolActive, historyOpen, canReleaseDraft)
   const expressionRef = useExpressionInput(toolActive && !historyOpen)
   const floatBits = draft.floatBits === '64' ? 64 : 32
   const floatByteOrder = draft.floatByteOrder === 'little' ? 'little' : 'big'

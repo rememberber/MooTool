@@ -1,3 +1,5 @@
+import { useDurableToolCheckpoint } from '@/shared/hooks/useDurableToolCheckpoint'
+import { useToolActivity } from '@/shared/components/ToolActivity'
 import { useToolDraft } from '@/shared/hooks/useToolDraft'
 import { History, Play, Star } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -21,13 +23,13 @@ export function RegexTool() {
   const worker = useRef<Worker | null>(null)
   const generation = useRef(0)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const { draft, setField } = useToolDraft('regex', readDraft())
+  const { draft, setField, canReleaseDraft } = useToolDraft('regex', readDraft())
   const { engine, pattern, source, options } = draft
   const setEngine = (value: RegexEngine) => setField('engine', value)
   const setPattern = (value: string) => setField('pattern', value)
   const setSource = (value: string) => setField('source', value)
   const setOptions = (value: React.SetStateAction<RegexOptions>) => setField('options', value)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(true)
   const [limited, setLimited] = useState(false)
   const [selected, setSelected] = useState(-1)
   const actions = useToolActions('regex')
@@ -36,6 +38,8 @@ export function RegexTool() {
   const [error, setError] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [favoritesOpen, setFavoritesOpen] = useState(false)
+  const toolActive = useToolActivity()
+  useDurableToolCheckpoint(toolActive, busy || historyOpen || favoritesOpen || selected !== -1 || tab !== 'test', canReleaseDraft)
 
   const decorations = useMemo(() => matches.filter(match => match.value.length).map(match => ({ from: match.index, to: match.index + match.value.length, type: 'mark' as const, className: 'regex-match-highlight' })), [matches])
 
@@ -78,7 +82,7 @@ export function RegexTool() {
   }
 
   useEffect(() => {
-    setMatches([]); setSelected(-1); setError(''); setLimited(false)
+    setBusy(true); setMatches([]); setSelected(-1); setError(''); setLimited(false)
     debounceTimer.current = setTimeout(() => { void run(false) }, 300)
     return () => {
       clearTimeout(debounceTimer.current); generation.current++; worker.current?.terminate()

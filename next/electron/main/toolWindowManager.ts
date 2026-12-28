@@ -13,6 +13,7 @@ import type {
   ToolWorkspaceBounds,
   WindowState
 } from '../../src/shared/contracts/app'
+import { residentToolIds, selectIdleToolEvictions, toolCacheSweepMs, type ToolCacheProbeResult } from '../../src/shared/contracts/toolViewCache'
 import { WindowMaterialController, type MaterialDependencies } from './windowMaterial'
 import { windowChromeOptions, trackWindowChrome } from './windowChrome'
 import type { WindowMaterial } from '../../src/shared/contracts/settings'
@@ -34,6 +35,11 @@ type ToolViewRecord = {
   material: WindowMaterialController | null
   solidRequested: boolean
   saveTimer?: NodeJS.Timeout
+  idleSince: number
+  protected: boolean
+  checkpointed?: boolean
+  cacheProbe?: { token: number; sentAt: number }
+  lastCacheProbe?: number
 }
 
 type ToolWindowManagerOptions = {
@@ -47,6 +53,7 @@ type ToolWindowManagerOptions = {
   backgroundColor: () => string
   icon: () => string | undefined
   onWindowFocusChanged: () => void
+  checkpointsAllowed?: () => boolean
   materialMode: () => WindowMaterial
   materialDependencies: MaterialDependencies
 }
@@ -61,15 +68,28 @@ export class ToolWindowManager {
   private activeToolId: ToolId = 'mootool'
   private workspaceBounds: ToolWorkspaceBounds | null = null
   private quitting = false
+  private cacheToken = 0
+  private readonly cacheSweep?: NodeJS.Timeout
 
-  constructor(private readonly options: ToolWindowManagerOptions) {}
+  constructor(private readonly options: ToolWindowManagerOptions) {
+    if (options.enabled) {
+      this.cacheSweep = setInterval(() => this.collectIdleViews(), toolCacheSweepMs)
+      this.cacheSweep.unref()
+    }
+  }
 
   activate(toolId: ToolId, destination?: ToolDestination): ToolWindowSnapshot {
+    const previous = this.records.get(this.activeToolId as DetachableToolId)
+    if (previous && previous.toolId !== toolId) previous.idleSince = Date.now()
     this.activeToolId = toolId
     if (this.options.enabled && toolId !== 'mootool') {
       const record = this.getOrCreate(toolId)
+      record.idleSince = Date.now()
+      this.cancelCacheProbe(record)
       if (record.failed) this.reload(toolId)
       if (destination) {
+        // Explicit navigation changes renderer-only selection state.
+        record.protected = true
         record.navigation = { destination, sequence: (record.navigation?.sequence ?? 0) + 1 }
         if (record.window) this.focus(toolId)
       }
@@ -77,6 +97,7 @@ export class ToolWindowManager {
     this.syncMainHost()
     this.focusActiveView()
     this.notify()
+    this.collectIdleViews()
     return this.snapshot()
   }
 
@@ -104,6 +125,7 @@ export class ToolWindowManager {
   detach(toolId: DetachableToolId): ToolWindowStatus {
     if (!this.options.enabled) throw new Error('Tool windows are disabled')
     const record = this.getOrCreate(toolId)
+    this.cancelCacheProbe(record)
     if (record.window && !record.window.isDestroyed()) {
       record.window.show()
       record.window.focus()
@@ -186,10 +208,12 @@ export class ToolWindowManager {
     }
     record.window = null
     record.host = 'none'
+    record.idleSince = Date.now()
     if (window && !window.isDestroyed()) window.destroy()
     this.syncMainHost()
     this.sendActivity(record)
     this.notify()
+    this.collectIdleViews()
     return this.status(record)
   }
 
@@ -210,8 +234,10 @@ export class ToolWindowManager {
   }
 
   getStatus(toolId: DetachableToolId): ToolWindowStatus {
-    if (!this.options.enabled) return { toolId, detached: false, ready: false }
-    return this.status(this.getOrCreate(toolId))
+    const record = this.records.get(toolId)
+    // Reading state must not revive an evicted renderer; activation and
+    // detaching are the sole ways to create it.
+    return this.options.enabled && record ? this.status(record) : { toolId, detached: false, ready: false }
   }
 
   snapshot(): ToolWindowSnapshot {
@@ -251,6 +277,13 @@ export class ToolWindowManager {
 
   sendToAll(channel: string, payload: unknown): void {
     for (const record of this.records.values()) {
+      // Data delivered from global shortcuts may update the renderer after an
+      // eviction probe was sent. Protect the owning view before delivery.
+      if ((channel === 'images:capture-saved' && record.toolId === 'image')
+        || (channel === 'screen-color:picked' && record.toolId === 'colorBoard')) {
+        record.protected = true
+        this.cancelCacheProbe(record)
+      }
       if (!record.view.webContents.isDestroyed()) record.view.webContents.send(channel, payload)
     }
   }
@@ -264,6 +297,7 @@ export class ToolWindowManager {
 
   dispose(): void {
     this.quitting = true
+    clearInterval(this.cacheSweep)
     for (const record of this.records.values()) {
       clearTimeout(record.saveTimer)
       this.saveWindowState(record)
@@ -273,6 +307,82 @@ export class ToolWindowManager {
       if (!record.view.webContents.isDestroyed()) record.view.webContents.close()
     }
     this.records.clear()
+  }
+
+  /** Renderer trust boundary: the sender must own the view. A dirty guard is
+   * sticky for the session; the manager never tries to save unknown draft data. */
+  protectCacheView(sender: WebContents): void {
+    const record = [...this.records.values()].find(item => item.view.webContents === sender)
+    if (!record) return
+    record.protected = true
+    record.checkpointed = false
+    this.cancelCacheProbe(record)
+    this.collectIdleViews()
+  }
+
+  allowDurableCacheView(sender: WebContents): void {
+    const record = [...this.records.values()].find(item => item.view.webContents === sender)
+    if (!record || (record.toolId !== 'calculator' && record.toolId !== 'regex')
+        || record.host !== 'none' || record.window || this.activeToolId === record.toolId
+        || this.options.checkpointsAllowed?.() === false) return
+    record.protected = false
+    record.checkpointed = true
+    this.collectIdleViews()
+  }
+
+  resolveCacheProbe(sender: WebContents, token: number, result: ToolCacheProbeResult): void {
+    const record = [...this.records.values()].find(item => item.view.webContents === sender)
+    if (!record || record.cacheProbe?.token !== token) return
+    const valid = Date.now() - record.cacheProbe.sentAt <= 10_000
+    if (result === 'protected') record.protected = true
+    if (result !== 'clean' || !valid || !this.canEvict(record)) {
+      this.cancelCacheProbe(record)
+      return
+    }
+    // Clean reply means the preload has frozen all subsequent IPC invokes;
+    // don't unfreeze before destroying the invisible renderer.
+    record.cacheProbe = undefined
+    // Nothing can start new work from the invisible, unmodified renderer
+    // without reactivation or a guarded IPC call. Still preserve the record
+    // until a fresh, sender-bound acknowledgement permits destruction.
+    this.records.delete(record.toolId)
+    record.view.webContents.close()
+    this.notify()
+    this.collectIdleViews()
+  }
+
+  private cancelCacheProbe(record: ToolViewRecord): void {
+    const probe = record.cacheProbe
+    record.cacheProbe = undefined
+    if (probe && record.ready && !record.view.webContents.isDestroyed()) {
+      record.view.webContents.send('tool-window:cache-cancelled', probe.token)
+    }
+  }
+
+  private canEvict(record: ToolViewRecord): boolean {
+    return !this.quitting && (!record.checkpointed || this.options.checkpointsAllowed?.() !== false) && record.ready && !record.failed && !record.protected
+      && !residentToolIds.has(record.toolId) && record.toolId !== this.activeToolId
+      && record.host === 'none' && !record.window && !record.view.webContents.isDestroyed()
+  }
+
+  private collectIdleViews(): void {
+    if (this.quitting || !this.options.enabled) return
+    const now = Date.now()
+    const eligible = [...this.records.values()].filter(record => this.canEvict(record))
+    // Recheck busy or unresponsive renderers later. A timed-out probe can never
+    // authorize destruction; the next request uses a new token.
+    for (const record of eligible) {
+      if (record.cacheProbe && now - record.cacheProbe.sentAt > 10_000) this.cancelCacheProbe(record)
+    }
+    const candidates = selectIdleToolEvictions(eligible, now)
+    for (const toolId of candidates) {
+      const record = this.records.get(toolId as DetachableToolId)
+      if (!record || record.cacheProbe || (record.lastCacheProbe !== undefined && now - record.lastCacheProbe < 5_000)) continue
+      const token = ++this.cacheToken
+      record.cacheProbe = { token, sentAt: now }
+      record.lastCacheProbe = now
+      record.view.webContents.send('tool-window:cache-probe', token)
+    }
   }
 
   private getOrCreate(toolId: DetachableToolId): ToolViewRecord {
@@ -298,7 +408,9 @@ export class ToolWindowManager {
       loadRevision: 0,
       title: `MooTool — ${toolId}`,
       material: null,
-      solidRequested: false
+      solidRequested: false,
+      idleSince: Date.now(),
+      protected: false
     }
     this.records.set(toolId, record)
     view.setBackgroundColor(this.options.backgroundColor())
@@ -310,10 +422,12 @@ export class ToolWindowManager {
       this.sendActivity(record)
       this.notify()
       if (record.toolId === this.activeToolId) this.focusActiveView()
+      this.collectIdleViews()
     })
     view.webContents.on('render-process-gone', () => {
-      if (this.quitting) return
+      if (this.quitting || this.records.get(toolId) !== record || record.view.webContents.isDestroyed()) return
       record.ready = false
+      this.cancelCacheProbe(record)
       record.failed = true
       record.crashes = record.crashes.filter(time => Date.now() - time < 30_000)
       record.crashes.push(Date.now())
@@ -337,6 +451,7 @@ export class ToolWindowManager {
   private load(record: ToolViewRecord): void {
     if (this.quitting || record.view.webContents.isDestroyed()) return
     const revision = ++record.loadRevision
+    this.cancelCacheProbe(record)
     record.ready = false
     record.failed = false
     this.notify()
@@ -404,8 +519,10 @@ export class ToolWindowManager {
     record.material = null
     if (record.view.webContents.isDestroyed()) return
     record.view.setBackgroundColor(this.options.backgroundColor())
-    record.view.webContents.send('window:material-changed', 'solid')
-    record.view.webContents.send('window:fullscreen-changed', false)
+    if (record.ready) {
+      record.view.webContents.send('window:material-changed', 'solid')
+      record.view.webContents.send('window:fullscreen-changed', false)
+    }
   }
 
   private status(record: ToolViewRecord): ToolWindowStatus {
@@ -424,14 +541,14 @@ export class ToolWindowManager {
       mainWindow.webContents.send('tool-window:snapshot-changed', this.snapshot())
     }
     for (const record of this.records.values()) {
-      if (!record.view.webContents.isDestroyed()) {
+      if (record.ready && !record.view.webContents.isDestroyed()) {
         record.view.webContents.send('tool-window:state-changed', this.status(record))
       }
     }
   }
 
   private sendActivity(record: ToolViewRecord): void {
-    if (record.view.webContents.isDestroyed()) return
+    if (!record.ready || record.view.webContents.isDestroyed()) return
     const active = Boolean(record.window) || (record.host === 'main' && record.toolId === this.activeToolId)
     record.view.webContents.send('tool-window:activity-changed', active)
   }

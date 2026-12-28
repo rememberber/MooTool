@@ -1,3 +1,4 @@
+import { invokeToolIpc, markToolCacheCheckpoint } from './toolCacheGuard'
 import type { WindowMaterialStatus } from '../../src/shared/contracts/windowMaterial'
 import type { GlobalShortcutStatus } from '../../src/shared/contracts/shortcuts'
 import type { RenameFile, RenameOptions, RenamePreview, RenameResult, RenameStatus } from '../../src/shared/contracts/batchRename'
@@ -5,7 +6,7 @@ import type { ClipboardTextSnapshot, CommandResultImport, ImportCommandResultInp
 import type { OcrStatus, OcrRequest, OcrResult } from '../../src/shared/contracts/ocr'
 import type { ComponentState } from '../../src/shared/contracts/optionalComponent'
 import type { RegexInput, RegexResult } from '../../src/shared/contracts/regex'
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer as electronIpcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type {
   AppNavigationEvent,
   MessageDialogOptions,
@@ -30,13 +31,21 @@ import type { RememberVaultFileInput, VaultWorkspace } from '../../src/shared/co
 import type { CreateQuickNoteInput, MoveQuickNoteEntryInput, QuickNoteAttachment, QuickNoteFile, QuickNoteListInput, QuickNoteNode, RenameQuickNoteEntryInput, SaveQuickNoteInput } from '../../src/shared/contracts/quickNote'
 import type { VaultGitActionInput, VaultGitActionResult, VaultGitCommit, VaultGitDiffInput, VaultGitDiffResult, VaultGitStatus } from '../../src/shared/contracts/vaultGit'
 import type { FavoriteFolderRecord, FavoriteKind, FavoriteRecord, RenameFavoriteFolderInput, SaveFavoriteFolderInput, SaveFavoriteInput } from '../../src/shared/contracts/favorites'
-import type { HttpRequestDraft, HttpRequestHistory, HttpResponseResult, HttpSendInput, SaveTranslationHistoryInput, SaveTranslationWordInput, SavedHttpRequest, TranslationHistory, TranslationInput, TranslationResult, TranslationWord } from '../../src/shared/contracts/network'
+import type { HttpEnvironment, SaveHttpEnvironmentInput, HttpRequestDraft, HttpRequestHistory, HttpResponseResult, HttpSendInput, SaveTranslationHistoryInput, SaveTranslationWordInput, SavedHttpRequest, TranslationHistory, TranslationInput, TranslationResult, TranslationWord } from '../../src/shared/contracts/network'
 import type { DeleteEnvironmentVariableInput, EnvironmentSnapshot, EnvironmentVariableInput, HostProfile, HostProfileListInput, LocalAddressSnapshot, NetworkCommandInput, NetworkCommandResult, SaveHostProfileInput, SystemHostsFile, SystemInfoSnapshot } from '../../src/shared/contracts/system'
 import type { RuntimeExecutionInput, RuntimeExecutionResult, RuntimeOutputEvent } from '../../src/shared/contracts/runtime'
 import type { BackupExportResult, BackupInfo, BackupKind, BackupLocation } from '../../src/shared/contracts/backup'
 import type { LegacyMigrationInput, LegacyMigrationPreview, LegacyMigrationResult } from '../../src/shared/contracts/migration'
 import type { UpdateCheckEvent, UpdateCheckResult, UpdateDownloadState } from '../../src/shared/contracts/update'
 import type { AiClient, AiConnectionResult, AiDataAccess, AiDataAccessRequest, AiInstallPreview, AiInstallRequest, AiInstallResult, AiIntegrationStatus } from '../../src/shared/contracts/aiIntegration'
+
+// Track every tool IPC operation, including future additions to the bridge.
+const ipcRenderer = {
+  invoke: invokeToolIpc,
+  send: electronIpcRenderer.send.bind(electronIpcRenderer),
+  on: electronIpcRenderer.on.bind(electronIpcRenderer),
+  removeListener: electronIpcRenderer.removeListener.bind(electronIpcRenderer)
+}
 
 contextBridge.exposeInMainWorld('mootool', {
   getAiIntegrationStatus: (client: AiClient): Promise<AiIntegrationStatus> => ipcRenderer.invoke('ai-integration:status', client),
@@ -95,12 +104,19 @@ contextBridge.exposeInMainWorld('mootool', {
   dockToolWindow: (toolId: Exclude<ToolId, 'mootool'>): Promise<ToolWindowStatus> => ipcRenderer.invoke('tool-window:dock', toolId),
   focusToolWindow: (toolId: Exclude<ToolId, 'mootool'>): Promise<boolean> => ipcRenderer.invoke('tool-window:focus', toolId),
   setToolWindowTitle: (toolId: Exclude<ToolId, 'mootool'>, title: string): Promise<void> => ipcRenderer.invoke('tool-window:set-title', toolId, title),
+  markToolCacheCheckpoint,
   getToolDraft: (kind: 'regex' | 'calculator'): Promise<string | null> => ipcRenderer.invoke('draft:get', kind),
-  saveToolDraft: (kind: 'regex' | 'calculator', value: string): Promise<void> => ipcRenderer.invoke('draft:save', kind, value),
+  saveToolDraft: (kind: 'regex' | 'calculator', value: string): Promise<boolean> => ipcRenderer.invoke('draft:save', kind, value),
   listHistory: (query: HistoryQuery): Promise<FuncHistoryRecord[]> => ipcRenderer.invoke('history:list', query),
   saveHistory: (input: SaveFuncHistoryInput): Promise<void> => ipcRenderer.invoke('history:save', input),
   deleteHistory: (id: number): Promise<void> => ipcRenderer.invoke('history:delete', id),
   clearHistory: (funcType: string): Promise<void> => ipcRenderer.invoke('history:clear', funcType),
+  clearPrivateDrafts: (): Promise<void> => ipcRenderer.invoke('privacy:clear-drafts'),
+  onPrivateDraftsCleared: (callback: () => void): (() => void) => {
+    const listener = () => callback()
+    ipcRenderer.on('privacy:drafts-cleared', listener)
+    return () => ipcRenderer.removeListener('privacy:drafts-cleared', listener)
+  },
   matchJavaRegex: (input: RegexInput): Promise<RegexResult> => ipcRenderer.invoke('regex:match', input),
   cancelJavaRegex: (): Promise<void> => ipcRenderer.invoke('regex:cancel'),
   listFavorites: (kind: FavoriteKind, folderId?: number): Promise<FavoriteRecord[]> => ipcRenderer.invoke('favorite:list', kind, folderId),
@@ -111,6 +127,10 @@ contextBridge.exposeInMainWorld('mootool', {
   createFavoriteFolder: (input: SaveFavoriteFolderInput): Promise<FavoriteFolderRecord> => ipcRenderer.invoke('favorite-folder:create', input),
   renameFavoriteFolder: (input: RenameFavoriteFolderInput): Promise<FavoriteFolderRecord> => ipcRenderer.invoke('favorite-folder:rename', input),
   deleteFavoriteFolder: (id: number): Promise<void> => ipcRenderer.invoke('favorite-folder:delete', id),
+  getHttpStorageStatus: (): Promise<boolean> => ipcRenderer.invoke('http:storage-status'),
+  listHttpEnvironments: (): Promise<HttpEnvironment[]> => ipcRenderer.invoke('http:environment-list'),
+  saveHttpEnvironment: (input: SaveHttpEnvironmentInput): Promise<HttpEnvironment> => ipcRenderer.invoke('http:environment-save', input),
+  deleteHttpEnvironment: (id: number): Promise<void> => ipcRenderer.invoke('http:environment-delete', id),
   listHttpRequests: (keyword?: string): Promise<SavedHttpRequest[]> => ipcRenderer.invoke('http:list', keyword),
   saveHttpRequest: (request: HttpRequestDraft, response?: HttpResponseResult): Promise<SavedHttpRequest> => ipcRenderer.invoke('http:save', request, response),
   deleteHttpRequest: (id: number): Promise<void> => ipcRenderer.invoke('http:delete', id),
@@ -126,7 +146,7 @@ contextBridge.exposeInMainWorld('mootool', {
   saveTranslationWord: (input: SaveTranslationWordInput): Promise<TranslationWord> => ipcRenderer.invoke('translation:words-save', input),
   deleteTranslationWord: (id: number): Promise<void> => ipcRenderer.invoke('translation:words-delete', id),
   listTranslationHistory: (keyword?: string): Promise<TranslationHistory[]> => ipcRenderer.invoke('translation:history-list', keyword),
-  saveTranslationHistory: (input: SaveTranslationHistoryInput): Promise<TranslationHistory> => ipcRenderer.invoke('translation:history-save', input),
+  saveTranslationHistory: (input: SaveTranslationHistoryInput): Promise<TranslationHistory | null> => ipcRenderer.invoke('translation:history-save', input),
   deleteTranslationHistory: (id: number): Promise<void> => ipcRenderer.invoke('translation:history-delete', id),
   clearTranslationHistory: (): Promise<void> => ipcRenderer.invoke('translation:history-clear'),
   listHostProfiles: (input?: HostProfileListInput): Promise<HostProfile[]> => ipcRenderer.invoke('host:list', input),
@@ -174,6 +194,14 @@ contextBridge.exposeInMainWorld('mootool', {
   closePinnedImage: (): Promise<void> => ipcRenderer.invoke('pinned-image:close'),
   zoomPinnedImage: (direction: 1 | -1): Promise<void> => ipcRenderer.invoke('pinned-image:zoom', direction),
   importImageAssets: (): Promise<ImageAssetSummary[]> => ipcRenderer.invoke('images:import'),
+  // Only the OS-backed File objects provided by a drop or file input can
+  // reveal a native path. Do not expose an arbitrary renderer path API.
+  importDroppedImageAssets: (files: File[]): Promise<ImageAssetSummary[]> => {
+    if (!Array.isArray(files) || files.length < 1 || files.length > 100) return Promise.reject(new Error('Invalid image drop'))
+    const paths = files.map(file => webUtils.getPathForFile(file))
+    if (paths.some(path => !path)) return Promise.reject(new Error('Select local image files'))
+    return ipcRenderer.invoke('images:import-dropped', paths)
+  },
   saveImageAsset: (input: SaveImageAssetInput): Promise<ImageAssetSummary> => ipcRenderer.invoke('images:save', input),
   renameImageAsset: (input: RenameImageAssetInput): Promise<ImageAssetSummary> => ipcRenderer.invoke('images:rename', input),
   deleteImageAssets: (names: string[]): Promise<void> => ipcRenderer.invoke('images:delete', names),
@@ -185,6 +213,8 @@ contextBridge.exposeInMainWorld('mootool', {
   actOnPdfOutput: (path: string, action: 'open' | 'reveal'): Promise<void> => ipcRenderer.invoke('pdf:output-action', path, action),
   cancelPdfJob: (jobId: string): Promise<boolean> => ipcRenderer.invoke('pdf:cancel', jobId),
   onPdfProgress: (callback: (progress: PdfProgress) => void) => subscribe('pdf:progress', callback),
+  openPdfOrganizer: (jobId: string): Promise<import('../../src/shared/contracts/pdf').PdfOrganizeDocument | null> => ipcRenderer.invoke('pdf:organize-open', jobId),
+  savePdfOrganizer: (request: import('../../src/shared/contracts/pdf').PdfOrganizeRequest, jobId: string): Promise<PdfOperationResult | null> => ipcRenderer.invoke('pdf:organize-save', request, jobId),
   choosePdfFiles: (jobId?: string): Promise<PdfFileInfo[]> => ipcRenderer.invoke('pdf:choose-files', jobId),
   mergePdfFiles: (sources: PdfMergeSource[], jobId?: string): Promise<PdfOperationResult | null> => ipcRenderer.invoke('pdf:merge', sources, jobId),
   splitPdfFiles: (tasks: PdfSplitTask[], jobId?: string): Promise<PdfOperationResult> => ipcRenderer.invoke('pdf:split', tasks, jobId),

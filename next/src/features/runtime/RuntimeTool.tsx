@@ -1,3 +1,4 @@
+import { usePrivateDraftPersistence } from '@/shared/hooks/usePrivateDraftPersistence'
 import { CheckCircle2, CircleAlert, Eraser, FolderOpen, History, LoaderCircle, Play, Settings, SlidersHorizontal, Square, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HistoryDialog } from '@/features/history/HistoryDialog'
@@ -106,13 +107,10 @@ export function RuntimeTool() {
     void detectRuntimes()
   }, [])
 
-  useEffect(() => {
-    if (sameRuntimePersistence(settings.runtime.drafts, state.codes) && sameRuntimePersistence(settings.runtime.options, state.runOptions)) return
-    const timer = window.setTimeout(() => {
-      void updateSettings({ runtime: { drafts: state.codes, options: state.runOptions } })
-    }, 500)
-    return () => window.clearTimeout(timer)
-  }, [settings.runtime.drafts, settings.runtime.options, state.codes, state.runOptions, updateSettings])
+  usePrivateDraftPersistence({ drafts: state.codes, options: state.runOptions }, (value) => {
+    if (sameRuntimePersistence(settings.runtime.drafts, value.drafts) && sameRuntimePersistence(settings.runtime.options, value.options)) return
+    void updateSettings({ runtime: value }).catch(() => undefined)
+  }, 500)
 
   useEffect(() => window.mootool.onRuntimeOutput((event) => {
     if (event.requestId !== requestIdRef.current) return
@@ -171,7 +169,7 @@ export function RuntimeTool() {
       stdoutRef.current = result.stdout
       stderrRef.current = result.stderr
       update({ running: false, requestId: '', stdout: result.stdout, stderr: result.stderr, result })
-      await window.mootool.saveHistory({
+      if (!settings.privacy.privateMode) await window.mootool.saveHistory({
         funcType: `runtime-${runtime}`,
         summary: `${runtimeDisplayName(runtime)} · ${result.exitCode ?? '-'}`,
         inputText: code,

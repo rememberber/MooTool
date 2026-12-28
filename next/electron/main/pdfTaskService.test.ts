@@ -42,6 +42,18 @@ describe('PDF background task lifecycle', () => {
     expect((await readdir(directory)).some(name => name.endsWith('.tmp'))).toBe(false)
   })
 
+  it('publishes an organized copy exclusively, never replacing a destination alias or existing file', async () => {
+    const outputPath = join(directory, 'output.pdf')
+    const task = { kind: 'organize' as const, source: { path: 'source.pdf', digest: 'x', pageCount: 2 }, pages: [{ page: 1, rotation: 0 as const }], outputPath }
+    await writeFile(outputPath, 'existing PDF')
+    await expect(service.run(1, 'exists', () => {}, job => job.execute(task))).rejects.toMatchObject({ code: 'EEXIST' })
+    expect(await readFile(outputPath, 'utf8')).toBe('existing PDF')
+    expect((await readdir(directory)).some(name => name.endsWith('.tmp'))).toBe(false)
+    await rm(outputPath)
+    await expect(service.run(1, 'new', () => {}, job => job.execute(task))).resolves.toMatchObject({ outputs: [outputPath] })
+    expect(await readFile(outputPath, 'utf8')).toBe('new PDF')
+  })
+
   it('cancels CPU work, cleans staging and preserves existing destination files', async () => {
     const outputPath = join(directory, 'output.pdf')
     await writeFile(outputPath, 'existing PDF')

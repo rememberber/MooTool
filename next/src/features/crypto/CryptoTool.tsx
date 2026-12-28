@@ -1,3 +1,4 @@
+import '@/shared/styles/privacy.css'
 import { SendToolText } from '@/shared/components/SendToolText'
 import { ArrowLeft, ArrowRight, Copy, FileSearch, KeyRound, Play, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useLayoutEffect, useState } from 'react'
@@ -92,7 +93,6 @@ export function CryptoTool() {
     runSafely(() => {
       const output = symmetricEncrypt(symAlgorithm, symPlain, symKey)
       setSymCipher(output)
-      void actions.saveHistory(`${symAlgorithm} ${t('crypto.encrypt')}`, symPlain, output, 'symmetric|encrypt')
     })
   }
 
@@ -100,7 +100,6 @@ export function CryptoTool() {
     runSafely(() => {
       const output = symmetricDecrypt(symAlgorithm, symCipher, symKey, legacyAes)
       setSymPlain(output)
-      void actions.saveHistory(`${symAlgorithm} ${t('crypto.decrypt')}`, symCipher, output, 'symmetric|decrypt')
     })
   }
 
@@ -121,7 +120,6 @@ export function CryptoTool() {
     runSafely(() => {
       const output = asymmetricEncrypt(asymAlgorithm, asymPlain, publicKey)
       setAsymCipher(output)
-      void actions.saveHistory(`${asymAlgorithm} ${t('crypto.publicEncrypt')}`, asymPlain, output, 'asymmetric|publicEncrypt')
     })
   }
 
@@ -129,7 +127,6 @@ export function CryptoTool() {
     runSafely(() => {
       const output = asymmetricDecrypt(asymAlgorithm, asymCipher, privateKey)
       setAsymPlain(output)
-      void actions.saveHistory(`${asymAlgorithm} ${t('crypto.privateDecrypt')}`, asymCipher, output, 'asymmetric|privateDecrypt')
     })
   }
 
@@ -138,7 +135,6 @@ export function CryptoTool() {
       if (asymAlgorithm !== 'RSA') throw new Error(t('crypto.rsaOnly'))
       const output = privateEncrypt(asymPlain, privateKey)
       setAsymCipher(output)
-      void actions.saveHistory(`RSA ${t('crypto.privateEncrypt')}`, asymPlain, output, 'asymmetric|privateEncrypt')
     })
   }
 
@@ -147,7 +143,6 @@ export function CryptoTool() {
       if (asymAlgorithm !== 'RSA') throw new Error(t('crypto.rsaOnly'))
       const output = publicDecrypt(asymCipher, publicKey)
       setAsymPlain(output)
-      void actions.saveHistory(`RSA ${t('crypto.publicDecrypt')}`, asymCipher, output, 'asymmetric|publicDecrypt')
     })
   }
 
@@ -155,7 +150,6 @@ export function CryptoTool() {
     runSafely(() => {
       const output = signContent(asymAlgorithm, asymPlain, privateKey, publicKey)
       setAsymCipher(output)
-      void actions.saveHistory(`${asymAlgorithm} ${t('crypto.sign')}`, asymPlain, output, 'asymmetric|sign')
     })
   }
 
@@ -171,7 +165,6 @@ export function CryptoTool() {
       const output = digestText(digestAlgorithm, digestInput)
       setDigestOutput(output)
       setDigestFileName('')
-      void actions.saveHistory(`${digestAlgorithm} ${t('crypto.digest')}`, digestInput, output, 'digest|text')
     })
   }
 
@@ -189,7 +182,6 @@ export function CryptoTool() {
     runSafely(() => {
       const output = encodeBase(baseAlgorithm, basePlain)
       setBaseCipher(output)
-      void actions.saveHistory(`${baseAlgorithm} ${t('crypto.encode')}`, basePlain, output, 'base|encode')
     })
   }
 
@@ -197,7 +189,6 @@ export function CryptoTool() {
     runSafely(() => {
       const output = decodeBase(baseAlgorithm, baseCipher)
       setBasePlain(output)
-      void actions.saveHistory(`${baseAlgorithm} ${t('crypto.decode')}`, baseCipher, output, 'base|decode')
     })
   }
 
@@ -208,7 +199,7 @@ export function CryptoTool() {
       else if (kind === 'digits') setDigits(output)
       else if (kind === 'string') setRandomText(output)
       else setPassword(output)
-      void actions.saveHistory(t(`crypto.random.${kind}` as 'crypto.random.uuid'), kind === 'uuid' ? '' : String(randomLength), output, `random|${kind}`)
+      if (kind === 'uuid') void actions.saveHistory(t('crypto.random.uuid'), '', output, 'random|uuid')
       if (settings.tools.randomStringLength !== randomLength) void updateSettings({ tools: { randomStringLength: randomLength } })
     })
   }
@@ -235,6 +226,7 @@ export function CryptoTool() {
   return (
     <section className="tool-page p4-tool">
       <ToolPageHeader title={t('crypto.title')} />
+      <p className="privacy-hint">{t('privacy.crypto.noHistory')}</p>
       <div className="local-tool-shell crypto-workspace">
         <ToolTabs tabs={[
           { id: 'symmetric', label: t('crypto.tab.symmetric') },
