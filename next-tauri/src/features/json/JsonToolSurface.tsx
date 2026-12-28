@@ -582,7 +582,13 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
     : validation.kind === 'error' ? jsonErrorText(validation.cause, t)
     : t(validation.kind === 'pending' ? 'validation.pending' : 'validation.idle')
 
+  // A page load alone is not a ready JSON session. On a cold launch the
+  // persisted workspace/active document can still be restoring asynchronously.
+  // Publish the first digest only after its editor has hydrated; subsequent
+  // genuine edits still replace that digest immediately.
+  const sessionReady = settingsReady && vault !== undefined && readyVaultRoot === vault.rootPath
   useEffect(() => {
+    if (!sessionReady) return
     revision.current += 1
     void toolWebviewApis.json.report({
       sessionId: sessionId.current,
@@ -592,7 +598,7 @@ export function JsonToolSurface({ active = true }: { active?: boolean }) {
     }).then(() => setReportError('')).catch((cause: unknown) => {
       setReportError(errorMessage(cause, 'json.session.report'))
     })
-  }, [session.digest, sessionSummary])
+  }, [session.digest, sessionSummary, sessionReady])
 
   function replaceDocument(content: string, message: JsonNotice, source: 'edit' | 'disk' = 'edit'): void {
     taskController.current?.abort()

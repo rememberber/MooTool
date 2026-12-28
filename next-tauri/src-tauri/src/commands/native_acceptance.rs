@@ -3401,12 +3401,28 @@ fn elapsed_since_epoch_ms(started_at_ms: u128) -> Option<u128> {
 async fn exercise_isolation(app: &AppHandle) -> Result<String, String> {
     let state = app.state::<ToolWebviewManager>();
     let bounds = acceptance_bounds();
+    // The cross-tool invariant must cover a genuinely restored, nonempty
+    // document, not an empty editor that happened to report before hydration.
+    let seed = r#"{"isolation":"seeded JSON workspace","count":17}"#;
+    let (root, path) = app
+        .state::<VaultRepository>()
+        .import_document("isolation-seed", seed)?;
+    app.state::<crate::repositories::settings::SettingsRepository>()
+        .active_files
+        .remember(VaultKind::Json, &root, &path);
     for tool_id in [ManagedToolId::Calculator, ManagedToolId::Json] {
         open_tool_webview_owned(app, state.inner(), tool_id, bounds)
             .map_err(|error| error.to_string())?;
     }
     let calculator = wait_for_session(state.inner(), ManagedToolId::Calculator).await?;
     let json = wait_for_session(state.inner(), ManagedToolId::Json).await?;
+    let digest: serde_json::Value = serde_json::from_str(&json.state_digest)
+        .map_err(|_| "isolation JSON digest was not valid")?;
+    require(
+        digest["contentLength"].as_u64() == Some(seed.len() as u64)
+            && digest["contentHash"].as_str() == Some(content_fingerprint(seed).as_str()),
+        "JSON session was reported before its seeded workspace document was restored",
+    )?;
     require(
         calculator.session_id != json.session_id,
         "calculator and JSON shared a session ID",
