@@ -2769,6 +2769,75 @@
               "size": 109600812
             }
           ]
+        },
+        {
+          "version": "1.5.1",
+          "title": "MooTool Next Electron 1.5.1",
+          "notes": "## English\n\n> Product: MooTool Next Electron. Installs and updates independently from Java Classic and Tauri.\n\n- Move Private mode from the sidebar into **Settings → Data & Backup → Privacy & automatic records**.\n- Private mode remains off by default for new profiles. Existing preferences are retained.\n- Explain which automatic history and draft writes pause, which explicit saves and files remain unaffected, and how to clear older records. Private mode is neither encryption nor network anonymity.\n- Add isolated native regression coverage for the setting location, persistence, fail-closed automatic writes, HTTP history, and compact layout. Update the English, Chinese and Japanese documentation.\n\n## 中文\n\n> 产品线：MooTool Next Electron，与 Java Classic、Tauri 独立安装和更新。\n\n- 将私密模式从侧栏移至 **设置 → 数据与备份 → 隐私与自动记录**。\n- 新用户的私密模式仍默认关闭；保留老用户的既有设置。\n- 详细说明暂停的自动历史与草稿记录、仍然有效的显式保存和文件操作，以及如何清除旧记录。私密模式不等于文件加密或网络匿名。\n- 补充设置入口、持久化、自动记录安全保护、HTTP 历史与紧凑布局的独立原生测试，并更新中英日文档。\n\n## 日本語\n\n> 製品ライン：MooTool Next Electron。Java Classic 版・Tauri 版とは独立してインストールと更新を行います。\n\n- サイドバーのプライベートモードを **設定 → データとバックアップ → プライバシーと自動記録** に移動。\n- 新しいプロファイルでは既定でオフのままです。既存の設定は保持します。\n- 停止する自動履歴・一時下書き、影響を受けない明示保存・ファイル操作、過去の記録の削除方法を説明します。暗号化やネットワーク匿名化ではありません。\n- 設定の場所、設定の保持、失敗時の自動記録停止、HTTP 履歴、コンパクト画面を隔離した環境で検証し、3言語の文書を更新しました。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.5.1",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.5.1-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-mac-arm64.dmg",
+              "sha512": "6VODBZ8/t/eUkH5CrVsaj22AaM7g7XlZhQYbRyMsj7YfOozfTca6vG9npXfyRd3s8/iEcoS3VFA0UcRwx5nNqw==",
+              "size": 134597281
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.5.1-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-mac-x64.dmg",
+              "sha512": "TtDrTy6GQ9ZSu8FAh03Um8Mil0Ed0zf38WDlRwWKpdHnFOayUmD27fVNMnSdoe8jmixRpqfcZraEQjRn+X37oQ==",
+              "size": 139340416
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.5.1-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-win-x64-setup.exe",
+              "sha512": "O1CKa6NIRbiMveYffl2NPLdWIv8LkeC6dnctuo4Z2LbESKmO2519SSqjWcG4hx/iADjIZ29MQfd3g8kePcyy2A==",
+              "size": 109468989
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "portable",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.5.1-win-x64-portable.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-win-x64-portable.exe",
+              "sha512": "VMSX/kQZxsGIal9bj4zqZX+m2brKdzco8lA+vDhjdxQPywXjtgtMQ8xzQJ2slQ78Xq0q3lrIDuCJG/9i4s5uBA==",
+              "size": 109280044
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.5.1-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-linux-x64.AppImage",
+              "sha512": "5GVO+RKLJRBR9DXMxXNkhMSJ52BD/HxLCtx+GFeauj697Lj6ifqCWnQQsBU2bULvTVAKrheBuXVdiA1aJ4aJeA==",
+              "size": 142756713
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.5.1-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.5.1/MooTool-Next-Electron-1.5.1-linux-x64.deb",
+              "sha512": "MTmdkLDd8vcdSYqmvJwsSLZp9IzKXFK9Z08FcLoZ3AndasDFhKoq+cNIqjOOeuu0gx8XUAwrMQBVziZIhp04Zg==",
+              "size": 109606412
+            }
+          ]
         }
       ]
     },
