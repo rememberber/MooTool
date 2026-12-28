@@ -39,6 +39,8 @@ test('HTTP folders, environment credentials, and redacted/private history use an
       })
     })
     const page = await app.firstWindow()
+    await page.locator('.tool-button').first().waitFor()
+    await page.evaluate(() => window.mootool.updateSettings({ general: { autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true, language: 'zh-CN' } }))
     await page.locator('.tool-button').filter({ hasText: 'HTTP 请求' }).click()
     await page.getByRole('button', { name: '配置环境' }).click()
     const envDialog = page.getByRole('dialog', { name: '配置环境' })

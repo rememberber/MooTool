@@ -13,7 +13,7 @@ test.beforeEach(async () => {
     env: { ...process.env, NODE_ENV: 'test', MOOTOOL_TOOL_VIEWS: '0' } })
   page = await app.firstWindow()
   await page.locator('.tool-button').first().waitFor()
-  await page.evaluate(() => window.mootool.updateSettings({ general: { autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true } }))
+  await page.evaluate(() => window.mootool.updateSettings({ general: { autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true, language: 'zh-CN' } }))
 })
 test.afterEach(async () => { await app?.close(); await rm(directory, { recursive: true, force: true }) })
 

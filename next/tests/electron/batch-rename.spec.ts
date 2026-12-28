@@ -13,6 +13,8 @@ async function launch(native = false): Promise<void> {
   app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], cwd: process.cwd(), env: { ...process.env, NODE_ENV: 'test', MOOTOOL_TOOL_VIEWS: native ? '1' : '0' } })
   page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
+  await page.locator('.tool-button').first().waitFor()
+  await page.evaluate(() => window.mootool.updateSettings({ general: { autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true, language: 'zh-CN' } }))
   await app.evaluate(({ dialog }, files) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files })
   }, paths)

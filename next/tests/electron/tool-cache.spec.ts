@@ -17,7 +17,7 @@ test('retains JSON and notes, retires unused native tools, and preserves a draft
     const page = await app.firstWindow()
     await page.locator('.tool-button').first().waitFor()
     await page.evaluate(() => window.mootool.updateSettings({ general: {
-      autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true
+      autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true, language: 'zh-CN'
     } }))
     const inventory = () => app!.evaluate(({ webContents }) => webContents.getAllWebContents().flatMap(contents => {
       if (!contents.getURL()) return []

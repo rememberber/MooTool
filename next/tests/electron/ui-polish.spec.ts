@@ -16,7 +16,7 @@ test.beforeEach(async () => {
   page = await app.firstWindow()
   await page.locator('.tool-button').first().waitFor()
   await page.evaluate(() => window.mootool.updateSettings({
-    general: { autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true }
+    general: { autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true, language: 'zh-CN' }
   }))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1080, 720))
 })

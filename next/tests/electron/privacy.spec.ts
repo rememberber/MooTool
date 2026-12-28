@@ -13,6 +13,8 @@ test('private mode skips automatic history and draft writes; environment reveal 
   })
   try {
     const page = await app.firstWindow()
+    await page.locator('.tool-button').first().waitFor()
+    await page.evaluate(() => window.mootool.updateSettings({ general: { autoCheckUpdates: false, autoDownloadUpdates: false, legacyMigrationHintDismissed: true, language: 'zh-CN' } }))
     const toggle = page.locator('.sidebar-private-toggle')
     await expect(toggle).toBeVisible()
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
