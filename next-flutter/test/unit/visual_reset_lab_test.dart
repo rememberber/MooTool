@@ -104,6 +104,12 @@ void main() {
     await tester.tap(find.byTooltip('开启磨砂质感'));
     await tester.pumpAndSettle();
     expect(find.byType(BackdropFilter), findsWidgets);
+    final formatPill = find.ancestor(
+      of: find.text('格式化'),
+      matching: find
+          .byWidgetPredicate((w) => w is Material && w.shape is StadiumBorder),
+    );
+    expect(formatPill, findsWidgets);
     await tester.enterText(find.byType(TextField), '{"x":1}');
     await tester.tap(find.text('格式化'));
     await tester.pumpAndSettle();

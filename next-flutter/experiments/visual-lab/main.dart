@@ -34,11 +34,10 @@ class FieldLab extends StatefulWidget {
 }
 
 class _FieldLabState extends State<FieldLab> {
-  // The tactile styling is shared across Field/Focus. The control silhouettes
-  // are softer than the work surface, without turning every tab into a pill.
+  // HeroUI-inspired semantic shape scale. Action buttons and navigation
+  // pills are true stadiums at any height; fields and surfaces stay distinct.
   static const _controlRadius = 12.0;
-  static const _primaryRadius = 16.0;
-  static const _tabRadius = 12.0;
+  static const _pillShape = StadiumBorder();
   static const _surfaceRadius = 16.0;
   static const _dialogRadius = 24.0;
   static const _cardRadius = 16.0;
@@ -513,15 +512,15 @@ class _FieldLabState extends State<FieldLab> {
           bool active, VoidCallback action) =>
       InkWell(
           onTap: action,
-          borderRadius: BorderRadius.circular(_tabRadius),
+          customBorder: _pillShape,
           child: AnimatedContainer(
               duration: motion(context),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
+              decoration: ShapeDecoration(
                   color: active ? panel : Colors.transparent,
-                  borderRadius: BorderRadius.circular(_tabRadius),
-                  border:
-                      Border.all(color: active ? line : Colors.transparent)),
+                  shape: StadiumBorder(
+                      side: BorderSide(
+                          color: active ? line : Colors.transparent))),
               child: Row(children: [
                 Icon(icon, size: 17, color: active ? accent : muted),
                 const SizedBox(width: 8),
@@ -534,12 +533,11 @@ class _FieldLabState extends State<FieldLab> {
           VoidCallback action) =>
       InkWell(
           onTap: action,
-          borderRadius: BorderRadius.circular(_tabRadius),
+          customBorder: _pillShape,
           child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-              decoration: BoxDecoration(
-                  color: active ? line : Colors.transparent,
-                  borderRadius: BorderRadius.circular(_tabRadius)),
+              decoration: ShapeDecoration(
+                  color: active ? line : Colors.transparent, shape: _pillShape),
               child: Text(label,
                   style: text(11,
                       weight: FontWeight.w600,
@@ -709,14 +707,13 @@ class _FieldLabState extends State<FieldLab> {
 
   Widget _key(String label, IconData icon, VoidCallback action) => Material(
       color: keyColor,
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(_primaryRadius)),
+      shape: _pillShape,
       child: InkWell(
           onTap: action,
           hoverColor: Colors.white.withValues(alpha: .19),
           focusColor: Colors.white.withValues(alpha: .26),
           highlightColor: Colors.black.withValues(alpha: .11),
-          borderRadius: BorderRadius.circular(_primaryRadius),
+          customBorder: _pillShape,
           child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -732,15 +729,14 @@ class _FieldLabState extends State<FieldLab> {
           ? Color.alphaBlend(fg.withValues(alpha: dark ? .065 : .045), canvas)
               .withValues(alpha: .86)
           : Color.alphaBlend(fg.withValues(alpha: dark ? .065 : .045), canvas),
-      shape: RoundedRectangleBorder(
-          side: BorderSide(color: line.withValues(alpha: .75)),
-          borderRadius: BorderRadius.circular(_controlRadius)),
+      shape:
+          StadiumBorder(side: BorderSide(color: line.withValues(alpha: .75))),
       child: InkWell(
           onTap: fn,
           hoverColor: fg.withValues(alpha: .08),
           focusColor: accent.withValues(alpha: .14),
           highlightColor: fg.withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(_controlRadius),
+          customBorder: _pillShape,
           child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(mainAxisSize: MainAxisSize.min, children: [

@@ -32,3 +32,9 @@ Bob requested softer controls, subtle frosted and translucent surfaces, then exp
 Analyze clean, widget regression for 3 widths, 2 concepts, 2 theme modes, rounding, texture/frost switches, tool selection and JSON formatting/error passed. macOS ARM debug build and independent ad-hoc signed `com.rememberber.mootool.next.flutter.visual-lab.frost` preview opened active at 1920×987. [Actual light Focus screenshot](evidence/frost/focus-light-desktop.png), [dark Field widget](evidence/frost/A-dark-1440.png), [frosted tool deck widget](evidence/frost/deck-light-1440.png), [compact light Focus widget](evidence/frost/B-light-760.png).
 
 Still an isolated design experiment. No product version bump or push.
+
+## Capsule option — 23:00 user feedback
+
+Bob requested actual pill-shaped controls, not merely a larger fixed radius. All primary, secondary and tool/mode tabs now use Flutter's real StadiumBorder, sharing paint, tap/ink outline and adaptive semicircular ends. Editor and card geometry remain distinct 16px surfaces, search field 12px, overlay 24px. Existing local frost and botanical/gridded texture toggles remain. The widget test explicitly verifies that the Format action uses a StadiumBorder, in addition to existing layout, theme and keyboard checks. Analyze clean, actual ARM debug package & ad-hoc verification, active 1920×988 desktop. [Desktop](evidence/capsule/field-dark-desktop.png) · [light Focus](evidence/capsule/B-light-1440.png) · [deck](evidence/capsule/deck-light-1440.png).
+
+The user also chose HeroUI as the default reference when unsure how to design Flutter UI from now on. See the [long-term product design reference](../../docs/FLUTTER-REDESIGN-ROADMAP.md#视觉系统). This is an original Flutter implementation, not a React/Tailwind dependency. Capsule remains an experiment awaiting aesthetic feedback.

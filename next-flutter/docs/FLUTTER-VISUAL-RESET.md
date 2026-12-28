@@ -41,3 +41,7 @@ The user liked the revised experiment more and requested a quiet literary atmosp
 ### HeroUI direction (22:42–22:47)
 
 Bob requested more rounded controls and frosted/translucent material, citing HeroUI's official site. Adapt the [HeroUI design system](https://heroui.com/react/DESIGN.md) to Flutter's native rendering: related 12/16/24 radii, subtle surfaces and emphasis, restrained shadow, clipped blur only on chrome/modal, high-relative-opacity working surface. Preserve the MooTool accent and original plant/butterfly line art. Angular panels move to 16px rounded geometry, dialog to 24px. Both material and texture can be independently hidden. [Actual desktop preview and tests](../experiments/visual-lab/README.md).
+
+### Capsule and standing visual reference (23:00–23:01)
+
+Bob requested actual capsule-shaped controls, and established HeroUI as the preferred design reference whenever Flutter UI decisions are unclear. Primary/secondary actions and navigation selections use StadiumBorder (true semicircular endcaps at any height); fields/panels/dialogs retain layered round shapes. The [roadmap visual section](FLUTTER-REDESIGN-ROADMAP.md#视觉系统) records the ongoing project-specific design direction. Native Flutter implementation, user feedback and functional/accessibility requirements take precedence.
