@@ -34,6 +34,3 @@ Name: "{autodesktop}\MooTool Next Flutter"; Filename: "{app}\MooToolNextFlutter.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
-
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}"
