@@ -43,6 +43,7 @@ Future<void> main(List<String> args) async {
   final paths = AppPaths.resolve(override: launch.dataDir);
   final controller = AppController(paths,
       guardSingleWriter: true,
+      automaticUpdateChecks: launch.dataDir == null,
       updateTrialMode: trial != null,
       credentialStore: Platform.isMacOS && launch.dataDir == null
           ? MacCredentialStore()

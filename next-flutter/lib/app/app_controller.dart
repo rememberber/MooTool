@@ -216,6 +216,7 @@ class AppController extends ChangeNotifier {
       CredentialStore? credentialStore,
       TranslationClient? translationClient,
       this.guardSingleWriter = false,
+      this.automaticUpdateChecks = false,
       this.updateTrialMode = false})
       : translationClient = translationClient ?? TranslationClient(),
         credentials = credentialStore ?? UnavailableCredentialStore(),
@@ -279,6 +280,10 @@ class AppController extends ChangeNotifier {
   String toast = '';
   String? storeError;
   final bool guardSingleWriter;
+
+  /// Only the normal installed app launch opts in. Isolated previews and
+  /// directly constructed controllers must not access the real update feed.
+  final bool automaticUpdateChecks;
   bool updateTrialMode;
   String? _trialPreviousTool;
   WorkspaceLock? _workspaceLock;
@@ -515,6 +520,7 @@ class AppController extends ChangeNotifier {
     }
     await applyDesktopPolicy(launch: launch);
     if (launch &&
+        automaticUpdateChecks &&
         settings.autoCheckUpdates &&
         updateService.trustedChannelConfigured) {
       unawaited(checkForUpdates(quiet: true));

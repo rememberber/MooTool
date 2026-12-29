@@ -36,12 +36,15 @@ const EMBEDDED: &str = "mootool-flutter-pdf-helper";
 const COPIED: &str = "flutter-installer-helper";
 const MARKER: &str = "handoff.json";
 const MAX_HELPER: u64 = 64 * 1024 * 1024;
-fn trusted() -> Result<(), String> {
-    if manifest::configured() {
+fn require_trust(configured: bool) -> Result<(), String> {
+    if configured {
         Ok(())
     } else {
         Err("Independent Flutter update trust root is not configured".into())
     }
+}
+fn trusted() -> Result<(), String> {
+    require_trust(manifest::configured())
 }
 fn home() -> Result<PathBuf, String> {
     let p = PathBuf::from(std::env::var_os("HOME").ok_or("Missing user home")?);
@@ -649,10 +652,17 @@ pub fn maintenance_main() -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
-    fn empty_production_root_disables_all_commands() {
-        assert!(prepare_main().is_err());
-        assert!(handoff_main().is_err());
-        assert!(trial_probe_main().is_err());
-        assert!(maintenance_main().is_err());
+    fn trust_gate_fails_closed_without_inspecting_actual_profile() {
+        assert!(require_trust(false).is_err());
+        assert!(require_trust(true).is_ok());
+        assert_eq!(trusted().is_ok(), manifest::configured());
+        // Only empty-root commands may be invoked here: when configured
+        // they would enter real installation/profile discovery.
+        if !manifest::configured() {
+            assert!(prepare_main().is_err());
+            assert!(handoff_main().is_err());
+            assert!(trial_probe_main().is_err());
+            assert!(maintenance_main().is_err());
+        }
     }
 }

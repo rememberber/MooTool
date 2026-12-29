@@ -2,6 +2,7 @@ name: Next Flutter candidate checks
 
 on:
   push:
+    branches: [master]
     paths:
       - 'next-flutter/**'
       - '.github/workflows/next-flutter-build.yml'
@@ -77,6 +78,13 @@ jobs:
           cargo clippy --manifest-path native/pdf-helper/Cargo.toml --release --locked --all-targets -- -D warnings
           cargo test --manifest-path native/pdf-helper/Cargo.toml --release --locked
           cargo build --manifest-path native/pdf-helper/Cargo.toml --release --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Independent signing contract (synthetic)
+        run: |
+          python3 scripts/test-collect-release-candidate.py
+          MOOTOOL_FLUTTER_TEST_NODE_SIGNER=1 node --test scripts/test-sign-release.mjs
       - name: Flutter unit and widget suite
         run: |
           if [ "$RUNNER_OS" = Windows ]; then

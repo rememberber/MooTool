@@ -15,9 +15,10 @@ import 'semver.dart';
 import 'update_models.dart';
 import 'update_service.dart';
 
-/// Experimental product: no production signing root has been provisioned.
-/// Only a separately approved independent Flutter root can enable networking.
-const flutterUpdateRootHex = '';
+/// Independent owner-authorized Flutter Ed25519 public trust root.
+/// The private signing key is never bundled, committed or used by CI.
+const flutterUpdateRootHex =
+    'bd6efe3039332b987431f891363fad99bfe8bd4717c1edb27dd58fb4a3218d0c';
 const flutterSignedFeed =
     'https://github.com/rememberber/MooTool/releases/download/next-flutter-updater/signed-release.json';
 const _releaseBase = 'https://github.com/rememberber/MooTool/releases/';

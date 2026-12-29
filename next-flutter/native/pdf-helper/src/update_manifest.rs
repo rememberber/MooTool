@@ -13,7 +13,7 @@ use std::{
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
-const ROOT_HEX: &str = "";
+const ROOT_HEX: &str = "bd6efe3039332b987431f891363fad99bfe8bd4717c1edb27dd58fb4a3218d0c";
 const PRODUCT: &str = "next-flutter";
 const META: usize = 64 * 1024;
 const MAX_ASSET: u64 = 256 * 1024 * 1024;
@@ -54,8 +54,8 @@ pub fn compiled_version() -> Result<&'static str, String> {
     Version::parse(v)?;
     Ok(v)
 }
-fn key() -> Result<[u8; 32], String> {
-    let raw = hex::decode(ROOT_HEX).map_err(|_| "Invalid independent trust root")?;
+fn decode_root(root: &str) -> Result<[u8; 32], String> {
+    let raw = hex::decode(root).map_err(|_| "Invalid independent trust root")?;
     let key: [u8; 32] = raw
         .try_into()
         .map_err(|_| "Independent Flutter trust root is not configured")?;
@@ -63,6 +63,9 @@ fn key() -> Result<[u8; 32], String> {
         return Err("Independent Flutter trust root is not configured".into());
     }
     Ok(key)
+}
+fn key() -> Result<[u8; 32], String> {
+    decode_root(ROOT_HEX)
 }
 pub fn configured() -> bool {
     key().is_ok() && host().is_ok()
@@ -293,7 +296,7 @@ pub fn verify_before_ack(raw: &[u8], new_version: &str) -> Result<Verified, Stri
     Ok(v)
 }
 pub fn verify_compiled(raw: &[u8], profile: &Path) -> Result<Verified, String> {
-    // Gate before inspecting any private profile. Production root is empty.
+    // Gate before inspecting any private profile; a missing root fails closed.
     let key = key()?;
     let (platform, arch) = host()?;
     verify(
@@ -407,8 +410,66 @@ mod tests {
         let mut envelope: serde_json::Value = serde_json::from_slice(&raw).unwrap();
         envelope["signature"] = serde_json::Value::String("00".repeat(64));
         assert!(attempt(&serde_json::to_vec(&envelope).unwrap(), &key, time, None).is_err());
-        assert!(!configured());
-        assert!(verify_compiled(&raw, Path::new("/must-not-read")).is_err());
+        assert!(decode_root("").is_err());
+        assert!(decode_root(&"00".repeat(32)).is_err());
+        assert!(decode_root("not-a-key").is_err());
+        assert_eq!(configured(), super::key().is_ok() && host().is_ok());
+        if let Ok(compiled) = super::key() {
+            assert_ne!(compiled, key);
+            assert!(attempt(&raw, &compiled, time, None).is_err());
+        }
+    }
+    #[test]
+    #[ignore = "explicit synthetic Node signer fixture only"]
+    fn actual_flutter_node_signer_verifies_all_platforms() {
+        use sha2::{Digest, Sha512};
+        let root = std::path::PathBuf::from(
+            std::env::var_os("MOOTOOL_FLUTTER_SIGN_FIXTURE_DIR").expect("fixture"),
+        );
+        assert_eq!(
+            fs::read(root.join("fixture-marker")).unwrap(),
+            b"Flutter synthetic signer fixture"
+        );
+        let public: [u8; 32] = hex::decode(fs::read_to_string(root.join("public.hex")).unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let raw = fs::read(root.join("signed-release.json")).unwrap();
+        for (p, a) in [
+            ("darwin", "arm64"),
+            ("darwin", "x64"),
+            ("win32", "x64"),
+            ("linux", "x64"),
+        ] {
+            let v = verify(
+                &raw,
+                &public,
+                p,
+                a,
+                Version::parse("0.5.0").unwrap(),
+                None,
+                1_700_000_001,
+            )
+            .unwrap();
+            assert_eq!(v.version(), "0.6.0");
+            let bytes = fs::read(root.join(v.name())).unwrap();
+            assert_eq!(v.size(), bytes.len() as u64);
+            assert_eq!(v.digest_hex(), hex::encode(Sha512::digest(bytes)));
+        }
+        let mut bad: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        bad["signature"] = serde_json::Value::String("00".repeat(64));
+        assert!(
+            verify(
+                &serde_json::to_vec(&bad).unwrap(),
+                &public,
+                "darwin",
+                "arm64",
+                Version::parse("0.5.0").unwrap(),
+                None,
+                1_700_000_001
+            )
+            .is_err()
+        );
     }
     #[test]
     fn strict_duplicate_signed_fields_rejected() {

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mootool_next_flutter/app/app_paths.dart';
+import 'package:mootool_next_flutter/app/app_controller.dart';
 import 'package:mootool_next_flutter/app/settings.dart';
 import 'package:mootool_next_flutter/core/update/signed_update_service.dart';
 import 'package:mootool_next_flutter/core/update/update_service.dart';
@@ -13,7 +14,54 @@ import 'package:mootool_next_flutter/core/update/update_downloader.dart';
 
 Uint8List bytes(String hex) => Uint8List.fromList(List.generate(hex.length ~/ 2,
     (i) => int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16)));
+
+class _RecordingUpdateService extends UpdateService {
+  int calls = 0;
+  final started = Completer<void>();
+  @override
+  bool get trustedChannelConfigured => true;
+  @override
+  Future<UpdateCheckResult> check(String version) async {
+    calls++;
+    if (!started.isCompleted) started.complete();
+    return UpdateCheckResult(
+        status: UpdateCheckStatus.latest,
+        productId: 'next-flutter',
+        productName: 'MooTool Next Flutter',
+        currentVersion: version,
+        latestVersion: version,
+        releaseUrl: '',
+        releaseNotes: '',
+        platform: 'darwin',
+        architecture: 'arm64',
+        checkedAt: DateTime.now());
+  }
+}
+
 void main() {
+  test('only explicit ordinary installed launch opts into automatic checks',
+      () async {
+    final isolated =
+        await Directory.systemTemp.createTemp('flutter-update-isolated-');
+    final ordinary =
+        await Directory.systemTemp.createTemp('flutter-update-ordinary-');
+    addTearDown(() => isolated.delete(recursive: true));
+    addTearDown(() => ordinary.delete(recursive: true));
+    final isolatedService = _RecordingUpdateService();
+    final preview =
+        AppController(AppPaths(isolated), updateService: isolatedService);
+    addTearDown(preview.dispose);
+    await preview.load();
+    expect(isolatedService.calls, 0);
+    final ordinaryService = _RecordingUpdateService();
+    final normal = AppController(AppPaths(ordinary),
+        updateService: ordinaryService, automaticUpdateChecks: true);
+    addTearDown(normal.dispose);
+    await normal.load();
+    await ordinaryService.started.future.timeout(const Duration(seconds: 2));
+    expect(ordinaryService.calls, 1);
+  });
+
   test('real bundled Rust verifier accepts RFC8032 vector and rejects tamper',
       () async {
     final helper = Platform.environment['MOOTOOL_FLUTTER_PDF_TEST_HELPER'];
@@ -87,8 +135,21 @@ void main() {
     signed['version'] = '0.4.0';
     await expectLater(service.check('0.3.0'), throwsFormatException);
     final production = SignedUpdateService(paths);
-    expect(production.trustedChannelConfigured, false);
-    await expectLater(production.check('0.5.0'), throwsFormatException);
+    expect(
+        production.trustedChannelConfigured,
+        RegExp(r'^[0-9a-f]{64}$').hasMatch(flutterUpdateRootHex) &&
+            flutterUpdateRootHex != '00' * 32);
+    for (final invalidRoot in ['', '00' * 32, 'invalid']) {
+      final disabled = SignedUpdateService.forTesting(paths,
+          rootHex: invalidRoot,
+          identity: const UpdateClientIdentity(
+              platform: 'darwin', architecture: 'arm64'),
+          fetcher: (_) async => throw StateError('must not fetch'),
+          verifier: (_, __, ___) async => throw StateError('must not verify'),
+          now: () => now);
+      expect(disabled.trustedChannelConfigured, false);
+      await expectLater(disabled.check('0.5.0'), throwsFormatException);
+    }
     expect(AppSettings().autoCheckUpdates && AppSettings().autoDownloadUpdates,
         true);
     expect(
