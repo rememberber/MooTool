@@ -1,7 +1,7 @@
 //! Local acceptance only. Compiled solely with the explicit benchmark feature;
 //! the candidate must be launched with an existing, isolated synthetic root.
 use super::*;
-use std::{fs, io, path::Path};
+use std::{fs, io};
 
 struct NativeBench {
     app: Moo,
@@ -86,7 +86,14 @@ pub fn run_native_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or_default();
-    if parent.parent() != Some(Path::new("/private/tmp"))
+    // On macOS our local controlled fixtures explicitly live in /private/tmp.
+    // Hosted Windows/Linux use only the platform's canonical temporary root.
+    let temporary = if cfg!(target_os = "macos") {
+        fs::canonicalize("/tmp")?
+    } else {
+        fs::canonicalize(std::env::temp_dir())?
+    };
+    if parent.parent() != Some(temporary.as_path())
         || !base.starts_with("mootool-cpui-native-perf.")
         || fs::read(parent.join("fixture-marker"))? != b"synthetic CPUI benchmark only"
         || !profile.is_dir()

@@ -1,6 +1,6 @@
-#[cfg(all(target_os = "macos", feature = "native-benchmark"))]
+#[cfg(feature = "native-benchmark")]
 mod benchmark;
-#[cfg(all(target_os = "macos", feature = "native-benchmark"))]
+#[cfg(feature = "native-benchmark")]
 pub use benchmark::run_native_benchmark;
 mod developer_ui;
 mod file_ui;
