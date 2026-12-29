@@ -2907,6 +2907,75 @@
               "size": 109631368
             }
           ]
+        },
+        {
+          "version": "1.6.1",
+          "title": "MooTool Next Electron 1.6.1",
+          "notes": "## English\n\n> Product: MooTool Next Electron. Installs and updates independently from Java Classic and Tauri.\n\n- Restore Quick Note line numbers to regular font weight, consistent with note body text, in light and dark themes and docked or detached editors.\n- Keep Markdown syntax emphasis, preview typography, JSON Workbench and other editor styles unchanged.\n- Run PDF compression in an isolated, cancellable utility process so cancellation releases resources and permits a retry without publishing partial output.\n- Retry idle-tool retirement checks without evicting dirty, busy, pinned or detached editors.\n\n## 中文\n\n> 产品线：MooTool Next Electron，与 Java Classic、Tauri 独立安装和更新。\n\n- 随手记行号恢复正常字重，与正文一致，适用于深浅主题及内嵌、独立窗口。\n- 保留 Markdown 语法强调、预览排版、JSON 工作台及其他编辑器原有样式。\n- PDF 压缩改用独立可取消进程，取消后释放资源并允许重试，不输出不完整的文件。\n- 优化闲置工具回收重试，保留未保存、忙碌、固定及独立窗口的编辑器。\n\n## 日本語\n\n> 製品ライン：MooTool Next Electron。Java Classic 版・Tauri 版とは独立してインストールと更新を行います。\n\n- クイックノートの行番号を本文と同じ標準の太さに戻しました。ライト・ダークテーマ、埋め込み・独立ウィンドウに対応します。\n- Markdown の強調表示とプレビュー、JSON ワークベンチ、その他のエディターのスタイルは変更していません。\n- PDF 圧縮を独立したキャンセル可能なプロセスで実行し、不完全な出力を公開せずリソースを解放して再試行できるようにしました。\n- アイドルツールの解放確認を再試行するよう改善し、未保存・処理中・固定・独立ウィンドウのエディターを維持します。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.1",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.6.1-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-mac-arm64.dmg",
+              "sha512": "caprnCwVrEnsUvoH9DRWWIuC6V0Z3zoaKDJ36FvaL9Cs9nOmbwwz1Og+QgGZuKValc3Ff6DUK8esUgFS58JtgQ==",
+              "size": 134564645
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.6.1-mac-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-mac-x64.dmg",
+              "sha512": "rB79VsOTnJ12wO7FIBWGse/rkhvhyr7wttcRCVNYtV3VmsLMdD2o6xOjQlRiV+ZHbhHCVwucujuFR6qhOpubZA==",
+              "size": 139382442
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "nsis",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.6.1-win-x64-setup.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-win-x64-setup.exe",
+              "sha512": "FbxFRt3L9sSFpsOa66l+7aynSAmYhEYi6Gwx4PNSPvoIl7XcFtCHN/RuVnhKEviCjo8HJuY7lqsPNxiPUvqprg==",
+              "size": 109492746
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "portable",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.6.1-win-x64-portable.exe",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-win-x64-portable.exe",
+              "sha512": "G6fB6ceXKNr1T9m+z4aSvczmKjnE0MXdqNsRQsyALPoLPK3QH1ROrmWUuhXHqKpFMMmUbG/hgEN9gGPZQD/LeQ==",
+              "size": 109303800
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "appimage",
+              "priority": 10,
+              "fileName": "MooTool-Next-Electron-1.6.1-linux-x64.AppImage",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-linux-x64.AppImage",
+              "sha512": "EwGUbK0fr+kkn2s+zMN6wbOusryffOLmW8N9EsNXiRKh8QuKG5EyGS867ghi9q0h2wGdH0dWLlcxROaFXt34cA==",
+              "size": 142806217
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "deb",
+              "priority": 20,
+              "fileName": "MooTool-Next-Electron-1.6.1-linux-x64.deb",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-linux-x64.deb",
+              "sha512": "/ROHHSk0C6emB3NAuPLYqz7kJSWqb4uxMQ9XJadNVVdtTU2DbZZAkQt0nBH+nlrTj0OC2u9owNqx2Rk1XTacGQ==",
+              "size": 109415764
+            }
+          ]
         }
       ]
     },
