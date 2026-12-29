@@ -6,6 +6,10 @@ import com.rememberber.mootool.nextfx.domain.editor.FindMatch;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import com.rememberber.mootool.nextfx.ui.i18n.Translator;
 import javafx.scene.input.InputMethodEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -33,6 +37,10 @@ public final class RichTextEditorHost implements EditorHost {
     private boolean composing;
 
     public RichTextEditorHost() {
+        this(new Translator("en_US"));
+    }
+
+    public RichTextEditorHost(Translator translator) {
         area.setParagraphGraphicFactory(LineNumberFactory.get(area));
         area.setWrapText(true);
         area.getStyleClass().add("mt-code-area");
@@ -49,6 +57,34 @@ public final class RichTextEditorHost implements EditorHost {
             composing = event.getComposed() != null && !event.getComposed().isEmpty();
         });
         area.addEventFilter(KeyEvent.KEY_PRESSED, this::onKeyPressed);
+        area.selectionProperty().addListener((obs, oldSelection, newSelection) -> {
+            if (!applying && document != null) {
+                document.restoreView(area.getCaretPosition(), area.getAnchor(),
+                        area.firstVisibleParToAllParIndex(), area.getEstimatedScrollX());
+            }
+        });
+        ContextMenu menu = new ContextMenu();
+        MenuItem undo = menuItem(translator, "editor.menu.undo", area::undo);
+        MenuItem redo = menuItem(translator, "editor.menu.redo", area::redo);
+        MenuItem cut = menuItem(translator, "editor.menu.cut", area::cut);
+        MenuItem copy = menuItem(translator, "editor.menu.copy", area::copy);
+        MenuItem paste = menuItem(translator, "editor.menu.paste", area::paste);
+        MenuItem selectAll = menuItem(translator, "editor.menu.selectAll", area::selectAll);
+        menu.getItems().setAll(undo, redo, new SeparatorMenuItem(), cut, copy, paste, new SeparatorMenuItem(), selectAll);
+        menu.setOnShowing(event -> {
+            undo.setText(translator.t("editor.menu.undo"));
+            redo.setText(translator.t("editor.menu.redo"));
+            cut.setText(translator.t("editor.menu.cut"));
+            copy.setText(translator.t("editor.menu.copy"));
+            paste.setText(translator.t("editor.menu.paste"));
+            selectAll.setText(translator.t("editor.menu.selectAll"));
+            undo.setDisable(!area.isUndoAvailable());
+            redo.setDisable(!area.isRedoAvailable());
+            cut.setDisable(!area.isEditable() || area.getSelection().getLength() == 0);
+            copy.setDisable(area.getSelection().getLength() == 0);
+            paste.setDisable(!area.isEditable());
+        });
+        area.setContextMenu(menu);
         area.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
             if (event.isAltDown()) {
                 columnAnchorLine = area.getCurrentParagraph();
@@ -87,10 +123,15 @@ public final class RichTextEditorHost implements EditorHost {
 
     @Override
     public void openDocument(DocumentSession document) {
+        boolean changedDocument = this.document != document;
         this.document = document;
         applying = true;
         try {
-            area.replaceText(document.text());
+            if (changedDocument || !area.getText().equals(document.text())) {
+                area.replaceText(document.text());
+                // Loading a document is not a user edit and must not merge with the first undo.
+                area.getUndoManager().forgetHistory();
+            }
             int caret = Math.min(document.caret(), area.getLength());
             int anchor = Math.min(document.anchor(), area.getLength());
             area.selectRange(anchor, caret);
@@ -105,6 +146,7 @@ public final class RichTextEditorHost implements EditorHost {
     @Override
     public void setText(String text, String origin) {
         this.origin = origin;
+        area.getUndoManager().preventMerge();
         applying = true;
         try {
             int caret = area.getCaretPosition();
@@ -117,6 +159,7 @@ public final class RichTextEditorHost implements EditorHost {
         } finally {
             applying = false;
             this.origin = null;
+            area.getUndoManager().preventMerge();
         }
         publish();
     }
@@ -203,7 +246,20 @@ public final class RichTextEditorHost implements EditorHost {
         return area.isRedoAvailable();
     }
 
+    private static MenuItem menuItem(Translator translator, String key, Runnable action) {
+        MenuItem item = new MenuItem(translator.t(key));
+        item.setId(key);
+        item.setOnAction(event -> action.run());
+        return item;
+    }
+
     private void onKeyPressed(KeyEvent event) {
+        if (event.isShortcutDown() && event.getCode() == KeyCode.A && !event.isAltDown() && !event.isShiftDown()) {
+            // Explicit select-all on the real document, never the visible virtualized paragraphs.
+            area.selectAll();
+            event.consume();
+            return;
+        }
         if (columnAnchorLine == null || columnAnchorColumn == null || !event.isAltDown()) {
             return;
         }

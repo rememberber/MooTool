@@ -68,7 +68,7 @@ public final class JsonView extends BorderPane {
     private final AppExecutors executors;
     private final SqliteDatabase database;
     private final JsonVaultStore vault;
-    private final RichTextEditorHost editor = new RichTextEditorHost();
+    private final RichTextEditorHost editor;
     private final Label status = new Label();
     private final Label notice = new Label();
     private final TextField jsonPathField = new TextField("$");
@@ -95,6 +95,7 @@ public final class JsonView extends BorderPane {
             ToolSession session
     ) {
         this.translator = translator;
+        this.editor = new RichTextEditorHost(translator);
         this.executors = executors;
         this.database = database;
         this.vault = new JsonVaultStore(paths.jsonVaultRoot());

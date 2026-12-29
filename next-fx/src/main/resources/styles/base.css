@@ -203,3 +203,14 @@
     -fx-text-fill: -mt-on-accent;
     -fx-border-color: transparent;
 }
+
+
+/* RichTextFX uses Text shapes rather than the default JavaFX Label paint. */
+.mt-code-area .text { -fx-fill: -mt-text; }
+.mt-code-area .lineno {
+    -fx-background-color: -mt-surface;
+    -fx-text-fill: -mt-text-secondary;
+    -fx-font-weight: normal;
+}
+.mt-code-area .caret { -fx-stroke: -mt-accent; }
+.mt-code-area .selection { -fx-fill: -mt-accent-soft; }

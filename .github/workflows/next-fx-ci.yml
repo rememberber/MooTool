@@ -1,0 +1,67 @@
+name: Next FX candidate checks
+on:
+  push:
+    branches: [codex/fx-precision-workspace, master, develop]
+    paths: ['next-fx/**', '.github/workflows/next-fx-ci.yml']
+  pull_request:
+    paths: ['next-fx/**', '.github/workflows/next-fx-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: next-fx-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    name: JavaFX checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15, macos-26-intel]
+    defaults:
+      run:
+        working-directory: next-fx
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: next-fx/pom.xml
+      - name: Compile, unit tests and runtime JARs
+        if: runner.os != 'Windows'
+        run: ./mvnw -B --no-transfer-progress clean verify
+      - name: Compile, unit tests and runtime JARs (Windows)
+        if: runner.os == 'Windows'
+        run: .\mvnw.cmd -B --no-transfer-progress clean verify
+      - name: Actual JavaFX GUI regression (Linux Xvfb)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./mvnw -B --no-transfer-progress -Pui-tests test
+      - name: Actual JavaFX GUI regression (macOS)
+        if: runner.os == 'macOS'
+        run: ./mvnw -B --no-transfer-progress -Pui-tests test
+      - name: Actual JavaFX GUI regression (Windows)
+        if: runner.os == 'Windows'
+        run: .\mvnw.cmd -B --no-transfer-progress -Pui-tests test
+      - name: Runtime dependency bytes and build provenance
+        shell: bash
+        run: |
+          python scripts/runtime-inventory.py
+          printf '%s\n' "$GITHUB_SHA" > target/source-commit.txt
+          java -version > target/runtime-java.txt 2>&1
+      - name: Upload candidate evidence (not a release)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-fx-checks-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            next-fx/target/surefire-reports/
+            next-fx/target/runtime-inventory.json
+            next-fx/target/source-commit.txt
+            next-fx/target/runtime-java.txt
+          if-no-files-found: warn
