@@ -83,16 +83,6 @@ public final class RegexView extends BorderPane {
 
         ToggleButton test = tabButton("regex.tab.test", true);
         ToggleButton common = tabButton("regex.tab.common", false);
-        tabs.selectedToggleProperty().addListener((obs, oldToggle, newToggle) -> {
-            if (newToggle == null) {
-                if (oldToggle != null) {
-                    oldToggle.setSelected(true);
-                }
-                return;
-            }
-            showTest(newToggle == test);
-        });
-        (testTab ? test : common).setSelected(true);
         ToolBar toolbar = new ToolBar(
                 test,
                 common,
@@ -109,6 +99,17 @@ public final class RegexView extends BorderPane {
 
         workspace.getChildren().addAll(buildTestPane(), buildCommonPane());
         showTest(testTab);
+        (testTab ? test : common).setSelected(true);
+        tabs.selectedToggleProperty().addListener((obs, oldToggle, newToggle) -> {
+            if (newToggle == null) {
+                if (oldToggle != null) {
+                    oldToggle.setSelected(true);
+                }
+                return;
+            }
+            showTest(newToggle == test);
+            scheduleDraftSave();
+        });
         fillCommonList();
 
         VBox center = new VBox(header, toolbar, workspace);
@@ -210,7 +211,6 @@ public final class RegexView extends BorderPane {
         workspace.getChildren().getFirst().setManaged(test);
         workspace.getChildren().get(1).setVisible(!test);
         workspace.getChildren().get(1).setManaged(!test);
-        persistDraft();
     }
 
     private void run() {
