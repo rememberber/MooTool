@@ -10,7 +10,7 @@ import sys
 
 
 def pubspec_version(root: pathlib.Path) -> str:
-    text = (root / "pubspec.yaml").read_text()
+    text = (root / "pubspec.yaml").read_text(encoding="utf-8")
     match = re.search(r"^version:\s*([0-9][^\s+]+)", text, re.M)
     if not match:
         raise SystemExit("pubspec.yaml is missing a version")
@@ -28,7 +28,7 @@ def main() -> int:
     if not notes.is_file():
         print(f"missing release notes: {notes}", file=sys.stderr)
         return 1
-    heading = notes.read_text().splitlines()[0]
+    heading = notes.read_text(encoding="utf-8").splitlines()[0]
     if version not in heading or "MooTool Next Flutter" not in heading:
         print(f"release notes heading must include product and version: {heading}", file=sys.stderr)
         return 1

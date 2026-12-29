@@ -42,7 +42,7 @@ def main():
             notice_texts[key] = [(f.name, f.read_text(encoding='utf-8',errors='strict')) for f in sorted(files)]
     result = {'schema':1,'cargo_lock_sha256':hashlib.sha256((root/'Cargo.lock').read_bytes()).hexdigest(),'targets':args.target or TARGETS,'components':list(sorted(inventory.values(),key=lambda v:(v['name'],v['version'])))}
     args.output.parent.mkdir(parents=True,exist_ok=True)
-    args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+    args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(f"{len(inventory)} packages across {len(result['targets'])} target(s)")
     print('No declared SPDX license:', [k for k,v in inventory.items() if not v['license']])
     missing = sorted(k for k,v in notice_texts.items() if not v)

@@ -18,7 +18,7 @@ NAME = re.compile(
 
 
 def pubspec_version(root: pathlib.Path) -> str:
-    text = (root / "pubspec.yaml").read_text()
+    text = (root / "pubspec.yaml").read_text(encoding="utf-8")
     match = re.search(r"^version:\s*([0-9][^\s+]+)", text, re.M)
     if not match:
         raise SystemExit("pubspec.yaml is missing a version")

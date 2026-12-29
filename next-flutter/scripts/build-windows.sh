@@ -12,7 +12,7 @@ fi
 
 VERSION="$(python3 - <<'PY'
 import pathlib, re
-text = pathlib.Path("pubspec.yaml").read_text()
+text = pathlib.Path("pubspec.yaml").read_text(encoding="utf-8")
 print(re.search(r"^version:\s*([0-9][^\s+]+)", text, re.M).group(1))
 PY
 )"

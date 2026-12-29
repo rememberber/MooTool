@@ -18,6 +18,12 @@ on:
         required: false
         default: false
         type: boolean
+      platform:
+        description: Optional targeted CI diagnostic; use all for milestones
+        required: false
+        default: all
+        type: choice
+        options: [all, macos-15, macos-15-intel, windows-latest, ubuntu-latest]
 
 # Source/tag checks are not authority to publish. A separate reviewed signing
 # and release promotion will be needed after the actual platform gates pass.
@@ -30,8 +36,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(inputs.platform != '' && inputs.platform != 'all' && format('["{0}"]', inputs.platform) || '["macos-15","macos-15-intel","windows-latest","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
     defaults:
       run:
         working-directory: next-flutter
@@ -55,6 +63,7 @@ jobs:
       - name: Linux native dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev dpkg-dev binutils desktop-file-utils
+      - run: python3 scripts/test-check-release.py
       - run: python3 scripts/check-release.py --root .
       - name: Validate tag when present
         if: github.ref_type == 'tag'
@@ -85,7 +94,7 @@ jobs:
           zip=$(find dist -maxdepth 1 -name '*-mac-*.zip' -print -quit)
           test -f "$zip"
           cp "$zip" "$fixture/"
-          version=$(python3 -c 'import re,pathlib; print(re.search(r"^version:\s*([0-9][^\s+]+)",pathlib.Path("pubspec.yaml").read_text(),re.M).group(1))')
+          version=$(python3 -c 'import re,pathlib; print(re.search(r"^version:\s*([0-9][^\s+]+)",pathlib.Path("pubspec.yaml").read_text(encoding="utf-8"),re.M).group(1))')
           FLUTTER_TEST_SIGNED_ZIP="$fixture/$(basename "$zip")" FLUTTER_TEST_SIGNED_VERSION="$version" \
             cargo test --manifest-path native/pdf-helper/Cargo.toml --release --locked update_package::tests::real_flutter_package -- --ignored --exact
       - name: Windows portable candidate
@@ -106,7 +115,7 @@ jobs:
                   h=hashlib.new(alg)
                   with file.open('rb') as f:
                       for block in iter(lambda:f.read(1024*1024),b''):h.update(block)
-                  file.with_name(file.name+'.'+alg).write_text(f'{h.hexdigest()}  {file.name}\n')
+                  file.with_name(file.name+'.'+alg).write_text(f'{h.hexdigest()}  {file.name}\n',encoding='utf-8')
           PY
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.package)
