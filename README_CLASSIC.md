@@ -4,20 +4,20 @@
 
 MooTool Classic (Java/Swing) is the original maintained desktop edition. The normal installer includes its own Java runtime. The development requirements below are not end-user requirements.
 
-## Current stable release: 2.0.1
+## Current stable release: 2.0.2
 
-Retains the original interface, navigation, and tabs. 2.0.0 improved asynchronous HTTP, Groovy, JSON/YAML, comparison and regex reliability, credential safety, file writes and SQLite exports. 2.0.1 repairs Windows PDF file-handle retention and enables update checking/silent download by default while respecting saved opt-outs. Groovy runs with the current user’s permissions, not inside a security sandbox.
+Retains the original interface, navigation, and tabs. 2.0.2 updates FlatLaf to 3.8.1 and RSyntaxTextArea to 4.2.0, with upstream display and editor fixes and the existing Quick Note line-spacing setting. 2.0.0 improved asynchronous HTTP, Groovy, JSON/YAML, comparison and regex reliability, credential safety, file writes and SQLite exports. 2.0.1 repairs Windows PDF file-handle retention and enables update checking/silent download by default while respecting saved opt-outs. Groovy runs with the current user’s permissions, not inside a security sandbox.
 
 ## Download and install
 
-[Release 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1)
+[Release 2.0.2](https://github.com/rememberber/MooTool/releases/tag/v2.0.2)
 
 | Platform | Installer / download | Installation |
 | --- | --- | --- |
-| macOS Apple Silicon | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.tar.gz) | Open DMG and drag app to Applications; PKG or unpack archive as alternatives |
-| macOS Intel | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.tar.gz) | Open DMG and drag app to Applications; PKG or unpack archive as alternatives |
-| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.exe) · [MSI](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.msi) · [ZIP](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.zip) | Run EXE/MSI installer; unpack ZIP for portable use |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64.deb) · [RPM](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64-64.rpm) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64.tar.gz) | Install with package manager; portable archive if preferred |
+| macOS Apple Silicon | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.tar.gz) | Open DMG and drag app to Applications; PKG or unpack archive as alternatives |
+| macOS Intel | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.tar.gz) | Open DMG and drag app to Applications; PKG or unpack archive as alternatives |
+| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.exe) · [MSI](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.msi) · [ZIP](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.zip) | Run EXE/MSI installer; unpack ZIP for portable use |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64.deb) · [RPM](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64-1-64.rpm) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64.tar.gz) | Install with package manager; portable archive if preferred |
 
 macOS packages use ad-hoc signing, not Apple notarization; Windows packages are not Authenticode-signed. Verify the official edition release and respect system security prompts. No need to disable system protections.
 
@@ -27,7 +27,7 @@ Use the in-app Check for updates action. Checking and silent downloads default o
 
 ## Screenshots
 
-> Historical Classic screenshots (not a fresh capture of 2.0.1). See each product's README for its UI and acceptance records.
+> Historical Classic screenshots (not a fresh capture of 2.0.2). See each product's README for its UI and acceptance records.
 
 > Main feature screenshots below. Translation, UA analysis, Image assistant, PDF, environment variables, system info, config conversion, Protobuf, and other modules do not have dedicated screenshots yet — open the corresponding tabs after install.
 

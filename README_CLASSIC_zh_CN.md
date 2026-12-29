@@ -4,20 +4,20 @@
 
 MooTool Classic（Java / Swing）是持续维护的原始桌面版本。常规安装包内置 Java 运行时，以下开发环境要求不适用于普通用户。
 
-## 当前稳定版：2.0.1
+## 当前稳定版：2.0.2
 
-保留原界面、布局和 Tab。2.0.0 优化 HTTP、Groovy、JSON/YAML、文本对比、正则的处理稳定性、凭据隐私、文件写入及 SQLite 一致性导出。2.0.1 明确自动检查和静默下载默认开启、保留用户关闭设置，并修复 Windows PDF 文件句柄占用。Groovy 以当前用户权限运行，并非安全沙箱。
+保留原界面、布局和 Tab。2.0.2 升级 FlatLaf 到 3.8.1、RSyntaxTextArea 到 4.2.0，获得上游界面与编辑器修复，保留随手记原有行距设置。2.0.0 优化 HTTP、Groovy、JSON/YAML、文本对比、正则的处理稳定性、凭据隐私、文件写入及 SQLite 一致性导出。2.0.1 明确自动检查和静默下载默认开启、保留用户关闭设置，并修复 Windows PDF 文件句柄占用。Groovy 以当前用户权限运行，并非安全沙箱。
 
 ## 下载与安装
 
-[2.0.1 发布页](https://github.com/rememberber/MooTool/releases/tag/v2.0.1)
+[2.0.2 发布页](https://github.com/rememberber/MooTool/releases/tag/v2.0.2)
 
 | 平台 | 安装包 / 下载 | 安装方式 |
 | --- | --- | --- |
-| macOS Apple Silicon | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.tar.gz) | 打开 DMG，将应用拖入「应用程序」；也可使用 PKG 或解压归档 |
-| macOS Intel | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.tar.gz) | 打开 DMG，将应用拖入「应用程序」；也可使用 PKG 或解压归档 |
-| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.exe) · [MSI](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.msi) · [ZIP](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.zip) | 运行 EXE/MSI 安装程序；ZIP 可解压便携运行 |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64.deb) · [RPM](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64-64.rpm) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64.tar.gz) | 使用软件包管理器安装；也可选择便携包 |
+| macOS Apple Silicon | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.tar.gz) | 打开 DMG，将应用拖入「应用程序」；也可使用 PKG 或解压归档 |
+| macOS Intel | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.tar.gz) | 打开 DMG，将应用拖入「应用程序」；也可使用 PKG 或解压归档 |
+| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.exe) · [MSI](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.msi) · [ZIP](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.zip) | 运行 EXE/MSI 安装程序；ZIP 可解压便携运行 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64.deb) · [RPM](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64-1-64.rpm) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64.tar.gz) | 使用软件包管理器安装；也可选择便携包 |
 
 macOS 使用 ad-hoc 签名，未经 Apple 公证；Windows 安装包无 Authenticode 签名。请确认文件来自官方对应产品发布页、遵循系统安全提示，无需关闭系统保护。
 
@@ -27,7 +27,7 @@ macOS 使用 ad-hoc 签名，未经 Apple 公证；Windows 安装包无 Authenti
 
 ## 截图速览
 
-> 以下为 Classic 历史截图（未重新截取 2.0.1）；其他产品的界面与验收记录请查看各自 README。
+> 以下为 Classic 历史截图（未重新截取 2.0.2）；其他产品的界面与验收记录请查看各自 README。
 
 > 以下为主要功能界面截图。翻译、UA分析、图片助手、PDF、环境变量、系统信息、配置文件转换、Protobuf 等模块暂未单独配图，可在安装后于对应 Tab 中体验。
 
