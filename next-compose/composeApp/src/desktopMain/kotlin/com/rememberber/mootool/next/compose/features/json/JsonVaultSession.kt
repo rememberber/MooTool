@@ -55,7 +55,7 @@ internal fun jsonVaultReloadOpenFileIfClean(
 ): JsonVaultReloadOpenResult {
     val path = session.currentFile
     if (path.isBlank()) return JsonVaultReloadOpenResult.Unchanged
-    if (session.editor.text != session.savedText) return JsonVaultReloadOpenResult.Unchanged
+    if (session.isVaultEditorDirty()) return JsonVaultReloadOpenResult.Unchanged
     val disk = container.jsonVault.readOrNull(path)
     if (disk == null) {
         clearJsonVaultOpenSession(session)
@@ -75,7 +75,7 @@ internal fun jsonVaultApplyExternalChange(
 ): Boolean {
     val current = session.currentFile
     if (current.isBlank()) return false
-    if (session.editor.text == session.savedText) {
+    if (!session.isVaultEditorDirty()) {
         return when (jsonVaultReloadOpenFileIfClean(container, session)) {
             JsonVaultReloadOpenResult.Reloaded -> {
                 session.notice = container.t("vault.conflict.reloaded")
@@ -90,6 +90,10 @@ internal fun jsonVaultApplyExternalChange(
     }
     if (current !in paths) return false
     val disk = container.jsonVault.readOrNull(current)
+    if(session.recoveredBaselineUnknown) {
+        if(disk!=null && disk==session.editor.text){session.savedText=disk;return true}
+        onConflict(VaultConflictState(current,session.editor.text,disk,disk==null));return false
+    }
     return when (VaultConflictEngine.decide(current, current, session.editor.text, session.savedText, disk)) {
         VaultChangeKind.Reload -> {
             loadJsonVaultSnippet(session, current, disk.orEmpty())
@@ -139,7 +143,7 @@ internal fun flushJsonVaultEditorIfDirty(
     monitor: VaultRevisionMonitor?,
     onConflict: (VaultConflictState) -> Unit,
 ): Result<Unit> {
-    if (session.currentFile.isBlank() || session.editor.text == session.savedText) return Result.success(Unit)
+    if (session.currentFile.isBlank() || !session.isVaultEditorDirty()) return Result.success(Unit)
     return saveJsonVault(container, session, monitor, showToast = false, onConflict = onConflict)
 }
 
@@ -213,7 +217,7 @@ internal fun prepareJsonVaultContext(
     onConflict: (VaultConflictState) -> Unit,
 ): Boolean {
     if (entry.directory) {
-        if (session.currentFile.isBlank() || session.editor.text == session.savedText) {
+        if (session.currentFile.isBlank() || !session.isVaultEditorDirty()) {
             session.vaultSelectedPath = entry.relativePath
             return true
         }
@@ -231,7 +235,7 @@ internal fun prepareJsonVaultContext(
         session.vaultSelectedPath = entry.relativePath
         return true
     }
-    if (session.currentFile.isBlank() || session.editor.text == session.savedText) {
+    if (session.currentFile.isBlank() || !session.isVaultEditorDirty()) {
         session.vaultSelectedPath = entry.relativePath
         return true
     }
@@ -312,7 +316,11 @@ internal fun saveJsonVault(
         return Result.failure(IllegalStateException(container.t("json.vault.saveNoSelection")))
     }
     val disk = runCatching { container.jsonVault.readOrNull(name) }.getOrNull()
-    if (!VaultConflictEngine.canOverwrite(session.savedText, disk, session.editor.text)) {
+    if (session.recoveredBaselineUnknown && disk != null && disk == session.editor.text) {
+        session.savedText = disk
+        return Result.success(Unit)
+    }
+    if (session.recoveredBaselineUnknown || !VaultConflictEngine.canOverwrite(session.savedText, disk, session.editor.text)) {
         onConflict(VaultConflictState(name, session.editor.text, disk, disk == null))
         return Result.failure(IllegalStateException(container.t("vault.conflict.blocked")))
     }

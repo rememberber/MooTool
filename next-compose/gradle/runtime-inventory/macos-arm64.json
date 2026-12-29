@@ -198,7 +198,7 @@
         {
             "group": "com.fifesoft",
             "name": "rsyntaxtextarea",
-            "version": "3.6.0"
+            "version": "4.2.0"
         },
         {
             "group": "com.github.javaparser",
@@ -905,10 +905,10 @@
             "sha256": "556db5439e206114346043f68d200497dc96a0bca62a360a81784092ebd0e0a9"
         },
         {
-            "id": "com.fifesoft:rsyntaxtextarea:3.6.0",
-            "name": "rsyntaxtextarea-3.6.0.jar",
-            "bytes": 1330192,
-            "sha256": "bf00ec1015798edd433c3dfadf0c34a12a395b8c010f8f9fd8ec6ff4f44eb94c"
+            "id": "com.fifesoft:rsyntaxtextarea:4.2.0",
+            "name": "rsyntaxtextarea-4.2.0.jar",
+            "bytes": 1414447,
+            "sha256": "421085d0c7a12109b1acc52e91e609ec23928e0ec6f7cfeeae1a2b51425c11cc"
         },
         {
             "id": "com.github.javaparser:javaparser-core:3.26.4",

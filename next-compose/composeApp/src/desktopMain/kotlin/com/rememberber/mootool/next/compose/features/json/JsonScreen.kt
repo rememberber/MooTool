@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -63,6 +64,8 @@ import com.rememberber.mootool.next.compose.domain.FindReplace
 import com.rememberber.mootool.next.compose.domain.JsonEngine
 import com.rememberber.mootool.next.compose.domain.JsonInspectorPresentation
 import com.rememberber.mootool.next.compose.domain.JsonWiringPresentation
+import com.rememberber.mootool.next.compose.domain.JsonAnalysis
+import com.rememberber.mootool.next.compose.domain.JsonPathEntry
 import com.rememberber.mootool.next.compose.domain.JsonStatus
 import com.rememberber.mootool.next.compose.domain.JsonTranslator
 import com.rememberber.mootool.next.compose.domain.VaultSelectionPath
@@ -148,6 +151,7 @@ import java.io.File
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 
@@ -192,6 +196,7 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
         container.jsonVault.root().toAbsolutePath().normalize().toString()
     }
     OnVaultEffectiveRootChanged(jsonVaultRootKey) {
+        onEdt { session.transformPreview.cancel() }
         session.dismissVaultScopedOverlays()
         session.resetVaultTreeOnCustomRootChange()
         filterRev += 1
@@ -206,13 +211,23 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
     val translator = remember(settings.general.language) {
         JsonTranslator { key, params -> container.t(key, params) }
     }
-    val status = remember(session.editor.revision, tick, settings.general.language) {
-        JsonWiringPresentation.runValidate(session.editor.text, translator)
+    var status by remember { mutableStateOf(JsonWiringPresentation.runValidate("", translator)) }
+    LaunchedEffect(session.editor.revision, settings.general.language) {
+        val captured = withContext(Dispatchers.Swing) { session.editor.snapshot() }
+        delay(100)
+        val next = withContext(Dispatchers.Default) { JsonWiringPresentation.runValidate(captured.text, translator) }
+        if (session.editor.revision == captured.revision) status = next
+    }
+    LaunchedEffect(session.editor.revision, session.currentFile, jsonVaultRootKey) {
+        withContext(Dispatchers.Swing) {
+            if (session.transformPreview.invalidateIfStale(session.currentFile, jsonVaultRootKey)) container.sessionManager.bump()
+        }
     }
     val gitChangeCount = rememberVaultGitChangeCount(container.jsonVault.root(), tick + gitCountRev)
     var monitor by remember { mutableStateOf<VaultRevisionMonitor?>(null) }
     DisposableEffect(session.editor) {
         session.editor.onUserDocumentChange = {
+            onEdt { session.transformPreview.cancel() }
             session.pathResult = ""
             if (!session.columnLatch) session.notice = ""
             session.copyState = CopyFeedbackPolicy.IDLE
@@ -229,10 +244,10 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
         if (session.vaultConflict != null) return@LaunchedEffect
         val file = session.currentFile
         if (file.isBlank()) return@LaunchedEffect
-        if (session.editor.text == session.savedText) return@LaunchedEffect
+        if (!session.isVaultEditorDirty()) return@LaunchedEffect
         delay(250)
         if (file != session.currentFile) return@LaunchedEffect
-        if (session.editor.text == session.savedText) return@LaunchedEffect
+        if (!session.isVaultEditorDirty()) return@LaunchedEffect
         jsonVaultIdleAutosaveAttempt(container, session, monitor) { session.vaultConflict = it }
         refresh()
     }
@@ -264,7 +279,7 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
         filterRev += 1
         val current = session.currentFile
         if (current.isBlank()) return@LaunchedEffect
-        if (session.editor.text != session.savedText) return@LaunchedEffect
+        if (session.isVaultEditorDirty()) return@LaunchedEffect
         withContext(Dispatchers.Swing) {
             when (jsonVaultReloadOpenFileIfClean(container, session)) {
                 JsonVaultReloadOpenResult.Reloaded -> session.notice = container.t("vault.conflict.reloaded")
@@ -327,7 +342,8 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
             else -> false
         }
     }) {
-        val compact = LayoutPolicy.isCompact(maxWidth.value)
+        val contentWidth = maxWidth.value
+        val compact = LayoutPolicy.isCompact(contentWidth)
         val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
         val desktopInspectorOpen = LayoutPolicy.jsonInspectorDesktopOpen(maxWidth.value)
         var lastDesktopInspectorBand by remember { mutableStateOf<Boolean?>(null) }
@@ -367,8 +383,9 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
         }
         val vaultWidth = settings.layout.pane(ToolId.Json.id, 0, 240f, 200f, 320f)
         val inspectorWidth = settings.layout.pane(ToolId.Json.id, 1, 280f, 240f, 340f)
-        val showVault = LayoutPolicy.showVault(compact, session.compactAux)
-        val showInspector = LayoutPolicy.showInspector(compact, session.compactAux, session.inspectorOpen)
+        val previewShowing = session.transformPreview.showing
+        val showVault = LayoutPolicy.showVault(compact, session.compactAux) && (!previewShowing || contentWidth >= 1380f)
+        val showInspector = LayoutPolicy.showInspector(compact, session.compactAux, session.inspectorOpen) && !previewShowing
         Row(Modifier.weight(1f).fillMaxWidth()) {
             if (showVault) {
                 VaultPane(
@@ -389,7 +406,7 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
                     onReset = { container.setPaneSize(ToolId.Json.id, 0, 240f, 2) }
                 )
             }
-            Box(Modifier.weight(1f).fillMaxHeight().mooEditorFrame(flatten = true)) {
+            val sourceEditor: @Composable () -> Unit = {
                 val jsonDropHandler: (List<File>) -> Boolean = { files ->
                     handleJsonEditorFileDrop(
                         container,
@@ -442,6 +459,54 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
                         }
                     )
                 )
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                val narrowPreview = maxWidth.value < 700f
+                val preview = session.transformPreview
+                if (!previewShowing) {
+                    Box(Modifier.fillMaxSize().mooEditorFrame(flatten = true)) { sourceEditor() }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxWidth().mooToolbarBackground().padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(container.t(if (preview.pending) "json.preview.working" else "json.preview.ready"), color = colors.textSecondary, fontSize = 12.sp)
+                            Spacer(Modifier.weight(1f))
+                            MooButton(container.t("json.preview.copy"), enabled = preview.result != null, onClick = { preview.result?.let { copyText(it.output, container) } })
+                            MooButton(container.t("common.close"), onClick = { onEdt { preview.cancel(); refresh() } })
+                            MooButton(container.t("json.preview.apply"), prominent = true, enabled = preview.canApply(session.currentFile, jsonVaultRootKey), onClick = {
+                                applyJsonPreview(container, session, jsonVaultRootKey) { refresh() }
+                            })
+                        }
+                        val previewEditor: @Composable () -> Unit = {
+                            EditorHost(buffer = preview.editor, dark = MooTheme.dark,
+                                fontName = com.rememberber.mootool.next.compose.domain.DocumentFormatEngine.editorFont(settings.editor.jsonFontName),
+                                fontSize = EditorSettingsLiveApply.jsonEditorFontSize(settings.editor.jsonFontSize), wrap = session.wrap)
+                        }
+                        if (narrowPreview) {
+                            Column(Modifier.weight(1f).fillMaxWidth()) {
+                                Column(Modifier.weight(1f).fillMaxWidth().mooEditorFrame(flatten = true)) {
+                                    Text(container.t("json.preview.source"), color = colors.textMuted, modifier = Modifier.padding(8.dp), fontSize = 12.sp)
+                                    Box(Modifier.weight(1f).fillMaxWidth()) { sourceEditor() }
+                                }
+                                Column(Modifier.weight(1f).fillMaxWidth().mooEditorFrame(flatten = true)) {
+                                    Text(container.t("json.preview.output"), color = colors.textMuted, modifier = Modifier.padding(8.dp), fontSize = 12.sp)
+                                    Box(Modifier.weight(1f).fillMaxWidth()) { previewEditor() }
+                                }
+                            }
+                        } else {
+                            Row(Modifier.weight(1f).fillMaxWidth()) {
+                                Column(Modifier.weight(1f).fillMaxHeight().mooEditorFrame(flatten = true)) {
+                                    Text(container.t("json.preview.source"), color = colors.textMuted, modifier = Modifier.padding(8.dp), fontSize = 12.sp)
+                                    Box(Modifier.weight(1f).fillMaxWidth()) { sourceEditor() }
+                                }
+                                Column(Modifier.weight(1f).fillMaxHeight().mooEditorFrame(flatten = true)) {
+                                    Text(container.t("json.preview.output"), color = colors.textMuted, modifier = Modifier.padding(8.dp), fontSize = 12.sp)
+                                    Box(Modifier.weight(1f).fillMaxWidth()) { previewEditor() }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if (showInspector) {
                 VerticalPaneHandle(
@@ -949,7 +1014,7 @@ private fun VaultPane(
                 container.updateSettings { it.copy(vault = it.vault.copy(jsonTreeExpandMode = next)) }
             }
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MooButton(container.t("json.vault.openFolder"), onClick = { container.openDirectory(container.jsonVault.root()) })
             MooButton(container.t("json.vault.refresh"), onClick = {
                 container.notifyJsonVaultTreeChanged()
@@ -1028,7 +1093,7 @@ private fun VaultPane(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MooButton(container.t("json.vault.new"), onClick = {
                 openJsonVaultNewFileDialog(session, items)
                 onChanged()
@@ -1096,7 +1161,7 @@ private fun VaultPane(
                     onChanged()
                 },
                 activeFilePath = session.currentFile,
-                activeFileDirty = session.editor.text != session.savedText,
+                activeFileDirty = session.isVaultEditorDirty(),
                 onOpen = { item ->
                     if (item.directory) return@VaultTreeList
                     openJsonVaultTreeFile(container, session, monitor, item.relativePath, onConflict)
@@ -1425,20 +1490,26 @@ private fun InspectorPane(
                 Text("×", color = colors.textMuted, fontSize = 14.sp)
             }
         }
-        val inspectorText = session.editor.text
-        val structureAnalysis = remember(inspectorText, session.editor.revision) {
-            JsonEngine.analyzeStructure(inspectorText, translator)
+        val revision = session.editor.revision
+        val ignoreCase = session.formatOptions.ignoreCase
+        var scan by remember { mutableStateOf<InspectorScan?>(null) }
+        LaunchedEffect(revision, ignoreCase, translator) {
+            val captured = withContext(Dispatchers.Swing) { session.editor.snapshot() }
+            delay(100)
+            val value = withContext(Dispatchers.Default) {
+                if (captured.text.length > 8_000_000) InspectorScan(captured.revision, captured.text, ignoreCase, null, emptyList(), emptyList())
+                else InspectorScan(captured.revision, captured.text, ignoreCase,
+                    JsonEngine.analyzeStructure(captured.text, translator),
+                    jsonInspectorDuplicateKeys(captured.text, ignoreCase),
+                    runCatching { JsonEngine.listPaths(captured.text, translator) }.getOrDefault(emptyList()))
+            }
+            if (session.editor.revision == captured.revision && session.formatOptions.ignoreCase == ignoreCase) scan = value
         }
-        val structureDuplicates = remember(
-            inspectorText,
-            session.editor.revision,
-            session.formatOptions.ignoreCase,
-        ) {
-            jsonInspectorDuplicateKeys(inspectorText, session.formatOptions.ignoreCase)
-        }
-        val pathEntries = remember(inspectorText, session.editor.revision, translator) {
-            runCatching { JsonEngine.listPaths(inspectorText, translator) }.getOrDefault(emptyList())
-        }
+        val currentScan = scan?.takeIf { it.revision == revision && it.ignoreCase == ignoreCase }
+        val inspectorText = currentScan?.text ?: ""
+        val structureAnalysis = currentScan?.analysis
+        val structureDuplicates = currentScan?.duplicates.orEmpty()
+        val pathEntries = currentScan?.paths.orEmpty()
         MooCard(Modifier.fillMaxWidth()) {
             Text(container.t("json.panel.structure"), color = colors.textPrimary, fontSize = 12.sp)
             JsonInspectorStructurePanel(
@@ -1509,6 +1580,7 @@ private fun InspectorPane(
             p5Toolbar = true,
             enabled = JsonInspectorPresentation.formatAdvancedActionEnabled(structureAnalysis),
             onClick = {
+                val capturedOptions = session.formatOptions
                 transform(
                     container,
                     session,
@@ -1516,7 +1588,7 @@ private fun InspectorPane(
                     container.t("json.notice.formatted"),
                     historySummary = container.t("json.format.apply"),
                 ) { input ->
-                    JsonWiringPresentation.runFormatAdvanced(input, translator, session.formatOptions)
+                    JsonWiringPresentation.runFormatAdvanced(input, translator, capturedOptions)
                 }
                 onChanged()
             },
@@ -1735,7 +1807,7 @@ private fun InspectorPane(
             MooCard(Modifier.fillMaxWidth()) {
             Text(container.t("json.panel.pathTree"), color = colors.textPrimary, fontSize = 12.sp)
             val visiblePaths = jsonInspectorVisiblePathEntries(pathEntries)
-            val inspectorInput = session.editor.text
+            val inspectorInput = inspectorText
             val selectedPathPreview = remember(inspectorInput, session.editor.revision, session.jsonPath) {
                 val fallback = visiblePaths.find { it.path == session.jsonPath }?.preview ?: ""
                 jsonPathNodePreview(inspectorInput, session.jsonPath, translator, fallback)
@@ -1960,6 +2032,8 @@ private fun queryJsonPathInspector(
     onChanged()
 }
 
+private data class InspectorScan(val revision: Long, val text: String, val ignoreCase: Boolean, val analysis: JsonAnalysis?, val duplicates: List<String>, val paths: List<JsonPathEntry>)
+
 private fun transform(
     container: AppContainer,
     session: JsonSession,
@@ -1968,27 +2042,58 @@ private fun transform(
     historySummary: String = notice,
     runner: (String) -> JsonWiringPresentation.TransformOutcome,
 ) {
-    val input = session.editor.text
-    when (val outcome = runner(input)) {
-        is JsonWiringPresentation.TransformOutcome.Success -> {
-            val output = outcome.output
-            session.clearJsonPathQueryResult()
-            onEdt { session.editor.setText(output, recordUndo = true) }
-            session.notice = notice
-            container.toastSuccess(notice)
-            container.history.save(
-                ToolId.Json.id,
-                historySummary,
-                historySummary,
-                input,
-                output,
-                JsonHistoryMetadata.encodeEditor(),
-            )
+    onEdt {
+        val preview = session.transformPreview
+        val root = container.jsonVault.root().toAbsolutePath().normalize().toString()
+        val ticket = preview.begin(session.currentFile, root, notice, historySummary)
+        session.notice = container.t("json.preview.working")
+        container.sessionManager.bump()
+        preview.job = container.scope.launch(Dispatchers.Default) {
+            val outcome = try {
+                if (ticket.input.length > 8_000_000) JsonWiringPresentation.TransformOutcome.Failure(IllegalArgumentException(container.t("json.preview.limit")))
+                else when (val value = runner(ticket.input)) {
+                    is JsonWiringPresentation.TransformOutcome.Success -> if (value.output.length > 12_000_000) JsonWiringPresentation.TransformOutcome.Failure(IllegalArgumentException(container.t("json.preview.limit"))) else value
+                    is JsonWiringPresentation.TransformOutcome.Failure -> value
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+              catch (e: Exception) { JsonWiringPresentation.TransformOutcome.Failure(e) }
+            withContext(Dispatchers.Swing) {
+                val currentRoot = container.jsonVault.root().toAbsolutePath().normalize().toString()
+                if (!preview.isCurrent(ticket, session.currentFile, currentRoot)) return@withContext
+                when (outcome) {
+                    is JsonWiringPresentation.TransformOutcome.Success -> {
+                        if (preview.accept(ticket, outcome.output, session.currentFile, currentRoot)) {
+                            session.notice = container.t("json.preview.ready")
+                        }
+                    }
+                    is JsonWiringPresentation.TransformOutcome.Failure -> {
+                        preview.cancel()
+                        val message = outcome.error.message ?: container.t("json.notice.failed")
+                        notifyJsonFailure(container, session, message, outcome.error)
+                    }
+                }
+                container.sessionManager.bump()
+            }
         }
-        is JsonWiringPresentation.TransformOutcome.Failure -> {
-            val message = outcome.error.message ?: container.t("json.notice.failed")
-            notifyJsonFailure(container, session, message, outcome.error)
+    }
+}
+
+private fun applyJsonPreview(container: AppContainer, session: JsonSession, root: String, onChanged: () -> Unit) {
+    onEdt {
+        val currentRoot = container.jsonVault.root().toAbsolutePath().normalize().toString()
+        if (currentRoot != root || session.vaultConflict != null) {
+            session.transformPreview.cancel();session.notice = container.t("json.preview.stale");onChanged();return@onEdt
         }
+        val value = session.transformPreview.apply(session.currentFile, currentRoot)
+        if (value == null) { session.notice = container.t("json.preview.stale");onChanged();return@onEdt }
+        val ticket = value.ticket
+        session.clearJsonPathQueryResult()
+        session.notice = ticket.notice
+        container.toastSuccess(ticket.notice)
+        container.scope.launch(Dispatchers.IO) {
+            container.history.save(ToolId.Json.id, ticket.summary, ticket.summary, ticket.input, value.output, JsonHistoryMetadata.encodeEditor())
+        }
+        onChanged()
     }
 }
 

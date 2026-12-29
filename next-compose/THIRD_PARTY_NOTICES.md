@@ -11,8 +11,8 @@ Runtime libraries are resolved from Maven Central at the versions locked in `gra
 - Bouncy Castle 1.85 and jsoup 1.23.2
 - Jayway JsonPath 2.9.0
 - SQLite JDBC 3.49.1.0
-- RSyntaxTextArea 3.6.0
+- RSyntaxTextArea 4.2.0 (BSD-3-Clause)
 
 Their respective licenses apply. This file is not a substitute for the license texts of those artifacts.
 
-P0 actual macOS ARM runtime coordinates and byte hashes: [inventory](gradle/runtime-inventory/macos-arm64.json), [Gradle lock](gradle/locks/runtime-macos-arm64.lockfile). Candidate inventories on other architectures require separate verification; this list does not claim full runtime license review complete.
+Audited macOS ARM runtime coordinates and byte hashes: [inventory](gradle/runtime-inventory/macos-arm64.json), [Gradle lock](gradle/locks/runtime-macos-arm64.lockfile). Candidate inventories on other architectures require separate verification; this list does not claim full runtime license review complete.

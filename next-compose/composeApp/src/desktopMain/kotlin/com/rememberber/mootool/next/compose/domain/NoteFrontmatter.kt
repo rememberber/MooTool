@@ -6,6 +6,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor
 import java.time.Instant
 import kotlin.math.roundToInt
 
+@kotlinx.serialization.Serializable
 data class NoteMetadata(
     val title: String,
     val style: String = "",
@@ -57,7 +58,7 @@ object NoteFrontmatter {
     }
 
     fun serialize(metadata: NoteMetadata, content: String): String {
-        val normalized = normalize(metadata, metadata.title)
+        val normalized = normalize(metadata, metadata.title, runCatching { Instant.parse(metadata.modifiedAt) }.getOrElse { Instant.now() })
         val yaml = buildString {
             appendLine("title: ${yamlScalar(normalized.title)}")
             appendLine("style: ${yamlScalar(normalized.style)}")
@@ -70,8 +71,7 @@ object NoteFrontmatter {
             appendLine("created_at: ${yamlScalar(normalized.createdAt)}")
             appendLine("modified_at: ${yamlScalar(normalized.modifiedAt)}")
         }
-        val prefix = if (content.isNotEmpty() && !content.startsWith("\n")) "\n" else ""
-        return "---\n$yaml---$prefix$content"
+        return "---\n$yaml---\n$content"
     }
 
     fun normalize(metadata: NoteMetadata, fallbackTitle: String, now: Instant = Instant.now()): NoteMetadata {

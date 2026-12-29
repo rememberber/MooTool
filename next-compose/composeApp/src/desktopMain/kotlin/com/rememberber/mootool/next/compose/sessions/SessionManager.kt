@@ -109,10 +109,15 @@ data class JsonSessionSnapshot(
     val className: String = "Root",
     val pathResult: String = "",
     val vaultSelectedPath: String = "",
+    val savedText: String? = null,
+    val caret: Int = 0,
+    val selectionStart: Int = 0,
+    val selectionEnd: Int = 0,
 )
 
 class JsonSession {
     val editor = EditorBuffer(SAMPLE_JSON)
+    val transformPreview = com.rememberber.mootool.next.compose.features.json.JsonTransformPreview(editor)
     var wrap: Boolean = true
     var inspectorOpen: Boolean = true
     var findOpen: Boolean = false
@@ -122,7 +127,10 @@ class JsonSession {
     var findReplacedCount: Int = 0
     var jsonPath: String = "$"
     var currentFile: String = ""
+    var recoveredBaselineUnknown: Boolean = false
+        private set
     var savedText: String = SAMPLE_JSON
+        set(value) { field = value; recoveredBaselineUnknown = false }
     var formatOptions: JsonFormatOptions = JsonFormatOptions()
     var vaultQuery: String = ""
     var includeContent: Boolean = true
@@ -132,7 +140,7 @@ class JsonSession {
     var pathResult: String = ""
     var vaultSelectedPath: String = ""
     fun isVaultEditorDirty(): Boolean =
-        currentFile.isNotBlank() && editor.text != savedText
+        currentFile.isNotBlank() && (recoveredBaselineUnknown || editor.text != savedText)
     var dialogTitle: String = ""
     var dialogBody: String = ""
     var dialogInputMode: String = ""
@@ -202,11 +210,16 @@ class JsonSession {
         className = className,
         pathResult = pathResult,
         vaultSelectedPath = vaultSelectedPath,
+        savedText = savedText.takeUnless { recoveredBaselineUnknown },
+        caret = editor.area.caretPosition,
+        selectionStart = editor.area.selectionStart,
+        selectionEnd = editor.area.selectionEnd,
         )
     }
 
     fun restore(snapshot: JsonSessionSnapshot) {
         editor.setText(snapshot.content, recordUndo = false)
+        editor.restoreSelection(snapshot.selectionStart,snapshot.selectionEnd,snapshot.caret)
         wrap = snapshot.wrap
         inspectorOpen = snapshot.inspectorOpen
         findOpen = snapshot.findOpen
@@ -228,7 +241,8 @@ class JsonSession {
         className = snapshot.className
         pathResult = snapshot.pathResult
         vaultSelectedPath = snapshot.vaultSelectedPath
-        savedText = snapshot.content
+        savedText = snapshot.savedText ?: snapshot.content
+        recoveredBaselineUnknown = currentFile.isNotBlank() && snapshot.savedText == null
     }
 
     companion object {
@@ -1712,6 +1726,13 @@ data class QuickNoteSessionSnapshot(
     val color: String = "default",
     val createdAt: String = "",
     val vaultSelectedPath: String = "",
+    val savedText: String? = null,
+    val savedMetadata: NoteMetadata? = null,
+    val metadataStyle: String = "",
+    val metadataModifiedAt: String? = null,
+    val caret: Int = 0,
+    val selectionStart: Int = 0,
+    val selectionEnd: Int = 0,
 )
 
 class QuickNoteSession {
@@ -1723,7 +1744,10 @@ class QuickNoteSession {
     var findOptions: FindReplaceOptions = FindReplaceOptions()
     var findReplacedCount: Int = 0
     var currentFile: String = ""
+    var recoveredBaselineUnknown: Boolean = false
+        private set
     var savedText: String = SAMPLE
+        set(value) { field = value; recoveredBaselineUnknown = false }
     var vaultQuery: String = ""
     var replaceOpen: Boolean = true
     var vaultTreeOpen: Boolean = true
@@ -1751,7 +1775,7 @@ class QuickNoteSession {
 
     fun isVaultEditorDirty(): Boolean {
         if (currentFile.isBlank()) return false
-        return editor.text != savedText || metadata != savedMetadata
+        return recoveredBaselineUnknown || editor.text != savedText || metadata != savedMetadata
     }
 
     fun resetVaultScopedOverlays() {
@@ -1790,10 +1814,18 @@ class QuickNoteSession {
         color = metadata.color,
         createdAt = metadata.createdAt,
         vaultSelectedPath = vaultSelectedPath,
+        savedText = savedText.takeUnless { recoveredBaselineUnknown },
+        savedMetadata = savedMetadata.takeUnless { recoveredBaselineUnknown },
+        metadataStyle = metadata.style,
+        metadataModifiedAt = metadata.modifiedAt,
+        caret = editor.area.caretPosition,
+        selectionStart = editor.area.selectionStart,
+        selectionEnd = editor.area.selectionEnd,
     )
 
     fun restore(snapshot: QuickNoteSessionSnapshot) {
-        editor.setText(snapshot.content.ifBlank { SAMPLE }, recordUndo = false)
+        editor.setText(snapshot.content, recordUndo = false)
+        editor.restoreSelection(snapshot.selectionStart,snapshot.selectionEnd,snapshot.caret)
         wrap = snapshot.wrap
         findOpen = snapshot.findOpen
         findQuery = snapshot.findQuery
@@ -1801,7 +1833,8 @@ class QuickNoteSession {
         findOptions = FindReplaceOptions(snapshot.matchCase, snapshot.wholeWord, snapshot.regex)
         findReplacedCount = snapshot.findReplacedCount
         currentFile = snapshot.currentFile
-        savedText = snapshot.content.ifBlank { SAMPLE }
+        savedText = snapshot.savedText ?: snapshot.content
+        recoveredBaselineUnknown = currentFile.isNotBlank() && snapshot.savedText == null
         vaultQuery = snapshot.vaultQuery
         replaceOpen = snapshot.replaceOpen
         vaultTreeOpen = snapshot.vaultTreeOpen
@@ -1811,6 +1844,7 @@ class QuickNoteSession {
         vaultSort = VaultSort.normalize(snapshot.vaultSort, allowCreated = true)
         metadata = NoteMetadata(
             title = snapshot.title.ifBlank { "Untitled" },
+            style = snapshot.metadataStyle,
             syntax = snapshot.syntax.ifBlank { "text/plain" },
             fontName = snapshot.fontName,
             fontSize = snapshot.fontSize,
@@ -1818,9 +1852,9 @@ class QuickNoteSession {
             color = snapshot.color.ifBlank { "default" },
             lineWrap = snapshot.wrap,
             createdAt = snapshot.createdAt,
-            modifiedAt = snapshot.createdAt
+            modifiedAt = snapshot.metadataModifiedAt ?: snapshot.createdAt
         )
-        savedMetadata = metadata
+        savedMetadata = snapshot.savedMetadata ?: metadata
         vaultSelectedPath = snapshot.vaultSelectedPath
         notice = ""
         error = ""

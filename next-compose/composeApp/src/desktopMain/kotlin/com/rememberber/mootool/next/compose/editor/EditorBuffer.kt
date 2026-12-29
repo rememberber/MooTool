@@ -1,5 +1,8 @@
 package com.rememberber.mootool.next.compose.editor
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import java.util.ArrayDeque
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
@@ -42,7 +45,7 @@ class EditorBuffer(
     val scrollPane: RTextScrollPane = RTextScrollPane(area, true)
     val undoManager: UndoManager = UndoManager().apply { limit = 400 }
     val columnEdits: ColumnEditBinder
-    var revision: Long = 0
+    var revision: Long by mutableLongStateOf(0L)
         private set
     var dirty: Boolean = false
         private set
@@ -66,6 +69,23 @@ class EditorBuffer(
             override fun changedUpdate(e: DocumentEvent) = Unit
         })
         columnEdits = ColumnEditBinder(this)
+        val menu = java.awt.Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        bindStroke(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_A,menu), ACTION_SELECT_ALL) { area.selectAll() }
+        // The library action routes to the last focused text component. Bind
+        // the actual menu item to this resident editor, including after detach.
+        area.popupMenu?.components?.filterIsInstance<javax.swing.JMenuItem>()
+            ?.firstOrNull { it.action is org.fife.ui.rtextarea.RTextAreaEditorKit.SelectAllAction }
+            ?.let { item ->
+                val label=item.text
+                val shortcut=item.accelerator
+                val mnemonic=item.mnemonic
+                item.action=object:javax.swing.AbstractAction(label) {
+                    override fun actionPerformed(event:java.awt.event.ActionEvent?) { area.selectAll() }
+                }
+                item.actionCommand=ACTION_SELECT_ALL
+                item.accelerator=shortcut
+                item.mnemonic=mnemonic
+            }
     }
 
     val text: String get() = area.text.orEmpty()
@@ -110,10 +130,10 @@ class EditorBuffer(
     }
 
     fun select(start: Int, end: Int) {
-        val boundedStart = start.coerceIn(0, text.length)
-        val boundedEnd = end.coerceIn(0, text.length)
-        area.select(boundedStart, boundedEnd)
-        area.caretPosition = boundedEnd
+        val boundedStart = start.coerceIn(0, document.length)
+        val boundedEnd = end.coerceIn(0, document.length)
+        area.caret.setDot(boundedStart)
+        area.caret.moveDot(boundedEnd)
     }
 
     fun canUndo(): Boolean = undoManager.canUndo()
@@ -142,9 +162,11 @@ class EditorBuffer(
     )
 
     fun restoreSelection(start: Int, end: Int, caret: Int) {
-        area.selectionStart = start.coerceIn(0, text.length)
-        area.selectionEnd = end.coerceIn(0, text.length)
-        area.caretPosition = caret.coerceIn(0, text.length)
+        val low=minOf(start,end).coerceIn(0,document.length)
+        val high=maxOf(start,end).coerceIn(0,document.length)
+        if(low==high) area.caret.setDot(caret.coerceIn(0,document.length))
+        else if(caret<=low){area.caret.setDot(high);area.caret.moveDot(low)}
+        else {area.caret.setDot(low);area.caret.moveDot(high)}
     }
 
     fun applyTheme(
@@ -191,17 +213,9 @@ class EditorBuffer(
 
     private fun applyLineSpacing(spacing: Double) {
         val multiplier = com.rememberber.mootool.next.compose.domain.NoteFrontmatter.clampLineSpacing(spacing)
-        if (multiplier <= 1.0) return
-        runCatching {
-            val field = org.fife.ui.rsyntaxtextarea.RSyntaxTextArea::class.java.getDeclaredField("lineHeight")
-            field.isAccessible = true
-            val base = area.lineHeight
-            val next = kotlin.math.round(base * multiplier).toInt().coerceAtLeast(base)
-            field.setInt(area, next)
-            area.revalidate()
-            scrollPane.revalidate()
-            area.repaint()
-        }
+        // RSyntaxTextArea 4.2 provides a public, wrap-aware multiplier. It is
+        // absolute (not compounded), and resets correctly when returning to 1.0.
+        area.lineHeightMultiplier = multiplier.toFloat()
     }
 
     private fun applySyntaxScheme(palette: EditorPalette) {
@@ -383,6 +397,7 @@ class EditorBuffer(
     }
 
     companion object {
+        const val ACTION_SELECT_ALL = "mootool-select-all"
         const val ACTION_FIND = "mootool-find"
         const val ACTION_FORMAT = "mootool-format"
         const val ACTION_SAVE = "mootool-save"

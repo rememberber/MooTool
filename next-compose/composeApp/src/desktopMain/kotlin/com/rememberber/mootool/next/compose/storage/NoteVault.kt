@@ -125,7 +125,14 @@ class NoteVault(
         val fallback = target.name.substringBeforeLast('.')
         val stored = NoteFrontmatter.normalize(metadata, fallback)
         write(nextPath, NoteFrontmatter.serialize(stored, content))
-        return NoteDocument(nextPath, content, stored)
+        return readNote(nextPath)
+    }
+
+    fun writeNewNote(relativePath:String,content:String,metadata:NoteMetadata):NoteDocument{
+        val target=resolve(relativePath)
+        val stored=NoteFrontmatter.normalize(metadata,target.name.substringBeforeLast('.'))
+        VaultFiles.writeNew(target,NoteFrontmatter.serialize(stored,content))
+        return readNote(relativePath)
     }
 
     fun createFile(relativePath: String, content: String = ""): Path {
@@ -135,7 +142,7 @@ class NoteVault(
         val metadata = NoteMetadata.defaults(NoteFrontmatter.sanitizeName(title)).copy(
             syntax = NoteFrontmatter.syntaxForExtension(target.extension)
         )
-        return write(relativePath, NoteFrontmatter.serialize(metadata, content))
+        return VaultFiles.writeNew(target,NoteFrontmatter.serialize(metadata,content))
     }
 
     fun createNote(title: String, parentPath: String = "", fontName: String = "", fontSize: Int = 14, lineWrap: Boolean = true): NoteDocument {

@@ -694,7 +694,7 @@ fun QuickNoteScreen(container: AppContainer, detached: Boolean) {
                         container.updateSettings { it.copy(vault = it.vault.copy(quickNoteTreeExpandMode = next)) }
                     }
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     MooButton(container.t("quickNote.newNote"), onClick = {
                         openQuickNoteNewNoteDialog(session)
                         refresh()
@@ -705,7 +705,7 @@ fun QuickNoteScreen(container: AppContainer, detached: Boolean) {
                         refresh()
                     })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     MooButton(container.t("quickNote.openVault"), onClick = { container.openDirectory(vault.root()) })
                     MooButton(container.t("quickNote.refreshVault"), onClick = { container.notifyQuickNoteVaultTreeChanged() })
                 }

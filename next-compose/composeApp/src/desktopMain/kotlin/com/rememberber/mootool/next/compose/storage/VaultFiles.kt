@@ -69,6 +69,21 @@ object VaultFiles {
         Files.move(source, target)
     }
 
+    /** Write a complete new file without ever replacing an existing path. */
+    fun writeNew(target: Path, content: String): Path {
+        val data=content.toByteArray(Charsets.UTF_8)
+        check(data.size<=MAX_FILE_SIZE) { "Vault document exceeds 20 MB limit" }
+        target.parent.createDirectories()
+        val temp=Files.createTempFile(target.parent,".mootool-new-",".tmp")
+        try {
+            Files.write(temp,data)
+            // A hard link publishes the completed bytes exclusively. If unsupported,
+            // fail closed instead of falling back to an overwrite-prone rename.
+            Files.createLink(target,temp)
+            return target
+        }finally { Files.deleteIfExists(temp) }
+    }
+
     fun copyFile(source: Path, target: Path) {
         check(!target.exists()) { "Target already exists: ${target.fileName}" }
         target.parent?.createDirectories()
