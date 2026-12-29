@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+import type { UtilityProcess } from 'electron'
 import { constants } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { copyFile, link, mkdtemp, rename, rm } from 'node:fs/promises'
@@ -25,10 +26,12 @@ type PdfWorkerMessage =
   | { type: 'error'; error: string }
   | { type: 'done'; result: PdfFileInfo[] | PdfOperationResult | PdfOrganizeReadResult | PdfCompressInspection[] | PdfCompressWorkerResult | PdfCompressComparison; staged: { path: string; stagedPath: string }[] }
 
+type ForkPdfProcess = (path: string) => Pick<UtilityProcess, 'on' | 'once' | 'postMessage' | 'kill'>
+
 export class PdfJob {
   private readonly controller = new AbortController()
   private committing = false
-  constructor(readonly id: string, private readonly workerPath: string, private readonly progress: (value: PdfProgress) => void) {}
+  constructor(readonly id: string, private readonly workerPath: string, private readonly progress: (value: PdfProgress) => void, private readonly forkCompression?: ForkPdfProcess) {}
 
   cancel(): boolean {
     if (this.committing) return false
@@ -42,14 +45,49 @@ export class PdfJob {
     const directory = await mkdtemp(join(tmpdir(), 'mootool-pdf-'))
     let worker: Worker | undefined
     let workerExit: Promise<void> | undefined
+    let utility: ReturnType<ForkPdfProcess> | undefined
+    let utilityExit: Promise<void> | undefined
     const cancellation=new Int32Array(new SharedArrayBuffer(4))
     const adjacentFiles: { path: string; temporary: string }[] = []
     try {
       if (signal.aborted) throw new DOMException(pdfCancellationCode, 'AbortError')
+      const message = this.forkCompression && task.kind === 'compress'
+        ? await new Promise<Extract<PdfWorkerMessage, { type: 'done' }>>((resolve, reject) => {
+            const child = this.forkCompression!(this.workerPath)
+            utility = child
+            utilityExit = new Promise<void>(done => child.once('exit', () => done()))
+            let settled = false
+            const finish = (error?: Error, value?: Extract<PdfWorkerMessage, { type: 'done' }>) => {
+              if (settled) return
+              settled = true
+              clearTimeout(timer)
+              signal.removeEventListener('abort', abort)
+              if (error) reject(error)
+              else resolve(value!)
+            }
+            const abort = () => { child.kill(); finish(new DOMException(pdfCancellationCode, 'AbortError')) }
+            const timer = setTimeout(() => { child.kill(); finish(new Error('PDF compression time limit exceeded')) }, 240_000)
+            signal.addEventListener('abort', abort, { once: true })
+            child.once('spawn', () => {
+              if (signal.aborted || settled) { child.kill(); return }
+              try { child.postMessage({ task, directory }) }
+              catch { child.kill(); finish(new Error('PDF compression process could not start')) }
+            })
+            child.on('message', (value: PdfWorkerMessage) => {
+              if (settled || signal.aborted) return
+              if (value.type === 'progress') this.progress({ ...value.progress, jobId: this.id })
+              else if (value.type === 'error') finish(new Error(value.error))
+              else if (value.type === 'done') finish(undefined, value)
+            })
+            child.once('error', () => { child.kill(); finish(new Error('PDF compression process failed')) })
+            child.once('exit', code => finish(new Error(`PDF compression process exited (${code})`)))
+            if (signal.aborted) abort()
+          })
+        : await (async () => {
       worker = new Worker(this.workerPath, { workerData: { task, directory, cancelFlag:cancellation.buffer }, ...(task.kind.startsWith('compress') ? { resourceLimits: { maxOldGenerationSizeMb: 512 } } : {}) })
       const activeWorker = worker
       workerExit = new Promise<void>(resolve => activeWorker.once('exit', () => resolve()))
-      const message = await new Promise<Extract<PdfWorkerMessage, { type: 'done' }>>((resolve, reject) => {
+      return await new Promise<Extract<PdfWorkerMessage, { type: 'done' }>>((resolve, reject) => {
         const abort = () => { Atomics.store(cancellation,0,1); cleanup(); reject(new DOMException(pdfCancellationCode, 'AbortError')) }
         signal.addEventListener('abort', abort, { once: true })
         const timer = task.kind.startsWith('compress') ? setTimeout(() => { cleanup(); reject(new Error('PDF compression time limit exceeded')) }, 240_000) : undefined
@@ -62,6 +100,7 @@ export class PdfJob {
         activeWorker.once('exit', code => { cleanup(); reject(new Error(`PDF worker exited (${code})`)) })
         if (signal.aborted) { cleanup(); abort() }
       })
+      })()
       if (signal.aborted) throw new DOMException(pdfCancellationCode, 'AbortError')
       // Workers write only to staging. Cancellation never interrupts a destination write.
       for (const { path, stagedPath } of message.staged) {
@@ -99,6 +138,12 @@ export class PdfJob {
       }
       return message.result as PdfResult<T>
     } finally {
+      if (utility && utilityExit) {
+        // Wait for the OS-owned child to exit before deleting its staging files
+        // or allowing the next compression job to reuse the owner slot.
+        utility.kill()
+        await utilityExit
+      }
       if(worker && signal.aborted && task.kind==='compress' && workerExit){
         // Give the bounded compute loop a chance to exit cooperatively before
         // forcing V8 worker termination. In particular, avoid terminating a
@@ -116,11 +161,11 @@ export class PdfJob {
 
 export class PdfTaskService {
   private readonly jobs = new Map<number, PdfJob>()
-  constructor(private readonly workerPath = join(__dirname, 'pdfWorker.js')) {}
+  constructor(private readonly workerPath = join(__dirname, 'pdfWorker.js'), private readonly forkCompression?: ForkPdfProcess) {}
 
   async run<T>(owner: number, id: string, progress: (value: PdfProgress) => void, operation: (job: PdfJob) => Promise<T>): Promise<T> {
     if (this.jobs.has(owner)) throw new Error('A PDF operation is already running')
-    const job = new PdfJob(id, this.workerPath, progress)
+    const job = new PdfJob(id, this.workerPath, progress, this.forkCompression)
     this.jobs.set(owner, job)
     try { return await operation(job) }
     finally { if (this.jobs.get(owner) === job) this.jobs.delete(owner) }

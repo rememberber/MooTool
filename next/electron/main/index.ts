@@ -265,7 +265,7 @@ let updateStartupTimer: NodeJS.Timeout | undefined
 let updateIntervalTimer: NodeJS.Timeout | undefined
 let updateCheckPromise: Promise<UpdateCheckResult> | null = null
 let lastUpdateResult: UpdateCheckResult | null = null
-const pdfTasks = new PdfTaskService()
+const pdfTasks = new PdfTaskService(join(__dirname, 'pdfWorker.js'), path => utilityProcess.fork(path, [], { stdio: 'ignore', serviceName: 'MooTool PDF Compression', execArgv: ['--max-old-space-size=512'] }))
 const pdfOutputs = new PdfOutputAccess()
 const pdfOutputOwners = new Set<number>()
 const allowedPdfPaths = new Set<string>()

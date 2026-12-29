@@ -4,17 +4,19 @@ import { inspectPdf, mergePdfs, splitPdfs, organizePdf, readPdfForOrganize, type
 import { inspectCompressSources, compressPdfBatch, readCompressComparison } from './pdfCompressService'
 import type { PdfWorkerTask } from './pdfTaskService'
 
-const { task, directory, cancelFlag } = workerData as { task: PdfWorkerTask; directory: string; cancelFlag: SharedArrayBuffer }
-const cancellation=new Int32Array(cancelFlag)
+type WorkerInput = { task: PdfWorkerTask; directory: string; cancelFlag?: SharedArrayBuffer }
+function execute(input: WorkerInput, send: (message: unknown) => void) {
+const { task, directory, cancelFlag } = input
+const cancellation=cancelFlag ? new Int32Array(cancelFlag) : undefined
 const staged: { path: string; stagedPath: string }[] = []
 const options: PdfProcessingOptions = {
-  cancelled:()=>Atomics.load(cancellation,0)!==0,
+  cancelled:()=>!!cancellation && Atomics.load(cancellation,0)!==0,
   outputPath: path => {
     const stagedPath = join(directory, `${staged.length}.pdf`)
     staged.push({ path, stagedPath })
     return stagedPath
   },
-  onProgress: progress => parentPort?.postMessage({ type: 'progress', progress })
+  onProgress: progress => send({ type: 'progress', progress })
 }
 async function run() {
   if (task.kind === 'compress-inspect') return inspectCompressSources(task.paths, options)
@@ -37,5 +39,12 @@ async function run() {
   if (task.kind === 'organize') return organizePdf(task.source, task.pages, task.outputPath, options)
   return task.kind === 'merge' ? mergePdfs(task.sources, task.outputPath, options) : splitPdfs(task.tasks, options)
 }
-void run().then(result => parentPort?.postMessage({ type: 'done', result, staged: task.kind === 'compress' && 'outputs' in result ? staged.filter(item=>result.outputs.includes(item.path)) : staged }))
-  .catch(error => parentPort?.postMessage({ type: 'error', error: error instanceof Error ? error.message : String(error) }))
+void run().then(result => send({ type: 'done', result, staged: task.kind === 'compress' && 'outputs' in result ? staged.filter(item=>result.outputs.includes(item.path)) : staged }))
+  .catch(error => send({ type: 'error', error: error instanceof Error ? error.message : String(error) }))
+
+}
+// Compression runs in an OS-owned utility process in production, so cancellation
+// does not depend on V8 worker-thread termination during a synchronous codec.
+if (parentPort) execute(workerData as WorkerInput, message => parentPort!.postMessage(message))
+else if (process.parentPort) process.parentPort.once('message', ({ data }: { data: WorkerInput }) =>
+  execute(data, message => process.parentPort.postMessage(message)))
