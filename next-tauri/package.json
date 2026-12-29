@@ -1,6 +1,6 @@
 {
   "name": "mootool-next-tauri",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "MooTool Next Tauri — an independent Tauri desktop product.",
   "license": "MIT",
@@ -84,7 +84,7 @@
     "lucide-react": "^1.27.0",
     "luxon": "^3.7.2",
     "marked": "^18.4.0",
-    "node-forge": "^1.4.0",
+    "node-forge": "^1.6.0",
     "onnxruntime-web": "1.30.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.4.299",

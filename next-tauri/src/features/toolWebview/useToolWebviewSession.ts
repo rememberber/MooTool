@@ -24,7 +24,7 @@ export function useToolWebviewSession({
   containerNotReadyMessage = 'The tool WebView container is not ready'
 }: ToolWebviewSessionOptions) {
   const api = toolWebviewApis[toolId]
-  const reportActivity = useContext(WorkspaceToolActivity)
+  const activity = useContext(WorkspaceToolActivity)
   const slotRef = useRef<HTMLDivElement>(null)
   const opening = useRef<Promise<ToolWebviewSnapshot> | null>(null)
   const visibility = useRef<Promise<ToolWebviewSnapshot> | null>(null)
@@ -49,8 +49,8 @@ export function useToolWebviewSession({
 
   // Navigation can change before the native child has finished opening. All
   // activations must see the same session before deciding whether to show it.
-  const open = useCallback(() => {
-    opening.current ??= api.open(readBounds()).finally(() => { opening.current = null })
+  const open = useCallback((startHidden = false) => {
+    opening.current ??= api.open(readBounds(), startHidden).finally(() => { opening.current = null })
     return opening.current
   }, [api, readBounds])
 
@@ -82,45 +82,43 @@ export function useToolWebviewSession({
 
   useEffect(() => {
     if (!shellToolWindows.available) return
-    return () => reportActivity?.(toolId, false)
-  }, [reportActivity, toolId])
+    return () => activity?.report(toolId, false)
+  }, [activity, toolId])
 
   useEffect(() => {
     let cancelled = false
-    if (active && shellToolWindows.available) reportActivity?.(toolId, true)
-    void (opening.current ?? api.getSnapshot()).then(async (current) => {
+    if (active && shellToolWindows.available) activity?.report(toolId, true)
+    const finishSwitch = active && autoOpen ? activity?.beginSwitch() : undefined
+    const sync = async () => {
+      // Claim a cached view or prepare a new one without exposing its startup page.
+      let next = await (active && autoOpen ? open(true) : opening.current ?? api.getSnapshot())
       if (cancelled) return
-      let next = current
-      if (active && autoOpen) {
-        // Atomically claim the native view before reading/updating its bounds;
-        // a cache retirement racing the preceding read causes a fresh open.
-        next = await open()
-        if (cancelled) return
-        if (next.placement === 'docked') {
-          next = await api.updateBounds(readBounds())
-          if (cancelled) return
-          next = await setVisible(true)
-        }
-      } else if (current.exists && current.placement === 'docked') {
+      if (next.exists && next.placement === 'docked') {
         if (active) {
           next = await api.updateBounds(readBounds())
-          if (cancelled) return
+        } else if (shellToolWindows.available) {
+          // Leave the current child covering the workspace until its replacement is shown.
+          await activity?.waitForSwitch()
         }
+        if (cancelled) return
         next = await setVisible(active)
       }
       if (!cancelled) setSnapshot(next)
-    }).catch((cause: unknown) => {
+    }
+    void sync().catch((cause: unknown) => {
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     }).finally(() => {
+      finishSwitch?.()
       if (cancelled) return
       setInitialized(true)
       // Native children sit above the shell until setVisible(false) completes.
-      if (!active && shellToolWindows.available) reportActivity?.(toolId, false)
+      if (!active && shellToolWindows.available) activity?.report(toolId, false)
     })
     return () => {
       cancelled = true
+      finishSwitch?.()
     }
-  }, [active, api, autoOpen, open, readBounds, reportActivity, setVisible, toolId])
+  }, [active, activity, api, autoOpen, open, readBounds, setVisible, toolId])
 
   const refreshDockedBounds = useEffectEvent((current: ToolWebviewSnapshot) => {
     if (active && slotRef.current && current.exists && current.placement === 'docked') {

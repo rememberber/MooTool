@@ -17,7 +17,9 @@ export function createToolWebviewApi(
   const toolArg = { toolId }
   return {
     getSnapshot: () => invokeCommand<ToolWebviewSnapshot>('get_tool_webview_snapshot', toolArg),
-    open: (bounds) => invokeCommand<ToolWebviewSnapshot>('open_tool_webview', { ...toolArg, bounds }),
+    open: (bounds, startHidden) => invokeCommand<ToolWebviewSnapshot>(
+      'open_tool_webview', { ...toolArg, bounds, ...(startHidden && { startHidden }) }
+    ),
     updateBounds: (bounds) => invokeCommand<ToolWebviewSnapshot>(
       'update_tool_webview_bounds',
       { ...toolArg, bounds }

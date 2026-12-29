@@ -759,7 +759,7 @@ export function App() {
         <div className={!settingsOpen && activeTool === 'home' ? 'view-layer' : 'view-layer view-layer--hidden'}>
           <HomePage runtimeInfo={runtimeInfo} />
         </div>
-        <WorkspaceToolActivity.Provider value={toolWindows.reportActivity}>
+        <WorkspaceToolActivity.Provider value={toolWindows.activity}>
           {toolHosts.map(({ id, Host }) => visitedTools.has(id) && (
             <div className={!settingsOpen && activeTool === id && !showUpdateNotesPlaceholder ? 'view-layer' : 'view-layer view-layer--hidden'} key={id}>
               <Host active={activeTool === id && !workspaceOverlayOpen} />

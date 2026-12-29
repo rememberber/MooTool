@@ -289,9 +289,35 @@ pub async fn open_tool_webview(
     state: State<'_, ToolWebviewManager>,
     tool_id: ManagedToolId,
     bounds: ToolWebviewBounds,
+    start_hidden: Option<bool>,
 ) -> AppResult<ToolWebviewSnapshot> {
     require_shell(&caller)?;
-    open_tool_webview_owned(&app, state.inner(), tool_id, bounds)
+    if start_hidden != Some(true) {
+        return open_tool_webview_owned(&app, state.inner(), tool_id, bounds);
+    }
+
+    // Tauri creates child WebViews visible. Create and hide in a single UI task
+    // so the compositor never presents the empty WebView or its bootstrap page.
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let state = handle.state::<ToolWebviewManager>();
+        let _ = send.send(open_tool_webview_inner(
+            &handle, &state, tool_id, bounds, true,
+        ));
+    })
+    .map_err(|error| error.to_string())?;
+    let snapshot = receive.await.map_err(|error| error.to_string())??;
+    if snapshot.placement == ToolWebviewPlacement::Docked
+        && !snapshot.visible
+        && snapshot.session_id.is_none()
+        && let Some(ready) = state.first_session(tool_id)
+    {
+        // A slow or failed renderer must still be able to show its loading/error UI.
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(500), ready).await;
+        return Ok(state.snapshot(tool_id));
+    }
+    Ok(snapshot)
 }
 
 pub(crate) fn open_tool_webview_owned(
@@ -299,6 +325,16 @@ pub(crate) fn open_tool_webview_owned(
     state: &ToolWebviewManager,
     tool_id: ManagedToolId,
     bounds: ToolWebviewBounds,
+) -> AppResult<ToolWebviewSnapshot> {
+    open_tool_webview_inner(app, state, tool_id, bounds, false)
+}
+
+fn open_tool_webview_inner(
+    app: &AppHandle,
+    state: &ToolWebviewManager,
+    tool_id: ManagedToolId,
+    bounds: ToolWebviewBounds,
+    start_hidden: bool,
 ) -> AppResult<ToolWebviewSnapshot> {
     let bounds = bounds.validate()?;
     idle_cache::reserve_use(app, state, tool_id);
@@ -363,6 +399,11 @@ pub(crate) fn open_tool_webview_owned(
         builder
     };
 
+    let builder = if start_hidden {
+        builder.focused(false)
+    } else {
+        builder
+    };
     let zoom = super::desktop::workspace_zoom(app);
     let native_bounds = scaled_bounds(bounds, zoom);
     let result = main.add_child(
@@ -377,6 +418,10 @@ pub(crate) fn open_tool_webview_owned(
             return Err(format!("failed to create tool WebView: {error}").into());
         }
     };
+    if start_hidden {
+        webview.hide().map_err(|error| error.to_string())?;
+        state.mark_visible(tool_id, false);
+    }
     webview
         .set_auto_resize(false)
         .map_err(|error| format!("failed to configure tool WebView resize: {error}"))?;

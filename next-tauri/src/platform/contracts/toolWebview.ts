@@ -64,7 +64,7 @@ export interface ToolWebviewSnapshot {
 
 export interface ToolWebviewApi {
   getSnapshot(): Promise<ToolWebviewSnapshot>
-  open(bounds: ToolWebviewBounds): Promise<ToolWebviewSnapshot>
+  open(bounds: ToolWebviewBounds, startHidden?: boolean): Promise<ToolWebviewSnapshot>
   updateBounds(bounds: ToolWebviewBounds): Promise<ToolWebviewSnapshot>
   setVisible(visible: boolean): Promise<ToolWebviewSnapshot>
   detach(): Promise<ToolWebviewSnapshot>

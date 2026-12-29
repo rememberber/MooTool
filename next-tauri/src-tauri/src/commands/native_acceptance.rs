@@ -3887,11 +3887,50 @@ async fn verify_workspace_restore(app: &AppHandle, shell: &tauri::Webview) -> Re
     )?;
     verify_calculator_layout(app, shell).await?;
     verify_workspace_zoom(app, shell).await?;
+    verify_sidebar_switches(app, shell).await?;
     verify_workspace_shortcuts(app, shell).await?;
     shell
         .eval(r#"document.querySelector('.tool-nav button[aria-label="MooTool"]').click()"#)
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+async fn verify_sidebar_switches(app: &AppHandle, shell: &tauri::Webview) -> Result<(), String> {
+    use ManagedToolId::{Calculator, Regex};
+    let state = app.state::<ToolWebviewManager>();
+    tokio::time::timeout(SESSION_TIMEOUT, async {
+        while !state.snapshot(Calculator).visible {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .map_err(|_| "restored calculator was not shown")?;
+    let calculator = state.snapshot(Calculator);
+    for (from, to) in [(Calculator, Regex), (Regex, Calculator)] {
+        shell
+            .eval(format!(
+                r#"document.querySelector('button[data-tool-window-action="{}"]').closest('.nav-button-row').querySelector('.nav-button').click()"#,
+                to.as_str()
+            ))
+            .map_err(|error| error.to_string())?;
+        // Cover both a cold open and the return to a cached native WebView.
+        tokio::time::timeout(SESSION_TIMEOUT, async {
+            while state.snapshot(from).visible {
+                sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .map_err(|_| format!("{} remained visible after navigation", from.as_str()))?;
+        require(
+            state.snapshot(to).visible,
+            "sidebar navigation hid the previous tool before showing its replacement",
+        )?;
+    }
+    assert_session_preserved(
+        &calculator,
+        &state.snapshot(Calculator),
+        "sidebar navigation",
+    )
 }
 
 async fn viewport_width(view: &tauri::Webview) -> Result<u32, String> {

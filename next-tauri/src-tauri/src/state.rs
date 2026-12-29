@@ -46,6 +46,7 @@ struct ToolWebviewRuntime {
     reparent_operations: u32,
     page_loads: u32,
     session_id: Option<String>,
+    first_session: Option<tokio::sync::oneshot::Sender<()>>,
     state_revision: u64,
     state_digest: String,
     state_summary: String,
@@ -293,6 +294,20 @@ impl ToolWebviewManager {
         }
     }
 
+    pub(crate) fn first_session(
+        &self,
+        tool_id: ManagedToolId,
+    ) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
+        let state = sessions.get_mut(&tool_id)?;
+        if state.session_id.is_some() || state.renderer_status != ToolRendererStatus::Ready {
+            return None;
+        }
+        let (send, receive) = tokio::sync::oneshot::channel();
+        state.first_session = Some(send);
+        Some(receive)
+    }
+
     pub fn report_session(&self, tool_id: ManagedToolId, report: ToolSessionReport) -> bool {
         let mut sessions = self.inner.lock().expect("tool WebView state poisoned");
         let Some(state) = sessions.get_mut(&tool_id) else {
@@ -321,6 +336,9 @@ impl ToolWebviewManager {
         let recovered = state.renderer_status == ToolRendererStatus::Recovering;
         state.renderer_status = ToolRendererStatus::Ready;
         state.recovery_attempt = None;
+        if let Some(ready) = state.first_session.take() {
+            let _ = ready.send(());
+        }
         recovered
     }
 
@@ -459,6 +477,23 @@ mod tests {
             state_digest: digest.into(),
             state_summary: format!("revision {revision}"),
         }
+    }
+
+    #[test]
+    fn first_session_signals_readiness_without_showing_a_hidden_tool() {
+        let manager = ToolWebviewManager::default();
+        let tool = ManagedToolId::Calculator;
+        manager.begin_open(tool, bounds());
+        manager.mark_visible(tool, false);
+        let mut ready = manager.first_session(tool).unwrap();
+        assert_eq!(
+            ready.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
+        manager.report_session(tool, report("calculator", 1, "0"));
+        assert_eq!(ready.try_recv(), Ok(()));
+        assert!(!manager.snapshot(tool).visible);
+        assert!(manager.first_session(tool).is_none());
     }
 
     #[test]

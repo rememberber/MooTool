@@ -1,13 +1,33 @@
-import { createContext, useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useEffect, useRef, useState } from 'react'
 import { shellToolWindows } from '../../platform/api/toolWindowApi'
 import type { ManagedToolId, ToolWebviewBounds, ToolWebviewPlacement } from '../../platform/contracts/toolWebview'
 
-export const WorkspaceToolActivity = createContext<((tool: ManagedToolId, active: boolean) => void) | null>(null)
+function createWorkspaceActivity(report: (tool: ManagedToolId, active: boolean) => void) {
+  let pending: Promise<void> | undefined
+  return {
+    report,
+    beginSwitch() {
+      let finish!: () => void
+      const showing = new Promise<void>(resolve => { finish = resolve })
+      pending = showing
+      return () => {
+        if (pending === showing) pending = undefined
+        finish()
+      }
+    },
+    async waitForSwitch() {
+      // A rapid A → B → C can cancel B and start C in the same React commit.
+      while (pending) await pending
+    }
+  }
+}
+
+export const WorkspaceToolActivity = createContext<ReturnType<typeof createWorkspaceActivity> | null>(null)
 
 export function useDetachedToolWindows() {
   // Several previously selected tools may still be hiding after rapid navigation.
   const [workspaceTools, setWorkspaceTools] = useState<ReadonlySet<ManagedToolId>>(() => new Set())
-  const reportActivity = useCallback((toolId: ManagedToolId, active: boolean) => {
+  const [activity] = useState(() => createWorkspaceActivity((toolId, active) => {
     setWorkspaceTools(current => {
       if (current.has(toolId) === active) return current
       const next = new Set(current)
@@ -15,7 +35,7 @@ export function useDetachedToolWindows() {
       else next.delete(toolId)
       return next
     })
-  }, [])
+  }))
 
   const [detached, setDetached] = useState<ReadonlySet<ManagedToolId>>(() => new Set())
   const [pending, setPending] = useState<ReadonlySet<ManagedToolId>>(() => new Set())
@@ -69,5 +89,5 @@ export function useDetachedToolWindows() {
     }
   }
 
-  return { available: shellToolWindows.available, detached, pending, toggle, reportActivity, overlayReady: workspaceTools.size === 0 }
+  return { available: shellToolWindows.available, detached, pending, toggle, activity, overlayReady: workspaceTools.size === 0 }
 }
