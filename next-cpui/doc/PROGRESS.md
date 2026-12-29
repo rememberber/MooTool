@@ -12,8 +12,8 @@
 | 0.6.0 (P4) | 本机独立源码阶段；完整 CPUI 离屏宿主和真实 PDF helper 通过；系统文件对话框实机及跨平台仍待验 | 文件、图片与 PDF，67 主程序测试＋9 helper 测试（7 项重复、2 项真实独立进程） |
 | 0.7.0 (P5) | 独立源码阶段；平台能力和真实权限门禁仍开放 | 76 主程序测试＋9 helper，72 全壳离屏布局，真实四语 Apple Vision，本地程序审阅及合成截图导出 |
 | 0.8.0 (P6) | 本机兼容及安全更新源码阶段；生产根未配置 | 只读迁移、独立资料保护及真实合成签名跨版本成功/故障回滚 |
-| 0.9.0 (P7) | 待开始 | 预发布与全平台验收 |
-| 1.0.0 (P8) | 待开始 | 首个正式稳定版 |
+| 0.9.0 (P7) | Source milestone accepted, not published | 117 main + 9 integration; final Intel/Windows/Linux CI; owner-approved exact ARM local fallback |
+| 1.0.0 (P8) | Stable release preparation | Independent signing, candidate distribution and registry gates |
 
 ## P1 协作检查清单
 
@@ -134,3 +134,10 @@ ZIP 4.6.1 受限解析（仅 deflate/stored）、签名后二次冻结与大小/
 新增最大字体20/最窄 820×580三语深浅 Home、无匹配工具舱、独立 Settings、About 共24组实际离屏布局，Done 按钮 AX 边界与空搜索通过。大字号导航自适应加宽，完整名称 tooltip，工作台卡片按字号减列。实际检查英文设置与 Home、日文浅色 About 截图；已实现但未配置生产信任根的自动更新明确说明，General 提供更新设置跳转。默认字号保持原样。最新候选仍在独立分支迭代。
 
 08:07 最新字号与设置优化本机精确源码117 主程序+9集成全部通过，strict Clippy、fmt、diff、真实 ARM ZIP 封印和原生安全预检成功。托管候选 a2f03c6c 当前四个 runner 均实际开始执行（本轮 ARM 已获分配）；等待其 Windows/Linux 原生工作台门禁结果，再一起推送当前本机中间检查点，避免反复浪费全平台构建。下一精确候选还补充托管 macOS 实际包启动与绘制，物理权限交互仍单独验收。
+
+
+## P7 final source acceptance 2026-12-29 09:36
+
+- [Final exact candidate ee07a5a7](https://github.com/rememberber/MooTool/actions/runs/52417747264) Intel macOS, Windows x64 and Ubuntu x64: locked tests, strict Clippy, package, actual native process and 20,000-line paint passed. Hosted ARM was cancelled twice before any steps (not a final four-platform hosted success).
+- [Prior candidate a2f03c6c](https://github.com/rememberber/MooTool/actions/runs/52413538168) all four hosted jobs actually passed. Owner explicitly approved a final exact-source local ARM trusted fallback. Sealed ZIP SHA256 92eb76e61ef64a521939cf4e8c301debb2f676669e3fa7458f9ed7991cea2488, default package process survived 5.01s, actual 20,000-line (888890B) native isolated paint home 175ms/note 14ms with original SHA intact. [Package](../docs/evidence/p7-final-local-arm-package.json) and [benchmark](../docs/evidence/p7-final-local-arm-benchmark.json). 117 main +9 integration, Clippy, 30-minute real ARM soak and signed synthetic 0.8-to-0.9 success/failure rollback previously passed.
+- Source milestone only. No public release/tag/production root. Physical IME, VoiceOver, system file chooser, actual OS credential consent, region permission and sleep/wake remain distinct unverified gates. P8 remains preparation.

@@ -38,10 +38,12 @@ CPUI 有 **24 个工具入口（不含工作台）**，不等同于 Electron/Tau
 
 | Capability / 機能 | macOS ARM/Intel | Windows x64 | Linux x64 |
 |---|---|---|---|
-| Local text/JSON/files | Source + ARM real synthetic + Intel CI | CI build/package passed; hosted native test pending | CI build/DEB passed; hosted native test pending |
+| Local text/JSON/files | Final ARM exact local fallback + Intel hosted native process/paint | Hosted portable package and native process/paint passed | Hosted installed DEB and native process/paint passed |
 | OCR / region capture | System Vision / explicit native consent | Not implemented | Not implemented |
 | Runtime workbench | Explicit trusted executable, not sandboxed | Disabled | Source/CI build passed; actual native test pending |
 | Credentials | OS Keychain; physical permission acceptance pending | Credential Manager; physical acceptance pending | Secret Service; physical acceptance pending |
 | Restart installer | Synthetic actual signed ARM update/rollback passed; production root empty | Manual only | Manual only |
 
 `Preview / 実験版`: no stable package, no production update root. Host-specific features remain discoverable with labels, disabled controls and an explanation instead of silently failing. Cross-platform build, package, real usage, IME and accessibility remain separate gates.
+
+Final [ee07a5a7](https://github.com/rememberber/MooTool/actions/runs/52417747264) three hosted platforms passed; ARM never began (twice), owner-approved exact local validation passed. Prior [a2f03c6c](https://github.com/rememberber/MooTool/actions/runs/52413538168) four hosted jobs succeeded. No production updater root or release.
