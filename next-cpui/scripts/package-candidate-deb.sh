@@ -61,13 +61,13 @@ Priority: optional
 Maintainer: MooTool Project <maintainers@example.invalid>
 Depends: $depends, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libdbus-1-3
 Recommends: fonts-dejavu-core
-Description: MooTool Next CPUI experimental local developer toolbox
- Native CPU-rendered application; no embedded browser. CI candidate only.
+Description: MooTool Next CPUI local developer toolbox
+ Native CPU-rendered application; no embedded browser.
 CONTROL
 # No maintainer scripts, privileges, or write into existing user profiles.
 chmod 755 "$root/DEBIAN"
 chmod 644 "$root/DEBIAN/control"
-file="$out/MooTool-CPUI-Linux-x64-$version-ci.deb"
+file="$out/mootool-next-cpui-$version-linux-x64.deb"
 dpkg-deb --root-owner-group --build "$root" "$file"
 test "$(dpkg-deb -f "$file" Package)" = "$name"
 test "$(dpkg-deb -f "$file" Version)" = "$version"

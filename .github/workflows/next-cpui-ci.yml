@@ -60,6 +60,9 @@ jobs:
       - name: Build and verify sealed macOS ZIP candidate
         if: runner.os == 'macOS'
         run: bash scripts/package-candidate-macos.sh
+      - name: Build and verify drag-to-Applications DMG from the sealed app
+        if: runner.os == 'macOS'
+        run: bash scripts/package-candidate-dmg.sh
       - name: Prepare Windows x64 portable CI candidate
         if: runner.os == 'Windows'
         shell: pwsh
@@ -72,8 +75,10 @@ jobs:
           Copy-Item licenses $stage -Recurse
           python scripts/dependency-inventory.py --target x86_64-pc-windows-msvc --output "$stage/licenses/dependency-inventory.json" --notices "$stage/licenses/TRANSITIVE-NOTICES.txt"
           if ($LASTEXITCODE -ne 0) { throw 'Failed to generate Windows notices' }
-          Compress-Archive -Path "$stage/*" -DestinationPath 'dist/candidate/MooTool-CPUI-Windows-x64-ci.zip' -Force
-          $file = Get-Item 'dist/candidate/MooTool-CPUI-Windows-x64-ci.zip'
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([0-9]+\.[0-9]+\.[0-9]+)"$').Matches[0].Groups[1].Value
+          $archive = "dist/candidate/mootool-next-cpui-$version-windows-x64-portable.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $archive -Force
+          $file = Get-Item $archive
           foreach ($algorithm in @('SHA256','SHA512')) {
             $hash = (Get-FileHash $file -Algorithm $algorithm).Hash.ToLowerInvariant()
             "$hash  $($file.Name)" | Set-Content "$($file.FullName).$($algorithm.ToLowerInvariant())"
@@ -108,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          sudo apt-get install -y "./dist/candidate/MooTool-CPUI-Linux-x64-$version-ci.deb"
+          sudo apt-get install -y "./dist/candidate/mootool-next-cpui-$version-linux-x64.deb"
           test "$(dpkg-query -W -f='${Version}' mootool-next-cpui)" = "$version"
           xvfb-run -a env -u WAYLAND_DISPLAY python3 scripts/verify-hosted-native.py /usr/bin/mootool-next-cpui package
       - name: Hosted Windows actual portable package process
@@ -117,7 +122,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $check = Join-Path $env:RUNNER_TEMP 'cpui-portable-acceptance'
-          Expand-Archive -Path 'dist/candidate/MooTool-CPUI-Windows-x64-ci.zip' -DestinationPath $check
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([0-9]+\.[0-9]+\.[0-9]+)"$').Matches[0].Groups[1].Value
+          Expand-Archive -Path "dist/candidate/mootool-next-cpui-$version-windows-x64-portable.zip" -DestinationPath $check
           if ((Get-FileHash "$check/MooToolNextCPUI.exe").Hash -ne (Get-FileHash 'target/release/mootool-next-cpui.exe').Hash) { throw 'Portable package binary mismatch' }
           python scripts/verify-hosted-native.py "$check/MooToolNextCPUI.exe" package
           if ($LASTEXITCODE -ne 0) { throw 'Hosted package process failed' }

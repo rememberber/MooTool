@@ -66,7 +66,7 @@ pub enum Arch {
 pub enum Kind {
     AppZip,
     PortableZip,
-    AppImage,
+    Deb,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,8 +147,8 @@ fn kind_name(platform: Platform, arch: Arch, version: &str) -> Option<(Kind, Str
             format!("mootool-next-cpui-{version}-windows-x64-portable.zip"),
         )),
         (Platform::Linux, Arch::X64) => Some((
-            Kind::AppImage,
-            format!("mootool-next-cpui-{version}-linux-x64.AppImage"),
+            Kind::Deb,
+            format!("mootool-next-cpui-{version}-linux-x64.deb"),
         )),
         _ => None,
     }
@@ -776,6 +776,82 @@ mod tests {
             None,
             15_000,
         )
+    }
+    #[test]
+    #[ignore = "synthetic Node signer cross-language fixture supplied explicitly"]
+    fn actual_node_signer_manifest_verifies_all_platforms() {
+        let root = PathBuf::from(
+            std::env::var_os("MOOTOOL_CPUI_SIGN_FIXTURE_DIR").expect("fixture directory"),
+        );
+        assert_eq!(
+            fs::read(root.join("fixture-marker")).unwrap(),
+            b"CPUI synthetic signer fixture"
+        );
+        let public: [u8; 32] = hex::decode(fs::read_to_string(root.join("public.hex")).unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let raw = fs::read(root.join("signed-release.json")).unwrap();
+        for (platform, arch) in [
+            (Platform::Macos, Arch::Arm64),
+            (Platform::Macos, Arch::X64),
+            (Platform::Windows, Arch::X64),
+            (Platform::Linux, Arch::X64),
+        ] {
+            let verified = verify(
+                &raw,
+                &public,
+                platform,
+                arch,
+                Version::parse("0.9.0").unwrap(),
+                None,
+                1_700_000_001,
+            )
+            .unwrap();
+            assert_eq!(verified.version(), "1.0.0");
+            let bytes = fs::read(root.join(verified.name())).unwrap();
+            assert_eq!(verified.size(), bytes.len() as u64);
+            assert_eq!(verified.asset.sha256, hex::encode(Sha256::digest(bytes)));
+        }
+    }
+    #[test]
+    fn first_stable_linux_uses_verified_debian_not_unbuilt_appimage() {
+        let mut m = manifest(b"synthetic");
+        let (kind, name) = kind_name(Platform::Linux, Arch::X64, &m.version).unwrap();
+        assert_eq!(kind, Kind::Deb);
+        assert_eq!(name, "mootool-next-cpui-0.8.0-linux-x64.deb");
+        let a = &mut m.assets[0];
+        a.platform = Platform::Linux;
+        a.arch = Arch::X64;
+        a.kind = kind;
+        a.name = name;
+        let (raw, key) = signed(&m, 22);
+        assert!(
+            verify(
+                &raw,
+                &key,
+                Platform::Linux,
+                Arch::X64,
+                Version::parse("0.7.0").unwrap(),
+                None,
+                15_000
+            )
+            .is_ok()
+        );
+        m.assets[0].name = "mootool-next-cpui-0.8.0-linux-x64.AppImage".into();
+        let (bad, key) = signed(&m, 22);
+        assert!(
+            verify(
+                &bad,
+                &key,
+                Platform::Linux,
+                Arch::X64,
+                Version::parse("0.7.0").unwrap(),
+                None,
+                15_000
+            )
+            .is_err()
+        );
     }
     #[test]
     fn frozen_copy_rechecks_signed_bytes_and_is_independent() {
