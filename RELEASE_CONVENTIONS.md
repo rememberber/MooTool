@@ -90,7 +90,7 @@ Java 的历史更新协议没有预发布通道，因此 Java 发布工具只接
 | `.github/workflows/build-installers.yml` | `v*` | MooTool Java |
 | `.github/workflows/next-build-installers.yml` | `next-electron-v*` | MooTool Next Electron |
 | `.github/workflows/next-tauri-release.yml` | `next-tauri-v*` | MooTool Next Tauri，自动发布并调用[更新通道工作流](next-tauri/doc/release-runbook.md)，不占全局 Latest |
-| `.github/workflows/next-macos-native-build.yml` | `next-macos-native-v*` | MooTool Next macOS Native（Universal DMG Pre-release，`make_latest: false`） |
+| `.github/workflows/next-macos-native-build.yml` | `next-macos-native-v*` | MooTool Next macOS Native 独立双架构候选 CI（ARM64/Intel DMG + ZIP；签名发布复用精确验证资产，`make_latest: false`） |
 
 每条发布流水线至少应完成以下校验：
 
@@ -107,6 +107,7 @@ Java 的历史更新协议没有预发布通道，因此 Java 发布工具只接
 
 - Java 继续使用 `version_summary.json` 和 `download_links.json`，保证历史客户端兼容。
 - Electron 使用根目录 `update-manifest.json` 中的 `next-electron` 节点。
+- Native 1.0.0 使用独立 Ed25519 验签的 [固定更新入口](https://github.com/rememberber/MooTool/releases/download/next-macos-native-updater/signed-release.json)。根目录 `next-macos-native` 节点仅供版本与手动下载发现，不能替代签名清单。
 - 未来产品必须在 `update-manifest.json` 使用自己的产品 ID，不得读取或写入其他产品节点。
 - 各客户端只能比较自身产品节点中的版本，不能用 GitHub 仓库的全局 `Latest` 判断更新。
 - 应用 ID、产品名和用户数据目录也应按产品隔离，保证不同实现可以同时安装。
@@ -128,11 +129,11 @@ Electron 的清单格式、资产选择和自动下载细节见 [`next/doc/updat
 
 不要在 Release 资产尚未可用时提前向已发布客户端暴露新版本，以免客户端发现版本后无法下载。
 
-### 安全重启更新（Java Classic、Next Electron、Next Tauri）
+### 安全重启更新（Java Classic、Next Electron、Next Tauri、Next macOS Native）
 
 操作系统的代码签名／公证证书与产品更新签名不是一回事。没有 Apple Developer ID 时仍可发布常规人工安装包；对于已经信任本产品更新公钥的客户端，只有在更新资产及其版本、产品、平台身份均经过验证，现有安装位置可由当前用户直接写入，且系统允许正常启动时，才可以使用应用内重启替换。不得修改系统安全设置、移除隔离属性、提升权限绕过受保护安装目录，或将一个产品的安装包用于更新另一个产品。
 
-三条产品线各自维护更新信任锚（不得复用其他项目的密钥），签名私钥只由维护者保管。发行过程中必须先完成包、签名、大小、摘要及产品边界校验，再公开更新入口。不能读取私钥或缺少可信签名时，绝不能降级成未签名自动安装；保留正常人工下载安装入口。历史客户端不必因此改变既有协议，但安全重启功能须以安装了支持新协议的客户端为前提。
+各产品线各自维护更新信任锚（不得复用其他项目的密钥），签名私钥只由维护者保管。发行过程中必须先完成包、签名、大小、摘要及产品边界校验，再公开更新入口。不能读取私钥或缺少可信签名时，绝不能降级成未签名自动安装；保留正常人工下载安装入口。历史客户端不必因此改变既有协议，但安全重启功能须以安装了支持新协议的客户端为前提。
 
 重启更新必须由用户明确触发；后台检查/下载不能强制退出应用。支持原位替换的包型需先完成暂存与验证，退出当前应用后再替换，确认新版本正常就绪后才宣告成功；失败时保留或恢复旧安装。应用数据独立于安装文件，更新不得清空用户数据或覆盖其他产品。对于系统包管理器管理、受保护目录、无法正常启动验证的包型，提供明确的手动安装引导。仅清理本产品更新器能够证明来源、已过安全保留期限且非活动事务使用的临时文件和旧应用备份。
 

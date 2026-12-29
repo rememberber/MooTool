@@ -4,7 +4,7 @@
 
 已公开版本为 **0.8.0**（首个公开预发布版）：文本对比改为与 Electron 对应的双编辑器工作区，支持字符与行高亮、统一补丁、忽略空白、差异导航、同步滚动、交换、复制和历史恢复；窄窗口采用两行工具栏。详见 [文本对比工作区与边界](docs/text-diff-workspace.md)。0.7.0 的文本 / 文件格式化工作区继续保留；设置支持从 Electron 合并工作台与 SQLite/磁盘迁移；**界面语言**（简中 / 英语 / 日语）覆盖侧栏、工作台与多数工具主操作；可选菜单栏托盘提供取色/截图等快捷入口。验收记录见 [verification-0.8.0.md](docs/verification-0.8.0.md)；从 Electron/Java 合并数据见 [数据迁移说明](docs/data-migration.md)；其余工具见 [功能对齐清单](docs/parity.md)。
 
-[GitHub 预发布版 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) 提供 Universal DMG（ad-hoc 签名，未经 Apple 公证）。安装包不会覆盖 `MooTool.app` 或 `MooTool Next Electron.app`。历史预发布的 SM2 随机数实现不适用于正式密钥生成，请使用其他已验证方案，直至新版正式发布。
+[GitHub 正式版 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0) 提供 Apple Silicon 与 Intel 独立 DMG，以及独立 Ed25519 签名清单约束的更新 ZIP（ad-hoc 代码签名，未经 Apple 公证）。安装包不会覆盖 `MooTool.app` 或其他 MooTool 产品。历史 0.8.0 预发布的 SM2 随机数实现不适用于正式密钥生成，请更新至 1.0.0；此前生成的密钥应主动评估并更换。
 
 **原生体验重构方向（2026-12-28）**：0.8.0 仍是历史预发布版，本次独立重构以 macOS 26/27 原生应用的交互为基准，保留功能语义和数据，取消照搬 Electron 布局的约束。详见 [完整方案与路线图](docs/NATIVE-REDESIGN-ROADMAP.md) · [阶段进度](docs/NATIVE-REDESIGN-PROGRESS.md) · [开发约定](AGENTS.md)。
 
@@ -201,8 +201,8 @@ python3 scripts/verify-package.py # 构建 Universal DMG 后校验签名、资�
 
 [候选说明](release-notes/0.99.0.md) · [验收报告](docs/verification-0.99.0.md)
 
-## 1.0.0 源码候选：Native P8 独立签名配置
+## 1.0.0 正式版：Native P8 独立签名发行
 
-Native P7 0.99.0 的精确双架构候选已全部验证并合并主线。1.0.0 已配置 Native 专属公开信任根，但当前尚未签发正式清单或发布正式包。自动更新仍须通过独立签名校验，安装由用户确认，并保留回滚。现有公开版本和历史标签不变。
+1.0.0 已正式发布并使用 Native 专属签名信任根，ARM64 / Intel 精确候选通过 [CI](https://github.com/rememberber/MooTool/actions/runs/52480782732)。自动更新仍须通过独立签名校验，安装由用户确认，并保留回滚；历史 0.8.0 预发布标签保留。下载：[https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0)。
 
-[1.0.0 候选说明](release-notes/1.0.0.md) · [签名与候选验收进度](docs/verification-1.0.0.md)
+[1.0.0 正式发布说明](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0) · [签名与发行验收](docs/verification-1.0.0.md)

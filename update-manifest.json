@@ -3519,8 +3519,58 @@
     },
     "next-macos-native": {
       "displayName": "MooTool Next macOS Native",
-      "status": "planned",
-      "releases": []
+      "status": "active",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "title": "MooTool Next macOS Native 1.0.0",
+          "notes": "首个正式版：原生 SwiftUI/AppKit、独立工作区、26 工具、三语言、本地媒体、独立 Ed25519 安全更新。此根清单仅供手动版本发现；Native 自动更新信任固定的独立签名元数据入口。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-macOS-Native-1.0.0-mac-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-macos-native-v1.0.0/MooTool-Next-macOS-Native-1.0.0-mac-arm64.dmg",
+              "sha512": "N/YqJBb/RuoTYWZaA+95YmEBCz8ZgE0W6Bi+Qj4FFt2Q0ivd6v8j3sAXd0xRHbO/cbAMD9SQuMdXBLpZK2H/cA==",
+              "size": 9730619
+            },
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "zip",
+              "priority": 20,
+              "fileName": "MooTool-Next-macOS-Native-1.0.0-mac-arm64.zip",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-macos-native-v1.0.0/MooTool-Next-macOS-Native-1.0.0-mac-arm64.zip",
+              "sha512": "GJOCTaCn0kIAdM59ao35PJex7qf5sfz4GDoedGeoeBj70lhjj+KIN6P2JR7RdWvmT0gMaOi3jGS6hUuE9EUswQ==",
+              "size": 30231678
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-macOS-Native-1.0.0-mac-x86_64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-macos-native-v1.0.0/MooTool-Next-macOS-Native-1.0.0-mac-x86_64.dmg",
+              "sha512": "Q04Dqg1pL6YBeUNAdBLWgUeMzRf6rUYmbEaFoxXWPuqbL7NAaHMN/abqi3qYo/Hf33steACUPd3df/36aDXd4Q==",
+              "size": 10292426
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "zip",
+              "priority": 20,
+              "fileName": "MooTool-Next-macOS-Native-1.0.0-mac-x86_64.zip",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-macos-native-v1.0.0/MooTool-Next-macOS-Native-1.0.0-mac-x86_64.zip",
+              "sha512": "KRx5cuAkl2XluW7nyuVrKrqtX2eTk3/V/jJfv4XGH91FCJ+P/qp3g1cF4BuBAQKWfJ0r5J86Mfz3f4Q5WUrVpQ==",
+              "size": 31089662
+            }
+          ]
+        }
+      ]
     }
   }
 }
