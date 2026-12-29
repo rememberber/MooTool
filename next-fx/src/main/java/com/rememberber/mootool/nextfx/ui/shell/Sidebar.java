@@ -40,6 +40,7 @@ public final class Sidebar extends BorderPane {
     private ToolId active = ToolId.MOOTOOL;
     private SettingsStore.Settings layout = SettingsStore.Settings.defaults();
     private List<ToolId> recent = List.of();
+    private boolean narrow;
 
     public Sidebar(
             ProductIdentity identity,
@@ -81,7 +82,8 @@ public final class Sidebar extends BorderPane {
     public void applyLayout(SettingsStore.Settings settings, List<ToolId> recentTools) {
         this.layout = settings;
         this.recent = recentTools == null ? List.of() : List.copyOf(recentTools);
-        boolean hideTitles = settings.hideNavigationTitles();
+        boolean hideTitles = hideTitles();
+        search.setVisible(!hideTitles); search.setManaged(!hideTitles);
         double width = NavigationLayout.width(hideTitles);
         setPrefWidth(width);
         setMinWidth(width);
@@ -92,6 +94,10 @@ public final class Sidebar extends BorderPane {
         }
         rebuildFooter();
         rebuild();
+    }
+
+    public void setNarrow(boolean narrow) {
+        if (this.narrow != narrow) { this.narrow = narrow; applyLayout(layout, recent); }
     }
 
     public void focusSearch() {
@@ -130,7 +136,7 @@ public final class Sidebar extends BorderPane {
             if (!hideTitles()) {
                 items.getChildren().add(heading(translator.t("app.search.title")));
             }
-            List<ToolDefinition> matches = ToolRegistry.search(query);
+            List<ToolDefinition> matches = ToolRegistry.all().stream().filter(d -> ToolRegistry.search(query).contains(d) || translator.t(d.titleKey()).toLowerCase(java.util.Locale.ROOT).contains(query.toLowerCase(java.util.Locale.ROOT))).toList();
             for (ToolDefinition definition : matches) {
                 items.getChildren().add(item(definition));
             }
@@ -182,6 +188,7 @@ public final class Sidebar extends BorderPane {
     private Button item(ToolDefinition definition) {
         Button button = new Button();
         button.getStyleClass().add("mt-nav-item");
+        button.setId("precision-nav-"+definition.id().id());
         if (layout.compactNavigation()) {
             button.getStyleClass().add("compact");
         }
@@ -192,8 +199,7 @@ public final class Sidebar extends BorderPane {
         button.setAccessibleText(title);
         HBox row = new HBox(10);
         row.setAlignment(Pos.CENTER_LEFT);
-        Label glyph = new Label(definition.glyph());
-        glyph.getStyleClass().add("mt-nav-glyph");
+        ToolGlyph glyph = new ToolGlyph(definition.id());
         row.getChildren().add(glyph);
         if (!hideTitles()) {
             Label label = new Label(title);
@@ -206,6 +212,7 @@ public final class Sidebar extends BorderPane {
             }
         }
         button.setGraphic(row);
+        if(hideTitles())button.setAlignment(Pos.CENTER);
         if (definition.id() == active) {
             button.getStyleClass().add("selected");
         }
@@ -219,6 +226,6 @@ public final class Sidebar extends BorderPane {
     }
 
     private boolean hideTitles() {
-        return layout.hideNavigationTitles();
+        return narrow || layout.hideNavigationTitles();
     }
 }

@@ -1,16 +1,16 @@
 .root {
-    -mt-window: #F7F7F8;
-    -mt-sidebar: #F1F2F4;
-    -mt-workspace: #FBFBFB;
+    -mt-window: #f2f5f9;
+    -mt-sidebar: #e9eef5;
+    -mt-workspace: #f2f5f9;
     -mt-surface: #FFFFFF;
-    -mt-surface-soft: #F4F5F7;
-    -mt-text: #242426;
-    -mt-text-secondary: #5C6068;
-    -mt-border-soft: #E4E6EB;
+    -mt-surface-soft: #e9eff7;
+    -mt-text: #17283f;
+    -mt-text-secondary: #4b6079;
+    -mt-border-soft: #d7dfe9;
     -mt-border-control: #858C99;
-    -mt-accent: #2864B4;
+    -mt-accent: #315f9e;
     -mt-on-accent: #FFFFFF;
-    -mt-accent-soft: #E8F0FC;
+    -mt-accent-soft: #dce7f4;
     -mt-success: #246748;
     -mt-warning: #815414;
     -mt-danger: #B13F39;
@@ -47,3 +47,9 @@
     -mt-on-accent: #FFFFFF;
     -mt-accent-soft: #E6DFF0;
 }
+
+.mt-code-area .json-token-key { -fx-fill:#285a9d; }
+.mt-code-area .json-token-string { -fx-fill:#35774d; }
+.mt-code-area .json-token-number { -fx-fill:#a46320; }
+.mt-code-area .json-token-literal { -fx-fill:#7e43a0; }
+.mt-code-area .json-token-punctuation { -fx-fill:#4b6079; }

@@ -14,6 +14,13 @@ class JsonVaultStoreTest {
     @TempDir
     Path temp;
 
+    @Test void refusesChangedVaultAndPreservesExternalContent() throws Exception {
+        java.nio.file.Path root=temp.resolve("conflict");
+        JsonVaultStore store=new JsonVaultStore(root);String path=store.createFile("","conflict");String original=store.read(path);store.save(path,"{\"external\":true}");
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->store.saveIfUnchanged(path,original,"{\"mine\":true}")).isInstanceOf(IllegalStateException.class);
+        org.assertj.core.api.Assertions.assertThat(store.read(path)).isEqualTo("{\"external\":true}");store.saveIfUnchanged(path,"{\"external\":true}","{\"mine\":true}");org.assertj.core.api.Assertions.assertThat(store.read(path)).isEqualTo("{\"mine\":true}");
+    }
+
     @Test
     void createsReadsAndRejectsPathEscape() throws Exception {
         JsonVaultStore vault = new JsonVaultStore(temp.resolve("vaults/json"));

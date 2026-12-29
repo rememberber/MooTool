@@ -73,6 +73,7 @@ public final class SettingsView extends BorderPane {
             }
         });
         categories.getStyleClass().add("mt-settings-nav");
+        categories.setFixedCellSize(36);
         setLeft(categories);
 
         content.setPadding(new Insets(8, 32, 32, 24));
@@ -110,23 +111,26 @@ public final class SettingsView extends BorderPane {
         ComboBox<String> language = new ComboBox<>();
         language.getItems().addAll("zh_CN", "en_US", "ja_JP");
         language.getSelectionModel().select(current.language());
-        language.setOnAction(event -> onChange.accept(current.withLanguage(language.getValue())));
+        language.setOnAction(event -> onChange.accept(store.current().withLanguage(language.getValue())));
         GridPane form = form();
         form.add(new Label(translator.t("settings.language")), 0, 0);
         form.add(language, 1, 0);
         Label note = muted(translator.t("settings.pending.general"));
-        return new VBox(12, form, note);
+        Label heading=muted(translator.t("precision.settings.local"));heading.setWrapText(true);
+        Label directory=muted(paths.dataRoot().toString());directory.setWrapText(true);
+        Label languageHint=muted(translator.t("precision.settings.languageHint"));languageHint.setWrapText(true);
+        VBox card=new VBox(12,form,languageHint,heading,directory,note);card.getStyleClass().add("precision-settings-card");return card;
     }
 
     private Node appearance(SettingsStore.Settings current) {
         ComboBox<String> theme = new ComboBox<>();
         theme.getItems().addAll("light", "dark", "system");
         theme.getSelectionModel().select(current.theme().name().toLowerCase());
-        theme.setOnAction(event -> onChange.accept(current.withTheme(parseTheme(theme.getValue()))));
+        theme.setOnAction(event -> onChange.accept(store.current().withTheme(parseTheme(theme.getValue()))));
         ComboBox<String> accent = new ComboBox<>();
         accent.getItems().addAll("yellow", "coral", "blue", "green", "red", "purple");
         accent.getSelectionModel().select(current.accent());
-        accent.setOnAction(event -> onChange.accept(current.withAccent(accent.getValue())));
+        accent.setOnAction(event -> onChange.accept(store.current().withAccent(accent.getValue())));
         Spinner<Integer> font = new Spinner<>(12, 18, current.fontSize());
         font.setEditable(true);
         font.valueProperty().addListener((obs, old, value) -> {
@@ -142,7 +146,7 @@ public final class SettingsView extends BorderPane {
         form.add(new Label(translator.t("settings.fontSize")), 0, 2);
         form.add(font, 1, 2);
         Label style = muted(translator.t("settings.pending.style"));
-        return new VBox(12, form, style);
+        VBox card=new VBox(12,form,style);card.getStyleClass().add("precision-settings-card");return card;
     }
 
     private Node layout(SettingsStore.Settings current) {

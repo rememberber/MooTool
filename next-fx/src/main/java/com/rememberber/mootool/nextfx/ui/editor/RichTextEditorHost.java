@@ -18,6 +18,8 @@ import javafx.scene.layout.StackPane;
 import org.fxmisc.flowless.VirtualizedScrollPane;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.LineNumberFactory;
+import org.fxmisc.richtext.model.StyleSpansBuilder;
+import com.rememberber.mootool.nextfx.domain.json.JsonHighlight;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -78,8 +80,8 @@ public final class RichTextEditorHost implements EditorHost {
             copy.setText(translator.t("editor.menu.copy"));
             paste.setText(translator.t("editor.menu.paste"));
             selectAll.setText(translator.t("editor.menu.selectAll"));
-            undo.setDisable(!area.isUndoAvailable());
-            redo.setDisable(!area.isRedoAvailable());
+            undo.setDisable(!area.isEditable() || !area.isUndoAvailable());
+            redo.setDisable(!area.isEditable() || !area.isRedoAvailable());
             cut.setDisable(!area.isEditable() || area.getSelection().getLength() == 0);
             copy.setDisable(area.getSelection().getLength() == 0);
             paste.setDisable(!area.isEditable());
@@ -238,6 +240,19 @@ public final class RichTextEditorHost implements EditorHost {
         area.requestFollowCaret();
     }
 
+    /** Only paint a result computed for this exact text; never touches document contents/undo. */
+    public void setJsonHighlight(String expected,List<JsonHighlight.Token> tokens){
+        if(!area.getText().equals(expected)||composing||area.getLength()==0)return;
+        StyleSpansBuilder<java.util.Collection<String>> builder=new StyleSpansBuilder<>();int last=0;
+        for(var token:tokens){if(token.start()<last||token.end()>expected.length())return;if(token.start()>last)builder.add(List.of(),token.start()-last);builder.add(List.of(token.style()),token.end()-token.start());last=token.end();}
+        if(last<expected.length())builder.add(List.of(),expected.length()-last);area.setStyleSpans(0,builder.create());
+    }
+
+    public void setEditable(boolean editable) {
+        area.setEditable(editable);
+        if (!editable) { columnAnchorLine = null; columnAnchorColumn = null; area.getUndoManager().forgetHistory(); }
+    }
+
     public boolean canUndo() {
         return area.isUndoAvailable();
     }
@@ -260,7 +275,7 @@ public final class RichTextEditorHost implements EditorHost {
             event.consume();
             return;
         }
-        if (columnAnchorLine == null || columnAnchorColumn == null || !event.isAltDown()) {
+        if (!area.isEditable() || columnAnchorLine == null || columnAnchorColumn == null || !event.isAltDown()) {
             return;
         }
         if (event.getCode() == KeyCode.BACK_SPACE) {

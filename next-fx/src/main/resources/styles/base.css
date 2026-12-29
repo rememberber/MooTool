@@ -233,3 +233,48 @@
 .text-area .text, .text-field .text {
     -fx-fill: -mt-text;
 }
+
+/* Precision Workspace production chrome */
+.precision-header { -fx-padding:12 18; -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-border-width:0 0 1 0; }
+.precision-brand { -fx-font-size:19px; -fx-font-weight:bold; }
+.precision-quiet { -fx-background-color:transparent; -fx-border-color:transparent; -fx-text-fill:-mt-text-secondary; -fx-background-radius:6; -fx-padding:7 11; }
+.precision-search-button { -fx-background-color:-mt-surface-soft; -fx-border-color:-mt-border-soft; -fx-alignment:center-left; }
+.precision-tabs-scroll, .precision-tabs-scroll > .viewport, .precision-tabs { -fx-background-color:-mt-surface; }
+.precision-tabs { -fx-padding:5 10; }
+.precision-tab { -fx-font-size:12px; -fx-border-width:0 0 2 0; -fx-border-radius:0; }
+.precision-tab.active { -fx-background-color:-mt-surface-soft; -fx-text-fill:-mt-accent; -fx-border-color:transparent transparent -mt-accent transparent; }
+.precision-status { -fx-padding:5 15; -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-border-width:1 0 0 0; -fx-font-size:11px; }
+.precision-status .label { -fx-text-fill:-mt-text-secondary; }
+.precision-status .precision-local { -fx-text-fill:-mt-success; -fx-font-weight:bold; }
+.precision-glyph { -fx-fill:transparent; -fx-stroke:-mt-text-secondary; -fx-stroke-width:1.7; -fx-stroke-line-cap:round; -fx-stroke-line-join:round; }
+.mt-nav-item.selected .precision-glyph,.precision-tab.active .precision-glyph { -fx-stroke:-mt-accent; }
+.mt-nav-item.selected { -fx-background-color:-mt-surface-soft; -fx-border-color:-mt-border-soft; -fx-border-radius:8; }
+.precision-hero { -fx-padding:24; -fx-background-radius:12; -fx-border-radius:12; -fx-border-color:-mt-border-soft; -fx-background-color:linear-gradient(to bottom right,-mt-surface,-mt-surface-soft); }
+.precision-home-section { -fx-padding:12; -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:10; -fx-border-radius:10; }
+.precision-tool-row { -fx-alignment:center-left; -fx-padding:11 13; -fx-graphic-text-gap:12; }
+
+.precision-editor-panel{ -fx-padding:10; -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:8; -fx-border-radius:8; }
+.precision-editor-split{ -fx-background-color:-mt-workspace; -fx-padding:4; }
+
+/* Control specificity overrides Modena rather than drawing a border around every navigation row. */
+.button.mt-nav-item{ -fx-border-color:transparent; -fx-background-color:transparent; -fx-border-width:1; -fx-padding:7 9; }
+.button.mt-nav-item:hover{ -fx-background-color:-mt-surface-soft; }
+.button.mt-nav-item.selected{ -fx-background-color:-mt-surface-soft; -fx-border-color:-mt-border-soft; -fx-font-weight:bold; }
+.button.mt-nav-item:focused{ -fx-border-color:-mt-accent; }
+.button.precision-tab.active{ -fx-background-color:-mt-surface-soft; -fx-border-color:transparent transparent -mt-accent transparent; -fx-border-width:0 0 2 0; }
+.button.precision-tab:focused{ -fx-border-color:-mt-accent; }
+.button.precision-quiet:hover{ -fx-background-color:-mt-surface-soft; }
+.text-field,.text-area,.combo-box,.spinner{ -fx-text-fill:-mt-text; -fx-prompt-text-fill:-mt-text-secondary; }
+.toggle-button{ -fx-background-color:-mt-surface; -fx-text-fill:-mt-text; -fx-border-color:-mt-border-soft; -fx-border-radius:6; -fx-background-radius:6; -fx-padding:6 10; }
+.toggle-button:selected{ -fx-background-color:-mt-accent-soft; -fx-text-fill:-mt-accent; -fx-border-color:-mt-accent; }
+.precision-eyebrow{ -fx-font-size:11px; -fx-font-weight:bold; -fx-text-fill:-mt-accent; }
+.precision-tool-title{ -fx-font-weight:bold; -fx-font-size:14px; }
+.button.precision-tool-row{ -fx-background-color:transparent; -fx-border-color:transparent transparent -mt-border-soft transparent; -fx-border-width:0 0 1 0; -fx-padding:12 13; }
+.button.precision-tool-row:hover{ -fx-background-color:-mt-surface-soft; }
+.titled-pane > .title{ -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:8; -fx-border-radius:8; -fx-padding:10 13; }
+.titled-pane{ -fx-text-fill:-mt-text; }
+.titled-pane > .content{ -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-padding:15; }
+.mt-settings-nav{ -fx-padding:8; -fx-background-insets:0; }
+.mt-settings-nav .list-cell{ -fx-padding:8 10; -fx-background-color:transparent; }
+.mt-settings-nav .list-cell:filled:selected{ -fx-background-color:-mt-accent-soft; -fx-text-fill:-mt-text; -fx-background-radius:7; }
+.precision-settings-card{ -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:10; -fx-border-radius:10; -fx-padding:18; }

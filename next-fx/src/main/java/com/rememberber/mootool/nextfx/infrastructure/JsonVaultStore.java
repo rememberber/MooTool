@@ -63,7 +63,13 @@ public final class JsonVaultStore {
         }
     }
 
-    public void save(String relativePath, String content) {
+    /** Refuse an externally changed/deleted document. Best-effort comparison before atomic write. */
+    public synchronized void saveIfUnchanged(String relativePath,String expected,String content){
+        if(!Objects.equals(read(relativePath),expected))throw new IllegalStateException("vault.conflict");
+        save(relativePath,content);
+    }
+
+    public synchronized void save(String relativePath, String content) {
         if (content == null || content.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
             throw new IllegalArgumentException("Invalid Vault file content");
         }
@@ -76,13 +82,12 @@ public final class JsonVaultStore {
             if (Files.isSymbolicLink(target)) {
                 throw new IllegalArgumentException("Invalid Vault file");
             }
-            Path temp = target.resolveSibling(target.getFileName() + ".tmp");
-            Files.writeString(temp, content, StandardCharsets.UTF_8);
+            Path temp = Files.createTempFile(target.getParent(), ".mootool-json-", ".tmp");
             try {
-                Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
-                Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+                Files.writeString(temp, content, StandardCharsets.UTF_8);
+                try {Files.move(temp,target,java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);}
+                catch(java.nio.file.AtomicMoveNotSupportedException exception){Files.move(temp,target,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+            } finally {Files.deleteIfExists(temp);}
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to save Vault file", exception);
         }

@@ -14,7 +14,7 @@ import javafx.scene.layout.VBox;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 
 public final class JsonVaultPanel extends VBox {
 
@@ -22,10 +22,11 @@ public final class JsonVaultPanel extends VBox {
     private final JsonVaultStore vault;
     private final TreeView<JsonVaultStore.Node> tree = new TreeView<>();
     private final Label selected = new Label();
-    private final BiConsumer<String, String> onOpen;
+    private final BiPredicate<String, String> onOpen;
     private String selectedPath = "";
+    private boolean restoring;
 
-    public JsonVaultPanel(Translator translator, JsonVaultStore vault, BiConsumer<String, String> onOpen) {
+    public JsonVaultPanel(Translator translator, JsonVaultStore vault, BiPredicate<String, String> onOpen) {
         this.translator = translator;
         this.vault = vault;
         this.onOpen = onOpen;
@@ -52,12 +53,14 @@ public final class JsonVaultPanel extends VBox {
             }
         });
         tree.getSelectionModel().selectedItemProperty().addListener((obs, old, item) -> {
-            if (item == null || item.getValue() == null || item.getValue().directory()) {
+            if (restoring || item == null || item.getValue() == null || item.getValue().directory()) {
                 return;
             }
-            selectedPath = item.getValue().relativePath();
-            selected.setText(selectedPath);
-            onOpen.accept(selectedPath, vault.read(selectedPath));
+            String next = item.getValue().relativePath();
+            if(next.equals(selectedPath))return;
+            String previous=selectedPath;
+            try{if(onOpen.test(next,vault.read(next)))setSelectedPath(next);else restoreSelection(previous);}
+            catch(RuntimeException ex){restoreSelection(previous);selected.setText(translator.t("precision.json.vaultError"));}
         });
         VBox.setVgrow(tree, Priority.ALWAYS);
         Label git = new Label(translator.t("json.vault.gitPending"));
@@ -99,8 +102,7 @@ public final class JsonVaultPanel extends VBox {
             String parent = selectedDirectory();
             String created = vault.createFile(parent, name);
             refresh();
-            onOpen.accept(created, vault.read(created));
-            setSelectedPath(created);
+            if(onOpen.test(created,vault.read(created)))setSelectedPath(created);
         });
     }
 
@@ -111,6 +113,8 @@ public final class JsonVaultPanel extends VBox {
         });
     }
 
+    private void restoreSelection(String path){restoring=true;try{var item=find(tree.getRoot(),path);if(item==null)tree.getSelectionModel().clearSelection();else tree.getSelectionModel().select(item);}finally{restoring=false;}}
+    private TreeItem<JsonVaultStore.Node> find(TreeItem<JsonVaultStore.Node> root,String path){if(root==null||path==null||path.isBlank())return null;if(root.getValue().relativePath().equals(path))return root;for(var child:root.getChildren()){var found=find(child,path);if(found!=null)return found;}return null;}
     private String selectedDirectory() {
         TreeItem<JsonVaultStore.Node> item = tree.getSelectionModel().getSelectedItem();
         if (item == null || item.getValue() == null) {

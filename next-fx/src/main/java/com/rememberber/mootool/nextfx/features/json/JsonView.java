@@ -13,6 +13,7 @@ import com.rememberber.mootool.nextfx.domain.json.JsonEngine;
 import com.rememberber.mootool.nextfx.domain.json.JsonException;
 import com.rememberber.mootool.nextfx.domain.json.JsonFormatOptions;
 import com.rememberber.mootool.nextfx.domain.json.JsonStatus;
+import com.rememberber.mootool.nextfx.domain.json.JsonHighlight;
 import com.rememberber.mootool.nextfx.infrastructure.AppPaths;
 import com.rememberber.mootool.nextfx.infrastructure.JsonVaultStore;
 import com.rememberber.mootool.nextfx.infrastructure.SqliteDatabase;
@@ -21,6 +22,7 @@ import com.rememberber.mootool.nextfx.ui.i18n.Translator;
 import com.rememberber.mootool.nextfx.ui.shell.ToolActionEvent;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
+import javafx.scene.Node;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -32,6 +34,11 @@ import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToolBar;
+import javafx.scene.control.TreeView;
+import javafx.scene.control.TreeItem;
+import javafx.scene.control.ScrollPane;
+import com.rememberber.mootool.nextfx.ui.editor.EditorSnapshot;
+import java.util.concurrent.Future;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
@@ -47,7 +54,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
-public final class JsonView extends BorderPane {
+public final class JsonView extends BorderPane implements AutoCloseable {
 
     static final String SAMPLE = """
             {
@@ -69,6 +76,15 @@ public final class JsonView extends BorderPane {
     private final SqliteDatabase database;
     private final JsonVaultStore vault;
     private final RichTextEditorHost editor;
+    private final RichTextEditorHost outputEditor;
+    private final TreeView<String> structure=new TreeView<>();
+    private final Button applyPreview=new Button();
+    private final Label outputStatus=new Label();
+    private final PauseTransition validationDelay=new PauseTransition(Duration.millis(200));
+    private final AtomicLong validationId=new AtomicLong();
+    private Future<?> previewJob,validationJob;
+    private JsonPreview preview;
+    private boolean saving;
     private final Label status = new Label();
     private final Label notice = new Label();
     private final TextField jsonPathField = new TextField("$");
@@ -96,6 +112,9 @@ public final class JsonView extends BorderPane {
     ) {
         this.translator = translator;
         this.editor = new RichTextEditorHost(translator);
+        this.outputEditor = new RichTextEditorHost(translator);
+        outputEditor.openDocument(new DocumentSession("json-preview","",true));
+        outputEditor.setFont("Menlo",14); outputEditor.setEditable(false);
         this.executors = executors;
         this.database = database;
         this.vault = new JsonVaultStore(paths.jsonVaultRoot());
@@ -130,13 +149,19 @@ public final class JsonView extends BorderPane {
         findBar.setVisible(false);
         findBar.setManaged(false);
 
-        VBox inspector = buildInspector();
-        inspector.setPrefWidth(300);
-
-        SplitPane split = new SplitPane(vaultPanel, editor.view(), inspector);
-        split.setDividerPositions(0.18, 0.72);
-        SplitPane.setResizableWithParent(vaultPanel, false);
-        SplitPane.setResizableWithParent(inspector, false);
+        VBox inspector = buildInspector(); inspector.setPrefWidth(260); inspector.setMinWidth(180);
+        VBox source = editorPanel(translator.t("precision.json.source"),editor.view());
+        VBox output = editorPanel(translator.t("precision.json.preview"),outputEditor.view());
+        applyPreview.setText(translator.t("precision.json.apply")); applyPreview.setDisable(true); applyPreview.getStyleClass().add("primary"); applyPreview.setOnAction(e->applyPreview());
+        outputStatus.setText(translator.t("precision.json.empty")); outputStatus.setWrapText(true);outputStatus.getStyleClass().add("mt-muted");
+        output.getChildren().add(new HBox(8,applyPreview,outputStatus));
+        SplitPane editors=new SplitPane(source,output);editors.setDividerPositions(.5);editors.setMinWidth(300);editors.getStyleClass().add("precision-editor-split");
+        SplitPane split=new SplitPane(editors,inspector);split.setDividerPositions(.76);SplitPane.setResizableWithParent(vaultPanel,false);SplitPane.setResizableWithParent(inspector,false);
+        ToggleButton files=new ToggleButton(translator.t("precision.json.files"));files.setSelected(false);
+        ToggleButton details=new ToggleButton(translator.t("precision.json.structure"));details.setSelected(true);
+        Runnable panels=()-> {split.getItems().clear();if(files.isSelected())split.getItems().add(vaultPanel);split.getItems().add(editors);if(details.isSelected())split.getItems().add(inspector);if(split.getItems().size()==3)split.setDividerPositions(.20,.80);else if(split.getItems().size()==2)split.setDividerPositions(files.isSelected()?.23:.77);};
+        files.setOnAction(e->panels.run());details.setOnAction(e->panels.run());toolbar.getItems().addAll(files,details);
+        widthProperty().addListener((o,old,w)-> {if(w.doubleValue()>0 && w.doubleValue()<980 && (old.doubleValue()>=980 || old.doubleValue()==0)){files.setSelected(false);details.setSelected(false);panels.run();}});
 
         VBox center = new VBox(toolbar, findBar, split);
         VBox.setVgrow(split, Priority.ALWAYS);
@@ -156,11 +181,13 @@ public final class JsonView extends BorderPane {
         ignoreCase.setText(translator.t("json.option.ignoreCase"));
         checkDuplicates.setText(translator.t("json.option.duplicates"));
         editor.onChange(snapshot -> {
+            invalidatePreview();
             refreshStatus();
             vaultPanel.markDirty(!editor.text().equals(savedContent));
             scheduleDraftSave();
         });
         draftDebounce.setOnFinished(event -> persistDraft());
+        validationDelay.setOnFinished(e->validateLatest());
         sceneProperty().addListener((obs, oldScene, newScene) -> {
             if (oldScene != null) {
                 oldScene.getAccelerators().remove(SAVE_KEYS);
@@ -177,16 +204,27 @@ public final class JsonView extends BorderPane {
         vaultPanel.markDirty(!editor.text().equals(savedContent));
     }
 
+    @Override public void close(){
+        draftDebounce.stop(); validationDelay.stop(); requestId.incrementAndGet();validationId.incrementAndGet();
+        if(previewJob!=null)previewJob.cancel(true);if(validationJob!=null)validationJob.cancel(true);
+        persistDraft();editor.close();outputEditor.close();
+    }
+
+    public void applyEditorSettings(int size, boolean wrap, boolean wrapChanged){
+        editor.setFont("Menlo",size+1);outputEditor.setFont("Menlo",size+1);
+        if(wrapChanged){editor.setWrap(wrap);wrapToggle.setSelected(wrap);wrapToggle.setText(translator.t(wrap?"json.action.wrap":"json.action.nowrap"));persistDraft();}
+    }
+
     public RichTextEditorHost editor() {
         return editor;
     }
 
     public void format() {
-        runJson("format", () -> JsonEngine.formatAdvanced(editor.text(), currentOptions()));
+        runJson("format",currentOptions());
     }
 
     public void compress() {
-        runJson("compress", () -> JsonEngine.compress(editor.text()));
+        JsonFormatOptions current=currentOptions(); runJson("compress",new JsonFormatOptions(0,current.sortKeys(),current.ignoreCase(),current.checkDuplicateKeys()));
     }
 
     public void saveCurrent() {
@@ -195,15 +233,9 @@ public final class JsonView extends BorderPane {
             notice.setText(translator.t("json.vault.needFile"));
             return;
         }
-        try {
-            vault.save(path, editor.text());
-            savedContent = editor.text();
-            vaultPanel.markDirty(false);
-            notice.setText(translator.t("json.vault.saved"));
-            persistDraft();
-        } catch (RuntimeException exception) {
-            notice.setText(exception.getMessage());
-        }
+        if(saving)return;
+        String source=editor.text(), expected=savedContent; saving=true;
+        executors.io().submit(()->{try{vault.saveIfUnchanged(path,expected,source);Platform.runLater(()->{saving=false;if(path.equals(vaultPanel.selectedPath())){savedContent=source;vaultPanel.markDirty(!editor.text().equals(source));notice.setText(translator.t("json.vault.saved"));persistDraft();}});}catch(RuntimeException ex){Platform.runLater(()->{saving=false;notice.setText("vault.conflict".equals(ex.getMessage())?translator.t("precision.json.conflict"):translator.t("precision.json.vaultError"));});}});
     }
 
     private ToolBar buildToolbar() {
@@ -243,8 +275,9 @@ public final class JsonView extends BorderPane {
                 restoreSelectedHistory();
             }
         });
+        structure.setPrefHeight(180); structure.setShowRoot(true); VBox.setVgrow(structure,Priority.ALWAYS);
         inspector.getChildren().addAll(
-                title,
+                title,structure,
                 sortKeys,
                 ignoreCase,
                 checkDuplicates,
@@ -263,48 +296,38 @@ public final class JsonView extends BorderPane {
         return formatOptions;
     }
 
-    private void runJson(String summary, java.util.concurrent.Callable<String> work) {
-        long id = requestId.incrementAndGet();
-        String input = editor.text();
-        status.setText(translator.t("json.busy"));
-        executors.cpu().execute(() -> {
-            try {
-                String output = work.call();
-                Platform.runLater(() -> {
-                    if (id != requestId.get()) {
-                        return;
-                    }
-                    editor.setText(output, summary);
-                    notice.setText("");
-                    refreshStatus();
-                    database.history().save("json", summary, input, output);
-                    refreshHistory();
-                    persistDraft();
-                });
-            } catch (Exception exception) {
-                String message = exception instanceof JsonException json
-                        ? translateJson(json)
-                        : exception.getMessage();
-                Platform.runLater(() -> {
-                    if (id != requestId.get()) {
-                        return;
-                    }
-                    notice.setText(message);
-                    refreshStatus();
-                });
-            }
-        });
+    private static VBox editorPanel(String title,Node content) {
+        Label label=new Label(title);label.getStyleClass().add("mt-section-title");VBox box=new VBox(6,label,content);box.getStyleClass().add("precision-editor-panel");box.setMinWidth(145);VBox.setVgrow(content,Priority.ALWAYS);return box;
     }
 
+    private void invalidatePreview(){
+        requestId.incrementAndGet(); if(previewJob!=null)previewJob.cancel(true);
+        if(preview!=null||!outputEditor.text().isEmpty()) {preview=null;outputEditor.setText("","invalidate");outputStatus.setText(translator.t("precision.json.stale"));}
+        applyPreview.setDisable(true);
+    }
+
+    private void runJson(String summary, JsonFormatOptions options) {
+        invalidatePreview(); long id=requestId.incrementAndGet(); EditorSnapshot input=editor.snapshot();
+        outputStatus.setText(translator.t("json.busy"));
+        previewJob=executors.cpu().submit(()-> {
+            try {
+                JsonPreview result=JsonPreview.compute(input,options,summary);var highlight=JsonHighlight.tokens(result.output());
+                Platform.runLater(()->{if(id!=requestId.get()||!result.matches(editor.snapshot()))return;preview=result;outputEditor.setText(result.output(),"preview");outputEditor.setJsonHighlight(result.output(),highlight);structure.setRoot(treeItem(result.tree()));structure.getRoot().setExpanded(true);applyPreview.setDisable(false);outputStatus.setText(translator.t("precision.json.previewReady"));notice.setText("");});
+            } catch(Exception ex){Platform.runLater(()->{if(id!=requestId.get())return;outputStatus.setText(ex instanceof JsonException json?translateJson(json):translator.t("json.valid.error"));applyPreview.setDisable(true);});}
+        });
+    }
+    public boolean hasApplicablePreview(){return preview!=null&&preview.matches(editor.snapshot());}
+    public String previewText(){return outputEditor.text();}
+    public void applyPreview(){
+        JsonPreview result=preview;if(result==null||!result.matches(editor.snapshot())){invalidatePreview();return;}
+        preview=null; editor.setText(result.output(),result.operation()); database.history().save("json",result.operation(),result.source(),result.output()); refreshHistory(); persistDraft(); outputStatus.setText(translator.t("precision.json.applied"));
+    }
+    private static TreeItem<String> treeItem(JsonPreview.Structure node){TreeItem<String> item=new TreeItem<>(node.label());for(var child:node.children())item.getChildren().add(treeItem(child));return item;}
+
     private void queryPath() {
-        try {
-            pathResult.setText(JsonEngine.queryJsonPath(editor.text(), jsonPathField.getText()));
-            notice.setText("");
-            persistDraft();
-        } catch (JsonException exception) {
-            pathResult.setText("");
-            notice.setText(translateJson(exception));
-        }
+        String input=editor.text(),path=jsonPathField.getText();long revision=editor.snapshot().revision();
+        if(input.length()>JsonPreview.MAX_INPUT){notice.setText(translator.t("precision.json.limit"));return;}
+        executors.cpu().submit(()->{try{String result=JsonEngine.queryJsonPath(input,path);if(result.length()>JsonPreview.MAX_OUTPUT)throw new JsonException("precision.json.limit","");Platform.runLater(()->{if(editor.snapshot().revision()!=revision||!jsonPathField.getText().equals(path))return;pathResult.setText(result);notice.setText("");persistDraft();});}catch(JsonException ex){Platform.runLater(()->{if(editor.snapshot().revision()!=revision||!jsonPathField.getText().equals(path))return;pathResult.setText("");notice.setText(translateJson(ex));});}});
     }
 
     private void copy() {
@@ -360,12 +383,19 @@ public final class JsonView extends BorderPane {
         persistDraft();
     }
 
-    private void openVaultFile(String path, String content) {
+    private boolean openVaultFile(String path, String content) {
+        if(saving){notice.setText(translator.t("json.busy"));return false;}
+        if(!editor.text().equals(savedContent)){
+            var confirm=new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION,translator.t("precision.json.switchWarning"), javafx.scene.control.ButtonType.OK,javafx.scene.control.ButtonType.CANCEL);
+            if(getScene()!=null&&getScene().getWindow()!=null)confirm.initOwner(getScene().getWindow());
+            if(confirm.showAndWait().orElse(javafx.scene.control.ButtonType.CANCEL)!=javafx.scene.control.ButtonType.OK)return false;
+        }
         editor.setText(content, "vault-open");
         savedContent = content;
         vaultPanel.setSelectedPath(path);
         vaultPanel.markDirty(false);
         persistDraft();
+        return true;
     }
 
     private void refreshHistory() {
@@ -433,15 +463,14 @@ public final class JsonView extends BorderPane {
         }
     }
 
-    private void refreshStatus() {
-        JsonStatus current = JsonEngine.validate(editor.text());
-        status.setText(switch (current.kind()) {
-            case IDLE -> translator.t("json.valid.idle");
-            case VALID -> translator.t("json.valid.ok", "type", current.type());
-            case ERROR -> current.details().isBlank() ? translator.t("json.valid.error") : current.details();
-        });
-        status.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("error"), current.kind() == JsonStatus.Kind.ERROR);
-        status.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("valid"), current.kind() == JsonStatus.Kind.VALID);
+    private void refreshStatus() {validationId.incrementAndGet();if(validationJob!=null)validationJob.cancel(true);validationDelay.playFromStart();}
+    private void validateLatest(){
+        long id=validationId.get();String input=editor.text();
+        validationJob=executors.cpu().submit(()->{JsonStatus current=input.length()>JsonPreview.MAX_INPUT?JsonStatus.error(translator.t("precision.json.limit")):JsonEngine.validate(input);JsonPreview.Structure root=null;if(current.kind()==JsonStatus.Kind.VALID){try{root=JsonPreview.structure(JsonEngine.parse(input));}catch(JsonException ignored){}}final JsonPreview.Structure tree=root;var highlight=JsonHighlight.tokens(input);Platform.runLater(()->{if(id!=validationId.get())return;editor.setJsonHighlight(input,highlight);
+          status.setText(switch(current.kind()){case IDLE->translator.t("json.valid.idle");case VALID->translator.t("json.valid.ok","type",current.type());case ERROR->current.details().isBlank()?translator.t("json.valid.error"):current.details();});
+          status.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("error"),current.kind()==JsonStatus.Kind.ERROR);status.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("valid"),current.kind()==JsonStatus.Kind.VALID);
+          if(preview==null){structure.setRoot(tree==null?null:treeItem(tree));if(structure.getRoot()!=null)structure.getRoot().setExpanded(true);}
+        });});
     }
 
     private String translateJson(JsonException exception) {

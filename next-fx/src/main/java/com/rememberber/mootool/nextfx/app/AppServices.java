@@ -81,9 +81,11 @@ public final class AppServices implements AutoCloseable {
     }
 
     public void applySettings(SettingsStore.Settings next) {
+        boolean wrapChanged=settings.current().wrapEditors()!=next.wrapEditors();
         settings.save(next);
         translator.setLanguage(next.language());
         theme = resolveTheme(next);
+        ToolSession json=sessions.get(ToolId.JSON);if(json!=null&&json.loaded()&&json.view() instanceof JsonView view)view.applyEditorSettings(next.fontSize(),next.wrapEditors(),wrapChanged);
     }
 
     public ToolSession session(ToolId toolId) {
@@ -100,7 +102,7 @@ public final class AppServices implements AutoCloseable {
     private Node createView(ToolId toolId, ToolSession session) {
         return switch (toolId) {
             case MOOTOOL -> new HomeView(identity, translator);
-            case JSON -> new JsonView(translator, executors, database, paths, session);
+            case JSON -> {JsonView view=new JsonView(translator,executors,database,paths,session);view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
             case ENCODE -> new EncodeView(translator, executors, database);
             case REGEX -> new RegexView(translator, executors, database);
             default -> new PlaceholderView(ToolRegistry.require(toolId), translator);
@@ -139,6 +141,8 @@ public final class AppServices implements AutoCloseable {
         if (windows != null) {
             windows.closeAll();
         }
+        ToolSession json=sessions.get(ToolId.JSON);
+        if(json!=null&&json.loaded()&&json.view() instanceof JsonView view)view.close();
         database.close();
         executors.close();
     }

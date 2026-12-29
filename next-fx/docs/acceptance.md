@@ -4,6 +4,8 @@
 
 2026-12-29：旧版审计与已批准视觉样板见 [Precision Workspace 进度](precision-workspace/progress.md)。新阶段以 [1.0 路线图](precision-workspace/roadmap.md) 为准，原表保留历史基线，不代表新阶段通过。
 
+P1 18:34：0.3.0-SNAPSHOT 正式壳、2 个真实 JSON 编辑区、结构/语法颜色、非破坏预览/应用/撤销、窄窗和三语言，54 unit/5 GUI 零失败，72 布局场景及 [实际截图](precision-workspace/evidence/p1/README.md)，ARM 实包及隔离启动通过；精确跨平台 CI 待验收。
+
 P0 17:52（历史）：精确 CI 52490195427 Windows/Intel macOS 全过，Linux 单测与真实 GUI 过、app-image 校验器路径错误已修复待复测；本机 ARM 分析、实包、隔离启动/跨进程锁通过，托管 ARM 未执行。物理 IME、Windows 安装包、其他未实测边界仍待后续阶段。
 
 P0 18:23：精确源码 d8389814 的 [四平台 CI](https://github.com/rememberber/MooTool/actions/runs/52495607075) 4/4 全绿，每平台 51 项零失败/零跳过；Linux 与双架构 Mac 实包、隔离启动通过。工程阶段验收通过（P2 物理 IME、P7 Windows 安装包待验收），不代表所有工具或正式发布完成。
