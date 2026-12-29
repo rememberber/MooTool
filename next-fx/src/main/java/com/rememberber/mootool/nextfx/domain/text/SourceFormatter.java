@@ -93,7 +93,11 @@ public final class SourceFormatter {
    Document d=builder.parse(new InputSource(new StringReader(source)));boolean conservative=mixed(d.getDocumentElement(),0);if(!conservative)stripFormattingSpace(d.getDocumentElement());
    TransformerFactory tf=TransformerFactory.newInstance();tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING,true);tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD,"");tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET,"");
    Transformer tr=tf.newTransformer();tr.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION,source.stripLeading().startsWith("<?xml")?"no":"yes");tr.setOutputProperty(OutputKeys.INDENT,conservative?"no":"yes");if(!conservative)tr.setOutputProperty("{http://xml.apache.org/xslt}indent-amount",Integer.toString(indent));
-   StringWriter out=new StringWriter();tr.transform(new DOMSource(d),new StreamResult(out));return new Outcome(out.toString(),conservative);
+   StringWriter out=new StringWriter();tr.transform(new DOMSource(d),new StreamResult(out));
+   // The JDK serializer inserts platform-native line endings. XML parsing has
+   // already normalized literal CR/CRLF; explicit CR references remain entities.
+   // Produce a deterministic preview/export on Windows, Linux and macOS.
+   return new Outcome(out.toString().replace("\r\n","\n").replace('\r','\n'),conservative);
   }catch(Exception e){throw problem("XML: "+e.getMessage());}
  }
  private static boolean mixed(org.w3c.dom.Element e,int depth){if(depth>256)throw problem("format.limit");if("preserve".equals(e.getAttributeNS(XMLConstants.XML_NS_URI,"space")))return true;boolean hasElements=false,hasText=false;

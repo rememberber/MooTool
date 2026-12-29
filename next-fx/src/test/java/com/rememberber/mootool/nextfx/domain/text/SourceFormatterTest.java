@@ -21,6 +21,14 @@ class SourceFormatterTest{
   var mixed=SourceFormatter.format(XML,"<p>Hello <b>世界</b> !</p>",2);assertThat(mixed.conservative()).isTrue();assertThat(mixed.text()).contains("Hello <b>世界</b> !");
   assertThatThrownBy(()->SourceFormatter.format(XML,"<!DOCTYPE x [<!ENTITY y SYSTEM 'file:///no'>]><x>&y;</x>",2)).isInstanceOf(IllegalArgumentException.class);
  }
+ @Test void xmlUsesLfAndPreservesExplicitCarriageReturnEntities() throws Exception{
+  String input="<root>\r\n<a/>\r\n<b>A&#13;B</b>\r\n</root>";
+  String result=SourceFormatter.format(XML,input,2).text();
+  assertThat(result).contains("\n  <a/>\n").doesNotContain("\r");
+  var parsed=javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new org.xml.sax.InputSource(new java.io.StringReader(result)));
+  assertThat(parsed.getElementsByTagName("b").item(0).getTextContent()).isEqualTo("A\rB");
+  assertThat(SourceFormatter.format(XML,result,2).text()).isEqualTo(result);
+ }
  @Test void htmlUsesParserAndPreservesRawText(){
   String input="<div><p>中文 <b>世界</b></p><pre>  x\n y</pre></div>";String a=SourceFormatter.format(HTML,input,2).text();assertThat(a).contains("中文","世界","<pre>  x\n y</pre>");
   assertThat(SourceFormatter.format(HTML,a,2).text()).isEqualTo(a);
