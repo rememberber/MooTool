@@ -2,9 +2,9 @@
 
 独立 Flutter 桌面工具工作台。正在进行「静默工坊 / Quiet Precision」体验重构：保留 Dart 工具引擎和数据格式，构建独立、现代、精致的桌面交互。产品身份、数据、安装和更新与 Java / Electron / Tauri / macOS Native / CPUI 隔离。
 
-当前 **0.6.0+6 独立研发分支 / P5 质量候选**（尚未正式发行）：此前精确四平台托管 CI 全部通过。保留 Capsule/HeroUI 设计、原生分离编辑器、独立更新和资料双事务。独立 Flutter Ed25519 公钥已获授权配置，正式更新入口尚未公开；Windows/Linux 手动升级。[阶段进度](docs/FLUTTER-REDESIGN-PROGRESS.md) · [0.6.0 验收](docs/verification-0.6.0.md)。
+当前 **[0.6.0 首个正式版本](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0)**（应用构建号 +6）。保留 Capsule/HeroUI 设计、原生分离编辑器、独立更新和资料双事务。三个托管平台 CI 与获授权本机 ARM 可信兜底通过，独立 Flutter Ed25519 签名及更新通道已启用；Windows/Linux 手动验证升级。[阶段进度](docs/FLUTTER-REDESIGN-PROGRESS.md) · [0.6.0 验收](docs/verification-0.6.0.md)。
 
-P5 已完成本机的大文档性能、三语直接本地化、200% 字号与窄窗、全部 26 入口实际布局和本地更新安全中间验证。随手记与 JSON 常驻，2 万行合成 Markdown 分栏与 JSON 双常驻 30 分钟真实 ARM 进程，末 RSS 约 131 MiB、原文哈希一致；这是合成样本而非任何工作负载的保证。此前精确候选 b82a3c61 四平台托管 CI 完整通过；新公钥候选需重新验证，物理 IME、VoiceOver、睡眠唤醒仍需专项验收。
+P5 已完成本机的大文档性能、三语直接本地化、200% 字号与窄窗、全部 26 入口实际布局和本地更新安全中间验证。随手记与 JSON 常驻，2 万行合成 Markdown 分栏与 JSON 双常驻 30 分钟真实 ARM 进程，末 RSS 约 131 MiB、原文哈希一致；这是合成样本而非任何工作负载的保证。正式发行精确提交 e351b7ef，三托管 CI 平台与本机 ARM 包均已独立验收，物理 IME、VoiceOver、睡眠唤醒仍需专项验收。
 
 ![Flutter P5 真实原生合成随手记分栏](docs/screenshots/p5-quality/markdown-split-enUS.png)
 
@@ -52,10 +52,10 @@ flutter run -d macos -- --data-dir /tmp/mootool-next-flutter-dev
 | 显示名 | `MooTool Next Flutter` |
 | Dart package | `mootool_next_flutter` |
 | 应用 ID | `com.rememberber.mootool.next.flutter` |
-| 版本 | `pubspec.yaml` → `0.6.0+6` 独立候选 |
-| Tag 规则 | `next-flutter-v{version}`；本候选未打标签 |
+| 版本 | `pubspec.yaml` → `0.6.0+6` 正式版本 |
+| Tag 规则 | `next-flutter-v{version}`；首个正式标签 `next-flutter-v0.6.0` |
 
-## 候选打包（非正式发布）
+## 本机构建候选包（不自动发布）
 
 ```bash
 python3 scripts/check-release.py --root .
@@ -64,5 +64,5 @@ python3 scripts/check-release.py --root .
 ./scripts/package.sh linux     # 在 Linux 上
 ```
 
-产物命名见 [docs/release.md](docs/release.md)。macOS DMG/ZIP 使用 ad-hoc 封印（不是 Developer ID 或 Apple 公证），Windows/Linux 目前手工升级。独立 CPUI/Native/其他产品线的密钥或资料不得复用；Flutter macOS 独立签名重启/资料事务已用公开合成夹具真实验证，独立生产公钥已配置，正式签名更新入口尚未公开；正常安装自动检查与静默校验下载默认开启，隔离预览不自动联网。不关闭 Gatekeeper，不自动覆盖系统或用户应用。此前四个平台实际候选已通过托管 CI，新公钥配置后重新精确验收。
+产物命名见 [docs/release.md](docs/release.md)。macOS DMG/ZIP 使用 ad-hoc 封印（不是 Developer ID 或 Apple 公证），Windows/Linux 目前手工升级。独立 CPUI/Native/其他产品线的密钥或资料不得复用；Flutter macOS 独立签名重启/资料事务已用公开合成夹具真实验证，独立生产公钥及正式签名更新入口已启用；正常安装自动检查与静默校验下载默认开启，隔离预览不自动联网。不关闭 Gatekeeper，不自动覆盖系统或用户应用。正式 0.6.0 的三托管平台及获授权本机 ARM 可信兜底已通过精确候选验收。
 

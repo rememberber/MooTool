@@ -15,6 +15,8 @@ MooTool 各产品独立安装、独立存储、独立版本及更新通道，可
 | **Next Electron** | 当前推荐的主力桌面版，Electron / React / TypeScript，适合综合开发者工具场景。 | [下载 1.6.0](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.0) | [安装、功能与更新](next/README_zh_CN.md) |
 | **Classic (Java)** | 持续维护的原始 Java / Swing 版，保留熟悉的经典界面和 Tab 工作流。 | [下载 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) | [安装、功能与更新](README_CLASSIC_zh_CN.md) |
 | **Next Tauri** | 轻量 Tauri 2 / Rust 版，27 个工具、独立窗口、随手记与 JSON 文件 Git 工作流。 | 稳定版：[下载 1.2.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.2.0) | [安装、功能与更新](next-tauri/README.md) |
+| **Next CPUI** | 独立 Rust / CPUI 原生工具箱，紧凑工作区、无 WebView。 | [下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | [使用指南](next-cpui/README.md) |
+| **Next Flutter** | Flutter / Dart 桌面工作台，26 个本地工具，JSON 与随手记常驻。 | [下载 0.6.0](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0) | [使用指南](next-flutter/README.md) |
 
 以 Electron 1.6.0 / Classic 2.0.1 / Tauri 1.2.0 的 Apple Silicon DMG 为例：**Electron 约 128 MiB，Classic 约 122 MiB，Tauri 约 19 MiB**。这是压缩安装包体积，并非安装后体积或内存测量；Windows/Linux 包型有所不同。Electron 仍是当前推荐的主力版本，注重轻量安装体验可选择 Tauri。
 
@@ -42,10 +44,8 @@ MooTool 各产品独立安装、独立存储、独立版本及更新通道，可
 以下均为独立探索，不替代上方正式稳定版本。目标平台不等同于已公开发行或完成全部平台验收。
 
 - **MooTool Next macOS Native** — SwiftUI / AppKit · macOS 14+. [预发布 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0). [源码指南](next-macos-native/README.md) · [早期原型](macos/README.md)。
-- **MooTool Next Flutter** — Flutter / Dart · Windows / Linux / macOS. [开发版 0.1.0，仅源码](next-flutter/README.md).
 - **MooTool Next Compose** — Kotlin / Compose · Windows / Linux / macOS. [开发版 0.1.0，仅源码](next-compose/README.md).
 - **MooTool Next FX** — OpenJDK / OpenJFX · Windows / Linux / macOS. [早期开发 0.1.0-SNAPSHOT，仅源码](next-fx/README.md).
-- **MooTool Next CPUI** — Rust / CPUI，原生 CPU 渲染、无 WebView。[正式版 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) · [产品说明](next-cpui/README.md)。
 
 ## 开发与发布
 

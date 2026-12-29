@@ -4,7 +4,7 @@ MooTool 采用“同一仓库、多个独立产品线”的发布方式。本文
 
 ## 1. 基本原则
 
-1. Java、Electron、Tauri 和原生 macOS 实现是不同产品线，各自维护版本号和发布节奏。
+1. Java、Electron、Tauri、CPUI、Flutter 和原生 macOS 实现是不同产品线，各自维护版本号和发布节奏。
 2. 产品版本遵循语义化版本，例如 `1.0.0`、`1.1.0`、`2.0.0-beta.1`；不同产品可以同时拥有相同版本号。
 3. Git tag 在整个仓库内必须唯一，因此除历史 Java 产品线外，tag 必须带稳定的产品 ID 前缀。
 4. 产品线由 tag、Release、安装包名称、应用 ID 和更新清单共同隔离，不依赖长期分叉的产品分支。
@@ -19,6 +19,7 @@ MooTool 采用“同一仓库、多个独立产品线”的发布方式。本文
 | `next-tauri` | MooTool Next Tauri | `next-tauri/package.json`、Cargo.toml、tauri.conf.json | `next-tauri-v{version}` | `MooTool Next Tauri 1.0.0` |
 | `next-macos-native` | MooTool Next macOS Native | `next-macos-native/VERSION` | `next-macos-native-v{version}` | `MooTool Next macOS Native 1.0.0` |
 | `next-cpui` | MooTool Next CPUI | `next-cpui/Cargo.toml` | `next-cpui-v{version}` | `MooTool Next CPUI 1.0.0` |
+| `next-flutter` | MooTool Next Flutter | `next-flutter/pubspec.yaml` | `next-flutter-v{version}` | `MooTool Next Flutter 0.6.0` |
 
 示例：
 

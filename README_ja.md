@@ -15,6 +15,8 @@
 | **Next Electron** | 現在推奨する主力版。Electron / React / TypeScript による総合開発者ツール。 | [ダウンロード 1.6.0](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.0) | [インストール、機能、更新](next/README_ja.md) |
 | **Classic (Java)** | 保守を継続する従来の Java / Swing 版。慣れ親しんだ Classic の UI とタブを維持。 | [ダウンロード 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) | [インストール、機能、更新](README_CLASSIC_ja.md) |
 | **Next Tauri** | 軽量な Tauri 2 / Rust 版。27 種類のツール、独立ウィンドウ、ノートと JSON の Git ワークフロー。 | 安定版：[ダウンロード 1.2.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.2.0) | [インストール、機能、更新](next-tauri/README_ja.md) |
+| **Next CPUI** | 独立した Rust / CPUI ネイティブツール。WebView なしのコンパクトな作業空間。 | [ダウンロード 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | [ガイド](next-cpui/README.md) |
+| **Next Flutter** | Flutter / Dart デスクトップ版、26 のローカルツール、常駐 JSON・クイックノート。 | [ダウンロード 0.6.0](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0) | [ガイド](next-flutter/README.md) |
 
 Electron 1.6.0 / Classic 2.0.1 / Tauri 1.2.0 の Apple Silicon DMG のサイズは **Electron 約 128 MiB、Classic 約 122 MiB、Tauri 約 19 MiB** です。圧縮インストーラーのサイズであり、インストール後の容量やメモリ使用量ではありません。Windows/Linux はパッケージ形式が異なります。推奨主力版は Electron、より小さいインストーラーを望む場合は Tauri が選べます。
 
@@ -42,10 +44,8 @@ Electron 1.6.0 / Classic 2.0.1 / Tauri 1.2.0 の Apple Silicon DMG のサイズ�
 以下は独立した試験的な実装であり、上記の安定版に代わるものではありません。対象 OS がすべて公開・検証済みとは限りません。
 
 - **MooTool Next macOS Native** — SwiftUI / AppKit · macOS 14+. [プレリリース 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0). [ソースガイド](next-macos-native/README.md) · [初期プロトタイプ](macos/README.md)。
-- **MooTool Next Flutter** — Flutter / Dart · Windows / Linux / macOS. [開発版 0.1.0（ソースのみ）](next-flutter/README.md).
 - **MooTool Next Compose** — Kotlin / Compose · Windows / Linux / macOS. [開発版 0.1.0（ソースのみ）](next-compose/README.md).
 - **MooTool Next FX** — OpenJDK / OpenJFX · Windows / Linux / macOS. [初期開発版 0.1.0-SNAPSHOT（ソースのみ）](next-fx/README.md).
-- **MooTool Next CPUI** — Rust / CPUI、WebView 不要のネイティブ CPU 描画。[正式版 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) · [ドキュメント](next-cpui/README.md)。
 
 ## 開発とリリース
 
