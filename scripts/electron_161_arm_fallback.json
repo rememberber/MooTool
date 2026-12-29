@@ -1,0 +1,20 @@
+{
+  "draft_id": 503190563,
+  "arm": {
+    "MooTool-Next-Electron-1.6.1-mac-arm64.dmg": {
+      "id": 968233361,
+      "size": 134564645,
+      "digest": "sha256:f28cb2d1d63e53a7f69863d25c98f9d13e7eaa2096cfb207a9273d62ef0c5536"
+    },
+    "MooTool-Next-Electron-1.6.1-mac-arm64.dmg.blockmap": {
+      "id": 968233356,
+      "size": 141059,
+      "digest": "sha256:5f45325640ca6c929b124911819ec1b7262dae56b1cf67748d643965b04354f8"
+    },
+    "MooTool-Next-Electron-1.6.1-mac-arm64.zip": {
+      "id": 968233380,
+      "size": 134570504,
+      "digest": "sha256:7dea29aca6ba82248f606b1e512ebe458bbd862936d714392d2b6be8aef276a2"
+    }
+  }
+}
