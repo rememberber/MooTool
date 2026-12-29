@@ -4,9 +4,11 @@ import { inspectPdf, mergePdfs, splitPdfs, organizePdf, readPdfForOrganize, type
 import { inspectCompressSources, compressPdfBatch, readCompressComparison } from './pdfCompressService'
 import type { PdfWorkerTask } from './pdfTaskService'
 
-const { task, directory } = workerData as { task: PdfWorkerTask; directory: string }
+const { task, directory, cancelFlag } = workerData as { task: PdfWorkerTask; directory: string; cancelFlag: SharedArrayBuffer }
+const cancellation=new Int32Array(cancelFlag)
 const staged: { path: string; stagedPath: string }[] = []
 const options: PdfProcessingOptions = {
+  cancelled:()=>Atomics.load(cancellation,0)!==0,
   outputPath: path => {
     const stagedPath = join(directory, `${staged.length}.pdf`)
     staged.push({ path, stagedPath })

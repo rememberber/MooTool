@@ -72,7 +72,12 @@ test('retains JSON and notes, retires unused native tools, and preserves a draft
     const firstCleanId = await open(...clean[0])
     for (const [label, toolId] of clean.slice(1)) await open(label, toolId)
     await page.getByRole('button', { name: 'MooTool', exact: true }).click()
-    await expect.poll(async () => (await inventory()).filter(view => clean.some(([, id]) => id === view.toolId) || view.toolId === 'calculator').length).toBeLessThanOrEqual(idleToolLimit)
+    try {
+      await expect.poll(async () => (await inventory()).filter(view => clean.some(([, id]) => id === view.toolId) || view.toolId === 'calculator').length).toBeLessThanOrEqual(idleToolLimit)
+    } catch(error) {
+      console.info('Idle cache diagnostics',await inventory(),await page.evaluate(()=>window.mootool.getToolWindowSnapshot()))
+      throw error
+    }
     const resident = await inventory()
     const retainedMb = await app.evaluate(({ app: running }) =>
       Math.round(running.getAppMetrics().reduce((sum, metric) => sum + metric.memory.workingSetSize, 0) / 1024))
