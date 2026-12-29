@@ -38,18 +38,17 @@ class MessageBoardPage extends StatelessWidget {
                     Text(controller.t('messageBoard.message'),
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                     const Spacer(),
-                    Text('${session.message.length}/$maxMessageLength',
+                    Text(
+                        '${session.message.characters.length}/$maxMessageLength',
                         style: TextStyle(
                             fontSize: 11, color: tokens.textSecondary)),
                   ],
                 ),
                 const SizedBox(height: 6),
-                TextField(
+                BoundTextField(
+                  value: session.message,
                   maxLines: 3,
                   maxLength: maxMessageLength,
-                  controller: TextEditingController(text: session.message)
-                    ..selection =
-                        TextSelection.collapsed(offset: session.message.length),
                   inputFormatters: [
                     LengthLimitingTextInputFormatter(maxMessageLength)
                   ],
@@ -59,6 +58,7 @@ class MessageBoardPage extends StatelessWidget {
                   onChanged: (value) {
                     session.message = session.clampMessage(value);
                     controller.scheduleSave();
+                    controller.refresh();
                   },
                 ),
                 Text(controller.t('messageBoard.messageHint'),
@@ -180,32 +180,46 @@ class MessageBoardPage extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-            child: Row(
-              children: [
-                Text(controller.t('messageBoard.badge'),
-                    style: TextStyle(
-                        color: Color(colors.$2),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600)),
-                const Spacer(),
-                Text(
-                    presenting
-                        ? controller.t(session.displayAwake
-                            ? 'messageBoard.displayAwake'
-                            : 'messageBoard.sleepHint')
-                        : controller.t('messageBoard.badgeEnglish'),
-                    style: TextStyle(color: Color(colors.$2), fontSize: 11)),
-                const SizedBox(width: 8),
-                CompactButton(
+            child: LayoutBuilder(builder: (context, bounds) {
+              final compact = bounds.maxWidth < 450;
+              final label = Text(controller.t('messageBoard.badge'),
+                  style: TextStyle(
+                      color: Color(colors.$2),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600));
+              final status = Text(
+                  presenting
+                      ? controller.t(session.displayAwake
+                          ? 'messageBoard.displayAwake'
+                          : 'messageBoard.sleepHint')
+                      : controller.t('messageBoard.badgeEnglish'),
+                  style: TextStyle(color: Color(colors.$2), fontSize: 11),
+                  softWrap: true);
+              final action = CompactButton(
                   label: presenting
                       ? controller.t('messageBoard.exitHint')
                       : controller.t('messageBoard.display'),
-                  onPressed: () {
-                    controller.setMessageBoardPresenting(!presenting);
-                  },
-                ),
-              ],
-            ),
+                  onPressed: () =>
+                      controller.setMessageBoardPresenting(!presenting));
+              if (compact)
+                return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Expanded(child: label),
+                        const SizedBox(width: 6),
+                        action
+                      ]),
+                      if (presenting) status,
+                    ]);
+              return Row(children: [
+                label,
+                const SizedBox(width: 8),
+                Expanded(child: status),
+                const SizedBox(width: 8),
+                action
+              ]);
+            }),
           ),
           Expanded(
             child: Padding(

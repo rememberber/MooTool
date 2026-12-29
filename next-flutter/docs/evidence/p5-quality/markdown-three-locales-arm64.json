@@ -1,0 +1,59 @@
+[
+  {
+    "phase": "passed",
+    "lines": 20000,
+    "noteBytes": 814692,
+    "previewBlocks": 15101,
+    "visibleTextWidgets": 29,
+    "splitRenderMs": 158,
+    "baselineMiB": 168.65625,
+    "splitMiB": 245.34375,
+    "bothResidentMiB": 278.859375,
+    "idle10sMiB": 264.9375,
+    "sourceIntact": true,
+    "persisted_sha256": {
+      "note": "5edb2b7d7b6faa3483342b88723295328c8e6559586eaf94deb98f7d4b706649",
+      "json": "a950c5360b0370604ff8c873bfc193354d92c4e2e997bb7091e3191b7b657a50"
+    },
+    "language": "enUS",
+    "theme": "dark"
+  },
+  {
+    "phase": "passed",
+    "lines": 20000,
+    "noteBytes": 814692,
+    "previewBlocks": 15101,
+    "visibleTextWidgets": 29,
+    "splitRenderMs": 171,
+    "baselineMiB": 173.578125,
+    "splitMiB": 250.609375,
+    "bothResidentMiB": 286.40625,
+    "idle10sMiB": 279.9375,
+    "sourceIntact": true,
+    "persisted_sha256": {
+      "note": "5edb2b7d7b6faa3483342b88723295328c8e6559586eaf94deb98f7d4b706649",
+      "json": "a950c5360b0370604ff8c873bfc193354d92c4e2e997bb7091e3191b7b657a50"
+    },
+    "language": "jaJP",
+    "theme": "light"
+  },
+  {
+    "phase": "passed",
+    "lines": 20000,
+    "noteBytes": 814692,
+    "previewBlocks": 15101,
+    "visibleTextWidgets": 29,
+    "splitRenderMs": 171,
+    "baselineMiB": 174.421875,
+    "splitMiB": 250.78125,
+    "bothResidentMiB": 284.203125,
+    "idle10sMiB": 273.78125,
+    "sourceIntact": true,
+    "persisted_sha256": {
+      "note": "5edb2b7d7b6faa3483342b88723295328c8e6559586eaf94deb98f7d4b706649",
+      "json": "a950c5360b0370604ff8c873bfc193354d92c4e2e997bb7091e3191b7b657a50"
+    },
+    "language": "zhCN",
+    "theme": "dark"
+  }
+]

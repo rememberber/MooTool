@@ -1,5 +1,7 @@
 # P7 全量差异审查（2026-09-09）
 
+> 历史基线审查，记录 2026-09-09 的旧实现。后续局部能力（PDF、QR、RSA 签名、macOS 双窗口、独立更新）已显著改变，最新状态以 [P5当前能力矩阵](P5-CAPABILITY-MATRIX.md) 和 [质量证据](P5-QUALITY-CHECKPOINT.md) 为准；下文不作为现行发行说明。
+
 对照 Electron 1.1.4 与 `feature-parity.md`。这是审查，不是把未完成项改成“视觉改进”。
 
 ## 已有真实路径

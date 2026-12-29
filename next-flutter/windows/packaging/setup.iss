@@ -19,8 +19,8 @@ PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\MooToolNextFlutter.exe
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Unsigned on purpose.
-SignTool=
+; Unsigned experimental candidate: no SignTool directive until independently configured.
+SignedUninstaller=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -34,6 +34,3 @@ Name: "{autodesktop}\MooTool Next Flutter"; Filename: "{app}\MooToolNextFlutter.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
-
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}"

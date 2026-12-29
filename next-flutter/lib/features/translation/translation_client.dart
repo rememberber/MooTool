@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import '../http/http_client.dart';
 import 'dart:io';
 
 const translationLanguageCodes = [
@@ -56,29 +59,72 @@ class TranslationSession {
   String requestId = '';
   final List<Map<String, String>> history = [];
 
-  Map<String, Object?> toJson() => {
-        'source': source,
-        'target': target,
+  Map<String, Object?>? _legacy;
+  bool get hasLegacy => _legacy != null;
+  String exportLegacy() =>
+      const JsonEncoder.withIndent('  ').convert(_legacy ?? {});
+  Map<String, Object?> toJson({bool includeLegacy = true}) => {
+        'privacySchema': 2,
         'sourceLang': sourceLang,
         'targetLang': targetLang,
-        'provider': provider,
-        'history': history,
+        'provider': 'google',
+        if (includeLegacy && _legacy != null) 'frozenLegacy': _legacy,
       };
-
   void restore(Map<String, Object?> json) {
-    source = json['source'] as String? ?? '';
-    target = json['target'] as String? ?? '';
-    sourceLang = json['sourceLang'] as String? ?? 'auto';
-    targetLang = json['targetLang'] as String? ?? 'zh-CN';
-    provider = json['provider'] as String? ?? 'google';
-    history
-      ..clear()
-      ..addAll([
-        for (final item in json['history'] as List? ?? [])
-          if (item is Map)
-            {for (final entry in item.entries) '${entry.key}': '${entry.value}'}
-      ]);
+    source = '';
+    target = '';
+    history.clear();
+    notice = '';
+    translating = false;
+    requestId = '';
+    sourceLang = translationLanguageCodes.contains(json['sourceLang'])
+        ? json['sourceLang'] as String
+        : 'auto';
+    targetLang = translationLanguageCodes.contains(json['targetLang']) &&
+            json['targetLang'] != 'auto'
+        ? json['targetLang'] as String
+        : 'zh-CN';
+    provider = 'google';
+    _legacy = json['privacySchema'] == 2
+        ? (json['frozenLegacy'] is Map
+            ? Map<String, Object?>.from(json['frozenLegacy'] as Map)
+            : null)
+        : json.isNotEmpty
+            ? Map<String, Object?>.from(jsonDecode(jsonEncode(json)) as Map)
+            : null;
   }
+}
+
+class PreparedTranslation {
+  PreparedTranslation(
+      {required this.text,
+      required this.sourceLang,
+      required this.targetLang,
+      required this.timeoutMs,
+      this.proxy}) {
+    if (text.trim().isEmpty ||
+        text.length > 20000 ||
+        utf8.encode(text).length > 64000 ||
+        !translationLanguageCodes.contains(sourceLang) ||
+        !translationLanguageCodes.contains(targetLang) ||
+        targetLang == 'auto')
+      throw const FormatException('INVALID_TRANSLATION');
+    if (proxy?.enabled == true && httpFindProxy(proxy) == null)
+      throw const FormatException('INVALID_PROXY');
+  }
+  final String text, sourceLang, targetLang;
+  final int timeoutMs;
+  final HttpProxyConfig? proxy;
+  String get route =>
+      proxy?.enabled == true ? '${proxy!.host}:${proxy!.port}' : 'DIRECT';
+  bool matches(PreparedTranslation other) =>
+      text == other.text &&
+      sourceLang == other.sourceLang &&
+      targetLang == other.targetLang &&
+      timeoutMs == other.timeoutMs &&
+      route == other.route &&
+      proxy?.username == other.proxy?.username &&
+      proxy?.password == other.proxy?.password;
 }
 
 List<String> splitTranslationText(String text, int maxLength) {
@@ -134,82 +180,119 @@ String googleLanguage(String code) {
   return mapped[code] ?? code;
 }
 
+class _TranslationJob {
+  final client = HttpClient();
+  final cancelled = Completer<void>();
+  void cancel() {
+    if (!cancelled.isCompleted) cancelled.complete();
+    client.close(force: true);
+  }
+}
+
 class TranslationClient {
   TranslationClient({this.fetch});
-
   final Future<String> Function(Uri uri, int timeoutMs)? fetch;
-  final Set<String> _cancelled = {};
-
-  void cancel(String requestId) => _cancelled.add(requestId);
-
-  Future<TranslationResult> translate({
-    required String requestId,
-    required String text,
-    required String sourceLang,
-    required String targetLang,
-    int timeoutMs = 10000,
-  }) async {
-    _cancelled.remove(requestId);
-    if (text.trim().isEmpty) {
+  final Map<String, _TranslationJob> _active = {};
+  void cancel(String requestId) => _active.remove(requestId)?.cancel();
+  Future<TranslationResult> translate(
+      {required String requestId,
+      required String text,
+      required String sourceLang,
+      required String targetLang,
+      int timeoutMs = 10000,
+      HttpProxyConfig? proxy}) async {
+    final prepared = PreparedTranslation(
+        text: text,
+        sourceLang: sourceLang,
+        targetLang: targetLang,
+        timeoutMs: timeoutMs,
+        proxy: proxy);
+    cancel(requestId);
+    final job = _TranslationJob();
+    _active[requestId] = job;
+    final duration =
+        Duration(milliseconds: prepared.timeoutMs.clamp(1000, 120000));
+    job.client.connectionTimeout = duration;
+    job.client.findProxy = (_) => httpFindProxy(prepared.proxy) ?? 'DIRECT';
+    final p = prepared.proxy;
+    if (p?.enabled == true && p!.username.isNotEmpty) {
+      job.client.authenticateProxy = (host, port, scheme, realm) async {
+        if (host.toLowerCase() != p.host.trim().toLowerCase() ||
+            port != int.parse(p.port) ||
+            scheme.toLowerCase() != 'basic') return false;
+        job.client.addProxyCredentials(host, port, realm ?? '',
+            HttpClientBasicCredentials(p.username, p.password));
+        return true;
+      };
+    }
+    Future<TranslationResult> run() async {
+      final parts = <String>[];
+      var total = 0;
+      for (final chunk in splitTranslationText(prepared.text, 1800)) {
+        if (job.cancelled.isCompleted) throw const FormatException('ABORTED');
+        final uri =
+            Uri.https('translate.googleapis.com', '/translate_a/single', {
+          'client': 'gtx',
+          'sl': googleLanguage(prepared.sourceLang),
+          'tl': googleLanguage(prepared.targetLang),
+          'dt': 't',
+          'q': chunk
+        });
+        final body = await (fetch != null
+            ? fetch!(uri, timeoutMs)
+            : _defaultFetch(job.client, uri));
+        if (job.cancelled.isCompleted) throw const FormatException('ABORTED');
+        if (body.length > 1024 * 1024)
+          throw const FormatException('RESPONSE_TOO_LARGE');
+        final decoded = jsonDecode(body);
+        if (decoded is! List || decoded.isEmpty || decoded.first is! List)
+          throw const FormatException('INVALID_TRANSLATION_RESPONSE');
+        final translated = [
+          for (final part in decoded.first as List)
+            if (part is List && part.isNotEmpty && part.first is String)
+              part.first as String
+        ].join();
+        total += translated.length;
+        if (translated.isEmpty || total > 100000)
+          throw const FormatException('INVALID_TRANSLATION_RESPONSE');
+        parts.add(translated);
+      }
       return TranslationResult(
-          requestId: requestId, text: '', provider: 'google');
+          requestId: requestId, text: parts.join(), provider: 'google');
     }
-    final chunks = splitTranslationText(text, 1800);
-    final parts = <String>[];
-    for (final chunk in chunks) {
-      if (_cancelled.contains(requestId)) {
-        throw const FormatException('ABORTED');
-      }
-      parts.add(await _googleChunk(chunk, sourceLang, targetLang, timeoutMs));
-      if (_cancelled.contains(requestId)) {
-        throw const FormatException('ABORTED');
-      }
-    }
-    return TranslationResult(
-        requestId: requestId, text: parts.join(), provider: 'google');
-  }
 
-  Future<String> _googleChunk(
-      String chunk, String sourceLang, String targetLang, int timeoutMs) async {
-    final uri = Uri.https('translate.googleapis.com', '/translate_a/single', {
-      'client': 'gtx',
-      'sl': googleLanguage(sourceLang),
-      'tl': googleLanguage(targetLang),
-      'dt': 't',
-      'q': chunk,
-    });
-    final body = await (fetch ?? _defaultFetch)(uri, timeoutMs);
-    final decoded = jsonDecode(body);
-    if (decoded is! List || decoded.isEmpty || decoded.first is! List) {
-      throw const FormatException('Google returned no translation');
-    }
-    final translated = [
-      for (final part in decoded.first as List)
-        if (part is List && part.isNotEmpty) '${part.first}'
-    ].join();
-    if (translated.isEmpty) {
-      throw const FormatException('Google returned no translation');
-    }
-    return translated;
-  }
-
-  Future<String> _defaultFetch(Uri uri, int timeoutMs) async {
-    final client = HttpClient();
     try {
-      final request = await client
-          .getUrl(uri)
-          .timeout(Duration(milliseconds: timeoutMs.clamp(1000, 120000)));
-      request.headers.set('user-agent',
-          'Mozilla/5.0 (MooTool Next Flutter) AppleWebKit/537.36 Chrome/138 Safari/537.36');
-      final response = await request
-          .close()
-          .timeout(Duration(milliseconds: timeoutMs.clamp(1000, 120000)));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw FormatException('Google HTTP ${response.statusCode}');
-      }
-      return await response.transform(utf8.decoder).join();
+      return await Future.any<TranslationResult>([
+        run().timeout(duration),
+        job.cancelled.future.then<TranslationResult>(
+            (_) => throw const FormatException('ABORTED')),
+      ]);
+    } on TimeoutException {
+      job.cancel();
+      throw const FormatException('TIMEOUT');
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException('TRANSLATION_NETWORK_FAILED');
     } finally {
-      client.close(force: true);
+      job.client.close(force: true);
+      if (identical(_active[requestId], job)) _active.remove(requestId);
     }
+  }
+
+  Future<String> _defaultFetch(HttpClient client, Uri uri) async {
+    final request = await client.getUrl(uri);
+    request.followRedirects = false;
+    request.headers.set('user-agent', 'MooTool Next Flutter');
+    final response = await request.close();
+    if (response.statusCode < 200 || response.statusCode >= 300)
+      throw const FormatException('TRANSLATION_HTTP_FAILED');
+    final buffer = BytesBuilder();
+    await for (final chunk in response) {
+      if (buffer.length + chunk.length > 1024 * 1024)
+        throw const FormatException('RESPONSE_TOO_LARGE');
+      buffer.add(chunk);
+    }
+    return utf8.decode(buffer.takeBytes());
   }
 }

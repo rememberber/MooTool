@@ -1,0 +1,27 @@
+{
+  "phase": "passed",
+  "tools": [
+    {
+      "tool": "quickNote",
+      "lines": 20000,
+      "utf8Bytes": 1048889,
+      "renderMs": 625,
+      "allSelectionMs": 414,
+      "editMs": 513,
+      "undo": true,
+      "retainedCodeUnits": 1497892
+    },
+    {
+      "tool": "json",
+      "lines": 20002,
+      "utf8Bytes": 828892,
+      "renderMs": 623,
+      "allSelectionMs": 244,
+      "editMs": 350,
+      "undo": true,
+      "retainedCodeUnits": 1497936
+    }
+  ],
+  "resident": true,
+  "rssMiBImmediatelyAfterBothResident": 2179.484375
+}

@@ -121,6 +121,22 @@ void main() {
     controller.note.notice = '';
     await controller.pasteNoteImageFromClipboard();
     expect(controller.note.notice, isNotEmpty);
+    // Clipboard completion must have persisted both references, rather than
+    // leaving an unawaited mirror write or autosave racing fixture teardown.
+    final reloaded =
+        AppController(AppPaths(root), desktopHost: MemoryDesktopHost());
+    try {
+      await reloaded.load();
+      expect(reloaded.note.document.text, contains('clipboard.png'));
+      expect(reloaded.note.document.text, contains('clipboard-2.png'));
+      await reloaded.refreshImages();
+      expect(reloaded.imageAssets, isNotEmpty);
+      expect(reloaded.imageCurrent?.bytes, _png1x1);
+      await reloaded.persist();
+    } finally {
+      reloaded.dispose();
+    }
+    await controller.persist();
   });
 
   test('close hide without tray asks; hide with tray hides', () async {

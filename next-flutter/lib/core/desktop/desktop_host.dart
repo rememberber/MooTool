@@ -6,17 +6,24 @@ class DesktopCapabilities {
       this.screenshot = false,
       this.screenColor = false,
       this.tray = false,
-      this.clipboardImage = false});
+      this.clipboardImage = false,
+      this.detachedEditors = false});
   final bool preventDisplaySleep;
   final bool screenshot;
   final bool screenColor;
   final bool tray;
   final bool clipboardImage;
+  final bool detachedEditors;
 }
 
 abstract class DesktopHost {
   void Function()? onCloseRequested;
   void Function(String action)? onTrayAction;
+  Future<bool> Function(Map<String, Object?> event)? onDetachedEvent;
+  Future<bool> openDetached(Map<String, Object?> session);
+  Future<bool> requestDock(String id, String token);
+  Future<bool> focusDetached(String id, String token);
+  Future<bool> abortDetached(String id, String token);
 
   Future<DesktopCapabilities> capabilities();
   Future<bool> setPreventDisplaySleep(bool enabled);
@@ -54,12 +61,36 @@ class ChannelDesktopHost implements DesktopHost {
       } else if (call.method == 'trayAction') {
         onTrayAction?.call('${call.arguments ?? ''}');
       }
+      if (call.method == 'detachedEvent' && call.arguments is Map) {
+        try {
+          return await onDetachedEvent
+                  ?.call(Map<String, Object?>.from(call.arguments as Map)) ??
+              false;
+        } catch (_) {
+          return false;
+        }
+      }
+      return null;
     });
   }
 
   @override
   void Function(String action)? onTrayAction;
 
+  @override
+  Future<bool> Function(Map<String, Object?>)? onDetachedEvent;
+  @override
+  Future<bool> openDetached(Map<String, Object?> session) async =>
+      await _invoke<bool>('openDetached', session) ?? false;
+  @override
+  Future<bool> requestDock(String id, String token) async =>
+      await _invoke<bool>('requestDock', {'id': id, 'token': token}) ?? false;
+  @override
+  Future<bool> focusDetached(String id, String token) async =>
+      await _invoke<bool>('focusDetached', {'id': id, 'token': token}) ?? false;
+  @override
+  Future<bool> abortDetached(String id, String token) async =>
+      await _invoke<bool>('abortDetached', {'id': id, 'token': token}) ?? false;
   bool get _channelReady {
     try {
       ServicesBinding.instance.defaultBinaryMessenger;
@@ -90,6 +121,7 @@ class ChannelDesktopHost implements DesktopHost {
       screenColor: raw['screenColor'] == true,
       tray: raw['tray'] == true,
       clipboardImage: raw['clipboardImage'] == true,
+      detachedEditors: raw['detachedEditors'] == true,
     );
   }
 
@@ -177,6 +209,7 @@ class MemoryDesktopHost implements DesktopHost {
         screenColor: caps.screenColor,
         tray: trayEnabled && trayWorks,
         clipboardImage: caps.clipboardImage,
+        detachedEditors: caps.detachedEditors,
       );
 
   @override
@@ -215,5 +248,30 @@ class MemoryDesktopHost implements DesktopHost {
     return action != 'cancel';
   }
 
+  @override
+  Future<bool> Function(Map<String, Object?>)? onDetachedEvent;
+  final Map<String, Map<String, Object?>> detachedSessions = {};
+  @override
+  Future<bool> openDetached(Map<String, Object?> session) async {
+    if (!caps.detachedEditors) return false;
+    detachedSessions[session['id'] as String] = Map.of(session);
+    return true;
+  }
+
+  @override
+  Future<bool> requestDock(String id, String token) async =>
+      detachedSessions[id]?['token'] == token;
+  @override
+  Future<bool> focusDetached(String id, String token) async =>
+      detachedSessions[id]?['token'] == token;
+  @override
+  Future<bool> abortDetached(String id, String token) async {
+    if (detachedSessions[id]?['token'] != token) return false;
+    detachedSessions.remove(id);
+    return true;
+  }
+
+  Future<bool> emitDetached(Map<String, Object?> event) async =>
+      await onDetachedEvent?.call(event) ?? false;
   void simulateCloseRequested() => onCloseRequested?.call();
 }

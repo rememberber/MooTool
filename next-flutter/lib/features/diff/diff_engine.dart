@@ -103,9 +103,15 @@ class _Change<T> {
 }
 
 class DiffEngine {
+  int _remainingCells = 4000000;
   DiffResult compareText(String left, String right, bool ignoreWhitespace) {
+    if (left.length + right.length > 2 * 1024 * 1024)
+      throw const FormatException('Diff input exceeds 2 Mi characters');
+    _remainingCells = 4000000;
     final leftLines = _splitLines(left);
     final rightLines = _splitLines(right);
+    if (leftLines.length + rightLines.length > 50000)
+      throw const FormatException('Diff input exceeds 50,000 lines');
     final patch = _buildPatch(leftLines, rightLines);
     final segments = _buildUiSegments(left, right, patch, ignoreWhitespace);
     final unifiedView = _buildUnifiedView(patch, leftLines, ignoreWhitespace);
@@ -185,8 +191,30 @@ class DiffEngine {
   }
 
   List<_Change<T>> _diffArrays<T>(List<T> source, List<T> target) {
-    final n = source.length;
-    final m = target.length;
+    // Common prefix/suffix trimming preserves exact alignment while avoiding
+    // a quadratic matrix for large near-identical documents.
+    var start = 0;
+    while (start < source.length &&
+        start < target.length &&
+        source[start] == target[start]) {
+      start++;
+    }
+    var end = 0;
+    while (end < source.length - start &&
+        end < target.length - start &&
+        source[source.length - 1 - end] == target[target.length - 1 - end]) {
+      end++;
+    }
+    final prefix = source.sublist(0, start),
+        suffix = source.sublist(source.length - end);
+    source = source.sublist(start, source.length - end);
+    target = target.sublist(start, target.length - end);
+    final n = source.length, m = target.length;
+    final cells = (n + 1) * (m + 1);
+    if (cells > _remainingCells)
+      throw const FormatException(
+          'Diff complexity exceeds safe comparison budget; compare smaller sections');
+    _remainingCells -= cells;
     final dp = List.generate(n + 1, (_) => List<int>.filled(m + 1, 0));
     for (var i = n - 1; i >= 0; i--) {
       for (var j = m - 1; j >= 0; j--) {
@@ -196,6 +224,9 @@ class DiffEngine {
       }
     }
     final changes = <_Change<T>>[];
+    for (final item in prefix) {
+      _push(changes, item, added: false, removed: false);
+    }
     var i = 0;
     var j = 0;
     while (i < n && j < m) {
@@ -218,6 +249,9 @@ class DiffEngine {
     while (j < m) {
       _push(changes, target[j], added: true, removed: false);
       j += 1;
+    }
+    for (final item in suffix) {
+      _push(changes, item, added: false, removed: false);
     }
     return changes;
   }

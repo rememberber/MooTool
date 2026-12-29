@@ -28,6 +28,9 @@ class UpdateService {
   final UpdateClientIdentity identity;
   final UpdateTextFetcher fetcher;
 
+  /// Legacy manifest is informational only; it cannot authorize an install.
+  bool get trustedChannelConfigured => false;
+
   Future<UpdateCheckResult> check(String currentVersion) async {
     if (identity.productId != Product.id) {
       throw StateError('Update productId is compiled to ${Product.id}');

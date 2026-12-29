@@ -48,7 +48,6 @@ class HostSession {
   Map<String, Object?> toJson() => {
         'profiles': [for (final item in profiles) item.toJson()],
         'selectedId': selectedId,
-        'notice': notice,
       };
 
   void restore(Map<String, Object?> json) {
@@ -59,6 +58,6 @@ class HostSession {
           HostProfile.fromJson(Map<String, Object?>.from(item as Map))
       ]);
     selectedId = json['selectedId'] as String?;
-    notice = json['notice'] as String? ?? '';
+    notice = '';
   }
 }

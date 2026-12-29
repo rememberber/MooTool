@@ -29,6 +29,9 @@ class UpdateDownload {
     required this.url,
     required this.sha512,
     required this.size,
+    this.signed = false,
+    this.expiresAt,
+    this.signedEnvelope,
   });
 
   final String fileName;
@@ -36,6 +39,9 @@ class UpdateDownload {
   final String url;
   final String sha512;
   final int size;
+  final bool signed;
+  final DateTime? expiresAt;
+  final String? signedEnvelope;
 }
 
 class UpdateCheckResult {

@@ -7,6 +7,78 @@ import 'package:pointycastle/export.dart';
 import 'package:pointycastle/block/des_base.dart';
 
 class CryptoEngine {
+  // Versioned local envelope with a fixed KDF policy, salt, random nonce,
+  // and authentication tag. Never silently fall back to deterministic ECB.
+  static const _marker = 'MooTool-GCM1:';
+  static const _rounds = 600000;
+  static const maxInput = 1024 * 1024;
+  Uint8List _secureBytes(int size) {
+    final random = Random.secure();
+    return Uint8List.fromList(List.generate(size, (_) => random.nextInt(256)));
+  }
+
+  Uint8List _gcmKey(String passphrase, Uint8List salt) {
+    final bytes = utf8.encode(passphrase);
+    if (bytes.length < 12 || bytes.length > 4096) {
+      throw const FormatException('Use a passphrase of 12–4096 UTF-8 bytes.');
+    }
+    final kdf = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
+      ..init(Pbkdf2Parameters(salt, _rounds, 32));
+    return kdf.process(Uint8List.fromList(bytes));
+  }
+
+  String encryptAuthenticated(String content, String passphrase) {
+    final input = utf8.encode(content);
+    if (input.length > maxInput)
+      throw const FormatException('Text exceeds 1 MiB.');
+    final salt = _secureBytes(16), nonce = _secureBytes(12);
+    final key = _gcmKey(passphrase, salt);
+    try {
+      final cipher = GCMBlockCipher(AESEngine())
+        ..init(
+            true,
+            AEADParameters(KeyParameter(key), 128, nonce,
+                Uint8List.fromList(utf8.encode(_marker))));
+      return _marker +
+          base64.encode([
+            ...salt,
+            ...nonce,
+            ...cipher.process(Uint8List.fromList(input))
+          ]);
+    } finally {
+      key.fillRange(0, key.length, 0);
+    }
+  }
+
+  String decryptAuthenticated(String envelope, String passphrase) {
+    if (!envelope.startsWith(_marker) ||
+        envelope.length > _marker.length + ((maxInput + 44 + 2) ~/ 3) * 4)
+      throw const FormatException(
+          'Expected MooTool-GCM1 authenticated envelope.');
+    try {
+      final bytes = base64.decode(envelope.substring(_marker.length));
+      if (bytes.length < 44 || bytes.length > maxInput + 44)
+        throw const FormatException('Invalid envelope length.');
+      final key = _gcmKey(passphrase, Uint8List.sublistView(bytes, 0, 16));
+      try {
+        final cipher = GCMBlockCipher(AESEngine())
+          ..init(
+              false,
+              AEADParameters(
+                  KeyParameter(key),
+                  128,
+                  Uint8List.sublistView(bytes, 16, 28),
+                  Uint8List.fromList(utf8.encode(_marker))));
+        return utf8.decode(cipher.process(Uint8List.sublistView(bytes, 28)));
+      } finally {
+        key.fillRange(0, key.length, 0);
+      }
+    } catch (_) {
+      throw const FormatException(
+          'Authentication failed: wrong passphrase or changed data.');
+    }
+  }
+
   String symmetricEncrypt(String algorithm, String content, String key) {
     final spec = _symmetric(algorithm);
     final cipher =

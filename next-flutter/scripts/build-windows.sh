@@ -12,13 +12,13 @@ fi
 
 VERSION="$(python3 - <<'PY'
 import pathlib, re
-text = pathlib.Path("pubspec.yaml").read_text()
+text = pathlib.Path("pubspec.yaml").read_text(encoding="utf-8")
 print(re.search(r"^version:\s*([0-9][^\s+]+)", text, re.M).group(1))
 PY
 )"
 
-flutter pub get
-flutter build windows --release
+flutter pub get --enforce-lockfile
+flutter build windows --release --no-pub
 
 RELEASE_DIR=""
 for candidate in \
@@ -38,30 +38,37 @@ if [[ ! -f "$RELEASE_DIR/MooToolNextFlutter.exe" ]]; then
   exit 1
 fi
 
-DIST="$ROOT/dist"
+bash "$ROOT/scripts/embed-pdf-helper.sh" "$RELEASE_DIR" "$RELEASE_DIR/pdf-helper-licenses"
+
+# Use relative paths or explicit native arguments, never interpolate a Git
+# Bash /d/... string into Python source (Windows interprets it as \d\...).
+DIST="dist"
 mkdir -p "$DIST"
 PORTABLE="$DIST/MooTool-Next-Flutter-${VERSION}-win-x64-portable.zip"
 rm -f "$PORTABLE"
-python3 - <<PY
-import pathlib, zipfile
-root = pathlib.Path("$RELEASE_DIR")
-out = pathlib.Path("$PORTABLE")
-with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-    for path in root.rglob("*"):
-        if path.is_file():
-            zf.write(path, pathlib.Path("MooToolNextFlutter") / path.relative_to(root))
-print("wrote", out)
-PY
+python3 scripts/package-windows-portable.py "$RELEASE_DIR" "$PORTABLE"
+if [[ "${GITHUB_ACTIONS:-}" = true ]]; then
+  python3 scripts/verify-windows-native.py "$PORTABLE"
+fi
 
 SETUP_OUT="$DIST/MooTool-Next-Flutter-${VERSION}-win-x64-setup.exe"
+if ! command -v iscc >/dev/null && [[ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]]; then
+  export PATH="/c/Program Files (x86)/Inno Setup 6:$PATH"
+fi
 if command -v iscc >/dev/null; then
-  iscc /DMyAppVersion="$VERSION" /O"$DIST" "$ROOT/windows/packaging/setup.iss"
+  native_dist="$(cygpath -am "$DIST")"
+  native_setup="$(cygpath -am "windows/packaging/setup.iss")"
+  MSYS2_ARG_CONV_EXCL='*' iscc "/DMyAppVersion=$VERSION" "/O$native_dist" "$native_setup"
+  test -f "$SETUP_OUT"
+elif [[ "${GITHUB_ACTIONS:-}" = true ]]; then
+  echo "Hosted Windows candidate must include its installer; Inno Setup unavailable." >&2
+  exit 1
 else
   echo "Inno Setup (iscc) not found; portable zip was written. setup.exe is skipped." >&2
 fi
 
-python3 "$ROOT/scripts/verify-package.py" --root "$ROOT" "$PORTABLE"
+python3 scripts/verify-package.py --root . "$PORTABLE"
 if [[ -f "$SETUP_OUT" ]]; then
-  python3 "$ROOT/scripts/verify-package.py" --root "$ROOT" "$SETUP_OUT"
+  python3 scripts/verify-package.py --root . "$SETUP_OUT"
 fi
 echo "unsigned windows packages under $DIST"

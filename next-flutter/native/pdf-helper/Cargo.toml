@@ -1,0 +1,28 @@
+[package]
+name = "mootool-flutter-pdf-helper"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "Local isolated PDF engine for MooTool Flutter"
+[dependencies]
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+tempfile = "3"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "=0.22.1"
+ring = "=0.17.14"
+image = {version = "=0.25.9", default-features = false, features = ["jpeg", "png", "webp", "bmp"]}
+lopdf = {version = "=0.48.0", default-features = false}
+quircs = "=0.10.3"
+[target.'cfg(target_os = "macos")'.dependencies]
+unicode-normalization = "=0.1.26"
+zip = {version = "=9.10.1", default-features=false, features=["deflate-flate2-zlib-rs"]}
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+[dev-dependencies]
+qrcode = {version = "=0.14.1", default-features = false}
+[profile.release]
+lto = "thin"
+strip = true

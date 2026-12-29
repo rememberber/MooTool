@@ -11,7 +11,7 @@ enum CloseBehavior { ask, hide, quit }
 enum NavigationStyle { classic, card, grouped }
 
 const accentColorPresets = {
-  'yellow': '#e0b22b',
+  'yellow': '#ffcf46',
   'coral': '#de8f7d',
   'blue': '#4f83cc',
   'green': '#4e9275',
@@ -26,8 +26,11 @@ String resolveAccentHex(String value) {
 }
 
 class CustomToolGroup {
-  CustomToolGroup(
-      {required this.id, required this.name, required this.toolIds});
+  CustomToolGroup({
+    required this.id,
+    required this.name,
+    required this.toolIds,
+  });
 
   String id;
   String name;
@@ -49,18 +52,21 @@ class AppSettings {
     this.language = AppLanguage.zhCN,
     this.theme = ThemePreference.system,
     this.interfaceStyle = InterfaceStyle.modern,
-    this.accentColor = 'blue',
+    this.accentColor = 'yellow',
+    this.quietTextures = true,
+    this.frostedSurfaces = true,
+    this.showToolSidebar = false,
     this.uiFontSize = 13,
     this.editorFontSize = 14,
     this.softWrap = true,
     this.showRecent = false,
     this.compactNavigation = false,
     this.hideNavigationTitles = false,
-    this.navigationStyle = NavigationStyle.classic,
+    this.navigationStyle = NavigationStyle.grouped,
     this.closeBehavior = CloseBehavior.ask,
     this.trayEnabled = true,
-    this.autoCheckUpdates = false,
-    this.autoDownloadUpdates = false,
+    this.autoCheckUpdates = true,
+    this.autoDownloadUpdates = true,
     this.startMaximized = false,
     this.showSidebarDivider = true,
     this.sqlDialect = 'mysql',
@@ -102,6 +108,9 @@ class AppSettings {
   ThemePreference theme;
   InterfaceStyle interfaceStyle;
   String accentColor;
+  bool quietTextures;
+  bool frostedSurfaces;
+  bool showToolSidebar;
   double uiFontSize;
   double editorFontSize;
   bool softWrap;
@@ -153,6 +162,9 @@ class AppSettings {
         theme: theme,
         interfaceStyle: interfaceStyle,
         accentColor: accentColor,
+        quietTextures: quietTextures,
+        frostedSurfaces: frostedSurfaces,
+        showToolSidebar: showToolSidebar,
         uiFontSize: uiFontSize,
         editorFontSize: editorFontSize,
         softWrap: softWrap,
@@ -198,7 +210,10 @@ class AppSettings {
         customGroups: [
           for (final group in customGroups)
             CustomToolGroup(
-                id: group.id, name: group.name, toolIds: [...group.toolIds])
+              id: group.id,
+              name: group.name,
+              toolIds: [...group.toolIds],
+            ),
         ],
         hiddenNavigationToolIds: [...hiddenNavigationToolIds],
       );
@@ -210,6 +225,9 @@ class AppSettings {
         'theme': theme.name,
         'interfaceStyle': interfaceStyle.name,
         'accentColor': accentColor,
+        'quietTextures': quietTextures,
+        'frostedSurfaces': frostedSurfaces,
+        'showToolSidebar': showToolSidebar,
         'uiFontSize': uiFontSize,
         'editorFontSize': editorFontSize,
         'softWrap': softWrap,
@@ -258,14 +276,26 @@ class AppSettings {
     final settings = AppSettings();
     settings.schemaVersion =
         json['schemaVersion'] as int? ?? Product.schemaVersion;
-    settings.language =
-        _enum(AppLanguage.values, json['language'], AppLanguage.zhCN);
-    settings.theme =
-        _enum(ThemePreference.values, json['theme'], ThemePreference.system);
+    settings.language = _enum(
+      AppLanguage.values,
+      json['language'],
+      AppLanguage.zhCN,
+    );
+    settings.theme = _enum(
+      ThemePreference.values,
+      json['theme'],
+      ThemePreference.system,
+    );
     settings.interfaceStyle = _enum(
-        InterfaceStyle.values, json['interfaceStyle'], InterfaceStyle.modern);
+      InterfaceStyle.values,
+      json['interfaceStyle'],
+      InterfaceStyle.modern,
+    );
     settings.accentColor =
         json['accentColor'] as String? ?? settings.accentColor;
+    settings.quietTextures = json['quietTextures'] as bool? ?? true;
+    settings.frostedSurfaces = json['frostedSurfaces'] as bool? ?? true;
+    settings.showToolSidebar = json['showToolSidebar'] as bool? ?? false;
     settings.uiFontSize = (json['uiFontSize'] as num?)?.toDouble() ?? 13;
     settings.editorFontSize =
         (json['editorFontSize'] as num?)?.toDouble() ?? 14;
@@ -274,14 +304,19 @@ class AppSettings {
     settings.compactNavigation = json['compactNavigation'] as bool? ?? false;
     settings.hideNavigationTitles =
         json['hideNavigationTitles'] as bool? ?? false;
-    settings.navigationStyle = _enum(NavigationStyle.values,
-        json['navigationStyle'], NavigationStyle.classic);
-    settings.closeBehavior =
-        _enum(CloseBehavior.values, json['closeBehavior'], CloseBehavior.ask);
+    settings.navigationStyle = _enum(
+      NavigationStyle.values,
+      json['navigationStyle'],
+      NavigationStyle.grouped,
+    );
+    settings.closeBehavior = _enum(
+      CloseBehavior.values,
+      json['closeBehavior'],
+      CloseBehavior.ask,
+    );
     settings.trayEnabled = json['trayEnabled'] as bool? ?? true;
-    settings.autoCheckUpdates = json['autoCheckUpdates'] as bool? ?? false;
-    settings.autoDownloadUpdates =
-        json['autoDownloadUpdates'] as bool? ?? false;
+    settings.autoCheckUpdates = json['autoCheckUpdates'] as bool? ?? true;
+    settings.autoDownloadUpdates = json['autoDownloadUpdates'] as bool? ?? true;
     settings.startMaximized = json['startMaximized'] as bool? ?? false;
     settings.showSidebarDivider = json['showSidebarDivider'] as bool? ?? true;
     settings.sqlDialect = json['sqlDialect'] as String? ?? 'mysql';
@@ -291,7 +326,7 @@ class AppSettings {
           CustomToolGroup.fromJson(Map<String, Object?>.from(item)),
     ];
     settings.hiddenNavigationToolIds = [
-      ...?json['hiddenNavigationToolIds'] as List?
+      ...?json['hiddenNavigationToolIds'] as List?,
     ];
     settings.jsonFontName = json['jsonFontName'] as String? ?? 'monospace';
     settings.noteFontName = json['noteFontName'] as String? ?? 'monospace';
@@ -329,7 +364,8 @@ class AppSettings {
 }
 
 T _enum<T extends Enum>(List<T> values, Object? name, T fallback) {
-  return values
-      .cast<T?>()
-      .firstWhere((value) => value?.name == name, orElse: () => fallback) as T;
+  return values.cast<T?>().firstWhere(
+        (value) => value?.name == name,
+        orElse: () => fallback,
+      ) as T;
 }

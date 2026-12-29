@@ -6,35 +6,24 @@ class CalculatorEngine {
         !RegExp(r'^[\d+\-*/().\s]+$').hasMatch(source)) {
       throw const FormatException('Invalid expression');
     }
-    final result = _ArithmeticParser(source).parse();
-    if (!result.isFinite) {
-      throw const FormatException('Expression did not produce a finite number');
-    }
-    final formatted = double.parse(result.toStringAsPrecision(14));
-    if (formatted % 1 == 0 && formatted.abs() < 1e15) {
-      return formatted.toInt().toString();
-    }
-    return formatted.toString();
+    return _ArithmeticParser(source).parse().display();
   }
 
   String convertBase(String value, int from, int to) {
     final normalized = value.trim();
-    if (normalized.isEmpty) throw const FormatException('A value is required');
-    final negative = normalized.startsWith('-');
-    final unsigned = normalized.replaceFirst(RegExp(r'^[+-]'), '');
-    final valid = from == 2
-        ? RegExp(r'^[01]+$')
-        : from == 10
-            ? RegExp(r'^\d+$')
-            : RegExp(r'^[\da-f]+$', caseSensitive: false);
-    if (!valid.hasMatch(unsigned)) {
-      throw const FormatException('Invalid value for the selected base');
-    }
-    final parsed = from == 10
-        ? BigInt.parse(unsigned)
-        : BigInt.parse(unsigned, radix: from);
-    final converted = parsed.toRadixString(to);
-    return '${negative ? '-' : ''}$converted';
+    if (from < 2 ||
+        from > 36 ||
+        to < 2 ||
+        to > 36 ||
+        normalized.isEmpty ||
+        normalized.length > 4096)
+      throw const FormatException('Bases 2–36; at most 4096 digits.');
+    if (!RegExp(r'^[+-]?[0-9a-zA-Z]+$').hasMatch(normalized))
+      throw const FormatException('Invalid digits.');
+    final parsed = BigInt.tryParse(normalized, radix: from);
+    if (parsed == null)
+      throw const FormatException('Invalid value for the selected base.');
+    return parsed.toRadixString(to);
   }
 
   String gcd(String left, String right) {
@@ -77,7 +66,7 @@ class CalculatorEngine {
   }
 
   BigInt _parseInteger(String value) {
-    if (!RegExp(r'^[+-]?\d+$').hasMatch(value.trim())) {
+    if (value.length > 4096 || !RegExp(r'^[+-]?\d+$').hasMatch(value.trim())) {
       throw const FormatException('An integer is required');
     }
     return BigInt.parse(value.trim());
@@ -95,12 +84,61 @@ class CalculatorEngine {
   BigInt _abs(BigInt value) => value < BigInt.zero ? -value : value;
 }
 
+/// Bounded exact rational arithmetic. Only final nonterminating decimal
+/// display is rounded (24 places); integer operations do not use doubles.
+class _Rational {
+  _Rational(BigInt n, BigInt d) {
+    if (d == BigInt.zero) throw const FormatException('Division by zero.');
+    if (d.isNegative) {
+      n = -n;
+      d = -d;
+    }
+    final g = n.gcd(d);
+    numerator = n ~/ g;
+    denominator = d ~/ g;
+    if (numerator.bitLength > 4096 || denominator.bitLength > 4096)
+      throw const FormatException('Arithmetic magnitude exceeds limit.');
+  }
+  late final BigInt numerator, denominator;
+  factory _Rational.parse(String text) {
+    if (text.length > 128)
+      throw const FormatException('Number exceeds 128 digits.');
+    final parts = text.split('.'), fraction = parts.length == 2 ? parts[1] : '';
+    return _Rational(
+        BigInt.parse(parts.join()), BigInt.from(10).pow(fraction.length));
+  }
+  _Rational operator +(_Rational b) => _Rational(
+      numerator * b.denominator + b.numerator * denominator,
+      denominator * b.denominator);
+  _Rational operator -(_Rational b) => _Rational(
+      numerator * b.denominator - b.numerator * denominator,
+      denominator * b.denominator);
+  _Rational operator *(_Rational b) =>
+      _Rational(numerator * b.numerator, denominator * b.denominator);
+  _Rational operator /(_Rational b) =>
+      _Rational(numerator * b.denominator, denominator * b.numerator);
+  _Rational get negated => _Rational(-numerator, denominator);
+  String display() {
+    if (denominator == BigInt.one) return numerator.toString();
+    final scale = BigInt.from(10).pow(24), absolute = numerator.abs() * scale;
+    var rounded = absolute ~/ denominator;
+    if ((absolute % denominator) * BigInt.two >= denominator)
+      rounded += BigInt.one;
+    final integer = rounded ~/ scale;
+    final fraction = (rounded % scale)
+        .toString()
+        .padLeft(24, '0')
+        .replaceFirst(RegExp(r'0+$'), '');
+    return '${numerator.isNegative && rounded != BigInt.zero ? '-' : ''}$integer${fraction.isEmpty ? '' : '.$fraction'}';
+  }
+}
+
 class _ArithmeticParser {
   _ArithmeticParser(this.source);
   final String source;
-  var position = 0;
+  var position = 0, depth = 0;
 
-  double parse() {
+  _Rational parse() {
     final result = _parseAddition();
     _skipWhitespace();
     if (position != source.length)
@@ -108,7 +146,7 @@ class _ArithmeticParser {
     return result;
   }
 
-  double _parseAddition() {
+  _Rational _parseAddition() {
     var result = _parseMultiplication();
     while (true) {
       if (_consume('+')) {
@@ -121,7 +159,7 @@ class _ArithmeticParser {
     }
   }
 
-  double _parseMultiplication() {
+  _Rational _parseMultiplication() {
     var result = _parseUnary();
     while (true) {
       if (_consume('*')) {
@@ -134,13 +172,19 @@ class _ArithmeticParser {
     }
   }
 
-  double _parseUnary() {
-    if (_consume('+')) return _parseUnary();
-    if (_consume('-')) return -_parseUnary();
-    return _parsePrimary();
+  _Rational _parseUnary() {
+    if (++depth > 64)
+      throw const FormatException('Expression nesting exceeds 64.');
+    try {
+      if (_consume('+')) return _parseUnary();
+      if (_consume('-')) return _parseUnary().negated;
+      return _parsePrimary();
+    } finally {
+      depth--;
+    }
   }
 
-  double _parsePrimary() {
+  _Rational _parsePrimary() {
     if (_consume('(')) {
       final result = _parseAddition();
       if (!_consume(')')) throw const FormatException('Invalid expression');
@@ -151,7 +195,7 @@ class _ArithmeticParser {
         .matchAsPrefix(source.substring(position));
     if (match == null) throw const FormatException('Invalid expression');
     position += match.end;
-    return double.parse(match.group(0)!);
+    return _Rational.parse(match.group(0)!);
   }
 
   bool _consume(String token) {

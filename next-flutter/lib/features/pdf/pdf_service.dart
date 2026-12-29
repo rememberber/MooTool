@@ -1,3 +1,5 @@
+// Historical SimplePdf sample adapter, used only by legacy parity tests.
+// Production PDF workbench uses PdfBridge and never invokes these functions.
 import 'dart:io';
 import 'dart:typed_data';
 

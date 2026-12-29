@@ -379,6 +379,16 @@ class DocumentVault {
     }
   }
 
+  /// Reserve a fresh identity without publishing a document. Attachment
+  /// copies can use it before the new note is added to the vault.
+  String allocateDocumentId() {
+    var id = _id();
+    while (toolOf(id) != null) {
+      id = _id();
+    }
+    return id;
+  }
+
   String duplicate(String id) {
     final file = documents
         .cast<VaultDocument?>()
@@ -389,10 +399,9 @@ class DocumentVault {
         name: uniqueName(file.title, file.toolId, file.parentId),
         content: file.content,
         parent: file.parentId);
-    documents
-        .firstWhere((item) => item.id == copyId)
-        .metadata
-        .addAll(file.metadata);
+    final copy = documents.firstWhere((item) => item.id == copyId);
+    copy.metadata.addAll(file.metadata);
+    if (file.toolId == 'json') copy.query = file.query;
     return copyId;
   }
 

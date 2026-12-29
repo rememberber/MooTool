@@ -6,10 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_controller.dart';
-import '../../core/editor/find_replace.dart';
+import '../local/editor_find_panel.dart';
 import '../../core/storage/document_vault.dart';
 import '../../design/theme.dart';
+import '../../design/quiet_canvas.dart';
 import '../../design/widgets.dart';
+import '../local/vault_git_dialog.dart';
+import '../../design/surfaces.dart';
 import 'markdown_preview.dart';
 import 'note_frontmatter.dart';
 import 'quick_replace.dart';
@@ -20,8 +23,6 @@ class QuickNotePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final compact = width < 1080;
     final session = controller.note;
     final tokens = tokensOf(context);
     return Shortcuts(
@@ -51,136 +52,245 @@ class QuickNotePage extends StatelessWidget {
             return null;
           }),
         },
-        child: Column(
-          children: [
-            _toolbar(tokens, compact),
-            if (session.findOpen) _findBar(tokens),
-            Expanded(
-              child: Row(
-                children: [
-                  if (session.treeOpen &&
-                      (!compact || session.viewMode != 'preview'))
-                    SizedBox(
-                      width: session.vaultWidth.clamp(180.0, 320.0).toDouble(),
-                      child: _vault(tokens),
-                    ),
-                  Expanded(child: _center(tokens, compact)),
-                  if (session.quickReplaceOpen && !compact)
-                    SizedBox(
-                      width:
-                          session.replaceWidth.clamp(180.0, 280.0).toDouble(),
-                      child: _replacePane(tokens),
-                    ),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final compact = constraints.maxWidth < 1040;
+          return Column(
+            children: [
+              _toolbar(context, tokens, compact),
+              if (session.findOpen) _findBar(tokens),
+              const SizedBox(height: 8),
+              Expanded(
+                  child: Row(children: [
+                if (!compact && session.treeOpen) ...[
+                  SizedBox(
+                      width: session.vaultWidth.clamp(180.0, 280.0).toDouble(),
+                      child: QuietPanel(child: _vault(tokens))),
+                  const SizedBox(width: 8),
                 ],
-              ),
-            ),
-            _status(tokens),
-          ],
-        ),
+                Expanded(child: _center(tokens, compact)),
+                if (session.quickReplaceOpen && !compact) ...[
+                  const SizedBox(width: 8),
+                  SizedBox(
+                      width:
+                          session.replaceWidth.clamp(180.0, 240.0).toDouble(),
+                      child: QuietPanel(child: _replacePane(tokens))),
+                ],
+              ])),
+              _status(tokens),
+            ],
+          );
+        }),
       ),
     );
   }
 
-  Widget _toolbar(MooTokens tokens, bool compact) {
+  Future<void> _openPane(BuildContext context, MooTokens tokens, bool compact,
+      {required bool vault}) async {
     final session = controller.note;
-    return Material(
-      color: tokens.toolbar,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            CompactButton(
-                label: controller.t('note.save'),
-                icon: Icons.save_outlined,
-                primary: true,
-                onPressed: controller.saveNoteDocument),
-            CompactButton(
-                label: controller.t('note.mode.editor'),
-                primary: session.viewMode == 'editor',
-                onPressed: () => _setMode('editor')),
-            CompactButton(
-                label: controller.t('note.mode.split'),
-                primary: session.viewMode == 'split',
-                onPressed: () => _setMode('split')),
-            CompactButton(
-                label: controller.t('note.mode.preview'),
-                primary: session.viewMode == 'preview',
-                onPressed: () => _setMode('preview')),
-            CompactButton(
-                label: session.wrap
-                    ? controller.t('json.action.wrap')
-                    : controller.t('json.action.nowrap'),
-                onPressed: () {
-                  session.wrap = !session.wrap;
-                  session.metadata.lineWrap = session.wrap;
-                  controller.scheduleSave();
-                  controller.refresh();
-                }),
-            CompactButton(
-                label: controller.t('json.action.find'),
-                icon: Icons.search,
-                onPressed: () {
-                  session.findOpen = !session.findOpen;
-                  controller.refresh();
-                }),
-            CompactButton(
-                label: controller.t('json.action.copy'),
-                onPressed: () => controller.copyNote()),
-            CompactButton(
-                label: controller.t('json.action.import'),
-                onPressed: () => _importMarkdown()),
-            CompactButton(
-                label: controller.t('json.action.export'),
-                onPressed: () => _exportMarkdown()),
-            CompactButton(
-                label: controller.t('note.image'),
-                onPressed: () => _importImage()),
-            CompactButton(
-                label: controller.t('note.clipboardImage'),
-                onPressed: controller.pasteNoteImageFromClipboard),
-            CompactButton(
-                label: controller.t('note.list'),
-                onPressed: () => controller.wrapNoteLines('- ')),
-            CompactButton(
-                label: controller.t('note.column'),
-                onPressed: controller.markNoteColumn),
-            CompactButton(
-                label: controller.t('note.columnDelete'),
-                onPressed: controller.deleteNoteColumn),
-            SizedBox(
-              width: 88,
-              child: TextField(
-                decoration: InputDecoration(
-                    isDense: true, hintText: controller.t('note.columnInsert')),
-                onSubmitted: (value) {
-                  if (value.isNotEmpty) controller.insertNoteColumn(value);
-                },
-              ),
-            ),
-            CompactButton(
-                label: controller.t('note.tree'),
-                onPressed: () {
-                  session.treeOpen = !session.treeOpen;
-                  controller.scheduleSave();
-                  controller.refresh();
-                }),
-            CompactButton(
-                label: controller.t('note.replacePane'),
-                onPressed: () {
-                  session.quickReplaceOpen = !session.quickReplaceOpen;
-                  controller.scheduleSave();
-                  controller.refresh();
-                }),
-            if (compact)
-              Text(controller.t('note.replace.hint'),
-                  style: TextStyle(fontSize: 11, color: tokens.textSecondary)),
-          ],
-        ),
+    if (!compact) {
+      if (vault) {
+        session.treeOpen = !session.treeOpen;
+      } else {
+        session.quickReplaceOpen = !session.quickReplaceOpen;
+      }
+      controller.scheduleSave();
+      controller.refresh();
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: SizedBox(
+            width: 390,
+            height: 560,
+            child: Column(children: [
+              Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+                  child: Row(children: [
+                    Expanded(
+                        child: Text(
+                            controller
+                                .t(vault ? 'note.tree' : 'note.replacePane'),
+                            style: Theme.of(ctx).textTheme.titleMedium)),
+                    IconButton(
+                        tooltip: controller.t('common.close'),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close)),
+                  ])),
+              Expanded(
+                  child: AnimatedBuilder(
+                      animation: controller,
+                      builder: (_, __) =>
+                          vault ? _vault(tokens) : _replacePane(tokens))),
+            ])),
       ),
     );
+  }
+
+  Future<void> _columnInsert(BuildContext context) async {
+    var input = '';
+    final originalId = controller.note.documentId;
+    final originalRevision = controller.note.document.revision;
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(controller.t('note.columnInsert')),
+        content: TextField(
+            onChanged: (text) => input = text,
+            autofocus: true,
+            onSubmitted: (text) => Navigator.of(ctx).pop(text)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(controller.t('common.cancel'))),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(input),
+              child: Text(controller.t('common.confirm'))),
+        ],
+      ),
+    );
+    if (value != null &&
+        value.isNotEmpty &&
+        originalId == controller.note.documentId &&
+        originalRevision == controller.note.document.revision)
+      controller.insertNoteColumn(value);
+  }
+
+  Widget _toolbar(BuildContext context, MooTokens tokens, bool compact) {
+    final session = controller.note;
+    final wrapLabel =
+        controller.t(session.wrap ? 'json.action.wrap' : 'json.action.nowrap');
+    final actions = <(String, IconData, String)>[
+      ('wrap', Icons.wrap_text, wrapLabel),
+      ('copy', Icons.copy_outlined, controller.t('json.action.copy')),
+      ('import', Icons.file_open_outlined, controller.t('json.action.import')),
+      ('export', Icons.save_alt, controller.t('json.action.export')),
+      ('image', Icons.image_outlined, controller.t('note.image')),
+      (
+        'clipboardImage',
+        Icons.content_paste,
+        controller.t('note.clipboardImage')
+      ),
+      ('list', Icons.format_list_bulleted, controller.t('note.list')),
+      ('column', Icons.view_column_outlined, controller.t('note.column')),
+      ('columnDelete', Icons.delete_outline, controller.t('note.columnDelete')),
+      ('columnInsert', Icons.add, controller.t('note.columnInsert')),
+    ];
+    return FrostSurface(
+        radius: 16,
+        child: Material(
+          color: appearanceOf(context).frostedSurfaces
+              ? tokens.toolbar.withValues(alpha: .85)
+              : tokens.toolbar,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(controller.t('app.nav.quickNote'),
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  CompactButton(
+                      key: const ValueKey('note-save'),
+                      label: controller.t('note.save'),
+                      icon: Icons.save_outlined,
+                      primary: true,
+                      onPressed: controller.saveNoteDocument),
+                  Container(
+                    decoration: BoxDecoration(
+                        color: tokens.surface,
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(color: tokens.border)),
+                    padding: const EdgeInsets.all(3),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      for (final mode in ['editor', 'split', 'preview'])
+                        Semantics(
+                            selected: session.viewMode == mode,
+                            child: ChoiceChip(
+                                key: ValueKey('note-mode-$mode'),
+                                label: Text(controller.t('note.mode.$mode')),
+                                showCheckmark: false,
+                                selected: session.viewMode == mode,
+                                selectedColor:
+                                    tokens.accent.withValues(alpha: .15),
+                                backgroundColor: Colors.transparent,
+                                side: BorderSide.none,
+                                shape: const StadiumBorder(),
+                                onSelected: (_) => _setMode(mode))),
+                    ]),
+                  ),
+                  CompactButton(
+                      key: const ValueKey('note-find'),
+                      label: controller.t('json.action.find'),
+                      icon: Icons.search,
+                      onPressed: () {
+                        session.findOpen = !session.findOpen;
+                        controller.refresh();
+                      }),
+                  CompactButton(
+                      key: const ValueKey('note-library'),
+                      label: controller.t('note.tree'),
+                      icon: Icons.folder_outlined,
+                      onPressed: () =>
+                          _openPane(context, tokens, compact, vault: true)),
+                  CompactButton(
+                      key: const ValueKey('note-replace'),
+                      label: controller.t('note.replacePane'),
+                      icon: Icons.find_replace,
+                      onPressed: () =>
+                          _openPane(context, tokens, compact, vault: false)),
+                  PopupMenuButton<String>(
+                      key: const ValueKey('note-more'),
+                      tooltip: controller.t('json.action.more'),
+                      icon: const Icon(Icons.more_horiz),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16)),
+                      itemBuilder: (_) => [
+                            for (final action in actions)
+                              PopupMenuItem(
+                                  value: action.$1,
+                                  child: Row(children: [
+                                    Icon(action.$2, size: 17),
+                                    const SizedBox(width: 10),
+                                    Text(action.$3),
+                                  ])),
+                          ],
+                      onSelected: (action) async {
+                        switch (action) {
+                          case 'wrap':
+                            session.wrap = !session.wrap;
+                            session.metadata.lineWrap = session.wrap;
+                            controller.scheduleSave();
+                            controller.refresh();
+                          case 'copy':
+                            await controller.copyNote();
+                          case 'import':
+                            await _importMarkdown();
+                          case 'export':
+                            await _exportMarkdown();
+                          case 'image':
+                            await _importImage();
+                          case 'clipboardImage':
+                            await controller.pasteNoteImageFromClipboard();
+                          case 'list':
+                            controller.wrapNoteLines('- ');
+                          case 'column':
+                            controller.markNoteColumn();
+                          case 'columnDelete':
+                            controller.deleteNoteColumn();
+                          case 'columnInsert':
+                            await _columnInsert(context);
+                        }
+                      }),
+                ]),
+          ),
+        ));
   }
 
   void _setMode(String mode) {
@@ -189,117 +299,52 @@ class QuickNotePage extends StatelessWidget {
     controller.refresh();
   }
 
-  Widget _findBar(MooTokens tokens) {
+  Widget _findBar(tokens) {
     final session = controller.note;
-    final matches = findAllMatches(
-        session.document.text, session.findQuery, session.findOptions);
-    return Material(
-      color: tokens.toolbar,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-        child: Wrap(
-            spacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 180,
-                child: TextField(
-                  decoration: InputDecoration(
-                      isDense: true,
-                      labelText: controller.t('findReplace.find')),
-                  onChanged: (value) {
-                    session.findQuery = value;
-                    controller.refresh();
-                  },
-                ),
-              ),
-              SizedBox(
-                width: 160,
-                child: TextField(
-                  decoration: InputDecoration(
-                      isDense: true,
-                      labelText: controller.t('findReplace.replace')),
-                  onChanged: (value) => session.replaceText = value,
-                ),
-              ),
-              FilterChip(
-                  label: Text(controller.t('findReplace.matchCase')),
-                  selected: session.findOptions.matchCase,
-                  onSelected: (value) {
-                    session.findOptions =
-                        session.findOptions.copyWith(matchCase: value);
-                    controller.refresh();
-                  }),
-              FilterChip(
-                  label: Text(controller.t('findReplace.wholeWord')),
-                  selected: session.findOptions.wholeWord,
-                  onSelected: (value) {
-                    session.findOptions =
-                        session.findOptions.copyWith(wholeWord: value);
-                    controller.refresh();
-                  }),
-              FilterChip(
-                  label: Text(controller.t('findReplace.regex')),
-                  selected: session.findOptions.regex,
-                  onSelected: (value) {
-                    session.findOptions =
-                        session.findOptions.copyWith(regex: value);
-                    controller.refresh();
-                  }),
-              Text(
-                  '${controller.t('findReplace.foundPrefix')} ${matches.length}'),
-              CompactButton(
-                  label: controller.t('findReplace.next'),
-                  onPressed: () {
-                    final match = findNextMatch(
-                        session.document.text,
-                        session.findQuery,
-                        session.findOptions,
-                        session.document.selectionEnd,
-                        forward: true);
-                    if (match != null) {
-                      session.document
-                          .restoreView(start: match.start, end: match.end);
-                    }
-                    controller.refresh();
-                  }),
-              CompactButton(
-                  label: controller.t('findReplace.replace'),
-                  onPressed: () {
-                    final range = session.document.selection;
-                    final result = replaceCurrentMatch(
-                        content: session.document.text,
-                        query: session.findQuery,
-                        replaceWith: session.replaceText,
-                        options: session.findOptions,
-                        selection: FindMatch(range.start, range.end));
-                    if (result.replaced) {
-                      controller.setNoteText(result.content,
-                          selectionStart: result.match?.start,
-                          selectionEnd: result.match?.end);
-                    }
-                  }),
-              CompactButton(
-                  label: controller.t('findReplace.replaceAll'),
-                  onPressed: () {
-                    final result = replaceAllMatches(
-                        session.document.text,
-                        session.findQuery,
-                        session.replaceText,
-                        session.findOptions);
-                    controller.setNoteText(result.content);
-                  }),
-            ]),
-      ),
-    );
+    return EditorFindPanel(
+        document: session.document,
+        identity: session.documentId,
+        language: controller.settings.language,
+        query: session.findQuery,
+        replacement: session.replaceText,
+        options: session.findOptions,
+        onQuery: (v) {
+          session.findQuery = v;
+          controller.scheduleSave();
+          controller.refresh();
+        },
+        onReplacement: (v) {
+          session.replaceText = v;
+          controller.scheduleSave();
+          controller.refresh();
+        },
+        onOptions: (v) {
+          session.findOptions = v;
+          controller.scheduleSave();
+          controller.refresh();
+        },
+        onSelected: (start, end) {
+          session.document.restoreView(start: start, end: end);
+          controller.scheduleSave();
+          controller.refresh();
+        },
+        onApplied: (value, start, end) => controller.setNoteText(value,
+            selectionStart: start, selectionEnd: end));
   }
 
   Widget _center(MooTokens tokens, bool compact) {
     final session = controller.note;
     final editor = MooCodeEditor(
+      boundedViewport: true,
+      language: controller.settings.language,
       document: session.document,
+      documentIdentity: session.documentId,
+      onViewChanged: controller.scheduleSave,
+      onCompositionChanged: (value) =>
+          controller.setEditorComposing('quickNote', value),
+      motif: QuietMotif.both,
       wrap: session.wrap,
-      fontSize: session.metadata.fontSize,
+      fontSize: session.metadata.fontSize.clamp(9.0, 36.0),
       fontFamily:
           session.metadata.fontName.isEmpty ? null : session.metadata.fontName,
       onChanged: (value) {
@@ -309,21 +354,34 @@ class QuickNotePage extends StatelessWidget {
     );
     final preview = MarkdownPreview(
       source: session.document.text,
+      language: controller.settings.language,
       noteId: session.documentId,
       attachments: controller.attachments,
     );
-    if (session.viewMode == 'preview') return preview;
-    if (session.viewMode == 'split' && !compact) {
-      return Row(children: [
-        Expanded(child: editor),
-        VerticalDivider(width: 1, color: tokens.border),
-        Expanded(child: preview),
-      ]);
+    if (session.viewMode == 'preview') return QuietPanel(child: preview);
+    if (session.viewMode == 'split') {
+      return LayoutBuilder(builder: (context, bounds) {
+        final vertical =
+            compact && (bounds.maxHeight >= 360 || bounds.maxWidth < 490);
+        // A single Flex identity retains the live editor and preview state
+        // when resizing crosses the horizontal/vertical split threshold.
+        return Flex(
+            direction: vertical ? Axis.vertical : Axis.horizontal,
+            children: [
+              Expanded(child: editor),
+              SizedBox(width: vertical ? 0 : 8, height: vertical ? 8 : 0),
+              Expanded(child: QuietPanel(child: preview)),
+            ]);
+      });
     }
     return editor;
   }
 
   Widget _vault(MooTokens tokens) {
+    return Builder(builder: (context) => _vaultContent(context, tokens));
+  }
+
+  Widget _vaultContent(BuildContext context, MooTokens tokens) {
     final prefs = controller.noteVaultPrefs;
     final nodes = controller.vault.tree('quickNote',
         sort: prefs.sort,
@@ -356,13 +414,14 @@ class QuickNotePage extends StatelessWidget {
           Wrap(spacing: 4, children: [
             CompactButton(
                 label: controller.t('note.vault.new'),
-                onPressed: () => controller.createNoteDocument()),
+                onPressed: controller.newBlankNote),
             CompactButton(
                 label: controller.t('json.vault.newFolder'),
                 onPressed: () => controller.createNoteFolder()),
             CompactButton(
-                label: controller.t('json.vault.save'),
-                onPressed: controller.saveNoteDocument),
+                label: 'Git',
+                icon: Icons.account_tree_outlined,
+                onPressed: () => showVaultGit(context, controller, note: true)),
           ]),
           Expanded(
             child: nodes.isEmpty
@@ -372,7 +431,7 @@ class QuickNotePage extends StatelessWidget {
                             color: tokens.textSecondary, fontSize: 12)))
                 : ListView(children: [
                     for (final node in _flatten(nodes, 0, prefs.expanded))
-                      _vaultRow(node, tokens)
+                      _vaultRow(context, node, tokens)
                   ]),
           ),
         ],
@@ -392,7 +451,8 @@ class QuickNotePage extends StatelessWidget {
     return rows;
   }
 
-  Widget _vaultRow(({VaultNode node, int depth}) row, MooTokens tokens) {
+  Widget _vaultRow(BuildContext context, ({VaultNode node, int depth}) row,
+      MooTokens tokens) {
     final selected = controller.noteVaultPrefs.selectedEntryId == row.node.id;
     return InkWell(
       onTap: () {
@@ -404,7 +464,10 @@ class QuickNotePage extends StatelessWidget {
           controller.openNoteDocument(row.node.id);
         }
       },
-      onSecondaryTap: () => _vaultMenu(row.node),
+      onSecondaryTapDown: (details) {
+        if (!row.node.isFolder)
+          _vaultMenu(context, row.node, details.globalPosition);
+      },
       child: Container(
         color: selected ? tokens.accent.withValues(alpha: 0.12) : null,
         padding: EdgeInsets.fromLTRB(8.0 + row.depth * 12, 6, 8, 6),
@@ -421,9 +484,20 @@ class QuickNotePage extends StatelessWidget {
     );
   }
 
-  Future<void> _vaultMenu(VaultNode node) async {
-    if (node.isFolder) return;
-    controller.duplicateVaultEntry(node.id);
+  Future<void> _vaultMenu(
+      BuildContext context, VaultNode node, Offset position) async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final local = overlay.globalToLocal(position);
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromSize(local & const Size(1, 1), overlay.size),
+      items: [
+        PopupMenuItem(
+            value: 'duplicate',
+            child: Text(controller.t('note.vault.duplicate')))
+      ],
+    );
+    if (choice == 'duplicate') await controller.duplicateNoteDocument(node.id);
   }
 
   Widget _replacePane(MooTokens tokens) {
@@ -475,7 +549,7 @@ class QuickNotePage extends StatelessWidget {
                     [
                       path,
                       if (session.document.dirty) '•',
-                      session.viewMode,
+                      controller.t('note.mode.${session.viewMode}'),
                       if (column != null)
                         'col ${column.top}-${column.bottom}:${column.left}',
                       if (session.notice.isNotEmpty) session.notice,
@@ -493,29 +567,47 @@ class QuickNotePage extends StatelessWidget {
       const XTypeGroup(label: 'Markdown', extensions: ['md', 'txt', 'markdown'])
     ]);
     if (file == null) return;
-    controller.importNoteMarkdown(await file.readAsString(),
-        name: file.name.isEmpty ? 'imported.md' : file.name);
+    try {
+      if (await file.length() > 10 * 1024 * 1024)
+        throw const FormatException('Markdown exceeds 10 MiB');
+      final text = await file.readAsString();
+      if (utf8.encode(text).length > 10 * 1024 * 1024)
+        throw const FormatException('Markdown exceeds 10 MiB');
+      controller.importNoteMarkdown(text,
+          name: file.name.isEmpty ? 'imported.md' : file.name);
+    } catch (error) {
+      controller.note.notice = error.toString();
+      controller.refresh();
+    }
   }
 
   Future<void> _exportMarkdown() async {
-    final path = await getSaveLocation(suggestedName: 'note.md');
-    if (path == null) return;
     final packed = serializeNoteDocument(NoteDocument(
       metadata: controller.note.metadata,
       body: controller.note.document.text,
     ));
+    final path = await getSaveLocation(suggestedName: 'note.md');
+    if (path == null) return;
     final file = XFile.fromData(Uint8List.fromList(utf8.encode(packed)),
         mimeType: 'text/markdown', name: 'note.md');
     await file.saveTo(path.path);
   }
 
   Future<void> _importImage() async {
+    final originalId = controller.note.documentId;
+    final originalRevision = controller.note.document.revision;
     final file = await openFile(acceptedTypeGroups: [
       const XTypeGroup(
           label: 'Image',
           extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'])
     ]);
     if (file == null) return;
+    if (originalId != controller.note.documentId ||
+        originalRevision != controller.note.document.revision) {
+      controller.note.notice = controller.t('note.attachmentChanged');
+      controller.refresh();
+      return;
+    }
     await controller.importNoteImage(File(file.path));
   }
 }

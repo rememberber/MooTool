@@ -1,5 +1,7 @@
 class ReformatEngine {
   String formatCode(String input, String type, [int indent = 4]) {
+    if (input.length > 512 * 1024)
+      throw const FormatException('Formatter input exceeds 512 Ki characters');
     if (input.trim().isEmpty) return '';
     final tabWidth = indent.round().clamp(1, 8);
     switch (type) {
@@ -16,6 +18,9 @@ class ReformatEngine {
   }
 
   String formatNginx(String input, [int indent = 4]) {
+    if (input.length > 512 * 1024)
+      throw const FormatException('Formatter input exceeds 512 Ki characters');
+    indent = indent.clamp(1, 8);
     final tokens = _tokenizeNginx(input);
     final lines = <String>[];
     var level = 0;
@@ -23,7 +28,12 @@ class ReformatEngine {
       if (token == '}') level = level > 0 ? level - 1 : 0;
       if (token.isNotEmpty) lines.add('${' ' * (level * indent)}$token');
       if (token.endsWith('{')) level += 1;
+      if (level > 64)
+        throw const FormatException('Formatter nesting exceeds 64 levels');
     }
+    if (lines.fold<int>(0, (sum, line) => sum + line.length + 1) >
+        4 * 1024 * 1024)
+      throw const FormatException('Formatter output exceeds 4 Mi characters');
     return lines.join('\n');
   }
 
@@ -132,8 +142,13 @@ class ReformatEngine {
       lines.add('${' ' * (level * indent)}$token');
       if (!selfClosing) {
         level += 1;
+        if (level > 64)
+          throw const FormatException('Formatter nesting exceeds 64 levels');
       }
     }
+    if (lines.fold<int>(0, (sum, line) => sum + line.length + 1) >
+        4 * 1024 * 1024)
+      throw const FormatException('Formatter output exceeds 4 Mi characters');
     return lines.join('\n');
   }
 
@@ -150,6 +165,8 @@ class ReformatEngine {
     }
 
     for (var index = 0; index < input.length; index++) {
+      if (buffer.length > 4 * 1024 * 1024)
+        throw const FormatException('Formatter output exceeds 4 Mi characters');
       final char = input[index];
       if (quote.isNotEmpty) {
         buffer.write(char);
@@ -174,6 +191,8 @@ class ReformatEngine {
       if (char == '{') {
         buffer.write(' {');
         level += 1;
+        if (level > 64)
+          throw const FormatException('Formatter nesting exceeds 64 levels');
         pendingNewline = true;
         continue;
       }

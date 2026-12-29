@@ -37,7 +37,7 @@ fi
 
 VERSION="$(python3 - <<'PY'
 import pathlib, re
-text = pathlib.Path("pubspec.yaml").read_text()
+text = pathlib.Path("pubspec.yaml").read_text(encoding="utf-8")
 print(re.search(r"^version:\s*([0-9][^\s+]+)", text, re.M).group(1))
 PY
 )"
@@ -55,8 +55,8 @@ export CODE_SIGN_IDENTITY=""
 unset CSC_LINK CSC_NAME CSC_IDENTITY_AUTO_DISCOVERY || true
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 
-flutter pub get
-flutter build macos --release
+flutter pub get --enforce-lockfile
+flutter build macos --release --no-pub
 
 APP="build/macos/Build/Products/Release/MooTool Next Flutter.app"
 if [[ ! -d "$APP" ]]; then
@@ -64,6 +64,10 @@ if [[ ! -d "$APP" ]]; then
   exit 1
 fi
 
+bash "$ROOT/scripts/embed-pdf-helper.sh" "$APP/Contents/MacOS" "$APP/Contents/Resources/pdf-helper-licenses"
+# Ad-hoc sealing is not Developer ID signature or notarization.
+codesign --force --sign - --entitlements "$ROOT/macos/Runner/Release.entitlements" "$APP"
+codesign --verify --deep --strict "$APP"
 DIST="$ROOT/dist"
 STAGE="$DIST/dmg-stage"
 rm -rf "$STAGE"
@@ -79,6 +83,11 @@ hdiutil create \
   -ov -format UDZO \
   "$OUT"
 
-python3 "$ROOT/scripts/verify-package.py" --root "$ROOT" "$OUT"
-echo "unsigned dmg: $OUT"
-echo "Gatekeeper will warn; users must open the app from Finder. This product does not auto-install."
+# A ZIP preserves the signed framework layout for the future independent
+# updater. It does not activate distribution or a trusted update feed.
+ZIP="$DIST/MooTool-Next-Flutter-${VERSION}-mac-${ARCH}.zip"
+rm -f "$ZIP"
+(cd "$(dirname "$APP")" && COPYFILE_DISABLE=1 /usr/bin/zip -qry -y "$ZIP" "$(basename "$APP")")
+python3 "$ROOT/scripts/verify-package.py" --root "$ROOT" "$OUT" "$ZIP"
+echo "ad-hoc sealed (not notarized) dmg: $OUT"
+echo "macOS Gatekeeper may warn; this is an experimental candidate. Production restart updates require independent trusted signing and explicit confirmation."

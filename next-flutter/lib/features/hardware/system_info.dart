@@ -19,9 +19,12 @@ class HardwareSnapshot {
   final Map<String, List<HardwareGroup>> sections;
 }
 
-Future<HardwareSnapshot> collectSystemInfo() async {
-  final interfaces = await NetworkInterface.list(
-      includeLoopback: true, type: InternetAddressType.any);
+Future<HardwareSnapshot> collectSystemInfo(
+    {bool includeIdentities = false}) async {
+  final interfaces = includeIdentities
+      ? await NetworkInterface.list(
+          includeLoopback: true, type: InternetAddressType.any)
+      : <NetworkInterface>[];
   final memory = await _memoryBytes();
   return HardwareSnapshot(
     collectedAt: DateTime.now(),
@@ -31,7 +34,8 @@ Future<HardwareSnapshot> collectSystemInfo() async {
           HardwareItem('Platform', Platform.operatingSystem),
           HardwareItem('Version', Platform.operatingSystemVersion),
           HardwareItem('Architecture', Abi.current().toString()),
-          HardwareItem('Host name', Platform.localHostname),
+          HardwareItem('Host name',
+              includeIdentities ? Platform.localHostname : '[hidden]'),
           HardwareItem('Locale', Platform.localeName),
           HardwareItem('Dart', Platform.version),
         ]),
@@ -50,10 +54,14 @@ Future<HardwareSnapshot> collectSystemInfo() async {
       ],
       'storage': [
         HardwareGroup('Working directory', [
-          HardwareItem('Path', Directory.current.path),
+          HardwareItem(
+              'Path', includeIdentities ? Directory.current.path : '[hidden]'),
         ]),
       ],
       'network': [
+        if (!includeIdentities)
+          HardwareGroup('Network identities',
+              [HardwareItem('Interface names and addresses', '[hidden]')]),
         for (final iface in interfaces)
           HardwareGroup(iface.name, [
             for (final address in iface.addresses)
@@ -69,8 +77,9 @@ Future<HardwareSnapshot> collectSystemInfo() async {
 Future<int?> _memoryBytes() async {
   try {
     if (Platform.isMacOS) {
-      final result =
-          await Process.run('/usr/sbin/sysctl', ['-n', 'hw.memsize']);
+      final result = await Process.run('/usr/sbin/sysctl', ['-n', 'hw.memsize'],
+          includeParentEnvironment: false,
+          environment: {'LANG': 'C'}).timeout(const Duration(seconds: 3));
       return int.tryParse('${result.stdout}'.trim());
     }
     if (Platform.isLinux) {
