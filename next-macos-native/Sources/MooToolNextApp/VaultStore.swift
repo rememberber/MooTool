@@ -51,10 +51,11 @@ extension AppStore {
         if let id = draft(toolID).documentID { updateVaultPreference(toolID) { $0.selectedEntryID = id; $0.expanded.formUnion(vault.ancestors(of: id)) } }
     }
     func commitVault(_ value: DocumentVault, toolID: String? = nil, gitMessage: String? = nil) throws {
+        try requireWorkspaceWrite()
         try value.validate()
         var candidate = snapshot(); candidate.documents = value.documents; candidate.folders = value.folders
         _ = try WorkspaceRepository.encode(candidate)
-        if !persistenceBlocked { try syncVaultFilesystem(value) }
+        try syncVaultFilesystem(value)
         documents = value.documents; folders = value.folders; scheduleSave()
         if let toolID, let gitMessage { recordVaultGitActivity(toolID, message: gitMessage) }
     }
@@ -108,6 +109,7 @@ extension AppStore {
     }
     func mergeNoteAttachmentPayloads(_ payloads: [NoteImagePayload]) throws {
         guard !payloads.isEmpty else { return }
+        try requireWorkspaceWrite()
         for payload in payloads { try repository.attachmentRepository.write(payload) }
         var merged = noteAttachments
         for payload in payloads where !merged.contains(where: { $0.sha256 == payload.attachment.sha256 }) {

@@ -7,8 +7,10 @@ for native_option in "$@"; do
 done
 swift build
 native_bin=$(swift build --show-bin-path)
-native_test_data=$(mktemp -d /tmp/mootool-native-test.XXXXXX)
-trap 'rm -rf "$native_test_data"' EXIT
+native_test_parent=$(mktemp -d /tmp/mootool-native-test.XXXXXX)
+native_test_data="$native_test_parent/workspace"
+mkdir -m 700 "$native_test_data"
+trap 'rm -rf "$native_test_parent"' EXIT
 export MOOTOOL_NATIVE_TEST_DATA="$native_test_data"
 export MOOTOOL_NATIVE_SCREENSHOTS="$PWD/dist/acceptance"
 "$native_bin/MooToolNextNative" --smoke-test "$@"

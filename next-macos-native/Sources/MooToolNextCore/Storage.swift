@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 public struct DraftRecord: Codable, Equatable {
     public var input = ""
@@ -140,7 +141,12 @@ public struct WorkspaceRepository {
     public init(directory: URL = Product.dataDirectory) { self.directory = directory }
     public var file: URL { directory.appendingPathComponent("workspace.json") }
     public func load(language: AppLanguage = AppLocalization.preferredLanguage()) throws -> WorkspaceSnapshot {
-        guard FileManager.default.fileExists(atPath: file.path) else { return WorkspaceSnapshot() }
+        var metadata=stat()
+        if lstat(file.path,&metadata) != 0 {
+            guard errno == ENOENT else{throw ToolError("Cannot inspect workspace file.")}
+            return WorkspaceSnapshot()
+        }
+        guard metadata.st_mode&S_IFMT==S_IFREG else{throw ToolError("Workspace file is not a regular file.")}
         let value = try Self.readSnapshot(at: file, language: language)
         guard value.attachmentData == nil else { throw ToolError(AppLocalization.string("backup.error.portableUseImport", language: language)) }
         return value
@@ -148,10 +154,60 @@ public struct WorkspaceRepository {
     public func save(_ snapshot: WorkspaceSnapshot, language: AppLanguage = AppLocalization.preferredLanguage()) throws {
         _ = try snapshot.validated(language: language)
         guard snapshot.attachmentData == nil else { throw ToolError(AppLocalization.string("backup.error.portableNeedsRestore", language: language)) }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                               attributes: [.posixPermissions: 0o700])
-        try Self.encode(snapshot).write(to: file, options: [.atomic])
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        let bytes=try Self.encode(snapshot,language:language)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let root=open(directory.path,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC)
+        guard root>=0 else{throw ToolError("Cannot open workspace directory safely.")};defer{close(root)}
+        var rootInfo=stat()
+        guard fstat(root,&rootInfo)==0,rootInfo.st_uid==getuid(),rootInfo.st_mode&0o022==0 else{throw ToolError("Workspace directory ownership or permissions are unsafe.")}
+        let name="workspace.json",staging=".workspace-save-"+UUID().uuidString
+        func existing(_ name:String)throws->stat?{
+            var value=stat()
+            if fstatat(root,name,&value,AT_SYMLINK_NOFOLLOW) != 0{
+                guard errno==ENOENT else{throw ToolError("Could not inspect workspace file.")};return nil
+            }
+            guard value.st_mode&S_IFMT==S_IFREG,value.st_uid==getuid(),value.st_nlink==1 else{throw ToolError("Unsafe workspace file.")}
+            return value
+        }
+        func same(_ a:stat,_ b:stat)->Bool{
+            a.st_dev==b.st_dev && a.st_ino==b.st_ino && a.st_size==b.st_size &&
+            a.st_mtimespec.tv_sec==b.st_mtimespec.tv_sec && a.st_mtimespec.tv_nsec==b.st_mtimespec.tv_nsec
+        }
+        let previous=try existing(name)
+        let fd=openat(root,staging,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0o600)
+        guard fd>=0 else{throw ToolError("Cannot stage workspace save.")}
+        var cleanup=true
+        defer{if cleanup{_ = unlinkat(root,staging,0)}}
+        let handle=FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+        defer{try? handle.close()}
+        try handle.write(contentsOf:bytes)
+        guard fsync(fd)==0 else{throw ToolError("Cannot flush workspace save.")}
+        var newInfo=stat()
+        guard fstat(fd,&newInfo)==0,newInfo.st_size==bytes.count else{throw ToolError("Staged workspace size mismatch.")}
+        if let previous{
+            guard let current=try existing(name),same(previous,current),
+                  current.st_ctimespec.tv_sec==previous.st_ctimespec.tv_sec,current.st_ctimespec.tv_nsec==previous.st_ctimespec.tv_nsec else{throw ToolError("Workspace changed before save.")}
+            // Atomic same-directory exchange preserves the displaced inode
+            // until it has been verified; never follow an unexpected link.
+            guard renameatx_np(root,staging,root,name,UInt32(RENAME_SWAP))==0 else{throw ToolError("Atomic workspace exchange failed; original kept.")}
+            cleanup=false
+            if let displaced=try? existing(staging),same(previous,displaced){
+                cleanup=true
+            }else{
+                // If the final check lost a race, restore only while our own
+                // candidate is still present; otherwise retain both copies.
+                if let installed=try? existing(name),same(installed,newInfo),
+                   renameatx_np(root,staging,root,name,UInt32(RENAME_SWAP))==0,
+                   let restoredStage=try? existing(staging),same(restoredStage,newInfo){cleanup=true}
+                throw ToolError("Workspace changed during save; original or both copies retained.")
+            }
+        }else{
+            guard renameatx_np(root,staging,root,name,UInt32(RENAME_EXCL))==0 else{throw ToolError("Workspace appeared during save; original kept.")}
+            cleanup=false // stage moved, do not touch a newly created path
+        }
+        // The new file was flushed before the exchange; flush directory
+        // metadata where supported on the containing filesystem.
+        _ = fsync(root)
     }
     public static func encode(_ snapshot: WorkspaceSnapshot, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> Data {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -163,11 +219,28 @@ public struct WorkspaceRepository {
         return data
     }
     public static func readSnapshot(at url: URL, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> WorkspaceSnapshot {
-        guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) < 192 * 1024 * 1024 else {
+        let maximum=192*1024*1024
+        guard url.isFileURL else{throw ToolError("Select a local snapshot.")}
+        let fd=open(url.path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)
+        guard fd>=0 else{throw ToolError("Cannot open a regular workspace snapshot.")}
+        let handle=FileHandle(fileDescriptor:fd,closeOnDealloc:true);defer{try? handle.close()}
+        var before=stat(),after=stat()
+        guard fstat(fd,&before)==0,before.st_mode&S_IFMT==S_IFREG,before.st_size>0,before.st_size<maximum else {
             throw ToolError(AppLocalization.string("workspace.error.fileTooLarge192", language: language))
         }
-        let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
-        return try decode(handle.read(upToCount: 192 * 1024 * 1024) ?? Data(), language: language)
+        var data=Data()
+        while data.count<=Int(before.st_size){
+            let remaining=Int(before.st_size)+1-data.count
+            guard remaining>0 else{break}
+            let chunk=try handle.read(upToCount:min(65536,remaining)) ?? Data()
+            if chunk.isEmpty{break};data.append(chunk)
+        }
+        guard data.count==Int(before.st_size),fstat(fd,&after)==0,
+              before.st_dev==after.st_dev,before.st_ino==after.st_ino,before.st_size==after.st_size,
+              before.st_mtimespec.tv_sec==after.st_mtimespec.tv_sec,before.st_mtimespec.tv_nsec==after.st_mtimespec.tv_nsec,
+              before.st_ctimespec.tv_sec==after.st_ctimespec.tv_sec,before.st_ctimespec.tv_nsec==after.st_ctimespec.tv_nsec
+        else{throw ToolError("Workspace snapshot changed while reading.")}
+        return try decode(data,language:language)
     }
     public static func decode(_ data: Data, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> WorkspaceSnapshot {
         guard data.count < 192 * 1024 * 1024 else { throw ToolError(AppLocalization.string("backup.error.tooLarge192", language: language)) }

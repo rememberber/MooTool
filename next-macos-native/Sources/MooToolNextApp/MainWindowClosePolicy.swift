@@ -25,7 +25,7 @@ extension AppDelegate: NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if isQuitting || CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--verify-workspace") {
+        if isQuitting || store?.trialMode == true || CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--verify-workspace") {
             return true
         }
         let behavior = nativeDefaults.string(forKey: "general.closeBehavior") ?? "ask"

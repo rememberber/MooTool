@@ -12,12 +12,22 @@ public enum Product {
     /// Packaged apps already own their standard preference domain. macOS 27
     /// rejects constructing a separate suite with the app's own bundle ID.
     /// Development and acceptance domains preserve their independent identities.
+    public static let trialArgument="--native-update-trial-v1"
+    public static func trialPreferenceSuite(_ id:UUID)->String{bundleID+".trial."+id.uuidString}
     public static func preferenceSuiteName(bundleIdentifier: String? = Bundle.main.bundleIdentifier,
-                                           testDirectory: String? = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"]) -> String? {
+                                           testDirectory: String? = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"],
+                                           arguments:[String]=CommandLine.arguments) -> String? {
         if let testDirectory {
             let digest = SHA256.hash(data: Data(URL(fileURLWithPath: testDirectory).standardizedFileURL.path.utf8))
                 .map { String(format: "%02x", $0) }.joined()
             return bundleID + ".acceptance." + digest
+        }
+        // A candidate process never writes the ordinary product domain.
+        // Invalid/unverified trial invocations fail at the dedicated startup
+        // gate; even before that gate, preference accesses remain isolated.
+        if arguments.contains(trialArgument){
+            if arguments.count==4,arguments[1]==trialArgument,let id=UUID(uuidString:arguments[2]),id.uuidString==arguments[2]{return trialPreferenceSuite(id)}
+            return bundleID+".trial.invalid"
         }
         return bundleIdentifier == bundleID ? nil : bundleID
     }

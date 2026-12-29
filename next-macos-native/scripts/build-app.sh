@@ -5,15 +5,18 @@ cd "$(dirname "$0")/.."
 native_configuration=release
 native_arch=$(uname -m)
 native_dmg=false
+native_zip=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) native_configuration=debug; shift ;;
     --arch) native_arch="$2"; shift 2 ;;
     --dmg) native_dmg=true; shift ;;
-    *) echo "Usage: $0 [--debug] [--arch arm64|x86_64|universal] [--dmg]" >&2; exit 2 ;;
+    --zip) native_zip=true; shift ;;
+    *) echo "Usage: $0 [--debug] [--arch arm64|x86_64|universal] [--dmg] [--zip]" >&2; exit 2 ;;
   esac
 done
 case "$native_arch" in arm64|x86_64|universal) ;; *) echo 'Invalid architecture' >&2; exit 2 ;; esac
+if [[ "$native_zip" == true && "$native_arch" == universal ]]; then echo "Native update ZIP requires one architecture" >&2; exit 2; fi
 native_version=$(tr -d '[:space:]' < VERSION)
 if [[ ! "$native_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo 'VERSION must be major.minor.patch' >&2; exit 2; fi
 native_output="$PWD/dist/$native_arch"
@@ -81,9 +84,14 @@ if [[ "$native_dmg" == true ]]; then
   hdiutil create -volname 'MooTool Next Native' -srcfolder "$native_stage" -ov -format UDZO \
     "$native_output/MooTool-Next-macOS-Native-$native_version-mac-$native_arch.dmg"
 fi
-python3 - "$native_output" "$native_version" "$native_arch" "$native_configuration" "$native_dmg" <<'PY'
+if [[ "$native_zip" == true ]]; then
+  native_zip_path="$native_output/MooTool-Next-macOS-Native-$native_version-mac-$native_arch.zip"
+  # Package in a new path. Do not silently replace an existing signed asset.
+  python3 scripts/package-update-zip.py "$native_app" "$native_zip_path"
+fi
+python3 - "$native_output" "$native_version" "$native_arch" "$native_configuration" "$native_dmg" "$native_zip" <<'PY'
 import datetime, hashlib, json, pathlib, subprocess, sys
-output, version, arch, configuration, has_dmg = sys.argv[1:]
+output, version, arch, configuration, has_dmg, has_zip = sys.argv[1:]
 directory = pathlib.Path(output)
 executable = directory / 'MooTool Next Native.app/Contents/MacOS/MooToolNextNative'
 artifacts = [{'path': str(executable.relative_to(directory)), 'sha256': hashlib.sha256(executable.read_bytes()).hexdigest()}]
@@ -93,6 +101,10 @@ artifacts.append({'path': str(worker.relative_to(directory)), 'sha256': hashlib.
 if has_dmg == 'true':
     dmg = directory / f'MooTool-Next-macOS-Native-{version}-mac-{arch}.dmg'
     artifacts.append({'path': dmg.name, 'bytes': dmg.stat().st_size, 'sha256': hashlib.sha256(dmg.read_bytes()).hexdigest()})
+if has_zip == 'true':
+    zipped = directory / f'MooTool-Next-macOS-Native-{version}-mac-{arch}.zip'
+    data = zipped.read_bytes()
+    artifacts.append({'path': zipped.name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'sha512': hashlib.sha512(data).hexdigest()})
 info = {'product': 'next-macos-native', 'bundleID': 'com.rememberber.mootool.next.macos-native',
         'version': version, 'configuration': configuration, 'minimumMacOS': '14.0',
         'architectures': subprocess.check_output(['lipo', '-archs', str(executable)], text=True).split(),
