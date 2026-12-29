@@ -202,18 +202,32 @@ class _MarkdownPreviewState extends State<MarkdownPreview> {
           ],
         );
       case 'table':
-        return Table(
-          border: TableBorder.all(color: tokens.border),
-          children: [
-            for (final row in block.rows)
-              TableRow(children: [
-                for (final cell in row)
-                  Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Text(cell, style: const TextStyle(fontSize: 13)))
-              ])
-          ],
-        );
+        return LayoutBuilder(builder: (context, bounds) {
+          final columns = block.rows.first.length;
+          final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+          // Do not squeeze many columns to character-wide stripes. The
+          // table remains bounded and scrolls horizontally when necessary.
+          final width =
+              math.max(bounds.maxWidth, columns * 72.0 * math.max(1, scale));
+          return SingleChildScrollView(
+              primary: false,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                  width: width,
+                  child: Table(
+                    border: TableBorder.all(color: tokens.border),
+                    children: [
+                      for (final row in block.rows)
+                        TableRow(children: [
+                          for (final cell in row)
+                            Padding(
+                                padding: const EdgeInsets.all(6),
+                                child: Text(cell,
+                                    style: const TextStyle(fontSize: 13)))
+                        ])
+                    ],
+                  )));
+        });
       case 'image':
         final file = widget.noteId != null && widget.attachments != null
             ? widget.attachments!.resolve(widget.noteId!, block.text)
@@ -591,15 +605,22 @@ List<_MdBlock> _parse(String source) {
         for (final row in raw) addText(row, 'literal');
         continue;
       }
-      for (var start = 0; start < rows.length; start += _previewRows) {
-        final chunk = rows
-            .skip(start)
-            .take(_previewRows)
-            .map((row) => List<String>.generate(
-                columns, (i) => i < row.length ? row[i] : ''))
-            .toList();
-        blocks.add(_MdBlock('table', rows: chunk));
+      var chunk = <List<String>>[], units = 0;
+      void flush() {
+        if (chunk.isNotEmpty) blocks.add(_MdBlock('table', rows: chunk));
+        chunk = <List<String>>[];
+        units = 0;
       }
+
+      for (final row in rows) {
+        final size = row.fold<int>(0, (sum, cell) => sum + cell.length);
+        if (chunk.length >= _previewRows || units + size > _previewUnits * 2)
+          flush();
+        chunk.add(List<String>.generate(
+            columns, (i) => i < row.length ? row[i] : ''));
+        units += size;
+      }
+      flush();
       continue;
     }
     final matched = image.firstMatch(line.trim());

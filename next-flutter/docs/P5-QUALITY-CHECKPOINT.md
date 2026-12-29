@@ -73,3 +73,10 @@
 | 中文深色 | 171 ms | 284.2 MiB | 273.8 MiB |
 
 每组实际 20,000 行 Markdown 15,101 块、仅29 Text 控件，Note/JSON 原文哈希和持久化一致。检查自有工作台截图，原先英日文的“搜索正文 / 新建文件夹”中文回落消失；仍保留用户认可的原始胶囊/暗纹/磨砂与浅色质感。截图：[EN](screenshots/p5-quality/markdown-split-enUS.png) · [JA](screenshots/p5-quality/markdown-split-jaJP.png) · [ZH](screenshots/p5-quality/markdown-split-zhCN.png)。[原始数据](evidence/p5-quality/markdown-three-locales-arm64.json)。全部测试进程按精确自有路径退出，原本长时测试仍在运行。随后已恢复默认生产 ARM Release 构建。
+
+08:18 真实 ARM 长时空闲 PASS：独立实际 Note Markdown 分栏 + 20k JSON 常驻进程持续 1,800.02 秒，31 次采样，RSS 起始269.81 MiB、末130.69 MiB（OS 内存回收，不代表固定内存）；1–30 分钟 idle CPU 中位0.0%，偶有短时活动（例如第25分钟2.0%）。结束后再次读取独立合成工作区，Note/JSON 两份持久化全文 SHA 与中间实际独立原文生成验证精确一致；无崩溃。原始数据 [markdown-soak-arm64.json](evidence/p5-quality/markdown-soak-arm64.json)。没有强行触发系统 sleep/wake，也不是用户真实数据。
+
+08:25 本机耐久质量候选再检：
+- 大文档原生标准左右、上下、文首末动作与 Shift 跨段保持全文原始选区锚、CRLF/Emoji，不会把反向范围变成当前段；正常方向保留默认平台动作，跨段以逻辑列定位（跨段软换行按可用边界连续）。宽表格在窄窗改为独立横向滚动，并限制每段行数与文字总量。
+- 全部 26 个真实生产入口在三语 × 深浅 × 640×480、760×650、1120×760 共468个合成实际 widget 布局全部通过，不存在 Pending 占位页；发现并修复最小窗 HTTP 请求/响应及留言板标题溢出，HTTP 加载/错误/大预览实际 bounded viewport 不改变完整响应（明确完整复制），留言板实时预览、输入控制器稳定与 80 完整字素回归。
+- 201 Flutter 全量 tests、analyze 0、158 Dart 文件 fmt、diff、版本检查通过；独立真实 ARM Release 59.7MB（预嵌），105目标许可、ad-hoc deep seal，25,293,273 B ZIP 原生预检，28,786,860 B DMG hdiutil 校验通过。未联网测试或发布。本机 P5 候选已具备进入跨平台 CI 的材料；物理 Win/Linux/Intel 宿主和用户明确的真实权限/输入法/VoiceOver 仍待。Linux DEB 系统依赖/图标/解包、Windows ZIP 内容/CRC 脚本增强已静态检查，未经远端运行不得标作通过。

@@ -22,10 +22,13 @@ Uint8List _solidPng(
 }
 
 void main() {
-  test('message board clamps UTF-16 length like Electron', () {
+  test('message board clamps complete graphemes without breaking Unicode', () {
     final session = MessageBoardSession();
     session.message = session.clampMessage('a' * 90);
     expect(session.message.length, maxMessageLength);
+    expect(session.clampMessage("🙂" * 81), "🙂" * 80);
+    expect(
+        session.clampMessage("a" * 79 + "e\u0301" + "x"), "a" * 79 + "e\u0301");
     session.applyPreset('closed', '暂停营业');
     expect(session.theme, 'coral');
     session.restore({

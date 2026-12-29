@@ -28,6 +28,7 @@ class MooCodeEditor extends StatefulWidget {
     this.autofocus = false,
     this.motif = QuietMotif.none,
     this.boundedViewport = false,
+    this.previewScope = false,
     this.language = AppLanguage.enUS,
   });
 
@@ -43,6 +44,8 @@ class MooCodeEditor extends StatefulWidget {
   final bool autofocus;
   final QuietMotif motif;
   final bool boundedViewport;
+  // The model may contain a bounded response preview rather than a full file.
+  final bool previewScope;
   final AppLanguage language;
 
   @override
@@ -460,12 +463,16 @@ class BoundTextField extends StatefulWidget {
       this.decoration = const InputDecoration(),
       this.autofocus = false,
       this.obscureText = false,
+      this.maxLength,
+      this.inputFormatters,
       this.maxLines = 1});
   final String value;
   final ValueChanged<String> onChanged;
   final InputDecoration decoration;
   final bool autofocus;
   final bool obscureText;
+  final int? maxLength;
+  final List<TextInputFormatter>? inputFormatters;
   final int maxLines;
   @override
   State<BoundTextField> createState() => _BoundTextFieldState();
@@ -506,6 +513,8 @@ class _BoundTextFieldState extends State<BoundTextField> {
       autofocus: widget.autofocus,
       obscureText: widget.obscureText,
       maxLines: widget.obscureText ? 1 : widget.maxLines,
+      maxLength: widget.maxLength,
+      inputFormatters: widget.inputFormatters,
       enableSuggestions: !widget.obscureText,
       autocorrect: !widget.obscureText,
       onChanged: widget.onChanged);

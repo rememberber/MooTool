@@ -93,6 +93,17 @@ class _LargeBoundaryDeleteAction extends Action<DeleteCharacterIntent> {
   }
 }
 
+class _LargeDirectionalAction<T extends DirectionalCaretMovementIntent>
+    extends Action<T> {
+  _LargeDirectionalAction(this.handle);
+  final bool Function(T) handle;
+  @override
+  Object? invoke(T intent) {
+    if (handle(intent)) return null;
+    return callingAction?.invoke(intent);
+  }
+}
+
 class _LargeNavigateIntent extends Intent {
   const _LargeNavigateIntent(this.end, {this.extend = false});
   final bool end, extend;
@@ -139,6 +150,12 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
       segment.end - segment.start > _LargeSegmentIndex.maxUnits;
   String l(String zh, String en, String ja) =>
       studioText(e.language, zh, en, ja);
+  String get _selectLabel => e.previewScope
+      ? l('全选预览', 'Select entire preview', 'プレビュー全体を選択')
+      : l('全选全文', 'Select entire document', '文書全体を選択');
+  String get _selectedLabel => e.previewScope
+      ? l('已选择整个预览', 'Entire preview selected', 'プレビュー全体を選択中')
+      : l('已选择全文', 'Entire document selected', '文書全体を選択中');
   @override
   void initState() {
     super.initState();
@@ -328,10 +345,10 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
           doc.text.substring(0, start) + value.text + doc.text.substring(end);
       final selection = value.selection;
       doc.apply(next,
-          selectionStart:
-              start + (selection.isValid ? selection.start : value.text.length),
-          selectionEnd:
-              start + (selection.isValid ? selection.end : value.text.length));
+          selectionStart: start +
+              (selection.isValid ? selection.baseOffset : value.text.length),
+          selectionEnd: start +
+              (selection.isValid ? selection.extentOffset : value.text.length));
       _changed();
       return;
     }
@@ -341,8 +358,8 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
       _lastSelection = value.selection;
       _crossPage = false;
       doc.restoreView(
-          start: segment.start + value.selection.start,
-          end: segment.start + value.selection.end);
+          start: segment.start + value.selection.baseOffset,
+          end: segment.start + value.selection.extentOffset);
       e.onViewChanged?.call();
       setState(() {});
     }
@@ -373,16 +390,146 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
     return false;
   }
 
-  void _globalNavigate(bool end, bool extend) {
-    if (_composing) return;
-    final prior = _page, target = end ? doc.text.length : 0;
-    doc.restoreView(start: extend ? doc.selectionStart : target, end: target);
+  int _characterOffset(int offset, bool forward) {
+    if (forward && offset >= doc.text.length || !forward && offset <= 0)
+      return offset;
+    // A segment boundary is grapheme-safe. Limit the scan to that adjacent
+    // segment instead of walking the entire note to find its previous cluster.
+    var index = _index.atOffset(offset);
+    var current = _index.pages[index];
+    if (!forward && offset == current.start && index > 0) {
+      current = _index.pages[--index];
+    }
+    if (forward) {
+      if (offset == current.end && index + 1 < _index.pages.length)
+        current = _index.pages[++index];
+      return offset +
+          doc.text.substring(offset, current.end).characters.first.length;
+    }
+    return offset -
+        doc.text.substring(current.start, offset).characters.last.length;
+  }
+
+  bool _characterMove(ExtendSelectionByCharacterIntent intent) {
+    if (_composing) return false;
+    final range = doc.selection, extent = doc.selectionEnd;
+    final boundary =
+        intent.forward ? extent >= segment.end : extent <= segment.start;
+    if (!_crossPage && !boundary) return false;
+    // A plain arrow collapses the complete off-screen selection in the
+    // requested direction. Shift extends from the original global anchor.
+    final target = intent.collapseSelection && !range.isCollapsed
+        ? (intent.forward ? range.end : range.start)
+        : _characterOffset(extent, intent.forward);
+    _applyCaret(target, intent.collapseSelection);
+    return true;
+  }
+
+  void _applyCaret(int target, bool collapse) {
+    final prior = _page;
+    doc.restoreView(start: collapse ? target : doc.selectionStart, end: target);
     _page = _index.atOffset(target);
     _syncField();
     e.onViewChanged?.call();
     setState(() {});
     _reveal(resetScroll: prior != _page);
     _focus.requestFocus();
+  }
+
+  EditableTextState? _editableState() {
+    EditableTextState? state;
+    void walk(Element child) {
+      if (child is StatefulElement && child.state is EditableTextState) {
+        state = child.state as EditableTextState;
+        return;
+      }
+      if (state == null) child.visitChildren(walk);
+    }
+
+    _fieldKey.currentContext?.visitChildElements(walk);
+    return state;
+  }
+
+  bool _visualBoundary(bool forward) {
+    final offset = _field.selection.extentOffset;
+    if (_oversized || offset < 0) return true;
+    final state = _editableState();
+    if (state == null)
+      return forward ? offset == _segmentText.length : offset == 0;
+    final render = state.renderEditable;
+    var edge = forward ? _segmentText.length : 0;
+    // A final newline in this chunk is the following chunk's first line;
+    // don't make arrow navigation stop on an artificial empty trailing line.
+    if (forward &&
+        segment.end < doc.text.length &&
+        _segmentText.endsWith('\n')) {
+      edge--;
+      if (edge > 0 && _segmentText.codeUnitAt(edge - 1) == 13) edge--;
+    }
+    final y =
+        render.getLocalRectForCaret(TextPosition(offset: offset)).center.dy;
+    final limit =
+        render.getLocalRectForCaret(TextPosition(offset: edge)).center.dy;
+    return forward ? y >= limit - 1.0 : y <= limit + 1.0;
+  }
+
+  int _logicalAdjacentLine(int offset, bool forward) {
+    final text = doc.text;
+    final lineStart = offset == 0 ? 0 : text.lastIndexOf('\n', offset - 1) + 1;
+    final column = offset - lineStart;
+    final end = text.indexOf('\n', offset);
+    final current = _index.pages[_index.atOffset(offset)];
+    // A logical line split only for renderer bounds continues in the
+    // adjacent segment. Don't skip its remaining wrapped content.
+    if (forward &&
+        current.end < text.length &&
+        (end < 0 || end >= current.end) &&
+        text.codeUnitAt(current.end - 1) != 10) {
+      return current.end;
+    }
+    if (!forward && current.start > lineStart && current.start > 0) {
+      return _characterOffset(current.start, false);
+    }
+    int start, stop;
+    if (forward) {
+      if (end < 0) return segment.end > offset ? segment.end : text.length;
+      start = end + 1;
+      final next = text.indexOf('\n', start);
+      stop = next < 0 ? text.length : next;
+    } else {
+      if (lineStart == 0) return segment.start < offset ? segment.start : 0;
+      stop = lineStart - 1;
+      start = stop == 0 ? 0 : text.lastIndexOf('\n', stop - 1) + 1;
+    }
+    if (stop > start && text.codeUnitAt(stop - 1) == 13) stop--;
+    final desired = (start + column).clamp(start, stop);
+    // A column falling inside an emoji/combining sequence snaps back to its
+    // grapheme boundary, rather than splitting the source selection.
+    final chunk = _index.pages[_index.atOffset(desired)];
+    if (desired == chunk.start || desired == chunk.end) return desired;
+    var at = chunk.start;
+    for (final grapheme in text.substring(chunk.start, chunk.end).characters) {
+      if (at + grapheme.length > desired) break;
+      at += grapheme.length;
+      if (at == desired) break;
+    }
+    return at;
+  }
+
+  bool _verticalMove(ExtendSelectionVerticallyToAdjacentLineIntent intent) {
+    if (_composing) return false;
+    if (!_crossPage && !_visualBoundary(intent.forward)) return false;
+    final range = doc.selection;
+    final target = intent.collapseSelection && !range.isCollapsed
+        ? (intent.forward ? range.end : range.start)
+        : _logicalAdjacentLine(doc.selectionEnd, intent.forward);
+    _applyCaret(target, intent.collapseSelection);
+    return true;
+  }
+
+  void _globalNavigate(bool end, bool extend) {
+    if (_composing) return;
+    _applyCaret(end ? doc.text.length : 0, !extend);
   }
 
   void _move(int delta) => _showPage(_page + delta);
@@ -551,7 +698,7 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
               buttonItems: [
             ContextMenuButtonItem(
                 type: ContextMenuButtonType.selectAll,
-                label: l('全选全文', 'Select entire document', '文書全体を選択'),
+                label: _selectLabel,
                 onPressed: () {
                   state.hideToolbar();
                   _selectAll();
@@ -650,6 +797,25 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
               // explicit Ctrl/Cmd shortcuts.
               DeleteCharacterIntent:
                   _LargeBoundaryDeleteAction(_deleteAtBoundary),
+              ExtendSelectionByCharacterIntent:
+                  _LargeDirectionalAction<ExtendSelectionByCharacterIntent>(
+                      _characterMove),
+              ExtendSelectionVerticallyToAdjacentLineIntent:
+                  _LargeDirectionalAction<
+                          ExtendSelectionVerticallyToAdjacentLineIntent>(
+                      _verticalMove),
+              ExtendSelectionToDocumentBoundaryIntent:
+                  CallbackAction<ExtendSelectionToDocumentBoundaryIntent>(
+                      onInvoke: (intent) {
+                _globalNavigate(intent.forward, !intent.collapseSelection);
+                return null;
+              }),
+              ExpandSelectionToDocumentBoundaryIntent:
+                  CallbackAction<ExpandSelectionToDocumentBoundaryIntent>(
+                      onInvoke: (intent) {
+                _globalNavigate(intent.forward, true);
+                return null;
+              }),
               _LargeNavigateIntent:
                   CallbackAction<_LargeNavigateIntent>(onInvoke: (intent) {
                 _globalNavigate(intent.end, intent.extend);
@@ -762,10 +928,7 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
                                                         ? () => _move(1)
                                                         : null),
                                                 CompactButton(
-                                                    label: l(
-                                                        '全选全文',
-                                                        'Select entire document',
-                                                        '文書全体を選択'),
+                                                    label: _selectLabel,
                                                     onPressed: _composing
                                                         ? null
                                                         : _selectAll),
@@ -777,10 +940,7 @@ class _LargeDocumentEditorState extends State<_LargeDocumentEditor> {
                                                                       .end ==
                                                                   doc.text
                                                                       .length
-                                                          ? l(
-                                                              '已选择全文',
-                                                              'Entire document selected',
-                                                              '文書全体を選択中')
+                                                          ? _selectedLabel
                                                           : l(
                                                               '选中范围跨段',
                                                               'Selection spans segments',

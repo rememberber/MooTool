@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart';
+
 const maxMessageLength = 80;
 const messageBoardThemes = [
   'sunbeam',
@@ -35,9 +37,14 @@ class MessageBoardSession {
   bool presenting = false;
   bool displayAwake = false;
 
-  String clampMessage(String value) => value.length <= maxMessageLength
-      ? value
-      : value.substring(0, maxMessageLength);
+  String clampMessage(String value) {
+    final out = StringBuffer();
+    for (final grapheme in value.characters.take(maxMessageLength)) {
+      if (out.length + grapheme.length > 4096) break;
+      out.write(grapheme);
+    }
+    return out.toString();
+  }
 
   void applyPreset(String id, String text) {
     message = clampMessage(text);

@@ -26,7 +26,9 @@ performance.json    # 如本轮有性能测试，含原始测量
 
 测试不能使用开发者真实工作区。应用内集成测试启动参数指定 Flutter 临时数据目录；Electron 对照运行使用另一个专属临时目录。测试后只清理自己创建的目录。
 
-## 2. 功能进度表
+## 2. 历史功能进度表（旧 0.1.x 基线）
+
+**2026-12-29 更新：** 此表保存初期目标差异。现有实现与本机阶段证据见 [P5 当前能力矩阵](P5-CAPABILITY-MATRIX.md)、[P5 验收](P5-QUALITY-CHECKPOINT.md)、[0.4](verification-0.4.0.md)、[0.5](verification-0.5.0.md)、[0.6](verification-0.6.0.md)。Windows/Linux/Intel 未完成实体验收，不因本机通过而改为全平台已验收。
 
 实现人员逐项更新状态与证据，F 编号对应 [功能规格](feature-parity.md)。不能只更新总体百分比。
 

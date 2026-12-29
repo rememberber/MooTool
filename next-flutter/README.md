@@ -2,11 +2,13 @@
 
 独立 Flutter 桌面工具工作台。正在进行「静默工坊 / Quiet Precision」体验重构：保留 Dart 工具引擎和数据格式，构建独立、现代、精致的桌面交互。产品身份、数据、安装和更新与 Java / Electron / Tauri / macOS Native / CPUI 隔离。
 
-当前本地源码阶段 **0.6.0**（尚未发行）：在获认可的 Capsule/HeroUI 风格基础上加入 macOS 真实 JSON / 随手记分离编辑窗口、独立签名更新、重启确认、可逆应用与资料事务和真实签名包成功升级/失败回滚。生产信任根暂未配置；Windows/Linux 自动替换仍为手工升级。继续保留 0.5.0 的本地媒体和开发工具能力。[阶段进度](docs/FLUTTER-REDESIGN-PROGRESS.md) · [0.6.0 验收](docs/verification-0.6.0.md)。
+当前 **0.6.0+6 本机源码 / P5 质量冲刺候选**（尚未发行、未推送该独立研发分支）：在获认可的 Capsule/HeroUI 风格基础上加入 macOS 真实 JSON / 随手记分离编辑窗口、独立签名更新、重启确认、可逆应用与资料事务和真实签名包成功升级/失败回滚。生产信任根暂未配置；Windows/Linux 自动替换仍为手工升级。继续保留 0.5.0 的本地媒体和开发工具能力。[阶段进度](docs/FLUTTER-REDESIGN-PROGRESS.md) · [0.6.0 验收](docs/verification-0.6.0.md) · [P5 质量检查](docs/P5-QUALITY-CHECKPOINT.md)。
 
-历史 **0.1.0**：P0–P6 工具与桌面通道已在代码侧落地；P7 更新只读 `next-flutter`，安装包脚本未签名。其余缺口见 [差异审查](docs/p7-gap-review.md)。页面不会提供假成功操作。
+P5 已完成本机的大文档性能、三语直接本地化、200% 字号与窄窗、全部 26 入口实际布局和本地更新安全中间验证。随手记与 JSON 常驻，2 万行合成 Markdown 分栏与 JSON 双常驻 30 分钟真实 ARM 进程，末 RSS 约 131 MiB、原文哈希一致；这是合成样本而非任何工作负载的保证。当前尚未完成跨平台实机和正式签名根，Windows/Linux/Intel CI 尚未运行，明确不宣称稳定版。
 
-![Flutter 0.5.0 色彩工具合成工作区](docs/screenshots/redesign-0.5/color-dark.png)
+![Flutter P5 真实原生合成随手记分栏](docs/screenshots/p5-quality/markdown-split-enUS.png)
+
+[日语浅色](docs/screenshots/p5-quality/markdown-split-jaJP.png) · [中文深色](docs/screenshots/p5-quality/markdown-split-zhCN.png) · [现有能力与差异](docs/P5-CAPABILITY-MATRIX.md)
 
 开发文档：
 
@@ -14,7 +16,8 @@
 | --- | --- |
 | [Flutter 重构路线图](docs/FLUTTER-REDESIGN-ROADMAP.md) | 视觉系统、P0–P5、稳定版门禁 |
 | [Cursor 开发主指南](docs/cursor-development-guide.md) | 产品边界、阶段、架构 |
-| [逐工具功能规格](docs/feature-parity.md) | 26 个入口 |
+| [逐工具功能规格](docs/feature-parity.md) | 历史目标规格，不等同已验收 |
+| [P5 当前能力矩阵](docs/P5-CAPABILITY-MATRIX.md) | 实际 26 入口 / 功能与平台边界 |
 | [验收](docs/acceptance.md) | 状态与检查 |
 | [ADR](docs/adr/) | 编辑器、窗口、算法、数据 |
 
@@ -22,7 +25,7 @@
 
 - Flutter 3.47.2 / Dart 3.13（本机记录于 `docs/evidence/2026-09-08-p0-p2/`）
 - 目标：macOS、Windows、Linux 桌面。移动端和 Web 不在本轮。
-- P3 本地 PDF 开发：Rust 1.89+（锁定依赖，无 WebView/Node）。安装包脚本会编译并嵌入 helper；直接 Flutter 热重载没有嵌入时会明确显示不可用，不会自动联网下载。完整验证通过后才进入 0.5.0。
+- 本地 Rust helper（PDF、媒体安全操作、独立 macOS 更新）：Rust 1.89+（锁定依赖，无 WebView/Node）。安装包脚本会编译并嵌入 helper；直接 Flutter 热重载没有嵌入时会明确显示不可用，不会自动联网下载。未嵌入时不会假装功能可用。
 - 本机若只有 Command Line Tools、没有完整 Xcode，可以跑 `flutter test`，但 `flutter run -d macos` 可能无法链接插件。
 
 ## 运行
@@ -30,7 +33,7 @@
 ```bash
 export PATH="$HOME/sdk/flutter/bin:$PATH"   # 或你的 Flutter SDK
 cd next-flutter
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter test
 flutter run -d macos -- --data-dir /tmp/mootool-next-flutter-dev
 ```
@@ -39,7 +42,7 @@ flutter run -d macos -- --data-dir /tmp/mootool-next-flutter-dev
 
 - macOS：`~/Library/Application Support/com.rememberber.mootool.next.flutter/`
 - Windows：`%APPDATA%/MooToolNextFlutter/`
-- Linux：`$XDG_DATA_HOME/mootool-next-flutter/`
+- Linux：`$XDG_DATA_HOME/mootool-next-flutter/`（未设置时 `~/.local/share/mootool-next-flutter/`）
 
 ## 产品边界
 
@@ -49,10 +52,10 @@ flutter run -d macos -- --data-dir /tmp/mootool-next-flutter-dev
 | 显示名 | `MooTool Next Flutter` |
 | Dart package | `mootool_next_flutter` |
 | 应用 ID | `com.rememberber.mootool.next.flutter` |
-| 版本 | `pubspec.yaml` → `0.1.0+1` |
-| Tag | `next-flutter-v0.1.0` |
+| 版本 | `pubspec.yaml` → `0.6.0+6` 本机候选 |
+| Tag 规则 | `next-flutter-v{version}`；本候选未打标签 |
 
-## 打包（未签名）
+## 候选打包（非正式发布）
 
 ```bash
 python3 scripts/check-release.py --root .
@@ -61,5 +64,5 @@ python3 scripts/check-release.py --root .
 ./scripts/package.sh linux     # 在 Linux 上
 ```
 
-产物命名见 [docs/release.md](docs/release.md)。更新检查只读 `next-flutter`，下载校验后手动打开安装包，不会提示自动安装成功。
+产物命名见 [docs/release.md](docs/release.md)。macOS DMG/ZIP 使用 ad-hoc 封印（不是 Developer ID 或 Apple 公证），Windows/Linux 目前手工升级。独立 CPUI/Native/其他产品线的密钥或资料不得复用；Flutter macOS 独立签名重启/资料事务已用公开合成夹具真实验证，生产根目前为空，因此不会联网检查更新。不关闭 Gatekeeper，不自动覆盖系统或用户应用。其他平台的安装包与 UI 尚待实际 CI/宿主验收。
 

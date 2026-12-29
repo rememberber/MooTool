@@ -306,4 +306,94 @@ void main() {
     expect(doc.selection.start, boundary);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets(
+      'character arrows cross viewport boundaries and keep global shift anchor',
+      (tester) async {
+    final body = List.generate(2200, (i) => 'Line $i 中文🙂\r\n').join();
+    final doc = EditorDocument(text: body);
+    Widget app() => MaterialApp(
+        home: Scaffold(
+            body: MooCodeEditor(
+                document: doc, boundedViewport: true, onChanged: (_) {})));
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    EditableTextState field() =>
+        tester.state<EditableTextState>(find.byType(EditableText));
+    final boundary = body.indexOf('Line 400');
+    doc.restoreView(start: boundary, end: boundary);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    field().widget.focusNode.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(doc.selection.start, boundary - 2,
+        reason: 'CRLF is a single grapheme');
+    expect(field().widget.controller.text, contains('Line 399'));
+    // Shift-right reaches the following page and further movement retains
+    // the original anchor instead of replacing only the current page range.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+    await tester.pumpAndSettle();
+    expect(doc.selection.start, boundary - 2);
+    expect(doc.selection.end, boundary + 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(doc.selection.isCollapsed, true);
+    expect(doc.selection.start, boundary - 2);
+    doc.restoreView(start: boundary + 1, end: boundary + 1);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    field().widget.focusNode.requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+    await tester.pumpAndSettle();
+    expect(doc.selectionStart, boundary + 1);
+    expect(doc.selectionEnd, boundary - 2);
+    expect(doc.text, body);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets(
+      'vertical arrows at segment boundaries keep logical column and shift range',
+      (tester) async {
+    final body = List.generate(
+        2200, (i) => 'Line ${i.toString().padLeft(4, "0")} 中文🙂\r\n').join();
+    final doc = EditorDocument(text: body);
+    Widget app() => MaterialApp(
+        home: Scaffold(
+            body: MooCodeEditor(
+                document: doc, boundedViewport: true, onChanged: (_) {})));
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    EditableTextState field() =>
+        tester.state<EditableTextState>(find.byType(EditableText));
+    final previous = body.indexOf('Line 0399') + 5,
+        next = body.indexOf('Line 0400') + 5;
+    doc.restoreView(start: previous, end: previous);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    field().widget.focusNode.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(doc.selection.start, next);
+    expect(field().widget.controller.text, startsWith('Line 0400'));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+    await tester.pumpAndSettle();
+    expect(doc.selectionStart, next);
+    expect(doc.selectionEnd, previous);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(doc.selection.isCollapsed, true);
+    expect(doc.selection.start, previous);
+    expect(doc.text, body);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

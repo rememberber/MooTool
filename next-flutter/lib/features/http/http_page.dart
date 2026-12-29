@@ -561,7 +561,7 @@ class _HttpToolPageState extends State<HttpToolPage> {
       selected: selected,
       onSelected: (_) => action(),
       showCheckmark: false);
-  Widget _pane(bool response) {
+  Widget _pane(bool response, {bool compact = false}) {
     final s = c.http;
     final tabs = response
         ? ['body', 'headers', 'cookies']
@@ -570,83 +570,137 @@ class _HttpToolPageState extends State<HttpToolPage> {
     return QuietPanel(
         child: Padding(
             padding: const EdgeInsets.all(12),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(
-                  height: 38,
-                  child: Row(children: [
-                    Expanded(
-                        child: Text(
-                            response
-                                ? tr('响应', 'Response', 'レスポンス')
-                                : tr('请求', 'Request', 'リクエスト'),
-                            style: Theme.of(context).textTheme.titleMedium)),
-                    if (response && s.response != null)
-                      Text(
-                          '${s.response!.status} · ${s.response!.durationMs} ms',
-                          style: TextStyle(
-                              color: tokensOf(context).accent, fontSize: 12)),
-                    if (response && _responseText.isNotEmpty)
-                      IconButton(
-                          icon: const Icon(Icons.copy, size: 16),
-                          tooltip: tr(
-                              '复制完整响应', 'Copy complete response', '応答全体をコピー'),
-                          onPressed: () async {
-                            final frozen = _responseText;
-                            if (await _confirm(
-                                tr('复制响应？', 'Copy response?', 'レスポンスをコピーしますか？'),
-                                tr(
-                                    '响应可能含私人数据。',
-                                    'Response may contain private data.',
-                                    '応答に個人データが含まれる場合があります。'))) {
-                              await Clipboard.setData(
-                                  ClipboardData(text: frozen));
-                            }
-                          }),
-                  ])),
-              const SizedBox(height: 4),
-              Wrap(spacing: 5, runSpacing: 4, children: [
-                for (final tab in tabs)
-                  _chip(_tabLabel(tab), which == tab, () {
-                    if (response)
-                      s.responseTab = tab;
-                    else
-                      s.requestTab = tab;
-                    c.refresh();
-                  })
-              ]),
-              const SizedBox(height: 8),
-              if (response && _responseText.length > _previewLimit)
-                Text(
-                    tr(
-                        '预览仅显示前 256 Ki 字符；复制可取得完整响应。',
-                        'Preview shows the first 256 Ki characters; copy retrieves the complete response.',
-                        '先頭256 Ki文字を表示。コピーで全体を取得。'),
-                    style: Theme.of(context).textTheme.bodySmall),
-              Expanded(
-                  child: response
-                      ? (s.response == null
-                          ? Center(
-                              child: Text(
-                                  s.sending
-                                      ? tr('正在等待响应…', 'Waiting for response…',
-                                          '応答を待っています…')
-                                      : tr(
-                                          '审阅并发送请求后查看结果。',
-                                          'Review and send a request to see the result.',
-                                          'リクエストを確認して送信すると結果を表示します。'),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      color: tokensOf(context).textSecondary)))
-                          : MooCodeEditor(
-                              document: _response,
-                              readOnly: true,
-                              onChanged: (_) {},
-                              fontSize: 13,
-                              wrap: true))
-                      : IgnorePointer(
-                          ignoring: s.sending, child: _requestBody())),
-            ])));
+            child: LayoutBuilder(
+                builder: (context, bounds) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ConstrainedBox(
+                              constraints: BoxConstraints(
+                                  maxHeight: bounds.maxHeight * .48),
+                              child: SingleChildScrollView(
+                                  primary: false,
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (!compact ||
+                                            (response && s.response != null))
+                                          SizedBox(
+                                              height: compact ? 32 : 38,
+                                              child: Row(children: [
+                                                Expanded(
+                                                    child: Text(
+                                                        response
+                                                            ? tr(
+                                                                '响应',
+                                                                'Response',
+                                                                'レスポンス')
+                                                            : tr(
+                                                                '请求',
+                                                                'Request',
+                                                                'リクエスト'),
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .titleMedium)),
+                                                if (response &&
+                                                    s.response != null)
+                                                  Text(
+                                                      '${s.response!.status} · ${s.response!.durationMs} ms',
+                                                      style: TextStyle(
+                                                          color:
+                                                              tokensOf(context)
+                                                                  .accent,
+                                                          fontSize: 12)),
+                                                if (response &&
+                                                    _responseText.isNotEmpty)
+                                                  IconButton(
+                                                      icon: const Icon(
+                                                          Icons.copy,
+                                                          size: 16),
+                                                      tooltip: tr(
+                                                          '复制完整响应',
+                                                          'Copy complete response',
+                                                          '応答全体をコピー'),
+                                                      onPressed: () async {
+                                                        final frozen =
+                                                            _responseText;
+                                                        if (await _confirm(
+                                                            tr(
+                                                                '复制响应？',
+                                                                'Copy response?',
+                                                                'レスポンスをコピーしますか？'),
+                                                            tr(
+                                                                '响应可能含私人数据。',
+                                                                'Response may contain private data.',
+                                                                '応答に個人データが含まれる場合があります。'))) {
+                                                          await Clipboard.setData(
+                                                              ClipboardData(
+                                                                  text:
+                                                                      frozen));
+                                                        }
+                                                      }),
+                                              ])),
+                                        if (!compact ||
+                                            (response && s.response != null))
+                                          const SizedBox(height: 4),
+                                        Wrap(
+                                            spacing: 5,
+                                            runSpacing: 4,
+                                            children: [
+                                              for (final tab in tabs)
+                                                _chip(_tabLabel(tab),
+                                                    which == tab, () {
+                                                  if (response)
+                                                    s.responseTab = tab;
+                                                  else
+                                                    s.requestTab = tab;
+                                                  c.refresh();
+                                                })
+                                            ]),
+                                        const SizedBox(height: 8),
+                                        if (response &&
+                                            _responseText.length >
+                                                _previewLimit)
+                                          Text(
+                                              tr(
+                                                  '预览仅显示前 256 Ki 字符；复制可取得完整响应。',
+                                                  'Preview shows the first 256 Ki characters; copy retrieves the complete response.',
+                                                  '先頭256 Ki文字を表示。コピーで全体を取得。'),
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall),
+                                      ]))),
+                          Expanded(
+                              child: response
+                                  ? (s.response == null
+                                      ? Center(
+                                          child: Text(
+                                              s.sending
+                                                  ? tr(
+                                                      '正在等待响应…',
+                                                      'Waiting for response…',
+                                                      '応答を待っています…')
+                                                  : tr(
+                                                      '审阅并发送请求后查看结果。',
+                                                      'Review and send a request to see the result.',
+                                                      'リクエストを確認して送信すると結果を表示します。'),
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                  color: tokensOf(context)
+                                                      .textSecondary)))
+                                      : MooCodeEditor(
+                                          document: _response,
+                                          boundedViewport: true,
+                                          previewScope: true,
+                                          language: c.settings.language,
+                                          readOnly: true,
+                                          onChanged: (_) {},
+                                          fontSize: 13,
+                                          wrap: true))
+                                  : IgnorePointer(
+                                      ignoring: s.sending,
+                                      child: _requestBody())),
+                        ]))));
   }
 
   Widget _requestBody() {
@@ -662,6 +716,8 @@ class _HttpToolPageState extends State<HttpToolPage> {
         Expanded(
             child: MooCodeEditor(
                 document: _body,
+                boundedViewport: true,
+                language: c.settings.language,
                 onChanged: (v) {
                   if (v.length > _bodyLimit) {
                     _body.apply(s.draft.body, recordUndo: false);
@@ -767,153 +823,221 @@ class _HttpToolPageState extends State<HttpToolPage> {
   Widget build(BuildContext context) {
     _sync();
     final s = c.http, t = tokensOf(context);
-    return Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          FrostSurface(
-              radius: 18,
-              child: QuietPanel(
-                  radius: 18,
-                  child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              Icon(Icons.shield_outlined,
-                                  color: t.accent, size: 18),
-                              const SizedBox(width: 7),
-                              Expanded(
-                                  child: Text(
-                                      tr(
-                                          '私密请求工作区 · 不记录请求和响应',
-                                          'Private request workspace · no request or response history',
-                                          'プライベートリクエスト · 履歴を保存しない'),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall)),
-                              CompactButton(
-                                  label: tr('选项', 'Options', 'オプション'),
-                                  icon: Icons.tune,
-                                  onPressed: s.sending ? null : _options),
-                            ]),
-                            const SizedBox(height: 8),
-                            Row(children: [
-                              SizedBox(
-                                  width: 85,
-                                  child: DropdownButton<String>(
-                                      isExpanded: true,
-                                      underline: const SizedBox.shrink(),
-                                      value:
-                                          httpMethods.contains(s.draft.method)
-                                              ? s.draft.method
-                                              : 'GET',
-                                      items: [
-                                        for (final method in httpMethods)
-                                          DropdownMenuItem(
-                                              value: method,
-                                              child: Text(method))
-                                      ],
-                                      onChanged: s.sending
-                                          ? null
-                                          : (v) {
-                                              if (v != null) {
-                                                s.draft.method = v;
-                                                c.refresh();
-                                              }
-                                            })),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                  child: IgnorePointer(
-                                      ignoring: s.sending,
-                                      child: BoundTextField(
-                                          value: s.draft.url,
-                                          decoration: InputDecoration(
-                                              isDense: true,
-                                              hintText: 'https://example.com'),
-                                          onChanged: (v) => s.draft.url = v))),
-                              const SizedBox(width: 8),
-                              CompactButton(
-                                  label: s.sending
-                                      ? tr('取消', 'Cancel', 'キャンセル')
-                                      : tr('审阅发送', 'Review & send', '確認して送信'),
-                                  icon: s.sending
-                                      ? Icons.close
-                                      : Icons.arrow_forward,
-                                  primary: !s.sending,
-                                  onPressed:
-                                      s.sending ? c.cancelHttp : _review),
-                            ]),
-                            const SizedBox(height: 6),
-                            Wrap(spacing: 6, runSpacing: 4, children: [
-                              CompactButton(
-                                  label: tr('新建', 'New', '新規'),
-                                  icon: Icons.add,
-                                  onPressed: s.sending ? null : c.newHttpDraft),
-                              CompactButton(
-                                  label: c.boundHttpAlias.isEmpty
-                                      ? tr('认证凭据', 'Credential', '認証情報')
-                                      : tr('凭据已绑定', 'Credential bound',
-                                          '認証情報を設定'),
-                                  icon: Icons.key_outlined,
-                                  onPressed: s.sending ? null : _credential),
-                              CompactButton(
-                                  label: tr('保存来源模板', 'Save origin template',
-                                      '送信元テンプレート保存'),
-                                  icon: Icons.bookmark_border,
-                                  onPressed:
-                                      s.sending ? null : c.saveHttpDraft),
-                              CompactButton(
-                                  label: tr('模板库', 'Templates', 'テンプレート'),
-                                  icon: Icons.folder_outlined,
-                                  onPressed: _collectionDialog),
-                              CompactButton(
-                                  label: c.t('http.importCurl'),
-                                  onPressed: s.sending ? null : _importCurl),
-                              CompactButton(
-                                  label: c.t('http.exportCurl'),
-                                  onPressed: s.sending ? null : _exportCurl),
-                            ]),
-                          ])))),
-          if (s.sending)
-            const Padding(
-                padding: EdgeInsets.symmetric(vertical: 5),
-                child: LinearProgressIndicator()),
-          if (s.notice.isNotEmpty)
-            Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text(_notice(s.notice),
-                    style: TextStyle(color: t.textSecondary, fontSize: 12),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis)),
-          const SizedBox(height: 8),
-          Expanded(child: LayoutBuilder(builder: (context, box) {
-            final wide = box.maxWidth >= 1100 && box.maxHeight >= 340;
-            final single = box.maxWidth < 800 || box.maxHeight < 350;
-            final content = single
-                ? Column(children: [
-                    Wrap(spacing: 8, children: [
-                      _chip(tr('请求', 'Request', 'リクエスト'), !_smallResponse,
-                          () => setState(() => _smallResponse = false)),
-                      _chip(tr('响应', 'Response', 'レスポンス'), _smallResponse,
-                          () => setState(() => _smallResponse = true)),
-                    ]),
-                    const SizedBox(height: 6),
-                    Expanded(child: _pane(_smallResponse)),
-                  ])
-                : Row(children: [
-                    Expanded(child: _pane(false)),
-                    const SizedBox(width: 10),
-                    Expanded(child: _pane(true))
-                  ]);
-            return Row(children: [
-              if (wide) ...[
-                SizedBox(width: 218, child: _collection()),
-                const SizedBox(width: 10)
-              ],
-              Expanded(child: content),
-            ]);
-          })),
-        ]));
+    return LayoutBuilder(builder: (context, bounds) {
+      final short = bounds.maxHeight < 470;
+      return Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FrostSurface(
+                radius: 18,
+                child: QuietPanel(
+                    radius: 18,
+                    child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                Icon(Icons.shield_outlined,
+                                    color: t.accent, size: 18),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                    child: Text(
+                                        tr(
+                                            '私密请求工作区 · 不记录请求和响应',
+                                            'Private request workspace · no request or response history',
+                                            'プライベートリクエスト · 履歴を保存しない'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall)),
+                                CompactButton(
+                                    label: tr('选项', 'Options', 'オプション'),
+                                    icon: Icons.tune,
+                                    onPressed: s.sending ? null : _options),
+                                if (short)
+                                  PopupMenuButton<String>(
+                                    tooltip:
+                                        tr('请求工具', 'Request tools', 'リクエスト操作'),
+                                    icon: const Icon(Icons.more_horiz),
+                                    onSelected: (action) {
+                                      switch (action) {
+                                        case 'new':
+                                          c.newHttpDraft();
+                                          break;
+                                        case 'credential':
+                                          _credential();
+                                          break;
+                                        case 'save':
+                                          c.saveHttpDraft();
+                                          break;
+                                        case 'templates':
+                                          _collectionDialog();
+                                          break;
+                                        case 'import':
+                                          _importCurl();
+                                          break;
+                                        case 'export':
+                                          _exportCurl();
+                                          break;
+                                      }
+                                    },
+                                    itemBuilder: (_) => [
+                                      for (final (id, label) in [
+                                        ('new', tr('新建', 'New', '新規')),
+                                        (
+                                          'credential',
+                                          tr('认证凭据', 'Credential', '認証情報')
+                                        ),
+                                        (
+                                          'save',
+                                          tr('保存来源模板', 'Save origin template',
+                                              '送信元テンプレート保存')
+                                        ),
+                                        (
+                                          'templates',
+                                          tr('模板库', 'Templates', 'テンプレート')
+                                        ),
+                                        ('import', c.t('http.importCurl')),
+                                        ('export', c.t('http.exportCurl')),
+                                      ])
+                                        PopupMenuItem(
+                                            value: id,
+                                            enabled:
+                                                !s.sending || id == 'templates',
+                                            child: Text(label)),
+                                    ],
+                                  ),
+                              ]),
+                              const SizedBox(height: 8),
+                              Row(children: [
+                                SizedBox(
+                                    width: 85,
+                                    child: DropdownButton<String>(
+                                        isExpanded: true,
+                                        underline: const SizedBox.shrink(),
+                                        value:
+                                            httpMethods.contains(s.draft.method)
+                                                ? s.draft.method
+                                                : 'GET',
+                                        items: [
+                                          for (final method in httpMethods)
+                                            DropdownMenuItem(
+                                                value: method,
+                                                child: Text(method))
+                                        ],
+                                        onChanged: s.sending
+                                            ? null
+                                            : (v) {
+                                                if (v != null) {
+                                                  s.draft.method = v;
+                                                  c.refresh();
+                                                }
+                                              })),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                    child: IgnorePointer(
+                                        ignoring: s.sending,
+                                        child: BoundTextField(
+                                            value: s.draft.url,
+                                            decoration: InputDecoration(
+                                                isDense: true,
+                                                hintText:
+                                                    'https://example.com'),
+                                            onChanged: (v) =>
+                                                s.draft.url = v))),
+                                const SizedBox(width: 8),
+                                CompactButton(
+                                    label: s.sending
+                                        ? tr('取消', 'Cancel', 'キャンセル')
+                                        : tr('审阅发送', 'Review & send', '確認して送信'),
+                                    icon: s.sending
+                                        ? Icons.close
+                                        : Icons.arrow_forward,
+                                    primary: !s.sending,
+                                    onPressed:
+                                        s.sending ? c.cancelHttp : _review),
+                              ]),
+                              if (!short) const SizedBox(height: 6),
+                              if (!short)
+                                Wrap(spacing: 6, runSpacing: 4, children: [
+                                  CompactButton(
+                                      label: tr('新建', 'New', '新規'),
+                                      icon: Icons.add,
+                                      onPressed:
+                                          s.sending ? null : c.newHttpDraft),
+                                  CompactButton(
+                                      label: c.boundHttpAlias.isEmpty
+                                          ? tr('认证凭据', 'Credential', '認証情報')
+                                          : tr('凭据已绑定', 'Credential bound',
+                                              '認証情報を設定'),
+                                      icon: Icons.key_outlined,
+                                      onPressed:
+                                          s.sending ? null : _credential),
+                                  CompactButton(
+                                      label: tr(
+                                          '保存来源模板',
+                                          'Save origin template',
+                                          '送信元テンプレート保存'),
+                                      icon: Icons.bookmark_border,
+                                      onPressed:
+                                          s.sending ? null : c.saveHttpDraft),
+                                  CompactButton(
+                                      label: tr('模板库', 'Templates', 'テンプレート'),
+                                      icon: Icons.folder_outlined,
+                                      onPressed: _collectionDialog),
+                                  CompactButton(
+                                      label: c.t('http.importCurl'),
+                                      onPressed:
+                                          s.sending ? null : _importCurl),
+                                  CompactButton(
+                                      label: c.t('http.exportCurl'),
+                                      onPressed:
+                                          s.sending ? null : _exportCurl),
+                                ]),
+                            ])))),
+            if (s.sending)
+              const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 5),
+                  child: LinearProgressIndicator()),
+            if (s.notice.isNotEmpty)
+              Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(_notice(s.notice),
+                      style: TextStyle(color: t.textSecondary, fontSize: 12),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis)),
+            const SizedBox(height: 8),
+            Expanded(child: LayoutBuilder(builder: (context, box) {
+              final wide = box.maxWidth >= 1100 && box.maxHeight >= 340;
+              final single = box.maxWidth < 800 || box.maxHeight < 350;
+              final content = single
+                  ? Column(children: [
+                      Wrap(spacing: 8, children: [
+                        _chip(tr('请求', 'Request', 'リクエスト'), !_smallResponse,
+                            () => setState(() => _smallResponse = false)),
+                        _chip(tr('响应', 'Response', 'レスポンス'), _smallResponse,
+                            () => setState(() => _smallResponse = true)),
+                      ]),
+                      const SizedBox(height: 6),
+                      Expanded(
+                          child: _pane(_smallResponse,
+                              compact: box.maxHeight < 300)),
+                    ])
+                  : Row(children: [
+                      Expanded(child: _pane(false)),
+                      const SizedBox(width: 10),
+                      Expanded(child: _pane(true))
+                    ]);
+              return Row(children: [
+                if (wide) ...[
+                  SizedBox(width: 218, child: _collection()),
+                  const SizedBox(width: 10)
+                ],
+                Expanded(child: content),
+              ]);
+            })),
+          ]));
+    });
   }
 }

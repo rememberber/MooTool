@@ -52,10 +52,20 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
     for path in root.rglob("*"):
         if path.is_file():
             zf.write(path, pathlib.Path("MooToolNextFlutter") / path.relative_to(root))
-print("wrote", out)
+with zipfile.ZipFile(out, "r") as zf:
+    names=set(zf.namelist())
+    for name in ("MooToolNextFlutter/MooToolNextFlutter.exe",
+                 "MooToolNextFlutter/mootool-flutter-pdf-helper.exe",
+                 "MooToolNextFlutter/pdf-helper-licenses/TRANSITIVE-NOTICES.txt"):
+        assert name in names, f"missing portable entry: {name}"
+    assert zf.testzip() is None, "portable archive CRC failure"
+print("wrote and verified", out)
 PY
 
 SETUP_OUT="$DIST/MooTool-Next-Flutter-${VERSION}-win-x64-setup.exe"
+if ! command -v iscc >/dev/null && [[ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]]; then
+  export PATH="/c/Program Files (x86)/Inno Setup 6:$PATH"
+fi
 if command -v iscc >/dev/null; then
   iscc /DMyAppVersion="$VERSION" /O"$DIST" "$ROOT/windows/packaging/setup.iss"
 else
