@@ -7,8 +7,9 @@
 | P0 0.2.0 | 已验收 | 三平台精确 CI 1347 测试各零失败/2 条件跳过；154 组件零 OSV 公告，ARM 实包实际启动、平台 lock 与 SHA 一致 |
 | P1 0.3.0 | 已验收 | 三平台精确 CI 各1351测试、零失败/2条件跳过，实际 18 布局及独立 ARM 启动 |
 | P2 0.4.0 | 工程门禁已验收 | 三平台精确 CI 各 1362 测试零失败/2 条件跳过；双编辑器、草稿选区恢复、Vault 冲突保护、RSTA 4.2.0；物理手工 UAT 仍待验收 |
-| P3 0.5.0 | In progress | F02/03/06/07/13 local checks passed; F12/15/16/18/21 next |
-| P4-P8 | Pending | Roadmap and staged acceptance |
+| P3 0.5.0 | 工程门禁已验收 | Windows/Linux 精确 CI 各 1401 测试零失败；经用户授权采用同提交本机 ARM 可信兜底 |
+| P4 0.6.0 | 进行中 | Crypto、QR、Messageboard、Color、Image、PDF |
+| P5-P8 | Pending | Roadmap and staged acceptance |
 
 记录约定：区分局部/全量实测、历史记录和未验证能力，记录精确提交、CI run、资产来源。阶段验证失败保持原状态直到修复，不写伪通过。
 
@@ -57,3 +58,5 @@
 - F18: exact millisecond round trip including negative epoch and long limits; DST gaps/overlap and overflow explicit, current zone label reflects actual offset, timezone changes preserve inputs. Actual 960/560 conversion tests passed.
 - F21: exact decimal/integer arithmetic; non-terminating decimals DECIMAL128 (34 significant digits), bounded integer operations and exact combinatorial counts, asynchronous current request, narrow layout. Actual 960/560 exact 9007199254740993 + 1 and error-state test passed.
 - Final local regression 442 XML suites / 1,401 tests / 0 failure / 0 error / 3 conditional skips (two optional public HttpBin and existing real-focus request-editor assumption), all 10 P3 workflow suites pass. Actual 180 production layouts (10 tools × 3 widths × 3 locales × 2 themes), 20 synthetic result captures. Narrow Protobuf Base64 label no longer wraps. Native package product 0.5.0/native 1.5.0 built successfully, audited runtime 154 components/105 artifact hashes exact. Three actual packaged ARM launches (formatter, Protobuf, calculator), separate synthetic profiles, exact marker, route, owned native window and SQLite integrity passed; window-only screenshot capture was unavailable at this check, so only matrix result screenshots are included. Historical captures backed up and restored; no legacy fixture rewrites. See [P3 evidence](evidence/p3/README.md). Exact independent cross-platform candidate CI pending; no formal release or physical IME/OS clipboard acceptance claimed.
+
+- P3 工程门禁 2026-12-30 07:47：精确提交 `9f059f1f21c9b396d4e59e3b05108645585bb1f4`，[CI 52577477397 attempt 2](https://github.com/rememberber/MooTool/actions/runs/52577477397) Windows x64/Linux x64 通过，实际报告各 442 XML suites/1401 tests/0 failure/0 error/2 optional public HTTP skips，source-commit、154 components/105 artifact SHA 及平台 lock 逐项匹配。Windows artifact 18169348539 SHA-256 `bbafefb1ee2ad2f7c5dc628748ff76072ce655d1552b770f9365716aa82eb0bd`；Linux artifact 18169670748 SHA-256 `fc707b12c78b4ec47e346f7655796e9bccd00ae9168a3583f91282b48b3e58e2`。两次托管 ARM runner 均未获得容量、未执行任何步骤即取消；**不是托管 ARM 通过**。用户明确选择本机 ARM 可信兜底，此精确干净提交全量强制重跑 442 suites/1401 tests/0 failures/0 errors/3 条件跳过（两个可选 HTTP、既有真实焦点条件测试），154/105 运行依赖匹配已审计基线；arm64 Mach-O 原生 1.5.0，隔离 Protobuf 路由实际启动、0.5.0 marker、独立窗口和 SQLite integrity 通过。P3 工程阶段已验收，不是公开发行；后续进入 P4，正式版签名和 P7 实体操作仍需独立验收。
