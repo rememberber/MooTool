@@ -4,20 +4,20 @@
 
 MooTool Classic（Java/Swing）は保守を継続する従来のデスクトップ版です。通常インストーラーは Java ランタイムを内蔵し、以下の開発要件は一般ユーザーには不要です。
 
-## 現在の安定版：2.0.1
+## 現在の安定版：2.0.2
 
-従来の UI、レイアウト、タブを保持。2.0.0 は HTTP、Groovy、JSON/YAML、テキスト比較、正規表現の信頼性、認証情報、書き込み、SQLite エクスポートを改善。2.0.1 では自動チェックとサイレントダウンロードを既定化し、無効設定を維持、Windows PDF ファイルハンドルを修正しました。Groovy は現在のユーザー権限で動作し、サンドボックスではありません。
+従来の UI、レイアウト、タブを保持。2.0.2 は FlatLaf を 3.8.1、RSyntaxTextArea を 4.2.0 に更新し、表示とエディターの上流修正を適用し、クイックメモの既存の行間設定を維持します。2.0.0 は HTTP、Groovy、JSON/YAML、テキスト比較、正規表現の信頼性、認証情報、書き込み、SQLite エクスポートを改善。2.0.1 では自動チェックとサイレントダウンロードを既定化し、無効設定を維持、Windows PDF ファイルハンドルを修正しました。Groovy は現在のユーザー権限で動作し、サンドボックスではありません。
 
 ## ダウンロードとインストール
 
-[2.0.1 リリース](https://github.com/rememberber/MooTool/releases/tag/v2.0.1)
+[2.0.2 リリース](https://github.com/rememberber/MooTool/releases/tag/v2.0.2)
 
 | プラットフォーム | インストーラー / ダウンロード | インストール方法 |
 | --- | --- | --- |
-| macOS Apple Silicon | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-apple-silicon.tar.gz) | DMG を開きアプリケーションへ移動。PKG またはアーカイブ展開も可 |
-| macOS Intel | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-mac-intel.tar.gz) | DMG を開きアプリケーションへ移動。PKG またはアーカイブ展開も可 |
-| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.exe) · [MSI](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.msi) · [ZIP](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-windows-x64.zip) | EXE/MSI を実行。ZIP を展開してポータブル利用も可 |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64.deb) · [RPM](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64-64.rpm) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.1/MooTool-2.0.1-linux-x64.tar.gz) | パッケージマネージャーでインストール。必要に応じてポータブル版 |
+| macOS Apple Silicon | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-apple-silicon.tar.gz) | DMG を開きアプリケーションへ移動。PKG またはアーカイブ展開も可 |
+| macOS Intel | [DMG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.dmg) · [PKG](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-mac-intel.tar.gz) | DMG を開きアプリケーションへ移動。PKG またはアーカイブ展開も可 |
+| Windows x64 | [EXE](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.exe) · [MSI](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.msi) · [ZIP](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-windows-x64.zip) | EXE/MSI を実行。ZIP を展開してポータブル利用も可 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64.deb) · [RPM](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64-1-64.rpm) · [TAR.GZ](https://github.com/rememberber/MooTool/releases/download/v2.0.2/MooTool-2.0.2-linux-x64.tar.gz) | パッケージマネージャーでインストール。必要に応じてポータブル版 |
 
 macOS は ad-hoc 署名で Apple 公証なし、Windows は Authenticode 署名なしです。公式製品リリースから入手したことを確認し、通常の OS セキュリティ通知に従ってください。システム保護の無効化は不要です。
 
@@ -27,7 +27,7 @@ macOS は ad-hoc 署名で Apple 公証なし、Windows は Authenticode 署名�
 
 ## スクリーンショット
 
-> 以下は MooTool Classic の過去の画面例です（2.0.1 を再撮影したものではありません）。他の製品の画面と検証記録は各 README をご覧ください。
+> 以下は MooTool Classic の過去の画面例です（2.0.2 を再撮影したものではありません）。他の製品の画面と検証記録は各 README をご覧ください。
 
 > 主要機能のスクリーンショットは以下の通りです。翻訳、UA 分析、画像アシスタント、PDF、環境変数、システム情報、設定ファイル変換、Protobuf などのモジュールは個別の画像がありません。インストール後、該当タブでお試しください。
 

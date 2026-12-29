@@ -13,13 +13,13 @@
 | エディション | 用途 | 現在の安定版 | ガイド |
 | --- | --- | --- | --- |
 | **Next Electron** | 現在推奨する主力版。Electron / React / TypeScript による総合開発者ツール。 | [ダウンロード 1.6.0](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.0) | [インストール、機能、更新](next/README_ja.md) |
-| **Classic (Java)** | 保守を継続する従来の Java / Swing 版。慣れ親しんだ Classic の UI とタブを維持。 | [ダウンロード 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) | [インストール、機能、更新](README_CLASSIC_ja.md) |
+| **Classic (Java)** | 保守を継続する従来の Java / Swing 版。慣れ親しんだ Classic の UI とタブを維持。 | [ダウンロード 2.0.2](https://github.com/rememberber/MooTool/releases/tag/v2.0.2) | [インストール、機能、更新](README_CLASSIC_ja.md) |
 | **Next Tauri** | 軽量な Tauri 2 / Rust 版。27 種類のツール、独立ウィンドウ、ノートと JSON の Git ワークフロー。 | 安定版：[ダウンロード 1.2.1](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.2.1) | [インストール、機能、更新](next-tauri/README_ja.md) |
 | **Next CPUI** | 独立した Rust / CPUI ネイティブツール。WebView なしのコンパクトな作業空間。 | [ダウンロード 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | [ガイド](next-cpui/README.md) |
 | **Next Flutter** | Flutter / Dart デスクトップ版、26 のローカルツール、常駐 JSON・クイックノート。 | [ダウンロード 0.6.0](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0) | [ガイド](next-flutter/README.md) |
 | **Next macOS Native** | SwiftUI / AppKit ネイティブ版、macOS Apple Silicon / Intel。 | [ダウンロード 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0) | [ガイド](next-macos-native/README.md) |
 
-Electron 1.6.0 / Classic 2.0.1 / Tauri 1.2.0 の Apple Silicon DMG のサイズは **Electron 約 128 MiB、Classic 約 122 MiB、Tauri 約 19 MiB** です。圧縮インストーラーのサイズであり、インストール後の容量やメモリ使用量ではありません。Windows/Linux はパッケージ形式が異なります。推奨主力版は Electron、より小さいインストーラーを望む場合は Tauri が選べます。
+Electron 1.6.0 / Classic 2.0.2 / Tauri 1.2.0 の Apple Silicon DMG のサイズは **Electron 約 128 MiB、Classic 約 122 MiB、Tauri 約 19 MiB** です。圧縮インストーラーのサイズであり、インストール後の容量やメモリ使用量ではありません。Windows/Linux はパッケージ形式が異なります。推奨主力版は Electron、より小さいインストーラーを望む場合は Tauri が選べます。
 
 [すべての GitHub リリース](https://github.com/rememberber/MooTool/releases) · [Classic Gitee リリース](https://gitee.com/zhoubochina/MooTool/releases)
 
