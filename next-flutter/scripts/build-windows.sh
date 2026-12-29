@@ -59,6 +59,10 @@ if command -v iscc >/dev/null; then
   native_dist="$(cygpath -am "$DIST")"
   native_setup="$(cygpath -am "windows/packaging/setup.iss")"
   MSYS2_ARG_CONV_EXCL='*' iscc "/DMyAppVersion=$VERSION" "/O$native_dist" "$native_setup"
+  test -f "$SETUP_OUT"
+elif [[ "${GITHUB_ACTIONS:-}" = true ]]; then
+  echo "Hosted Windows candidate must include its installer; Inno Setup unavailable." >&2
+  exit 1
 else
   echo "Inno Setup (iscc) not found; portable zip was written. setup.exe is skipped." >&2
 fi
