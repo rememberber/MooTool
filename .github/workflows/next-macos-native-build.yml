@@ -44,6 +44,11 @@ jobs:
           version = pathlib.Path('VERSION').read_text().strip()
           assert re.fullmatch(r'\d+\.\d+\.\d+', version)
           assert pathlib.Path(f'release-notes/{version}.md').is_file()
+          if int(version.split('.')[0]) >= 1:
+              source = pathlib.Path('Sources/MooToolNextCore/NativeSignedUpdate.swift').read_text()
+              root = re.findall(r'^\s*private static let rootHex="([0-9a-f]{64})"$', source, re.M)
+              assert len(root) == 1 and set(root[0]) != {'0'}, 'Stable Native candidate must pin its independent public verification root'
+
           if os.environ['NATIVE_REF_TYPE'] == 'tag':
               assert os.environ['NATIVE_REF_NAME'] == f'next-macos-native-v{version}'
           PY

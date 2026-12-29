@@ -88,8 +88,13 @@ final class NativeUpdateTransportTests:XCTestCase{
         task.cancel()
         do{_ = try await task.value;XCTFail("Cancelled") }catch{}
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath:parent.path).contains(where:{$0.contains(".native-download-")}))
-        do{_ = try await NativeUpdateTransport.checkProduction(lease:lease,installed:.init("0.9.0"),arch:.arm64);XCTFail("Empty trust root")}
-        catch{XCTAssertFalse(NativeSignedUpdate.configured)}
+        // Never contact the real update registry in a unit test after a production
+        // root is pinned. Fixture tests above remain real HTTP with isolated data;
+        // the production verifier separately refuses the synthetic signing root.
+        if !NativeSignedUpdate.configured {
+            do{_ = try await NativeUpdateTransport.checkProduction(lease:lease,installed:.init("0.9.0"),arch:.arm64);XCTFail("Empty trust root")}
+            catch{XCTAssertFalse(NativeSignedUpdate.configured)}
+        }
     }
     func testMetadataLimitsAndOriginPolicy()async throws{
         let fixture=try UpdateFixtureServer(),metadata=Data("synthetic metadata".utf8)

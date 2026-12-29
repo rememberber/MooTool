@@ -36,7 +36,7 @@ final class NativeSignedUpdateTests:XCTestCase{
         XCTAssertThrowsError(try verify(signed(JSONSerialization.data(withJSONObject:dict))))
         let duplicate=Data((String(decoding:bytes,as:UTF8.self).dropLast()+",\"pro\\u0064uct\":\"next-macos-native\"}").utf8)
         XCTAssertThrowsError(try verify(signed(duplicate)))
-        XCTAssertFalse(NativeSignedUpdate.configured)
+        XCTAssertTrue(NativeSignedUpdate.configured, "Stable candidate must carry an independent production verification root")
         XCTAssertThrowsError(try NativeSignedUpdate.verifyProduction(envelope,installed:old,highest:nil,arch:.arm64,now:1500))
     }
     func testWatermarkPersistsAndRejectsRollbackAndLinks()throws{

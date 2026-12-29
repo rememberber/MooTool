@@ -1,10 +1,10 @@
 import Foundation
 import CryptoKit
 
-/// Independent native update trust. Empty until the owner authorizes a
-/// production key. No real network or installer operates with an empty root.
+/// Independent Native update trust; only the public verification root is packaged.
+/// An empty root disables real network and installer operations.
 public enum NativeSignedUpdate {
-    private static let rootHex=""
+    private static let rootHex="ee26b20b364009761c5bd1dfad2d9072746fb34fafd1ae1943795b5d95495945"
     public static let registry=URL(string:"https://github.com/rememberber/MooTool/releases/download/next-macos-native-updater/signed-release.json")!
     private static let base="https://github.com/rememberber/MooTool/releases/download/"
     public static let maximumEnvelope=64*1024
