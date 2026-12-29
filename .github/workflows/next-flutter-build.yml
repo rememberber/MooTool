@@ -62,7 +62,7 @@ jobs:
           python-version: '3.11'
       - name: Linux native dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev dpkg-dev binutils desktop-file-utils
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev dpkg-dev binutils desktop-file-utils patchelf xvfb xauth xdotool dbus-x11
       - run: python3 scripts/test-check-release.py
       - run: python3 scripts/check-release.py --root .
       - name: Validate tag when present

@@ -5,7 +5,7 @@ missing/unowned external ELF dependencies fail instead of producing an
 apparently installable but broken package.
 """
 from __future__ import annotations
-import pathlib, re, subprocess, sys, tempfile
+import os, pathlib, re, subprocess, sys, tempfile
 
 bundle=pathlib.Path(sys.argv[1]).resolve(strict=True)
 if sys.platform!="linux":
@@ -41,7 +41,8 @@ def owner(path):
 for elf in elfs:
     # The binaries are this exact trusted source build; ldd is not used on
     # arbitrary user-provided executables.
-    output=run(["ldd",str(elf)])
+    env=dict(os.environ);env.pop("LD_LIBRARY_PATH",None);env.pop("LD_PRELOAD",None);env.pop("LD_AUDIT",None)
+    output=run(["ldd",str(elf)],env=env)
     for line in output.splitlines():
         if "not found" in line:
             raise SystemExit(f"Unresolved dependency for {elf.name}: {line.strip()}")
@@ -55,13 +56,13 @@ with tempfile.TemporaryDirectory(prefix="mootool-flutter-shlibs-") as folder:
     (work/"debian/control").write_text(
         "Source: mootool-next-flutter\nSection: utils\nPriority: optional\n"
         "Maintainer: MooTool Project <noreply@rememberber.com>\n\n"
-        "Package: mootool-next-flutter\nArchitecture: amd64\nDescription: Local developer toolbox\n")
+        "Package: mootool-next-flutter\nArchitecture: amd64\nDescription: Local developer toolbox\n",encoding="utf-8")
     # Bundled Flutter/plugin libraries do not have system shlibs metadata.
     # We independently checked every resolved external library's dpkg owner;
     # shlibdeps yields ABI version constraints for system libraries.
     result=subprocess.run(["dpkg-shlibdeps","-O","--ignore-missing-info",
       "-l"+str(bundle/"lib"),*["-e"+str(p) for p in elfs]],
-      cwd=work,text=True,capture_output=True)
+      cwd=work,text=True,capture_output=True,env=env)
     if result.returncode:
         raise SystemExit(result.stderr)
     deps=next((line.removeprefix("shlibs:Depends=") for line in result.stdout.splitlines()

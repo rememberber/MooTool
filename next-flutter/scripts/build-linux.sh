@@ -38,6 +38,10 @@ if [[ ! -x "$BUNDLE/mootool-next-flutter" ]]; then
 fi
 
 bash "$ROOT/scripts/embed-pdf-helper.sh" "$BUNDLE" "$BUNDLE/pdf-helper-licenses"
+# CMake's install(FILES) copies generated plugin .so files without rewriting
+# their build-time engine search paths. Relocate the actual package bytes.
+command -v patchelf >/dev/null || { echo "patchelf is required for a relocatable Linux candidate" >&2; exit 1; }
+python3 "$ROOT/scripts/relocate-linux-elf.py" "$BUNDLE" "$ROOT"
 
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
@@ -83,6 +87,12 @@ trap 'rm -rf "$VERIFY_ROOT"' EXIT
 dpkg-deb --extract "$DEB_OUT" "$VERIFY_ROOT"
 cmp "$BUNDLE/mootool-next-flutter" "$VERIFY_ROOT/usr/lib/mootool-next-flutter/mootool-next-flutter"
 test -s "$VERIFY_ROOT/usr/lib/mootool-next-flutter/pdf-helper-licenses/TRANSITIVE-NOTICES.txt"
+EXTRACTED="$VERIFY_ROOT/usr/lib/mootool-next-flutter"
+EXTRACTED_DEPS="$(python3 "$ROOT/scripts/linux-deb-deps.py" "$EXTRACTED")"
+test "$EXTRACTED_DEPS" = "$DEPS"
+if [[ "${GITHUB_ACTIONS:-}" = true ]]; then
+  xvfb-run -a python3 "$ROOT/scripts/verify-linux-native.py" "$EXTRACTED/mootool-next-flutter"
+fi
 
 
 APPIMAGE_OUT="$DIST/MooTool-Next-Flutter-${VERSION}-linux-x64.AppImage"
