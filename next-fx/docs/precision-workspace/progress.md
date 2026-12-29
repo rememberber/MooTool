@@ -10,3 +10,5 @@
 - 0.2.0-SNAPSHOT 候选 Maven clean verify 44/44；UI profile 3/3（正则恢复、真实 RichTextFX、50 次窗口分离/收回），运行库哈希清单 21/18。独立候选 CI 工作流覆盖四架构/OS 编译回归并存证。暂未完成 ARM app-image、自带 runtime、IME/跨平台验收，不标 P0 完成，不发布。
 - P0 17:20：首次精确 CI 52485203770 Intel 通过，Windows/Linux 旧 Mac 路径假设导致各 2 测试失败。修复显式 OS/env 路径并覆盖两 profile 与 XDG fallback，产品版本资源 fail closed。加入真实数据库单实例 OS 锁、拒绝外国 profile/未来 schema、原子 marker、写队列退出排空。Maven 48/48 与 FX GUI 3/3 全过。
 - ARM 自包含 88 MiB app-image（平台 Maven JavaFX JAR + JDK jlink）逐哈希/内置 Java/架构/编译版本校验通过，实际隔离启动与 SQLite 完整性、同根第二进程拒绝 PASS。12 张深浅合成场景无应用异常；旧 JSON 暗色正文、列表和结果区对比已修复，[实际证据](evidence/p0/README.md)。四平台新候选 CI 及物理 IME 候选窗仍待验收，尚未正式进入 P1。
+
+- P0 17:52：精确 CI 52490195427 Windows 与 Intel macOS 全部通过，Linux 48 单测/3 UI 通过但真实 app-image 验证器误把 launcher 当根目录文件；ARM runner 未执行即取消。按 [JDK 25 官方 app-image 布局](https://docs.oracle.com/en/java/javase/25/jpackage/packaging-overview.html) 修正为 `bin/MooTool Next FX`，增强 ELF 架构与配置检查，启动 smoke 使用相同路径并保留合成日志诊断。重新触发精确 CI，Linux 实包未通过前不标完成。

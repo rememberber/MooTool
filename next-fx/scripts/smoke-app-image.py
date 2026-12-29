@@ -22,7 +22,7 @@ def main():
     parser.add_argument("app",type=Path)
     args=parser.parse_args()
     app=args.app.resolve()
-    exe=app/"Contents/MacOS/MooTool Next FX" if (app/"Contents").is_dir() else app/"MooTool Next FX"
+    exe=app/"Contents/MacOS/MooTool Next FX" if (app/"Contents").is_dir() else app/"bin/MooTool Next FX"
     assert exe.is_file(), exe
     with tempfile.TemporaryDirectory(prefix="mootool-fx-smoke-") as directory:
         root=Path(directory); profile=root/"profile"; marker=profile/"data/product.json"; db=profile/"data/MooToolNextFX.db"
@@ -51,6 +51,13 @@ def main():
                 assert first.poll() is None,"Original candidate unexpectedly stopped"
                 assert json.loads(marker.read_text())==info
                 print("Isolated app-image launch, SQLite integrity and cross-process profile lock PASS")
+            except Exception:
+                # Synthetic files only; preserve useful diagnostics before TemporaryDirectory cleanup.
+                for name in ("first.log", "second.log"):
+                    path = root/name
+                    if path.is_file():
+                        print(f"{name}: {path.read_text(errors='replace')[-8192:]}")
+                raise
             finally: stop(first)
 
 if __name__=="__main__":

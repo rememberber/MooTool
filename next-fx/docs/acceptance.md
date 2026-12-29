@@ -4,6 +4,8 @@
 
 2026-12-29：旧版审计与已批准视觉样板见 [Precision Workspace 进度](precision-workspace/progress.md)。新阶段以 [1.0 路线图](precision-workspace/roadmap.md) 为准，原表保留历史基线，不代表新阶段通过。
 
+P0 17:52：精确 CI 52490195427 Windows/Intel macOS 全过，Linux 单测与真实 GUI 过、app-image 校验器路径错误已修复待复测；本机 ARM 分析、实包、隔离启动/跨进程锁通过，托管 ARM 未执行。物理 IME、Windows 安装包、其他未实测边界仍待后续阶段。
+
 2026-09-09：**P0/P1 待验收；P2 JSON 本地 Vault/历史/草稿已接通；P3 已开始 F13 编码解码。** 证据：`docs/evidence/2026-09-09-p0/` … `p3/`。Git 与 1440/1080 截图仍未完成。
 
 状态：`未开始`、`开发中`、`待验收`、`通过`、`受阻`。每项附平台范围；无法访问某平台可写受阻/未测，不能让本机通过自动代表三平台。`通过`要求链接到实际代码、fixture/命令、结果及必要截图。
