@@ -1,4 +1,4 @@
-name: Next macOS Native
+name: Next macOS Native candidates
 on:
   push:
     paths:
@@ -15,7 +15,16 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    name: Native checks and candidate (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     defaults:
@@ -27,67 +36,43 @@ jobs:
         env:
           NATIVE_REF_TYPE: ${{ github.ref_type }}
           NATIVE_REF_NAME: ${{ github.ref_name }}
+          NATIVE_ARCH: ${{ matrix.arch }}
         run: |
+          test "$(uname -m)" = "$NATIVE_ARCH"
           python3 - <<'PY'
           import os, pathlib, re
           version = pathlib.Path('VERSION').read_text().strip()
-          assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Invalid native VERSION'
-          assert pathlib.Path(f'release-notes/{version}.md').is_file(), 'Missing native release notes'
+          assert re.fullmatch(r'\d+\.\d+\.\d+', version)
+          assert pathlib.Path(f'release-notes/{version}.md').is_file()
           if os.environ['NATIVE_REF_TYPE'] == 'tag':
-              assert os.environ['NATIVE_REF_NAME'] == f'next-macos-native-v{version}', 'Native tag/version mismatch'
+              assert os.environ['NATIVE_REF_NAME'] == f'next-macos-native-v{version}'
           PY
       - name: Core checks
         run: ./scripts/check-core.sh
-      - name: XCTest
-        # Extra XCTest methods are not part of the 59-group check-core release gate.
-        continue-on-error: true
+      - name: Strict XCTest
         run: swift test
-      - name: Build universal app and DMG
-        run: ./scripts/build-app.sh --arch universal --dmg
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MooTool-Next-macOS-Native-universal
-          path: |
-            next-macos-native/dist/universal/*.dmg
-            next-macos-native/dist/universal/build-info.json
-          if-no-files-found: error
-
-  release:
-    name: GitHub Pre-release (not Latest)
-    needs: build
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: MooTool-Next-macOS-Native-universal
-          path: release-assets
-      - name: Create prerelease without changing repository Latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+      - name: Build exact per-architecture sealed app, DMG and ZIP
+        run: ./scripts/build-app.sh --arch "${{ matrix.arch }}" --dmg --zip
+      - name: Independent mounted candidate verification
+        run: python3 scripts/verify-package.py --arch "${{ matrix.arch }}"
+      - name: Exact ZIP extraction, identity, architecture and code seal
         run: |
           set -euo pipefail
-          version="$(tr -d '[:space:]' < next-macos-native/VERSION)"
-          notes="next-macos-native/release-notes/${version}.md"
-          test -f "$notes"
-          test "$RELEASE_TAG" = "next-macos-native-v${version}"
-          shopt -s nullglob
-          files=(release-assets/*.dmg release-assets/build-info.json)
-          test "${#files[@]}" -ge 2
-          dmg="release-assets/MooTool-Next-macOS-Native-${version}-mac-universal.dmg"
-          test -s "$dmg"
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Release ${RELEASE_TAG} already exists; uploading assets" >&2
-            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
-          else
-            gh release create "$RELEASE_TAG" "${files[@]}" \
-              --title "MooTool Next macOS Native ${version}" \
-              --notes-file "$notes" \
-              --prerelease \
-              --latest=false
-          fi
-          echo "::warning::Native macOS packages use ad-hoc signing without Apple notarization. Did not update update-manifest.json. make_latest is false."
+          fixture=$(mktemp -d /tmp/mootool-native-ci-zip.XXXXXX)
+          trap 'rm -rf "$fixture"' EXIT
+          archive=$(find "dist/${{ matrix.arch }}" -maxdepth 1 -name '*.zip' -print -quit)
+          test -s "$archive"
+          cp "$archive" "$fixture/native.zip"
+          MOOTOOL_NATIVE_SYNTHETIC_ZIP="$fixture/native.zip" MOOTOOL_NATIVE_SYNTHETIC_VERSION="$(tr -d '[:space:]' < VERSION)" swift test --filter NativeUpdateArchiveTests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MooTool-Next-macOS-Native-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            next-macos-native/dist/${{ matrix.arch }}/*.dmg
+            next-macos-native/dist/${{ matrix.arch }}/*.zip
+            next-macos-native/dist/${{ matrix.arch }}/build-info.json
+            next-macos-native/dist/verify-package-*-${{ matrix.arch }}.log
+          if-no-files-found: error
+          retention-days: 14
+# Candidate checks never publish or update a release registry. Separate explicit
+# independent signing / trusted promotion must verify the exact artifact IDs.

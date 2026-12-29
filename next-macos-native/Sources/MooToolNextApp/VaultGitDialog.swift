@@ -186,11 +186,11 @@ struct VaultGitDialog: View {
         Task {
             defer { busy = false }
             do {
-                let service = makeService()
+                let service = makeService(),permit=try store.workspaceMutationPermit()
                 if tab == "history" {
-                    diff = try await Task.detached { try service.diff(commit: value) }.value
+                    diff = try await Task.detached { try permit();return try service.diff(commit: value) }.value
                 } else {
-                    diff = try await Task.detached { try service.diff(path: value) }.value
+                    diff = try await Task.detached { try permit();return try service.diff(path: value) }.value
                 }
                 diffFile = diff?.files.first
             } catch {
@@ -208,9 +208,9 @@ struct VaultGitDialog: View {
             defer { busy = false }
             do {
                 try store.syncVaultFilesystem()
-                let service = makeService()
-                status = try await Task.detached { try service.status() }.value
-                history = try await Task.detached { try service.history() }.value
+                let service = makeService(),permit=try store.workspaceMutationPermit()
+                status = try await Task.detached { try permit();return try service.status() }.value
+                history = try await Task.detached { try permit();return try service.history() }.value
                 if remote.isEmpty, let value = status?.remote, !value.isEmpty { remote = value }
             } catch {
                 notice = error.localizedDescription
@@ -226,8 +226,8 @@ struct VaultGitDialog: View {
             do {
                 try store.syncVaultFilesystem()
                 let input = VaultGitActionInput(action: action, message: message, remote: remote, path: path, strategy: strategy)
-                let service = makeService()
-                let result = try await Task.detached { try service.perform(input) }.value
+                let service = makeService(),permit=try store.workspaceMutationPermit()
+                let result = try await Task.detached { try permit();return try service.perform(input) }.value
                 notice = result.message
                 noticeIsError = !result.success
                 let refreshDisk = result.success && [.discard, .pull, .abortMerge, .resolveConflict, .continueOperation].contains(action)

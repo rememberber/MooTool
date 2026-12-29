@@ -55,7 +55,7 @@ PDF 独立本地压缩支持批量、目标大小、三档强度、自定义 DPI
 - [0.13.0 阶段说明](release-notes/0.13.0.md) · [本机实际验收](docs/verification-0.13.0.md)
 - [图片 OCR 深色](docs/screenshots/redesign-0.13/media-image-en-US-dark-940.png) · [日语窄窗](docs/screenshots/redesign-0.13/media-image-ja-JP-light-760.png) · [PDF 压缩](docs/screenshots/redesign-0.13/pdf-compress-zh-CN-dark-1440.png) · [时间转换](docs/screenshots/redesign-0.13/daily-time-zh-CN-light-1440.png)
 
-这是源码里程碑而非正式发布；历史 0.8.0 的下载与标签保留。后续继续 P6 独立可信更新和数据兼容。
+这是源码里程碑而非正式发布；历史 0.8.0 的下载与标签保留。P6 独立可信更新和数据兼容的源码里程碑见下方。
 
 ## 界面
 
@@ -188,3 +188,9 @@ python3 scripts/verify-package.py # 构建 Universal DMG 后校验签名、资�
 ## 浮动反馈材质
 
 工具操作结果与错误在右下角显示可关闭的提示卡片，最多四条，默认 3.2 秒消失。macOS 26+ 使用 SwiftUI 原生 Liquid Glass；macOS 14–25 使用系统毛玻璃。减少透明度或提高对比度时使用实色卡片，减少动态效果时只保留淡入淡出。文字与状态图标保持独立前景色。提示不写入工作区，切换工具/文档与重开后不重放旧提示。范围与验收限制见 [功能对齐记录](docs/parity.md)。
+
+## 0.14.0 源码阶段：Native P6 独立可信更新与资料兼容
+
+真实独立合成信任双版本重启、候选首次绘制确认、失败回滚与七日退休门禁已通过。原始资料与失败证据保留；无法确认状态可查看本地恢复路径。新装自动检查和静默下载默认开启，但生产信任根仍为空，不访问真实更新源、不创建正式发行。
+
+[阶段说明](release-notes/0.14.0.md) · [验收证据](docs/verification-0.14.0.md)

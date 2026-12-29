@@ -124,10 +124,11 @@ enum NoteImageSource: Sendable {
                         content = insertion.applying(to: content); caret = insertion.caret; selection = NSRange(location: caret, length: 0)
                     }
                     guard content.utf8.count <= 10 * 1024 * 1024 else { throw ToolError(loc("quickNote.error.bodyTooLargeAfterImages")) }
-                    let repository = store.repository.attachmentRepository
-                    let writing = Task.detached(priority: .userInitiated) { for image in payloads { try Task.checkCancellation(); try repository.write(image) } }
+                    let repository = store.repository.attachmentRepository,permit=try store.workspaceMutationPermit()
+                    let writing = Task.detached(priority: .userInitiated) { for image in payloads { try Task.checkCancellation();try permit();try repository.write(image) } }
                     try await withTaskCancellationHandler { try await writing.value } onCancel: { writing.cancel() }
                     try Task.checkCancellation()
+                    try store.requireWorkspaceWrite()
                     guard self.isCurrent(request, store: store, draft: draft), draft.input == expected,
                           editor.replace(content, expected: expected, action: insertAction) else { throw ToolError(stale) }
                     draft.input = content

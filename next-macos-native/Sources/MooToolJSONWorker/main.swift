@@ -2,6 +2,10 @@ import Foundation
 import Darwin
 import MooToolNextCore
 
+if CommandLine.arguments.dropFirst().contains(NativeUpdateTrialSupervisor.workerArgument) {
+    do { try NativeUpdateTrialSupervisor.runProduction(); exit(0) } catch { exit(4) }
+}
+
 // PDF compression is intentionally isolated from the UI, with its own
 // deadline and file-size guard. The helper only receives anonymous handles.
 let pdfArguments=Array(CommandLine.arguments.dropFirst())

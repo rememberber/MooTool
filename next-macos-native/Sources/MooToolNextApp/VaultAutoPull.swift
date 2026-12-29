@@ -3,7 +3,7 @@ import MooToolNextCore
 
 extension AppStore {
     func startVaultAutoPullTimers() {
-        guard vaultAutoPullTimer == nil else { return }
+        guard vaultAutoPullTimer == nil,(try? requireWorkspaceWrite()) != nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
         timer.schedule(deadline: .now() + .seconds(60), repeating: .seconds(60))
         timer.setEventHandler { [weak self] in self?.evaluateVaultAutoPull() }
@@ -27,12 +27,15 @@ extension AppStore {
     func pullVaultIfIdle(toolID: String) async {
         guard !hasUnsavedVaultEdits(toolID: toolID) else { return }
         do { try syncVaultFilesystem() } catch { return }
+        guard let permit=try? workspaceMutationPermit()else{return}
         let directory = repository.directory
         let result = await Task.detached {
             let service = VaultGitService(rootDirectory: VaultFilesystemSync.root(toolID: toolID, workspace: directory))
             do {
+                try permit()
                 let status = try service.status()
                 guard status.repository, !status.remote.isEmpty, !status.merging, status.conflicts == 0, status.changes.isEmpty else { return false }
+                try permit()
                 let pull = try service.perform(VaultGitActionInput(action: .pull))
                 guard pull.success else { return false }
                 let updated = try service.status()

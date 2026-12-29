@@ -6,16 +6,23 @@ import MooToolNextCore
 
 /// Resolve and validate acceptance boundaries before initializing AppStore or
 /// reading preferences; a mistyped smoke/verify invocation cannot open live data.
+let nativeTrialContext: NativeUpdateTrialContext? = {
+    do { return try NativeUpdateTrialContext.openProduction() }
+    catch { exit(4) }
+}()
 let nativeWorkspaceDirectory: URL = {
+    if let trial = nativeTrialContext { return trial.profile }
     let arguments = CommandLine.arguments
-    let verification = ["--smoke-test", "--verify-workspace", "--verify-bundle"].contains { arguments.contains($0) }
+    let verification = ["--smoke-test", "--verify-workspace", "--verify-bundle", "--verify-lease-conflict", "--verify-lease-available", "--verify-restore-workspace", "--verify-restore-reopened"].contains { arguments.contains($0) }
     guard let path = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] else {
         if verification { fputs("Verification requires an isolated MOOTOOL_NATIVE_TEST_DATA directory.\n", stderr); exit(2) }
         return Product.dataDirectory
     }
     let isolated = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
     let live = Product.dataDirectory.standardizedFileURL.resolvingSymlinksInPath()
-    if path.isEmpty || !path.hasPrefix("/") || isolated == live ||
+    let temporary=FileManager.default.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path
+    let inFixtureDirectory=isolated.path.hasPrefix("/private/tmp/") || isolated.path.hasPrefix("/tmp/") || isolated.path.hasPrefix((temporary.hasSuffix("/") ? temporary:temporary+"/"))
+    if path.isEmpty || !path.hasPrefix("/") || !inFixtureDirectory || isolated == live ||
        isolated.path.hasPrefix(live.path + "/") || live.path.hasPrefix(isolated.path + "/") {
         fputs("Unsafe Native acceptance data directory.\n", stderr); exit(2)
     }

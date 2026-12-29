@@ -23,7 +23,7 @@ final class MenuBarTray {
 
     func refresh() {
         let enabled = nativeDefaults.object(forKey: "general.trayEnabled") as? Bool ?? true
-        guard enabled else {
+        guard enabled,store?.persistenceBlocked==false,store?.preparingUpdate==false,store?.trialMode==false else {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
             statusItem = nil
             return
@@ -83,18 +83,18 @@ final class MenuBarTray {
     }
 
     @objc private func pickColor() {
-        guard colorSampler==nil,let store else{return}
+        guard colorSampler==nil,let store,(try? store.requireWorkspaceWrite()) != nil else{return}
         activateMain()
         store.select("colorBoard")
         let draft=store.draft("colorBoard"),navigation=store.navigationRevision,revision=draft.operationRevision
         let sampler=NSColorSampler();colorSampler=sampler
         DispatchQueue.main.asyncAfter(deadline:.now()+0.25){[weak self] in
-            guard let self,let store=self.store,store.selected=="colorBoard",store.navigationRevision==navigation,draft.operationRevision==revision else{self?.colorSampler=nil;return}
+            guard let self,let store=self.store,(try? store.requireWorkspaceWrite()) != nil,store.selected=="colorBoard",store.navigationRevision==navigation,draft.operationRevision==revision else{self?.colorSampler=nil;return}
             sampler.show{color in
                 let result=color?.usingColorSpace(.sRGB).flatMap{LocalColor(red:Double($0.redComponent),green:Double($0.greenComponent),blue:Double($0.blueComponent))}
                 Task{@MainActor [weak self] in
                     guard let self else{return};defer{self.colorSampler=nil}
-                    guard let store=self.store,store.selected=="colorBoard",store.navigationRevision==navigation,draft.operationRevision==revision,let result else{return}
+                    guard let store=self.store,(try? store.requireWorkspaceWrite()) != nil,store.selected=="colorBoard",store.navigationRevision==navigation,draft.operationRevision==revision,let result else{return}
                     draft.acceptPickedColor(result)
                     draft.status=AppLocalization.string("tray.status.pickedColor",language:AppLocalization.preferredLanguage())
                     draft.error=nil
@@ -104,7 +104,7 @@ final class MenuBarTray {
     }
 
     @objc private func captureScreenshot() {
-        guard let store else{return}
+        guard let store,(try? store.requireWorkspaceWrite()) != nil else{return}
         activateMain();store.select("image")
         // Route the explicit tray action to exactly the same private,
         // cancellable region capture as the media tool. No persisted file path
@@ -113,12 +113,13 @@ final class MenuBarTray {
     }
 
     @objc private func openTranslation() {
+        guard let store,(try? store.requireWorkspaceWrite()) != nil else{return}
         activateMain()
-        store?.select("translation")
+        store.select("translation")
     }
 
     @objc private func selectHost(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? UUID, let store, let profile = store.hostProfiles.first(where: { $0.id == id }) else { return }
+        guard let id = sender.representedObject as? UUID, let store,(try? store.requireWorkspaceWrite()) != nil,let profile = store.hostProfiles.first(where: { $0.id == id }) else { return }
         activateMain()
         let draft = store.draft("host")
         draft.input = profile.content

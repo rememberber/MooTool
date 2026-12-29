@@ -158,6 +158,7 @@ final class AppStore {
         do {
             // This changes only a workspace snapshot, never the original files,
             // vault mirror, attachments, Keychain, or previous backup exports.
+            try requireWorkspaceWrite()
             try repository.save(snapshot())
             return true
         } catch {
@@ -175,8 +176,16 @@ final class AppStore {
     var historyPresented = false
     var error: String?
     var persistenceBlocked = false
+    let trialMode: Bool
+    var restoringWorkspace=false
+    var preparingUpdate=false
+    var retainedRestoredOriginal:URL?
+    var updateRecoveryReports:[NativeUpdateRecoveryReport]=[]
+    @ObservationIgnored private var activeWorkspacePermits=0
     var savePending = false
     @ObservationIgnored let repository: WorkspaceRepository
+    @ObservationIgnored private var workspaceLease:WorkspaceLease?
+    @ObservationIgnored private var fixtureWorkspaceAccess=false
     @ObservationIgnored private var drafts: [String: ToolDraft] = [:]
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored var suppressDocumentSync = false
@@ -190,14 +199,39 @@ final class AppStore {
     @ObservationIgnored var vaultAutoPullLastRun: [String: TimeInterval] = [:]
     var editorRestoreGeneration = 0
     enum Bootstrap { case full, workspaceOnly }
-    init(directory: URL = Product.dataDirectory, bootstrap: Bootstrap = .full) {
+    init(directory: URL = Product.dataDirectory, bootstrap: Bootstrap = .full, trial: NativeUpdateTrialContext? = nil) {
         repository = WorkspaceRepository(directory: directory)
-        do { restore(try repository.load()) }
+        trialMode = trial != nil
+        do {
+            // workspaceOnly is used exclusively by the isolated native
+            // acceptance harness for a second view of its own fixture.
+            if let trial {
+                guard bootstrap == .full, directory.standardizedFileURL == trial.profile.standardizedFileURL, trial.lease.isCurrent() else { throw ToolError("Native trial workspace identity rejected.") }
+                workspaceLease = trial.lease
+            } else if bootstrap == .full {
+                let lease=try WorkspaceLease(directory:directory)
+                do{try lease.requireOrdinaryStartup()}
+                catch{
+                    if let reports=try? lease.pendingUpdateRecoveryReports(){updateRecoveryReports=Array(reports.prefix(4))}
+                    throw error
+                }
+                workspaceLease=lease
+            }
+            else {
+                guard CommandLine.arguments.contains("--smoke-test"),let fixture=ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] else{throw ToolError("Fixture-only workspace access is disabled.")}
+                let root=URL(fileURLWithPath:fixture).standardizedFileURL.resolvingSymlinksInPath().path
+                let candidate=directory.standardizedFileURL.resolvingSymlinksInPath().path
+                guard candidate==root || candidate.hasPrefix(root+"/") else{throw ToolError("Fixture workspace must remain inside the isolated test directory.")}
+                fixtureWorkspaceAccess=true
+            }
+            restore(try repository.load())
+            if trialMode { selected = "mootool"; error = nil }
+        }
         catch {
             self.error = Self.loc("workspace.error.loadFailed", replacements: ["detail": error.localizedDescription])
             persistenceBlocked = true
         }
-        if !persistenceBlocked {
+        if !persistenceBlocked && !trialMode {
             do { try syncVaultFilesystem() }
             catch {
                 // Keep external bytes intact, and do not auto-import/overwrite a
@@ -212,8 +246,93 @@ final class AppStore {
             }
         }
     }
+    func requireWorkspaceWrite() throws {
+        guard !persistenceBlocked,!restoringWorkspace,!trialMode,!preparingUpdate else{throw ToolError(Self.loc("settings.error.workspaceBlocked"))}
+        guard fixtureWorkspaceAccess || workspaceLease?.isCurrent()==true else{
+            persistenceBlocked=true
+            error=Self.loc("settings.error.workspaceBlocked")
+            saveTask?.cancel();saveTask=nil
+            suspendVaultDiskRefresh()
+            jsonCheckpointScheduler?.stop();quickNoteCheckpointScheduler?.stop()
+            vaultAutoPullTimer?.cancel();vaultAutoPullTimer=nil
+            NotificationCenter.default.post(name:.menuBarTrayRefresh,object:nil)
+            throw ToolError(Self.loc("settings.error.workspaceBlocked"))
+        }
+    }
+    func updateLease()throws->WorkspaceLease{
+        try requireWorkspaceWrite()
+        guard let lease=workspaceLease, !fixtureWorkspaceAccess, lease.isCurrent(),
+              repository.directory.standardizedFileURL.resolvingSymlinksInPath()==Product.dataDirectory.standardizedFileURL.resolvingSymlinksInPath() else{throw ToolError("Native standard update workspace unavailable.")}
+        return lease
+    }
+    func freezeForConfirmedRestart()throws->WorkspaceLease{
+        let lease=try updateLease()
+        guard activeWorkspacePermits==0,!drafts.values.contains(where:{$0.busy}) else{throw ToolError("Finish current workspace and tool operations before restarting.")}
+        saveTask?.cancel();saveTask=nil
+        try repository.save(snapshot());try syncVaultFilesystem();savePending=false
+        preparingUpdate=true
+        suspendVaultDiskRefresh()
+        jsonCheckpointScheduler?.stop();quickNoteCheckpointScheduler?.stop()
+        jsonCheckpointScheduler=nil;quickNoteCheckpointScheduler=nil
+        vaultAutoPullTimer?.cancel();vaultAutoPullTimer=nil
+        NotificationCenter.default.post(name:.menuBarTrayRefresh,object:nil)
+        return lease
+    }
+    func resumeAfterFailedRestart(){
+        guard preparingUpdate else{return}
+        preparingUpdate=false
+        vaultDiskRefreshSuspended=false
+        startVaultFilesystemWatcher();startVaultCheckpointSchedulers();startVaultAutoPullTimers()
+        NotificationCenter.default.post(name:.menuBarTrayRefresh,object:nil)
+    }
+    func workspaceMutationPermit()throws->@Sendable ()throws->Void{
+        try requireWorkspaceWrite()
+        activeWorkspacePermits += 1
+        let ticket=WorkspaceMutationTicket(lease:workspaceLease,fixture:fixtureWorkspaceAccess,finished:{[weak self] in
+            Task{@MainActor in if let self{self.activeWorkspacePermits=max(0,self.activeWorkspacePermits-1)}}
+        })
+        return {try ticket.validate()}
+    }
+    /// User-confirmed restore. Freeze all writes, materialize and validate a
+    /// complete private candidate off the UI thread, then exchange atomically.
+    func restoreWorkspace(_ backup:WorkspaceSnapshot,language:AppLanguage)async throws->URL{
+        try requireWorkspaceWrite()
+        guard let lease=workspaceLease else{throw ToolError(Self.loc("settings.error.workspaceBlocked"))}
+        guard activeWorkspacePermits==0,!drafts.values.contains(where:{$0.busy}) else{
+            let message:String
+            switch language{case .zhCN:message="请先结束当前工具和 Git 任务，再恢复资料。";case .jaJP:message="復元する前に実行中のツールと Git 処理を終了してください。";default:message="Finish running tool and Git jobs before restoring."}
+            throw ToolError(message)
+        }
+        saveTask?.cancel();saveTask=nil
+        try repository.save(snapshot(),language:language);try syncVaultFilesystem();savePending=false
+        jsonCheckpointScheduler?.stop();quickNoteCheckpointScheduler?.stop();vaultAutoPullTimer?.cancel();vaultAutoPullTimer=nil
+        suspendVaultDiskRefresh();restoringWorkspace=true
+        do{
+            let prepared=try await Task.detached(priority:.userInitiated){try WorkspaceRestore.prepare(backup,lease:lease,language:language)}.value
+            try Task.checkCancellation()
+            guard lease.isCurrent(),activeWorkspacePermits==0 else{throw ToolError("Workspace changed during restore.")}
+            try await Task.detached(priority:.userInitiated){try WorkspaceRestore.commit(prepared,lease:lease,language:language)}.value
+            // This instance holds the old inode. Never save or mirror after
+            // exchange; reopening the app acquires the new active root.
+            retainedRestoredOriginal=prepared.retainedOriginalURL;persistenceBlocked=true;restoringWorkspace=false
+            NotificationCenter.default.post(name:.menuBarTrayRefresh,object:nil)
+            return prepared.retainedOriginalURL
+        }catch{
+            restoringWorkspace=false
+            if lease.isCurrent(){
+                resumeVaultDiskRefresh()
+                jsonCheckpointScheduler?.start();quickNoteCheckpointScheduler?.start()
+                startVaultAutoPullTimers()
+            }else{
+                persistenceBlocked=true
+                self.error=Self.loc("settings.error.workspaceBlocked")
+                NotificationCenter.default.post(name:.menuBarTrayRefresh,object:nil)
+            }
+            throw error
+        }
+    }
     func startVaultFilesystemWatcher() {
-        guard !vaultDiskRefreshSuspended else { return }
+        guard !vaultDiskRefreshSuspended,(try? requireWorkspaceWrite()) != nil else { return }
         vaultWatcher?.stop()
         vaultWatcher = VaultFilesystemWatcher(workspace: repository.directory) { [weak self] in self?.handleVaultFilesystemEvent() }
         vaultWatcher?.start()
@@ -245,6 +364,7 @@ final class AppStore {
         scheduleSave()
     }
     func select(_ id: String) {
+        guard !trialMode,!preparingUpdate else{return}
         selected = Catalog.tool(id).id
         navigationRevision &+= 1
         if id != "mootool" { recent = Array(([id] + recent.filter { $0 != id }).prefix(8)) }
@@ -335,7 +455,7 @@ final class AppStore {
         }
     }
     func scheduleSave() {
-        guard !persistenceBlocked else { return }
+        guard !persistenceBlocked,!restoringWorkspace,!trialMode,!preparingUpdate else { return }
         savePending = true
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -344,14 +464,16 @@ final class AppStore {
         }
     }
     func saveNow() {
-        guard !persistenceBlocked else { return }
+        guard !persistenceBlocked,!restoringWorkspace,!trialMode,!preparingUpdate else { return }
         do {
+            try requireWorkspaceWrite()
             try repository.save(snapshot())
             try syncVaultFilesystem()
             savePending = false
         } catch { self.error = Self.loc("workspace.error.saveFailed", replacements: ["detail": error.localizedDescription]) }
     }
     func syncVaultFilesystem(_ proposed:DocumentVault?=nil) throws {
+        try requireWorkspaceWrite()
         vaultMirrorSuppressedUntil = Date().addingTimeInterval(0.6)
         let candidate=proposed ?? vault
         try VaultFilesystemSync.sync(
@@ -367,6 +489,7 @@ final class AppStore {
     func refreshVaultFromDisk(toolID: String) {
         guard !persistenceBlocked else { return }
         do {
+            try requireWorkspaceWrite()
             let baseline = vaultDiskBaseline[toolID] ?? [:]
             let changes = try VaultFilesystemSync.detectChanges(toolID: toolID, vault: vault, workspace: repository.directory, baseline: baseline)
             guard !changes.isEmpty else { return }
@@ -479,4 +602,14 @@ final class AppStore {
         }
         return text
     }
+}
+
+
+private final class WorkspaceMutationTicket:@unchecked Sendable{
+    private let lease:WorkspaceLease?,fixture:Bool,finished:@Sendable ()->Void
+    init(lease:WorkspaceLease?,fixture:Bool,finished:@escaping @Sendable ()->Void){
+        self.lease=lease;self.fixture=fixture;self.finished=finished
+    }
+    func validate()throws{guard fixture || lease?.isCurrent()==true else{throw ToolError("Workspace identity or lock changed.")}}
+    deinit{finished()}
 }

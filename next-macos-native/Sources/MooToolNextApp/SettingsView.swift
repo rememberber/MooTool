@@ -194,15 +194,11 @@ struct SettingsView: View {
         .confirmationDialog(loc("settings.restore.title"), isPresented: $confirmRestore) {
             Button(loc("settings.restore.confirm")) {
                 guard let value = pendingBackup else { return }
-                do {
-                    if store.persistenceBlocked { throw ToolError(loc("settings.error.workspaceBlocked")) }
-                    let backup = store.repository.directory.appendingPathComponent("before-restore-\(UUID().uuidString).json")
-                    try FileManager.default.createDirectory(at: store.repository.directory, withIntermediateDirectories: true)
-                    try store.repository.backup(store.snapshot(), language: language).write(to: backup, options: .atomic)
-                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
-                    let restored = try store.repository.installBackup(value, language: language)
-                    store.restore(restored); store.saveNow(); pendingBackup = nil
-                } catch { FilePanels.error(error) }
+                pendingBackup=nil
+                Task {
+                    do {_ = try await store.restoreWorkspace(value,language:language)}
+                    catch {FilePanels.error(error)}
+                }
             }
         } message: {
             Text(locf(
@@ -210,7 +206,7 @@ struct SettingsView: View {
                 pendingBackup?.documents.count ?? 0,
                 pendingBackup?.noteAttachments?.count ?? 0,
                 pendingBackup?.history.count ?? 0
-            ))
+            )+"\n"+t("恢复将在独立候选中准备；成功交换后完整保留原资料目录，须退出并重新打开。请先结束当前任务。","Restore prepares an independent candidate and retains the entire original workspace after exchange. Quit and reopen to activate it. Finish current tasks first.","独立した復元候補を準備し、交換後も元の全データを保持します。適用には終了と再起動が必要です。実行中の処理を先に終了してください。"))
         }
     }
 
@@ -251,9 +247,9 @@ struct SettingsView: View {
             Section(t("检查与下载","Check & Download","確認とダウンロード")) {
                 Toggle(loc("settings.autoCheckUpdates"),isOn:$autoCheckUpdates)
                 Toggle(loc("settings.autoDownloadPref"),isOn:$autoDownloadUpdates)
-                Text(t("目前仅检查发布页，独立签名下载将在后续版本加入。","Currently checks the release page only. Independently signed downloads are planned.","現在はリリースページの確認のみ。署名付きダウンロードは今後追加予定。"))
+                Text(NativeSignedUpdate.configured ? t("新版本仅通过独立签名和双重散列验证后下载，重启安装须明确确认。","Updates require independent signature and dual-hash verification; restart installation requires confirmation.","専用署名と二重ハッシュを検証し、再起動インストールには承認が必要です。") : t("独立签名信任根未配置。保留自动检查/静默下载偏好，目前不会自动访问发布页或下载未验签安装包。","Independent signing trust is not configured. Preferences are preserved; no automatic release-page opening or unverified download.","専用署名ルートは未設定です。設定は保持し、リリースページを自動で開いたり未検証のファイルを取得したりしません。"))
                     .font(.caption).foregroundStyle(.secondary)
-                Button(loc("app.menu.checkUpdate")) { UpdateChecker.runManual() }
+                Button(loc("app.menu.checkUpdate")) { UpdateChecker.runManual(store:store) }
             }
         case .proxy:
             Section(SettingsCategory.proxy.title(language: language)) {
@@ -376,7 +372,7 @@ struct SettingsView: View {
                 LabeledContent(AppLocalization.string("settings.version", language: language), value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development")
                 LabeledContent(AppLocalization.string("settings.tech", language: language), value: "SwiftUI · AppKit · macOS 14+")
                 Link(AppLocalization.string("settings.viewProject", language: language), destination: URL(string: "https://github.com/rememberber/MooTool")!)
-                Button(AppLocalization.string("app.menu.checkUpdate", language: language)) { UpdateChecker.runManual() }
+                Button(AppLocalization.string("app.menu.checkUpdate", language: language)) { UpdateChecker.runManual(store:store) }
                 Text(loc("settings.hint.about")).font(.caption).foregroundStyle(.secondary)
             }
         }
