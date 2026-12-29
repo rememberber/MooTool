@@ -4,16 +4,16 @@
 
 当前推荐的主力桌面版，基于 Electron、Vite、React 和 TypeScript。与 Classic、Tauri 独立安装、保存数据及接收更新。
 
-## 当前稳定版：1.6.0
+## 当前稳定版：1.6.1
 
-[1.6.0 发布页](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.0) · [三语更新说明](release-notes/1.6.0.md)
+[1.6.1 发布页](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.1) · [三语更新说明](release-notes/1.6.1.md)
 
 | 平台 | 安装包 / 下载 | 安装方式 |
 | --- | --- | --- |
-| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-mac-arm64.dmg) | 打开 DMG，将应用拖入「应用程序」 |
-| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-mac-x64.dmg) | 打开 DMG，将应用拖入「应用程序」 |
-| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-win-x64-portable.exe) | 运行安装程序；也可选择便携包 |
-| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.0/MooTool-Next-Electron-1.6.0-linux-x64.AppImage) | 使用软件包管理器安装；也可选择便携包 |
+| macOS Apple Silicon | [ARM64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-mac-arm64.dmg) | 打开 DMG，将应用拖入「应用程序」 |
+| macOS Intel | [x64 DMG](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-mac-x64.dmg) | 打开 DMG，将应用拖入「应用程序」 |
+| Windows x64 | [EXE setup](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-win-x64-setup.exe) · [Portable EXE](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-win-x64-portable.exe) | 运行安装程序；也可选择便携包 |
+| Linux x64 | [DEB](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-linux-x64.deb) · [AppImage](https://github.com/rememberber/MooTool/releases/download/next-electron-v1.6.1/MooTool-Next-Electron-1.6.1-linux-x64.AppImage) | 使用软件包管理器安装；也可选择便携包 |
 
 发布支持 Apple Silicon / Intel macOS、Windows x64 和 Linux x64。macOS 初次安装选 DMG（OTA ZIP、blockmap、签名是更新用资产）；Linux AppImage 需要先添加执行权限，DEB 由系统安装器处理。普通工具使用内置运行时，无需另外安装 Node.js。macOS 使用 ad-hoc 签名、未获 Apple 公证；Windows 无 Authenticode 签名。确认官方来源，遵循操作系统安全提示，不必关闭系统保护。
 

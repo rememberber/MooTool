@@ -12,14 +12,14 @@ MooTool has independent products with separate installation identities, data, ve
 
 | Edition | Best for | Stable release | Guide |
 | --- | --- | --- | --- |
-| **Next Electron** | Recommended full-featured desktop toolbox, built with Electron / React / TypeScript. | [Download 1.6.0](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.0) | [Installation, tools and updates](next/README.md) |
+| **Next Electron** | Recommended full-featured desktop toolbox, built with Electron / React / TypeScript. | [Download 1.6.1](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.1) | [Installation, tools and updates](next/README.md) |
 | **Classic (Java)** | The original Java/Swing desktop UI and familiar Classic workflow. | [Download 2.0.2](https://github.com/rememberber/MooTool/releases/tag/v2.0.2) | [Installation, tools and updates](README_CLASSIC.md) |
 | **Next Tauri** | Lightweight Tauri 2 / Rust edition: 27 tools, native windows, JSON and Quick Notes Git workflows. | Stable release: [Download 1.2.1](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.2.1) | [Installation, tools and updates](next-tauri/README_en.md) |
 | **Next CPUI** | Native Rust/CPUI toolbox, compact workspace without WebView. | [Download 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | [Guide](next-cpui/README.md) |
 | **Next Flutter** | Flutter / Dart desktop workspace with 26 local tools and resident JSON/notes. | [Download 0.6.0](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0) | [Guide](next-flutter/README.md) |
 | **Next macOS Native** | Native SwiftUI / AppKit, Apple Silicon and Intel, macOS only. | [Download 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0) | [Guide](next-macos-native/README.md) |
 
-For a quick comparison (Electron 1.6.0 / Classic 2.0.2 / Tauri 1.2.0), the Apple Silicon DMG download sizes are approximately **128 MiB (Electron), 122 MiB (Classic), and 19 MiB (Tauri)**. These are compressed installer sizes, not installed size or memory measurements. Linux/Windows offerings differ. Electron remains the recommended main edition; choose Tauri for a smaller desktop package.
+For a quick comparison (Electron 1.6.1 / Classic 2.0.2 / Tauri 1.2.0), the Apple Silicon DMG download sizes are approximately **128 MiB (Electron), 122 MiB (Classic), and 19 MiB (Tauri)**. These are compressed installer sizes, not installed size or memory measurements. Linux/Windows offerings differ. Electron remains the recommended main edition; choose Tauri for a smaller desktop package.
 
 [All GitHub releases](https://github.com/rememberber/MooTool/releases) · [Classic Gitee releases](https://gitee.com/zhoubochina/MooTool/releases)
 
