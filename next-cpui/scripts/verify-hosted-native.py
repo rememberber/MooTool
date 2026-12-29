@@ -8,14 +8,19 @@ import hashlib
 import json
 import os
 import pathlib
+import platform
+import shutil
 import re
 import subprocess
 import sys
 import tempfile
 import time
 
-if os.environ.get("GITHUB_ACTIONS") != "true":
-    raise SystemExit("Hosted runner only")
+local_fallback = sys.argv[3:] == ["--local-arm-fallback"]
+if local_fallback:
+    assert sys.platform == "darwin" and platform.machine() == "arm64", "Local fallback requires genuine Apple Silicon"
+elif os.environ.get("GITHUB_ACTIONS") != "true" or len(sys.argv)!=3:
+    raise SystemExit("Hosted runner or explicit local ARM fallback only")
 binary = pathlib.Path(sys.argv[1]).resolve(strict=True)
 mode = sys.argv[2]
 assert mode in {"benchmark", "package"}
@@ -54,12 +59,12 @@ with log.open("wb") as output:
             assert proc.poll() is None, f"Packaged application exited early: {proc.poll()}"
             row = {"packaged_process_survived_seconds": round(time.monotonic()-start,2)}
         assert note.read_bytes() == body
-        row.update(mode=mode, platform=sys.platform, original_sha256=hashlib.sha256(body).hexdigest(),
+        row.update(mode=mode, platform=sys.platform, execution="local-arm-fallback" if local_fallback else "hosted-ci", original_sha256=hashlib.sha256(body).hexdigest(),
                    synthetic_note_intact=True)
         print(json.dumps(row), flush=True)
         out = pathlib.Path("dist/candidate")
         out.mkdir(parents=True, exist_ok=True)
-        (out / f"hosted-{mode}.json").write_text(json.dumps(row,indent=2)+"\n", encoding="utf-8")
+        (out / f"{'local-arm' if local_fallback else 'hosted'}-{mode}.json").write_text(json.dumps(row,indent=2)+"\n", encoding="utf-8")
     except BaseException:
         print(log.read_bytes()[-4096:].decode("utf-8", errors="replace"), file=sys.stderr)
         raise
@@ -68,3 +73,4 @@ with log.open("wb") as output:
             proc.terminate()
             try: proc.wait(timeout=5)
             except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+        shutil.rmtree(root)
