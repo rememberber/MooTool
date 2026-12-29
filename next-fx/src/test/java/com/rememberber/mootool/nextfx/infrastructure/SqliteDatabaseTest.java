@@ -74,6 +74,46 @@ class SqliteDatabaseTest {
     }
 
     @Test
+    void locksSameProfileAndDrainsAcceptedWritesOnClose() throws Exception {
+        var identity = ProductIdentity.load(ProductIdentity.Profile.DEV);
+        var paths = AppPaths.isolated(identity, temp.resolve("locking"));
+        var first = new SqliteDatabase(paths);
+        first.open();
+        try (var second = new SqliteDatabase(paths)) {
+            assertThatThrownBy(second::open).hasMessageContaining("already in use");
+        }
+        var written = first.write(connection -> {
+            try (var st = connection.createStatement()) {
+                st.execute("INSERT INTO window_state(id,payload,updated_at) VALUES ('test','queued','now')");
+            }
+            return "ok";
+        });
+        first.close();
+        assertThat(written.get()).isEqualTo("ok");
+        try (var reopened = new SqliteDatabase(paths)) {
+            reopened.open();
+            assertThat(reopened.windowState().load("test")).isEqualTo("queued");
+        }
+    }
+
+    @Test
+    void refusesForeignProfileAndFutureSchemaWithoutChangingMarker() throws Exception {
+        var identity = ProductIdentity.load(ProductIdentity.Profile.DEV);
+        var paths = AppPaths.isolated(identity, temp.resolve("guard"));
+        Files.createDirectories(paths.dataRoot());
+        for (String marker : java.util.List.of(
+                "{\"productId\":\"next-fx\",\"schema\":4,\"profile\":\"release\"}",
+                "{\"productId\":\"next-fx\",\"schema\":999,\"profile\":\"dev\"}")) {
+            Files.writeString(paths.productMarker(), marker);
+            try (var database = new SqliteDatabase(paths)) {
+                assertThatThrownBy(database::open).isInstanceOf(IllegalStateException.class);
+            }
+            assertThat(Files.readString(paths.productMarker())).isEqualTo(marker);
+            assertThat(paths.databaseFile()).doesNotExist();
+        }
+    }
+
+    @Test
     void migratesHistoryExtraDataFromSchema2() throws Exception {
         ProductIdentity identity = ProductIdentity.load(ProductIdentity.Profile.DEV);
         AppPaths paths = AppPaths.isolated(identity, temp.resolve("schema2"));

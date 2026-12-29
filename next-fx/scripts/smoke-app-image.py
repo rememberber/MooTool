@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Launch only the provided candidate app-image with fresh synthetic data. No installation."""
+import argparse
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try: process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("app",type=Path)
+    args=parser.parse_args()
+    app=args.app.resolve()
+    exe=app/"Contents/MacOS/MooTool Next FX" if (app/"Contents").is_dir() else app/"MooTool Next FX"
+    assert exe.is_file(), exe
+    with tempfile.TemporaryDirectory(prefix="mootool-fx-smoke-") as directory:
+        root=Path(directory); profile=root/"profile"; marker=profile/"data/product.json"; db=profile/"data/MooToolNextFX.db"
+        with (root/"first.log").open("wb") as log:
+            first=subprocess.Popen([str(exe),"--data-root="+str(profile)],stdout=log,stderr=subprocess.STDOUT)
+            try:
+                deadline=time.monotonic()+30
+                while time.monotonic()<deadline and first.poll() is None:
+                    if marker.is_file() and db.is_file():break
+                    time.sleep(.25)
+                assert first.poll() is None and marker.is_file() and db.is_file(),"Candidate did not start"
+                time.sleep(2)
+                info=json.loads(marker.read_text())
+                assert info["productId"]=="next-fx" and info["profile"]=="release" and info["schema"]==4
+                version=ET.parse(Path(__file__).resolve().parent.parent/"pom.xml").getroot().findtext("{http://maven.apache.org/POM/4.0.0}version")
+                assert info["appVersion"]==version
+                with sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True) as c:
+                    assert c.execute("pragma integrity_check").fetchone()==("ok",)
+                # The second process must reject the same profile before modifying the DB.
+                with (root/"second.log").open("wb") as competing:
+                    second=subprocess.Popen([str(exe),"--data-root="+str(profile)],stdout=competing,stderr=subprocess.STDOUT)
+                    try:
+                        code=second.wait(timeout=15)
+                        assert code!=0 and "already in use" in (root/"second.log").read_text(errors="replace"),"Competing profile not rejected"
+                    finally:stop(second)
+                assert first.poll() is None,"Original candidate unexpectedly stopped"
+                assert json.loads(marker.read_text())==info
+                print("Isolated app-image launch, SQLite integrity and cross-process profile lock PASS")
+            finally: stop(first)
+
+if __name__=="__main__":
+    main()

@@ -8,3 +8,5 @@
 - P0 16:50：Jackson 2.22.3 / json-smart 2.5.2 升级后实际 21 JAR、18 组件官方 OSV 复查为 0 条关联公告；不代表整仓库或未知漏洞。Maven 3.9.16 官方发行 ZIP 的 SHA512 核对后钉扎 SHA256，Maven-wrapper 3.3.4 官方 JAR SHA1 与既有文件一致后钉扎 SHA256。
 - P0 16:50：原版 RichTextFX 添加三语言真实右键菜单、全量 Command/Ctrl+A、选区状态记录、深浅文字/行号/选择色；真实 10,000 行虚拟化编辑器用例发现初始装载被合并到首个 undo，已修复（不同文档/文本加载清理历史、程序化动作 preventMerge）。全选快捷键和右键菜单项目、替换/撤销/重做、列编辑一次撤销通过，未读取系统剪贴板。
 - 0.2.0-SNAPSHOT 候选 Maven clean verify 44/44；UI profile 3/3（正则恢复、真实 RichTextFX、50 次窗口分离/收回），运行库哈希清单 21/18。独立候选 CI 工作流覆盖四架构/OS 编译回归并存证。暂未完成 ARM app-image、自带 runtime、IME/跨平台验收，不标 P0 完成，不发布。
+- P0 17:20：首次精确 CI 52485203770 Intel 通过，Windows/Linux 旧 Mac 路径假设导致各 2 测试失败。修复显式 OS/env 路径并覆盖两 profile 与 XDG fallback，产品版本资源 fail closed。加入真实数据库单实例 OS 锁、拒绝外国 profile/未来 schema、原子 marker、写队列退出排空。Maven 48/48 与 FX GUI 3/3 全过。
+- ARM 自包含 88 MiB app-image（平台 Maven JavaFX JAR + JDK jlink）逐哈希/内置 Java/架构/编译版本校验通过，实际隔离启动与 SQLite 完整性、同根第二进程拒绝 PASS。12 张深浅合成场景无应用异常；旧 JSON 暗色正文、列表和结果区对比已修复，[实际证据](evidence/p0/README.md)。四平台新候选 CI 及物理 IME 候选窗仍待验收，尚未正式进入 P1。

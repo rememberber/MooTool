@@ -6,6 +6,7 @@ if [[ $# -lt 1 ]]; then
   exit 2
 fi
 
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="$1"
 if [[ ! -e "$TARGET" ]]; then
   echo "Missing package path: $TARGET" >&2
@@ -31,10 +32,14 @@ if [[ -d "$TARGET" && -d "$TARGET/Contents" ]]; then
   ls "$APP_DIR/lib"/jackson-databind-*.jar >/dev/null
   ls "$APP_DIR/lib"/sqlite-jdbc-*.jar >/dev/null
   ls "$APP_DIR/lib"/richtextfx-*.jar >/dev/null
+  python3 "$ROOT/scripts/verify-runtime.py" "$APP_DIR"
+  test "$(lipo -archs "$BINARY")" = "$(lipo -archs "$RUNTIME_JAVA")"
   "$RUNTIME_JAVA" -version
   echo "macOS app-image identity, launcher, bundled java, and classpath jars are present."
 elif [[ -d "$TARGET" && -x "$TARGET/MooTool Next FX" ]]; then
   [[ -x "$TARGET/lib/runtime/bin/java" ]]
+  python3 "$ROOT/scripts/verify-runtime.py" "$TARGET/lib/app"
+  "$TARGET/lib/runtime/bin/java" -version
   echo "Linux app-image launcher and bundled java are present."
 else
   echo "Unrecognized app-image layout." >&2

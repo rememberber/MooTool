@@ -214,3 +214,22 @@
 }
 .mt-code-area .caret { -fx-stroke: -mt-accent; }
 .mt-code-area .selection { -fx-fill: -mt-accent-soft; }
+
+/* Native list and result surfaces must use readable product tokens, not Modena's
+   derived pale background on a dark workspace. */
+.list-view, .tree-view, .text-area .content {
+    -fx-control-inner-background: -mt-surface;
+    -fx-control-inner-background-alt: -mt-surface-soft;
+    -fx-background-color: -mt-surface;
+}
+.list-cell, .tree-cell {
+    -fx-background-color: -mt-surface;
+    -fx-text-fill: -mt-text;
+}
+.list-cell:filled:selected, .tree-cell:filled:selected {
+    -fx-background-color: -mt-accent-soft;
+    -fx-text-fill: -mt-text;
+}
+.text-area .text, .text-field .text {
+    -fx-fill: -mt-text;
+}

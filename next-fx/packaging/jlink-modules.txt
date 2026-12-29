@@ -15,6 +15,3 @@ jdk.crypto.cryptoki
 jdk.charsets
 jdk.localedata
 jdk.zipfs
-javafx.base
-javafx.graphics
-javafx.controls

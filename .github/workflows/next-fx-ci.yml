@@ -48,6 +48,16 @@ jobs:
       - name: Actual JavaFX GUI regression (Windows)
         if: runner.os == 'Windows'
         run: .\mvnw.cmd -B --no-transfer-progress -Pui-tests test
+      - name: Verify self-contained macOS app-image and isolated startup
+        if: runner.os == 'macOS'
+        run: |
+          ./scripts/package.sh --type app-image --reuse-built
+          python3 scripts/smoke-app-image.py 'dist/MooTool Next FX.app'
+      - name: Verify self-contained Linux app-image and isolated startup
+        if: runner.os == 'Linux'
+        run: |
+          ./scripts/package.sh --type app-image --reuse-built
+          xvfb-run -a python3 scripts/smoke-app-image.py 'dist/MooTool Next FX'
       - name: Runtime dependency bytes and build provenance
         shell: bash
         run: |

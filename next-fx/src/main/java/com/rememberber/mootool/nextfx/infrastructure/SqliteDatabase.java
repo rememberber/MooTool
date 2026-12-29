@@ -7,6 +7,12 @@ import com.rememberber.mootool.nextfx.app.ProductIdentity;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.LinkOption;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -33,6 +39,9 @@ public final class SqliteDatabase implements AutoCloseable {
     private final Thread writer;
     private volatile boolean running = true;
     private Connection connection;
+    private final Object connectionGuard = new Object();
+    private FileChannel lockChannel;
+    private FileLock instanceLock;
 
     public SqliteDatabase(AppPaths paths) {
         this.paths = Objects.requireNonNull(paths);
@@ -40,20 +49,36 @@ public final class SqliteDatabase implements AutoCloseable {
     }
 
     public synchronized void open() {
+        if (connection != null || !running) throw new IllegalStateException("Database is not available for opening");
         try {
+            validateProductMarker();
             Files.createDirectories(paths.dataRoot());
             Files.createDirectories(paths.configRoot());
             Files.createDirectories(paths.stateRoot());
-            writeProductMarker();
+            // Stable lock file is never unlinked, including on failure. A second process
+            // must lock the same inode and cannot access settings or database concurrently.
+            lockChannel = FileChannel.open(paths.lockFile(), StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+            try {
+                instanceLock = lockChannel.tryLock();
+            } catch (OverlappingFileLockException alreadyOpen) {
+                throw new IllegalStateException("This MooTool FX profile is already in use");
+            }
+            if (instanceLock == null) throw new IllegalStateException("This MooTool FX profile is already in use");
+            validateProductMarker();
             connection = DriverManager.getConnection("jdbc:sqlite:" + paths.databaseFile());
+            validateExistingSchema();
             try (Statement statement = connection.createStatement()) {
                 statement.execute("PRAGMA foreign_keys = ON");
                 statement.execute("PRAGMA journal_mode = WAL");
                 statement.execute("PRAGMA busy_timeout = 5000");
             }
             migrate();
+            writeProductMarker();
             writer.start();
-        } catch (SQLException | IOException exception) {
+        } catch (SQLException | IOException | RuntimeException exception) {
+            closeConnectionAndLock();
+            if (exception instanceof IllegalStateException state) throw state;
             throw new IllegalStateException("Unable to open SQLite database", exception);
         }
     }
@@ -63,16 +88,21 @@ public final class SqliteDatabase implements AutoCloseable {
     }
 
     public <T> T read(SqlWork<T> work) {
-        try {
-            return work.run(connection);
-        } catch (SQLException exception) {
-            throw new IllegalStateException(exception);
+        synchronized (connectionGuard) {
+            if (!running || connection == null) throw new IllegalStateException("Database is closed");
+            try {
+                return work.run(connection);
+            } catch (SQLException exception) {
+                throw new IllegalStateException(exception);
+            }
         }
     }
 
-    public <T> CompletableFuture<T> write(SqlWork<T> work) {
+    public synchronized <T> CompletableFuture<T> write(SqlWork<T> work) {
         WriteTask<T> task = new WriteTask<>(work);
-        if (!writes.offer(task)) {
+        if (!running || connection == null) {
+            task.future.completeExceptionally(new IllegalStateException("Database is closed"));
+        } else if (!writes.offer(task)) {
             task.future.completeExceptionally(new IllegalStateException("SQLite write queue is full"));
         }
         return task.future;
@@ -162,26 +192,54 @@ public final class SqliteDatabase implements AutoCloseable {
         return false;
     }
 
-    private void writeProductMarker() throws IOException {
-        Files.createDirectories(paths.dataRoot());
-        Path marker = paths.productMarker();
-        ObjectMapper mapper = new ObjectMapper();
-        if (Files.exists(marker)) {
-            String existingProductId;
-            try {
-                existingProductId = mapper.readTree(Files.readString(marker)).path("productId").asText("");
-            } catch (Exception exception) {
-                throw new IllegalStateException("Unable to read product marker: " + marker, exception);
-            }
-            if (!existingProductId.isBlank() && !ProductIdentity.PRODUCT_ID.equals(existingProductId)) {
-                throw new IllegalStateException("Data root belongs to another product: " + marker);
+    private void validateExistingSchema() throws SQLException {
+        try (Statement st = connection.createStatement();
+             ResultSet table = st.executeQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version'")) {
+            if (!table.next()) return;
+        }
+        try (Statement st = connection.createStatement();
+             ResultSet row = st.executeQuery("SELECT COALESCE(MAX(version),0) FROM schema_version")) {
+            if (row.next() && row.getInt(1) > SCHEMA_VERSION) {
+                throw new IllegalStateException("Data root has a newer, unsupported schema");
             }
         }
+    }
+
+    private void validateProductMarker() throws IOException {
+        Path marker = paths.productMarker();
+        if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) return;
+        if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) || Files.size(marker) > 4096) {
+            throw new IllegalStateException("Invalid product marker");
+        }
+        var node = new ObjectMapper().readTree(Files.readString(marker));
+        if (node == null || !ProductIdentity.PRODUCT_ID.equals(node.path("productId").asText(""))) {
+            throw new IllegalStateException("Data root belongs to another product: " + marker);
+        }
+        if (!paths.identity().profile().name().equalsIgnoreCase(node.path("profile").asText(""))) {
+            throw new IllegalStateException("Data root belongs to another profile");
+        }
+        if (!node.path("schema").isIntegralNumber() || node.path("schema").asInt() < 1 ||
+                node.path("schema").asInt() > SCHEMA_VERSION) {
+            throw new IllegalStateException("Data root has an unsupported schema");
+        }
+    }
+
+    private void writeProductMarker() throws IOException {
+        validateProductMarker();
+        ObjectMapper mapper = new ObjectMapper();
         ObjectNode node = mapper.createObjectNode();
         node.put("productId", ProductIdentity.PRODUCT_ID);
         node.put("schema", SCHEMA_VERSION);
-        node.put("profile", paths.identity().profile().name().toLowerCase());
-        Files.writeString(marker, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(node));
+        node.put("profile", paths.identity().profile().name().toLowerCase(java.util.Locale.ROOT));
+        node.put("appVersion", paths.identity().version());
+        Path marker = paths.productMarker();
+        Path scratch = Files.createTempFile(paths.dataRoot(), ".product-", ".tmp");
+        try {
+            Files.writeString(scratch, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(node));
+            Files.move(scratch, marker, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(scratch);
+        }
     }
 
     private void writeLoop() {
@@ -191,7 +249,9 @@ public final class SqliteDatabase implements AutoCloseable {
                 if (task == null) {
                     continue;
                 }
-                task.run(connection);
+                synchronized (connectionGuard) {
+                    task.run(connection);
+                }
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 return;
@@ -201,19 +261,38 @@ public final class SqliteDatabase implements AutoCloseable {
 
     @Override
     public void close() {
-        running = false;
-        writer.interrupt();
+        synchronized (this) {
+            running = false;
+        }
+        // Drain already accepted writes; never interrupt before the queue is empty.
         try {
-            writer.join(2_000);
+            writer.join(10_000);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while draining SQLite writes", exception);
         }
+        if (writer.isAlive()) {
+            // Keep the connection and lock rather than silently losing writes or allowing
+            // a second process to use the database while the worker remains active.
+            throw new IllegalStateException("Timed out draining SQLite writes");
+        }
+        synchronized (connectionGuard) {
+            closeConnectionAndLock();
+        }
+    }
+
+    private void closeConnectionAndLock() {
         if (connection != null) {
-            try {
-                connection.close();
-            } catch (SQLException ignored) {
-                // Closed on shutdown.
-            }
+            try { connection.close(); } catch (SQLException ignored) { }
+            connection = null;
+        }
+        if (instanceLock != null) {
+            try { instanceLock.release(); } catch (IOException ignored) { }
+            instanceLock = null;
+        }
+        if (lockChannel != null) {
+            try { lockChannel.close(); } catch (IOException ignored) { }
+            lockChannel = null;
         }
     }
 

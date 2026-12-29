@@ -91,13 +91,15 @@ public final class ProductIdentity {
     private static String readVersion() {
         Properties properties = new Properties();
         try (InputStream stream = ProductIdentity.class.getResourceAsStream("/version.properties")) {
-            if (stream != null) {
-                properties.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-            }
-        } catch (IOException ignored) {
-            // Fall back to the development version below.
+            if (stream == null) throw new IllegalStateException("Missing compiled product version");
+            properties.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        } catch (IOException failure) {
+            throw new IllegalStateException("Unable to read compiled product version", failure);
         }
-        String version = properties.getProperty("version", "0.1.0-SNAPSHOT").trim();
-        return version.isEmpty() ? "0.1.0-SNAPSHOT" : version;
+        String version = properties.getProperty("version", "").trim();
+        if (!version.matches("[0-9]+[.][0-9]+[.][0-9]+(?:-SNAPSHOT)?")) {
+            throw new IllegalStateException("Invalid compiled product version");
+        }
+        return version;
     }
 }
