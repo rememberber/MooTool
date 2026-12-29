@@ -6,100 +6,134 @@ import ImageIO
 import UniformTypeIdentifiers
 import MooToolNextCore
 
+/// Private local QR session. Old drafts are frozen by AppStore; opening the
+/// tool never regenerates, reads or exports any previous QR payload.
 struct QRTool: View {
-    @Bindable var draft: ToolDraft
+    @Bindable var draft:ToolDraft
     @Environment(\.appLanguage) private var language
-    @State private var image: NSImage?
-    @State private var png: Data?
-    private func loc(_ key: String) -> String { AppLocalization.string(key, language: language) }
-    private func locf(_ key: String, _ arguments: CVarArg...) -> String {
-        String(format: AppLocalization.string(key, language: language), arguments: arguments)
-    }
-    var body: some View {
-        ToolPage(tool: Catalog.tool("qrCode"), draft: draft) {
-            PrimaryButton(title: AppLocalization.string("tool.generateQr", language: language), symbol: "qrcode", action: generate)
-            Picker(loc("qr.correction"), selection: $draft.mode) { ForEach(["L", "M", "Q", "H"], id: \.self) { Text($0) } }.frame(width: 120)
-            Button(loc("qr.savePng")) { if let png { FilePanels.save(png, name: "qrcode.png") } }.disabled(png == nil)
-            Button(loc("qr.recognizeImage")) { FilePanels.open(types: [.image]) { recognize($0[0]) } }
-        } content: {
-            PersistedHSplit(toolID: "qrCode", defaultLeading: 360, minLeading: 260, maxLeading: 640) {
-                VStack(spacing: 12) {
-                    EditorPane(title: loc("tool.input"), text: $draft.input)
-                    if !draft.output.isEmpty { EditorPane(title: loc("qr.recognizeResult"), text: $draft.output, editable: false) }
-                }
-            } trailing: {
-                VStack(spacing: 18) {
-                    Spacer()
-                    if let image { Image(nsImage: image).interpolation(.none).resizable().scaledToFit().frame(maxWidth: 320, maxHeight: 320).padding(24).background(.white, in: RoundedRectangle(cornerRadius: 16)) }
-                    else { ContentUnavailableView(loc("qr.empty.title"), systemImage: "qrcode", description: Text(loc("qr.empty.description"))) }
-                    Spacer()
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    @State private var input=""
+    @State private var level="M"
+    @State private var result=""
+    @State private var feedback=""
+    @State private var prepared:Data?
+    @State private var busy=false
+    @State private var task:Task<Void,Never>?
+    @State private var token=UUID()
+    private func t(_ zh:String,_ en:String,_ ja:String)->String{switch language{case .zhCN:return zh;case .jaJP:return ja;default:return en}}
+    var body:some View{
+        VStack(spacing:0){
+            HStack{
+                Button(action:generate){Label(t("生成二维码","Generate","QR 生成"),systemImage:"qrcode")}.buttonStyle(.borderedProminent).disabled(busy||input.isEmpty).jsonAcceptanceControl("qr.generate")
+                Picker(t("纠错","Correction","誤り訂正"),selection:$level){ForEach(["L","M","Q","H"],id:\.self){Text($0)}}.frame(width:125).disabled(busy)
+                Spacer()
+                if busy{Button{task?.cancel()}label:{Label(t("取消","Cancel","取消"),systemImage:"xmark.circle")}}
+                Button(action:choose){Label(t("识别图片","Recognize image","画像を認識"),systemImage:"viewfinder")}.disabled(busy).jsonAcceptanceControl("qr.recognize")
+                Button(action:export){Label(t("另存 PNG","Save PNG","PNG を保存"),systemImage:"square.and.arrow.down")}.disabled(busy||prepared==nil).jsonAcceptanceControl("qr.export")
+            }.padding(12)
+            Divider()
+            if busy{ProgressView().controlSize(.small).padding(6)}
+            PersistedHSplit(toolID:"qrCode",defaultLeading:360,minLeading:230,maxLeading:640){
+                VStack(alignment:.leading,spacing:10){
+                    Text(t("本地内容","Local payload","ローカル内容")).font(.headline)
+                    Text(t("生成与识别仅在本机，不自动保存，不打开识别出的链接。","Generation and recognition stay on-device. No automatic storage or opening recognized links.","生成・認識はローカルのみ。自動保存やリンクを開く操作はありません。")).font(.caption).foregroundStyle(.secondary)
+                    EditorPane(title:t("输入","Input","入力"),text:$input).disabled(busy)
+                    HStack{
+                        Text("\(input.utf8.count) / 2953 B").font(.caption).foregroundStyle(.secondary)
+                        Spacer();Button(t("清除","Clear","消去")){input="";result="";prepared=nil;feedback=""}.disabled(busy)
+                    }
+                    EditorPane(title:t("识别文字","Recognized text","認識テキスト"),text:$result,editable:false)
+                    Button(t("复制识别结果","Copy result","コピー")){FilePanels.copy(result)}.disabled(result.isEmpty)
+                    if NativeMediaAcceptance.enabled && result==NativeMediaAcceptance.recognizedText{Color.clear.frame(width:1,height:1).jsonAcceptanceControl("qr.recognized")}
+                }.padding(12)
+            } trailing:{
+                VStack(spacing:12){
+                    if let prepared,let image=NSImage(data:prepared){
+                        Image(nsImage:image).interpolation(.none).resizable().scaledToFit().frame(maxWidth:380,maxHeight:380).padding(16).jsonAcceptanceControl("qr.prepared")
+                        Text(t("冻结 PNG · 修改输入后需重新生成","Prepared PNG · regenerate after edits","生成済み PNG・変更後に再生成")).font(.caption).foregroundStyle(.secondary)
+                    }else{ContentUnavailableView(t("尚未生成二维码","No QR generated","QR が未生成"),systemImage:"qrcode",description:Text(t("输入文字后手动生成，或选择本地图片识别。","Enter text and generate, or select a local image to recognize.","入力して生成、または画像を選んで認識します。")))}
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
-        }.onAppear { if draft.mode.isEmpty { draft.mode = "M" }; if !draft.input.isEmpty { generate() } }
+            if !feedback.isEmpty{Text(feedback).font(.caption).foregroundStyle(.secondary).padding(8).textSelection(.enabled)}
+        }.onReceive(NotificationCenter.default.publisher(for:.nativeMediaTestQR)){_ in if NativeMediaAcceptance.enabled{input=NativeMediaAcceptance.generatedText}}
+        .onChange(of:language){feedback=""}.onDisappear{token=UUID();task?.cancel();task=nil;busy=false;input="";result="";prepared=nil;feedback=""}
     }
-    private func generate() {
-        do {
-            let bytes = Data(draft.input.utf8)
-            guard !bytes.isEmpty, bytes.count <= 2953 else { throw ToolError(loc("qr.error.emptyOrCapacity")) }
-            let filter = CIFilter.qrCodeGenerator(); filter.message = bytes; filter.correctionLevel = draft.mode
-            guard let output = filter.outputImage else { throw ToolError(loc("qr.error.overCapacity")) }
-            let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-            guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { throw ToolError(loc("qr.error.generateFailed")) }
-            // Include the four-module quiet zone in the exported image, not only in the preview.
-            let size = cg.width + 64
-            guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ToolError(loc("qr.error.createImage")) }
-            context.setFillColor(NSColor.white.cgColor); context.fill(CGRect(x: 0, y: 0, width: size, height: size)); context.interpolationQuality = .none
-            context.draw(cg, in: CGRect(x: 32, y: 32, width: cg.width, height: cg.height))
-            let rendered = context.makeImage()!
-            png = NSBitmapImageRep(cgImage: rendered).representation(using: .png, properties: [:])
-            image = NSImage(cgImage: rendered, size: NSSize(width: size, height: size))
-            draft.error = nil
-            draft.status = locf("qr.status.bytes", bytes.count, draft.mode)
-        } catch { draft.error = error.localizedDescription; image = nil; png = nil }
-    }
-    private func recognize(_ url: URL) {
-        draft.busy = true; draft.error = nil
-        let lang = language
-        Task {
-            defer { draft.busy = false }
-            do {
-                let texts = try await Task.detached {
-                    let request = VNDetectBarcodesRequest(); request.symbologies = [.qr]
-                    try VNImageRequestHandler(url: url).perform([request])
-                    return (request.results ?? []).compactMap(\.payloadStringValue)
-                }.value
-                guard !texts.isEmpty else { throw ToolError(AppLocalization.string("qr.error.noBarcode", language: lang)) }
-                draft.output = texts.joined(separator: "\n\n")
-                draft.status = locf("qr.status.found", texts.count)
-            } catch { draft.error = error.localizedDescription }
+    private func generate(){
+        guard !busy else{return}
+        let text=input,correction=level,current=UUID();token=current;busy=true;feedback="";prepared=nil
+        task=Task{@MainActor in
+            defer{if token==current{busy=false;task=nil}}
+            let worker=Task.detached(priority:.userInitiated){try LocalMedia.generateQR(text,level:correction)}
+            do{let bytes=try await withTaskCancellationHandler{try await worker.value}onCancel:{worker.cancel()}
+                if token==current && !Task.isCancelled{prepared=bytes;feedback=t("已生成 PNG","PNG prepared","PNG 生成済み")}
+            }catch{if token==current{feedback=error.localizedDescription}}
         }
     }
+    private func choose(){if NativeMediaAcceptance.enabled{recognize(NativeMediaAcceptance.qrSource);return};FilePanels.open(types:[.image]){urls in if let url=urls.first{recognize(url)}}}
+    private func recognize(_ url:URL){
+        guard !busy else{return}
+        let current=UUID();token=current;busy=true;result="";feedback=""
+        task=Task{@MainActor in
+            defer{if token==current{busy=false;task=nil}}
+            let worker=Task.detached(priority:.userInitiated){try await PDFWorker.recognizeQR(LocalMedia.readSelected(url))}
+            do{let values=try await withTaskCancellationHandler{try await worker.value}onCancel:{worker.cancel()}
+                if token==current && !Task.isCancelled{result=values.joined(separator:"\n\n");feedback=t("识别完成","Recognition complete","認識完了")}
+            }catch{if token==current{feedback=error.localizedDescription}}
+        }
+    }
+    private func export(){
+        guard let frozen=prepared else{return}
+        if NativeMediaAcceptance.enabled{savePNG(frozen,to:NativeMediaAcceptance.qrOutput);return}
+        let panel=NSSavePanel();panel.allowedContentTypes=[.png];panel.nameFieldStringValue="MooTool-qr.png"
+        let current=token
+        panel.begin{response in guard response == .OK,let url=panel.url,current==token else{return};savePNG(frozen,to:url)}
+    }
+    private func savePNG(_ frozen:Data,to url:URL){
+        let current=token
+        Task{@MainActor in
+            do{try await Task.detached(priority:.utility){try LocalMedia.exportNew(frozen,to:url)}.value
+                if token==current{feedback=t("已另存 PNG","New PNG saved","PNG 保存済み")}
+            }catch{if token==current{feedback=error.localizedDescription}}
+        }
+    }
+
 }
 
 struct ColorTool: View {
     @Bindable var draft: ToolDraft
     @Environment(AppStore.self) private var store
     @Environment(\.appLanguage) private var language
-    @State private var color = Color(red: 0.31, green: 0.51, blue: 0.80)
+    @State private var color = Color(red: 79.0/255, green: 131.0/255, blue: 204.0/255)
+    @State private var committedColor=LocalColor(red:UInt8(79),green:UInt8(131),blue:UInt8(204))
     @State private var sampler: NSColorSampler?
     @State private var favoritesOpen = false
     private func loc(_ key: String) -> String { AppLocalization.string(key, language: language) }
     var body: some View {
         ToolPage(tool: Catalog.tool("colorBoard"), draft: draft) {
-            ColorPicker(AppLocalization.string("color.choose", language: language), selection: $color, supportsOpacity: false).frame(width: 160)
-            Button(AppLocalization.string("color.screenPick", language: language)) { let sampler = NSColorSampler(); self.sampler = sampler; sampler.show { if let value = $0 { color = Color(nsColor: value); update() }; self.sampler = nil } }
+            ColorPicker(AppLocalization.string("color.choose", language: language), selection: Binding(get:{color},set:{color=$0;update()}), supportsOpacity: false).frame(width: 160)
+            Button(AppLocalization.string("color.screenPick", language: language)) { pickColor() }.disabled(sampler != nil)
             TextField("#4F83CC", text: $draft.input).textFieldStyle(.roundedBorder).frame(width: 120).onSubmit(parse)
-            Button(AppLocalization.string("color.applyHex", language: language), action: parse)
+            Button(AppLocalization.string("color.applyHex", language: language), action: parse).jsonAcceptanceControl("color.apply")
             Button(AppLocalization.string("tool.favorites", language: language), systemImage: "star") { favoritesOpen = true }
         } content: {
             PersistedHSplit(toolID: "colorBoard", defaultLeading: 320, minLeading: 220, maxLeading: 560) {
                 RoundedRectangle(cornerRadius: 18).fill(color).overlay {
-                    VStack(spacing: 10) { Text(draft.input.uppercased()).font(.system(size: 34, weight: .medium, design: .monospaced)); Text(loc("color.preview.title")).font(.title3) }.foregroundStyle(contrastColor)
+                    VStack(spacing: 10) { Text(committedColor.hex).font(.system(size: 34, weight: .medium, design: .monospaced)).minimumScaleFactor(0.6); Text(loc("color.preview.title")).font(.title3) }.foregroundStyle(contrastColor)
                 }.padding(24)
             } trailing: {
                 EditorPane(title: AppLocalization.string("color.values", language: language), text: $draft.output, editable: false)
             }
-        }.onChange(of: color) { update() }.onAppear { if draft.input.isEmpty { update() } else { parse() } }
+        }.onChange(of:draft.externalColorRevision){_,_ in parse()}
+        .onAppear {
+            if draft.input.isEmpty { update() }
+            else if LocalColor(hex:draft.input) != nil {parse()}
+            else {
+                if let saved=LocalColor(hex:draft.option){let (r,g,b)=saved.normalized;committedColor=saved;color=Color(red:r,green:g,blue:b)}
+                parse()
+            }
+        }.onChange(of:language){_,_ in
+            let input=draft.input,error=draft.error;apply(committedColor);draft.input=input
+            if error != nil{draft.error=loc("color.hexInvalid")}
+        }
         .sheet(isPresented: $favoritesOpen) {
             ToolFavoritesSheet(kind: .color, currentValue: draft.input) { hex in
                 draft.input = hex
@@ -107,239 +141,424 @@ struct ColorTool: View {
             }.environment(store)
         }
     }
-    private var contrastColor: Color {
-        let c = NSColor(color).usingColorSpace(.sRGB) ?? .black
-        return c.redComponent * 0.299 + c.greenComponent * 0.587 + c.blueComponent * 0.114 > 0.6 ? .black : .white
+    private var contrastColor: Color {committedColor.prefersBlack ? .black:.white}
+    private func pickColor(){
+        guard sampler==nil else{return}
+        let revision=draft.operationRevision
+        let current=NSColorSampler();sampler=current
+        current.show{value in
+            // The sampler return is asynchronous; do not overwrite a newer edit.
+            let result=value?.usingColorSpace(.sRGB).flatMap{LocalColor(red:Double($0.redComponent),green:Double($0.greenComponent),blue:Double($0.blueComponent))}
+            Task{@MainActor in
+                defer{sampler=nil}
+                guard draft.operationRevision==revision,store.selected=="colorBoard",let result else{return}
+                let (r,g,b)=result.normalized;color=Color(red:r,green:g,blue:b);apply(result)
+            }
+        }
     }
     private func parse() {
-        let text = draft.input.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
-        guard text.count == 6, let value = UInt32(text, radix: 16) else {
-            draft.error = AppLocalization.string("color.hexInvalid", language: language)
+        guard let value=LocalColor(hex:draft.input) else {
+            draft.error=AppLocalization.string("color.hexInvalid",language:language)
             return
         }
-        color = Color(red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255); update()
+        let (r,g,b)=value.normalized;color=Color(red:r,green:g,blue:b);apply(value)
     }
     private func update() {
-        guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
-        let r = c.redComponent, g = c.greenComponent, b = c.blueComponent
-        let high = max(r, g, b), low = min(r, g, b), delta = high - low, light = (high + low) / 2
-        var hue = 0.0
-        if delta > 0 { hue = high == r ? ((g - b) / delta).truncatingRemainder(dividingBy: 6) : high == g ? (b - r) / delta + 2 : (r - g) / delta + 4; hue *= 60; if hue < 0 { hue += 360 } }
-        let saturation = delta == 0 ? 0 : delta / (1 - abs(2 * light - 1))
-        draft.input = String(format: "#%02X%02X%02X", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
-        let ri = Int((r * 255).rounded()), gi = Int((g * 255).rounded()), bi = Int((b * 255).rounded())
-        draft.output = "\(loc("color.label.hex"))  \(draft.input)\n\n\(loc("color.label.rgb"))  \(ri), \(gi), \(bi)\n\n"
-            + String(format: "\(loc("color.label.hsl"))  %.0f°, %.1f%%, %.1f%%\n\n\(loc("color.label.swiftUI"))\nColor(red: %.3f, green: %.3f, blue: %.3f)", hue, saturation * 100, light * 100, r, g, b)
-        draft.error = nil
+        guard let c=NSColor(color).usingColorSpace(.sRGB),
+              let value=LocalColor(red:Double(c.redComponent),green:Double(c.greenComponent),blue:Double(c.blueComponent)) else{return}
+        apply(value)
     }
+    private func apply(_ value:LocalColor){
+        committedColor=value
+        let (r,g,b)=value.normalized,(h,s,l)=value.hsl
+        draft.input=value.hex;draft.option=value.hex
+        let contrastTitle=language == .zhCN ? "预览文字对比度" : language == .jaJP ? "プレビュー文字のコントラスト" : "Preview text contrast"
+        draft.output="\(loc("color.label.hex"))  \(value.hex)\n\n\(loc("color.label.rgb"))  \(value.red), \(value.green), \(value.blue)\n\n"
+            + String(format:"\(loc("color.label.hsl"))  %.0f°, %.1f%%, %.1f%%\n\n\(contrastTitle)  %.2f:1\n\n\(loc("color.label.swiftUI"))\nColor(red: %.3f, green: %.3f, blue: %.3f)",h,s*100,l*100,value.bestContrast,r,g,b)
+        draft.error=nil
+    }
+
 }
 
-struct ImageTool: View {
-    @Bindable var draft: ToolDraft
-    @Environment(AppStore.self) private var store
+/// Local, private image conversion session. Selected files are read only when
+/// preparing, parsed by the independent bounded worker, and never overwritten.
+struct ImageTool:View{
+    @Bindable var draft:ToolDraft
     @Environment(\.appLanguage) private var language
-    private func loc(_ key: String) -> String { AppLocalization.string(key, language: language) }
-    @State private var original: CGImage?
-    @State private var preview: NSImage?
-    @State private var sourcePath = ""
-    @State private var width = ""
-    @State private var quality = 0.85
-    @State private var watermark = ""
-    var body: some View {
-        ToolPage(tool: Catalog.tool("image"), draft: draft) {
-            PrimaryButton(title: AppLocalization.string("tool.openImage", language: language), symbol: "folder") { FilePanels.open(types: [.image]) { load($0[0]) } }
-            Button(loc("image.screenshot")) {
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-                Task {
-                    defer { try? FileManager.default.removeItem(at: url) }
-                    do { _ = try await ProcessRunner.run(executable: "/usr/sbin/screencapture", arguments: ["-i", "-x", url.path], timeout: 120); if FileManager.default.fileExists(atPath: url.path) { load(url) } else { draft.error = loc("image.error.screenshotFailed") } } catch { draft.error = loc("image.error.screenshotFailed") }
-                }
-            }
-            Picker(loc("image.format"), selection: $draft.mode) { Text("PNG").tag("PNG"); Text("JPEG").tag("JPEG"); Text("TIFF").tag("TIFF") }.frame(width: 135)
-            TextField(loc("image.widthPlaceholder"), text: $width).textFieldStyle(.roundedBorder).frame(width: 90).onChange(of: width) { persistMedia() }
-            Button(loc("image.export"), action: export).disabled(original == nil)
-        } content: {
-            PersistedHSplit(toolID: "image", defaultLeading: 360, minLeading: 240, maxLeading: 720) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12).fill(.quaternary.opacity(0.3))
-                    if let preview { Image(nsImage: preview).resizable().scaledToFit().padding(24) }
-                    else { ContentUnavailableView(loc("image.empty.title"), systemImage: "photo.on.rectangle.angled", description: Text(loc("image.empty.description"))) }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).dropDestination(for: URL.self) { urls, _ in if let url = urls.first { load(url); return true }; return false }
-            } trailing: {
-                VStack(alignment: .leading, spacing: 14) {
-                    GroupBox(loc("image.exportGroup")) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text(loc("image.quality")).font(.caption)
-                                Slider(value: $quality, in: 0.1...1).disabled(draft.mode != "JPEG").onChange(of: quality) { persistMedia() }
-                                Text("\(Int(quality * 100))%").font(.caption).monospacedDigit().frame(width: 36, alignment: .trailing)
+    @Environment(AppStore.self) private var store
+    private struct Source:Identifiable,Sendable{
+        let id=UUID(),name:String
+        let url:URL?
+        let captured:Data?
+        init(url:URL){self.url=url;name=url.lastPathComponent;captured=nil}
+        init(data:Data){url=nil;name="Screenshot.png";captured=data}
+    }
+    private struct Output:Identifiable,Sendable{
+        let id:UUID,name:String,result:LocalMedia.Result
+    }
+    @State private var sources:[Source]=[]
+    @State private var outputs:[Output]=[]
+    @State private var failures:[UUID:String]=[:]
+    @State private var selected:UUID?
+    @State private var format=LocalMedia.Format.png
+    @State private var maxSide="2048"
+    @State private var quality=85.0
+    @State private var whiteMatte=false
+    @State private var watermark=""
+    @State private var feedback=""
+    @State private var ocrLanguage=LocalMedia.OCRLanguage.english
+    @State private var ocrText:String?
+    @State private var ocrFeedback=""
+    @State private var ocrSource:UUID?
+    @State private var ocrBusy=false
+    @State private var busy=false
+    @State private var progress=0
+    @State private var generation=UUID()
+    @State private var task:Task<Void,Never>?
+    private func t(_ zh:String,_ en:String,_ ja:String)->String{switch language{case .zhCN:return zh;case .jaJP:return ja;default:return en}}
+    var body:some View{
+        VStack(spacing:0){
+            HStack(spacing:8){
+                Button(action:choose){Label(t("添加图片","Add images","画像を追加"),systemImage:"folder")}.disabled(busy).jsonAcceptanceControl("image.choose")
+                Button(action:screenshot){Label(t("区域截图","Capture region","範囲を撮影"),systemImage:"viewfinder")}.disabled(busy || sources.count>=20)
+                Spacer()
+                if busy{Button{task?.cancel()}label:{Label(t("取消","Cancel","取消"),systemImage:"xmark.circle")}}
+                Button(action:prepare){Label(t("准备转换","Prepare","変換を準備"),systemImage:"wand.and.stars")}.buttonStyle(.borderedProminent).disabled(busy||sources.isEmpty).jsonAcceptanceControl("image.prepare")
+                Button(action:export){Label(t("另存结果","Save results","結果を保存"),systemImage:"square.and.arrow.down")}.disabled(busy||outputs.isEmpty).jsonAcceptanceControl("image.export")
+            }.padding(12)
+            Divider()
+            if busy && !ocrBusy{ProgressView(value:Double(progress),total:Double(max(1,sources.count))).controlSize(.small).padding(.horizontal,12).padding(.vertical,5)}
+            PersistedHSplit(toolID:"image",defaultLeading:310,minLeading:220,maxLeading:540){
+                VStack(alignment:.leading,spacing:10){
+                    HStack{Text(t("图片队列","Image queue","画像キュー")).font(.headline);Spacer();Text("\(sources.count) / 20").font(.caption).foregroundStyle(.secondary)}
+                    if sources.isEmpty{
+                        ContentUnavailableView(t("尚未选择图片","No images selected","画像が未選択"),systemImage:"photo.on.rectangle.angled",description:Text(t("添加本地图片，或明确选择屏幕区域。","Choose local images or explicitly capture a region.","ローカル画像または範囲撮影を選択。")))
+                    }else{
+                        List(selection:$selected){
+                            ForEach(sources){source in
+                                HStack{
+                                    Image(systemName:failures[source.id] != nil ? "exclamationmark.circle" : outputs.contains(where:{$0.id==source.id}) ? "checkmark.circle" : "photo").foregroundStyle(failures[source.id] != nil ? Color.orange:Color.secondary)
+                                    VStack(alignment:.leading,spacing:3){
+                                        Text(source.name).lineLimit(1)
+                                        if let output=outputs.first(where:{$0.id==source.id}){
+                                            Text("\(ByteCountFormatter.string(fromByteCount:Int64(output.result.originalBytes),countStyle:.file)) → \(ByteCountFormatter.string(fromByteCount:Int64(output.result.data.count),countStyle:.file))").font(.caption).foregroundStyle(.secondary)
+                                        }else if let error=failures[source.id]{Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
+                                    }
+                                    Spacer()
+                                    Button{sources.removeAll{$0.id==source.id};outputs.removeAll{$0.id==source.id};failures[source.id]=nil;if selected==source.id{selected=sources.first?.id}}label:{Image(systemName:"xmark.circle")}.buttonStyle(.borderless).disabled(busy)
+                                }.tag(source.id)
                             }
-                            TextField(loc("image.watermarkPlaceholder"), text: $watermark).textFieldStyle(.roundedBorder).onChange(of: watermark) { persistMedia() }
-                        }.padding(4)
+                        }.listStyle(.inset(alternatesRowBackgrounds:false))
                     }
-                    if !draft.status.isEmpty {
-                        Text(draft.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    }
-                    Spacer(minLength: 0)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.vertical, 4)
+                    Text(t("仅本地 · 单份 32 MiB / 24 MP · 批量输入及结果各 128 MiB","Local only · 32 MiB / 24 MP each · 128 MiB batch input and output","ローカルのみ · 1件32 MiB / 24 MP · 入出力各128 MiB")).font(.caption).foregroundStyle(.secondary)
+                }.padding(12)
+            } trailing:{
+                ScrollView{
+                    VStack(alignment:.leading,spacing:14){
+                        GroupBox(t("转换参数","Conversion settings","変換設定")){
+                            VStack(alignment:.leading,spacing:10){
+                                Picker(t("格式","Format","形式"),selection:$format){ForEach(LocalMedia.Format.allCases,id:\.self){Text($0.rawValue.uppercased()).tag($0)}}.pickerStyle(.segmented)
+                                HStack{Text(t("最长边上限","Maximum edge","最大辺"));TextField("2048",text:$maxSide).textFieldStyle(.roundedBorder).frame(width:72);Text("px").foregroundStyle(.secondary);Spacer()}
+                                if format == .jpeg{
+                                    HStack{Text(t("质量","Quality","品質"));Slider(value:$quality,in:1...100,step:1);Text("\(Int(quality))%").monospacedDigit()}
+                                    Toggle(t("透明区域使用白底","Use white background for alpha","透明部分を白背景にする"),isOn:$whiteMatte)
+                                }
+                                TextField(t("可选水印","Optional watermark","透かし（任意）"),text:$watermark).textFieldStyle(.roundedBorder).help(t("文字水印最多 256 字节","Text watermark, maximum 256 bytes","文字透かしは最大256バイト"))
+                            }.padding(6).disabled(busy)
+                        }
+                        GroupBox(t("本地文字识别","Local text recognition","ローカル文字認識")){
+                            VStack(alignment:.leading,spacing:8){
+                                Text(t("识别队列中选中的原始图片。系统 Vision 本地处理；首次识别可能需要一些时间，不自动保存结果。","Recognize text in the selected original image. Vision runs locally; initial recognition may take a moment. Results are never auto-saved.","選択した元画像を認識。Vision はローカル処理です。初回は時間がかかる場合があり、結果は自動保存しません。")).font(.caption).foregroundStyle(.secondary)
+                                Picker(t("识别语言","Recognition language","認識言語"),selection:$ocrLanguage){
+                                    Text("English").tag(LocalMedia.OCRLanguage.english)
+                                    Text("简体中文").tag(LocalMedia.OCRLanguage.simplifiedChinese)
+                                    Text("繁體中文").tag(LocalMedia.OCRLanguage.traditionalChinese)
+                                    Text("日本語").tag(LocalMedia.OCRLanguage.japanese)
+                                }.disabled(busy)
+                                Button(action:recognize){Label(t("识别选中图片","Recognize selected image","選択画像を認識"),systemImage:"text.viewfinder")}.disabled(busy || selected==nil).jsonAcceptanceControl("image.ocr")
+                                if ocrBusy{ProgressView().controlSize(.small)}
+                                if let text=ocrText,ocrSource==selected{
+                                    if text.isEmpty{Text(t("未识别到文字","No text recognized","文字を認識できませんでした")).foregroundStyle(.secondary).font(.caption)}
+                                    else{
+                                        CodeEditor(text:.constant(text),editable:false).frame(minHeight:100,idealHeight:140,maxHeight:180).jsonAcceptanceControl("image.ocr.result")
+                                        HStack{
+                                            Button(t("复制","Copy","コピー"),systemImage:"doc.on.doc"){FilePanels.copy(text)}
+                                            Button(t("另存文本","Save text","保存"),systemImage:"square.and.arrow.down"){FilePanels.saveText(text)}.help(t("另存识别文本","Save recognized text","認識テキストを保存"))
+                                        }.disabled(busy)
+                                    }
+                                }
+                                if !ocrFeedback.isEmpty{Text(ocrFeedback).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)}
+                            }.padding(6)
+                        }
+                        if let result=outputs.first(where:{$0.id==selected}) ?? outputs.first{
+                            GroupBox(t("已准备的结果","Prepared result","生成済み結果")){
+                                VStack(alignment:.leading,spacing:8){
+                                    Text(result.name).font(.headline).lineLimit(1)
+                                    Text("\(result.result.width) × \(result.result.height) px · \(result.result.format.rawValue.uppercased()) · \(ByteCountFormatter.string(fromByteCount:Int64(result.result.data.count),countStyle:.file))").font(.caption).foregroundStyle(.secondary)
+                                    if let cg=preview(result.result){Image(decorative:cg,scale:1).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:220).padding(8)}
+                                    Text(t("此结果已冻结。调整参数后需重新准备；原始图片不会修改。","This result is frozen. Re-prepare after editing settings; original files remain unchanged.","結果を固定済み。設定変更後は再準備。原本は変更しません。")).font(.caption).foregroundStyle(.secondary)
+                                }.padding(6)
+                            }
+                        }else{ContentUnavailableView(t("准备本地转换","Prepare local conversion","ローカル変換を準備"),systemImage:"photo.badge.checkmark",description:Text(t("选择格式和尺寸，准备后可查看结果，无覆盖另存。","Choose format and size, review prepared results, then save new copies.","形式とサイズを指定し、結果を確認して別名保存。"))).frame(minHeight:180)}
+                        if !feedback.isEmpty{Text(feedback).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).jsonAcceptanceControl("image.feedback")}
+                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
+                }
             }
-        }.onAppear {
-            if draft.mode.isEmpty { draft.mode = "PNG" }
-            restoreMedia()
+        }.dropDestination(for:URL.self){urls,_ in append(urls);return !busy}
+        .onChange(of:language){feedback="";ocrFeedback=""}
+        .onChange(of:selected){_,_ in clearOCR();if ocrBusy{task?.cancel()}}
+        .onChange(of:ocrLanguage){_,_ in clearOCR()}
+        .onAppear{consumeTrayCapture()}
+        .onChange(of:draft.imageCaptureRequest){_,_ in consumeTrayCapture()}
+        .onDisappear{generation=UUID();task?.cancel();task=nil;busy=false;sources=[];outputs=[];failures=[:];watermark="";feedback="";ocrBusy=false;clearOCR();draft.imageCaptureRequest=nil}
+    }
+    private func clearOCR(){ocrText=nil;ocrSource=nil;ocrFeedback=""}
+    private func recognize(){
+        guard !busy,let source=sources.first(where:{$0.id==selected}) else{return}
+        let token=UUID(),requested=ocrLanguage
+        generation=token;busy=true;ocrBusy=true;clearOCR();progress=0
+        task=Task{@MainActor in
+            defer{if generation==token{busy=false;ocrBusy=false;task=nil}}
+            do{
+                let reader=Task.detached(priority:.userInitiated){()->Data in
+                    if let captured=source.captured{return captured}
+                    guard let url=source.url else{throw ToolError("No selected source")}
+                    return try LocalMedia.readSelected(url)
+                }
+                let bytes=try await withTaskCancellationHandler{try await reader.value}onCancel:{reader.cancel()}
+                let text=try await PDFWorker.recognizeText(bytes,language:requested)
+                try Task.checkCancellation()
+                guard generation==token,selected==source.id,ocrLanguage==requested else{return}
+                ocrSource=source.id;ocrText=text
+            }catch{
+                guard generation==token,selected==source.id,ocrLanguage==requested else{return}
+                ocrFeedback=Task.isCancelled ? t("识别已取消","Recognition cancelled","認識を取消しました") : t("识别失败。请检查图片、语言支持及大小限制。","Recognition failed. Check the image, language availability and size limits.","認識に失敗しました。画像・対応言語・サイズ制限をご確認ください。")
+            }
         }
     }
-    private func restoreMedia() {
-        guard let media = draft.media else { return }
-        if !media.exportWidth.isEmpty { width = media.exportWidth }
-        quality = media.jpegQuality
-        watermark = media.watermark
-        if let path = media.filePaths.first, path != sourcePath, FileManager.default.fileExists(atPath: path) {
-            load(URL(fileURLWithPath: path), persist: false)
+    private func preview(_ r:LocalMedia.Result)->CGImage?{
+        guard let provider=CGDataProvider(data:r.previewRGBA as CFData)else{return nil}
+        return CGImage(width:r.previewWidth,height:r.previewHeight,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:r.previewWidth*4,space:CGColorSpace(name:CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue|CGBitmapInfo.byteOrder32Big.rawValue),provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent)
+    }
+    private func choose(){
+        if NativeMediaAcceptance.enabled{append(NativeMediaAcceptance.imageSources);return}
+        let token=generation
+        FilePanels.open(types:[.image],multiple:true){urls in if generation==token{append(urls)}}
+    }
+    private func append(_ urls:[URL]){
+        guard !busy else{return}
+        var seen=Set(sources.compactMap(\.url))
+        let new=urls.filter{$0.isFileURL && seen.insert($0).inserted}
+        guard sources.count+new.count<=20 else{feedback=t("最多 20 张图片","At most 20 images","最大20件");return}
+        sources+=new.map{Source(url:$0)};selected=selected ?? sources.first?.id
+    }
+    private func consumeTrayCapture(){
+        guard let request=draft.imageCaptureRequest else{return}
+        draft.imageCaptureRequest=nil
+        guard store.selected=="image",store.navigationRevision==request else{return}
+        if NativeMediaAcceptance.enabled{
+            // A marker-bound fixture exercises the routing without prompting
+            // system screenshot permissions or sampling the user's desktop.
+            append(NativeMediaAcceptance.imageSources);return
+        }
+        screenshot()
+    }
+    private func screenshot(){
+        guard !busy,sources.count<20,!sources.contains(where:{$0.captured != nil}) else{feedback=t("请先移除上一张截图","Remove the previous screenshot first","前のスクリーンショットを削除してください");return}
+        let token=UUID();generation=token;busy=true;feedback="";progress=0
+        task=Task{@MainActor in
+            defer{if generation==token{busy=false;task=nil}}
+            let directory=FileManager.default.temporaryDirectory.appendingPathComponent("MooTool-media-"+UUID().uuidString)
+            do{
+                try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+                defer{try? FileManager.default.removeItem(at:directory)}
+                let path=directory.appendingPathComponent("region.png")
+                _=try await ProcessRunner.run(executable:"/usr/sbin/screencapture",arguments:["-i","-x","-t","png",path.path],timeout:120,requireSuccess:true)
+                try Task.checkCancellation()
+                let reader=Task.detached{try LocalMedia.readSelected(path)}
+                let bytes=try await withTaskCancellationHandler{try await reader.value}onCancel:{reader.cancel()}
+                if generation==token && !Task.isCancelled{let source=Source(data:bytes);sources.append(source);selected=source.id;feedback=t("区域已选取，等待转换","Region selected; prepare conversion","範囲を選択済み")}
+            }catch{if generation==token{feedback=t("截图取消或权限不足","Capture cancelled or permission unavailable","取消または権限なし")}}
         }
     }
-    private func persistMedia() {
-        var state = draft.media ?? MediaWorkspaceState()
-        state.exportWidth = width
-        state.jpegQuality = quality
-        state.watermark = watermark
-        state.filePaths = sourcePath.isEmpty ? [] : [sourcePath]
-        draft.media = state
-        store.scheduleSave()
-    }
-    private func load(_ url: URL, persist: Bool = true) {
-        do {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                  let w = properties[kCGImagePropertyPixelWidth] as? Int, let h = properties[kCGImagePropertyPixelHeight] as? Int, Double(w) * Double(h) <= 80_000_000,
-                  let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw ToolError(loc("image.error.load")) }
-            original = cg; preview = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)); width = String(cg.width)
-            sourcePath = url.path
-            draft.status = "\(url.lastPathComponent) · \(cg.width) × \(cg.height) px"; draft.error = nil
-            if persist { persistMedia() }
-        } catch { draft.error = error.localizedDescription }
-    }
-    private func export() {
-        guard let original else { return }
-        do {
-            guard let w = Int(width), (1...16_384).contains(w) else { throw ToolError(loc("image.error.exportWidth")) }
-            let h = max(1, Int(Double(w) * Double(original.height) / Double(original.width)))
-            guard Double(w) * Double(h) <= 80_000_000 else { throw ToolError(loc("image.error.exportTooLarge")) }
-            guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ToolError(loc("image.error.canvas")) }
-            if draft.mode == "JPEG" { context.setFillColor(NSColor.white.cgColor); context.fill(CGRect(x: 0, y: 0, width: w, height: h)) }
-            context.interpolationQuality = .high; context.draw(original, in: CGRect(x: 0, y: 0, width: w, height: h))
-            if !watermark.isEmpty {
-                NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-                let font = NSFont.systemFont(ofSize: max(12, CGFloat(w) / 35), weight: .semibold)
-                let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.6); shadow.shadowBlurRadius = 3
-                (watermark as NSString).draw(at: NSPoint(x: CGFloat(w) * 0.035, y: CGFloat(h) * 0.04), withAttributes: [.font: font, .foregroundColor: NSColor.white, .shadow: shadow])
-                NSGraphicsContext.restoreGraphicsState()
+    private func prepare(){
+        guard !busy,!sources.isEmpty,let edge=Int(maxSide),(1...LocalMedia.maxSide).contains(edge),watermark.utf8.count<=256 else{feedback=t("检查尺寸与水印长度","Check maximum edge and watermark length","サイズと透かし長を確認");return}
+        let frozen=sources,request=PDFWorker.MediaRequest(format:format,maxDimension:edge,quality:Int(quality),whiteMatte:whiteMatte,watermark:watermark)
+        let token=UUID();generation=token;busy=true;outputs=[];failures=[:];progress=0;feedback=""
+        task=Task{@MainActor in
+            defer{if generation==token{busy=false;task=nil}}
+            var inputTotal=0,outputTotal=0
+            for source in frozen{
+                do{
+                    try Task.checkCancellation()
+                    let reader=Task.detached(priority:.userInitiated){()->Data in if let captured=source.captured{return captured};guard let url=source.url else{throw ToolError("No selected source")};return try LocalMedia.readSelected(url)}
+                    let bytes=try await withTaskCancellationHandler{try await reader.value}onCancel:{reader.cancel()}
+                    guard bytes.count<=128*1024*1024-inputTotal else{throw ToolError("Batch input limit (128 MiB) reached.")}
+                    inputTotal+=bytes.count
+                    let result=try await PDFWorker.transformMedia(bytes,request:request)
+                    try Task.checkCancellation()
+                    guard result.data.count<=128*1024*1024-outputTotal else{throw ToolError("Batch result limit (128 MiB) reached.")}
+                    guard generation==token else{return}
+                    outputTotal+=result.data.count;outputs.append(Output(id:source.id,name:source.name,result:result))
+                }catch is CancellationError{break}
+                catch{if generation==token{failures[source.id]=error.localizedDescription}}
+                if generation==token{progress+=1}
             }
-            guard let cg = context.makeImage(), let data = NSBitmapImageRep(cgImage: cg).representation(using: draft.mode == "JPEG" ? .jpeg : draft.mode == "TIFF" ? .tiff : .png, properties: [.compressionFactor: quality]) else { throw ToolError(loc("image.error.exportFailed")) }
-            FilePanels.save(data, name: "MooTool-image." + (draft.mode == "JPEG" ? "jpg" : draft.mode.lowercased()))
-        } catch { draft.error = error.localizedDescription }
+            if generation==token{feedback=Task.isCancelled ? t("已取消，保留完成结果","Cancelled; completed results kept","取消・完了結果は保持") : "\(outputs.count) / \(frozen.count) · "+t("准备完成","prepared","準備済み");selected=outputs.first?.id ?? selected}
+        }
+    }
+    private func export(){
+        guard !busy,!outputs.isEmpty else{return}
+        let frozen=outputs,token=generation
+        if NativeMediaAcceptance.enabled{exportBatch(frozen,folder:NativeMediaAcceptance.imageFolder);return}
+        let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false;panel.allowsMultipleSelection=false
+        panel.begin{response in
+            guard response == .OK,let folder=panel.url,generation==token else{return}
+            exportBatch(frozen,folder:folder)
+        }
+    }
+    private func exportBatch(_ frozen:[Output],folder:URL){
+            let token=generation
+            busy=true;progress=0
+            task=Task{@MainActor in
+                defer{if generation==token{busy=false;task=nil}}
+                var saved=0,failed=0
+                for (i,item) in frozen.enumerated(){
+                    if Task.isCancelled{break}
+                    let stem=String(item.name.split(separator:".").dropLast().joined(separator:".").prefix(80)).map{($0.isLetter||$0.isNumber||$0=="-"||$0=="_") ? $0:"-"}
+                    let name=String(format:"MooTool-%02d-",i+1)+String(stem)+"."+item.result.format.extensionName
+                    let path=folder.appendingPathComponent(name)
+                    do{try await Task.detached(priority:.utility){try LocalMedia.exportNew(item.result.data,to:path)}.value;saved+=1}catch{failed+=1}
+                    if generation==token{progress+=1}
+                }
+                if generation==token{feedback="\(saved) "+t("份已保存","saved","件保存")+" · \(failed) "+t("失败","failed","失敗")+" · \(frozen.count-saved-failed) "+t("未处理","not processed","未処理")}
+            }
     }
 }
 
-struct NativePDFView: NSViewRepresentable {
-    let document: PDFDocument?
-    func makeNSView(context: Context) -> PDFView { let view = PDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous; return view }
-    func updateNSView(_ view: PDFView, context: Context) { if view.document !== document { view.document = document } }
-}
-struct PDFTool: View {
+/// Organize selected plain PDFs through the isolated PDF worker. The main
+/// process receives already validated data, text and bounded raw RGBA pixels.
+struct PDFOrganizationPanel: View {
     @Bindable var draft: ToolDraft
-    @Environment(AppStore.self) private var store
     @Environment(\.appLanguage) private var language
-    private func loc(_ key: String) -> String { AppLocalization.string(key, language: language) }
-    private func locf(_ key: String, _ arguments: CVarArg...) -> String {
-        String(format: AppLocalization.string(key, language: language), arguments: arguments)
+    @State private var sources:[Source]=[]
+    @State private var prepared:LocalPDFCompression.Organization?
+    @State private var task:Task<Void,Never>?
+    @State private var busy=false
+    @State private var generation=UUID()
+    @State private var feedback=""
+    @State private var showText=false
+    private struct Source:Identifiable,Sendable {
+        let id=UUID()
+        let url:URL
+        var pages=""
     }
-    @State private var files: [URL] = []
-    @State private var documents: [PDFDocument] = []
-    @State private var combined: PDFDocument?
-    @State private var showText = false
-    var body: some View {
-        ToolPage(tool: Catalog.tool("pdf"), draft: draft) {
-            PrimaryButton(title: AppLocalization.string("tool.addPdf", language: language), symbol: "plus") { FilePanels.open(types: [.pdf], multiple: true) { load($0) } }
-            TextField(loc("pdf.pagesPlaceholder"), text: $draft.option).textFieldStyle(.roundedBorder).frame(minWidth: 180, maxWidth: 270)
-            Button(loc("pdf.export"), action: export).disabled(combined == nil)
-            Button(showText ? loc("pdf.preview") : loc("pdf.extractText")) {
-                draft.output = combined?.string ?? ""
-                showText.toggle()
-                persistMedia()
-            }.disabled(combined == nil)
-        } content: {
-            PersistedHSplit(toolID: "pdf", defaultLeading: 200, minLeading: 160, maxLeading: 320) {
-                VStack(alignment: .leading) {
-                    Text(loc("pdf.mergeOrder")).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
-                    List(Array(files.enumerated()), id: \.offset) { index, url in
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(url.lastPathComponent).font(.caption).lineLimit(2)
-                            HStack { Text(locf("pdf.pageCount", documents[index].pageCount)).foregroundStyle(.secondary); Spacer()
-                                Button { if index > 0 { files.swapAt(index, index - 1); documents.swapAt(index, index - 1); rebuild() } } label: { Image(systemName: "arrow.up") }.disabled(index == 0)
-                                Button { files.remove(at: index); documents.remove(at: index); rebuild() } label: { Image(systemName: "xmark") }
-                            }.font(.caption).buttonStyle(.borderless)
-                        }.padding(.vertical, 6)
-                    }.listStyle(.inset)
+    private func t(_ zh:String,_ en:String,_ ja:String)->String{
+        switch language {case .zhCN:return zh;case .jaJP:return ja;default:return en}
+    }
+    var body:some View{
+        VStack(spacing:0){
+            HStack{
+                Button(action:select){Label(t("添加 PDF","Add PDFs","PDF を追加"),systemImage:"plus")}.disabled(busy).jsonAcceptanceControl("pdf.organize.choose")
+                if busy {Button{task?.cancel()}label:{Label(t("取消","Cancel","キャンセル"),systemImage:"xmark.circle")}}
+                else {Button(action:prepare){Label(t("准备整理","Prepare","整理準備"),systemImage:"doc.on.doc")}.buttonStyle(.borderedProminent).disabled(sources.isEmpty).jsonAcceptanceControl("pdf.organize.prepare")}
+                Spacer()
+                Button(action:export){Label(t("另存","Save as","別名で保存"),systemImage:"square.and.arrow.down")}.disabled(busy||prepared==nil).jsonAcceptanceControl("pdf.organize.export")
+            }.padding(10)
+            if busy{ProgressView().controlSize(.small).padding(6)}
+            if !feedback.isEmpty{Text(feedback).font(.caption).foregroundStyle(.secondary).padding(6).textSelection(.enabled)}
+            Divider()
+            PersistedHSplit(toolID:"pdf",defaultLeading:250,minLeading:190,maxLeading:350){
+                ScrollView{
+                    VStack(alignment:.leading,spacing:10){
+                        Text(t("文件及页码顺序","File and page order","ファイル・ページ順序")).font(.headline)
+                        Text(t("留空代表全部；例如 3,1-2 或 5-3。复杂结构将拒绝，文档级元数据不转移。","Blank means all; e.g. 3,1-2 or 5-3. Complex structures are rejected; document metadata is not transferred.","空欄は全ページ。例: 3,1-2・5-3。複雑な構造は拒否し文書メタデータを引き継ぎません。")).font(.caption).foregroundStyle(.secondary)
+                        ForEach($sources){$source in
+                            let index=sources.firstIndex(where:{$0.id==source.id}) ?? 0
+                            VStack(alignment:.leading,spacing:5){
+                                Text("\(index+1). "+source.url.lastPathComponent).lineLimit(2).font(.callout)
+                                TextField(t("页码","Pages","ページ"),text:$source.pages).textFieldStyle(.roundedBorder)
+                                HStack{
+                                    Button{sources.swapAt(index,index-1);prepared=nil}label:{Image(systemName:"arrow.up")}.disabled(index==0)
+                                    Button{sources.swapAt(index,index+1);prepared=nil}label:{Image(systemName:"arrow.down")}.disabled(index+1==sources.count)
+                                    Spacer()
+                                    Button{sources.remove(at:index);prepared=nil}label:{Image(systemName:"minus.circle")}
+                                }.buttonStyle(.borderless)
+                            }.padding(8).background(.quaternary.opacity(0.4),in:RoundedRectangle(cornerRadius:8))
+                        }
+                    }.padding(12).disabled(busy)
                 }
-            } trailing: {
-                Group {
-                    if showText { EditorPane(title: loc("pdf.textTitle"), text: $draft.output, editable: false) }
-                    else { NativePDFView(document: combined).overlay { if combined == nil { ContentUnavailableView(loc("pdf.empty.title"), systemImage: "doc.richtext", description: Text(loc("pdf.empty.description"))) } } }
-                }.frame(minWidth: 300)
-            }.dropDestination(for: URL.self) { urls, _ in appendURLs(urls, persist: true); return true }
-        }.onAppear { restoreMedia() }
-    }
-    private func restoreMedia() {
-        guard let media = draft.media else { return }
-        showText = media.pdfShowText
-        let paths = media.filePaths.filter { FileManager.default.fileExists(atPath: $0) }
-        guard !paths.isEmpty, files.isEmpty else { return }
-        appendURLs(paths.map { URL(fileURLWithPath: $0) }, persist: false)
-    }
-    private func persistMedia() {
-        var state = draft.media ?? MediaWorkspaceState()
-        state.filePaths = files.map(\.path)
-        state.pdfShowText = showText
-        draft.media = state
-        store.scheduleSave()
-    }
-    private func load(_ urls: [URL]) {
-        appendURLs(urls, persist: true)
-    }
-    private func appendURLs(_ urls: [URL], persist: Bool) {
-        do {
-            var loaded: [PDFDocument] = []
-            for url in urls {
-                guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else { throw ToolError(String(format: loc("pdf.error.load"), url.lastPathComponent)) }; loaded.append(document)
+            } trailing:{
+                if let prepared{
+                    VStack(spacing:0){
+                        HStack{
+                            Text("\(prepared.pages) p · "+String(format:"%.2f MB",Double(prepared.data.count)/1e6)).monospacedDigit().jsonAcceptanceControl("pdf.organize.ready")
+                            Spacer()
+                            Picker("",selection:$showText){
+                                Text(t("首页预览","First page","先頭ページ")).tag(false)
+                                Text(t("提取文字","Extracted text","抽出テキスト")).tag(true)
+                            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                        }.padding(10)
+                        Text(t("参数修改后重新生成；另存的是已准备结果。","Re-prepare after edits; export saves the prepared result.","編集後は再生成。保存は生成済み結果です。")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,10)
+                        Divider()
+                        if showText{ScrollView{Text(prepared.text.isEmpty ? t("没有可提取文字","No selectable text","抽出可能なテキストなし") : prepared.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(12)}}
+                        else if let image=preview(prepared){Image(decorative:image,scale:1).resizable().scaledToFit().padding(20).frame(maxWidth:.infinity,maxHeight:.infinity)}
+                    }
+                }else{ContentUnavailableView(t("准备 PDF 整理","Prepare PDF organization","PDF 整理を準備"),systemImage:"doc.on.doc",description:Text(t("选择文件、确认页码和顺序，再在独立本地进程中生成。","Choose files and order, then generate in the isolated local worker.","ファイル・順序を選び、独立したローカルプロセスで生成します。")))}
             }
-            files += urls; documents += loaded; rebuild(); draft.error = nil
-            if persist { persistMedia() }
-        } catch { draft.error = error.localizedDescription }
+        }.dropDestination(for:URL.self){urls,_ in append(urls);return !busy}
+        .onDisappear{generation=UUID();task?.cancel();task=nil;busy=false;prepared=nil;sources=[]}
     }
-    private func rebuild() {
-        guard !documents.isEmpty else { combined = nil; persistMedia(); return }
-        let merged = PDFDocument()
-        for document in documents { for index in 0..<document.pageCount { if let page = document.page(at: index)?.copy() as? PDFPage { merged.insert(page, at: merged.pageCount) } } }
-        combined = merged; draft.status = locf("pdf.status.summary", documents.count, merged.pageCount)
-        persistMedia()
+    private func preview(_ result:LocalPDFCompression.Organization)->CGImage?{
+        guard let provider=CGDataProvider(data:result.previewRGBA as CFData)else{return nil}
+        return CGImage(width:result.previewWidth,height:result.previewHeight,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:result.previewWidth*4,
+          space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent)
     }
-    private func export() {
-        guard let combined else { return }
-        do {
-            let result = PDFDocument()
-            for index in try pageIndices(draft.option, count: combined.pageCount) { if let page = combined.page(at: index)?.copy() as? PDFPage { result.insert(page, at: result.pageCount) } }
-            guard let data = result.dataRepresentation() else { throw ToolError(loc("pdf.error.exportFailed")) }; FilePanels.save(data, name: "MooTool-document.pdf")
-        } catch { draft.error = error.localizedDescription }
+    private func select(){if NativePDFAcceptance.enabled {append(NativePDFAcceptance.sources)} else {FilePanels.open(types:[.pdf],multiple:true){append($0)}}}
+    private func append(_ urls:[URL]){
+        guard !busy,!urls.isEmpty else{return}
+        let existing=Set(sources.map(\.url))
+        let new=urls.filter{!existing.contains($0)}
+        guard sources.count+new.count<=20 else{feedback=t("最多 20 份","At most 20 documents","最大20件");return}
+        sources+=new.map{Source(url:$0)};prepared=nil;feedback=""
     }
-    private func pageIndices(_ text: String, count: Int) throws -> [Int] {
-        if text.trimmingCharacters(in: .whitespaces).isEmpty { return Array(0..<count) }
-        var result: [Int] = []
-        for part in text.split(separator: ",", omittingEmptySubsequences: false) {
-            let bounds = part.trimmingCharacters(in: .whitespaces).split(separator: "-", omittingEmptySubsequences: false)
-            guard (1...2).contains(bounds.count), let start = Int(bounds[0]), let end = Int(bounds.last!), start > 0, end >= start, end <= count else {
-                throw ToolError(locf("pdf.error.pageRange", count))
-            }
-            result += (start...end).map { $0 - 1 }
+    private func prepare(){
+        guard !busy,!sources.isEmpty else{return}
+        let frozen=sources,token=UUID();generation=token;busy=true;prepared=nil;feedback=""
+        task=Task{@MainActor in
+            defer{if generation==token{busy=false;task=nil}}
+            do{
+                let reader=Task.detached(priority:.userInitiated){()->(Data,[LocalPDFCompression.PageSelection]) in
+                    var body=Data(),selections:[LocalPDFCompression.PageSelection]=[]
+                    for source in frozen{
+                        try Task.checkCancellation()
+                        let bytes=try LocalPDFCompression.readSelected(source.url)
+                        guard bytes.count<=LocalPDFCompression.maxSourceBytes-body.count,source.pages.utf8.count<=120 else{throw ToolError("Source total or range exceeds limit.")}
+                        selections.append(.init(bytes:bytes.count,range:source.pages));body.append(bytes)
+                    }
+                    return (body,selections)
+                }
+                let (body,selections)=try await withTaskCancellationHandler{try await reader.value}onCancel:{reader.cancel()}
+                try Task.checkCancellation()
+                let result=try await PDFWorker.organize(body,selections:selections)
+                guard generation==token,!Task.isCancelled else{return}
+                prepared=result;showText=false
+            }catch is CancellationError{if generation==token{feedback=t("已取消","Cancelled","キャンセルしました")}}
+            catch{if generation==token{feedback=error.localizedDescription}}
         }
-        return result
+    }
+    private func export(){
+        guard let frozen=prepared else{return}
+        if NativePDFAcceptance.enabled {exportPrepared(frozen,to:NativePDFAcceptance.organized);return}
+        let panel=NSSavePanel();panel.allowedContentTypes=[.pdf];panel.nameFieldStringValue="MooTool-organized.pdf"
+        panel.begin{response in guard response == .OK,let url=panel.url else{return};exportPrepared(frozen,to:url)}
+    }
+    private func exportPrepared(_ frozen:LocalPDFCompression.Organization,to url:URL){
+        let token=generation
+        Task{@MainActor in
+            do{try await Task.detached(priority:.utility){try LocalPDFCompression.exportNew(frozen.data,to:url)}.value
+                if generation==token{feedback=t("已保存新文件","New file saved","新しいファイルを保存しました")}
+            }catch{if generation==token{feedback=error.localizedDescription}}
+        }
     }
 }

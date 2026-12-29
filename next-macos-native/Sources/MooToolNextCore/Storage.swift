@@ -45,7 +45,9 @@ public struct HistoryRecord: Codable, Identifiable, Equatable {
     public var date = Date()
     public var draft: DraftRecord
     public var favorite = false
-    public init(toolID: String, draft: DraftRecord) { self.toolID = toolID; self.draft = draft }
+    // Only an intentional explicit save may leave a private session. Old files omit this field.
+    public var explicitPrivateSave: Bool?
+    public init(toolID: String, draft: DraftRecord, explicitPrivateSave: Bool? = nil) { self.toolID = toolID; self.draft = draft; self.explicitPrivateSave = explicitPrivateSave }
 }
 public struct WorkspaceSnapshot: Codable, Equatable {
     public var product = Product.id

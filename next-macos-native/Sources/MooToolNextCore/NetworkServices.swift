@@ -248,6 +248,12 @@ public enum ProcessRunner {
         FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
         let handle = try FileHandle(forWritingTo: file)
         defer { try? handle.close() }
+        // URL resource values may cache size during the same run. Check the
+        // opened output descriptor directly, including immediately after exit.
+        func outputSize()->Int64{
+            var info=stat()
+            return fstat(handle.fileDescriptor,&info)==0 ? info.st_size : Int64.max
+        }
         var attributes: posix_spawnattr_t?
         var actions: posix_spawn_file_actions_t?
         posix_spawnattr_init(&attributes); posix_spawn_file_actions_init(&actions)
@@ -282,7 +288,7 @@ public enum ProcessRunner {
             if result < 0 && errno != EINTR { throw ToolError(AppLocalization.string("process.error.waitFailed", language: language)) }
             if cancellation.cancelled { wasCancelled = true; stopReason = "Cancelled." }
             else if ProcessInfo.processInfo.systemUptime > deadline { stopReason = String(format: AppLocalization.string("process.error.timeout", language: language), timeout) }
-            if (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 > 2 * 1024 * 1024 {
+            if outputSize() > 2 * 1024 * 1024 {
                 stopReason = AppLocalization.string("process.error.outputTooLarge", language: language)
             }
             if stopReason != nil {
@@ -295,6 +301,14 @@ public enum ProcessRunner {
             Thread.sleep(forTimeInterval: 0.025)
         }
         if wasCancelled || cancellation.cancelled { throw CancellationError() }
+        // A fast writer may exit before the periodic polling loop observes
+        // the size; never return a silently truncated successful response.
+        if outputSize() > 2*1024*1024 {
+            throw ToolError(AppLocalization.string("process.error.outputTooLarge",language:language))
+        }
+        if ProcessInfo.processInfo.systemUptime > deadline && stopReason == nil {
+            throw ToolError(String(format:AppLocalization.string("process.error.timeout",language:language),timeout))
+        }
         let exitStatus = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
         let reader = try FileHandle(forReadingFrom: file); defer { try? reader.close() }
         let data = try reader.read(upToCount: 2 * 1024 * 1024) ?? Data()

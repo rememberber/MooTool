@@ -10,6 +10,7 @@ extension Notification.Name {
 final class MenuBarTray {
     private var statusItem: NSStatusItem?
     private weak var store: AppStore?
+    private var colorSampler:NSColorSampler?
 
     func attach(store: AppStore) {
         self.store = store
@@ -82,40 +83,33 @@ final class MenuBarTray {
     }
 
     @objc private func pickColor() {
+        guard colorSampler==nil,let store else{return}
         activateMain()
-        store?.select("colorBoard")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            guard self?.store != nil else { return }
-            NSColorSampler().show { color in
-                guard let color, let store = self?.store else { return }
-                let draft = store.draft("colorBoard")
-                guard let rgb = color.usingColorSpace(.sRGB) else { return }
-                draft.input = String(format: "#%02X%02X%02X", Int(rgb.redComponent * 255), Int(rgb.greenComponent * 255), Int(rgb.blueComponent * 255))
-                let language = AppLocalization.preferredLanguage()
-                draft.status = AppLocalization.string("tray.status.pickedColor", language: language)
-                draft.error = nil
+        store.select("colorBoard")
+        let draft=store.draft("colorBoard"),navigation=store.navigationRevision,revision=draft.operationRevision
+        let sampler=NSColorSampler();colorSampler=sampler
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.25){[weak self] in
+            guard let self,let store=self.store,store.selected=="colorBoard",store.navigationRevision==navigation,draft.operationRevision==revision else{self?.colorSampler=nil;return}
+            sampler.show{color in
+                let result=color?.usingColorSpace(.sRGB).flatMap{LocalColor(red:Double($0.redComponent),green:Double($0.greenComponent),blue:Double($0.blueComponent))}
+                Task{@MainActor [weak self] in
+                    guard let self else{return};defer{self.colorSampler=nil}
+                    guard let store=self.store,store.selected=="colorBoard",store.navigationRevision==navigation,draft.operationRevision==revision,let result else{return}
+                    draft.acceptPickedColor(result)
+                    draft.status=AppLocalization.string("tray.status.pickedColor",language:AppLocalization.preferredLanguage())
+                    draft.error=nil
+                }
             }
         }
     }
 
     @objc private func captureScreenshot() {
-        activateMain()
-        store?.select("image")
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mootool-tray-capture-\(UUID().uuidString).png")
-        Task { @MainActor [weak self] in
-            do {
-                _ = try await ProcessRunner.run(executable: "/usr/sbin/screencapture", arguments: ["-i", "-x", url.path], timeout: 120)
-                guard FileManager.default.fileExists(atPath: url.path), let store = self?.store else { return }
-                let draft = store.draft("image")
-                draft.media = draft.media ?? MediaWorkspaceState()
-                draft.media?.filePaths = [url.path]
-                let language = AppLocalization.preferredLanguage()
-                draft.status = AppLocalization.string("tray.status.importedScreenshot", language: language)
-                draft.error = nil
-            } catch {
-                self?.store?.draft("image").error = error.localizedDescription
-            }
-        }
+        guard let store else{return}
+        activateMain();store.select("image")
+        // Route the explicit tray action to exactly the same private,
+        // cancellable region capture as the media tool. No persisted file path
+        // or orphan temp capture is produced by the tray itself.
+        store.draft("image").imageCaptureRequest=store.navigationRevision
     }
 
     @objc private func openTranslation() {

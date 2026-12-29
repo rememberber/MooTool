@@ -36,8 +36,14 @@ func XCTUnwrap<T>(_ value: @autoclosure () throws -> T?, file: StaticString = #f
     }
     return result
 }
-func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
-    do { _ = try expression(); XCTFail("Expected an error. \(message)", file: file, line: line) } catch {}
+func XCTAssertGreaterThanOrEqual<T:Comparable>(_ lhs:@autoclosure () throws -> T,_ rhs:@autoclosure () throws -> T,_ message:String="",file:StaticString=#filePath,line:UInt=#line){
+    do{if try lhs()<rhs(){XCTFail(message.isEmpty ? "Expected greater than or equal":message,file:file,line:line)}}catch{XCTFail("\(error)",file:file,line:line)}
+}
+func XCTAssertLessThan<T:Comparable>(_ lhs:@autoclosure () throws -> T,_ rhs:@autoclosure () throws -> T,_ message:String="",file:StaticString=#filePath,line:UInt=#line){
+    do{if try !(lhs()<rhs()){XCTFail(message.isEmpty ? "Expected less than":message,file:file,line:line)}}catch{XCTFail("\(error)",file:file,line:line)}
+}
+func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ message: String = "", file: StaticString = #filePath, line: UInt = #line, _ errorHandler:(Error)->Void={_ in}) {
+    do { _ = try expression(); XCTFail("Expected an error. \(message)", file: file, line: line) } catch {errorHandler(error)}
 }
 
 @main struct StandaloneTests {
@@ -76,6 +82,12 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
             ("JSON structure", suite.testJSONStructureTypesPathsAndLimits),
             ("JSON formatting options", suite.testJSONFormattingOptionsPreserveStringContent),
             ("Encodings", suite.testEncodingRoundTrips),
+            ("URL-safe Base64", suite.testURLSafeBase64CanonicalRoundtrip),
+            ("Exact radix and expression bounds", suite.testExactLargeRadixAndExpressionBounds),
+            ("DST transition safety", suite.testTimeConversionTransitionSafety),
+            ("Cron dialect and DST", suite.testCronDialectDSTAndSparseSchedule),
+            ("Binary file digest", suite.testBinaryFileDigestAndSafeBoundedRead),
+            ("sRGB HEX and contrast", suite.testLocalColorStrictHexAndContrast),
             ("Network diagnostics", suite.testNetworkDiagnosticsParsing),
             ("Hardware allowlist and translation identity", suite.testHardwareAllowlistAndTranslationIdentity),
             ("Vault Git checkpoint scheduler", suite.testVaultGitCheckpointSchedulerIdle),
@@ -123,7 +135,8 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
         do { try await suite.testHTTPRealTimeoutAndCancellation() } catch { XCTFail("HTTP timeout/cancellation: \(error)") }
         do { try await suite.testNativePrivateNetworkAndLocalPortFixture() } catch { XCTFail("Private network fixture: \(error)") }
         do { try await suite.testNativeProcessMinimalEnvironmentAndRealCancellation() } catch { XCTFail("Process cancellation: \(error)") }
-        print("\(tests.count + 10) test groups completed; \(failures) failures")
+        do { try await suite.testProcessRapidOutputLimitNeverReturnsTruncatedSuccess() } catch { XCTFail("Fast process output cap: \(error)") }
+        print("\(tests.count + 11) test groups completed; \(failures) failures")
         exit(failures == 0 ? 0 : 1)
     }
 }

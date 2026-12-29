@@ -43,6 +43,9 @@ public enum TimeConversion {
         zone: String,
         language: AppLanguage = AppLocalization.preferredLanguage()
     ) throws -> (localTime: String, unit: TimestampUnit, milliseconds: Int64) {
+        guard TimeZone(identifier: zone) != nil else {
+            throw ToolError(AppLocalization.format("timeConvert.error.invalidTimezone", language: language, replacements: ["zone": zone]))
+        }
         let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard normalized.range(of: #"^-?\d+$"#, options: .regularExpression) != nil else {
             throw ToolError(AppLocalization.string("timeConvert.error.invalidTimestampNumber", language: language))
@@ -52,7 +55,11 @@ public enum TimeConversion {
         guard let value = Int64(normalized) else {
             throw ToolError(AppLocalization.string("timeConvert.error.timestampOutOfRange", language: language))
         }
-        let milliseconds = detected == .second ? value * 1000 : value
+        let (expanded, overflow) = value.multipliedReportingOverflow(by: 1000)
+        guard detected == .millisecond || !overflow else {
+            throw ToolError(AppLocalization.string("timeConvert.error.timestampOutOfRange", language: language))
+        }
+        let milliseconds = detected == .second ? expanded : value
         let date = Date(timeIntervalSince1970: TimeInterval(milliseconds) / 1000)
         guard abs(date.timeIntervalSince1970) < 253_402_300_800 else {
             throw ToolError(AppLocalization.string("timeConvert.error.dateOutOfRange", language: language))
@@ -66,17 +73,29 @@ public enum TimeConversion {
         zone: String,
         language: AppLanguage = AppLocalization.preferredLanguage()
     ) throws -> String {
-        guard TimeZone(identifier: zone) != nil else {
+        guard let timezone = TimeZone(identifier: zone) else {
             throw ToolError(AppLocalization.format("timeConvert.error.invalidTimezone", language: language, replacements: ["zone": zone]))
         }
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: zone)
+        formatter.timeZone = timezone
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         formatter.isLenient = false
         guard let date = formatter.date(from: trimmed), formatter.string(from: date) == trimmed else {
             throw ToolError(AppLocalization.string("timeConvert.error.localTimeFormat", language: language))
+        }
+        // A wall clock can repeat when UTC offset decreases (including
+        // half-hour transitions). Do not silently choose one of two instants.
+        let currentOffset = timezone.secondsFromGMT(for: date)
+        for hours in [-48, -24, 24, 48] {
+            let neighbor = date.addingTimeInterval(Double(hours) * 3600)
+            let alternativeOffset = timezone.secondsFromGMT(for: neighbor)
+            guard alternativeOffset != currentOffset else { continue }
+            let alternate = date.addingTimeInterval(Double(currentOffset - alternativeOffset))
+            if formatter.string(from: alternate) == trimmed {
+                throw ToolError(AppLocalization.string("timeConvert.error.ambiguousLocal", language: language))
+            }
         }
         let milliseconds = Int64((date.timeIntervalSince1970 * 1000).rounded())
         return unit == .second ? String(milliseconds / 1000) : String(milliseconds)

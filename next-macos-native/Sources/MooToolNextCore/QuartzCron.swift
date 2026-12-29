@@ -53,7 +53,7 @@ extension CronExpression {
             parts.append(String(format: loc("cron.describe.fieldMinutes", language: language), label(minutesField, in: 0...59, language: language)))
             parts.append(String(format: loc("cron.describe.fieldHours", language: language), label(hoursField, in: 0...23, language: language)))
             switch dayRule {
-            case .unixOr: parts.append(loc("cron.describe.unixDayOrWeek", language: language))
+            case .unixOr, .unixAnd: parts.append(loc("cron.describe.unixDayOrWeek", language: language))
             case .quartzDay:
                 switch dayMatcher {
                 case .last: parts.append(loc("cron.describe.dayLast", language: language))
@@ -98,7 +98,7 @@ extension CronExpression {
 }
 
 enum CronFlavor { case unix, quartz }
-enum CronDayRule { case unixOr, quartzDay, quartzWeek, quartzAny }
+enum CronDayRule { case unixOr, unixAnd, quartzDay, quartzWeek, quartzAny }
 
 enum CronDayMatcher: Equatable {
     case values
@@ -140,7 +140,7 @@ enum CronScheduleMatch {
     static func isNearestWeekday(to day: Int, date: Date, calendar: Calendar) -> Bool {
         let year = calendar.component(.year, from: date)
         let month = calendar.component(.month, from: date)
-        guard let anchor = calendar.date(from: DateComponents(year: year, month: month, day: day)) else { return false }
+        guard let anchor = calendar.date(from: DateComponents(year: year, month: month, day: day)), calendar.component(.month, from: anchor) == month, calendar.component(.day, from: anchor) == day else { return false }
         let weekday = calendar.component(.weekday, from: anchor)
         var nearest = anchor
         if weekday == 7 { nearest = calendar.date(byAdding: .day, value: -1, to: anchor)! }
@@ -156,6 +156,7 @@ enum CronScheduleMatch {
         guard weekdayIndex(date, calendar: calendar) == weekday else { return false }
         guard let range = calendar.range(of: .day, in: .month, for: date) else { return false }
         let day = calendar.component(.day, from: date)
+        if day == range.count { return true }
         for next in (day + 1)...range.count {
             guard let candidate = calendar.date(byAdding: .day, value: next - day, to: date) else { continue }
             if weekdayIndex(candidate, calendar: calendar) == weekday { return false }
@@ -182,6 +183,7 @@ enum CronScheduleMatch {
 
 enum QuartzCronParser {
     static func parse(_ input: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> QuartzCronParts {
+        guard input.utf8.count <= 4096 else { throw ToolError(AppLocalization.string("cron.error.segmentCount", language: language)) }
         let parts = input.split(whereSeparator: \.isWhitespace).map(String.init)
         switch parts.count {
         case 5: return try parseUnix(parts, language: language)
@@ -193,11 +195,8 @@ enum QuartzCronParser {
     private static func parseUnix(_ parts: [String], language: AppLanguage) throws -> QuartzCronParts {
         let anyDay = parts[2].hasPrefix("*")
         let anyWeekday = parts[4].hasPrefix("*")
-        let dayRule: CronDayRule
-        if anyDay && anyWeekday { dayRule = .quartzAny }
-        else if anyWeekday && !anyDay { dayRule = .quartzDay }
-        else if anyDay && !anyWeekday { dayRule = .quartzWeek }
-        else { dayRule = .unixOr }
+        guard !parts.contains(where: { $0.contains("?") }) else { throw ToolError(AppLocalization.string("cron.error.segmentCount", language: language)) }
+        let dayRule: CronDayRule = anyDay || anyWeekday ? .unixAnd : .unixOr
         return QuartzCronParts(
             seconds: [0],
             minutes: try parseField(parts[0], range: 0...59, language: language),
@@ -214,14 +213,12 @@ enum QuartzCronParser {
     private static func parseQuartz(_ parts: [String], language: AppLanguage) throws -> QuartzCronParts {
         let dayToken = parts[3]
         let weekToken = parts[5]
-        if dayToken == "?" && weekToken == "?" { throw ToolError(AppLocalization.string("cron.error.dayWeekBothQuestion", language: language)) }
+        guard (dayToken == "?") != (weekToken == "?"), ![parts[0],parts[1],parts[2],parts[4]].contains(where: {$0.contains("?")}), (parts.count != 7 || !parts[6].contains("?")) else {
+            throw ToolError(AppLocalization.string("cron.error.oneQuestion", language: language))
+        }
         let parsedDay = try parseDayToken(dayToken, language: language)
         let parsedWeek = try parseWeekToken(weekToken, language: language)
-        let dayRule: CronDayRule
-        if dayToken == "?" { dayRule = .quartzWeek }
-        else if weekToken == "?" { dayRule = .quartzDay }
-        else if dayToken == "*" && (weekToken == "*" || weekToken == "?") { dayRule = .quartzAny }
-        else { dayRule = .unixOr }
+        let dayRule: CronDayRule = dayToken == "?" ? .quartzWeek : (dayToken == "*" ? .quartzAny : .quartzDay)
         let years = parts.count == 7 && !parts[6].isEmpty ? try parseField(parts[6], range: 1970...2199, language: language) : nil
         return QuartzCronParts(
             seconds: try parseField(parts[0], range: 0...59, language: language),
@@ -252,33 +249,35 @@ enum QuartzCronParser {
     }
 
     private static func parseWeekToken(_ value: String, language: AppLanguage) throws -> (values: Set<Int>, matcher: CronWeekMatcher) {
-        if value == "?" || value == "*" { return (Set(0...7), .any) }
+        if value == "?" || value == "*" { return (Set(0...6), .any) }
         if !value.contains(",") {
             let hash = value.split(separator: "#", omittingEmptySubsequences: false)
             if hash.count == 2 {
                 let weekday = try weekdayNumber(String(hash[0]), language: language)
                 guard let nth = Int(hash[1]), (1...5).contains(nth) else { throw ToolError(AppLocalization.string("cron.error.weekNthRange", language: language)) }
-                return (Set(0...7), .nth(weekday, nth))
+                return (Set(0...6), .nth(weekday, nth))
             }
             if value.count > 1, value.last?.uppercased() == "L" {
                 let weekday = try weekdayNumber(String(value.dropLast()), language: language)
-                return (Set(0...7), .last(weekday))
+                return (Set(0...6), .last(weekday))
             }
         }
         if value.contains("#") || value.uppercased().contains("L") {
             throw ToolError(String(format: AppLocalization.string("cron.error.weekUnsupported", language: language), value))
         }
-        return (try parseWeekField(value, language: language), .values)
+        let normalized = value.uppercased()
+            .replacingOccurrences(of:"SUN",with:"1").replacingOccurrences(of:"MON",with:"2").replacingOccurrences(of:"TUE",with:"3").replacingOccurrences(of:"WED",with:"4").replacingOccurrences(of:"THU",with:"5").replacingOccurrences(of:"FRI",with:"6").replacingOccurrences(of:"SAT",with:"7")
+        return (Set(try parseField(normalized, range: 1...7, language: language).map { $0-1 }), .values)
     }
 
     private static func weekdayNumber(_ token: String, language: AppLanguage) throws -> Int {
         let normalized = token.uppercased()
         let map = ["SUN": 0, "MON": 1, "TUE": 2, "WED": 3, "THU": 4, "FRI": 5, "SAT": 6]
         if let mapped = map[normalized] { return mapped }
-        guard let number = Int(normalized), (0...7).contains(number) else {
+        guard let number = Int(normalized), (1...7).contains(number) else {
             throw ToolError(String(format: AppLocalization.string("cron.error.weekInvalid", language: language), token))
         }
-        return number == 7 ? 0 : number
+        return number - 1
     }
 
     static func parseField(_ value: String, range: ClosedRange<Int>, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> Set<Int> {
@@ -286,7 +285,7 @@ enum QuartzCronParser {
         var output = Set<Int>()
         for item in value.split(separator: ",", omittingEmptySubsequences: false) {
             let pair = item.split(separator: "/", omittingEmptySubsequences: false)
-            guard (1...2).contains(pair.count), let step = pair.count == 2 ? Int(pair[1]) : 1, step > 0 else {
+            guard (1...2).contains(pair.count), let step = pair.count == 2 ? Int(pair[1]) : 1, step > 0, step <= range.count else {
                 throw ToolError(AppLocalization.string("cron.error.stepInvalid", language: language))
             }
             let bounds = pair[0].split(separator: "-", omittingEmptySubsequences: false)

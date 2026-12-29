@@ -3,13 +3,17 @@ import SwiftUI
 import Observation
 import MooToolNextCore
 
+// Crypto tab-local data exists only in live memory; never in DraftRecord.
+struct CryptoSessionDraft {
+    var input = "", secondary = "", output = "", option = "", fileName = ""
+}
 @Observable @MainActor
 final class ToolDraft {
-    var input = "" { didSet { documentChanged?(); changed?() } }
-    var secondary = "" { didSet { changed?() } }
-    var output = "" { didSet { documentChanged?(); changed?() } }
-    var mode = "" { didSet { changed?() } }
-    var option = "" { didSet { documentChanged?(); changed?() } }
+    var input = "" { didSet { if oldValue != input { operationRevision &+= 1 }; documentChanged?(); changed?() } }
+    var secondary = "" { didSet { if oldValue != secondary { operationRevision &+= 1 }; changed?() } }
+    var output = "" { didSet { if oldValue != output { operationRevision &+= 1 }; documentChanged?(); changed?() } }
+    var mode = "" { didSet { if oldValue != mode { operationRevision &+= 1 }; changed?() } }
+    var option = "" { didSet { if oldValue != option { operationRevision &+= 1 }; documentChanged?(); changed?() } }
     var documentID: UUID? { didSet { changed?() } }
     var http: HTTPOptions? { didSet { changed?() } }
     var httpResult: HTTPResultMetadata? { didSet { changed?() } }
@@ -20,11 +24,32 @@ final class ToolDraft {
     var noteWorkspace: QuickNoteWorkspaceOptions? { didSet { changed?() } }
     var messageBoard: MessageBoardOptions? { didSet { changed?() } }
     var media: MediaWorkspaceState? { didSet { changed?() } }
-    var cryptoAsymmetric = "RSA" { didSet { changed?() } }
+    var cryptoAsymmetric = "RSA" { didSet { if oldValue != cryptoAsymmetric { operationRevision &+= 1 }; changed?() } }
     var inputEditor: EditorViewState? { didSet { changed?() } }
     var outputEditor: EditorViewState? { didSet { changed?() } }
     var editorRevision = 0
+    @ObservationIgnored var operationRevision:UInt64=0
+    @ObservationIgnored var cryptoSessions:[String:CryptoSessionDraft]=[:]
+    func switchCryptoTab(to target:String, currentFileName:String)->String{
+        guard target != mode else{return currentFileName}
+        cryptoSessions[mode]=CryptoSessionDraft(input:input,secondary:secondary,output:output,option:option,fileName:currentFileName)
+        let fallback:String
+        switch target{case "symmetric":fallback="AES-GCM";case "digest":fallback="SHA-256";case "base":fallback="Base64";default:fallback=""}
+        let next=cryptoSessions.removeValue(forKey:target) ?? CryptoSessionDraft(option:fallback)
+        operationRevision &+= 1
+        mode=target;input=next.input;secondary=next.secondary;output=next.output;option=next.option
+        error=nil;status=""
+        return next.fileName
+    }
+    var externalColorRevision:UInt64=0
+    var imageCaptureRequest:UInt64?
+    func acceptPickedColor(_ value:LocalColor){
+        input=value.hex;option=value.hex;externalColorRevision &+= 1
+    }
     var busy = false
+    var regexFlags=""
+    @ObservationIgnored var regexTask:Task<Void,Never>?
+    @ObservationIgnored var regexOperation:UUID?
     var status = "" {
         didSet { feedback = status.isEmpty ? nil : NativeFeedbackItem(message: status, tone: .success) }
     }
@@ -53,6 +78,7 @@ final class ToolDraft {
         apply(record)
     }
     func apply(_ record: DraftRecord) {
+        cryptoSessions.removeAll();operationRevision &+= 1;imageCaptureRequest=nil
         if httpTask != nil { httpTask?.cancel(); httpTask = nil; httpOperationID = nil; busy = false }
         if systemTask != nil { systemTask?.cancel(); systemTask = nil; systemOperationID = nil; busy = false }
         if translationOperationID != nil { translationOperationID = nil; busy = false }
@@ -111,13 +137,35 @@ final class AppStore {
     // responses never automatically replace or extend that historical copy.
     private var legacyHTTPDraft: DraftRecord?
     private var legacyPrivateDrafts: [String: DraftRecord] = [:]
-    private let privateSessionTools = ["net","hardware","translation"]
-    private func privateSessionPreferences(_ input: DraftRecord) -> DraftRecord {
-        var value = DraftRecord(); value.mode = input.mode
+    private var legacyPrivateHistory:[HistoryRecord]=[]
+    private let privateSessionTools = ["net","hardware","translation","qrCode","image","pdf","crypto"]
+    private func privateSessionPreferences(_ input: DraftRecord,toolID:String?=nil) -> DraftRecord {
+        var value=DraftRecord()
+        if toolID=="crypto"{
+            value.mode=["symmetric","asymmetric","digest","base","random"].contains(input.mode) ? input.mode : ""
+            value.cryptoAsymmetric=["RSA","SM2"].contains(input.cryptoAsymmetric) ? input.cryptoAsymmetric : "RSA"
+        }else{value.mode=input.mode}
         return value
     }
-    func hasLegacyPrivateDraft(_ id: String) -> Bool { legacyPrivateDrafts[id] != nil }
-    func forgetLegacyPrivateDraft(_ id: String) { legacyPrivateDrafts[id] = nil; saveNow() }
+    func hasLegacyPrivateDraft(_ id: String) -> Bool { legacyPrivateDrafts[id] != nil || legacyPrivateHistory.contains{$0.toolID==id} }
+    private func isLegacyPrivateHistory(_ item: HistoryRecord) -> Bool {
+        privateSessionTools.contains(item.toolID) && !(item.toolID == "translation" && item.explicitPrivateSave == true)
+    }
+    @discardableResult func forgetLegacyPrivateDraft(_ id: String) -> Bool {
+        guard privateSessionTools.contains(id), !persistenceBlocked else { return false }
+        let oldDraft=legacyPrivateDrafts[id],oldHistory=legacyPrivateHistory
+        legacyPrivateDrafts[id]=nil;legacyPrivateHistory.removeAll{$0.toolID==id}
+        do {
+            // This changes only a workspace snapshot, never the original files,
+            // vault mirror, attachments, Keychain, or previous backup exports.
+            try repository.save(snapshot())
+            return true
+        } catch {
+            legacyPrivateDrafts[id]=oldDraft;legacyPrivateHistory=oldHistory
+            self.error=Self.loc("workspace.error.saveFailed",replacements:["detail":error.localizedDescription])
+            return false
+        }
+    }
     var hasLegacyHTTPDraft: Bool { legacyHTTPDraft != nil }
     func forgetLegacyHTTPDraft() { legacyHTTPDraft = nil; saveNow() }
     var hostProfiles: [SavedHostProfile] = []
@@ -220,7 +268,7 @@ final class AppStore {
             draft(id).status += " · 大文本保留在草稿，不加入历史"; return
         }
         if history.first?.toolID == id && history.first?.draft == value { return }
-        history.insert(HistoryRecord(toolID: id, draft: value), at: 0)
+        history.insert(HistoryRecord(toolID: id, draft: value, explicitPrivateSave: id == "translation" ? true : nil), at: 0)
         let favorites = history.filter(\.favorite); let ordinary = Array(history.filter { !$0.favorite }.prefix(100))
         history = (favorites + ordinary).sorted { $0.date > $1.date }; scheduleSave()
     }
@@ -235,7 +283,7 @@ final class AppStore {
         value.documents = documents; value.folders = folders; value.vaultPreferences = vaultPreferences
         value.scratchDrafts = scratchDrafts
         value.noteAttachments = noteAttachments.isEmpty ? nil : noteAttachments
-        value.history = history; value.httpRequests = httpRequests; value.hostProfiles = hostProfiles.isEmpty ? nil : hostProfiles
+        value.history = (history + legacyPrivateHistory).sorted{$0.date>$1.date}; value.httpRequests = httpRequests; value.hostProfiles = hostProfiles.isEmpty ? nil : hostProfiles
         value.translationWords = translationWords.isEmpty ? nil : translationWords
         value.toolFavorites = toolFavorites.isEmpty ? nil : toolFavorites
         value.drafts = drafts.mapValues(\.record)
@@ -243,9 +291,17 @@ final class AppStore {
             value.drafts["http"] = legacyHTTPDraft ?? HTTPPrivacy.sessionPreferences(http)
         } else if let legacyHTTPDraft { value.drafts["http"] = legacyHTTPDraft }
         for id in privateSessionTools {
-            if let active = value.drafts[id] { value.drafts[id] = legacyPrivateDrafts[id] ?? privateSessionPreferences(active) }
+            if let active = value.drafts[id] { value.drafts[id] = legacyPrivateDrafts[id] ?? privateSessionPreferences(active,toolID:id) }
             else if let old = legacyPrivateDrafts[id] { value.drafts[id] = old }
         }
+        return value
+    }
+    /// Explicit portable backup excludes historical private session contents.
+    /// Local snapshots preserve the old bytes until the user forgets them.
+    func snapshotForBackup()->WorkspaceSnapshot{
+        var value=snapshot()
+        for id in privateSessionTools {if let record=value.drafts[id]{value.drafts[id]=privateSessionPreferences(record,toolID:id)}}
+        value.history.removeAll{isLegacyPrivateHistory($0)}
         return value
     }
     func restore(_ value: WorkspaceSnapshot) {
@@ -258,12 +314,12 @@ final class AppStore {
         hideNavigationTitles = value.hideNavigationTitles
         hiddenNavigationToolIds = value.hiddenNavigationToolIds
         layoutPaneSizes = value.layoutPaneSizes
-        documents = value.documents; history = value.history; httpRequests = value.httpRequests ?? []
+        documents = value.documents; legacyPrivateHistory=value.history.filter{isLegacyPrivateHistory($0)};history=value.history.filter{!isLegacyPrivateHistory($0)}; httpRequests = value.httpRequests ?? []
         if let http = value.drafts["http"], http != HTTPPrivacy.sessionPreferences(http) { legacyHTTPDraft = http }
         else { legacyHTTPDraft = nil }
         legacyPrivateDrafts = [:]
         for id in privateSessionTools {
-            if let old = value.drafts[id], old != privateSessionPreferences(old) { legacyPrivateDrafts[id] = old }
+            if let old = value.drafts[id], old != privateSessionPreferences(old,toolID:id) { legacyPrivateDrafts[id] = old }
         }
         hostProfiles = value.hostProfiles ?? []
         translationWords = value.translationWords ?? []
@@ -274,7 +330,7 @@ final class AppStore {
         // Retain observed draft objects so already-open windows see restored content.
         for id in Set(drafts.keys).union(value.drafts.keys) {
             let record = value.drafts[id] ?? DraftRecord(); let draft = draft(id)
-            draft.apply(record)
+            draft.apply(privateSessionTools.contains(id) ? privateSessionPreferences(record,toolID:id) : record)
             if let documentID = draft.documentID, !documents.contains(where: { $0.id == documentID && $0.toolID == id }) { draft.documentID = nil }
         }
     }
@@ -362,7 +418,27 @@ final class AppStore {
         guard FileManager.default.fileExists(atPath: url.path) else { throw ToolError(Self.loc("vault.error.diskCopyMissing")) }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
-    func run(_ id: String, operation: @escaping (DraftRecord) throws -> String) {
+    func runRegex(_ draft:ToolDraft,language:AppLanguage){
+        guard !draft.busy else{return}
+        let value=draft.record, flags=draft.regexFlags, operation=UUID()
+        let replace=value.mode=="replace" || value.mode=="替换"
+        let request=PDFWorker.RegexRequest(input:value.input,pattern:value.secondary,replacement:replace ? value.option : nil,flags:flags,language:language)
+        draft.regexOperation=operation;draft.busy=true;draft.error=nil;draft.status=""
+        func current()->Bool{draft.regexOperation==operation && draft.input==value.input && draft.secondary==value.secondary && draft.option==value.option && draft.mode==value.mode && draft.regexFlags==flags}
+        draft.regexTask=Task{@MainActor in
+            defer{if draft.regexOperation==operation{draft.regexOperation=nil;draft.regexTask=nil;draft.busy=false}}
+            do{
+                let result=try await PDFWorker.regex(request)
+                try Task.checkCancellation()
+                guard current() else{draft.status=AppLocalization.string("regex.status.changed",language:language);return}
+                draft.output=result;draft.status=String(format:AppLocalization.string("tool.status.doneChars",language:language),result.count)
+                var completed=value;completed.output=result;record("regex",snapshot:completed)
+            }catch is CancellationError{if draft.regexOperation==operation{draft.status=AppLocalization.string("regex.status.cancelled",language:language)}}
+            catch{if current(){draft.error=error.localizedDescription}else if draft.regexOperation==operation{draft.status=AppLocalization.string("regex.status.changed",language:language)}}
+        }
+    }
+    func cancelRegex(_ draft:ToolDraft){draft.regexTask?.cancel()}
+    func run(_ id: String, onSuccess: ((String)->Void)? = nil, operation: @escaping (DraftRecord) throws -> String) {
         let draft = draft(id); guard !draft.busy else { return }
         let value = draft.record
         let language = AppLanguage.normalized(nativeDefaults.string(forKey: "general.language"))
@@ -371,14 +447,23 @@ final class AppStore {
             return
         }
         draft.busy = true; draft.error = nil
+        let revision=draft.operationRevision
+        let selectedAtStart=selected
+        func stale() -> Bool {
+            ["crypto","cron"].contains(id) && (draft.operationRevision != revision || (selectedAtStart==id && selected != id))
+        }
         Task {
             do {
                 let result = try await Task.detached(priority: .userInitiated) { try operation(value) }.value
                 let status = String(format: AppLocalization.string("tool.status.doneChars", language: language), result.count)
-                if draft.documentID == value.documentID { draft.output = result; draft.status = status }
-                else if let documentID = value.documentID, let index = documents.firstIndex(where: { $0.id == documentID && $0.toolID == id }) { documents[index].output = result; scheduleSave() }
-                var completed = value; completed.output = result; record(id, snapshot: completed)
-            } catch { if draft.documentID == value.documentID { draft.error = error.localizedDescription } }
+                if stale() {
+                    draft.status=AppLocalization.string("regex.status.changed",language:language)
+                }else{
+                    if draft.documentID == value.documentID { draft.output = result; draft.status = status; onSuccess?(result) }
+                    else if let documentID = value.documentID, let index = documents.firstIndex(where: { $0.id == documentID && $0.toolID == id }) { documents[index].output = result; scheduleSave() }
+                    var completed = value; completed.output = result; record(id, snapshot: completed)
+                }
+            } catch { if !stale(), draft.documentID == value.documentID { draft.error = error.localizedDescription } }
             draft.busy = false
         }
     }

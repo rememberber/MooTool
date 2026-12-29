@@ -24,7 +24,6 @@ struct CryptoToolView: View {
     @Bindable var draft: ToolDraft
     @Environment(AppStore.self) private var store
     @Environment(\.appLanguage) private var language
-    @State private var historyOpen = false
     @State private var randomUUID = ""
     @State private var randomDigits = ""
     @State private var randomString = ""
@@ -39,10 +38,10 @@ struct CryptoToolView: View {
 
     var body: some View {
         ToolPage(tool: Catalog.tool("crypto"), draft: draft, showsHeading: false) {
-            Picker(loc("crypto.tabPicker"), selection: Binding(get: { tab }, set: { draft.mode = $0.rawValue })) {
+            Picker(loc("crypto.tabPicker"), selection: Binding(get: { tab }, set: { digestFileName = draft.switchCryptoTab(to: $0.rawValue,currentFileName:digestFileName) })) {
                 ForEach(CryptoTab.allCases) { Text($0.title(language: language)).tag($0) }
-            }.pickerStyle(.segmented).frame(maxWidth: 520)
-            Button { historyOpen = true } label: { Label(AppLocalization.string("workbench.history", language: language), systemImage: "clock.arrow.circlepath") }
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
+            Image(systemName:"lock.shield").foregroundStyle(.secondary).accessibilityLabel(loc("crypto.privateSession")).help(loc("crypto.privateSessionHint"))
             Spacer(minLength: 0)
             Button { clearTab() } label: { Image(systemName: "trash") }.help(loc("crypto.clearTab"))
         } content: {
@@ -57,7 +56,7 @@ struct CryptoToolView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear(perform: migrateLegacyDraft)
-        .sheet(isPresented: $historyOpen) { HistoryView(toolID: "crypto").environment(store).environment(\.appLanguage, language) }
+        .onChange(of:language){_,_ in draft.status="";draft.error=nil}
     }
 
     private let symmetricAlgorithms = ["AES-GCM", "AES-ECB", "DES-ECB", "SM4-ECB"]
@@ -73,6 +72,10 @@ struct CryptoToolView: View {
                 } else {
                     TextField(loc("crypto.keyUtf8"), text: $draft.secondary).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
                 }
+            }
+            if symmetricAlgorithm.wrappedValue != "AES-GCM" {
+                Label(loc("crypto.legacyWarning"),systemImage:"exclamationmark.shield")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if symmetricAlgorithm.wrappedValue == "AES-GCM" {
                 cryptoIO(plainTitle: loc("crypto.plainText"), cipherTitle: loc("crypto.cipherBase64"),
@@ -99,7 +102,7 @@ struct CryptoToolView: View {
                     Text("RSA").tag("RSA")
                     Text("SM2").tag("SM2")
                 }.frame(width: 140)
-                PrimaryButton(title: AppLocalization.string("tool.genKeyPair", language: language), symbol: "key") { generateAsymmetricKeys() }
+                PrimaryButton(title: AppLocalization.string("tool.genKeyPair", language: language), symbol: "key") { generateAsymmetricKeys() }.jsonAcceptanceControl("crypto.keypair")
                 Spacer()
             }
             PersistedHSplit(toolID: "crypto", paneIndex: 0, defaultLeading: 280, minLeading: 200, maxLeading: 520) {
@@ -126,13 +129,13 @@ struct CryptoToolView: View {
                 Picker(loc("crypto.algorithm"), selection: digestAlgorithm) {
                     ForEach(["MD5", "SHA-1", "SHA-256", "SHA-384", "SHA-512", "SM3", "HMAC-SHA256"], id: \.self) { Text($0) }
                 }.frame(width: 200)
-                if digestAlgorithm.wrappedValue == "HMAC-SHA256" {
-                    SecureField(loc("crypto.hmacKey"), text: $draft.secondary).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
-                }
                 PrimaryButton(title: AppLocalization.string("tool.digestText", language: language), symbol: "play.fill") { digestText() }
-                Button(loc("crypto.fileDigest")) { digestFile() }
-                if !digestFileName.isEmpty { Text(digestFileName).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                Button(loc("crypto.fileDigest")) { digestFile() }.jsonAcceptanceControl("crypto.digestFile")
             }
+            if digestAlgorithm.wrappedValue == "HMAC-SHA256" {
+                SecureField(loc("crypto.hmacKey"), text: $draft.secondary).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+            }
+            if !digestFileName.isEmpty { Text(digestFileName).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(digestFileName) }
             PersistedHSplit(toolID: "crypto", paneIndex: 1, defaultLeading: 360, minLeading: 240, maxLeading: 720) {
                 EditorPane(title: loc("tool.input"), text: $draft.input)
             } trailing: {
@@ -179,8 +182,8 @@ struct CryptoToolView: View {
         HSplitView {
             EditorPane(title: plainTitle, text: $draft.input)
             VStack(spacing: 10) {
-                Button { encrypt() } label: { Label(loc("crypto.encryptForward"), systemImage: "arrow.right") }.buttonStyle(.borderedProminent)
-                Button { decrypt() } label: { Label(loc("crypto.decryptBack"), systemImage: "arrow.left") }
+                Button { encrypt() } label: { Label(loc("crypto.encryptForward"), systemImage: "arrow.right") }.buttonStyle(.borderedProminent).jsonAcceptanceControl("crypto.encrypt")
+                Button { decrypt() } label: { Label(loc("crypto.decryptBack"), systemImage: "arrow.left") }.jsonAcceptanceControl("crypto.decrypt")
             }.frame(width: 110).padding(.vertical, 40)
             EditorPane(title: cipherTitle, text: $draft.output, syntax: true)
         }
@@ -188,14 +191,14 @@ struct CryptoToolView: View {
 
     private var digestAlgorithm: Binding<String> {
         Binding(
-            get: { draft.option.isEmpty ? "SHA-256" : draft.option },
+            get: { ["MD5","SHA-1","SHA-256","SHA-384","SHA-512","SM3","HMAC-SHA256"].contains(draft.option) ? draft.option : "SHA-256" },
             set: { draft.option = $0 }
         )
     }
 
     private var baseAlgorithm: Binding<String> {
         Binding(
-            get: { draft.option.isEmpty ? "Base64" : draft.option },
+            get: { ["Base64","Base32","Hex"].contains(draft.option) ? draft.option : "Base64" },
             set: { draft.option = $0 }
         )
     }
@@ -217,19 +220,21 @@ struct CryptoToolView: View {
             if draft.mode.isEmpty { draft.mode = CryptoTab.digest.rawValue }
             if draft.option.isEmpty { draft.option = "SHA-256" }
         }
-        if draft.input.isEmpty && tab != .random { draft.input = "MooTool" }
+        // Never insert sample text over a cleared or newly selected private tab.
         if tab == .symmetric {
             if !symmetricAlgorithms.contains(draft.option) { draft.option = "AES-GCM" }
-            if draft.secondary.isEmpty { draft.secondary = "1234567890abcdef" }
+            // Keys must be explicitly entered; never silently prefill a demonstration key.
         }
     }
 
     private func clearTab() {
-        draft.error = nil
+        draft.operationRevision &+= 1
+        draft.cryptoSessions.removeValue(forKey:tab.rawValue)
+        draft.error = nil;draft.status=""
         switch tab {
-        case .symmetric: draft.input = ""; draft.output = ""
+        case .symmetric: draft.input = ""; draft.output = ""; draft.secondary = ""
         case .asymmetric: draft.input = ""; draft.output = ""; draft.option = ""; draft.secondary = ""
-        case .digest: draft.input = ""; draft.output = ""; digestFileName = ""
+        case .digest: draft.input = ""; draft.output = ""; draft.secondary = ""; digestFileName = ""
         case .base: draft.input = ""; draft.output = ""
         case .random: randomUUID = ""; randomDigits = ""; randomString = ""; randomPassword = ""; draft.output = ""
         }
@@ -242,11 +247,7 @@ struct CryptoToolView: View {
                 store.run("crypto") { d in try TextServices.digest(d.input, algorithm: "aesGcmEncrypt", key: d.secondary, language: language) }
             } else {
                 let cipher = draft.output.isEmpty ? draft.input : draft.output
-                store.run("crypto") { d in try TextServices.digest(cipher, algorithm: "aesGcmDecrypt", key: d.secondary, language: language) }
-                Task { @MainActor in
-                    await waitForCryptoRun()
-                    if !draft.output.isEmpty { draft.input = draft.output }
-                }
+                store.run("crypto",onSuccess:{draft.input=$0}) { d in try TextServices.digest(cipher, algorithm: "aesGcmDecrypt", key: d.secondary, language: language) }
             }
             return
         }
@@ -255,11 +256,7 @@ struct CryptoToolView: View {
             store.run("crypto") { d in try LegacySymmetricCrypto.encrypt(algorithm: legacy, plaintext: d.input, key: d.secondary, language: language) }
         } else {
             let cipher = draft.output.isEmpty ? draft.input : draft.output
-            store.run("crypto") { d in try LegacySymmetricCrypto.decrypt(algorithm: legacy, cipherHex: cipher, key: d.secondary, language: language) }
-            Task { @MainActor in
-                await waitForCryptoRun()
-                if !draft.output.isEmpty { draft.input = draft.output }
-            }
+            store.run("crypto",onSuccess:{draft.input=$0}) { d in try LegacySymmetricCrypto.decrypt(algorithm: legacy, cipherHex: cipher, key: d.secondary, language: language) }
         }
     }
 
@@ -275,14 +272,11 @@ struct CryptoToolView: View {
             }
         case .decrypt:
             let cipher = draft.output.isEmpty ? draft.input : draft.output
-            store.run("crypto") { d in
+            store.run("crypto",onSuccess:{draft.input=$0}) { d in
                 if sm2 { return try CryptoServices.sm2Decrypt(cipher, privateKeyBase64: d.secondary) }
                 return try CryptoServices.rsaDecrypt(cipher, privateKeyBase64: d.secondary)
             }
-            Task { @MainActor in
-                await waitForCryptoRun()
-                if !draft.output.isEmpty { draft.input = draft.output }
-            }
+
         case .sign:
             store.run("crypto") {
                 if sm2 { return try CryptoServices.sm2Sign($0.input, privateKeyBase64: $0.secondary) }
@@ -297,54 +291,49 @@ struct CryptoToolView: View {
             store.run("crypto") { try CryptoServices.rsaPrivateEncrypt($0.input, privateKeyBase64: $0.secondary) }
         case .publicDecrypt:
             let cipher = draft.output.isEmpty ? draft.input : draft.output
-            store.run("crypto") { d in try CryptoServices.rsaPublicDecrypt(cipher, publicKeyBase64: d.option) }
-            Task { @MainActor in
-                await waitForCryptoRun()
-                if !draft.output.isEmpty { draft.input = draft.output }
-            }
+            store.run("crypto",onSuccess:{draft.input=$0}) { d in try CryptoServices.rsaPublicDecrypt(cipher, publicKeyBase64: d.option) }
         }
     }
 
     private func generateAsymmetricKeys() {
         let sm2 = draft.cryptoAsymmetric == "SM2"
-        store.run("crypto") { _ in
+        store.run("crypto",onSuccess:parseKeyPair(from:)) { _ in
             let pair = sm2 ? try CryptoServices.sm2GenerateKeyPair() : try CryptoServices.rsaGenerateKeyPair()
             return "\(CryptoKeyPairMarker.publicKey):\n\(pair.publicKey)\n\n\(CryptoKeyPairMarker.privateKey):\n\(pair.privateKey)"
         }
-        Task { @MainActor in
-            for _ in 0..<30 where draft.busy { try? await Task.sleep(for: .milliseconds(100)) }
-            parseKeyPair(from: draft.output)
-        }
+
     }
 
     private func parseKeyPair(from text: String) {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        if let pubIndex = lines.firstIndex(where: { $0.hasPrefix(CryptoKeyPairMarker.publicKey) }), pubIndex + 1 < lines.count {
-            draft.option = lines[pubIndex + 1].trimmingCharacters(in: .whitespaces)
-        }
-        if let privIndex = lines.firstIndex(where: { $0.hasPrefix(CryptoKeyPairMarker.privateKey) }), privIndex + 1 < lines.count {
-            draft.secondary = lines[privIndex + 1].trimmingCharacters(in: .whitespaces)
-        }
+        let lines=text.components(separatedBy:"\n")
+        guard lines.count==5,lines[0]==CryptoKeyPairMarker.publicKey+":",lines[2].isEmpty,lines[3]==CryptoKeyPairMarker.privateKey+":",!lines[1].isEmpty,!lines[4].isEmpty else{return}
+        draft.option=lines[1];draft.secondary=lines[4]
+        draft.output="" // keys stay in their dedicated fields, not a duplicate text result
+
     }
 
     private func digestText() {
+        guard !draft.busy else{return}
         let algorithm = digestAlgorithm.wrappedValue
-        store.run("crypto") { d in try TextServices.digest(d.input, algorithm: algorithm, key: d.secondary, language: language) }
-        digestFileName = ""
+        store.run("crypto",onSuccess:{_ in digestFileName=""}) { d in try TextServices.digest(d.input, algorithm: algorithm, key: d.secondary, language: language) }
     }
 
     private func digestFile() {
-        FilePanels.open(types: [.data, .item]) { urls in
-            guard let url = urls.first else { return }
-            do {
-                let data = try Data(contentsOf: url)
-                guard data.count <= 10 * 1024 * 1024 else { throw ToolError(loc("crypto.error.fileTooLarge")) }
-                let algorithm = digestAlgorithm.wrappedValue
-                let text = String(decoding: data, as: UTF8.self)
-                draft.input = text
-                digestFileName = url.lastPathComponent
-                store.run("crypto") { d in try TextServices.digest(String(decoding: data, as: UTF8.self), algorithm: algorithm, key: d.secondary, language: language) }
-            } catch { draft.error = error.localizedDescription }
+        guard !draft.busy else{return}
+        if CommandLine.arguments.contains("--smoke-test"),CommandLine.arguments.contains("--daily-only"),ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] != nil {
+            digestSelected(nativeWorkspaceDirectory.appendingPathComponent("crypto-fixture.bin"));return
+        }
+        let revision=draft.operationRevision
+        FilePanels.open(types:[.data,.item]){urls in
+            guard revision==draft.operationRevision,store.selected=="crypto",tab == .digest else{return}
+            if let url=urls.first{digestSelected(url)}
+        }
+    }
+    private func digestSelected(_ url:URL){
+        guard store.selected=="crypto",tab == .digest,!draft.busy else{return}
+        let algorithm=digestAlgorithm.wrappedValue,lang=language
+        store.run("crypto",onSuccess:{_ in digestFileName=url.lastPathComponent}){d in
+            try TextServices.digestFile(url,algorithm:algorithm,key:d.secondary,language:lang)
         }
     }
 
@@ -354,30 +343,21 @@ struct CryptoToolView: View {
             store.run("crypto") { d in try TextServices.encode(d.input, format: format, decode: false, language: language) }
         } else {
             let cipher = draft.output.isEmpty ? draft.input : draft.output
-            store.run("crypto") { _ in try TextServices.encode(cipher, format: format, decode: true, language: language) }
-            Task { @MainActor in
-                await waitForCryptoRun()
-                if !draft.output.isEmpty { draft.input = draft.output }
-            }
+            store.run("crypto",onSuccess:{draft.input=$0}) { _ in try TextServices.encode(cipher, format: format, decode: true, language: language) }
         }
     }
 
     private enum RandomKind { case uuid, digits, string, password, bytes32 }
 
     private func generateRandom(_ kind: RandomKind) {
+        guard !draft.busy else{return}
         let length = max(1, min(4096, randomLength))
         switch kind {
         case .uuid:
-            store.run("crypto") { _ in try TextServices.digest("", algorithm: "UUID", language: language) }
-            Task { @MainActor in
-                for _ in 0..<20 where draft.busy { try? await Task.sleep(for: .milliseconds(50)) }
-                randomUUID = draft.output
-            }
+            store.run("crypto",onSuccess:{randomUUID=$0}) { _ in try TextServices.digest("", algorithm: "UUID", language: language) }
         case .bytes32:
             store.run("crypto") { _ in try TextServices.digest("", algorithm: "random32", language: language) }
-            Task { @MainActor in
-                for _ in 0..<20 where draft.busy { try? await Task.sleep(for: .milliseconds(50)) }
-            }
+
         case .digits, .string, .password:
             let value = randomValue(kind: kind, length: length)
             switch kind {
@@ -388,12 +368,7 @@ struct CryptoToolView: View {
             }
             draft.status = kind == .password ? loc("crypto.status.randomPassword") : kind == .digits ? loc("crypto.status.randomDigits") : loc("crypto.status.randomString")
             store.record("crypto")
-        default: break
         }
-    }
-
-    private func waitForCryptoRun() async {
-        for _ in 0..<40 where draft.busy { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     private func randomValue(kind: RandomKind, length: Int) -> String {

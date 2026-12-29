@@ -195,15 +195,25 @@ public struct CronExpression {
     public func next(after date: Date, count: Int = 10, timeZone: TimeZone = .current, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> [Date] {
         guard (1...100).contains(count) else { throw ToolError(AppLocalization.string("cron.error.runCountRange", language: language)) }
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
-        let step: TimeInterval = flavor == .quartz ? 1 : 60
-        var cursor = Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / step) * step + step)
-        let deadline = calendar.date(byAdding: .year, value: 5, to: date)!
+        guard date.timeIntervalSince1970.isFinite,
+              let deadline = calendar.date(byAdding: .year, value: 5, to: date),
+              let firstMinute = calendar.dateInterval(of: .minute, for: date) else {
+            throw ToolError(AppLocalization.string("cron.error.insufficientRuns", language: language))
+        }
+        // Skip unmatched civil days; enumerate real absolute minute intervals
+        // only on eligible days. A skipped DST minute never exists, and repeated
+        // minutes are visited twice in chronological order with their real offset.
+        var cursor = firstMinute.start
+        let scheduledSeconds = seconds.sorted()
         var result: [Date] = []
         while cursor < deadline && result.count < count {
-            let c = calendar.dateComponents([.second, .minute, .hour, .day, .month, .weekday, .year], from: cursor)
-            let weekday = c.weekday! - 1
-            let weekMatch = weekdaysField.contains(weekday) || (weekday == 0 && weekdaysField.contains(7))
-            let dayMatch = daysField.contains(c.day!)
+            try Task.checkCancellation()
+            guard let dayInterval = calendar.dateInterval(of: .day, for: cursor), dayInterval.end > cursor else { break }
+            let c = calendar.dateComponents([.day, .month, .weekday, .year], from: cursor)
+            guard let day = c.day, let month = c.month, let year = c.year, let rawWeekday = c.weekday else { break }
+            let weekday = rawWeekday - 1
+            let weekMatch = weekdaysField.contains(weekday) || (flavor == .unix && weekday == 0 && weekdaysField.contains(7))
+            let dayMatch = daysField.contains(day)
             let dayAllowed: Bool = switch dayRule {
             case .quartzAny: true
             case .quartzDay:
@@ -221,13 +231,23 @@ public struct CronExpression {
                 case .values: weekMatch
                 }
             case .unixOr: dayMatch || weekMatch
+            case .unixAnd: dayMatch && weekMatch
             }
-            let yearOK = yearsField == nil || yearsField!.contains(c.year!)
-            let secondOK = flavor == .unix ? true : seconds.contains(c.second!)
-            if yearOK && monthsField.contains(c.month!) && dayAllowed && hoursField.contains(c.hour!) && minutesField.contains(c.minute!) && secondOK {
-                result.append(cursor)
+            if (yearsField == nil || yearsField!.contains(year)), monthsField.contains(month), dayAllowed {
+                while cursor < dayInterval.end && cursor < deadline && result.count < count {
+                    guard let minute = calendar.dateInterval(of: .minute, for: cursor), minute.end > cursor else { break }
+                    let time = calendar.dateComponents([.hour,.minute], from: minute.start)
+                    if let h=time.hour, let m=time.minute, hoursField.contains(h), minutesField.contains(m) {
+                        for second in scheduledSeconds {
+                            let candidate = minute.start.addingTimeInterval(Double(second))
+                            if candidate > date && candidate < minute.end && candidate < deadline { result.append(candidate) }
+                            if result.count == count { break }
+                        }
+                    }
+                    cursor = minute.end
+                }
             }
-            cursor.addTimeInterval(step)
+            cursor = dayInterval.end
         }
         guard result.count == count else { throw ToolError(AppLocalization.string("cron.error.insufficientRuns", language: language)) }
         return result
@@ -236,17 +256,20 @@ public struct CronExpression {
 
 /// A small arithmetic parser, never an evaluator for shell, JavaScript or Objective-C.
 public struct Calculator {
-    private var tokens: [String]; private var position = 0
+    private var tokens: [String]; private var position = 0; private var nesting=0
     private let language: AppLanguage
     public init(_ text: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws {
         self.language = language
         let regex = try NSRegularExpression(pattern: #"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[a-zA-Z]+|[+\-*/%^(),]"#)
-        let stripped = text.filter { !$0.isWhitespace }
-        let ns = stripped as NSString
-        let matches = regex.matches(in: stripped, range: NSRange(location: 0, length: ns.length))
-        guard matches.reduce(0, { $0 + $1.range.length }) == ns.length, ns.length <= 4096 else {
-            throw ToolError(AppLocalization.string("calculator.error.unsupportedChars", language: language))
+        let ns=text as NSString
+        guard ns.length<=4096 else{throw ToolError(AppLocalization.string("calculator.error.unsupportedChars",language:language))}
+        let matches=regex.matches(in:text,range:NSRange(location:0,length:ns.length))
+        var cursor=0
+        for m in matches{
+            guard ns.substring(with:NSRange(location:cursor,length:m.range.location-cursor)).allSatisfy({$0.isWhitespace}) else{throw ToolError(AppLocalization.string("calculator.error.unsupportedChars",language:language))}
+            cursor=m.range.location+m.range.length
         }
+        guard ns.substring(from:cursor).allSatisfy({$0.isWhitespace}),matches.count<=1024 else{throw ToolError(AppLocalization.string("calculator.error.unsupportedChars",language:language))}
         tokens = matches.map { ns.substring(with: $0.range) }
     }
     public mutating func evaluate() throws -> Double {
@@ -270,6 +293,7 @@ public struct Calculator {
         }; return value
     }
     private mutating func unary() throws -> Double {
+        nesting+=1;defer{nesting-=1};guard nesting<=128 else{throw ToolError(AppLocalization.string("calculator.error.unsupportedChars",language:language))}
         if consume("+") { return try unary() }; if consume("-") { return try -unary() }
         var value = try atom()
         if consume("^") { value = pow(value, try unary()) }; return value

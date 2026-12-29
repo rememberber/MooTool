@@ -48,6 +48,15 @@ JSON 检查器与格式化/文本对比工作区采用真实 AppKit `NSSplitView
 - [0.12.0 阶段说明](release-notes/0.12.0.md) · [实际验收](docs/verification-0.12.0.md)
 - [HTTP 深色](docs/screenshots/redesign-0.12/http-zh-CN-dark-1440.png) · [窄窗](docs/screenshots/redesign-0.12/http-zh-CN-light-760.png) · [Hosts](docs/screenshots/redesign-0.12/diagnostic-host-zh-CN-light-1200.png) · [网络诊断](docs/screenshots/redesign-0.12/diagnostic-net-zh-CN-dark-760.png)
 
+## 0.13.0 源码阶段：Native P5 本地文件与日常工具
+
+PDF 独立本地压缩支持批量、目标大小、三档强度、自定义 DPI/JPEG、前后对比和未达标说明；图片转换与 OCR（macOS Vision 英/简中/繁中/日）只处理明确选中的本地原件，二维码识读、文件摘要与另存均保护原件。日常工具增加严格 URL-safe Base64、精确大整数进制、DST/Unix/Quartz 语义、独立可取消正则、sRGB/WCAG 对比度和加密私密会话。外部代码运行明确审阅、冻结用户变量、超时和输出边界，仍不是安全沙箱。
+
+- [0.13.0 阶段说明](release-notes/0.13.0.md) · [本机实际验收](docs/verification-0.13.0.md)
+- [图片 OCR 深色](docs/screenshots/redesign-0.13/media-image-en-US-dark-940.png) · [日语窄窗](docs/screenshots/redesign-0.13/media-image-ja-JP-light-760.png) · [PDF 压缩](docs/screenshots/redesign-0.13/pdf-compress-zh-CN-dark-1440.png) · [时间转换](docs/screenshots/redesign-0.13/daily-time-zh-CN-light-1440.png)
+
+这是源码里程碑而非正式发布；历史 0.8.0 的下载与标签保留。后续继续 P6 独立可信更新和数据兼容。
+
 ## 界面
 
 ![JSON 工作区](docs/screenshots/json-inspector-light.png)

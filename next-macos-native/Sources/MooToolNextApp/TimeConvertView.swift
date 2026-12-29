@@ -5,10 +5,8 @@ struct TimeConvertView: View {
     @Bindable var draft: ToolDraft
     @Environment(AppStore.self) private var store
     @Environment(\.appLanguage) private var language
-    @State private var now = Date()
     @State private var historyOpen = false
     @State private var clockOpen = false
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var zone: String { draft.option.isEmpty ? TimeZone.current.identifier : draft.option }
     private var unit: TimeConversion.TimestampUnit { draft.mode == "millisecond" ? .millisecond : .second }
     private var zones: [String] { TimeConversion.timezones(including: TimeZone.current.identifier) }
@@ -26,25 +24,25 @@ struct TimeConvertView: View {
         } content: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    currentBand
+                    TimelineView(.periodic(from:.now,by:1)){context in currentBand(at:context.date)}
                     zoneBand
                     converterBand
                 }.frame(maxWidth: 720, alignment: .leading).padding(.vertical, 4)
             }
         }
-        .onReceive(timer) { now = $0 }
         .onAppear(perform: bootstrap)
         .sheet(isPresented: $historyOpen) { HistoryView(toolID: "timeConvert").environment(store).environment(\.appLanguage, language) }
-        .sheet(isPresented: $clockOpen) { TimeClockSheet(zone: zone, now: now) { clockOpen = false } }
+        .sheet(isPresented: $clockOpen) { TimeClockSheet(zone: zone) { clockOpen = false } }
     }
 
-    private var currentBand: some View {
+    private func currentBand(at now:Date) -> some View {
         let timestamp = String(Int64(now.timeIntervalSince1970))
         let local = TimeConversion.formatLocalTime(date: now, zone: zone)
         return GroupBox(loc("timeConvert.currentTime")) {
             VStack(alignment: .leading, spacing: 12) {
                 timeValueRow(label: loc("timeConvert.timestampSeconds"), value: timestamp)
                 timeValueRow(label: locf("timeConvert.localTimeZone", zone), value: local)
+                Button { useNow() } label:{Label(language == .zhCN ? "使用当前时间" : language == .jaJP ? "現在時刻を使用" : "Use current time",systemImage:"clock.arrow.circlepath")}.jsonAcceptanceControl("time.now")
                 Text(TimeConversion.formatTimezoneLabel(zone: zone, date: now))
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(4)
@@ -54,15 +52,14 @@ struct TimeConvertView: View {
     private var zoneBand: some View {
         GroupBox(loc("timeConvert.timezone")) {
             VStack(alignment: .leading, spacing: 10) {
-                Picker(loc("timeConvert.timezone"), selection: Binding(get: { zone }, set: { draft.option = $0; refreshLocalFromNow() })) {
-                    ForEach(zones, id: \.self) { Text(TimeConversion.formatTimezoneLabel(zone: $0, date: now)).tag($0) }
+                Picker(loc("timeConvert.timezone"), selection: Binding(get: { zone }, set: { switchZone($0) })) {
+                    ForEach(zones, id: \.self) { Text(TimeConversion.formatTimezoneLabel(zone: $0, date: Date())).tag($0) }
                 }
                 HStack(spacing: 8) {
                     ForEach(TimeConversion.quickTimezones, id: \.zone) { item in
-                        Button(item.label) {
-                            draft.option = item.zone
-                            refreshLocalFromNow()
-                        }
+                        Button(quickLabel(item.zone)) { switchZone(item.zone) }
+                        .help(TimeConversion.formatTimezoneLabel(zone:item.zone))
+                        .jsonAcceptanceControl("time.zone."+item.zone)
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .tint(zone == item.zone ? .accentColor : .secondary)
@@ -82,7 +79,7 @@ struct TimeConvertView: View {
                             .textFieldStyle(.roundedBorder)
                             .font(.system(.body, design: .monospaced))
                             .onSubmit(convertToLocal)
-                        Picker(loc("timeConvert.unit"), selection: Binding(get: { unit.rawValue }, set: { draft.mode = $0 })) {
+                        Picker(loc("timeConvert.unit"), selection: Binding(get: { unit.rawValue }, set: { draft.mode = $0; draft.output="";draft.error=nil;draft.status="" })) {
                             Text(loc("timeConvert.unitSecond")).tag("second")
                             Text(loc("timeConvert.unitMillisecond")).tag("millisecond")
                         }.frame(width: 120)
@@ -90,8 +87,8 @@ struct TimeConvertView: View {
                     }
                 }
                 HStack(spacing: 12) {
-                    Button { convertToLocal() } label: { Label(loc("timeConvert.toLocal"), systemImage: "arrow.down") }
-                    Button { convertToTimestamp() } label: { Label(loc("timeConvert.toTimestamp"), systemImage: "arrow.up") }
+                    Button { convertToLocal() } label: { Label(loc("timeConvert.toLocal"), systemImage: "arrow.down") }.jsonAcceptanceControl("time.toLocal")
+                    Button { convertToTimestamp() } label: { Label(loc("timeConvert.toTimestamp"), systemImage: "arrow.up") }.jsonAcceptanceControl("time.toStamp")
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(locf("timeConvert.localTimeZone", zone)).font(.subheadline).foregroundStyle(.secondary)
@@ -130,15 +127,32 @@ struct TimeConvertView: View {
     }
 
     private func bootstrap() {
+        let now=Date()
         if draft.option.isEmpty { draft.option = TimeZone.current.identifier }
         if draft.mode.isEmpty { draft.mode = "second" }
-        let stamp = Int64(now.timeIntervalSince1970)
+        let stamp = Int64(now.timeIntervalSince1970 * (unit == .millisecond ? 1000 : 1))
         if draft.input.isEmpty { draft.input = String(stamp) }
         if draft.secondary.isEmpty { draft.secondary = TimeConversion.formatLocalTime(date: now, zone: zone) }
     }
 
-    private func refreshLocalFromNow() {
-        draft.secondary = TimeConversion.formatLocalTime(date: now, zone: zone)
+    private func quickLabel(_ value:String)->String{
+        let names:[String:(String,String,String)]=[
+            "Asia/Shanghai":("上海","Shanghai","上海"),"Asia/Tokyo":("东京","Tokyo","東京"),
+            "America/New_York":("纽约","NY","NY"),"America/Los_Angeles":("洛杉矶","LA","LA"),
+            "Europe/Paris":("巴黎","Paris","Paris"),"Europe/Moscow":("莫斯科","Moscow","Moscow")]
+        guard let name=names[value]else{return "UTC"}
+        return language == .zhCN ? name.0 : language == .jaJP ? name.2 : name.1
+    }
+
+    private func switchZone(_ value:String){
+        draft.option=value;draft.error=nil;draft.output="";draft.status=""
+    }
+
+    private func useNow() {
+        let now=Date()
+        draft.input=String(Int64(now.timeIntervalSince1970 * (unit == .millisecond ? 1000 : 1)))
+        draft.secondary=TimeConversion.formatLocalTime(date:now,zone:zone)
+        draft.error=nil;draft.output="";draft.status=""
     }
 
     private func unitLabel() -> String {
@@ -188,15 +202,16 @@ struct TimeConvertView: View {
 
 private struct TimeClockSheet: View {
     let zone: String
-    let now: Date
     let onClose: () -> Void
-    private var local: String { TimeConversion.formatLocalTime(date: now, zone: zone) }
-    private var parts: (date: String, time: String) {
+    private func parts(at now:Date) -> (date: String, time: String) {
+        let local=TimeConversion.formatLocalTime(date:now,zone:zone)
         let pieces = local.split(separator: " ", maxSplits: 1).map(String.init)
         return (pieces.first ?? local, pieces.count > 1 ? pieces[1] : "")
     }
 
     var body: some View {
+        TimelineView(.periodic(from:.now,by:1)){context in
+        let parts=parts(at:context.date)
         VStack(spacing: 16) {
             HStack {
                 Spacer()
@@ -208,5 +223,6 @@ private struct TimeClockSheet: View {
         }
         .padding(32)
         .frame(minWidth: 360, minHeight: 220)
+        }
     }
 }

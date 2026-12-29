@@ -9,6 +9,17 @@ struct SystemTool: View {
     @Environment(AppStore.self) private var store
     @Environment(\.appLanguage) private var language
     @State private var forget=false
+    @State private var confirmRuntime=false
+    @State private var runtimeReview:RuntimeReview?
+    private struct RuntimeReview{let revision:UInt64,environment:String,navigation:UInt64,generation:Int}
+    private func reviewRuntime(){
+        let environment=store.draft("variables").input
+        guard draft.input.utf8.count<=1024*1024,environment.utf8.count<=64*1024 else{
+            draft.error=tr("代码或变量超出执行上限（1 MiB / 64 KiB）。","Source or variables exceed the execution limit (1 MiB / 64 KiB).","コードまたは変数が上限（1 MiB / 64 KiB）を超えています。");return
+        }
+        runtimeReview=RuntimeReview(revision:draft.operationRevision,environment:environment,navigation:store.navigationRevision,generation:store.editorRestoreGeneration)
+        confirmRuntime=true
+    }
     private func loc(_ key:String)->String {AppLocalization.string(key,language:language)}
     private func tr(_ zh:String,_ en:String,_ ja:String)->String {switch language{case .zhCN: zh;case .enUS: en;case .jaJP: ja}}
     var body:some View {
@@ -41,7 +52,7 @@ struct SystemTool: View {
                         Picker(loc("codeRun.language"),selection:$draft.mode){ForEach(["Python","JavaScript","Swift","Java","Groovy"],id:\.self){Text($0)}}.labelsHidden().disabled(draft.busy)
                     }
                     ToolbarItem(placement:.primaryAction) {
-                        Button {run(detailed:false)} label:{Label(loc("tool.runCode"),systemImage:"play.fill")}.disabled(draft.busy)
+                        Button(action:reviewRuntime, label:{Label(loc("tool.runCode"),systemImage:"play.fill")}).disabled(draft.busy).jsonAcceptanceControl("runtime.review")
                     }
                     ToolbarItem(placement:.primaryAction){
                         Button {draft.input=example} label:{Label(loc("tool.example"),systemImage:"doc.text")}.disabled(draft.busy)
@@ -64,6 +75,25 @@ struct SystemTool: View {
             .confirmationDialog(tr("忘记旧版自动保存的系统报告？","Forget the old automatically saved system report?","旧版の自動保存レポートを消去しますか？"),isPresented:$forget){
                 Button(tr("忘记","Forget","消去"),role:.destructive){store.forgetLegacyPrivateDraft("hardware")}
             }
+            .sheet(isPresented:$confirmRuntime,onDismiss:{runtimeReview=nil}){
+                VStack(alignment:.leading,spacing:14){
+                    Label(tr("执行本地代码？","Run local code?","ローカルコードを実行しますか？"),systemImage:"exclamationmark.shield").font(.title2.weight(.semibold))
+                    Text(tr("仅运行可信代码。外部解释器并非安全沙箱，仍可访问当前账户允许的文件和网络。","Run only trusted code. This interpreter is not a security sandbox and can access files and networks allowed to your account.","信頼できるコードのみ実行してください。サンドボックスではなく、許可されたファイルとネットワークにアクセスできます。"))
+                    Text(tr("临时工作目录 · 20 秒超时 · 2 MiB 输出上限 · 明确配置的变量","Temporary working directory · 20-second timeout · 2 MiB output cap · explicitly configured variables","一時作業フォルダ · 20秒制限 · 出力2 MiB · 明示的な変数")).font(.caption).foregroundStyle(.secondary)
+                    HStack{
+                        Spacer()
+                        Button(tr("取消","Cancel","取消")){runtimeReview=nil;confirmRuntime=false}.keyboardShortcut(.cancelAction).jsonAcceptanceControl("runtime.cancel")
+                        Button(tr("确认执行","Run trusted code","信頼するコードを実行")){
+                            guard let review=runtimeReview,review.revision==draft.operationRevision,store.selected==id,
+                                  review.navigation==store.navigationRevision,review.generation==store.editorRestoreGeneration,
+                                  review.environment==store.draft("variables").input else{
+                                runtimeReview=nil;confirmRuntime=false;draft.error=tr("内容或环境已变化，请重新审阅。","Content or environment changed; review again.","内容または環境が変更されました。再確認してください。");return
+                            }
+                            runtimeReview=nil;confirmRuntime=false;run(detailed:false)
+                        }.buttonStyle(.borderedProminent).jsonAcceptanceControl("runtime.confirm")
+                    }
+                }.padding(24).frame(width:440)
+            }
             .onAppear {if id=="java",draft.mode.isEmpty{draft.mode="Python"}}
     }
     private var example:String{
@@ -79,6 +109,10 @@ struct SystemTool: View {
         guard !draft.busy else{return}
         let operationID=UUID(),mode=draft.mode,input=draft.input,lang=language,tool=id,revision=draft.editorRevision,generation=store.editorRestoreGeneration
         let userEnvironment=tool=="java" ? store.draft("variables").input : ""
+        let operationRevision=draft.operationRevision
+        if tool=="java" && (input.utf8.count>1024*1024 || userEnvironment.utf8.count>64*1024){
+            draft.error=tr("代码或环境变量超出本地执行上限（代码1 MiB，变量64 KiB）。","Source or user variables exceed the local execution limit (1 MiB source, 64 KiB variables).","コードまたはユーザー変数が上限（コード1 MiB、変数64 KiB）を超えています。");return
+        }
         draft.systemOperationID=operationID;draft.busy=true;draft.error=nil
         draft.systemTask=Task {
             defer{if draft.systemOperationID==operationID{draft.systemOperationID=nil;draft.systemTask=nil;draft.busy=false}}
@@ -103,7 +137,7 @@ struct SystemTool: View {
                         }
                         env[key]=String(line[line.index(after:separator)...])
                     }
-                    output=try await ProcessRunner.run(executable:"/usr/bin/env",arguments:[runtime.0,file.path],environment:env)
+                    output=try await ProcessRunner.run(executable:"/usr/bin/env",arguments:[runtime.0,file.path],environment:env,timeout:20,language:lang)
                 }else{
                     let basic=await Task.detached{HardwareDiagnostics.basic(language:lang)}.value
                     if detailed{
@@ -113,6 +147,7 @@ struct SystemTool: View {
                 }
                 try Task.checkCancellation()
                 guard draft.systemOperationID==operationID,draft.editorRevision==revision,store.editorRestoreGeneration==generation else{return}
+                if tool=="java" && (draft.operationRevision != operationRevision || store.draft("variables").input != userEnvironment){return}
                 draft.output=output;draft.status=loc("tool.status.done")
                 if tool=="java"{store.record(tool)}
             }catch{

@@ -59,6 +59,9 @@ struct SettingsView: View {
     @State private var query = ""
     @State private var pendingBackup: WorkspaceSnapshot?
     @State private var confirmRestore = false
+    @State private var forgetLegacyID: String?
+    @State private var confirmForgetLegacy = false
+    @State private var legacyNotice = ""
     @State private var backupBusy = false
     @State private var customGroupsOpen = false
     @State private var navigationToolsOpen = false
@@ -174,6 +177,19 @@ struct SettingsView: View {
         .confirmationDialog(t("删除当前代理身份的唯一钥匙串条目？","Delete the single Keychain item for the current proxy identity?","現在のプロキシ資格情報を削除しますか？"), isPresented: $confirmProxyDelete) {
             Button(t("删除","Delete","削除"), role: .destructive) { deleteProxyCredential() }
             Button(loc("common.cancel"), role: .cancel) {}
+        }
+        .confirmationDialog(t("忘记该工具的旧版私密草稿和历史？","Forget this tool's legacy private draft and history?","このツールの旧版の非公開下書きと履歴を消去しますか？"), isPresented: $confirmForgetLegacy) {
+            Button(t("忘记","Forget","消去"),role:.destructive){
+                if let id=forgetLegacyID {
+                    legacyNotice=store.forgetLegacyPrivateDraft(id) ?
+                        t("已从当前工作区移除旧记录。","Legacy records removed from this workspace.","このワークスペースの旧記録を削除しました。") :
+                        t("未能保存移除操作，旧记录仍保留。","Could not save the change; legacy records retained.","変更を保存できず、旧記録を保持しました。")
+                }
+                forgetLegacyID=nil
+            }
+            Button(loc("common.cancel"),role:.cancel){forgetLegacyID=nil}
+        } message: {
+            Text(t("不会修改原始文件、已导出的备份或已保存的文档，也不会删除当前界面中的编辑内容。","Original files, previous exports, saved documents and the current editor are unaffected.","元ファイル、以前のバックアップ、保存済み文書、現在の編集内容には影響しません。"))
         }
         .confirmationDialog(loc("settings.restore.title"), isPresented: $confirmRestore) {
             Button(loc("settings.restore.confirm")) {
@@ -313,7 +329,7 @@ struct SettingsView: View {
                 HStack {
                     Button(AppLocalization.string("settings.showInFinder", language: language)) { try? FileManager.default.createDirectory(at: store.repository.directory, withIntermediateDirectories: true); NSWorkspace.shared.open(store.repository.directory) }
                     Button(AppLocalization.string("settings.exportBackup", language: language)) {
-                        let snapshot = store.snapshot(), repository = store.repository; backupBusy = true
+                        let snapshot = store.snapshotForBackup(), repository = store.repository; backupBusy = true
                         Task {
                             defer { backupBusy = false }
                             do {
@@ -342,6 +358,18 @@ struct SettingsView: View {
                 }.disabled(backupBusy)
                 if backupBusy { ProgressView().controlSize(.small) }
                 Text(loc("settings.hint.backup")).font(.caption).foregroundStyle(.secondary)
+            }
+            Section(t("私密临时工作区","Private temporary workspaces","非公開の一時ワークスペース")) {
+                Text(t("网络诊断、硬件报告、翻译、二维码、图片和 PDF 的临时输入与结果默认仅驻留本次会话。旧实验版留存的内容不自动载入，也不随便携备份导出；明确保存的翻译历史除外。","Temporary network, hardware, translation, QR, image, PDF and crypto input/results stay in this session. Legacy experimental drafts are not reopened or exported in portable backups; intentionally saved translation history is included.","ネットワーク、ハードウェア、翻訳、QR、画像、PDF、暗号化の一時入力と結果はセッション内のみ。旧版の下書きは再表示・バックアップされません。明示的に保存した翻訳履歴は除きます。")).font(.caption).foregroundStyle(.secondary)
+                ForEach(["net","hardware","translation","qrCode","image","pdf","crypto"],id:\.self){id in
+                    if store.hasLegacyPrivateDraft(id) {
+                        LabeledContent(Catalog.localizedTool(id,language:language).title) {
+                            Button(t("忘记旧记录…","Forget legacy records…","旧記録を消去…")) {forgetLegacyID=id;confirmForgetLegacy=true}
+                                .disabled(store.persistenceBlocked || backupBusy)
+                        }
+                    }
+                }
+                if !legacyNotice.isEmpty {Text(legacyNotice).font(.caption).foregroundStyle(.secondary)}
             }
         case .about:
             Section(SettingsCategory.about.title(language: language)) {

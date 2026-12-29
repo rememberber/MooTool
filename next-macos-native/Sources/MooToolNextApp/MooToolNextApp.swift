@@ -1,5 +1,6 @@
 import SwiftUI
 import MooToolNextCore
+import PDFKit
 
 @main
 struct MooToolNextApp: App {
@@ -53,9 +54,10 @@ struct MooToolNextApp: App {
         menuTray.attach(store: store)
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+        let verifying=CommandLine.arguments.contains("--verify-bundle")
+        NSApp.setActivationPolicy(verifying ? .accessory : .regular)
         if let url = AppResources.bundle.url(forResource: "AppIcon", withExtension: "icns") { NSApp.applicationIconImage = NSImage(contentsOf: url) }
-        NSApp.activate(ignoringOtherApps: true)
+        if !verifying{NSApp.activate(ignoringOtherApps: true)}
         if CommandLine.arguments.contains("--verify-bundle") {
             guard Bundle.main.bundleIdentifier == Product.bundleID,
                   AppResources.bundle.bundleURL.path.hasPrefix(Bundle.main.bundleURL.path),
@@ -87,7 +89,15 @@ struct MooToolNextApp: App {
                     let restored = WorkspaceRepository(directory: repository.directory.appendingPathComponent("restored-bundle-test"))
                     _ = try restored.installBackup(backup)
                     guard try restored.attachmentRepository.thumbnail(payload.attachment).width > 0 else { throw ToolError("Restored attachment cannot be decoded.") }
-                    print("PASS: standalone bundle identity, embedded resources, JSON helper, four formatters, text diff, note quick replacement, attachment backup/restore and image decoding"); exit(0)
+                    let image=try NativeMediaAcceptance.textFixture()
+                    let recognized=try await PDFWorker.recognizeText(image,language:.english)
+                    guard recognized.uppercased().contains("MOOTOOL LOCAL")else{throw ToolError("Bundled Vision OCR unexpectedly failed.")}
+                    let qr=try LocalMedia.generateQR("MooTool isolated bundle",level:"M")
+                    guard try await PDFWorker.recognizeQR(qr)==["MooTool isolated bundle"]else{throw ToolError("Bundled QR worker unexpectedly failed.")}
+                    let pdf=try NativePDFAcceptance.fixture("bundle")
+                    let compressed=try await PDFWorker.compress(pdf,request:.init(profile:.screenJPEG))
+                    guard compressed.data.count<pdf.count,PDFDocument(data:compressed.data)?.page(at:0)?.string==PDFDocument(data:pdf)?.page(at:0)?.string else{throw ToolError("Bundled PDF worker failed preservation.")}
+                    print("PASS: standalone bundle identity, embedded resources, JSON helper, four formatters, text diff, note quick replacement, attachment backup/restore and image decoding; actual Vision OCR, QR and PDF compression helper"); exit(0)
                 } catch { fputs("Installed bundle verification failed: \(error)\n", stderr); exit(1) }
             }
             return

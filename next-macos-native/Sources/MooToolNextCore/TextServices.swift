@@ -2,6 +2,7 @@ import Foundation
 import CoreFoundation
 import CryptoKit
 import Yams
+import Darwin
 
 public enum TextServices {
     public static func json(_ text: String, pretty: Bool = true, sorted: Bool = true, indent: Int = 2, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {
@@ -53,6 +54,22 @@ public enum TextServices {
             guard let data = Data(base64Encoded: text.filter { !$0.isWhitespace }), let result = String(data: data, encoding: .utf8) else {
                 throw ToolError(AppLocalization.string("encode.error.base64Utf8", language: language))
             }; return result
+        case ("Base64 URL-safe", false):
+            return Data(text.utf8).base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")
+        case ("Base64 URL-safe", true):
+            let raw=text.trimmingCharacters(in:.whitespacesAndNewlines)
+            let body=String(raw.prefix{ $0 != "=" })
+            let padding=raw.count-body.count
+            let allowed=CharacterSet(charactersIn:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+            let needed=(4-body.utf8.count%4)%4
+            guard body.unicodeScalars.allSatisfy({allowed.contains($0)}),raw.dropFirst(body.count).allSatisfy({$0=="="}),padding==0 || padding==needed,needed != 3,padding<=2 else{
+                throw ToolError(AppLocalization.string("encode.error.base64Utf8",language:language))
+            }
+            let canonical=body.replacingOccurrences(of:"-",with:"+").replacingOccurrences(of:"_",with:"/")+String(repeating:"=",count:needed)
+            guard let decoded=Data(base64Encoded:canonical),decoded.base64EncodedString()==canonical,let result=String(data:decoded,encoding:.utf8)else{
+                throw ToolError(AppLocalization.string("encode.error.base64Utf8",language:language))
+            }
+            return result
         case ("Base32", false): return Base32Codec.encode(Data(text.utf8))
         case ("Base32", true):
             guard let result = String(data: try Base32Codec.decode(text, language: language), encoding: .utf8) else {
@@ -83,16 +100,44 @@ public enum TextServices {
         default: throw ToolError(AppLocalization.string("encode.error.unsupportedFormat", language: language))
         }
     }
+    /// Digest of actual bytes, not replacement-decoded UTF-8. Only algorithms
+    /// that define a binary digest are accepted here.
+    public static func digestBytes(_ data:Data, algorithm:String, key:String="", language:AppLanguage=AppLocalization.preferredLanguage())throws->String {
+        switch algorithm {
+        case "MD5": return Insecure.MD5.hash(data:data).map { String(format:"%02x",$0) }.joined()
+        case "SHA-1": return Insecure.SHA1.hash(data:data).map { String(format:"%02x",$0) }.joined()
+        case "SHA-256": return SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
+        case "SHA-384": return SHA384.hash(data:data).map { String(format:"%02x",$0) }.joined()
+        case "SHA-512": return SHA512.hash(data:data).map { String(format:"%02x",$0) }.joined()
+        case "SM3": return SM3Digest.hash(data)
+        case "HMAC-SHA256": return Data(HMAC<SHA256>.authenticationCode(for:data,using:SymmetricKey(data:Data(key.utf8)))).hex
+        default: throw ToolError(AppLocalization.string("textCrypto.error.unknownAlgorithm",language:language))
+        }
+    }
+    public static func digestFile(_ url:URL, algorithm:String, key:String="", language:AppLanguage=AppLocalization.preferredLanguage())throws->String {
+        let limit=10*1024*1024
+        func invalid()->ToolError{ToolError(AppLocalization.string("crypto.error.fileChanged",language:language))}
+        guard url.isFileURL else{throw invalid()}
+        let fd=Darwin.open(url.path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)
+        guard fd>=0 else{throw invalid()}
+        let file=FileHandle(fileDescriptor:fd,closeOnDealloc:true);defer{try? file.close()}
+        var initial=stat(),end=stat(),pathState=stat()
+        guard fstat(fd,&initial)==0,initial.st_mode&S_IFMT==S_IFREG,initial.st_size>=0 else{throw invalid()}
+        guard initial.st_size<=limit else{throw ToolError(AppLocalization.string("crypto.error.fileTooLarge",language:language))}
+        var data=Data();data.reserveCapacity(Int(initial.st_size))
+        while data.count<=Int(initial.st_size){
+            try Task.checkCancellation()
+            let count=min(65536,Int(initial.st_size)+1-data.count);if count<=0{break}
+            let chunk=try file.read(upToCount:count) ?? Data();if chunk.isEmpty{break};data.append(chunk)
+        }
+        func same(_ a:stat,_ b:stat)->Bool{a.st_dev==b.st_dev && a.st_ino==b.st_ino && a.st_size==b.st_size && a.st_mtimespec.tv_sec==b.st_mtimespec.tv_sec && a.st_mtimespec.tv_nsec==b.st_mtimespec.tv_nsec && a.st_ctimespec.tv_sec==b.st_ctimespec.tv_sec && a.st_ctimespec.tv_nsec==b.st_ctimespec.tv_nsec}
+        guard data.count==Int(initial.st_size),fstat(fd,&end)==0,lstat(url.path,&pathState)==0,pathState.st_mode&S_IFMT==S_IFREG,same(initial,end),same(initial,pathState) else{throw invalid()}
+        return try digestBytes(data,algorithm:algorithm,key:key,language:language)
+    }
     public static func digest(_ text: String, algorithm: String, key: String = "", language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {
         let data = Data(text.utf8)
         switch algorithm {
-        case "MD5": return Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        case "SHA-1": return Insecure.SHA1.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        case "SHA-256": return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        case "SHA-384": return SHA384.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        case "SHA-512": return SHA512.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        case "SM3": return CryptoServices.sm3(text)
-        case "HMAC-SHA256": return Data(HMAC<SHA256>.authenticationCode(for: data, using: SymmetricKey(data: Data(key.utf8)))).hex
+        case "MD5","SHA-1","SHA-256","SHA-384","SHA-512","SM3","HMAC-SHA256": return try digestBytes(data,algorithm:algorithm,key:key,language:language)
         case "UUID": return UUID().uuidString.lowercased()
         case "random32", "随机 32 字节":
             var generator = SystemRandomNumberGenerator()
@@ -118,33 +163,58 @@ public enum TextServices {
         }
     }
     public static func regex(_ input: String, pattern: String, replacement: String? = nil, flags: String = "", language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {
+        let limit=4*1024*1024
+        func limited()->ToolError {ToolError(AppLocalization.string("regex.error.limits",language:language))}
+        guard input.utf8.count<=1024*1024,pattern.utf8.count<=16*1024,(replacement?.utf8.count ?? 0)<=64*1024 else{throw limited()}
         var options: NSRegularExpression.Options = []
         if flags.contains("i") { options.insert(.caseInsensitive) }
         if flags.contains("m") { options.insert(.anchorsMatchLines) }
         if flags.contains("s") { options.insert(.dotMatchesLineSeparators) }
         let regex = try NSRegularExpression(pattern: pattern, options: options)
+        guard regex.numberOfCaptureGroups<=128 else{throw limited()}
         let range = NSRange(input.startIndex..., in: input)
         let ns = input as NSString
         var matches: [NSTextCheckingResult] = []
-        let deadline = Date().addingTimeInterval(2)
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
         var exceeded = false
+        var groupBytes=0
         regex.enumerateMatches(in: input, options: [.reportProgress], range: range) { match, _, stop in
-            if Date() > deadline || matches.count >= 10_000 { exceeded = true; stop.pointee = true; return }
-            if let match { matches.append(match) }
+            if ProcessInfo.processInfo.systemUptime > deadline || matches.count >= 10_000 { exceeded = true; stop.pointee = true; return }
+            if let match {
+                if replacement==nil {
+                    // Bound captured strings and per-result bookkeeping before
+                    // allocating the JSON objects. UTF-16 uses at most 3 UTF-8
+                    // bytes per code unit; JSON escaping is capped again below.
+                    groupBytes+=64+match.numberOfRanges*16
+                    for i in 0..<match.numberOfRanges {let part=match.range(at:i);if part.location != NSNotFound{groupBytes+=part.length*3}}
+                    if groupBytes>limit {exceeded=true;stop.pointee=true;return}
+                }
+                matches.append(match)
+            }
         }
-        guard !exceeded else { throw ToolError(AppLocalization.string("regex.error.limits", language: language)) }
+        guard !exceeded,ProcessInfo.processInfo.systemUptime<=deadline else { throw limited() }
         if let replacement {
             let output = NSMutableString(string: input)
+            let templateUnits=replacement.utf16.count
             for match in matches.reversed() {
+                guard ProcessInfo.processInfo.systemUptime<=deadline else{throw limited()}
+                // Conservative expansion bound prevents a template with
+                // repeated capture references from allocating gigabytes.
+                if replacement.contains("$"), templateUnits*(match.range.length+1)>limit {throw limited()}
                 let text = regex.replacementString(for: match, in: input, offset: 0, template: replacement)
+                guard output.length-match.range.length+text.utf16.count<=limit else{throw limited()}
                 output.replaceCharacters(in: match.range, with: text)
             }
-            return output as String
+            let text=output as String
+            guard text.utf8.count<=limit else{throw limited()}
+            return text
         }
-        return try serialize(matches.enumerated().map { index, match -> [String: Any] in
+        let result = try serialize(matches.enumerated().map { index, match -> [String: Any] in
             ["match": index + 1, "text": ns.substring(with: match.range), "utf16Offset": match.range.location,
              "groups": (1..<match.numberOfRanges).map { match.range(at: $0).location == NSNotFound ? NSNull() as Any : ns.substring(with: match.range(at: $0)) }]
         })
+        guard result.utf8.count<=limit else{throw limited()}
+        return result
     }
     public static func config(_ input: String, from: String, to: String, language: AppLanguage = AppLocalization.preferredLanguage()) throws -> String {
         let object: Any

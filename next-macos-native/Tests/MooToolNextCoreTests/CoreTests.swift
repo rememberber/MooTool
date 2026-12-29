@@ -7,6 +7,20 @@ import ImageIO
 @testable import MooToolNextCore
 
 final class CoreTests: XCTestCase {
+    func testLocalColorStrictHexAndContrast() throws {
+        XCTAssertEqual(LocalColor(hex:"  #f0A ")?.hex,"#FF00AA")
+        XCTAssertEqual(LocalColor(hex:"abcdef")?.hex,"#ABCDEF")
+        for invalid in ["#12#3456","##123456","1234567","１２３","-12345","#12"]{XCTAssertNil(LocalColor(hex:invalid))}
+        let black=try XCTUnwrap(LocalColor(hex:"#000000")),white=try XCTUnwrap(LocalColor(hex:"#FFFFFF"))
+        XCTAssertEqual(black.whiteContrast,21,accuracy:0.001);XCTAssertEqual(white.blackContrast,21,accuracy:0.001)
+        XCTAssertFalse(black.prefersBlack);XCTAssertTrue(white.prefersBlack)
+        let red=try XCTUnwrap(LocalColor(hex:"#FF0000"))
+        XCTAssertEqual(red.hsl.0,0,accuracy:0.001);XCTAssertEqual(red.hsl.1,1,accuracy:0.001)
+        XCTAssertEqual(LocalColor(red:2.0,green:-1.0,blue:0.5)?.hex,"#FF0080")
+        XCTAssertNil(LocalColor(red:Double.nan,green:0,blue:0))
+        for i in 0...255{let g=UInt8(i),color=LocalColor(red:g,green:g,blue:g);XCTAssertGreaterThanOrEqual(color.bestContrast,4.5)}
+    }
+
 
     func testVaultGitCheckpointSchedulerIdle() throws {
         var now: TimeInterval = 0
@@ -780,6 +794,43 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try TimeConversion.localToTimestamp("2023-11-14", unit: .second, zone: "UTC"))
         XCTAssertTrue(TimeConversion.formatTimezoneLabel(zone: "Asia/Shanghai").contains("Asia/Shanghai"))
     }
+    func testURLSafeBase64CanonicalRoundtrip()throws{
+        let source="😀 中文・日本語"
+        let encoded=try TextServices.encode(source,format:"Base64 URL-safe",decode:false)
+        XCTAssertFalse(encoded.contains("="));XCTAssertFalse(encoded.contains("+"));XCTAssertFalse(encoded.contains("/"))
+        XCTAssertEqual(try TextServices.encode(encoded,format:"Base64 URL-safe",decode:true),source)
+        XCTAssertEqual(try TextServices.encode("Zg==",format:"Base64 URL-safe",decode:true),"f")
+        XCTAssertEqual(try TextServices.encode("Zg",format:"Base64 URL-safe",decode:true),"f")
+        for invalid in ["Zg=","Zg===","A","Zh","A+","A/","Z g"]{XCTAssertThrowsError(try TextServices.encode(invalid,format:"Base64 URL-safe",decode:true),invalid)}
+    }
+    func testRegexBoundedExpansionAndInputs() throws {
+        XCTAssertThrowsError(try TextServices.regex(String(repeating:"x",count:1024*1024+1),pattern:"x"))
+        XCTAssertThrowsError(try TextServices.regex("x",pattern:String(repeating:"x",count:16*1024+1)))
+        XCTAssertThrowsError(try TextServices.regex(String(repeating:"a",count:100_000),pattern:"(a+)",replacement:String(repeating:"$1",count:100)))
+        XCTAssertThrowsError(try TextServices.regex(String(repeating:"x",count:12_000),pattern:"x"))
+        XCTAssertEqual(try TextServices.regex("abc123",pattern:"(?<letters>[a-z]+)(?<digits>[0-9]+)",replacement:"$2-$1"),"123-abc")
+    }
+    func testTimeConversionTransitionSafety() throws {
+        XCTAssertThrowsError(try TimeConversion.timestampToLocal("1700000000",unit:.second,zone:"Invalid/Zone"))
+        XCTAssertThrowsError(try TimeConversion.timestampToLocal("9223372036854775807",unit:.second,zone:"UTC"))
+        XCTAssertThrowsError(try TimeConversion.localToTimestamp("2026-03-08 02:30:00",unit:.second,zone:"America/New_York"))
+        XCTAssertThrowsError(try TimeConversion.localToTimestamp("2026-11-01 01:30:00",unit:.second,zone:"America/New_York",language:.enUS)) { XCTAssertTrue($0.localizedDescription.contains("twice")) }
+        XCTAssertThrowsError(try TimeConversion.localToTimestamp("2026-04-05 01:45:00",unit:.second,zone:"Australia/Lord_Howe"))
+        XCTAssertEqual(try TimeConversion.localToTimestamp("1969-12-31 23:59:59",unit:.millisecond,zone:"UTC"),"-1000")
+        XCTAssertEqual(try TimeConversion.localToTimestamp("2026-11-01 03:30:00",unit:.second,zone:"America/New_York"),"1793521800")
+    }
+    func testExactLargeRadixAndExpressionBounds()throws{
+        let n=try RadixInteger("18446744073709551616",radix:10)
+        XCTAssertEqual(try n.rendered(radix:16),"10000000000000000")
+        XCTAssertEqual(try n.rendered(radix:2),"1"+String(repeating:"0",count:64))
+        let negative=try RadixInteger("-0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",radix:16)
+        XCTAssertEqual(try negative.rendered(radix:10),"-340282366920938463463374607431768211455")
+        XCTAssertEqual(try RadixInteger("-0000",radix:10).rendered(radix:2),"0")
+        XCTAssertThrowsError(try RadixInteger("0xFG",radix:16))
+        XCTAssertThrowsError(try RadixInteger(String(repeating:"1",count:2049),radix:10))
+        var spaced=try Calculator("1 2");XCTAssertThrowsError(try spaced.evaluate())
+        var deep=try Calculator(String(repeating:"(",count:200)+"1"+String(repeating:")",count:200));XCTAssertThrowsError(try deep.evaluate())
+    }
     func testCalculatorPrecedenceAndFunctions() throws {
         for (input, expected) in [("2 + 3 * 4", 14.0), ("2^3^2", 512), ("-2^2", -4), ("2^-2", 0.25), ("sqrt(144)+sin(pi/2)", 13), ("1.2e3/2", 600)] {
             var calc = try Calculator(input); XCTAssertEqual(try calc.evaluate(), expected, accuracy: 0.000001)
@@ -810,6 +861,33 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(ISO8601DateFormatter().string(from: firstFriday), "2026-10-02T09:00:00Z")
         XCTAssertTrue(CronExpression.describe("0 0 0 L * ?")?.contains("最后一天") == true)
         XCTAssertThrowsError(try CronExpression("0 0 0 ? * FRI#6"))
+    }
+    func testBinaryFileDigestAndSafeBoundedRead() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent("mootool-digest-"+UUID().uuidString,isDirectory:true);try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false);defer{try? FileManager.default.removeItem(at:root)}
+        let file=root.appendingPathComponent("fixture.bin");let data=Data([0,255,128,65,10,0]);try data.write(to:file)
+        XCTAssertEqual(try TextServices.digestFile(file,algorithm:"SHA-256"),"c50d62ebb611841e127892202e94cc43be6300c38983d007661c2dffa1defede")
+        XCTAssertEqual(try TextServices.digestFile(file,algorithm:"HMAC-SHA256",key:"fixture-key"),"dd74717f53854cb69c9153ec2f66fd5d5e9a7f4dbd51b852e398acdab919ef47")
+        XCTAssertNotEqual(try TextServices.digestFile(file,algorithm:"SHA-256"),try TextServices.digest(String(decoding:data,as:UTF8.self),algorithm:"SHA-256"))
+        for algorithm in ["MD5","SHA-1","SHA-384","SHA-512","SM3"]{XCTAssertEqual(try TextServices.digestFile(file,algorithm:algorithm),try TextServices.digestBytes(data,algorithm:algorithm))}
+        let empty=root.appendingPathComponent("empty");try Data().write(to:empty);XCTAssertEqual(try TextServices.digestFile(empty,algorithm:"SHA-256"),"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        let link=root.appendingPathComponent("link");try FileManager.default.createSymbolicLink(at:link,withDestinationURL:file);XCTAssertThrowsError(try TextServices.digestFile(link,algorithm:"SHA-256"));XCTAssertThrowsError(try TextServices.digestFile(root,algorithm:"SHA-256"))
+        let large=root.appendingPathComponent("large");try Data().write(to:large);let handle=try FileHandle(forWritingTo:large);try handle.truncate(atOffset:10*1024*1024+1);try handle.close();XCTAssertThrowsError(try TextServices.digestFile(large,algorithm:"SHA-256"));XCTAssertThrowsError(try TextServices.digestFile(file,algorithm:"aesGcmEncrypt"))
+    }
+    func testCronDialectDSTAndSparseSchedule() throws {
+        let iso=ISO8601DateFormatter();let utc=TimeZone(secondsFromGMT:0)!
+        func date(_ text:String)->Date { iso.date(from:text)! }
+        func next(_ expr:String,_ start:String,_ count:Int=1,_ zone:TimeZone=TimeZone(secondsFromGMT:0)!)throws->[String]{try CronExpression(expr).next(after:date(start),count:count,timeZone:zone).map(iso.string(from:))}
+        XCTAssertEqual(try next("0 0 0 ? * 1", "2026-09-05T12:01:30Z"),["2026-09-06T00:00:00Z"])
+        XCTAssertEqual(try next("0 0 0 ? * 4L", "2026-09-29T12:00:00Z"),["2026-09-30T00:00:00Z"])
+        XCTAssertEqual(try next("0 0 0 31W * ?", "2026-02-01T00:00:00Z"),["2026-03-31T00:00:00Z"])
+        XCTAssertEqual(try next("0 0 */2 * *", "2026-09-05T12:01:30Z"),["2026-09-07T00:00:00Z"])
+        XCTAssertThrowsError(try CronExpression("0 0 0 * * *"))
+        XCTAssertThrowsError(try CronExpression("0 0 0 ? * 0"))
+        XCTAssertThrowsError(try CronExpression("0 ? * * *"))
+        let zone=TimeZone(identifier:"America/New_York")!
+        XCTAssertEqual(try next("30 2 * * *","2026-03-07T08:00:00Z",1,zone),["2026-03-09T06:30:00Z"])
+        XCTAssertEqual(try next("30 1 * * *","2026-11-01T04:00:00Z",2,zone),["2026-11-01T05:30:00Z","2026-11-01T06:30:00Z"])
+        let before=Date();XCTAssertThrowsError(try CronExpression("0 0 0 31 2 ?").next(after:date("2026-01-01T00:00:00Z"),count:1,timeZone:utc));XCTAssertLessThan(Date().timeIntervalSince(before),2)
     }
     func testProtobufBoundsAndTypes() throws {
         let decoded = try DeveloperServices.protobuf("08 96 01 12 07 4d 6f 6f 54 6f 6f 6c", base64: false)
@@ -1482,6 +1560,18 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try repository.load())
         XCTAssertEqual(try String(contentsOf: repository.file, encoding: .utf8), "broken")
     }
+    func testProcessRapidOutputLimitNeverReturnsTruncatedSuccess() async throws {
+        // A fast child can finish before the next 25ms sampling tick.
+        for _ in 0..<3 {
+            do {
+                _=try await ProcessRunner.run(executable:"/bin/dd",arguments:["if=/dev/zero","bs=2200000","count=1"],timeout:3,language:.enUS)
+                XCTFail("Over-limit output returned as success")
+            } catch {XCTAssertTrue(error.localizedDescription.lowercased().contains("output") || error.localizedDescription.contains("2 MiB"),error.localizedDescription)}
+        }
+        let safe=try await ProcessRunner.run(executable:"/usr/bin/printf",arguments:["safe synthetic"],timeout:3,language:.enUS)
+        XCTAssertTrue(safe.contains("safe synthetic"))
+    }
+
     func testProcessCapturesOutputAndTimeout() async throws {
         let text = try await ProcessRunner.run(executable: "/usr/bin/printf", arguments: ["hello %s", "MooTool"])
         XCTAssertTrue(text.contains("hello MooTool")); XCTAssertTrue(text.contains("退出码：0"))

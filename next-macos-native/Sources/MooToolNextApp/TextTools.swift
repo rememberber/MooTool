@@ -37,7 +37,6 @@ struct TextTool: View {
     @Bindable var draft: ToolDraft
     @Environment(AppStore.self) private var store
     @Environment(\.appLanguage) private var language
-    @State private var regexFlags = ""
     @State private var favoritesOpen = false
     private static let regexModes = ["match", "replace"]
     private static let calculatorModes = ["expr", "decToRadix", "hexToDec", "binToDec"]
@@ -136,7 +135,7 @@ struct TextTool: View {
                     HStack {
                         Text(loc("regex.expression")).foregroundStyle(.secondary)
                         TextField(loc("regex.patternPlaceholder"), text: $draft.secondary).font(.system(.body, design: .monospaced))
-                        TextField(loc("regex.flagsPlaceholder"), text: $regexFlags).frame(width: 70)
+                        TextField("ims", text: $draft.regexFlags).frame(width: 70).help(loc("regex.flagsPlaceholder"))
                     }.textFieldStyle(.roundedBorder)
                     if regexModeIsReplace(draft.mode) { TextField(loc("regex.replaceTemplate"), text: $draft.option).textFieldStyle(.roundedBorder) }
                 }
@@ -205,6 +204,9 @@ struct TextTool: View {
             if !modes.isEmpty && !modes.contains(draft.mode) { draft.mode = modes[0] }
             if id == "timeConvert" && draft.option.isEmpty { draft.option = TimeZone.current.identifier }
         }
+        .onChange(of:language){_,_ in
+            if !draft.busy{draft.error=nil;draft.status=""}
+        }
         .sheet(isPresented: $favoritesOpen) {
             ToolFavoritesSheet(kind: .regex, currentValue: draft.secondary) { pattern in
                 draft.secondary = pattern
@@ -218,7 +220,7 @@ struct TextTool: View {
     }
     private var modes: [String] {
         switch id {
-        case "encode": return ["Base64", "Base32", "URL", "Hex", "Unicode", "HTML"]
+        case "encode": return ["Base64", "Base64 URL-safe", "Base32", "URL", "Hex", "Unicode", "HTML"]
         case "crypto": return Self.cryptoModes
         case "regex": return Self.regexModes
         case "ymlProperties": return Self.configModes
@@ -228,7 +230,7 @@ struct TextTool: View {
         }
     }
     @ViewBuilder private var controls: some View {
-        if !modes.isEmpty { Picker(loc("tool.mode"), selection: $draft.mode) { ForEach(modes, id: \.self) { Text(modeLabel($0)).tag($0) } }.labelsHidden().frame(width: id == "crypto" ? 200 : id == "ymlProperties" ? 185 : 145) }
+        if !modes.isEmpty { Picker(loc("tool.mode"), selection: $draft.mode) { ForEach(modes, id: \.self) { Text(modeLabel($0)).tag($0) } }.labelsHidden().frame(width: id == "crypto" ? 200 : id == "ymlProperties" ? 185 : id == "encode" ? 160 : 145) }
         switch id {
         case "json":
             PrimaryButton(title: loc("json.action.format"), symbol: "text.alignleft") { execute("format") }
@@ -248,8 +250,8 @@ struct TextTool: View {
             TextField(loc("json.legacy.pathPlaceholder"), text: $draft.option).textFieldStyle(.roundedBorder).frame(minWidth: 130, idealWidth: 180, maxWidth: 230)
             Button(loc("json.path.query")) { execute("query") }
         case "encode":
-            PrimaryButton(title: AppLocalization.string("tool.encode", language: language)) { execute("encode") }
-            Button(AppLocalization.string("tool.decode", language: language)) { execute("decode") }
+            PrimaryButton(title: AppLocalization.string("tool.encode", language: language)) { execute("encode") }.jsonAcceptanceControl("encode.run")
+            Button(AppLocalization.string("tool.decode", language: language)) { execute("decode") }.jsonAcceptanceControl("encode.decode")
             Button { swap(&draft.input, &draft.output) } label: { Image(systemName: "arrow.left.arrow.right") }.help(loc("tool.swapIO"))
         case "timeConvert":
             PrimaryButton(title: AppLocalization.string("tool.convert", language: language)) { execute() }
@@ -264,8 +266,10 @@ struct TextTool: View {
             PrimaryButton(title: AppLocalization.string("tool.cronPreview", language: language), symbol: "calendar") { execute() }
             Menu(loc("cron.preset")) { ForEach(["*/5 * * * *", "0 9 * * 1-5", "0 0 1 * *"], id: \.self) { expression in Button(expression) { draft.input = expression; execute() } } }
         case "regex":
-            PrimaryButton(title: regexModeLabel(draft.mode)) { execute() }
+            PrimaryButton(title: regexModeLabel(draft.mode)) { execute() }.disabled(draft.busy).jsonAcceptanceControl("regex.run")
+            if draft.busy{Button(loc("common.cancel")){store.cancelRegex(draft)}.jsonAcceptanceControl("regex.cancel")}
             Button(AppLocalization.string("tool.favorites", language: language), systemImage: "star") { favoritesOpen = true }
+        case "calculator": PrimaryButton(title: AppLocalization.string("tool.run", language: language)) { execute() }.jsonAcceptanceControl("calculator.run")
         default: PrimaryButton(title: AppLocalization.string("tool.run", language: language)) { execute() }
         }
         Button(AppLocalization.string("tool.example", language: language)) { draft.input = example; if id == "regex" { draft.secondary = #"([\w.]+)@([\w.]+)"# }; if id == "textDiff" { draft.secondary = "MooTool\nNative for macOS\nHello, SwiftUI" } }
@@ -293,7 +297,8 @@ struct TextTool: View {
     }
     private func execute(_ action: String = "run") {
         if id == "json" { var options = draft.json ?? JSONOptions(); options.showsTree = false; draft.json = options }
-        let id = id, flags = regexFlags, lang = language
+        let id = id, lang = language
+        if id=="regex"{store.runRegex(draft,language:lang);return}
         store.run(id) { d in
             switch id {
             case "json":
@@ -321,9 +326,6 @@ struct TextTool: View {
                 default:
                     return try TextServices.digest(d.input, algorithm: cryptoEngineAlgorithm(d.mode), key: d.secondary, language: lang)
                 }
-            case "regex":
-                let isReplace = d.mode == "replace" || d.mode == "替换"
-                return try TextServices.regex(d.input, pattern: d.secondary, replacement: isReplace ? d.option : nil, flags: flags, language: lang)
             case "timeConvert": return try DeveloperServices.timestamp(d.input, zone: d.option, language: lang)
             case "ymlProperties":
                 guard let pair = configConversionPair(d.mode) else { throw ToolError(AppLocalization.string("config.error.pickFormat", language: lang)) }
@@ -331,13 +333,11 @@ struct TextTool: View {
             case "protobuf": return try DeveloperServices.protobuf(d.input, base64: d.mode == "Base64", language: lang)
             case "uaParse": return try DeveloperServices.userAgent(d.input)
             case "calculator":
-                if calculatorModeIsExpr(d.mode) { var calc = try Calculator(d.input, language: lang); return String(format: "%.15g", try calc.evaluate()) }
+                if calculatorModeIsExpr(d.mode) { var calc = try Calculator(d.input, language: lang); return AppLocalization.string("calculator.approx",language:lang)+" "+String(format: "%.15g", try calc.evaluate()) }
                 let radix = calculatorInputRadix(d.mode)
-                guard let value = Int64(d.input.trimmingCharacters(in: .whitespacesAndNewlines), radix: radix) else {
-                    throw ToolError(AppLocalization.string("calculator.error.int64", language: lang))
-                }
-                func cl(_ key: String) -> String { AppLocalization.string(key, language: lang) }
-                return "\(cl("calculator.label.dec"))  \(value)\n\(cl("calculator.label.hex"))  \(String(value, radix: 16).uppercased())\n\(cl("calculator.label.oct"))  \(String(value, radix: 8))\n\(cl("calculator.label.bin"))  \(String(value, radix: 2))"
+                let value=try RadixInteger(d.input,radix:radix,language:lang)
+                func cl(_ key:String)->String{AppLocalization.string(key,language:lang)}
+                return try [(10,"dec"),(16,"hex"),(8,"oct"),(2,"bin")].map{"\(cl("calculator.label."+($0.1)))  \(try value.rendered(radix:$0.0))"}.joined(separator:"\n")
             case "cron":
                 return try CronExpression(d.input, language: lang).next(after: Date(), language: lang).enumerated()
                     .map { "\($0.offset + 1).  \($0.element.formatted(date: .complete, time: .standard))" }.joined(separator: "\n")

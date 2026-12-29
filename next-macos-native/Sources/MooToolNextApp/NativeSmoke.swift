@@ -66,6 +66,21 @@ import MooToolNextCore
                 print("PASS: native system-first navigation, retained tool routes, settings layouts and \(reports.count) captures.")
                 NSApp.terminate(nil); return
             }
+            if CommandLine.arguments.contains("--daily-only") {
+                reports += try await NativeDailyAcceptance.run(store:store,window:window,output:output)
+                try finish(store:store,reports:reports,output:output)
+                NSApp.terminate(nil);return
+            }
+            if CommandLine.arguments.contains("--media-only") {
+                reports += try await NativeMediaAcceptance.run(store:store,window:window,output:output)
+                try finish(store:store,reports:reports,output:output)
+                NSApp.terminate(nil);return
+            }
+            if CommandLine.arguments.contains("--pdf-only") {
+                reports += try await NativePDFAcceptance.run(store:store,window:window,output:output)
+                try finish(store:store,reports:reports,output:output)
+                NSApp.terminate(nil);return
+            }
             if CommandLine.arguments.contains("--diagnostics-only") {
                 reports += try await NativeDiagnosticsAcceptance.run(store:store,window:window,output:output)
                 try finish(store:store,reports:reports,output:output)
