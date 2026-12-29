@@ -111,6 +111,9 @@ test('image assistant empty state accepts local file selection and drop without 
     input.remove()
   })
   await expect(page.locator('.image-list-item')).toHaveCount(2)
+  // The list appears before asynchronous preview loading and import completion.
+  // Wait for the real import control to be enabled before making another drop.
+  await expect(page.locator('.image-main-toolbar').getByRole('button', { name: '导入图片' })).toBeEnabled()
   await page.evaluate(() => {
     const transfer = new DataTransfer()
     transfer.items.add(new File(['not an image'], 'fake.txt', { type: 'text/plain' }))
