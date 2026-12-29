@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
+import 'package:crypto/crypto.dart';
 
 import '../../app/app_paths.dart';
 import '../../app/product.dart';
@@ -89,28 +90,45 @@ Future<bool> nativeVerifyEd25519(Uint8List root, Uint8List sig, Uint8List bytes,
           FileSystemEntityType.file) return false;
   Process? process;
   try {
-    process = await Process.start(executable, ['--verify-ed25519-v1'],
-        includeParentEnvironment: false, runInShell: false);
-    final out = process.stdout.drain<void>();
+    process = await Process.start(executable, ['--verify-ed25519-v2'],
+        includeParentEnvironment: false,
+        environment: {
+          if (Platform.isWindows && Platform.environment['SystemRoot'] != null)
+            'SystemRoot': Platform.environment['SystemRoot']!,
+        },
+        runInShell: false);
+    final out = process.stdout.fold<List<int>>(<int>[], (acc, chunk) {
+      if (acc.length + chunk.length > 64) {
+        throw const FormatException('Invalid signature worker reply');
+      }
+      return acc..addAll(chunk);
+    });
     final err = process.stderr.drain<void>();
+    final wait =
+        Future.wait<Object?>([out, err, process.exitCode], eagerError: true);
+    unawaited(wait.then<void>((_) {}, onError: (Object _) {}));
     final length = ByteData(4)..setUint32(0, bytes.length, Endian.big);
-    // Use a single binary frame and explicitly flush it before closing the
-    // pipe. Windows process pipes must not observe a partial signature frame.
     final frame = Uint8List(100 + bytes.length)
       ..setRange(0, 32, root)
       ..setRange(32, 96, sig)
       ..setRange(96, 100, length.buffer.asUint8List())
       ..setRange(100, 100 + bytes.length, bytes);
+    // Await the exact SHA-256 of the successfully verified frame, not merely
+    // process exit, and keep stdin open until the one-shot verdict.
     process.stdin.add(frame);
-    await process.stdin.flush().timeout(const Duration(seconds: 5));
-    await process.stdin.close().timeout(const Duration(seconds: 5));
-    final status = await process.exitCode.timeout(const Duration(seconds: 5));
-    await Future.wait([out, err]).timeout(const Duration(seconds: 5));
-    return status == 0;
+    await process.stdin.flush().timeout(const Duration(seconds: 15));
+    final reply = await wait.timeout(const Duration(seconds: 15));
+    return reply[2] == 0 &&
+        ascii.decode(reply[0] as List<int>) == sha256.convert(frame).toString();
   } catch (_) {
     return false;
   } finally {
-    process?.kill();
+    if (process != null) {
+      try {
+        await process.stdin.close().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      process.kill();
+    }
   }
 }
 

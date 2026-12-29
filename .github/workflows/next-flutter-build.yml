@@ -85,7 +85,7 @@ jobs:
             helper="$PWD/native/pdf-helper/target/release/mootool-flutter-pdf-helper"
           fi
           python_path="$(python3 -c 'import sys; print(sys.executable)' | tr -d '\r')"
-          MOOTOOL_FLUTTER_TEST_PYTHON="$python_path" MOOTOOL_FLUTTER_PDF_TEST_HELPER="$helper" flutter test --no-pub test/unit --reporter compact
+          MOOTOOL_FLUTTER_TEST_PYTHON="$python_path" MOOTOOL_FLUTTER_PDF_TEST_HELPER="$helper" flutter test --no-pub test/unit --reporter compact --concurrency=2
       - name: macOS candidate and verified updater ZIP
         if: runner.os == 'macOS' && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.package))
         run: |

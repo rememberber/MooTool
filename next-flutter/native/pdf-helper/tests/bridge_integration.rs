@@ -219,3 +219,32 @@ fn actual_signature_worker_accepts_long_signed_manifest_frame() {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[test]
+fn signature_v2_reports_exact_frame_without_eof() {
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use sha2::{Digest, Sha256};
+    let key = Ed25519KeyPair::from_seed_unchecked(&[93; 32]).unwrap();
+    let data = vec![0xa5; 12000];
+    let mut frame = key.public_key().as_ref().to_vec();
+    frame.extend_from_slice(key.sign(&data).as_ref());
+    frame.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    frame.extend_from_slice(&data);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mootool-flutter-pdf-helper"))
+        .arg("--verify-ed25519-v2")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(&frame).unwrap();
+    input.flush().unwrap();
+    let result = child.wait_with_output().unwrap();
+    drop(input);
+    assert!(result.status.success());
+    assert_eq!(
+        result.stdout,
+        hex::encode(Sha256::digest(&frame)).as_bytes()
+    );
+}

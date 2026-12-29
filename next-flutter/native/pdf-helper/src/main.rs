@@ -28,6 +28,8 @@ fn main() {
         pdf_worker::worker_main()
     } else if args.len() == 2 && args[1] == media::ARG {
         media::worker_main()
+    } else if args.len() == 2 && args[1] == signature::ARG_V2 {
+        signature::worker_v2_main()
     } else if args.len() == 2 && args[1] == signature::ARG {
         signature::worker_main()
     } else {

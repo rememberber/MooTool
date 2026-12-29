@@ -30,5 +30,5 @@ python3 "$ROOT/scripts/rust-dependency-inventory.py" --target "$TARGET" \
 if [[ "$(uname -s)" == Darwin ]]; then
     codesign --force --sign - "$DEST/$NAME"
     codesign --verify --strict "$DEST/$NAME"
-    lipo -verify_arch "$(uname -m)" "$DEST/$NAME"
+    lipo "$DEST/$NAME" -verify_arch "$(uname -m)"
 fi

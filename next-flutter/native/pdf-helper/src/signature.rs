@@ -3,8 +3,9 @@
 use ring::signature::{ED25519, UnparsedPublicKey};
 use std::io::{self, Read};
 pub const ARG: &str = "--verify-ed25519-v1";
+pub const ARG_V2: &str = "--verify-ed25519-v2";
 const MAX: usize = 32 * 1024;
-fn verify(mut input: impl Read) -> Result<(), String> {
+fn verify_frame(mut input: impl Read, exact_eof: bool) -> Result<String, String> {
     let mut key = [0u8; 32];
     let mut sig = [0u8; 64];
     let mut len = [0u8; 4];
@@ -22,16 +23,37 @@ fn verify(mut input: impl Read) -> Result<(), String> {
         .read_exact(&mut raw)
         .map_err(|_| "Incomplete signature payload")?;
     let mut extra = [0; 1];
-    if input
-        .read(&mut extra)
-        .map_err(|_| "Invalid signature frame")?
-        != 0
+    if exact_eof
+        && input
+            .read(&mut extra)
+            .map_err(|_| "Invalid signature frame")?
+            != 0
     {
         return Err("Unexpected trailing signature bytes".into());
     }
     UnparsedPublicKey::new(&ED25519, key)
         .verify(&raw, &sig)
-        .map_err(|_| "Signature verification failed".into())
+        .map_err(|_| "Signature verification failed".to_owned())?;
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    digest.update(key);
+    digest.update(sig);
+    digest.update(len);
+    digest.update(&raw);
+    Ok(hex::encode(digest.finalize()))
+}
+fn verify(input: impl Read) -> Result<(), String> {
+    verify_frame(input, true).map(|_| ())
+}
+/// The one-shot reply proves which exact bounded frame was verified. Unlike
+/// v1, no EOF handshake is needed before the child can report its verdict.
+pub fn worker_v2_main() -> Result<(), String> {
+    use std::io::Write;
+    let digest = verify_frame(io::stdin().lock(), false)?;
+    let mut out = io::stdout().lock();
+    out.write_all(digest.as_bytes())
+        .map_err(|_| "Signature reply failed".to_owned())?;
+    out.flush().map_err(|_| "Signature reply failed".to_owned())
 }
 pub fn worker_main() -> Result<(), String> {
     verify(io::stdin().lock())
