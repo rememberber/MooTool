@@ -4,8 +4,8 @@
 |---|---|---|
 | 设计实验 | 已认可 | 2026-12-29 本机真实 4 页面，2/2 单测，深浅主题、2窗口尺寸、输入/搜索/JSON交互；源见 design-lab |
 | 规划 | 已制定 | roadmap.md/design-baseline.md；独立阶段推进 |
-| P0 0.2.0 | 本机候选通过；CI 待验收 | 1347 测试零失败、3 条件跳过；154 组件零 OSV 公告，ARM 实包实际启动，独立平台 lock/CI |
-| P1–P8 | 待推进 | 按路线图验收、阶段提交/推送、首个正式 1.0.0 |
+| P0 0.2.0 | 已验收 | 三平台精确 CI 1347 测试各零失败/2 条件跳过；154 组件零 OSV 公告，ARM 实包实际启动、平台 lock 与 SHA 一致 |
+| P1–P8 | P1 开发中 | 按路线图验收、阶段提交/推送、首个正式 1.0.0 |
 
 记录约定：区分局部/全量实测、历史记录和未验证能力，记录精确提交、CI run、资产来源。阶段验证失败保持原状态直到修复，不写伪通过。
 
@@ -20,3 +20,5 @@
 
 - 第一轮精确 CI d2d9d8cf / 52489497151：Linux 28 失败，Windows 65 失败，ARM runner 未执行即取消；未通过阶段门。两平台均实际解析 154 组件、105 artifact，官方 OSV 复核各零已知公告关联，固化对应 lock 与 SHA-256 inventory；后续必须精确匹配。失败分类：测试 Git 身份无环境、Windows JSON 路径未正确转义、Windows 权限/Java 可执行文件/bash fixture、Linux ping 路径及生产 migration SQLite 泛型错误回退。修正实际产品错误和夹具后重新运行，不删除测试。
 - 修正后 V6 本机真实回归：424 suites / 1347 tests / 0 failure / 0 errors / 3 conditional skips，独立 ARM app-image 构建成功，实际运行库 SHA 与已审计基线一致。重新提交后等待跨平台 CI，不视为阶段全通过。
+
+- P0 最终验收 18:58：精确源码 6964c22415a03b760f7df7bbf680c5c56149d5f2、[CI 52493625015 attempt 2](https://github.com/rememberber/MooTool/actions/runs/52493625015) 三平台全部成功。初次 ARM runner 未分配；单 job 重试后成功，用户 18:57 已明确允许 Compose 本机 ARM 可信兜底，但因托管 ARM 已通过，实际不需替代。下载三平台各 424 XML suites / 1347 tests / 0 failure / 0 error / 2 conditional skips，source-commit 与精确提交一致，154 运行组件和 105 JAR/artifact SHA 与已审计基线逐项相同。独立本机精确提交全任务强制重跑同样 1347/0/0/2，通过真实 ARM bundle、合成 profile 0.2.0 marker/schema1 与 SQLite integrity。P0 通过，不是发布；P1 正式工作室与设计系统开始。
