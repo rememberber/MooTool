@@ -28,12 +28,15 @@ use std::{
 };
 pub const HELPER_ARG: &str = "--cpui-update-helper-v1";
 pub const TRIAL_ARG: &str = "--cpui-update-trial-v1";
-fn trusted() -> Result<(), String> {
-    if update::configured() {
+fn require_trust(configured: bool) -> Result<(), String> {
+    if configured {
         Ok(())
     } else {
         Err("Independent CPUI update trust root is not configured".into())
     }
+}
+fn trusted() -> Result<(), String> {
+    require_trust(update::configured())
 }
 fn home() -> Result<PathBuf, String> {
     let base = directories::BaseDirs::new().ok_or("Missing user home")?;
@@ -432,7 +435,13 @@ mod tests {
     use super::*;
     #[test]
     fn empty_production_root_disables_every_runtime_entry() {
-        assert!(trusted().is_err());
-        assert!(helper_main().is_err());
+        assert!(require_trust(false).is_err());
+        assert!(require_trust(true).is_ok());
+        assert_eq!(trusted().is_ok(), update::configured());
+        // A configured helper expects an actual authenticated parent and
+        // bounded pipe handshake; never call it in a default unit test.
+        if !update::configured() {
+            assert!(helper_main().is_err());
+        }
     }
 }

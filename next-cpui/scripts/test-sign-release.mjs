@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHash,verify} from 'node:crypto';
-import {mkdtemp,rm,writeFile,symlink,unlink} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,symlink,unlink,chmod,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {expectedAssets,releasePayloads,envelope,rawPublicKey,verifySignedDistribution} from './sign-release.mjs';
+import {expectedAssets,releasePayloads,envelope,rawPublicKey,verifySignedDistribution,readPrivateSigningKey} from './sign-release.mjs';
 const version='1.0.0',commit='a'.repeat(40),now=1700000000;
 test('exact six synthetic assets and four platform signed metadata; tamper and mismatched key rejected',async()=>{
   const root=await mkdtemp(join(tmpdir(),'cpui-sign-fixture-'));
@@ -45,5 +45,20 @@ test('exact six synthetic assets and four platform signed metadata; tamper and m
     evidence.platforms[0].conclusion='cancelled';
     await writeFile(join(root,'candidate-evidence.json'),JSON.stringify(evidence));
     await assert.rejects(releasePayloads(root,version,commit,'fixture',now),/candidate/);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('local independent signing file refuses permissive or linked key files',{skip:process.platform==='win32'},async()=>{
+  const root=await realpath(await mkdtemp(join(tmpdir(),'cpui-private-fixture-')));
+  try {
+    const file=join(root,'cpui-ed25519-v1.pkcs8'),fixture=generateKeyPairSync('ed25519');
+    await chmod(root,0o700);
+    await writeFile(file,fixture.privateKey.export({format:'der',type:'pkcs8'}),{mode:0o600});
+    assert.equal(rawPublicKey(await readPrivateSigningKey(file)),rawPublicKey(fixture.privateKey));
+    await chmod(file,0o644);
+    await assert.rejects(readPrivateSigningKey(file),/key file/);
+    await chmod(file,0o600);
+    await unlink(file);await symlink(join(root,'other'),file);
+    await assert.rejects(readPrivateSigningKey(file));
   }finally{await rm(root,{recursive:true,force:true});}
 });

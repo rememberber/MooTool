@@ -3,8 +3,8 @@
 // trusted exact-commit CI artifacts and explicit offline key authorization.
 import {createHash,createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
 import {constants} from 'node:fs';
-import {open,readFile,realpath,writeFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {lstat,open,readFile,realpath,writeFile} from 'node:fs/promises';
+import {basename,dirname,isAbsolute,join,resolve} from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 
@@ -81,6 +81,27 @@ export async function releasePayloads(directory,version,commit,notes,now){
   const distribution={...identity,repository:REPO,commit,platforms:evidence.platforms,assets:assets.map(({update,...rest})=>rest)};
   return {updater,distribution};
 }
+// Local signing file only: never pass private bytes in process arguments,
+// environment variables, stdout, or repository files. No-follow/permission
+// checks are repeated after a bounded descriptor read.
+export async function readPrivateSigningKey(path) {
+  if(process.platform==='win32'||!process.getuid||typeof path!=='string'||!isAbsolute(path)||basename(path)!=='cpui-ed25519-v1.pkcs8')throw Error('Explicit local CPUI key file required');
+  const parent=dirname(path),uid=BigInt(process.getuid()),p=await lstat(parent,{bigint:true});
+  if(!p.isDirectory()||p.isSymbolicLink()||p.uid!==uid||(p.mode&0o777n)!==0o700n||await realpath(parent)!==resolve(parent))throw Error('Unsafe CPUI key directory');
+  const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  let bytes;
+  try {
+    const first=await handle.stat({bigint:true}),named=await lstat(path,{bigint:true});
+    if(!first.isFile()||first.uid!==uid||first.nlink!==1n||(first.mode&0o777n)!==0o600n||first.size<32n||first.size>4096n||!same(first,named))throw Error('Unsafe CPUI key file');
+    bytes=Buffer.alloc(Number(first.size)+1);let offset=0;
+    while(offset<bytes.length){const r=await handle.read(bytes,offset,bytes.length-offset,offset);if(!r.bytesRead)break;offset+=r.bytesRead;}
+    const after=await handle.stat({bigint:true}),parentAfter=await lstat(parent,{bigint:true});
+    if(offset!==Number(first.size)||!same(first,after)||!same(first,await lstat(path,{bigint:true}))||p.dev!==parentAfter.dev||p.ino!==parentAfter.ino)throw Error('CPUI signing file changed');
+    const key=createPrivateKey({key:bytes.subarray(0,offset),format:'der',type:'pkcs8'});
+    if(key.asymmetricKeyType!=='ed25519')throw Error('CPUI signing key type rejected');
+    return key;
+  } finally {if(bytes)bytes.fill(0);await handle.close();}
+}
 export function rawPublicKey(privateKey){
   if(privateKey.asymmetricKeyType!=='ed25519')throw Error('CPUI requires Ed25519');
   const der=createPublicKey(privateKey).export({format:'der',type:'spki'}).toString('hex');
@@ -140,7 +161,8 @@ async function main(){
     throw Error('Signing requires the exact clean CPUI source commit, including the pinned public root');
 
   if(process.env.MOOTOOL_CPUI_SIGNING_KEY_ID!=='mootool-next-cpui-ed25519-v1')throw Error('Wrong independent CPUI key ID');
-  const key=createPrivateKey({key:Buffer.from(process.env.MOOTOOL_CPUI_SIGNING_KEY_PKCS8_BASE64??'','base64'),format:'der',type:'pkcs8'});
+  if(process.env.MOOTOOL_CPUI_SIGNING_KEY_PKCS8_BASE64)throw Error('Private key material must not be passed in the environment');
+  const key=await readPrivateSigningKey(process.env.MOOTOOL_CPUI_SIGNING_KEY_FILE);
   if(rawPublicKey(key)!==root)throw Error('Independent CPUI pinned key mismatch');
   const notes=await readSmall(resolve(notesPath),8192);
   const {updater,distribution}=await releasePayloads(directory,version,commit,notes,Math.floor(Date.now()/1000));

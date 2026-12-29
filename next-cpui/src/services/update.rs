@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 use url::Url;
-const ROOT_HEX: &str = "";
+const ROOT_HEX: &str = "2f78a47fecd8e7c646a0fa0eee105ee3c074ab9b41a5fb52e47f5ac794d7ba52";
 const PRODUCT: &str = "next-cpui";
 const REGISTRY: &str = "https://github.com/rememberber/MooTool/releases/download/next-cpui-updater/signed-release.json";
 const BASE: &str = "https://github.com/rememberber/MooTool/releases/download/";
@@ -170,12 +170,15 @@ fn host() -> Result<(Platform, Arch), String> {
     }
     Ok((platform, arch))
 }
-fn key() -> Result<[u8; 32], String> {
-    hex::decode(ROOT_HEX)
+fn decode_root(root: &str) -> Result<[u8; 32], String> {
+    hex::decode(root)
         .ok()
         .and_then(|v| v.try_into().ok())
         .filter(|k: &[u8; 32]| k.iter().any(|v| *v != 0))
         .ok_or("CPUI independent production update trust root is not provisioned.".into())
+}
+fn key() -> Result<[u8; 32], String> {
+    decode_root(ROOT_HEX)
 }
 pub fn configured() -> bool {
     key().is_ok() && host().is_ok()
@@ -1025,12 +1028,21 @@ mod tests {
         explicit.silent_download_updates = false;
         store.save_settings(&explicit).unwrap();
         assert_eq!(store.load_settings().unwrap(), explicit);
-        assert!(!configured());
-        assert!(
-            check(store, Cancel::default(), Progress::default())
-                .unwrap_err()
-                .contains("not provisioned")
-        );
+        assert!(decode_root("").is_err());
+        assert!(decode_root(&"00".repeat(32)).is_err());
+        assert!(decode_root("not-hex").is_err());
+        assert!(decode_root(&"01".repeat(31)).is_err());
+        assert!(decode_root(&"01".repeat(32)).is_ok());
+        assert_eq!(configured(), super::key().is_ok() && host().is_ok());
+        // Never access the actual registry in unit tests for a configured
+        // release candidate. Retain the fail-closed empty-root test.
+        if !configured() && super::key().is_err() {
+            assert!(
+                check(store, Cancel::default(), Progress::default())
+                    .unwrap_err()
+                    .contains("not provisioned")
+            );
+        }
     }
     #[test]
     fn network_policy_strict_https_product_and_asset_hosts() {
