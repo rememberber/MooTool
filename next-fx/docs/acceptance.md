@@ -4,7 +4,7 @@
 
 2026-12-29：旧版审计与已批准视觉样板见 [Precision Workspace 进度](precision-workspace/progress.md)。新阶段以 [1.0 路线图](precision-workspace/roadmap.md) 为准，原表保留历史基线，不代表新阶段通过。
 
-P1 18:34：0.3.0-SNAPSHOT 正式壳、2 个真实 JSON 编辑区、结构/语法颜色、非破坏预览/应用/撤销、窄窗和三语言，54 unit/5 GUI 零失败，72 布局场景及 [实际截图](precision-workspace/evidence/p1/README.md)，ARM 实包及隔离启动通过；精确跨平台 CI 待验收。
+P1 18:34：0.3.0-SNAPSHOT 正式壳、2 个真实 JSON 编辑区、结构/语法颜色、非破坏预览/应用/撤销、窄窗和三语言，54 unit/5 GUI 零失败，72 布局场景及 [实际截图](precision-workspace/evidence/p1/README.md)，ARM 实包及隔离启动通过；18:53 [精确 CI](https://github.com/rememberber/MooTool/actions/runs/52502203906) 四平台各 59 项零失败、零跳过，P1 工程阶段通过。
 
 P0 17:52（历史）：精确 CI 52490195427 Windows/Intel macOS 全过，Linux 单测与真实 GUI 过、app-image 校验器路径错误已修复待复测；本机 ARM 分析、实包、隔离启动/跨进程锁通过，托管 ARM 未执行。物理 IME、Windows 安装包、其他未实测边界仍待后续阶段。
 
@@ -17,7 +17,7 @@ P0 18:23：精确源码 d8389814 的 [四平台 CI](https://github.com/rememberb
 | 阶段 | 状态 | 证据/待完成 |
 | --- | --- | --- |
 | P0 工程与高风险验证 | 通过（新工程门禁） | app-image 与算法见 P0 证据。`./mvnw -Pui-tests test` 完成同一 Node 50 次分离/收回。JS/Java regex 差异样本见 P3。剩余：桌面 IME 候选窗、视觉截图、protoc/Crypto 样本、Windows/Linux 包 |
-| P1 应用壳与设计系统 | 待验收 | 26 入口、6 分组、搜索、最近、248/84 导航、11 类设置框架、modern 浅/深与强调色。1440×920/1080×720 成对截图未拍 |
+| P1 应用壳与设计系统 | 通过（新工作台门禁） | 26 入口、6 分组、搜索、最近、248/84 导航、11 类设置框架、modern 浅/深与强调色。1440×920/1080×720 成对截图未拍 |
 | P2 JSON完整纵向流程 | 待验收 | 本地 Vault、历史恢复、草稿重启见 `docs/evidence/2026-09-09-p2/`。Git/冲突/自定义 Vault 路径待 P6 |
 | P3 本地文本/数值工具 | 开发中 | F13 编码解码、F15 正则核心已接通，见 `docs/evidence/2026-09-09-p3/`。其余 F02/F03/F06/F12/F16/F18/F21/F22 仍未开始 |
 | P4 二进制/媒体 | 未开始 | Protobuf/Crypto/QR/图片/PDF实产物 |

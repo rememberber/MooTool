@@ -17,3 +17,5 @@
 
 - P1 18:34 本机候选 0.3.0-SNAPSHOT：正式原生应用壳按 Precision Workspace 重建（非 design-lab），26 线性矢量图标、搜索对所有真实工具入口、可关闭非核心标签且保留会话、状态栏、深浅色、860 窄窗与本地工作台；首页保留原项目/关于入口、可实际进入 3 个已实现工具；设置修复旧值覆盖并生效字号/换行，语言重启范围诚实提示。JSON 双 RichTextFX 源/只读预览、语法高亮、结构检查器、Vault/检查器可折叠；UI 线程先快照再后台计算、陈旧预览失效、明确应用并可撤销，尾随未知 JSON 内容不再静默丢弃。输入8M/输出12M字符、高亮250k字符、树1200节点有界；Vault 外部修改比对拒绝覆盖、独占临时文件写入、后台保存、脏草稿切换确认。
 - `clean verify` 54/54、`-Pui-tests test` 5/5；真实 72 场景组合及 12 张 [P1截图](evidence/p1/README.md)，原文/预览/高亮、实际窗口尺寸、设置/首页检查。实际 ARM 自包含 app-image 21 JAR/18 Maven 坐标和编译0.3.0-SNAPSHOT、Java/架构、隔离启动及 SQLite 跨进程锁通过，未安装/发布。四平台精确 CI 待验收；物理 IME、Git/F01 随手记、文件深层冲突、跨平台实际系统权限留 P2/P7，不宣称 22 个待开发工具已完成。
+
+- P1 18:53 验收完成：精确 f6b1a5786358866b4456a00a7d6ee6e1a3ee9c81 对应 [CI 52502203906](https://github.com/rememberber/MooTool/actions/runs/52502203906) 4/4 全绿。下载四平台 22 suites / 59 tests（54单测+5GUI）/ 0 failure / 0 error / 0 skip 报告、21 JAR/18 坐标及精确源码 provenance；Linux、Mac 双架构真实 self-contained app-image 启动通过。P1 阶段通过；尚未正式发布，开始 P2 文档工作流。
