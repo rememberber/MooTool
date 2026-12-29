@@ -38,9 +38,9 @@ CPUI 有 **24 个工具入口（不含工作台）**，不等同于 Electron/Tau
 
 | Capability / 機能 | macOS ARM/Intel | Windows x64 | Linux x64 |
 |---|---|---|---|
-| Local text/JSON/files | Source + macOS ARM synthetic acceptance | Source/CI gate | Source/CI gate |
+| Local text/JSON/files | Source + ARM real synthetic + Intel CI | CI build/package passed; hosted native test pending | CI build/DEB passed; hosted native test pending |
 | OCR / region capture | System Vision / explicit native consent | Not implemented | Not implemented |
-| Runtime workbench | Explicit trusted executable, not sandboxed | Disabled | Source/CI gate |
+| Runtime workbench | Explicit trusted executable, not sandboxed | Disabled | Source/CI build passed; actual native test pending |
 | Credentials | OS Keychain; physical permission acceptance pending | Credential Manager; physical acceptance pending | Secret Service; physical acceptance pending |
 | Restart installer | Synthetic actual signed ARM update/rollback passed; production root empty | Manual only | Manual only |
 

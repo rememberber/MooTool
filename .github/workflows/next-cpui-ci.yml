@@ -94,6 +94,15 @@ jobs:
       - name: Build and verify Linux x64 Debian candidate
         if: runner.os == 'Linux'
         run: bash scripts/package-candidate-deb.sh
+      - name: Hosted macOS actual sealed native process
+        if: runner.os == 'macOS'
+        run: python3 scripts/verify-hosted-native.py 'dist/MooTool Next CPUI.app/Contents/MacOS/MooToolNextCPUI' package
+      - name: Hosted macOS real workbench and large note paint
+        if: runner.os == 'macOS'
+        run: |
+          cargo clippy --release --locked --all-targets --features native-benchmark -- -D warnings
+          cargo build --release --locked --features native-benchmark
+          python3 scripts/verify-hosted-native.py target/release/mootool-next-cpui benchmark
       - name: Hosted Linux actual DEB installation and native process
         if: runner.os == 'Linux'
         run: |

@@ -9,7 +9,7 @@ impl Moo {
         ui.row().fill().gap(0).children(|ui| {
             ui.column()
                 .h_fill()
-                .w(204)
+                .w(204.0 + self.settings.font_size.saturating_sub(14) as f32 * 6.0)
                 .p(12)
                 .gap(8)
                 .bg(t.surface)
@@ -41,7 +41,8 @@ impl Moo {
                                 continue;
                             }
                             ui.sidebar_item(&mut self.section, sec, sec.name(l))
-                                .icon(sec.icon());
+                                .icon(sec.icon())
+                                .tooltip(sec.name(l));
                         }
                     });
                     ui.separator();
@@ -189,14 +190,16 @@ impl Moo {
             setting_row(
                 ui,
                 tr(l, "自动更新", "Automatic updates", "自動更新"),
-                tr(
-                    l,
-                    "尚未接入独立签名更新通道。",
-                    "Not enabled until a separately signed channel is validated.",
-                    "署名付き更新チャネルは準備中。",
-                ),
+                if crate::services::update::configured() {
+                    tr(l,"管理自动检查、静默下载与受信安装。","Manage checks, verified downloads and installation.","自動確認、署名済み取得、インストールを管理。")
+                } else {
+                    tr(l,"自动更新已实现，独立生产信任根尚未配置；当前不会联网检查。","The updater is implemented. No network checks until the independent trust root is configured.","更新機能は実装済み。独立した本番信頼ルートを構成するまでは通信しません。")
+                },
                 |ui| {
-                    ui.badge(tr(l, "待实现", "Planned", "予定"));
+                    if ui.button(tr(l,"更新设置","Update settings","更新設定")).outline().clicked(){
+                        self.section=Section::About;
+                        self.settings_search.clear();
+                    }
                 },
             );
         });
@@ -620,7 +623,7 @@ fn keywords(s: Section) -> &'static str {
         Section::Editor => "note editor autosave font 笔记 随手记 自动保存 ノート",
         Section::Data => "privacy data path local 隐私 数据 路径 本地 データ",
         Section::Shortcuts => "keyboard shortcuts 快捷键 命令面板 ショートカット",
-        Section::About => "version about cpui rust 版本 关于 情報",
+        Section::About => "version about cpui rust update 版本 关于 更新 情報",
     }
 }
 fn setting_row(ui: &mut Ui<'_>, label: &str, detail: &str, control: impl FnOnce(&mut Ui<'_>)) {
@@ -886,5 +889,136 @@ mod migration_acceptance {
             }
         }
         assert_eq!(count, 36);
+    }
+}
+
+#[cfg(test)]
+mod p7_large_font_acceptance {
+    use super::*;
+    use cpui::{Context, Offscreen, Shortcut};
+    struct SettingsPage(Moo);
+    impl App for SettingsPage {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.0.settings_ui(ui);
+        }
+    }
+    fn capture(target: &mut Offscreen, path: PathBuf) {
+        let shot = target.snapshot();
+        let pixels: Vec<_> = shot
+            .pixels
+            .iter()
+            .flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, 255])
+            .collect();
+        image::save_buffer(
+            path,
+            &pixels,
+            shot.width,
+            shot.height,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+    }
+    #[test]
+    fn maximum_font_minimum_window_settings_and_palette() {
+        let temp = tempfile::tempdir().unwrap();
+        let capture_root = std::env::var_os("MOOTOOL_CPUI_P7_LARGE_FONT").map(PathBuf::from);
+        if let Some(root) = &capture_root {
+            std::fs::create_dir_all(root).unwrap();
+        }
+        let mut count = 0;
+        for (language, label) in [
+            (Language::Chinese, "zh"),
+            (Language::English, "en"),
+            (Language::Japanese, "ja"),
+        ] {
+            for (mode, theme_label) in [(Mode::Dark, "dark"), (Mode::Light, "light")] {
+                let store = Store::open(temp.path().join(format!("case-{count}"))).unwrap();
+                let mut app = Moo::new(store, false);
+                app.settings.language = language;
+                app.settings.mode = mode;
+                app.settings.font_size = 20;
+                let (light, dark) = themes(&app.settings);
+                let theme = if mode == Mode::Dark { dark } else { light };
+                let mut ctx = Context::new(theme);
+                let mut target = Offscreen::new(820., 580., 1.).unwrap();
+                ctx.frame(&mut target, &mut app);
+                ctx.frame(&mut target, &mut app);
+                assert!(
+                    ctx.accessibility()
+                        .nodes
+                        .iter()
+                        .any(|(_, n)| n.label() == Some(Tool::Home.name(language)))
+                );
+                if let Some(root) = &capture_root {
+                    capture(
+                        &mut target,
+                        root.join(format!("home-{label}-{theme_label}.png")),
+                    );
+                }
+                ctx.input.shortcuts.push(Shortcut::command('k'));
+                ctx.frame(&mut target, &mut app);
+                ctx.frame(&mut target, &mut app);
+                app.palette_search = "__none__".into();
+                ctx.frame(&mut target, &mut app);
+                ctx.frame(&mut target, &mut app);
+                let empty = tr(
+                    language,
+                    "没有匹配的工具",
+                    "No matching tools",
+                    "一致するツールなし",
+                );
+                assert!(
+                    ctx.accessibility()
+                        .nodes
+                        .iter()
+                        .any(|(_, n)| n.label() == Some(empty) || n.value() == Some(empty))
+                );
+                if let Some(root) = &capture_root {
+                    capture(
+                        &mut target,
+                        root.join(format!("palette-{label}-{theme_label}.png")),
+                    );
+                }
+                count += 2;
+                // Separate settings window's own minimum dimensions are tested
+                // with full category view and actual AX navigation, not a mock.
+                let store = Store::open(temp.path().join(format!("settings-{count}"))).unwrap();
+                let mut settings = Moo::new(store, false);
+                settings.settings.language = language;
+                settings.settings.mode = mode;
+                settings.settings.font_size = 20;
+                let mut page = SettingsPage(settings);
+                let mut ctx = Context::new(theme);
+                let mut target = Offscreen::new(820., 580., 1.).unwrap();
+                ctx.frame(&mut target, &mut page);
+                ctx.frame(&mut target, &mut page);
+                let done = tr(language, "完成", "Done", "完了");
+                let tree = ctx.accessibility();
+                let node = tree
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(done))
+                    .expect("settings Done action");
+                let b = node.1.bounds().expect("settings Done bounds");
+                assert!(b.x0 >= 0. && b.y0 >= 0. && b.x1 <= 820. && b.y1 <= 580.);
+                if let Some(root) = &capture_root {
+                    capture(
+                        &mut target,
+                        root.join(format!("settings-{label}-{theme_label}.png")),
+                    );
+                }
+                page.0.section = Section::About;
+                ctx.frame(&mut target, &mut page);
+                ctx.frame(&mut target, &mut page);
+                if let Some(root) = &capture_root {
+                    capture(
+                        &mut target,
+                        root.join(format!("about-{label}-{theme_label}.png")),
+                    );
+                }
+                count += 2;
+            }
+        }
+        assert_eq!(count, 24);
     }
 }

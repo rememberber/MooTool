@@ -16,9 +16,10 @@ impl Moo {
             "MooTool CPUI 実験版。ローカル処理、HTTP/DNS は明示操作のみ。",
         ))
         .muted();
-        let columns = if ui.available_width() >= 820.0 {
+        let scale = (self.settings.font_size as f32 / 14.0).max(1.0);
+        let columns = if ui.available_width() >= 820.0 * scale {
             3
-        } else if ui.available_width() >= 530.0 {
+        } else if ui.available_width() >= 530.0 * scale {
             2
         } else {
             1

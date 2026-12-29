@@ -128,3 +128,9 @@ ZIP 4.6.1 受限解析（仅 deflate/stored）、签名后二次冻结与大小/
 08:01 [b2261116 精确 CI](https://github.com/rememberber/MooTool/actions/runs/52409585718)：Intel macOS、Windows x64、Ubuntu x64 完整锁定测试/构建/目标许可库存/候选资产通过。Linux 新增的 Debian 构建、真实 ELF 依赖、解包逐字节检查及 desktop 校验成功；Windows portable ZIP 成功；Intel Mac 真实 ZIP 原生安全预检及 Vision/QR 通过。托管 ARM runner 未进入任何步骤即取消，本机 exact 0.9.0 已完成。仍不是所有物理桌面验收，正式发布未开始。
 
 08:03 在独立分支 CI 增加真实 hosted 运行验收：Linux runner 临时安装自己的 DEB（检查版本、Xvfb 启动实际安装二进制），Windows runner 解开 portable ZIP 比对 EXE SHA，再实际启动。随后专门 feature（默认发行包不含）真实 CPUI 工作台/2万行笔记绘制、原文哈希、独立临时资料与子进程退出。只在 GitHub runner 安装，绝非用户设备；不冒称真实物理 IME/文件选择器/VoiceOver/sleep 验收。等待远端结果。
+
+08:06 实际独立非前台 ARM 30 分钟 20,000 行合成笔记长时空闲验收 PASS：31次一分钟采样原文逐字节一致，过程 RSS 起始143.55MiB、末81.77MiB（系统内存可回收，非保证固定占用），第1至30分钟 ps CPU 均0.0%，未发生增长或崩溃。仅真实独立原生进程，不冒称物理 sleep/wake。证据 [p7-native-soak-arm64.json](../docs/evidence/p7-native-soak-arm64.json)。
+
+新增最大字体20/最窄 820×580三语深浅 Home、无匹配工具舱、独立 Settings、About 共24组实际离屏布局，Done 按钮 AX 边界与空搜索通过。大字号导航自适应加宽，完整名称 tooltip，工作台卡片按字号减列。实际检查英文设置与 Home、日文浅色 About 截图；已实现但未配置生产信任根的自动更新明确说明，General 提供更新设置跳转。默认字号保持原样。最新候选仍在独立分支迭代。
+
+08:07 最新字号与设置优化本机精确源码117 主程序+9集成全部通过，strict Clippy、fmt、diff、真实 ARM ZIP 封印和原生安全预检成功。托管候选 a2f03c6c 当前四个 runner 均实际开始执行（本轮 ARM 已获分配）；等待其 Windows/Linux 原生工作台门禁结果，再一起推送当前本机中间检查点，避免反复浪费全平台构建。下一精确候选还补充托管 macOS 实际包启动与绘制，物理权限交互仍单独验收。
