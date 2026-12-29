@@ -14,7 +14,7 @@ MooTool 各产品独立安装、独立存储、独立版本及更新通道，可
 | --- | --- | --- | --- |
 | **Next Electron** | 当前推荐的主力桌面版，Electron / React / TypeScript，适合综合开发者工具场景。 | [下载 1.6.0](https://github.com/rememberber/MooTool/releases/tag/next-electron-v1.6.0) | [安装、功能与更新](next/README_zh_CN.md) |
 | **Classic (Java)** | 持续维护的原始 Java / Swing 版，保留熟悉的经典界面和 Tab 工作流。 | [下载 2.0.1](https://github.com/rememberber/MooTool/releases/tag/v2.0.1) | [安装、功能与更新](README_CLASSIC_zh_CN.md) |
-| **Next Tauri** | 轻量 Tauri 2 / Rust 版，27 个工具、独立窗口、随手记与 JSON 文件 Git 工作流。 | 稳定版：[下载 1.2.0](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.2.0) | [安装、功能与更新](next-tauri/README.md) |
+| **Next Tauri** | 轻量 Tauri 2 / Rust 版，27 个工具、独立窗口、随手记与 JSON 文件 Git 工作流。 | 稳定版：[下载 1.2.1](https://github.com/rememberber/MooTool/releases/tag/next-tauri-v1.2.1) | [安装、功能与更新](next-tauri/README.md) |
 | **Next CPUI** | 独立 Rust / CPUI 原生工具箱，紧凑工作区、无 WebView。 | [下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | [使用指南](next-cpui/README.md) |
 | **Next Flutter** | Flutter / Dart 桌面工作台，26 个本地工具，JSON 与随手记常驻。 | [下载 0.6.0](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0) | [使用指南](next-flutter/README.md) |
 | **Next macOS Native** | SwiftUI / AppKit 原生界面，macOS Apple Silicon 与 Intel。 | [下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0) | [使用指南](next-macos-native/README.md) |
