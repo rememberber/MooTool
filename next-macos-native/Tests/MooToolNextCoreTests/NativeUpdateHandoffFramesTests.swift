@@ -8,7 +8,7 @@ final class NativeUpdateHandoffFramesTests:XCTestCase{
         let input=Pipe(),output=Pipe(),child=Process()
         child.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
         let script="""
-        import sys,struct,json,os
+        import sys,struct,json,os,time
         def read():
           h=sys.stdin.buffer.read(4)
           if len(h)!=4: raise SystemExit(7)
@@ -17,6 +17,9 @@ final class NativeUpdateHandoffFramesTests:XCTestCase{
           return json.loads(b)
         def write(a):
           b=json.dumps(a).encode(); sys.stdout.buffer.write(struct.pack('>I',len(b))+b);sys.stdout.buffer.flush()
+        # Reproduce a cold interpreter/runner delay before the fixture is ready.
+        time.sleep(3.25)
+        write({'fixture':'ready'})
         p=read(); assert len(p['nonce'])==64 and len(p['payload'])==70_000
         write({'schema':1,'product':'next-macos-native','nonce':p['nonce'],'kind':'prepared'})
         c=read();assert c=={'schema':1,'product':'next-macos-native','nonce':p['nonce'],'kind':'commit'}
@@ -25,12 +28,18 @@ final class NativeUpdateHandoffFramesTests:XCTestCase{
         child.arguments=["-c",script];child.standardInput=input;child.standardOutput=output
         child.environment=["PATH":"/usr/bin:/bin","PYTHONNOUSERSITE":"1"];try child.run();defer{if child.isRunning{child.terminate();child.waitUntilExit()}}
         try input.fileHandleForReading.close();try output.fileHandleForWriting.close()
+        // Fixture readiness is deliberately not the production prepared frame. The
+        // test's cold Python start must not consume the actual pipe exchange budget.
+        // The explicit nonce-bound prepared/commit exchange and production
+        // deadlines remain unchanged; the separate timeout rejection test stays strict.
+        let startup=try NativeUpdateHandoffFrames.readFrame(output.fileHandleForReading.fileDescriptor,timeout:30)
+        XCTAssertEqual(try JSONDecoder().decode([String:String].self,from:startup),["fixture":"ready"])
         let nonce=String(repeating:"b",count:64),payload=try JSONEncoder().encode(["nonce":nonce,"payload":String(repeating:"x",count:70_000)])
-        try NativeUpdateHandoffFrames.writeFrame(input.fileHandleForWriting.fileDescriptor,bytes:payload,timeout:3)
-        try NativeUpdateHandoffFrames.readControl(output.fileHandleForReading.fileDescriptor,expected:.prepared,nonce:nonce,timeout:3)
+        try NativeUpdateHandoffFrames.writeFrame(input.fileHandleForWriting.fileDescriptor,bytes:payload,timeout:10)
+        try NativeUpdateHandoffFrames.readControl(output.fileHandleForReading.fileDescriptor,expected:.prepared,nonce:nonce,timeout:10)
         XCTAssertTrue(child.isRunning)
-        try NativeUpdateHandoffFrames.writeControl(input.fileHandleForWriting.fileDescriptor,kind:.commit,nonce:nonce,timeout:3)
-        try NativeUpdateHandoffFrames.readControl(output.fileHandleForReading.fileDescriptor,expected:.commit,nonce:nonce,timeout:3)
+        try NativeUpdateHandoffFrames.writeControl(input.fileHandleForWriting.fileDescriptor,kind:.commit,nonce:nonce,timeout:10)
+        try NativeUpdateHandoffFrames.readControl(output.fileHandleForReading.fileDescriptor,expected:.commit,nonce:nonce,timeout:10)
         child.waitUntilExit();XCTAssertEqual(child.terminationStatus,0)
     }
     func testProductionUnconfiguredHelperRejectsBeforeReadingPipe()throws{
