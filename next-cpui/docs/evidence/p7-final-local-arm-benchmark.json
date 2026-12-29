@@ -1,0 +1,14 @@
+{
+  "home_paint_ms_from_main": 175,
+  "note_paint_ms": 14,
+  "note_bytes": 888890,
+  "note_lines": 20000,
+  "last_frame_ms": 0.10691700000000001,
+  "data_intact": true,
+  "version": "0.9.0",
+  "mode": "benchmark",
+  "platform": "darwin",
+  "execution": "local-arm-fallback",
+  "original_sha256": "c4390fd909abb32cf224a36362692149b6a5bc7e1f21d0b76ade8a09ac229841",
+  "synthetic_note_intact": true
+}
