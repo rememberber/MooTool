@@ -182,6 +182,8 @@ public final class JsonEngine {
             return formatPathValue(result);
         } catch (PathNotFoundException exception) {
             return "undefined";
+        } catch (com.jayway.jsonpath.InvalidPathException exception) {
+            throw new JsonException("json.error.invalidPath",exception.getMessage());
         }
     }
 
@@ -338,10 +340,12 @@ public final class JsonEngine {
             Map.Entry<String, JsonNode> field = fields.next();
             JsonNode item = field.getValue();
             if (item.isObject()) {
+                if(result.has(field.getKey()))throw new JsonException("json.error.swapCollision",field.getKey());
                 result.set(field.getKey(), swapObject(item));
                 continue;
             }
             String swappedKey = item.isArray() ? write(item, 0) : stringifyScalar(item);
+            if(result.has(swappedKey))throw new JsonException("json.error.swapCollision",swappedKey);
             result.put(swappedKey, field.getKey());
         }
         return result;

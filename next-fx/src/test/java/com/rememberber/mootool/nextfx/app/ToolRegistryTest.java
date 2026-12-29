@@ -34,12 +34,15 @@ class ToolRegistryTest {
     }
 
     @Test
-    void homeJsonEncodeAndRegexAreInProgress() {
+    void activeImplementedToolsAreInProgress() {
         assertThat(ToolRegistry.require(ToolId.MOOTOOL).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.JSON).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.ENCODE).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.REGEX).status()).isEqualTo(ToolStatus.IN_PROGRESS);
-        assertThat(ToolRegistry.all().stream().filter(item -> item.status() == ToolStatus.PLACEHOLDER)).hasSize(22);
+        assertThat(ToolRegistry.require(ToolId.QUICK_NOTE).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.TEXT_DIFF).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.REFORMAT).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.all().stream().filter(item -> item.status() == ToolStatus.PLACEHOLDER)).hasSize(19);
     }
 
     @Test

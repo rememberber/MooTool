@@ -32,9 +32,9 @@ F04/F22/F23等跨阶段条目，完成核心也只填“开发中”或“核心
 | ID | Tool ID / 能力 | 阶段 | 状态 |
 | --- | --- | --- | --- |
 | F00 | mootool / 首页 | P1 | 开发中 |
-| F01 | quickNote / 随手记 | P6 | 未开始 |
-| F02 | textDiff / 文本对比 | P3 | 未开始 |
-| F03 | reformat / 格式化 | P3 | 未开始 |
+| F01 | quickNote / 随手记 | P2、P6 | 开发中 |
+| F02 | textDiff / 文本对比 | P2、P3 | 核心待跨平台验收 |
+| F03 | reformat / 格式化 | P2、P3 | 核心待跨平台验收 |
 | F04 | json / JSON与Vault | P2、P6 | 开发中 |
 | F05 | java / 四种代码环境 | P6 | 未开始 |
 | F06 | ymlProperties / 配置转换 | P3 | 未开始 |
@@ -159,3 +159,11 @@ OS/arch/DPI/语言/主题：
 结束每轮时写清下一轮应从哪个具体未完成子项开始；避免重复搭壳、重选已通过技术路线或直接跳到发布。可以复制提示词，见 [Cursor提示词](cursor-prompts.md)。
 
 **2026-09-09 下一轮：** 继续 P3 下一个本地工具（建议 F16 Cron 或 F18 时间），或补 1440/1080 截图。正则独立 worker 进程仍未做。不要把其余 PLACEHOLDER 做成假页面。不要重建工程。
+
+### 2026-12-29 P2 interim local evidence
+
+- P2 20:31（本机开发中、未提交发布）：0.4.0-SNAPSHOT 原生随手记（Markdown Vault、驻留 per-note RichTextFX、10k行真实编辑/保存/重启恢复、24转换；持久化未打开的脏草稿防误删，异步写队列）、文本对比（有界精确行/Unicode字符对齐、统一/双列、异步陈旧保护）、本地 Nginx/Java/XML/HTML 文本与文件格式化（独立预览、取消、保存新文件不覆盖、JDK parser/XML安全/实际HTML parser，保守边界明确）、JSON转换非破坏预览（XML/JavaBean/键值/字符串转义）、有界查找替换、Vault异步文件操作。实际最新全量 Maven 69 单测 + 9 GUI，0失败/错误/跳过（p2-unit-v4.log/p2-ui-v4.log）；新增72个实际页面几何组合及12张合成截图（p2-scenes，早期截图为输入状态，不是功能验收）。上一私有 ARM app-image 22 JAR/19 Maven 组件、启动/SQLite完整性/跨进程锁通过；jsoup 1.23.2 SHA256 e9d8c856856680427f096d156f02a414289985c930998fcb519ce5be39b42003；官方 OSV 19组件0关联公告。最后查找替换变更需重新打包；当前P2尚待完整JSON路径选取/外部监听、Vault实际拖放/失效/窗口边界、Markdown渲染及附件安全场景、Git按P6计划，物理IME与跨平台验收。不得提前标完整 F01–F04 或阶段完成。
+
+- P2 22:01: See [actual result scenes](precision-workspace/evidence/p2/README.md) and detailed phase progress. Local 79 unit / 13 GUI previously passed; final latest regression and package in progress. Do not claim complete F01–F04 until remaining manual/attachment/metadata gates are resolved.
+
+- P2 22:29 本机候选实际84 unit / 16 GUI (100全部通过)，完整ARM package及独立SQLite烟测通过，保留22 JAR/19 Maven审计证据。真实文件移动及附件ZIP、隔离审查/恢复、原始frontmatter保留及冲突重启恢复已通过。物理IME/真实剪贴板及鼠标拖放、更新/备份与全部功能完整验收仍未完成；见 [P2证据](precision-workspace/evidence/p2/README.md)。

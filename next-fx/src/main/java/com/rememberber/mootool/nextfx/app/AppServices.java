@@ -6,6 +6,9 @@ import com.rememberber.mootool.nextfx.application.ToolWindowCoordinator;
 import com.rememberber.mootool.nextfx.domain.ToolId;
 import com.rememberber.mootool.nextfx.features.encode.EncodeView;
 import com.rememberber.mootool.nextfx.features.json.JsonView;
+import com.rememberber.mootool.nextfx.features.notes.QuickNoteView;
+import com.rememberber.mootool.nextfx.features.text.TextDiffView;
+import com.rememberber.mootool.nextfx.features.text.SourceFormatterView;
 import com.rememberber.mootool.nextfx.features.regex.RegexView;
 import com.rememberber.mootool.nextfx.infrastructure.AppPaths;
 import com.rememberber.mootool.nextfx.infrastructure.SettingsStore;
@@ -86,6 +89,7 @@ public final class AppServices implements AutoCloseable {
         translator.setLanguage(next.language());
         theme = resolveTheme(next);
         ToolSession json=sessions.get(ToolId.JSON);if(json!=null&&json.loaded()&&json.view() instanceof JsonView view)view.applyEditorSettings(next.fontSize(),next.wrapEditors(),wrapChanged);
+        ToolSession note=sessions.get(ToolId.QUICK_NOTE);if(note!=null&&note.loaded()&&note.view() instanceof QuickNoteView view)view.applyEditorSettings(next.fontSize(),next.wrapEditors(),wrapChanged);
     }
 
     public ToolSession session(ToolId toolId) {
@@ -102,7 +106,10 @@ public final class AppServices implements AutoCloseable {
     private Node createView(ToolId toolId, ToolSession session) {
         return switch (toolId) {
             case MOOTOOL -> new HomeView(identity, translator);
+            case QUICK_NOTE -> {QuickNoteView view=new QuickNoteView(translator,executors,database,paths);view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
             case JSON -> {JsonView view=new JsonView(translator,executors,database,paths,session);view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
+            case TEXT_DIFF -> new TextDiffView(translator,executors,database);
+            case REFORMAT -> new SourceFormatterView(translator,executors,database);
             case ENCODE -> new EncodeView(translator, executors, database);
             case REGEX -> new RegexView(translator, executors, database);
             default -> new PlaceholderView(ToolRegistry.require(toolId), translator);
@@ -143,6 +150,9 @@ public final class AppServices implements AutoCloseable {
         }
         ToolSession json=sessions.get(ToolId.JSON);
         if(json!=null&&json.loaded()&&json.view() instanceof JsonView view)view.close();
+        ToolSession note=sessions.get(ToolId.QUICK_NOTE);if(note!=null&&note.loaded()&&note.view() instanceof QuickNoteView view)view.close();
+        ToolSession diff=sessions.get(ToolId.TEXT_DIFF);if(diff!=null&&diff.loaded()&&diff.view() instanceof TextDiffView view)view.close();
+        ToolSession formatter=sessions.get(ToolId.REFORMAT);if(formatter!=null&&formatter.loaded()&&formatter.view() instanceof SourceFormatterView view)view.close();
         database.close();
         executors.close();
     }

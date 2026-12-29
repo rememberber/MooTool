@@ -278,3 +278,35 @@
 .mt-settings-nav .list-cell{ -fx-padding:8 10; -fx-background-color:transparent; }
 .mt-settings-nav .list-cell:filled:selected{ -fx-background-color:-mt-accent-soft; -fx-text-fill:-mt-text; -fx-background-radius:7; }
 .precision-settings-card{ -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:10; -fx-border-radius:10; -fx-padding:18; }
+
+.precision-note-editor { -fx-background-color:-mt-surface; -fx-padding:8; }
+.precision-note-work{ -fx-background-color:-mt-workspace; }
+.note-preview-body{ -fx-padding:18; -fx-background-color:-mt-surface; }
+.note-h1{ -fx-font-size:25px; -fx-font-weight:bold; -fx-padding:8 0 5 0; }
+.note-h2{ -fx-font-size:19px; -fx-font-weight:bold; -fx-padding:6 0 3 0; }
+.note-code{ -fx-font-family:monospace; -fx-background-color:-mt-surface-soft; -fx-padding:3 7; }
+.note-quote { -fx-border-color:-mt-accent; -fx-border-width:0 0 0 3; -fx-padding:4 8; -fx-text-fill:-mt-text-secondary; }
+.diff-row-text { -fx-line-spacing: 2px; }
+.diff-text { -fx-font-family: monospace; -fx-fill: -mt-text; }
+.diff-line-remove { -fx-background-color: rgba(213, 77, 85, 0.13); }
+.diff-line-add { -fx-background-color: rgba(50, 157, 111, 0.14); }
+.diff-char-remove { -fx-fill: -mt-danger; -fx-underline: true; }
+.diff-char-add { -fx-fill: -mt-success; -fx-underline: true; }
+
+.precision-formatter .tab-pane .tab-header-background { -fx-background-color: -mt-surface; }
+.precision-formatter .tab-pane .tab { -fx-background-color: -mt-surface-soft; -fx-background-radius: 6 6 0 0; -fx-padding: 5 12 5 12; }
+.precision-formatter .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
+.precision-formatter .tab-pane .tab-label { -fx-text-fill: -mt-text; }
+.precision-formatter .split-pane { -fx-background-color: -mt-workspace; }
+.note-table { -fx-background-color: -mt-surface-soft; -fx-padding: 4 6; -fx-border-color: -mt-border-soft; -fx-border-width: 0 0 1 0; }
+
+/* Native inert Markdown: explicit Text node selectors rather than Control text fill. */
+.precision-note-preview, .precision-note-preview > .viewport { -fx-background-color: -mt-surface; }
+.note-inline, .note-inline-bold, .note-inline-emphasis, .note-inline-code, .note-inline-link { -fx-fill: -mt-text; -fx-font-size: 14px; }
+.note-inline-flow.note-h1 .note-inline, .note-inline-flow.note-h1 .note-inline-bold, .note-inline-flow.note-h1 .note-inline-emphasis, .note-inline-flow.note-h1 .note-inline-code, .note-inline-flow.note-h1 .note-inline-link { -fx-font-size: 25px; -fx-font-weight: bold; }
+.note-inline-flow.note-h2 .note-inline, .note-inline-flow.note-h2 .note-inline-bold, .note-inline-flow.note-h2 .note-inline-emphasis, .note-inline-flow.note-h2 .note-inline-code, .note-inline-flow.note-h2 .note-inline-link { -fx-font-size: 19px; -fx-font-weight: bold; }
+.note-inline-flow.note-quote .note-inline { -fx-fill: -mt-text-secondary; }
+.note-inline-bold { -fx-font-weight: bold; }
+.note-inline-emphasis { -fx-font-style: italic; }
+.note-inline-code { -fx-font-family: monospace; }
+.note-inline-flow .note-inline-link { -fx-underline: true; -fx-fill: -mt-accent; }

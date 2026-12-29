@@ -167,6 +167,8 @@ public final class AppPaths {
         return dataRoot.resolve("vaults").resolve("json");
     }
 
+    public Path quickNoteVaultRoot(){ return dataRoot.resolve("vaults").resolve("quick-note"); }
+
     public Path lockFile() {
         return stateRoot.resolve("instance.lock");
     }

@@ -451,7 +451,12 @@ public final class SqliteDatabase implements AutoCloseable {
         }
 
         public void save(String toolId, String payload) {
-            database.writeNow(connection -> {
+            try { saveAsync(toolId,payload).get(15, TimeUnit.SECONDS); }
+            catch (Exception exception) { throw new IllegalStateException(exception); }
+        }
+
+        public CompletableFuture<Void> saveAsync(String toolId,String payload) {
+            return database.write(connection -> {
                 try (PreparedStatement statement = connection.prepareStatement("""
                         INSERT INTO tool_draft(tool_id, payload, updated_at) VALUES (?, ?, ?)
                         ON CONFLICT(tool_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
@@ -462,6 +467,31 @@ public final class SqliteDatabase implements AutoCloseable {
                     statement.executeUpdate();
                 }
                 return null;
+            });
+        }
+
+        /** Exact path or descendant IDs; prefix is literal (not SQL LIKE wildcards). */
+        public java.util.List<String> matchingIds(String id) {
+            String child=id+"/";
+            return database.read(connection -> {
+                java.util.List<String> result=new java.util.ArrayList<>();
+                try (PreparedStatement statement=connection.prepareStatement(
+                        "SELECT tool_id FROM tool_draft WHERE tool_id=? OR substr(tool_id, 1, ?)=?")) {
+                    statement.setString(1,id);statement.setInt(2,child.codePointCount(0,child.length()));statement.setString(3,child);
+                    try(ResultSet rows=statement.executeQuery()){while(rows.next())result.add(rows.getString(1));}
+                }
+                return java.util.List.copyOf(result);
+            });
+        }
+
+        public java.util.List<String> idsStartingWith(String prefix){
+            return database.read(connection->{
+                var result=new java.util.ArrayList<String>();
+                try(PreparedStatement statement=connection.prepareStatement("SELECT tool_id FROM tool_draft WHERE substr(tool_id,1,?)=?")){
+                    statement.setInt(1,prefix.codePointCount(0,prefix.length()));statement.setString(2,prefix);
+                    try(var rows=statement.executeQuery()){while(rows.next())result.add(rows.getString(1));}
+                }
+                return java.util.List.copyOf(result);
             });
         }
 

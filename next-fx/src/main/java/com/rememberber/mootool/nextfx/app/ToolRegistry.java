@@ -27,9 +27,9 @@ public final class ToolRegistry {
 
     private static final List<ToolDefinition> TOOLS = List.of(
             tool(ToolId.MOOTOOL, ToolGroupId.HOME, "app.nav.home", List.of("home", "about", "首页", "主页", "关于"), "⌂", ToolStatus.IN_PROGRESS),
-            tool(ToolId.QUICK_NOTE, ToolGroupId.TEXT, "app.nav.quickNote", List.of("note", "memo", "markdown", "随手记", "笔记", "记事"), "✎", ToolStatus.PLACEHOLDER),
-            tool(ToolId.TEXT_DIFF, ToolGroupId.TEXT, "app.nav.textDiff", List.of("diff", "compare", "text", "对比", "比较"), "⇆", ToolStatus.PLACEHOLDER),
-            tool(ToolId.REFORMAT, ToolGroupId.TEXT, "app.nav.reformat", List.of("format", "java", "xml", "html", "nginx", "格式化"), "🖌", ToolStatus.PLACEHOLDER),
+            tool(ToolId.QUICK_NOTE, ToolGroupId.TEXT, "app.nav.quickNote", List.of("note", "memo", "markdown", "随手记", "笔记", "记事"), "✎", ToolStatus.IN_PROGRESS),
+            tool(ToolId.TEXT_DIFF, ToolGroupId.TEXT, "app.nav.textDiff", List.of("diff", "compare", "text", "对比", "比较"), "⇆", ToolStatus.IN_PROGRESS),
+            tool(ToolId.REFORMAT, ToolGroupId.TEXT, "app.nav.reformat", List.of("format", "java", "xml", "html", "nginx", "格式化"), "🖌", ToolStatus.IN_PROGRESS),
             tool(ToolId.JSON, ToolGroupId.DEV, "app.nav.json", List.of("json", "xml", "javabean", "jsonpath", "格式化"), "{ }", ToolStatus.IN_PROGRESS),
             tool(ToolId.JAVA, ToolGroupId.DEV, "app.nav.java", List.of("java", "groovy", "python", "node", "console", "运行"), "▶", ToolStatus.PLACEHOLDER),
             tool(ToolId.YML_PROPERTIES, ToolGroupId.DEV, "app.nav.ymlProperties", List.of("yaml", "yml", "properties", "config", "配置", "转换"), "⚙", ToolStatus.PLACEHOLDER),

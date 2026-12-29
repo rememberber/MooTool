@@ -139,4 +139,24 @@ class SqliteDatabaseTest {
             assertThat(database.history().latest("encode", 1).getFirst().extra()).contains("url");
         }
     }
+    @Test void matchingDraftIdsUseExactLiteralDirectoryAndUnicode()throws Exception{
+        var identity=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(identity,temp.resolve("draft-prefix"));
+        try(var db=new SqliteDatabase(paths)){
+            db.open();
+            db.drafts().save("quickNote:folder%🙂","a");
+            db.drafts().save("quickNote:folder%🙂/a.md","b");
+            db.drafts().save("quickNote:folderX🙂/a.md","c");
+            db.drafts().save("quickNote:folder%🙂more/a.md","d");
+            assertThat(db.drafts().matchingIds("quickNote:folder%🙂")).containsExactlyInAnyOrder("quickNote:folder%🙂","quickNote:folder%🙂/a.md");
+        }
+    }
+    @Test void vaultTreePreferencesPersistIndependently() {
+        var id=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(id,temp);
+        try(var db=new SqliteDatabase(paths)){db.open();var note=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"quickNote.library");note.sort=JsonVaultStore.Sort.CREATED;note.collapsed.add("folder");note.hideIgnored=true;note.save();
+            var json=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"json.library");json.sort=JsonVaultStore.Sort.MODIFIED;json.save();
+        }
+        try(var db=new SqliteDatabase(paths)){db.open();var note=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"quickNote.library");assertThat(note.sort).isEqualTo(JsonVaultStore.Sort.CREATED);assertThat(note.collapsed).containsExactly("folder");assertThat(note.hideIgnored).isTrue();
+            var json=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"json.library");assertThat(json.sort).isEqualTo(JsonVaultStore.Sort.MODIFIED);assertThat(json.collapsed).isEmpty();assertThat(json.hideIgnored).isFalse();}
+    }
+
 }

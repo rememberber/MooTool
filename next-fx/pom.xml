@@ -6,7 +6,7 @@
 
     <groupId>com.rememberber.mootool</groupId>
     <artifactId>mootool-next-fx</artifactId>
-    <version>0.3.0-SNAPSHOT</version>
+    <version>0.4.0-SNAPSHOT</version>
     <packaging>jar</packaging>
     <name>MooTool Next FX</name>
     <description>Independent OpenJDK + JavaFX desktop toolbox product line.</description>
@@ -38,6 +38,7 @@
     </properties>
 
     <dependencies>
+        <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>1.23.2</version></dependency>
         <dependency>
             <groupId>org.openjfx</groupId>
             <artifactId>javafx-controls</artifactId>
