@@ -87,7 +87,7 @@ Linux x64 CI 候选除原便携 TAR 外，新增系统 Debian 包构建脚本 `s
 - CPUI 真实原生交互：深浅色切换、语言切换、JSON 样例格式化，1,100 行合成笔记 Command+A 替换后实际落盘。0.2.0 另已真机验证默认旧笔记保留、新命名笔记保存及切换、Command+K 搜索回车、5个UUID v4、计算结果11、JSON Pointer查询结果2与设置搜索跳转。
 - 0.4.0 本地预览包 8.2 MiB，真实 1,203 行（36,044 B）全选剪切、撤销、跨页跳转/查找替换、自动保存再撤销后原文件逐字节一致；原生右键、目录筛选、分页预览、JSON结构树/通配查询/多会话切换、收藏快捷键均实测。使用笔记和JSON后 RSS 约141.6 MiB、瞬时CPU 0.0%，并非与P1完全相同的基准。
 - 0.3.0 本地预览包 7.7 MiB（未压缩 app）；使用九工具及设置后的实际 RSS 约 189.5 MiB，瞬时 CPU 0.0%。内存目标尚未达到，后续需统一测量冷启、小窗与内存分布。
-- 0.9.0 精确候选 [b2261116](https://github.com/rememberber/MooTool/actions/runs/52409585718)：Windows x64、Ubuntu x64 与 Intel macOS CI 均完成严格 Clippy、锁定测试、实际候选包和依赖许可。ARM 托管 runner 未开始执行即取消；本机同源码 Apple Silicon 116 主程序 + 9 集成测试、6.8MiB 封印 ZIP/安全解包、真实合成签名更新和失败回滚通过。Linux Debian 候选构建、实际 ELF ABI 依赖与安全解包检查成功，Windows portable ZIP 成功。仍非所有物理桌面体验已验证。
+- Final [ee07a5a7](https://github.com/rememberber/MooTool/actions/runs/52417747264): Intel Mac, Windows and Linux hosted actual package/startup/20k-note paint passed. ARM capacity cancelled before steps twice; the owner approved exact local ARM fallback (117 main +9 integration, sealed ZIP, actual startup/paint and synthetic signed restart/rollback). Prior [a2f03c6c](https://github.com/rememberber/MooTool/actions/runs/52413538168) all four hosted platforms passed. This is a source milestone, not publication.
 - 0.9.0 本机实测五次全新 / 五次重复资料启动首个工作台实际绘制报告 P50 142 / 144ms，Home RSS 约123MiB；真实 2 万行笔记初现13ms、10秒空闲142.5MiB。实际 CPU/系统文件缓存和机器差异会影响结果。[详细功能和平台边界](doc/CAPABILITY-MATRIX.md) · [安全和许可](doc/P7-SECURITY-REVIEW.md)。
 - 24 个现有工具入口（不含 Home）不是与其他三条产品线全量 27 个工具等价。只读笔记/JSON 迁移和独立 macOS 重启更新机制已实现并用公开合成密钥验证；**生产根未配置，不会联网检查更新、无生产签名安装包**。Windows/Linux 当前手工升级。平台功能、许可/SDK 审查、物理交互与生产签名发行仍待验收，不关闭系统安全机制。
 - 未来新产品 release 标识拟采用 `next-cpui-v{version}`；这次未打 tag 或创建发行。
