@@ -1532,6 +1532,7 @@
 }
 
 .quick-note-code-editor .cm-lineNumbers .cm-gutterElement {
+  font-weight: 400;
   min-width: 42px;
   padding: 0 8px 0 4px;
   text-align: right;
