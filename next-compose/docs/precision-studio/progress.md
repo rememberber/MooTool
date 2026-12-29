@@ -5,7 +5,8 @@
 | 设计实验 | 已认可 | 2026-12-29 本机真实 4 页面，2/2 单测，深浅主题、2窗口尺寸、输入/搜索/JSON交互；源见 design-lab |
 | 规划 | 已制定 | roadmap.md/design-baseline.md；独立阶段推进 |
 | P0 0.2.0 | 已验收 | 三平台精确 CI 1347 测试各零失败/2 条件跳过；154 组件零 OSV 公告，ARM 实包实际启动、平台 lock 与 SHA 一致 |
-| P1–P8 | P1 开发中 | 按路线图验收、阶段提交/推送、首个正式 1.0.0 |
+| P1 0.3.0 | 已验收 | 三平台精确 CI 各1351测试、零失败/2条件跳过，实际 18 布局及独立 ARM 启动 |
+| P2–P8 | P2 开发中 | 按路线图验收、阶段提交/推送、首个正式 1.0.0 |
 
 记录约定：区分局部/全量实测、历史记录和未验证能力，记录精确提交、CI run、资产来源。阶段验证失败保持原状态直到修复，不写伪通过。
 
@@ -24,3 +25,5 @@
 - P0 最终验收 18:58：精确源码 6964c22415a03b760f7df7bbf680c5c56149d5f2、[CI 52493625015 attempt 2](https://github.com/rememberber/MooTool/actions/runs/52493625015) 三平台全部成功。初次 ARM runner 未分配；单 job 重试后成功，用户 18:57 已明确允许 Compose 本机 ARM 可信兜底，但因托管 ARM 已通过，实际不需替代。下载三平台各 424 XML suites / 1347 tests / 0 failure / 0 error / 2 conditional skips，source-commit 与精确提交一致，154 运行组件和 105 JAR/artifact SHA 与已审计基线逐项相同。独立本机精确提交全任务强制重跑同样 1347/0/0/2，通过真实 ARM bundle、合成 profile 0.2.0 marker/schema1 与 SQLite integrity。P0 通过，不是发布；P1 正式工作室与设计系统开始。
 
 - P1 19:18 本机候选 0.3.0：实际 AppMooTheme 新 Precision graphite/paper/warm gold 语义 token、统一 EditorPalette/局部 Swing scrollbar、正常正文输入字重、原品牌、系统窗框（不改系统设置）。新安装默认 Precision/yellow，显式旧风格及 accent 保留、旧无效值兼容 modern/blue；新增真实持久收藏、最近、全部 26 路由、搜索/键盘回车及空结果、窄栏、独立设置、状态栏与工作区标签。关于保留原品牌/作者/贡献/赞赏/源码，未增加不存在的功能。原 1347 测试全部恢复，新增真实色板对比/持久化/原生 Swing 局部 scrollbar/生产工作台矩阵，最终 426 suites/1351 tests/0 failure/0 errors/2 conditional skips（仅可选公网 httpbin）；18种布局三语深浅及12张真实 scene、3张独立原生窗口（[P1 证据](evidence/p1/README.md)），ARM0.3.0 实包(1.3.0 native metadata) 154 组件/105 hash 精确匹配，三个真实窗口启动/marker/SQLite 检查通过。离屏不支持 SwingPanel Interop，另做真实 ARM 原生 JSON/QuickNote 复测；文档双栏和复杂编辑流程属于 P2，物理 IME 不假称已实测。跨平台 CI 待验收，未发布。
+
+- P1 最终验收 19:46：精确提交 `36fa88db21d54f066179c03080afee18de0f5a82`，[CI 52509410605](https://github.com/rememberber/MooTool/actions/runs/52509410605) macOS ARM/Linux x64/Windows x64 三任务成功。实际下载三份独立报告每份 426 XML suites / 1351 tests / 0 failure / 0 error / 2 conditional skips；source-commit 完全一致，各自 154 组件/105 artifact SHA inventory 与已审计平台基线逐项相同。P1 通过，仍是源码阶段，不是公开发行。P2 开始实现真实文档流程、非破坏性 JSON 结果和复杂笔记持久化；不把 P1 的离屏局限视为实体原生通过。
