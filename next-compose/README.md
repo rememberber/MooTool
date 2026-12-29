@@ -4,6 +4,17 @@
 
 **当前状态：0.1.0 开发切片。** 已有独立 Gradle Wrapper 工程，本机可构建、测试，并生成带自有 runtime 的 macOS app-image。已实现桌面壳、26 个入口、modern 明暗、基础设置，JSON 切片，随手记切片（文档库、24 项快速替换、预览/附件、列编辑、Vault Git 检查点、外部冲突），文本对比，格式化，配置转换，Protobuf，编码解码，加解密/随机，二维码，UA 分析，正则，Cron，时间转换，计算器，P5 网络/系统工具（HTTP、Host、网络、环境变量、翻译、系统信息），代码运行，设置中的备份/恢复 zip，以及更新通道（检查/下载/SHA-512/打开安装包）。这不是完整 P2/F04/F01，也不是三平台发行验收。
 
+## Precision Studio 正式重构（2026-12-29）
+
+用户已确认独立四页设计实验，保留 Kotlin 业务内核并重建桌面界面，按阶段推进至首个正式 1.0.0。当前正式生产源码仍在 0.1.0 基线，未发布。正式阶段请优先阅读：
+
+- [完整重构路线图与发行门槛](docs/precision-studio/roadmap.md)
+- [已认可视觉与真实样机证据](docs/precision-studio/design-baseline.md)
+- [阶段进度](docs/precision-studio/progress.md)
+- [独立、可运行的设计实验（不读取正式数据）](design-lab/README.md)
+
+旧 UI 规格/历史证据用于回归现有业务，视觉决策以后续 Precision Studio 规格为准。
+
 ## 给 Cursor 的阅读入口
 
 建议在 Cursor 中直接打开 `next-compose/`，先读 [AGENTS.md](AGENTS.md)，再依次阅读：
