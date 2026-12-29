@@ -10,7 +10,7 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'mootool-pdf-task-test-'))
   const workerPath = join(directory, 'worker.cjs')
   await writeFile(workerPath, `
-    const { parentPort, workerData: { task, directory } } = require('node:worker_threads');
+    const { parentPort, workerData: { task, directory, cancelFlag } } = require('node:worker_threads');
     const { writeFile } = require('node:fs/promises');
     const { join } = require('node:path');
     (async () => {
@@ -18,6 +18,13 @@ beforeEach(async () => {
       const stagedPath = join(directory, '0.pdf');
       await writeFile(stagedPath, 'new PDF');
       parentPort.postMessage({ type: 'progress', progress: { phase: 'processing', completed: 1, total: 1, name: directory } });
+      if (task.kind === 'compress') {
+        const flag=new Int32Array(cancelFlag);
+        while(!Atomics.load(flag,0)) await new Promise(resolve=>setTimeout(resolve,10));
+        // Simulate orderly cleanup by the actual worker after observing cancellation.
+        parentPort.postMessage({type:'error',error:'cancelled'});
+        return;
+      }
       if (task.paths?.[0] === 'wait') { setInterval(() => {}, 1000); return; }
       parentPort.postMessage({ type: 'done', result: { outputs: [task.outputPath], pageCount: 2 }, staged: [{ path: task.outputPath, stagedPath }] });
     })().catch(error => { throw error });
@@ -64,6 +71,17 @@ describe('PDF background task lifecycle', () => {
     }, job => job.execute({ kind: 'merge', sources: [], outputPath }))).rejects.toMatchObject({ name: 'AbortError' })
     expect(await readFile(outputPath, 'utf8')).toBe('existing PDF')
     await expect(readdir(staging)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('cooperatively cancels a compression worker and releases its owner for retry', async () => {
+    const progressNames:string[]=[]
+    await expect(service.run(1,'compress-cancel',p=>{
+      progressNames.push(p.name)
+      expect(service.cancel(1,'compress-cancel')).toBe(true)
+    },job=>job.execute({kind:'compress',files:[],settings:{mode:'target',targetMB:5,dpi:180,quality:80}}))).rejects.toMatchObject({name:'AbortError'})
+    expect(progressNames).toHaveLength(1)
+    await expect(readdir(progressNames[0])).rejects.toMatchObject({code:'ENOENT'})
+    await expect(service.run(1,'retry',()=>{},async()=> 'ready')).resolves.toBe('ready')
   })
 
   it('isolates jobs by owner and identifier and rejects concurrent work for one owner', async () => {

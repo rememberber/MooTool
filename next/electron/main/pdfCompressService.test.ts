@@ -61,6 +61,17 @@ describe('PDF stream compression',()=>{
     await expect(readCompressComparison({token:item.token,source:fixture.task,outputPath:item.outputPath!,outputDigest:item.outputDigest!,outputSize:item.outputSize})).rejects.toThrow()
   },120_000)
 
+  it('stops at a cooperative cancellation checkpoint without publishing any file',async()=>{
+    const fixture=await task({width:700,height:550,transparent:true})
+    let cancelled=false
+    await expect(compressPdfBatch([fixture.task],{...config,targetMB:.01},{
+      cancelled:()=>cancelled,
+      onProgress:()=>{cancelled=true}
+    })).rejects.toMatchObject({name:'AbortError'})
+    await expect(readFile(fixture.task.outputPath)).rejects.toMatchObject({code:'ENOENT'})
+    expect(await readFile(fixture.task.path)).toEqual(Buffer.from(fixture.bytes))
+  })
+
   it('compresses Flate raster data at explicit physical DPI and reports impossible targets honestly',async()=>{
     const fixture=await task({width:1000,height:800,flate:true})
     const result=await compressPdfBatch([fixture.task],{...config,mode:'custom',dpi:150,quality:75})

@@ -165,6 +165,23 @@ describe('idle renderer cache', () => {
     expect(busy.webContents.close).not.toHaveBeenCalled()
   })
 
+  it('retries a busy idle renderer promptly without destroying until a fresh clean acknowledgement', () => {
+    vi.useFakeTimers()
+    const { manager, views } = fixture()
+    const oldest = open(manager, views, 'calculator')
+    for (const id of ['uaParse', 'encode', 'cron', 'protobuf'] as const) open(manager, views, id)
+    const first = probe(oldest)
+    manager.resolveCacheProbe(sender(oldest), first, 'busy')
+    expect(oldest.webContents.close).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1500)
+    const second = probe(oldest)
+    expect(second).not.toBe(first)
+    manager.resolveCacheProbe(sender(oldest), first, 'clean')
+    expect(oldest.webContents.close).not.toHaveBeenCalled()
+    manager.resolveCacheProbe(sender(oldest), second, 'clean')
+    expect(oldest.webContents.close).toHaveBeenCalledOnce()
+  })
+
   it('permits only reviewed durable checkpoints and invalidates them in private mode', () => {
     let publicMode = true
     const { manager, views } = fixture(() => publicMode)

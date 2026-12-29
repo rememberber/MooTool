@@ -122,7 +122,17 @@ test('native docked PDF compress tool cancels a worker before publishing and can
     await tool('Array.from(document.querySelectorAll("button")).find(item=>item.textContent==="开始压缩").click()')
     await expect.poll(()=>tool('Boolean(document.querySelector(".pdf-output-strip[role=status] progress")) && !document.querySelector(".pdf-output-strip[role=status] button").disabled')).toBe(true)
     await tool('Array.from(document.querySelectorAll(".pdf-output-strip button")).find(item=>item.textContent==="取消").click()')
-    await expect.poll(()=>tool('document.querySelector(".pdf-operation-summary")?.textContent ?? ""'),{timeout:20_000}).toContain('取消')
+    try {
+      await expect.poll(()=>tool('document.querySelector(".pdf-operation-summary")?.textContent ?? ""'),{timeout:20_000}).toContain('取消')
+    } catch(error) {
+      console.info('Cancellation diagnostics',await tool(`(() => ({
+        status:document.querySelector('.pdf-output-strip[role=status]')?.textContent,
+        button:document.querySelector('.pdf-output-strip[role=status] button')?.textContent,
+        disabled:document.querySelector('.pdf-output-strip[role=status] button')?.disabled,
+        summary:document.querySelector('.pdf-operation-summary')?.textContent
+      }))()`),{outputCount:(await readdir(out)).length})
+      throw error
+    }
     expect(await readdir(out)).toEqual([])
     expect(await readFile(input)).toEqual(Buffer.from(fixture.bytes))
     await tool('Array.from(document.querySelectorAll("button")).find(item=>item.textContent==="开始压缩").click()')

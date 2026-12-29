@@ -2,13 +2,18 @@ import { lstat, open, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname, join, parse } from 'node:path'
 import { degrees, PDFDocument } from 'pdf-lib'
-import { pdfOrganizeLimits } from '../../src/shared/contracts/pdf'
+import { pdfOrganizeLimits, pdfCancellationCode } from '../../src/shared/contracts/pdf'
 import type { PdfOrganizePage, PdfFileInfo, PdfMergeSource, PdfOperationResult, PdfSplitTask, PdfProgress } from '../../src/shared/contracts/pdf'
 import { parsePageSelection, selectSplitPages } from '../../src/shared/utils/pageRanges'
 
 export type PdfProcessingOptions = {
   outputPath?: (path: string) => string
   onProgress?: (progress: Omit<PdfProgress, 'jobId'>) => void
+  cancelled?: () => boolean
+}
+
+export function checkPdfCancellation(options:PdfProcessingOptions):void {
+  if(options.cancelled?.()) throw new DOMException(pdfCancellationCode,'AbortError')
 }
 
 export async function inspectPdf(path: string): Promise<PdfFileInfo> {
@@ -23,6 +28,7 @@ export async function mergePdfs(sources: PdfMergeSource[], outputPath: string, o
   const output = await PDFDocument.create()
   let pageCount = 0
   for (const [index, source] of sources.entries()) {
+    checkPdfCancellation(options)
     ensurePdfPath(source.path)
     const document = await PDFDocument.load(await readFile(source.path))
     const pages = parsePageSelection(source.pages, document.getPageCount())
@@ -41,6 +47,7 @@ export async function splitPdfs(tasks: PdfSplitTask[], options: PdfProcessingOpt
   const outputs: string[] = []
   let pageCount = 0
   for (const [index, task] of tasks.entries()) {
+    checkPdfCancellation(options)
     ensurePdfPath(task.path)
     const source = await PDFDocument.load(await readFile(task.path))
     const pages = selectSplitPages(task.pageRange, task.rule, task.customRule, source.getPageCount())

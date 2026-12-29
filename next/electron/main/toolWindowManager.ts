@@ -72,6 +72,7 @@ export class ToolWindowManager {
   private quitting = false
   private cacheToken = 0
   private readonly cacheSweep?: NodeJS.Timeout
+  private cacheRetry?: NodeJS.Timeout
 
   constructor(private readonly options: ToolWindowManagerOptions) {
     if (options.enabled) {
@@ -300,6 +301,7 @@ export class ToolWindowManager {
   dispose(): void {
     this.quitting = true
     clearInterval(this.cacheSweep)
+    clearTimeout(this.cacheRetry)
     for (const record of this.records.values()) {
       clearTimeout(record.saveTimer)
       this.saveWindowState(record)
@@ -339,6 +341,7 @@ export class ToolWindowManager {
     if (result === 'protected') record.protected = true
     if (result !== 'clean' || !valid || !this.canEvict(record)) {
       this.cancelCacheProbe(record)
+      this.scheduleCacheRetry()
       return
     }
     // Clean reply means the preload has frozen all subsequent IPC invokes;
@@ -367,6 +370,15 @@ export class ToolWindowManager {
       && record.host === 'none' && !record.window && !record.view.webContents.isDestroyed()
   }
 
+  private scheduleCacheRetry(): void {
+    if (this.quitting || this.cacheRetry) return
+    this.cacheRetry = setTimeout(() => {
+      this.cacheRetry = undefined
+      this.collectIdleViews()
+    }, 1500)
+    this.cacheRetry.unref()
+  }
+
   private collectIdleViews(): void {
     if (this.quitting || !this.options.enabled) return
     const now = Date.now()
@@ -379,12 +391,16 @@ export class ToolWindowManager {
     const candidates = selectIdleToolEvictions(eligible, now)
     for (const toolId of candidates) {
       const record = this.records.get(toolId as DetachableToolId)
-      if (!record || record.cacheProbe || (record.lastCacheProbe !== undefined && now - record.lastCacheProbe < 5_000)) continue
+      if (!record || record.cacheProbe || (record.lastCacheProbe !== undefined && now - record.lastCacheProbe < 1_500)) continue
       const token = ++this.cacheToken
       record.cacheProbe = { token, sentAt: now }
       record.lastCacheProbe = now
       record.view.webContents.send('tool-window:cache-probe', token)
     }
+    // A temporarily busy or background-throttled renderer must not wait the
+    // entire 15-second global sweep before being re-evaluated. Never force
+    // eviction: the same sender-bound clean acknowledgement is still required.
+    if (candidates.length) this.scheduleCacheRetry()
   }
 
   private getOrCreate(toolId: DetachableToolId): ToolViewRecord {

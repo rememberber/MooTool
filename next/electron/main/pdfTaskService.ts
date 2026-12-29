@@ -41,18 +41,21 @@ export class PdfJob {
     if (signal.aborted) throw new DOMException(pdfCancellationCode, 'AbortError')
     const directory = await mkdtemp(join(tmpdir(), 'mootool-pdf-'))
     let worker: Worker | undefined
+    let workerExit: Promise<void> | undefined
+    const cancellation=new Int32Array(new SharedArrayBuffer(4))
     const adjacentFiles: { path: string; temporary: string }[] = []
     try {
       if (signal.aborted) throw new DOMException(pdfCancellationCode, 'AbortError')
-      worker = new Worker(this.workerPath, { workerData: { task, directory }, ...(task.kind.startsWith('compress') ? { resourceLimits: { maxOldGenerationSizeMb: 512 } } : {}) })
+      worker = new Worker(this.workerPath, { workerData: { task, directory, cancelFlag:cancellation.buffer }, ...(task.kind.startsWith('compress') ? { resourceLimits: { maxOldGenerationSizeMb: 512 } } : {}) })
       const activeWorker = worker
+      workerExit = new Promise<void>(resolve => activeWorker.once('exit', () => resolve()))
       const message = await new Promise<Extract<PdfWorkerMessage, { type: 'done' }>>((resolve, reject) => {
-        const abort = () => reject(new DOMException(pdfCancellationCode, 'AbortError'))
+        const abort = () => { Atomics.store(cancellation,0,1); cleanup(); reject(new DOMException(pdfCancellationCode, 'AbortError')) }
         signal.addEventListener('abort', abort, { once: true })
         const timer = task.kind.startsWith('compress') ? setTimeout(() => { cleanup(); reject(new Error('PDF compression time limit exceeded')) }, 240_000) : undefined
         const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort) }
         activeWorker.on('message', (message: PdfWorkerMessage) => {
-          if (message.type === 'progress') this.progress({ ...message.progress, jobId: this.id })
+          if (message.type === 'progress') { if(!signal.aborted) this.progress({ ...message.progress, jobId: this.id }) }
           else { cleanup(); message.type === 'error' ? reject(new Error(message.error)) : resolve(message) }
         })
         activeWorker.once('error', error => { cleanup(); reject(error) })
@@ -96,7 +99,15 @@ export class PdfJob {
       }
       return message.result as PdfResult<T>
     } finally {
-      await worker?.terminate()
+      if(worker && signal.aborted && task.kind==='compress' && workerExit){
+        // Give the bounded compute loop a chance to exit cooperatively before
+        // forcing V8 worker termination. In particular, avoid terminating a
+        // live Windows compression worker inside a synchronous codec call.
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const exited=await Promise.race([workerExit.then(()=>true),new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),3000)})])
+        clearTimeout(timer)
+        if(!exited) await worker.terminate()
+      }else await worker?.terminate()
       await Promise.all(adjacentFiles.map(({ temporary }) => rm(temporary, { force: true }).catch(() => undefined)))
       await rm(directory, { recursive: true, force: true })
     }

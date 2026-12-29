@@ -5,7 +5,7 @@ import { inflateSync } from 'node:zlib'
 import { decode as decodeJPEG, encode as encodeJPEG } from 'jpeg-js'
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef } from 'pdf-lib'
 import { pdfCompressLimits, normalizePdfCompressSettings, type PdfCompressComparison, type PdfCompressIssue, type PdfCompressSettings, type PdfCompressItem } from '../../src/shared/contracts/pdf'
-import { readBoundedPdf, type PdfProcessingOptions } from './pdfService'
+import { checkPdfCancellation, readBoundedPdf, type PdfProcessingOptions } from './pdfService'
 import { analyzeImagePlacement } from './pdfCompressPlacement'
 
 const name = PDFName.of
@@ -186,9 +186,10 @@ const targetProfiles: Profile[] = [
 ]
 type Candidate = { bytes: Uint8Array; optimizedImages: number; profile?: Profile }
 const save = (doc: PDFDocument) => doc.save({ useObjectStreams:true, updateFieldAppearances:false, addDefaultPage:false })
-async function candidate(doc: PDFDocument, images: Image[], profile: Profile): Promise<Candidate> {
+async function candidate(doc: PDFDocument, images: Image[], profile: Profile,options:PdfProcessingOptions): Promise<Candidate> {
   let optimizedImages = 0
   for (const image of images) {
+    checkPdfCancellation(options)
     doc.context.assign(image.ref, image.stream)
     try {
       const resized = scaled(image,profile.dpi)
@@ -204,6 +205,7 @@ async function candidate(doc: PDFDocument, images: Image[], profile: Profile): P
       optimizedImages++
     } catch { /* Keep the exact original image if encoding fails. */ }
   }
+  checkPdfCancellation(options)
   return {bytes:await save(doc),optimizedImages,profile}
 }
 function pageSignature(doc: PDFDocument) {
@@ -215,6 +217,7 @@ function pageSignature(doc: PDFDocument) {
 async function compressOne(file: PdfCompressTaskFile, settings: PdfCompressSettings, options: PdfProcessingOptions, progress: (round: number)=>void): Promise<PdfCompressWorkerItem> {
   const base = { token:file.token,name:file.name,originalSize:file.size,outputSize:file.size,rounds:0,optimizedImages:0,skippedImages:0 }
   try {
+    checkPdfCancellation(options)
     const bytes = await boundedSource(file.path)
     if (bytes.length !== file.size || hash(bytes)!==file.digest) throw new CompressionError('changed')
     const target = Math.floor(settings.targetMB*1_000_000)
@@ -234,7 +237,7 @@ async function compressOne(file: PdfCompressTaskFile, settings: PdfCompressSetti
       base.rounds=1
       if (images.length) {
         const attempt=async (profile:Profile) => {
-          const result=await candidate(doc,images,profile); base.rounds++; progress(base.rounds); consider(result); return result
+          checkPdfCancellation(options); const result=await candidate(doc,images,profile,options); base.rounds++; progress(base.rounds); consider(result); return result
         }
         if(settings.mode==='target') {
           let failing: Profile|undefined, fitting: Profile|undefined, fit: Candidate|undefined
@@ -259,12 +262,13 @@ async function compressOne(file: PdfCompressTaskFile, settings: PdfCompressSetti
       }
     }
     if(best.bytes.length>=bytes.length) return {...base,status:'unchanged'}
+    checkPdfCancellation(options)
     const verified=await parseDocument(best.bytes)
     if(pageSignature(verified)!==signature || catalogKeys.some(key=>!verified.catalog.has(key))) throw new CompressionError('unsupported')
     try { await writeFile(options.outputPath?.(file.outputPath) ?? file.outputPath,best.bytes,{flag:'wx',mode:0o600}) } catch { throw new CompressionError('write') }
     return {...base,status:settings.mode==='target' && best.bytes.length>target?'targetMissed':'compressed', outputPath:file.outputPath,
       outputSize:best.bytes.length, outputDigest:hash(best.bytes), optimizedImages:best.optimizedImages, dpi:best.profile?.dpi,quality:best.profile?.quality}
-  } catch (error) { return {...base,status:'error',issue:classify(error)} }
+  } catch (error) { checkPdfCancellation(options); return {...base,status:'error',issue:classify(error)} }
 }
 export async function compressPdfBatch(files: PdfCompressTaskFile[],input: PdfCompressSettings,options: PdfProcessingOptions={}): Promise<PdfCompressWorkerResult> {
   const settings=normalizePdfCompressSettings(input)
@@ -272,9 +276,11 @@ export async function compressPdfBatch(files: PdfCompressTaskFile[],input: PdfCo
   const items:PdfCompressWorkerItem[]=[]
   const maxRounds=settings.mode==='target'?12:2
   for(const [index,file] of files.entries()) {
+    checkPdfCancellation(options)
     items.push(await compressOne(file,settings,options,round=>options.onProgress?.({phase:'processing',completed:index*maxRounds+round,total:files.length*maxRounds,name:file.name})))
     options.onProgress?.({phase:'processing',completed:(index+1)*maxRounds,total:files.length*maxRounds,name:file.name})
   }
+  checkPdfCancellation(options)
   return {items,outputs:items.flatMap(item=>item.outputPath?[item.outputPath]:[])}
 }
 
