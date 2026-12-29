@@ -7,6 +7,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.platform.testTag
+import com.rememberber.mootool.next.compose.ui.components.IoTwoPaneRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,9 +115,8 @@ fun RegexScreen(container: AppContainer, detached: Boolean) {
 
     OnToolLeaveUnlessDetached(container, ToolId.Regex) {
         if (session.running) {
-            session.matchGeneration += 1
+            session.cancelRequest()
             container.regexWorker.cancel()
-            session.running = false
         }
     }
 
@@ -168,6 +171,7 @@ fun RegexScreen(container: AppContainer, detached: Boolean) {
             toolId = ToolId.Regex.id,
             title = container.t("common.action.history"),
             onRestore = { item ->
+                invalidateRegex(container, session)
                 RegexHistoryRestore.apply(session, item)
                 session.historyOpen = false
                 refresh()
@@ -213,20 +217,19 @@ private fun TestWorkspace(
                     session.pattern,
                     {
                         applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
+                            if (session.pattern != it) invalidateRegex(container, session)
                             session.pattern = it
                             session.error = ""
                         }
                         onChanged()
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f), fieldModifier = Modifier.testTag("regex-pattern")
                 )
                 if (RegexWiringPresentation.cancelTestActionEnabled(session.running)) {
                     MooButton(
                         container.t("regex.cancel"),
                         onClick = {
-                            session.matchGeneration += 1
-                            container.regexWorker.cancel()
-                            session.running = false
+                            invalidateRegex(container, session)
                             session.error = container.t("regex.cancelled")
                             onChanged()
                         },
@@ -238,40 +241,37 @@ private fun TestWorkspace(
                         prominent = true,
                         enabled = RegexWiringPresentation.runTestActionEnabled(session.pattern, session.running),
                         onClick = { runMatch(container, session, onChanged) },
-                        p5Toolbar = true
+                        modifier = Modifier.testTag("regex-run"), p5Toolbar = true
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FlagButton(container.t("regex.flag.global"), session.options.global) {
+                    invalidateRegex(container, session)
                     session.options = session.options.copy(global = !session.options.global)
                     onChanged()
                 }
                 FlagButton(container.t("regex.flag.ignoreCase"), session.options.ignoreCase) {
+                    invalidateRegex(container, session)
                     session.options = session.options.copy(ignoreCase = !session.options.ignoreCase)
                     onChanged()
                 }
                 FlagButton(container.t("regex.flag.multiline"), session.options.multiline) {
+                    invalidateRegex(container, session)
                     session.options = session.options.copy(multiline = !session.options.multiline)
                     onChanged()
                 }
                 FlagButton(container.t("regex.flag.dotAll"), session.options.dotAll) {
+                    invalidateRegex(container, session)
                     session.options = session.options.copy(dotAll = !session.options.dotAll)
                     onChanged()
                 }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.borderSoft))
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val minSource = 320f
-            val minResults = 220f
-            val paneHandle = 10f
-            val maxSource = (maxWidth.value - paneHandle - minResults).coerceAtLeast(minSource)
-            val defaultSource = (maxWidth.value * 0.71f).coerceIn(minSource, maxSource)
-            val sourceWidth = settings.layout.pane(ToolId.Regex.id, 0, defaultSource, minSource, maxSource)
-            Row(Modifier.fillMaxSize()) {
+        IoTwoPaneRow(container,settings,ToolId.Regex.id,320f,220f,0.71f,Modifier.weight(1f).fillMaxWidth(),left={
             Column(
-                Modifier.width(sourceWidth.dp).widthIn(min = 320.dp).fillMaxHeight().padding(14.dp),
+                Modifier.fillMaxSize().padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(container.t("regex.source"), color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -279,20 +279,18 @@ private fun TestWorkspace(
                     session.source,
                     {
                         applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
+                            if (session.source != it) invalidateRegex(container, session)
                             session.source = it
                         }
                         onChanged()
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    singleLine = false
+                    singleLine = false, fieldModifier = Modifier.testTag("regex-source")
                 )
             }
-            VerticalPaneHandle(
-                onDelta = { container.setPaneSize(ToolId.Regex.id, 0, sourceWidth + it, 1) },
-                onReset = { container.setPaneSize(ToolId.Regex.id, 0, defaultSource, 1) }
-            )
+        },right={
             Column(
-                modifier = Modifier.weight(1f).widthIn(min = 220.dp).fillMaxHeight().mooRegexResultsPane(),
+                modifier = Modifier.fillMaxSize().mooRegexResultsPane(),
             ) {
                 val status = when {
                     session.error.isNotEmpty() -> session.error
@@ -321,15 +319,14 @@ private fun TestWorkspace(
                 if (session.matches.isEmpty() && session.error.isEmpty()) {
                     Text(container.t("regex.noMatches"), color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
                 } else {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        session.matches.forEachIndexed { index, match ->
+                    LazyColumn(Modifier.weight(1f).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        itemsIndexed(session.matches) { index, match ->
                             MatchCard(index, match)
                         }
                     }
                 }
             }
-            }
-        }
+        },stackWhenNarrow=true)
     }
 }
 
@@ -381,6 +378,7 @@ private fun CommonPatterns(container: AppContainer, session: RegexSession, onCha
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { item ->
                     PatternCard(container, item, Modifier.weight(1f)) {
+                        invalidateRegex(container, session)
                         session.pattern = item.pattern
                         session.tab = "test"
                         session.error = ""
@@ -415,33 +413,29 @@ private fun PatternCard(container: AppContainer, item: CommonRegex, modifier: Mo
     }
 }
 
+private fun invalidateRegex(container: AppContainer, session: RegexSession) {
+    session.cancelRequest()
+    container.regexWorker.cancel()
+    session.notice = ""
+    session.error = ""
+}
+
 private fun runMatch(container: AppContainer, session: RegexSession, onChanged: () -> Unit, saveHistory: Boolean = true) {
-    if (session.running) return
-    session.matchGeneration += 1
-    val generation = session.matchGeneration
-    session.running = true
+    val request = session.begin() ?: return
     session.error = ""
     session.notice = container.t("regex.running")
     onChanged()
     container.scope.launch {
-        val response = container.regexWorker.match(session.pattern, session.source, session.options)
+        val response = container.regexWorker.match(request.pattern, request.source, request.options, cancelledByCaller = { request.cancelled.get() })
         withContextSwing {
-            if (generation != session.matchGeneration) return@withContextSwing
-            session.running = false
+            if (!session.finish(request)) return@withContextSwing
             if (response.ok) {
                 session.matches = response.matches
                 session.error = ""
                 session.notice = container.t("regex.matches", mapOf("count" to response.matches.size.toString()))
-                container.toastSuccess(session.notice)
                 if (saveHistory) {
-                    container.history.save(
-                        ToolId.Regex.id,
-                        session.notice,
-                        session.notice,
-                        session.pattern,
-                        session.source,
-                        RegexHistoryMetadata.encode(session.options)
-                    )
+                    container.toastSuccess(session.notice)
+                    container.history.save(ToolId.Regex.id, session.notice, session.notice, request.pattern, request.source, RegexHistoryMetadata.encode(request.options))
                 }
             } else {
                 session.matches = emptyList()
@@ -532,6 +526,7 @@ private fun RegexFavoritesDialog(
                             group = item.group,
                             deleteLabel = container.t("common.delete"),
                             onOpen = {
+                                invalidateRegex(container, session)
                                 session.pattern = item.pattern
                                 session.tab = "test"
                                 session.favoritesOpen = false

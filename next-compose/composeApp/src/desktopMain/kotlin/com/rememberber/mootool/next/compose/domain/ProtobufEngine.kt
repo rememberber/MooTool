@@ -18,11 +18,14 @@ object ProtobufEngine {
     const val SAMPLE_JSON = "{\n  \"name\": \"MooTool\",\n  \"age\": 25\n}"
     const val SAMPLE_MESSAGE = "Person"
     const val MAX_BINARY_BYTES = 2_097_152
+    private const val MAX_WIRE_FIELDS = 20_000
+    private const val MAX_TEXT_CHARS = 4_194_304
 
     private val hex = HexFormat.of()
     private val wireNames = arrayOf("Varint", "64-bit", "Length-delimited", "Start group", "End group", "32-bit")
 
     fun jsonToProtobuf(proto: String, messageName: String, json: String, format: ProtobufBinaryFormat): String {
+        if (json.length > MAX_TEXT_CHARS) throw ProtobufException("too-large", "JSON input exceeds safe size limit")
         val descriptor = ProtoCompiler.descriptorFor(proto, messageName)
         val message = parseDynamic(descriptor, json)
         return formatBinary(message.toByteArray(), format)
@@ -36,7 +39,19 @@ object ProtobufEngine {
         } catch (error: InvalidProtocolBufferException) {
             throw ProtobufException("binary", error.message ?: "Invalid protobuf payload")
         }
-        return protobufJsonPrinter.print(message)
+        if (hasUnknownFields(message)) throw ProtobufException("binary", "Unknown wire fields cannot be represented faithfully in JSON; use Wire decoding or update the definition")
+        val output = protobufJsonPrinter.print(message)
+        if (output.length > MAX_TEXT_CHARS) throw ProtobufException("too-large", "JSON output exceeds safe size limit")
+        return output
+    }
+
+    private fun hasUnknownFields(message: DynamicMessage): Boolean {
+        if (message.unknownFields.asMap().isNotEmpty()) return true
+        return message.allFields.values.any { value -> when(value) {
+            is DynamicMessage -> hasUnknownFields(value)
+            is List<*> -> value.any { it is DynamicMessage && hasUnknownFields(it) }
+            else -> false
+        } }
     }
 
     fun convertBinary(input: String, from: ProtobufBinaryFormat, to: ProtobufBinaryFormat): String =
@@ -47,6 +62,7 @@ object ProtobufEngine {
         val reader = CodedInputStream.newInstance(bytes)
         reader.setSizeLimit(MAX_BINARY_BYTES)
         val lines = ArrayList<String>()
+        var total = 0L
         var index = 0
         try {
             while (!reader.isAtEnd) {
@@ -56,8 +72,12 @@ object ProtobufEngine {
                 val wireType = tag and 7
                 if (field == 0) throw ProtobufException("wire", "Invalid tag with field number 0")
                 index += 1
-                val value = readWireValue(reader, wireType)
-                lines += "#$index  field=$field  wire_type=$wireType (${wireTypeName(wireType)})  value=$value"
+                if (index > MAX_WIRE_FIELDS) throw ProtobufException("too-large", "Wire field count exceeds $MAX_WIRE_FIELDS")
+                val value = readWireValue(reader, tag)
+                val line = "#$index  field=$field  wire_type=$wireType (${wireTypeName(wireType)})  value=$value"
+                total += line.length + 1
+                if (total > MAX_TEXT_CHARS) throw ProtobufException("too-large", "Wire output exceeds safe size limit")
+                lines += line
             }
         } catch (error: ProtobufException) {
             throw error
@@ -68,19 +88,29 @@ object ProtobufEngine {
     }
 
     fun formatProtoDefinition(proto: String): String {
+        if (proto.length > ProtoCompiler.MAX_PROTO_BYTES) throw ProtobufException("too-large", "Definition exceeds safe size limit")
         if (proto.trim().isEmpty()) return ""
         val tokens = tokenizeProto(proto)
         val lines = ArrayList<String>()
         var level = 0
+        var total = 0L
         for (token in tokens) {
-            if (token == "}") level = maxOf(0, level - 1)
+            if (token == "}") {
+                if (level == 0) throw ProtobufException("compile", "Unexpected closing definition block")
+                level--
+            }
+            if (level > 128 || lines.size > MAX_WIRE_FIELDS) throw ProtobufException("too-large", "Definition exceeds safe structural limits")
+            total += level * 2L + token.length + 1
+            if (total > MAX_TEXT_CHARS) throw ProtobufException("too-large", "Definition output exceeds safe limits")
             lines += "${"  ".repeat(level)}$token"
-            if (token.endsWith("{")) level += 1
+            if (token.endsWith("{") && !token.startsWith("//") && !token.startsWith("/*")) level += 1
         }
+        if (level != 0) throw ProtobufException("compile", "Unclosed definition block")
         return lines.joinToString("\n")
     }
 
     fun parseBinary(input: String, format: ProtobufBinaryFormat): ByteArray {
+        if (input.length > MAX_TEXT_CHARS) throw ProtobufException("too-large", "Binary text exceeds safe size limit")
         val value = input.replace(Regex("\\s+"), "")
         if (value.length / 2 > MAX_BINARY_BYTES || value.length > MAX_BINARY_BYTES * 2) {
             throw ProtobufException("too-large", "Binary input exceeds $MAX_BINARY_BYTES bytes")
@@ -91,7 +121,7 @@ object ProtobufEngine {
                     throw ProtobufException("invalid-base64", "Invalid Base64 input")
                 }
                 try {
-                    Base64.getDecoder().decode(value)
+                    Base64.getDecoder().decode(value).also { if (it.size > MAX_BINARY_BYTES) throw ProtobufException("too-large", "Binary input exceeds $MAX_BINARY_BYTES bytes") }
                 } catch (_: IllegalArgumentException) {
                     throw ProtobufException("invalid-base64", "Invalid Base64 input")
                 }
@@ -115,15 +145,16 @@ object ProtobufEngine {
         }
     }
 
-    private fun readWireValue(reader: CodedInputStream, wireType: Int): String = when (wireType) {
+    private fun readWireValue(reader: CodedInputStream, tag: Int): String = when (val wireType = tag and 7) {
         0 -> java.lang.Long.toUnsignedString(reader.readUInt64())
         1 -> "0x${readRawHex(reader, 8)}"
         2 -> formatLengthDelimited(reader.readByteArray())
         5 -> "0x${readRawHex(reader, 4)}"
-        3, 4 -> {
-            reader.skipField((1 shl 3) or wireType)
+        3 -> {
+            if (!reader.skipField(tag)) throw ProtobufException("wire", "Invalid start group")
             "(group)"
         }
+        4 -> throw ProtobufException("wire", "Unexpected end group")
         else -> throw ProtobufException("wire", "Unsupported wire type: $wireType")
     }
 
@@ -214,6 +245,14 @@ object ProtobufEngine {
                 index += 1
                 continue
             }
+            if (char == '/' && index + 1 < proto.length && proto[index + 1] == '*') {
+                flush()
+                val end = proto.indexOf("*/", index + 2)
+                if (end < 0) throw ProtobufException("compile", "Unclosed block comment")
+                tokens += proto.substring(index, end + 2)
+                index = end + 2
+                continue
+            }
             if (char == '/' && index + 1 < proto.length && proto[index + 1] == '/') {
                 lineComment = true
                 current.append("//")
@@ -242,6 +281,7 @@ object ProtobufEngine {
             }
             index += 1
         }
+        if (quote != '\u0000' || escaped) throw ProtobufException("compile", "Unclosed quoted definition")
         flush()
         return tokens
     }

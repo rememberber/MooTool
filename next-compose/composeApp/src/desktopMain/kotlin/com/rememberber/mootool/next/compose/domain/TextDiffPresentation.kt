@@ -31,7 +31,16 @@ object TextDiffPresentation {
     }
 
     fun runReadImportFile(file: java.io.File): ImportOutcome =
-        runCatching { file.readText() }.fold(
+        runCatching {
+            val path = file.toPath()
+            require(java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "A regular UTF-8 file is required" }
+            val maxBytes = DiffEngine.MAX_INPUT_CHARS * 4
+            val bytes = java.nio.file.Files.newInputStream(path, java.nio.file.LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(maxBytes + 1) }
+            require(bytes.size <= maxBytes) { "File exceeds safe input size" }
+            java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF").also {
+                require(it.length <= DiffEngine.MAX_INPUT_CHARS) { "File exceeds safe input size" }
+            }
+        }.fold(
             onSuccess = { ImportOutcome.Success(it) },
             onFailure = { ImportOutcome.Failure(it) },
         )

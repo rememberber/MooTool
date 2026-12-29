@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -117,7 +118,8 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
+    val contentWidth = maxWidth.value
+    val overflow = LayoutPolicy.overflowToolbar(contentWidth)
     val minPane = 240f
     val paneHandle = 10f
     val maxLeftPane = (maxWidth.value - paneHandle - minPane).coerceAtLeast(minPane)
@@ -130,6 +132,7 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             MooPageTitle(container.t("diff.title"))
+            if (session.busy) MooButton(container.t("common.cancel"), p5Toolbar = true, onClick = { session.cancelCompare(); session.notice = ""; refresh() })
             MooButton(
                 container.t("diff.compare"),
                 prominent = true,
@@ -158,9 +161,11 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
             })
             if (!overflow) {
                 MooButton(container.t("common.action.clear"), p5Toolbar = true, onClick = {
+                    session.cancelCompare()
                     session.left = ""
                     session.right = ""
                     session.result = TextDiffPresentation.runCompare("", "", session.ignoreWhitespace)
+                    session.comparedIgnoreWhitespace = session.ignoreWhitespace
                     session.notice = container.t("diff.status.cleared")
                     session.navIndex = -1
                     refresh()
@@ -169,7 +174,7 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
                     val previousLeft = session.left
                     session.left = session.right
                     session.right = previousLeft
-                    session.result = TextDiffPresentation.runCompare(session.left, session.right, session.ignoreWhitespace)
+                    session.cancelCompare()
                     session.notice = container.t("diff.status.swapped")
                     session.navIndex = -1
                     refresh()
@@ -177,7 +182,7 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
                 MooButton(
                     container.t("diff.copy"),
                     p5Toolbar = true,
-                    enabled = TextDiffPresentation.copyPatchActionEnabled(session.result.unified),
+                    enabled = session.isResultCurrent() && TextDiffPresentation.copyPatchActionEnabled(session.result.unified),
                     onClick = {
                         container.copyText(session.result.unified)
                         session.notice = container.t("diff.status.copied")
@@ -200,9 +205,11 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
                     MooMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
                         MooMenuItem(onClick = {
                             moreOpen = false
+                            session.cancelCompare()
                             session.left = ""
                             session.right = ""
                             session.result = TextDiffPresentation.runCompare("", "", session.ignoreWhitespace)
+                            session.comparedIgnoreWhitespace = session.ignoreWhitespace
                             session.notice = container.t("diff.status.cleared")
                             session.navIndex = -1
                             refresh()
@@ -212,13 +219,13 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
                             val previousLeft = session.left
                             session.left = session.right
                             session.right = previousLeft
-                            session.result = TextDiffPresentation.runCompare(session.left, session.right, session.ignoreWhitespace)
+                            session.cancelCompare()
                             session.notice = container.t("diff.status.swapped")
                             session.navIndex = -1
                             refresh()
                         }) { Text(container.t("common.action.swap")) }
                         MooMenuItem(
-                            enabled = TextDiffPresentation.copyPatchActionEnabled(session.result.unified),
+                            enabled = session.isResultCurrent() && TextDiffPresentation.copyPatchActionEnabled(session.result.unified),
                             onClick = {
                                 moreOpen = false
                                 container.copyText(session.result.unified)
@@ -264,6 +271,7 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             MooButton(container.t("diff.ignoreWhitespace"), primary = session.ignoreWhitespace, p5Toolbar = true, onClick = {
+                session.cancelCompare()
                 session.ignoreWhitespace = !session.ignoreWhitespace
                 session.navIndex = -1
                 refresh()
@@ -294,84 +302,37 @@ fun TextDiffScreen(container: AppContainer, detached: Boolean) {
                 session.mode = "unified"; refresh()
             })
         }
-        Row(Modifier.weight(1f).mooDiffWorkspace().mooDiffEditorGrid()) {
+        val leftPane: @Composable (Modifier) -> Unit = { modifier ->
+            DiffEditorPane(title=container.t("diff.left"), value=leftField, onValueChange={
+                applyUserEditClearingStatusNotice({session.notice},{session.notice=it}) {
+                    if (session.left != it.text) { session.cancelCompare(); session.error = ""; session.importGeneration++ }
+                    leftField=it;session.left=it.text;session.navIndex=-1
+                }; refresh()
+            }, segments=session.visibleSegments(),side="left",highlightMode=session.highlightMode,scrollState=leftScroll,modifier=modifier)
+        }
+        val rightPane: @Composable (Modifier) -> Unit = { modifier ->
+            DiffEditorPane(title=container.t("diff.right"), value=rightField, onValueChange={
+                applyUserEditClearingStatusNotice({session.notice},{session.notice=it}) {
+                    if (session.right != it.text) { session.cancelCompare(); session.error = ""; session.importGeneration++ }
+                    rightField=it;session.right=it.text;session.navIndex=-1
+                }; refresh()
+            }, segments=session.visibleSegments(),side="right",highlightMode=session.highlightMode,scrollState=rightScroll,modifier=modifier)
+        }
+        if (contentWidth < 620f) {
+            Column(Modifier.weight(1f).fillMaxWidth().mooDiffWorkspace().mooDiffEditorGrid(), verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                leftPane(Modifier.weight(1f).fillMaxWidth())
+                rightPane(Modifier.weight(1f).fillMaxWidth())
+                if (session.mode == "unified") UnifiedPane(container.t("diff.unifiedPanel"),session,Modifier.weight(1f).fillMaxWidth()) { count -> container.t("diff.preview.limited", mapOf("count" to count.toString())) }
+            }
+        } else Row(Modifier.weight(1f).mooDiffWorkspace().mooDiffEditorGrid()) {
             if (session.mode == "side") {
-                DiffEditorPane(
-                    title = container.t("diff.left"),
-                    value = leftField,
-                    onValueChange = {
-                        applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
-                            leftField = it
-                            session.left = it.text
-                            session.navIndex = -1
-                        }
-                        refresh()
-                    },
-                    segments = session.visibleSegments(),
-                    side = "left",
-                    highlightMode = session.highlightMode,
-                    scrollState = leftScroll,
-                    modifier = Modifier.width(leftPaneWidth.dp).widthIn(min = 240.dp)
-                )
-                VerticalPaneHandle(
-                    onDelta = { container.setPaneSize(ToolId.TextDiff.id, 0, leftPaneWidth + it, 1) },
-                    onReset = { container.setPaneSize(ToolId.TextDiff.id, 0, defaultLeftPane, 1) }
-                )
-                DiffEditorPane(
-                    title = container.t("diff.right"),
-                    value = rightField,
-                    onValueChange = {
-                        applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
-                            rightField = it
-                            session.right = it.text
-                            session.navIndex = -1
-                        }
-                        refresh()
-                    },
-                    segments = session.visibleSegments(),
-                    side = "right",
-                    highlightMode = session.highlightMode,
-                    scrollState = rightScroll,
-                    modifier = Modifier.weight(1f).widthIn(min = 240.dp)
-                )
+                leftPane(Modifier.width(leftPaneWidth.dp).widthIn(min=240.dp))
+                VerticalPaneHandle(onDelta={container.setPaneSize(ToolId.TextDiff.id,0,leftPaneWidth+it,1)},onReset={container.setPaneSize(ToolId.TextDiff.id,0,defaultLeftPane,1)})
+                rightPane(Modifier.weight(1f).widthIn(min=240.dp))
             } else {
-                DiffEditorPane(
-                    title = container.t("diff.left"),
-                    value = leftField,
-                    onValueChange = {
-                        applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
-                            leftField = it
-                            session.left = it.text
-                            session.navIndex = -1
-                        }
-                        refresh()
-                    },
-                    segments = session.visibleSegments(),
-                    side = "left",
-                    highlightMode = session.highlightMode,
-                    scrollState = leftScroll,
-                    modifier = Modifier.weight(1f)
-                )
-                Box(Modifier.mooDiffEditorSeam().background(colors.borderSoft))
-                DiffEditorPane(
-                    title = container.t("diff.right"),
-                    value = rightField,
-                    onValueChange = {
-                        applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
-                            rightField = it
-                            session.right = it.text
-                            session.navIndex = -1
-                        }
-                        refresh()
-                    },
-                    segments = session.visibleSegments(),
-                    side = "right",
-                    highlightMode = session.highlightMode,
-                    scrollState = rightScroll,
-                    modifier = Modifier.weight(1f)
-                )
-                Box(Modifier.mooDiffEditorSeam().background(colors.borderSoft))
-                UnifiedPane(container.t("diff.unifiedPanel"), session, Modifier.weight(1f))
+                leftPane(Modifier.weight(1f));Box(Modifier.mooDiffEditorSeam().background(colors.borderSoft))
+                rightPane(Modifier.weight(1f));Box(Modifier.mooDiffEditorSeam().background(colors.borderSoft))
+                UnifiedPane(container.t("diff.unifiedPanel"),session,Modifier.weight(1f)) { count -> container.t("diff.preview.limited", mapOf("count" to count.toString())) }
             }
         }
         Row(
@@ -423,21 +384,25 @@ private fun DiffEditorPane(
             textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
             cursorBrush = SolidColor(colors.accent),
             visualTransformation = DiffHighlightTransformation(segments, side, highlightMode, colors.success, colors.danger, colors.accent),
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState).testTag("diff-$side")
         )
     }
 }
 
 @Composable
-private fun UnifiedPane(title: String, session: DiffSession, modifier: Modifier) {
+private fun UnifiedPane(title: String, session: DiffSession, modifier: Modifier, previewLimitLabel: (Int) -> String) {
     val colors = MooTheme.colors
     Column(
         modifier.fillMaxHeight().padding(9.dp, 10.dp, 10.dp, 10.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Text(title, color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        val view = session.result.unifiedView
+        val max = if (session.isResultCurrent()) minOf(view.text.length, 200_000) else 0
+        val shown = if (max > 0 && max < view.text.length && Character.isHighSurrogate(view.text[max-1])) max-1 else max
+        if (session.isResultCurrent() && shown < view.text.length) Text(previewLimitLabel(shown),color=colors.textMuted,fontSize=11.sp)
         Text(
-            annotateUnified(session.result.unifiedView.text, session.result.unifiedView.lineSpans, session.result.unifiedView.characterSpans, session.highlightMode, colors.success, colors.danger, colors.accent),
+            if (!session.isResultCurrent()) AnnotatedString("") else annotateUnified(view.text.take(shown), view.lineSpans.filter{it.end<=shown}, view.characterSpans.filter{it.end<=shown}, session.highlightMode, colors.success, colors.danger, colors.accent),
             color = colors.textPrimary,
             fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
@@ -484,33 +449,36 @@ private fun annotateUnified(
     return builder.toAnnotatedString()
 }
 
+private val diffDispatcher = Dispatchers.Default.limitedParallelism(1)
+
 private fun runCompare(container: AppContainer, session: DiffSession, saveHistory: Boolean, onChanged: () -> Unit) {
-    session.compareGeneration += 1
-    val generation = session.compareGeneration
-    val left = session.left
-    val right = session.right
-    val ignore = session.ignoreWhitespace
-    container.scope.launch {
-        val result = TextDiffPresentation.runCompare(left, right, ignore)
+    val request = session.beginCompare()
+    val left = request.left
+    val right = request.right
+    val ignore = request.ignoreWhitespace
+    session.error = ""
+    onChanged()
+    session.compareJob = container.scope.launch(diffDispatcher) {
+        val outcome = runCatching { TextDiffPresentation.runCompare(left, right, ignore) }
         withContext(Dispatchers.Swing) {
-            if (generation != session.compareGeneration) return@withContext
-            session.result = result
+            val result = outcome.getOrNull()
+            if (!session.accept(request, result)) return@withContext
+            if (result == null) {
+                session.error = outcome.exceptionOrNull()?.message ?: container.t("diff.status.failed")
+                session.notice = ""
+                onChanged()
+                return@withContext
+            }
             session.navIndex = -1
             session.notice = when {
+                result.limitedDetail -> container.t("diff.status.limited")
                 left.isEmpty() && right.isEmpty() -> container.t("diff.status.enterText")
-                result.segments.isEmpty() && (left.isNotEmpty() || right.isNotEmpty()) && left == right ->
-                    container.t("diff.identical")
+                result.segments.isEmpty() && (left.isNotEmpty() || right.isNotEmpty()) && left == right -> container.t("diff.identical")
                 else -> ""
             }
             if (saveHistory && (left.isNotEmpty() || right.isNotEmpty())) {
-                container.history.save(
-                    ToolId.TextDiff.id,
-                    container.t("diff.summary", mapOf("added" to result.added.toString(), "removed" to result.removed.toString(), "changed" to result.changed.toString())),
-                    container.t("diff.summary", mapOf("added" to result.added.toString(), "removed" to result.removed.toString(), "changed" to result.changed.toString())),
-                    left,
-                    right,
-                    DiffHistoryMetadata.encode(ignore, session.highlightMode),
-                )
+                val summary = container.t("diff.summary", mapOf("added" to result.added.toString(), "removed" to result.removed.toString(), "changed" to result.changed.toString()))
+                container.history.save(ToolId.TextDiff.id, summary, summary, left, right, DiffHistoryMetadata.encode(ignore, request.highlightMode))
             }
             onChanged()
         }
@@ -534,6 +502,9 @@ private fun navigate(
 }
 
 private fun statusText(container: AppContainer, session: DiffSession): String {
+    if (session.error.isNotEmpty()) return session.error
+    if (session.busy) return container.t("common.processing")
+    if (!session.isResultCurrent()) return container.t("diff.status.stale")
     val visible = session.visibleSegments()
     if (session.navIndex >= 0 && visible.isNotEmpty()) {
         return container.t("diff.status.navigation", mapOf("current" to (session.navIndex + 1).toString(), "total" to visible.size.toString()))
@@ -549,21 +520,27 @@ private fun statusText(container: AppContainer, session: DiffSession): String {
 private fun importSide(container: AppContainer, session: DiffSession, side: String, onDone: () -> Unit) {
     val title = if (side == "left") container.t("diff.importLeft") else container.t("diff.importRight")
     val file = chooseFileWithExportDirectory(container, save = false, title = title) ?: return
-    when (val outcome = TextDiffPresentation.runReadImportFile(file)) {
-        is TextDiffPresentation.ImportOutcome.Success -> {
-            if (side == "left") session.left = outcome.content else session.right = outcome.content
-            session.navIndex = -1
-            session.notice = container.t("json.notice.imported")
-            persistToolsExportDirectory(container, file)
-            container.toastSuccess(container.t("json.notice.imported"))
-            onDone()
-        }
-        is TextDiffPresentation.ImportOutcome.Failure -> {
-            val message = container.t(
-                "reformat.error.read",
-                mapOf("message" to (outcome.error.message ?: file.path)),
-            )
-            notifyDiffImportFailure(container, session, message, outcome.error)
+    session.importGeneration++
+    val generation = session.importGeneration
+    val left = session.left; val right = session.right
+    container.scope.launch(Dispatchers.IO) {
+        val outcome = TextDiffPresentation.runReadImportFile(file)
+        withContext(Dispatchers.Swing) {
+            if (session.importGeneration != generation || session.left != left || session.right != right) return@withContext
+            when (outcome) {
+                is TextDiffPresentation.ImportOutcome.Success -> {
+                    session.cancelCompare()
+                    if (side == "left") session.left = outcome.content else session.right = outcome.content
+                    session.navIndex = -1
+                    session.notice = container.t("json.notice.imported")
+                    persistToolsExportDirectory(container, file)
+                    container.toastSuccess(session.notice)
+                }
+                is TextDiffPresentation.ImportOutcome.Failure -> {
+                    val message = container.t("reformat.error.read",mapOf("message" to (outcome.error.message ?: file.path)))
+                    notifyDiffImportFailure(container, session, message, outcome.error)
+                }
+            }
             onDone()
         }
     }

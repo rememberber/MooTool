@@ -57,6 +57,12 @@ import com.rememberber.mootool.next.compose.ui.workbench.applyUserEditClearingSt
 import com.rememberber.mootool.next.compose.domain.EncodeHistoryMetadata
 import com.rememberber.mootool.next.compose.domain.EncodeHistoryRestore
 import com.rememberber.mootool.next.compose.domain.EncodeWiringPresentation
+import com.rememberber.mootool.next.compose.ui.components.IoThreePaneRow
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
 
 @Composable
 fun EncodeScreen(container: AppContainer, detached: Boolean) {
@@ -85,6 +91,7 @@ fun EncodeScreen(container: AppContainer, detached: Boolean) {
         ) {
             MooPageTitle(container.t("encode.title"))
             Spacer(Modifier.weight(1f))
+            if (session.busy) MooButton(container.t("common.cancel"), onClick = { session.invalidate(); session.notice = ""; refresh() })
             if (!overflow) {
                 MooButton(container.t("common.action.history"), onClick = { session.historyOpen = true; refresh() })
                 MooButton(container.t("common.clear"), onClick = { session.clearCurrent(); refresh() })
@@ -117,6 +124,7 @@ fun EncodeScreen(container: AppContainer, detached: Boolean) {
         MooToolTabsRow {
             EncodeTab.entries.forEach { tab ->
                 MooToolTab(container.t(tabTitleKey(tab)), selected = session.tab == tab, onClick = {
+                    if (session.tab != tab) session.invalidate()
                     session.tab = tab
                     session.error = ""
                     refresh()
@@ -124,42 +132,23 @@ fun EncodeScreen(container: AppContainer, detached: Boolean) {
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
-            val innerWidth = maxWidth.value
-            val minLeft = 240f
-            val minMiddle = 120f
-            val minRight = 240f
-            val paneHandle = 10f
-            val ratioSum = 1f + 0.32f + 1f
-            val defaultLeft = (innerWidth * (1f / ratioSum)).coerceIn(minLeft, innerWidth)
-            val defaultMiddle = (innerWidth * (0.32f / ratioSum)).coerceIn(minMiddle, 280f)
-            val leftWidth = settings.layout.pane(ToolId.Encode.id, 0, defaultLeft, minLeft, innerWidth - 2f * paneHandle - minMiddle - minRight)
-            val maxMiddle = (innerWidth - 2f * paneHandle - leftWidth - minRight).coerceAtLeast(minMiddle)
-            val middleWidth = settings.layout.pane(ToolId.Encode.id, 1, defaultMiddle, minMiddle, maxMiddle)
-            Row(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.width(leftWidth.dp).widthIn(min = 240.dp).fillMaxHeight().mooToolShell().padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Text(labels.left, color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                MooTextField(
-                    session.left(),
-                    {
-                        applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
-                            session.setLeft(it)
-                            session.error = ""
-                        }
-                        refresh()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    singleLine = false
-                )
+            val leftPane: @Composable () -> Unit = {
+                Column(Modifier.fillMaxSize().mooToolShell().padding(8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(labels.left, color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        MooButton(container.t("common.action.copy"), enabled = session.left().isNotEmpty(), p5Toolbar = true, onClick = {
+                            if (container.copyText(session.left())) container.toastSuccess(container.t("common.copied"))
+                        })
+                    }
+                    MooTextField(session.left(), { value ->
+                        session.setLeft(value); session.notice = ""; session.error = ""; refresh()
+                    }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false, mono = true, fieldModifier = Modifier.testTag("encode-left"))
+                }
             }
-            VerticalPaneHandle(
-                onDelta = { container.setPaneSize(ToolId.Encode.id, 0, leftWidth + it, 2) },
-                onReset = { container.setPaneSize(ToolId.Encode.id, 0, defaultLeft, 2) }
-            )
+            val middlePane: @Composable () -> Unit = {
             Column(
-                modifier = Modifier.width(middleWidth.dp).fillMaxHeight().mooEncodeControlColumn(),
+                modifier = Modifier.fillMaxSize().mooEncodeControlColumn(),
                 verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -167,21 +156,19 @@ fun EncodeScreen(container: AppContainer, detached: Boolean) {
                     labels.forward,
                     prominent = true,
                     p5Toolbar = true,
-                    enabled = EncodeWiringPresentation.forwardConvertActionEnabled(session.left()),
+                    enabled = !session.busy && EncodeWiringPresentation.forwardConvertActionEnabled(session.left()),
                     modifier = Modifier.mooEncodeConvertButton(),
                     onClick = {
-                        convert(container, session, forward = true)
-                        refresh()
+                        convert(container, session, forward = true) { refresh() }
                     },
                 )
                 MooButton(
                     labels.reverse,
                     p5Toolbar = true,
-                    enabled = EncodeWiringPresentation.reverseConvertActionEnabled(session.right()),
+                    enabled = !session.busy && EncodeWiringPresentation.reverseConvertActionEnabled(session.right()),
                     modifier = Modifier.mooEncodeConvertButton(),
                     onClick = {
-                        convert(container, session, forward = false)
-                        refresh()
+                        convert(container, session, forward = false) { refresh() }
                     },
                 )
                 if (session.tab == EncodeTab.Url) {
@@ -191,11 +178,13 @@ fun EncodeScreen(container: AppContainer, detached: Boolean) {
                         MooMenu(expanded = charsetOpen, onDismissRequest = { charsetOpen = false }) {
                             MooMenuItem(onClick = {
                                 charsetOpen = false
+                                session.invalidate()
                                 session.charset = UrlCharset.Utf8
                                 refresh()
                             }) { Text("UTF-8") }
                             MooMenuItem(onClick = {
                                 charsetOpen = false
+                                session.invalidate()
                                 session.charset = UrlCharset.Gb2312
                                 refresh()
                             }) { Text("GB2312") }
@@ -212,11 +201,13 @@ fun EncodeScreen(container: AppContainer, detached: Boolean) {
                         MooMenu(expanded = asciiOpen, onDismissRequest = { asciiOpen = false }) {
                             MooMenuItem(onClick = {
                                 asciiOpen = false
+                                session.invalidate()
                                 session.asciiFormat = AsciiFormat.Decimal
                                 refresh()
                             }) { Text(container.t("encode.asciiDecimal")) }
                             MooMenuItem(onClick = {
                                 asciiOpen = false
+                                session.invalidate()
                                 session.asciiFormat = AsciiFormat.Hex
                                 refresh()
                             }) { Text(container.t("encode.asciiHex")) }
@@ -224,29 +215,28 @@ fun EncodeScreen(container: AppContainer, detached: Boolean) {
                     }
                 }
             }
-            VerticalPaneHandle(
-                onDelta = { container.setPaneSize(ToolId.Encode.id, 1, middleWidth + it, 2) },
-                onReset = { container.setPaneSize(ToolId.Encode.id, 1, defaultMiddle, 2) }
-            )
-            Column(
-                Modifier.weight(1f).widthIn(min = 240.dp).fillMaxHeight().mooToolShell().padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Text(labels.right, color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                MooTextField(
-                    session.right(),
-                    {
-                        applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
-                            session.setRight(it)
-                            session.error = ""
-                        }
-                        refresh()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    singleLine = false
-                )
             }
+            val rightPane: @Composable () -> Unit = {
+                Column(Modifier.fillMaxSize().mooToolShell().padding(8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(labels.right, color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        MooButton(container.t("common.action.copy"), enabled = session.right().isNotEmpty(), p5Toolbar = true, onClick = {
+                            if (container.copyText(session.right())) container.toastSuccess(container.t("common.copied"))
+                        })
+                    }
+                    MooTextField(session.right(), { value ->
+                        session.setRight(value); session.notice = ""; session.error = ""; refresh()
+                    }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false, mono = true, fieldModifier = Modifier.testTag("encode-right"))
+                }
             }
+            if (maxWidth.value < 620f) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.weight(1f).fillMaxWidth()) { leftPane() }
+                    Column(Modifier.height(if (session.tab == EncodeTab.Url || session.tab == EncodeTab.Ascii) 150.dp else 96.dp).fillMaxWidth()) { middlePane() }
+                    Column(Modifier.weight(1f).fillMaxWidth()) { rightPane() }
+                }
+            } else IoThreePaneRow(container, settings, ToolId.Encode.id, 0.32f, 240f, Modifier.fillMaxSize(), leftPane, middlePane, rightPane)
         }
         Row(
             modifier = Modifier.fillMaxWidth().height(MooTheme.dimens.statusBar).mooStatusBarBackground().padding(horizontal = 12.dp),
@@ -294,32 +284,33 @@ private fun tabLabels(container: AppContainer, tab: EncodeTab): EncodeLabels = w
     EncodeTab.Ascii -> EncodeLabels(container.t("encode.native"), container.t("encode.ascii"), container.t("encode.toAscii"), container.t("encode.fromAscii"))
 }
 
-private fun convert(container: AppContainer, session: EncodeSession, forward: Boolean) {
-    val input = if (forward) session.left() else session.right()
-    val labels = tabLabels(container, session.tab)
+private fun convert(container: AppContainer, session: EncodeSession, forward: Boolean, onChanged: () -> Unit) {
+    val request = session.begin(forward) ?: return
+    val labels = tabLabels(container, request.tab)
     val summary = if (forward) labels.forward else labels.reverse
-    when (
-        val outcome = EncodeWiringPresentation.runConvert(
-            session.tab,
-            forward,
-            input,
-            session.charset,
-            session.asciiFormat,
-        )
-    ) {
-        is EncodeWiringPresentation.ConvertOutcome.Success -> {
-            val output = outcome.output
-            if (forward) session.setRight(output) else session.setLeft(output)
-            session.error = ""
-            session.notice = summary
-            container.toastSuccess(summary)
-            val options = EncodeHistoryMetadata.encode(session.tab, forward, session.charset, session.asciiFormat)
-            container.history.save(ToolId.Encode.id, summary, summary, input, output, options)
-        }
-        is EncodeWiringPresentation.ConvertOutcome.Failure -> {
-            session.notice = ""
-            val message = messageFor(container, outcome.error)
-            notifyEncodeFailure(container, session, message, outcome.error)
+    session.error = ""
+    session.notice = container.t("common.processing")
+    onChanged()
+    container.scope.launch {
+        val outcome = EncodeWiringPresentation.runConvert(request.tab, forward, request.source, request.charset, request.asciiFormat)
+        withContext(Dispatchers.Swing) {
+            if (!session.finish(request)) return@withContext
+            when (outcome) {
+                is EncodeWiringPresentation.ConvertOutcome.Success -> {
+                    val output = outcome.output
+                    if (forward) session.setRight(output) else session.setLeft(output)
+                    session.error = ""
+                    session.notice = summary
+                    container.toastSuccess(summary)
+                    val options = EncodeHistoryMetadata.encode(request.tab, forward, request.charset, request.asciiFormat)
+                    container.history.save(ToolId.Encode.id, summary, summary, request.source, output, options)
+                }
+                is EncodeWiringPresentation.ConvertOutcome.Failure -> {
+                    session.notice = ""
+                    notifyEncodeFailure(container, session, messageFor(container, outcome.error), outcome.error)
+                }
+            }
+            onChanged()
         }
     }
 }

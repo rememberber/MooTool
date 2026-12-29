@@ -9,7 +9,7 @@ object TimeHistoryRestore {
 
     fun apply(session: TimeSession, item: HistoryRecord) {
         TimeHistoryMetadata.decode(item.options)?.let { meta ->
-            if (meta.zone.isNotBlank()) session.zone = meta.zone
+            if (meta.zone.isNotBlank()) session.zone = TimeEngine.normalizeZone(meta.zone)
             session.unit = TimeHistoryMetadata.unitFromMeta(meta)
         }
         val input = item.input.trim()

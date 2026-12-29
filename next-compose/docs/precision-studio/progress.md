@@ -7,7 +7,8 @@
 | P0 0.2.0 | 已验收 | 三平台精确 CI 1347 测试各零失败/2 条件跳过；154 组件零 OSV 公告，ARM 实包实际启动、平台 lock 与 SHA 一致 |
 | P1 0.3.0 | 已验收 | 三平台精确 CI 各1351测试、零失败/2条件跳过，实际 18 布局及独立 ARM 启动 |
 | P2 0.4.0 | 工程门禁已验收 | 三平台精确 CI 各 1362 测试零失败/2 条件跳过；双编辑器、草稿选区恢复、Vault 冲突保护、RSTA 4.2.0；物理手工 UAT 仍待验收 |
-| P3–P8 | 待推进 | 按路线图验收、阶段提交/推送、首个正式 1.0.0 |
+| P3 0.5.0 | In progress | F02/03/06/07/13 local checks passed; F12/15/16/18/21 next |
+| P4-P8 | Pending | Roadmap and staged acceptance |
 
 记录约定：区分局部/全量实测、历史记录和未验证能力，记录精确提交、CI run、资产来源。阶段验证失败保持原状态直到修复，不写伪通过。
 
@@ -41,3 +42,18 @@
 - P2 23:17 本机最终候选：完整 431 XML suites / 1362 tests / 0 failure / 0 error / 3 条件跳过（两个可选公网 HTTP + HTTP Body editor 未获得真实 OS 焦点的既有条件测试）；P2 文档新增测试均通过，ARM 原生实际 0.4.0（native 1.4.0）构建。154 组件/105 artifact 验证与基线逐项一致，独立首页/JSON/随手记三路由实际启动、身份及 SQLite integrity 通过；JSON 启动后异步检查器指标实际正确，在 12 秒合成启动窗口复核。见 [P2 证据](evidence/p2/README.md)。109 张历史自动生成图单独备份并恢复原版。精确跨平台 CI 待验收。
 
 - P2 工程门禁 2026-12-30 00:38：精确提交 `1e7b6976812c6551f580e0cf26b5c2bb0b3c0997`，[CI 52550722732 attempt 2](https://github.com/rememberber/MooTool/actions/runs/52550722732) macOS ARM、Linux x64、Windows x64 均成功。ARM 初次未获 runner，原提交重试成功，无需本机兜底。实际下载三份 431 XML suites/1362 tests/0 failure/0 error/2 条件跳过（可选公网 HTTP），source-commit 完全匹配；各平台 154 组件与 105 artifact SHA 对应已审计基线。ARM 报告工件 18161392860 的 SHA-256 `bc0b8cd6fc1bd458c711c024d5b5d9a6c5341dcba16b005afa4cd2811e573108` 且运行库锁逐字节匹配。本机原生打包与启动证据保留。物理 IME、实际系统剪贴板/鼠标分离与跨平台权限作为 P7 手工签收未完成项，不宣称完整产品正式验收。P3 开始按规划推进文本/数据/编解码。
+
+## 2026-12-30 P3 0.5.0 development candidate (not a release)
+
+- F03: non-destructive original/result panes, responsive layout, background immutable request, cancel/stale guards, exact source/result history. Strict bounded UTF-8 import and exclusive new-file export. Preserve full HTML/mixed content/entities, XML whitespace/character references and reject DTD, Nginx variables and limits. Actual 960/560 Compose screen verified result and errors without altering source.
+- F06: background config conversion/validate/format, read-only YAML preview, distinct source. Reject duplicate YAML keys, recursive aliases, sparse path explosion and flattened collisions. Strict bounded exclusive file IO; explicit validation history state. Actual 960/560 UI preview passes.
+- F13: background bidirectional encoding, explicit copies and cancel/stale protection; compact stacking; exact hexadecimal digits-only reverse, non-BMP URL and malformed percent escapes, limits. Actual responsive codepoint round trip passes.
+- F07: private temporary protoc, real 8s timeout and bounded diagnostic/descriptor, exact qualified message lookup, reject silent unknown fields, correct Wire group tag and limits; background requests and read-only definition preview with explicit apply. Actual wide/compact new dynamic schema and exact 9007199254740993 golden bytes passed.
+- Interim full regression for these four tools: 435 XML suites / 1382 tests / 0 failure / 0 error / 3 conditional skips. 109 regenerated historic PNGs backed up separately and restored.
+- F02: aggregate complexity budget, exact coarse replacement for wholly unrelated 20k lines explicitly marked limited detail, Unicode codepoint ranges, unified header correction; single background dispatcher with cancel/stale guards, compact stacking and full patch copy with bounded display; strict bounded UTF-8 import. Actual 960/560 source-preserving UI and focused checks passed.
+- F12: background UA inference, cap at 16k, iOS browser/engine and tablet/unknown handling; editing clears old results, sample does not automatically write history. Genuine 960/560 parse and stale-output workflow passed.
+- F15: isolated Regex JVM with real deadline, pre-start cancellation and current generation; editing cancels the previous request, flags and result lists adapt to compact width. Focused worker and actual 960/500 UI passed.
+- F16: strict bounded cron year, range and step parsing; efficient year jumps, snapshot of expression/timezone/language/from, responsive field builder and run list. Actual 960/560 valid and invalid workflow passed; narrow layout adjusted after screenshot review to show all seven fields and natural-language description.
+- F18: exact millisecond round trip including negative epoch and long limits; DST gaps/overlap and overflow explicit, current zone label reflects actual offset, timezone changes preserve inputs. Actual 960/560 conversion tests passed.
+- F21: exact decimal/integer arithmetic; non-terminating decimals DECIMAL128 (34 significant digits), bounded integer operations and exact combinatorial counts, asynchronous current request, narrow layout. Actual 960/560 exact 9007199254740993 + 1 and error-state test passed.
+- Final local regression 442 XML suites / 1,401 tests / 0 failure / 0 error / 3 conditional skips (two optional public HttpBin and existing real-focus request-editor assumption), all 10 P3 workflow suites pass. Actual 180 production layouts (10 tools × 3 widths × 3 locales × 2 themes), 20 synthetic result captures. Narrow Protobuf Base64 label no longer wraps. Native package product 0.5.0/native 1.5.0 built successfully, audited runtime 154 components/105 artifact hashes exact. Three actual packaged ARM launches (formatter, Protobuf, calculator), separate synthetic profiles, exact marker, route, owned native window and SQLite integrity passed; window-only screenshot capture was unavailable at this check, so only matrix result screenshots are included. Historical captures backed up and restored; no legacy fixture rewrites. See [P3 evidence](evidence/p3/README.md). Exact independent cross-platform candidate CI pending; no formal release or physical IME/OS clipboard acceptance claimed.

@@ -3,6 +3,7 @@ package com.rememberber.mootool.next.compose.features.protobuf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,12 @@ import com.rememberber.mootool.next.compose.model.AppSettings
 import com.rememberber.mootool.next.compose.model.HistoryRecord
 import com.rememberber.mootool.next.compose.model.ToolId
 import com.rememberber.mootool.next.compose.sessions.ProtobufSession
+import com.rememberber.mootool.next.compose.sessions.ProtobufSessionSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.testTag
 import com.rememberber.mootool.next.compose.ui.components.HistoryBrowser
 import com.rememberber.mootool.next.compose.ui.components.MooButton
 import com.rememberber.mootool.next.compose.ui.components.MooToolTab
@@ -89,6 +96,7 @@ fun ProtobufScreen(container: AppContainer, detached: Boolean) {
         ) {
             MooPageTitle(container.t("protobuf.title"))
             Spacer(Modifier.weight(1f))
+            if (session.busy) MooButton(container.t("common.cancel"), onClick = { session.invalidate(); session.notice = ""; refresh() })
             OverflowActionCluster(
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
@@ -97,7 +105,7 @@ fun ProtobufScreen(container: AppContainer, detached: Boolean) {
                     add(
                         OverflowAction(
                             label = container.t("protobuf.copy"),
-                            enabled = ProtobufWiringPresentation.copyPayloadActionEnabled(
+                            enabled = !session.busy && ProtobufWiringPresentation.copyPayloadActionEnabled(
                                 session.tab,
                                 session.wireOutput,
                                 session.base64,
@@ -125,6 +133,7 @@ fun ProtobufScreen(container: AppContainer, detached: Boolean) {
         MooToolTabsRow {
             listOf("json" to "protobuf.tab.json", "wire" to "protobuf.tab.wire", "convert" to "protobuf.tab.convert").forEach { (id, key) ->
                 MooToolTab(container.t(key), selected = session.tab == id, onClick = {
+                    if (session.tab != id) session.invalidate()
                     session.tab = id
                     session.error = ""
                     refresh()
@@ -181,40 +190,41 @@ private fun JsonTab(
         minLeft = 240f,
         minRight = 420f,
         defaultLeftFraction = 0.34f,
+        stackWhenNarrow = true,
         modifier = modifier.padding(12.dp),
         left = {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(container.t("protobuf.definition"), color = MooTheme.colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                MooButton(container.t("protobuf.format"), p5Toolbar = true, onClick = {
-                    val before = session.proto
-                    session.proto = ProtobufEngine.formatProtoDefinition(session.proto)
-                    session.notice = container.t("protobuf.history.format")
-                    container.toastSuccess(session.notice)
-                    session.error = ""
-                    container.history.save(
-                        ToolId.Protobuf.id,
-                        session.notice,
-                        session.notice,
-                        before,
-                        session.proto,
-                        ProtobufHistoryMetadata.encodeLegacyPipe("json|format"),
-                    )
-                    onChanged()
+                MooButton(container.t("protobuf.format"), enabled = !session.busy && session.proto.isNotBlank(), p5Toolbar = true, onClick = {
+                    runOp(container, session, container.t("protobuf.history.format"), session.proto, "json|format",
+                        onChanged = onChanged, operation = { ProtobufWiringPresentation.runFormatDefinition(it.proto) },
+                        applyOutput = { session.schemaPreview = it })
                 })
             }
-            MooTextField(session.proto, { session.onUserInput { session.proto = it; session.error = ""; onChanged() } }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false)
+            MooTextField(session.proto, { session.onUserInput { session.proto = it; session.schemaPreview = ""; session.error = ""; onChanged() } }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false, mono = true, fieldModifier = Modifier.testTag("proto-schema"))
+            if (session.schemaPreview.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(container.t("reformat.result"), color = MooTheme.colors.textMuted, fontSize = 11.sp)
+                    Spacer(Modifier.weight(1f))
+                    MooButton(container.t("common.action.copy"), p5Toolbar = true, onClick = { if (container.copyText(session.schemaPreview)) container.toastSuccess(container.t("common.copied")) })
+                    MooButton(container.t("json.preview.apply"), p5Toolbar = true, onClick = {
+                        session.invalidate(); session.proto = session.schemaPreview; session.schemaPreview = ""; session.error = ""; onChanged()
+                    })
+                }
+                MooTextField(session.schemaPreview, {}, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false, mono = true, readOnly = true, fieldModifier = Modifier.testTag("proto-schema-preview"))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(container.t("protobuf.message"), color = MooTheme.colors.textMuted, fontSize = 10.sp)
                     MooTextField(session.messageName, { session.onUserInput { session.messageName = it; onChanged() } }, modifier = Modifier.fillMaxWidth(), compact = true)
                 }
-                Column(Modifier.width(104.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.width(136.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("Hex / Base64", color = MooTheme.colors.textMuted, fontSize = 10.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MooButton("Hex", primary = session.format == ProtobufBinaryFormat.Hex, p5Toolbar = true, onClick = { session.format = ProtobufBinaryFormat.Hex; onChanged() })
-                        MooButton("Base64", primary = session.format == ProtobufBinaryFormat.Base64, p5Toolbar = true, onClick = { session.format = ProtobufBinaryFormat.Base64; onChanged() })
+                        MooButton("Hex", primary = session.format == ProtobufBinaryFormat.Hex, p5Toolbar = true, onClick = { session.invalidate(); session.format = ProtobufBinaryFormat.Hex; onChanged() })
+                        MooButton("Base64", primary = session.format == ProtobufBinaryFormat.Base64, p5Toolbar = true, onClick = { session.invalidate(); session.format = ProtobufBinaryFormat.Base64; onChanged() })
                     }
                 }
             }
@@ -223,13 +233,13 @@ private fun JsonTab(
         right = {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("JSON", color = MooTheme.colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            MooTextField(session.json, { session.onUserInput { session.json = it; session.error = ""; onChanged() } }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false)
+            MooTextField(session.json, { session.onUserInput { session.json = it; session.error = ""; onChanged() } }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false, fieldModifier = Modifier.testTag("proto-json"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MooButton(
                     container.t("protobuf.toBinary"),
                     prominent = true,
                     p5Toolbar = true,
-                    enabled = ProtobufWiringPresentation.jsonToBinaryActionEnabled(session.proto, session.messageName, session.json),
+                    enabled = !session.busy && ProtobufWiringPresentation.jsonToBinaryActionEnabled(session.proto, session.messageName, session.json),
                     onClick = {
                     runOp(
                         container,
@@ -237,17 +247,17 @@ private fun JsonTab(
                         container.t("protobuf.history.jsonToBinary"),
                         session.json,
                         "json|jsonToBinary|${session.messageName}|${session.format.name}",
-                        operation = {
-                            ProtobufWiringPresentation.runJsonToBinary(session.proto, session.messageName, session.json, session.format)
+                        onChanged = onChanged,
+                        operation = { snapshot ->
+                            ProtobufWiringPresentation.runJsonToBinary(snapshot.proto, snapshot.messageName, snapshot.json, ProtobufSession.formatOf(snapshot.format))
                         },
                         applyOutput = { session.binary = it },
                     )
-                    onChanged()
                 })
                 MooButton(
                     container.t("protobuf.toJson"),
                     p5Toolbar = true,
-                    enabled = ProtobufWiringPresentation.binaryToJsonActionEnabled(session.proto, session.messageName, session.binary),
+                    enabled = !session.busy && ProtobufWiringPresentation.binaryToJsonActionEnabled(session.proto, session.messageName, session.binary),
                     onClick = {
                     runOp(
                         container,
@@ -255,16 +265,16 @@ private fun JsonTab(
                         container.t("protobuf.history.binaryToJson"),
                         session.binary,
                         "json|binaryToJson|${session.messageName}|${session.format.name}",
-                        operation = {
-                            ProtobufWiringPresentation.runBinaryToJson(session.proto, session.messageName, session.binary, session.format)
+                        onChanged = onChanged,
+                        operation = { snapshot ->
+                            ProtobufWiringPresentation.runBinaryToJson(snapshot.proto, snapshot.messageName, snapshot.binary, ProtobufSession.formatOf(snapshot.format))
                         },
                         applyOutput = { session.json = it },
                     )
-                    onChanged()
                 })
             }
             Text(container.t("protobuf.binary"), color = MooTheme.colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            MooTextField(session.binary, { session.onUserInput { session.binary = it; session.error = ""; onChanged() } }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false)
+            MooTextField(session.binary, { session.onUserInput { session.binary = it; session.error = ""; onChanged() } }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false, fieldModifier = Modifier.testTag("proto-binary"))
         }
         }
     )
@@ -282,6 +292,8 @@ private fun WireTab(
         container = container,
         settings = settings,
         paneKey = "protobuf-wire",
+        stackWhenNarrow = true,
+        compactMiddleHeight = 140f,
         middleRatio = 0.28f,
         minRight = 240f,
         modifier = modifier.padding(12.dp),
@@ -300,13 +312,13 @@ private fun WireTab(
                 verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                MooButton("Hex", primary = session.wireFormat == ProtobufBinaryFormat.Hex, p5Toolbar = true, onClick = { session.wireFormat = ProtobufBinaryFormat.Hex; onChanged() })
-                MooButton("Base64", primary = session.wireFormat == ProtobufBinaryFormat.Base64, p5Toolbar = true, onClick = { session.wireFormat = ProtobufBinaryFormat.Base64; onChanged() })
+                MooButton("Hex", primary = session.wireFormat == ProtobufBinaryFormat.Hex, p5Toolbar = true, onClick = { session.invalidate(); session.wireFormat = ProtobufBinaryFormat.Hex; onChanged() })
+                MooButton("Base64", primary = session.wireFormat == ProtobufBinaryFormat.Base64, p5Toolbar = true, onClick = { session.invalidate(); session.wireFormat = ProtobufBinaryFormat.Base64; onChanged() })
                 MooButton(
                     container.t("protobuf.decode"),
                     prominent = true,
                     p5Toolbar = true,
-                    enabled = ProtobufWiringPresentation.decodeWireActionEnabled(session.wireInput),
+                    enabled = !session.busy && ProtobufWiringPresentation.decodeWireActionEnabled(session.wireInput),
                     onClick = {
                     runOp(
                         container,
@@ -314,10 +326,10 @@ private fun WireTab(
                         container.t("protobuf.history.wire"),
                         session.wireInput,
                         "wire|decode|${session.wireFormat.name}",
-                        operation = { ProtobufWiringPresentation.runDecodeWire(session.wireInput, session.wireFormat) },
+                        onChanged = onChanged,
+                        operation = { snapshot -> ProtobufWiringPresentation.runDecodeWire(snapshot.wireInput, ProtobufSession.formatOf(snapshot.wireFormat)) },
                         applyOutput = { session.wireOutput = it },
                     )
-                    onChanged()
                 })
             }
         },
@@ -344,6 +356,7 @@ private fun ConvertTab(
         container = container,
         settings = settings,
         paneKey = "protobuf-convert",
+        stackWhenNarrow = true,
         middleRatio = 0.28f,
         minRight = 240f,
         modifier = modifier.padding(12.dp),
@@ -363,7 +376,7 @@ private fun ConvertTab(
                     container.t("protobuf.hexToBase64"),
                     prominent = true,
                     p5Toolbar = true,
-                    enabled = ProtobufWiringPresentation.convertHexActionEnabled(session.hex),
+                    enabled = !session.busy && ProtobufWiringPresentation.convertHexActionEnabled(session.hex),
                     onClick = {
                     runOp(
                         container,
@@ -371,17 +384,17 @@ private fun ConvertTab(
                         container.t("protobuf.history.hexToBase64"),
                         session.hex,
                         "convert|hexToBase64",
-                        operation = {
-                            ProtobufWiringPresentation.runConvertBinary(session.hex, ProtobufBinaryFormat.Hex, ProtobufBinaryFormat.Base64)
+                        onChanged = onChanged,
+                        operation = { snapshot ->
+                            ProtobufWiringPresentation.runConvertBinary(snapshot.hex, ProtobufBinaryFormat.Hex, ProtobufBinaryFormat.Base64)
                         },
                         applyOutput = { session.base64 = it },
                     )
-                    onChanged()
                 })
                 MooButton(
                     container.t("protobuf.base64ToHex"),
                     p5Toolbar = true,
-                    enabled = ProtobufWiringPresentation.convertBase64ActionEnabled(session.base64),
+                    enabled = !session.busy && ProtobufWiringPresentation.convertBase64ActionEnabled(session.base64),
                     onClick = {
                     runOp(
                         container,
@@ -389,12 +402,12 @@ private fun ConvertTab(
                         container.t("protobuf.history.base64ToHex"),
                         session.base64,
                         "convert|base64ToHex",
-                        operation = {
-                            ProtobufWiringPresentation.runConvertBinary(session.base64, ProtobufBinaryFormat.Base64, ProtobufBinaryFormat.Hex)
+                        onChanged = onChanged,
+                        operation = { snapshot ->
+                            ProtobufWiringPresentation.runConvertBinary(snapshot.base64, ProtobufBinaryFormat.Base64, ProtobufBinaryFormat.Hex)
                         },
                         applyOutput = { session.hex = it },
                     )
-                    onChanged()
                 })
             }
         },
@@ -408,33 +421,33 @@ private fun ConvertTab(
 }
 
 private fun runOp(
-    container: AppContainer,
-    session: ProtobufSession,
-    summary: String,
-    input: String,
-    options: String,
-    operation: () -> ProtobufWiringPresentation.OperationOutcome,
+    container: AppContainer, session: ProtobufSession, summary: String, input: String, options: String,
+    onChanged: () -> Unit,
+    operation: (ProtobufSessionSnapshot) -> ProtobufWiringPresentation.OperationOutcome,
     applyOutput: (String) -> Unit,
 ) {
-    when (val outcome = operation()) {
-        is ProtobufWiringPresentation.OperationOutcome.Success -> {
-            applyOutput(outcome.output)
-            session.error = ""
-            session.notice = summary
-            container.toastSuccess(summary)
-            container.history.save(
-                ToolId.Protobuf.id,
-                summary,
-                summary,
-                input,
-                outcome.output,
-                ProtobufHistoryMetadata.encodeLegacyPipe(options),
-            )
-        }
-        is ProtobufWiringPresentation.OperationOutcome.Failure -> {
-            session.notice = ""
-            val message = messageFor(container, outcome.error)
-            notifyProtobufFailure(container, session, message, outcome.error)
+    val request = session.begin() ?: return
+    session.error = ""
+    session.notice = container.t("common.processing")
+    onChanged()
+    container.scope.launch(Dispatchers.IO) {
+        val outcome = operation(request.snapshot)
+        withContext(Dispatchers.Swing) {
+            if (!session.finish(request)) return@withContext
+            when (outcome) {
+                is ProtobufWiringPresentation.OperationOutcome.Success -> {
+                    applyOutput(outcome.output)
+                    session.error = ""
+                    session.notice = summary
+                    container.toastSuccess(summary)
+                    container.history.save(ToolId.Protobuf.id, summary, summary, input, outcome.output, ProtobufHistoryMetadata.encodeLegacyPipe(options))
+                }
+                is ProtobufWiringPresentation.OperationOutcome.Failure -> {
+                    session.notice = ""
+                    notifyProtobufFailure(container, session, messageFor(container, outcome.error), outcome.error)
+                }
+            }
+            onChanged()
         }
     }
 }

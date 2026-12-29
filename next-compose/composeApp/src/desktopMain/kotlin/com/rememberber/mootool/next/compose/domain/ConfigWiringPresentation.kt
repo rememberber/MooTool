@@ -1,7 +1,6 @@
 package com.rememberber.mootool.next.compose.domain
 
 import java.io.File
-import java.nio.charset.StandardCharsets
 
 /** F06 配置转换：源非空守卫与引擎 run*（对齐 [CronWiringPresentation.runPreview]）。 */
 object ConfigWiringPresentation {
@@ -53,10 +52,10 @@ object ConfigWiringPresentation {
     }
 
     fun runReadImportFile(file: File): ImportOutcome =
-        runCatching { file.readText(StandardCharsets.UTF_8) }.fold(
-            onSuccess = { ImportOutcome.Success(it) },
-            onFailure = { ImportOutcome.Failure(it) },
-        )
+        when (val result = ReformatWiringPresentation.runReadSourceFile(file)) {
+            is ReformatWiringPresentation.ReadSourceOutcome.Success -> ImportOutcome.Success(result.content)
+            is ReformatWiringPresentation.ReadSourceOutcome.Failure -> ImportOutcome.Failure(result.error)
+        }
 
     sealed interface WriteExportOutcome {
         data object Success : WriteExportOutcome
@@ -64,10 +63,10 @@ object ConfigWiringPresentation {
     }
 
     fun runWriteExportFile(file: File, content: String): WriteExportOutcome =
-        runCatching { file.writeText(content, StandardCharsets.UTF_8) }.fold(
-            onSuccess = { WriteExportOutcome.Success },
-            onFailure = { WriteExportOutcome.Failure(it) },
-        )
+        when (val result = ReformatWiringPresentation.runWriteResult(file, content)) {
+            ReformatWiringPresentation.WriteResultOutcome.Success -> WriteExportOutcome.Success
+            is ReformatWiringPresentation.WriteResultOutcome.Failure -> WriteExportOutcome.Failure(result.error)
+        }
 
     fun shouldToastConvertFailure(error: Throwable): Boolean = true
 

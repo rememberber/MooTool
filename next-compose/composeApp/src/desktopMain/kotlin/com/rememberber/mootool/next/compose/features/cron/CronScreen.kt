@@ -32,6 +32,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import com.rememberber.mootool.next.compose.ui.components.IoTwoPaneRow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.Key
@@ -99,8 +101,9 @@ fun CronScreen(container: AppContainer, detached: Boolean) {
     }
 
     LaunchedEffect(session.expression, language) {
-        session.description = runCatching { CronEngine.describe(session.expression, language) }.getOrDefault("")
-        refresh()
+        val source = session.expression
+        val description = withContext(Dispatchers.Default) { runCatching { CronEngine.describe(source, language) }.getOrDefault("") }
+        if (source == session.expression && language == container.settings.value.general.language) session.description = description
     }
     LaunchedEffect(session.favoritesOpen, revision) {
         if (session.favoritesOpen) favorites = container.cronFavorites.list()
@@ -113,6 +116,7 @@ fun CronScreen(container: AppContainer, detached: Boolean) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.workspace)) {
         val contentMaxWidth = maxWidth.value
+        val contentMaxHeight = maxHeight
         val overflow = LayoutPolicy.overflowToolbar(contentMaxWidth)
         val minBuilder = 460f
         val minExpression = 260f
@@ -128,6 +132,7 @@ fun CronScreen(container: AppContainer, detached: Boolean) {
         ) {
             MooPageTitle(container.t("cron.title"))
             Spacer(Modifier.weight(1f))
+            if (session.busy) MooButton(container.t("common.cancel"), onClick={session.invalidate(); refresh()})
             OverflowActionCluster(
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
@@ -139,10 +144,11 @@ fun CronScreen(container: AppContainer, detached: Boolean) {
             )
         }
         Column(Modifier.weight(1f).fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth()) {
+            IoTwoPaneRow(container, settings, ToolId.Cron.id,460f,260f,0.66f,
+                Modifier.fillMaxWidth().height(if (contentMaxWidth < 730f) (contentMaxHeight * 0.56f).coerceIn(240.dp, 370.dp) else 215.dp),left={
                 Column(
-                    Modifier.width(builderWidth.dp).widthIn(min = 460.dp).fillMaxHeight().mooCronBuilder(),
-                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(container.t("cron.builder"), color = colors.textBody, fontSize = 12.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -150,18 +156,17 @@ fun CronScreen(container: AppContainer, detached: Boolean) {
                         FieldCell(container, "cron.minute", session.fields.minute) { updateField(session, session.fields.copy(minute = it), refresh = { refresh() }) }
                         FieldCell(container, "cron.hour", session.fields.hour) { updateField(session, session.fields.copy(hour = it), refresh = { refresh() }) }
                         FieldCell(container, "cron.day", session.fields.day) { updateField(session, session.fields.copy(day = it), refresh = { refresh() }) }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                         FieldCell(container, "cron.month", session.fields.month) { updateField(session, session.fields.copy(month = it), refresh = { refresh() }) }
                         FieldCell(container, "cron.week", session.fields.week) { updateField(session, session.fields.copy(week = it), refresh = { refresh() }) }
                         FieldCell(container, "cron.year", session.fields.year) { updateField(session, session.fields.copy(year = it), refresh = { refresh() }) }
                     }
                     CronPresets(container, session) { refresh() }
                 }
-                VerticalPaneHandle(
-                    onDelta = { container.setPaneSize(ToolId.Cron.id, 0, builderWidth + it, 1) },
-                    onReset = { container.setPaneSize(ToolId.Cron.id, 0, defaultBuilder, 1) }
-                )
+            },right={
                 Column(
-                    Modifier.weight(1f).widthIn(min = 260.dp).fillMaxHeight().background(colors.surfaceSubtle).padding(18.dp),
+                    Modifier.fillMaxSize().background(colors.surfaceSubtle).verticalScroll(rememberScrollState()).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(container.t("cron.expression"), color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -185,21 +190,21 @@ fun CronScreen(container: AppContainer, detached: Boolean) {
                                 }
                                 refresh()
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f), fieldModifier = Modifier.testTag("cron-expression")
                         )
                         MooButton(
                             container.t("cron.parse"),
                             prominent = true,
-                            enabled = CronWiringPresentation.parseActionEnabled(session.expression),
+                            enabled = !session.busy && CronWiringPresentation.parseActionEnabled(session.expression),
                             onClick = { parseRuns(container, session, language) { refresh() } },
-                            p5Toolbar = true
+                            modifier = Modifier.testTag("cron-run"), p5Toolbar = true
                         )
                     }
                     ZonePicker(container, session) { refresh() }
                     Text(container.t("cron.humanReadable"), color = colors.textMuted, fontSize = 9.sp)
                     Text(session.description.ifEmpty { "—" }, color = colors.textBody, fontSize = 10.sp, lineHeight = 14.sp)
                 }
-            }
+            },stackWhenNarrow=true)
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.borderSoft))
             Column(Modifier.weight(1f).fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,10 +239,10 @@ fun CronScreen(container: AppContainer, detached: Boolean) {
                             modifier = Modifier.fillMaxWidth().background(colors.workspace).padding(12.dp)
                         )
                         else -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            session.runs.chunked(2).forEachIndexed { rowIndex, pair ->
+                            session.runs.chunked(if (contentMaxWidth < 620f) 1 else 2).forEachIndexed { rowIndex, pair ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                                     pair.forEachIndexed { col, run ->
-                                        val index = rowIndex * 2 + col + 1
+                                        val index = rowIndex * (if (contentMaxWidth < 620f) 1 else 2) + col + 1
                                         Row(
                                             Modifier
                                                 .weight(1f)
@@ -261,7 +266,7 @@ fun CronScreen(container: AppContainer, detached: Boolean) {
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) {
+                                    if (pair.size == 1 && contentMaxWidth >= 620f) {
                                         Spacer(Modifier.weight(1f).heightIn(min = 38.dp).background(colors.workspace))
                                     }
                                 }
@@ -361,7 +366,7 @@ private fun ZonePicker(container: AppContainer, session: CronSession, onChanged:
 private fun updateField(session: CronSession, fields: CronFields, refresh: () -> Unit) {
     session.fields = fields
     session.error = ""
-    runCatching { session.expression = CronEngine.build(fields) }
+    session.expression = runCatching { CronEngine.build(fields) }.getOrElse { "" }
     refresh()
 }
 
@@ -371,35 +376,33 @@ private fun applyExpression(session: CronSession, expression: String) {
     runCatching { session.fields = CronEngine.split(expression) }
 }
 
+private val cronDispatcher = Dispatchers.Default.limitedParallelism(1)
 private fun parseRuns(container: AppContainer, session: CronSession, language: String, onChanged: () -> Unit) {
-    container.scope.launch {
-        val result = CronWiringPresentation.runPreview(session.expression, session.zone, language)
+    val request = session.begin(language) ?: return
+    session.notice = container.t("common.processing")
+    session.error = ""
+    onChanged()
+    container.scope.launch(cronDispatcher) {
+        val result = CronWiringPresentation.runPreview(request.expression, request.zone, request.language, request.from)
         withContext(Dispatchers.Swing) {
+            if (!session.finish(request)) return@withContext
+            if (request.language != container.settings.value.general.language) { onChanged(); return@withContext }
             when (result) {
                 is CronWiringPresentation.ScheduleOutcome.Success -> {
-                    val runs = result.runs
-                    val description = result.description
-                    session.runs = runs
-                    session.description = description
+                    session.runs = result.runs
+                    session.description = result.description
                     session.error = ""
                     session.notice = container.t("cron.nextRuns")
                     container.toastSuccess(session.notice)
-                    container.history.save(
-                        ToolId.Cron.id,
-                        session.notice,
-                        session.notice,
-                        session.expression,
-                        runs.joinToString("\n"),
-                        CronHistoryMetadata.encodeTimeZone(session.zone),
-                    )
+                    container.history.save(ToolId.Cron.id, session.notice, session.notice, request.expression,
+                        result.runs.joinToString("\n"), CronHistoryMetadata.encodeTimeZone(request.zone))
                 }
                 is CronWiringPresentation.ScheduleOutcome.Failure -> {
                     val error = result.error
                     session.runs = emptyList()
                     session.notice = ""
                     val detail = (error as? CronException)?.message ?: error.message.orEmpty()
-                    val message = container.t("cron.invalid", mapOf("message" to detail.ifBlank { "invalid" }))
-                    notifyCronFailure(container, session, message, error)
+                    notifyCronFailure(container, session, container.t("cron.invalid", mapOf("message" to detail.ifBlank { "invalid" })), error)
                 }
             }
             onChanged()

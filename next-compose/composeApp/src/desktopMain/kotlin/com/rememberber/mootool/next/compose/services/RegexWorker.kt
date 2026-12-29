@@ -84,18 +84,19 @@ class RegexWorkerClient(
 
     private fun failure(code: String) = RegexWorkerResponse(ok = false, code = code, error = code)
 
-    fun match(pattern: String, source: String, options: RegexOptions, maxMatches: Int = RegexEngine.DEFAULT_MAX_MATCHES): RegexWorkerResponse {
+    fun match(pattern: String, source: String, options: RegexOptions, maxMatches: Int = RegexEngine.DEFAULT_MAX_MATCHES, cancelledByCaller: () -> Boolean = { false }): RegexWorkerResponse {
         if (pattern.length > MAX_PATTERN_CHARS || source.length > MAX_INPUT_CHARS ||
             maxMatches !in 1..RegexEngine.DEFAULT_MAX_MATCHES
         ) return failure("limit")
         val token = synchronized(lock) {
+            if (cancelledByCaller()) return failure("cancelled")
             if (active) return failure("busy")
             active = true
             ++generation
         }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(1))
         fun remaining() = (deadline - System.nanoTime()).coerceAtLeast(0)
-        fun cancelled() = synchronized(lock) { token != generation }
+        fun cancelled() = synchronized(lock) { token != generation || cancelledByCaller() }
         var argFile: Path? = null
         var process: Process? = null
         val exceeded = AtomicBoolean(false)
@@ -120,7 +121,7 @@ class RegexWorkerClient(
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start()
             process = worker
             synchronized(lock) {
-                if (token != generation) {
+                if (token != generation || cancelledByCaller()) {
                     worker.destroyForcibly()
                     return failure("cancelled")
                 }

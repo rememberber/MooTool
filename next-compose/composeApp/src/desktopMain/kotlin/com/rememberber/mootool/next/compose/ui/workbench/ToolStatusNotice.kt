@@ -26,8 +26,10 @@ internal fun applyUserEditClearingStatusNotice(
 internal fun CryptoSession.onUserInput(edit: () -> Unit) =
     applyUserEditClearingStatusNotice({ notice }, { notice = it }, edit)
 
-internal fun ProtobufSession.onUserInput(edit: () -> Unit) =
+internal fun ProtobufSession.onUserInput(edit: () -> Unit) {
+    invalidate()
     applyUserEditClearingStatusNotice({ notice }, { notice = it }, edit)
+}
 
 internal fun HttpSession.onUserInput(edit: () -> Unit) =
     applyUserEditClearingStatusNotice({ notice }, { notice = it }, edit)

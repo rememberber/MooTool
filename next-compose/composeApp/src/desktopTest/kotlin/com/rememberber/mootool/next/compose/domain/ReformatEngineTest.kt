@@ -83,4 +83,37 @@ class ReformatEngineTest {
         assertEquals("", ReformatEngine.format("   \n  ", ReformatType.Nginx, 4))
         assertEquals("", ReformatEngine.format("", ReformatType.Java, 2))
     }
+    @Test fun `preserves complete HTML document and escaped mixed text`() {
+        val input = """<!doctype html><html><head><title>Moo &amp; Tool</title></head><body><p>A &lt; B <span data-x="a&amp;b"> x </span> C</p><pre>  first
+  second</pre></body></html>"""
+        val formatted = ReformatEngine.format(input, ReformatType.Html, 2)
+        val before = org.jsoup.Jsoup.parse(input)
+        val after = org.jsoup.Jsoup.parse(formatted)
+        assertEquals(before.title(), after.title())
+        assertEquals(before.selectFirst("p")!!.wholeText(), after.selectFirst("p")!!.wholeText())
+        assertEquals("a&b", after.selectFirst("span")!!.attr("data-x"))
+        assertEquals(before.selectFirst("pre")!!.wholeText(), after.selectFirst("pre")!!.wholeText())
+        assertTrue(formatted.lowercase().contains("<!doctype html>"))
+        assertEquals(formatted, ReformatEngine.format(formatted, ReformatType.Html, 2))
+    }
+
+    @Test fun `retains xml space and numeric character references and blocks external entity`() {
+        val input = """<?xml version="1.0" standalone="yes"?><r xml:space="preserve" a="&#10;"> <x/> &#13; <?moo data?> </r>"""
+        val out = ReformatEngine.format(input, ReformatType.Xml, 2)
+        assertTrue(out.contains("standalone=\"yes\""))
+        assertTrue(out.contains("&#10;"))
+        assertTrue(out.contains("&#13;"))
+        assertTrue(out.contains("<?moo data?>"))
+        assertEquals(out, ReformatEngine.format(out, ReformatType.Xml, 2))
+        assertFailsWith<ReformatException> { ReformatEngine.format("<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///nonexistent'>]><r>&x;</r>", ReformatType.Xml) }
+    }
+
+    @Test fun `nginx variable braces and bounds do not alter directives`() {
+        val variable = "server { set ${'$'}foo ${'$'}{host}; }"
+        val out = ReformatEngine.format(variable, ReformatType.Nginx, 2)
+        assertTrue(out.contains("set ${'$'}foo ${'$'}{host};"))
+        assertEquals(out, ReformatEngine.format(out, ReformatType.Nginx, 2))
+        assertFailsWith<ReformatException> { ReformatEngine.format("server {", ReformatType.Nginx) }
+        assertFailsWith<ReformatException> { ReformatEngine.format("x".repeat(ReformatEngine.MAX_INPUT_CHARS + 1), ReformatType.Nginx) }
+    }
 }

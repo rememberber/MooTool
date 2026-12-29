@@ -1,5 +1,9 @@
 package com.rememberber.mootool.next.compose.sessions
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+
 import com.rememberber.mootool.next.compose.domain.AsciiFormat
 import com.rememberber.mootool.next.compose.domain.EncodeTab
 import com.rememberber.mootool.next.compose.domain.FindReplaceOptions
@@ -266,22 +270,15 @@ data class TimeSessionSnapshot(
 )
 
 class TimeSession {
-    var timestamp: String
-    var localTime: String
-    var unit: TimestampUnit
-    var zone: String
-    var historyOpen: Boolean = false
-    var clockOpen: Boolean = false
-    var notice: String = ""
-    var error: String = ""
-
-    init {
-        val now = System.currentTimeMillis()
-        zone = TimeEngine.systemZone()
-        unit = TimestampUnit.Second
-        timestamp = (now / 1000).toString()
-        localTime = TimeEngine.formatLocalTime(now, zone)
-    }
+    private val now = System.currentTimeMillis()
+    var zone by mutableStateOf(TimeEngine.systemZone())
+    var unit by mutableStateOf(TimestampUnit.Second)
+    var timestamp by mutableStateOf((now / 1000).toString())
+    var localTime by mutableStateOf(TimeEngine.formatLocalTime(now, zone))
+    var historyOpen by mutableStateOf(false)
+    var clockOpen by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
 
     fun snapshot(): TimeSessionSnapshot = TimeSessionSnapshot(
         timestamp = timestamp,
@@ -294,7 +291,7 @@ class TimeSession {
         timestamp = snapshot.timestamp
         localTime = snapshot.localTime
         unit = if (snapshot.unit == "millisecond") TimestampUnit.Millisecond else TimestampUnit.Second
-        zone = snapshot.zone.ifBlank { TimeEngine.systemZone() }
+        zone = TimeEngine.normalizeZone(snapshot.zone)
         historyOpen = false
         clockOpen = false
         notice = ""
@@ -320,24 +317,41 @@ data class CalculatorSessionSnapshot(
     val log: List<String> = listOf("2 * (3 + 4) = 14")
 )
 
+data class CalculatorRequest(val generation: Long, val snapshot: CalculatorSessionSnapshot)
+
 class CalculatorSession {
-    var expression: String = "2 * (3 + 4)"
-    var result: String = "14"
-    var decimal: String = "255"
-    var hex: String = "ff"
-    var binary: String = "11111111"
-    var gcdFirst: String = "54"
-    var gcdSecond: String = "24"
-    var lcmFirst: String = "54"
-    var lcmSecond: String = "24"
-    var permutationN: String = "5"
-    var permutationM: String = "2"
-    var combinationN: String = "5"
-    var combinationM: String = "2"
-    var log: List<String> = listOf("2 * (3 + 4) = 14")
-    var historyOpen: Boolean = false
-    var notice: String = ""
-    var error: String = ""
+    var expression by mutableStateOf("2 * (3 + 4)")
+    var result by mutableStateOf("14")
+    var decimal by mutableStateOf("255")
+    var hex by mutableStateOf("ff")
+    var binary by mutableStateOf("11111111")
+    var gcdFirst by mutableStateOf("54")
+    var gcdSecond by mutableStateOf("24")
+    var lcmFirst by mutableStateOf("54")
+    var lcmSecond by mutableStateOf("24")
+    var permutationN by mutableStateOf("5")
+    var permutationM by mutableStateOf("2")
+    var combinationN by mutableStateOf("5")
+    var combinationM by mutableStateOf("2")
+    var log by mutableStateOf(listOf("2 * (3 + 4) = 14"))
+    var historyOpen by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+
+    var busy by mutableStateOf(false)
+    private var generation = 0L
+    fun invalidate() { generation++; busy = false; notice = ""; error = "" }
+    fun begin(): CalculatorRequest? {
+        if (busy) return null
+        generation++; busy = true
+        return CalculatorRequest(generation, snapshot())
+    }
+    fun finish(request: CalculatorRequest): Boolean {
+        if (request.generation != generation) return false
+        val accepted = busy && request.snapshot == snapshot()
+        busy = false
+        return accepted
+    }
 
     fun snapshot(): CalculatorSessionSnapshot = CalculatorSessionSnapshot(
         expression, result, decimal, hex, binary, gcdFirst, gcdSecond, lcmFirst, lcmSecond,
@@ -345,6 +359,7 @@ class CalculatorSession {
     )
 
     fun restore(snapshot: CalculatorSessionSnapshot) {
+        invalidate()
         expression = snapshot.expression
         result = snapshot.result
         decimal = snapshot.decimal
@@ -380,21 +395,41 @@ data class EncodeSessionSnapshot(
     val asciiFormat: String = "decimal"
 )
 
+data class EncodeRequest(val generation: Long, val tab: EncodeTab, val forward: Boolean, val source: String, val charset: UrlCharset, val asciiFormat: AsciiFormat, val snapshot: EncodeSessionSnapshot)
+
 class EncodeSession {
-    var tab: EncodeTab = EncodeTab.Unicode
-    var unicodeLeft: String = "MooTool 编码转换"
-    var unicodeRight: String = ""
-    var urlLeft: String = "https://mootool.app/search?q=编码"
-    var urlRight: String = ""
-    var hexLeft: String = "MooTool"
-    var hexRight: String = ""
-    var asciiLeft: String = "MooTool"
-    var asciiRight: String = ""
-    var charset: UrlCharset = UrlCharset.Utf8
-    var asciiFormat: AsciiFormat = AsciiFormat.Decimal
-    var historyOpen: Boolean = false
-    var notice: String = ""
-    var error: String = ""
+    var tab by mutableStateOf(EncodeTab.Unicode)
+    var unicodeLeft by mutableStateOf("MooTool 编码转换")
+    var unicodeRight by mutableStateOf("")
+    var urlLeft by mutableStateOf("https://mootool.app/search?q=编码")
+    var urlRight by mutableStateOf("")
+    var hexLeft by mutableStateOf("MooTool")
+    var hexRight by mutableStateOf("")
+    var asciiLeft by mutableStateOf("MooTool")
+    var asciiRight by mutableStateOf("")
+    var charset by mutableStateOf(UrlCharset.Utf8)
+    var asciiFormat by mutableStateOf(AsciiFormat.Decimal)
+    var historyOpen by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+
+    var busy by mutableStateOf(false)
+    private var generation = 0L
+
+    fun begin(forward: Boolean): EncodeRequest? {
+        val input = if (forward) left() else right()
+        if (busy || input.isEmpty()) return null
+        generation++
+        busy = true
+        return EncodeRequest(generation, tab, forward, input, charset, asciiFormat, snapshot())
+    }
+    fun invalidate() { generation++; busy = false }
+    fun finish(request: EncodeRequest): Boolean {
+        if (generation != request.generation) return false
+        val accepted = busy && request.snapshot == snapshot()
+        busy = false
+        return accepted
+    }
 
     fun left(): String = when (tab) {
         EncodeTab.Unicode -> unicodeLeft
@@ -411,6 +446,7 @@ class EncodeSession {
     }
 
     fun setLeft(value: String) {
+        if (value != left()) invalidate()
         when (tab) {
             EncodeTab.Unicode -> unicodeLeft = value
             EncodeTab.Url -> urlLeft = value
@@ -420,6 +456,7 @@ class EncodeSession {
     }
 
     fun setRight(value: String) {
+        if (value != right()) invalidate()
         when (tab) {
             EncodeTab.Unicode -> unicodeRight = value
             EncodeTab.Url -> urlRight = value
@@ -449,6 +486,7 @@ class EncodeSession {
     )
 
     fun restore(snapshot: EncodeSessionSnapshot) {
+        invalidate()
         tab = when (snapshot.tab) {
             "url" -> EncodeTab.Url
             "hex" -> EncodeTab.Hex
@@ -477,12 +515,33 @@ data class UaSessionSnapshot(
     val resultJson: String = ""
 )
 
+data class UaRequest(val generation: Long, val source: String)
+
 class UaSession {
-    var source: String = UaEngine.presets.first().second
-    var result: UaResult? = runCatching { UaEngine.parse(source) }.getOrNull()
-    var historyOpen: Boolean = false
-    var notice: String = ""
-    var error: String = ""
+    private var sourceState by mutableStateOf(UaEngine.presets.first().second)
+    var source: String
+        get() = sourceState
+        set(value) {
+            if (value != sourceState) { invalidate(); sourceState = value; result = null; error = ""; notice = "" }
+        }
+    var result by mutableStateOf<UaResult?>(null)
+    var historyOpen by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+    var busy by mutableStateOf(false)
+    private var generation = 0L
+    fun begin(): UaRequest? {
+        if (busy || source.isBlank()) return null
+        generation++; busy = true
+        return UaRequest(generation, source)
+    }
+    fun invalidate() { generation++; busy = false }
+    fun finish(request: UaRequest): Boolean {
+        if (generation != request.generation) return false
+        val valid = busy && request.source == source
+        busy = false
+        return valid
+    }
 
     fun snapshot(): UaSessionSnapshot = UaSessionSnapshot(
         source = source,
@@ -490,6 +549,7 @@ class UaSession {
     )
 
     fun restore(snapshot: UaSessionSnapshot) {
+        invalidate()
         source = snapshot.source
         result = snapshot.resultJson.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching { uaResultCodec.decodeFromString<UaResult>(raw) }.getOrNull()
@@ -513,20 +573,45 @@ data class RegexSessionSnapshot(
     val dotAll: Boolean = false
 )
 
+data class RegexRequest(val generation: Long, val pattern: String, val source: String, val options: RegexOptions, val cancelled: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false))
+
 class RegexSession {
-    var tab: String = "test"
-    var pattern: String = "(moo)(\\d+)"
-    var source: String = "moo1\nMOO22\nmoo333"
-    var options: RegexOptions = RegexOptions()
-    var matches: List<RegexMatch> = emptyList()
-    var historyOpen: Boolean = false
-    var favoritesOpen: Boolean = false
-    var running: Boolean = false
-    var notice: String = ""
-    var error: String = ""
-    var favoriteName: String = ""
-    var favoriteGroup: String = ""
+    var tab by mutableStateOf("test")
+    var pattern by mutableStateOf("(moo)(\\d+)")
+    var source by mutableStateOf("moo1\nMOO22\nmoo333")
+    var options by mutableStateOf(RegexOptions())
+    var matches by mutableStateOf<List<RegexMatch>>(emptyList())
+    var historyOpen by mutableStateOf(false)
+    var favoritesOpen by mutableStateOf(false)
+    var running by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+    var favoriteName by mutableStateOf("")
+    var favoriteGroup by mutableStateOf("")
     var matchGeneration: Long = 0
+
+    private var activeRequest: RegexRequest? = null
+    fun begin(): RegexRequest? {
+        if (running) return null
+        matchGeneration++
+        running = true
+        matches = emptyList()
+        return RegexRequest(matchGeneration, pattern, source, options).also { activeRequest = it }
+    }
+    fun cancelRequest(clear: Boolean = true) {
+        activeRequest?.cancelled?.set(true)
+        activeRequest = null
+        matchGeneration++
+        running = false
+        if (clear) matches = emptyList()
+    }
+    fun finish(request: RegexRequest): Boolean {
+        if (request.generation != matchGeneration || activeRequest !== request) return false
+        val accepted = running && !request.cancelled.get() && pattern == request.pattern && source == request.source && options == request.options
+        running = false
+        activeRequest = null
+        return accepted
+    }
 
     fun snapshot(): RegexSessionSnapshot = RegexSessionSnapshot(
         tab = tab,
@@ -539,6 +624,7 @@ class RegexSession {
     )
 
     fun restore(snapshot: RegexSessionSnapshot) {
+        cancelRequest()
         tab = snapshot.tab
         pattern = snapshot.pattern
         source = snapshot.source
@@ -568,18 +654,41 @@ data class CronSessionSnapshot(
     val zone: String = "UTC"
 )
 
+data class CronRequest(val generation: Long, val expression: String, val zone: String, val language: String, val from: java.time.Instant)
+
 class CronSession {
-    var fields: CronFields = CronEngine.defaultFields
-    var expression: String = CronEngine.build(CronEngine.defaultFields)
-    var zone: String = TimeEngine.systemZone()
-    var runs: List<String> = emptyList()
-    var description: String = ""
-    var historyOpen: Boolean = false
-    var favoritesOpen: Boolean = false
-    var favoriteName: String = ""
-    var favoriteGroup: String = ""
-    var notice: String = ""
-    var error: String = ""
+    var fields by mutableStateOf(CronEngine.defaultFields)
+    private var expressionState by mutableStateOf(CronEngine.build(CronEngine.defaultFields))
+    var expression: String
+        get() = expressionState
+        set(value) { if (value != expressionState) { invalidate(); expressionState = value; description = "" } }
+    private var zoneState by mutableStateOf(TimeEngine.systemZone())
+    var zone: String
+        get() = zoneState
+        set(value) { if (value != zoneState) { invalidate(); zoneState = value } }
+    var runs by mutableStateOf<List<String>>(emptyList())
+    var description by mutableStateOf("")
+    var historyOpen by mutableStateOf(false)
+    var favoritesOpen by mutableStateOf(false)
+    var favoriteName by mutableStateOf("")
+    var favoriteGroup by mutableStateOf("")
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+
+    var busy by mutableStateOf(false)
+    private var generation = 0L
+    fun invalidate() { generation++; busy = false; runs = emptyList(); notice = ""; error = "" }
+    fun begin(language: String, from: java.time.Instant = java.time.Instant.now()): CronRequest? {
+        if (busy || expression.isBlank()) return null
+        generation++; busy = true
+        return CronRequest(generation, expression, zone, language, from)
+    }
+    fun finish(request: CronRequest): Boolean {
+        if (request.generation != generation) return false
+        val accepted = busy && expression == request.expression && zone == request.zone
+        busy = false
+        return accepted
+    }
 
     fun snapshot(): CronSessionSnapshot = CronSessionSnapshot(
         second = fields.second,
@@ -594,6 +703,7 @@ class CronSession {
     )
 
     fun restore(snapshot: CronSessionSnapshot) {
+        invalidate()
         fields = CronFields(snapshot.second, snapshot.minute, snapshot.hour, snapshot.day, snapshot.month, snapshot.week, snapshot.year)
         expression = snapshot.expression
         zone = snapshot.zone
@@ -617,27 +727,59 @@ data class DiffSessionSnapshot(
     val ignoreWhitespace: Boolean = false
 )
 
+data class DiffRequest(val generation: Long, val left: String, val right: String, val ignoreWhitespace: Boolean, val highlightMode: String)
+
 class DiffSession {
-    var left: String = "MooTool\nquiet desktop tools\nold line\n"
-    var right: String = "MooTool\nquiet desktop toolkit\nnew line\n"
-    var mode: String = "side"
-    var highlightMode: String = "both"
-    var ignoreWhitespace: Boolean = false
-    var result: DiffResult = DiffEngine.compare(left, right, false)
-    var historyOpen: Boolean = false
-    var notice: String = ""
-    var navIndex: Int = -1
+    var left by mutableStateOf("MooTool\nquiet desktop tools\nold line\n")
+    var right by mutableStateOf("MooTool\nquiet desktop toolkit\nnew line\n")
+    var mode by mutableStateOf("side")
+    var highlightMode by mutableStateOf("both")
+    var ignoreWhitespace by mutableStateOf(false)
+    var result by mutableStateOf(DiffEngine.compare(left, right, false))
+    var historyOpen by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var navIndex by mutableStateOf(-1)
     var compareGeneration: Long = 0
+
+    var busy by mutableStateOf(false)
+    var error by mutableStateOf("")
+    var comparedIgnoreWhitespace by mutableStateOf(false)
+    var compareJob: kotlinx.coroutines.Job? = null
+    var importGeneration = 0L
+    fun cancelCompare() {
+        compareGeneration++
+        compareJob?.cancel()
+        compareJob = null
+        busy = false
+    }
+    fun beginCompare(): DiffRequest {
+        cancelCompare()
+        busy = true
+        return DiffRequest(compareGeneration, left, right, ignoreWhitespace, highlightMode)
+    }
+    fun matches(request: DiffRequest): Boolean = request.generation == compareGeneration &&
+        request.left == left && request.right == right && request.ignoreWhitespace == ignoreWhitespace
+    fun isResultCurrent(): Boolean = result.leftText == left && result.rightText == right && comparedIgnoreWhitespace == ignoreWhitespace
+    fun accept(request: DiffRequest, value: DiffResult?): Boolean {
+        if (!matches(request)) return false
+        busy = false
+        compareJob = null
+        if (value != null) { result = value; comparedIgnoreWhitespace = request.ignoreWhitespace }
+        return true
+    }
 
     fun snapshot(): DiffSessionSnapshot = DiffSessionSnapshot(left, right, mode, highlightMode, ignoreWhitespace)
 
     fun restore(snapshot: DiffSessionSnapshot) {
+        cancelCompare()
+        importGeneration++
         left = snapshot.left
         right = snapshot.right
         mode = snapshot.mode
         highlightMode = snapshot.highlightMode
         ignoreWhitespace = snapshot.ignoreWhitespace
-        result = DiffEngine.compare(left, right, ignoreWhitespace)
+        result = DiffEngine.compare("", "", ignoreWhitespace)
+        comparedIgnoreWhitespace = ignoreWhitespace
         historyOpen = false
         notice = ""
         navIndex = -1
@@ -645,7 +787,7 @@ class DiffSession {
     }
 
     fun visibleSegments(): List<DiffSegment> =
-        if (highlightMode == "characters") result.segments.filter { !it.wholeLine } else result.segments
+        if (!isResultCurrent()) emptyList() else if (highlightMode == "characters") result.segments.filter { !it.wholeLine } else result.segments
 }
 
 @Serializable
@@ -656,24 +798,62 @@ data class ReformatSessionSnapshot(
     val text: String = "",
     val fileName: String = "",
     val fileSource: String = "",
-    val fileResult: String = ""
+    val fileResult: String = "",
+    val textResult: String = ""
 )
 
+data class ReformatRequest(val generation: Long, val tab: String, val type: ReformatType, val indent: Int, val fileName: String, val input: String)
+
 class ReformatSession {
-    var tab: String = "text"
-    var type: ReformatType = ReformatType.Nginx
-    var indent: Int = 4
-    var text: String = ReformatEngine.samples.getValue(ReformatType.Nginx)
-    var fileName: String = ""
-    var fileSource: String = ""
-    var fileResult: String = ""
-    var historyOpen: Boolean = false
-    var notice: String = ""
-    var error: String = ""
-    var busy: Boolean = false
+    var tab by mutableStateOf("text")
+    var type by mutableStateOf(ReformatType.Nginx)
+    var indent by mutableStateOf(4)
+    var text by mutableStateOf(ReformatEngine.samples.getValue(ReformatType.Nginx))
+    var fileName by mutableStateOf("")
+    var fileSource by mutableStateOf("")
+    var fileResult by mutableStateOf("")
+    var textResult by mutableStateOf("")
+    var historyOpen by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+    var busy by mutableStateOf(false)
     var formatGeneration: Long = 0
-    var copyState: String = "idle"
-    var copyGeneration: Int = 0
+    var copyState by mutableStateOf("idle")
+    var copyGeneration by mutableStateOf(0)
+
+    fun input(): String = if (tab == "file") fileSource else text
+    fun output(): String = if (tab == "file") fileResult else textResult
+
+    fun beginFormat(requireInput: Boolean = true): ReformatRequest? {
+        if (busy || (requireInput && input().isBlank())) return null
+        formatGeneration += 1
+        busy = true
+        return ReformatRequest(formatGeneration, tab, type, indent, fileName, input())
+    }
+
+    fun invalidateFormat(clearResult: Boolean = false, allTabs: Boolean = false) {
+        formatGeneration += 1
+        busy = false
+        if (clearResult) {
+            if (allTabs || tab == "text") textResult = ""
+            if (allTabs || tab == "file") fileResult = ""
+        }
+    }
+
+    fun matches(request: ReformatRequest): Boolean = busy && request.generation == formatGeneration &&
+        request.tab == tab && request.type == type && request.indent == indent && request.fileName == fileName && request.input == input()
+
+    fun finishFormat(request: ReformatRequest, output: String?): Boolean {
+        if (!matches(request)) {
+            if (request.generation == formatGeneration) busy = false
+            return false
+        }
+        busy = false
+        if (output != null) {
+            if (tab == "file") fileResult = output else textResult = output
+        }
+        return true
+    }
 
     fun snapshot(): ReformatSessionSnapshot = ReformatSessionSnapshot(
         tab = tab,
@@ -682,7 +862,8 @@ class ReformatSession {
         text = text,
         fileName = fileName,
         fileSource = fileSource,
-        fileResult = fileResult
+        fileResult = fileResult,
+        textResult = textResult
     )
 
     fun restore(snapshot: ReformatSessionSnapshot) {
@@ -693,6 +874,7 @@ class ReformatSession {
         fileName = snapshot.fileName
         fileSource = snapshot.fileSource
         fileResult = snapshot.fileResult
+        textResult = snapshot.textResult
         historyOpen = false
         notice = ""
         error = ""
@@ -711,28 +893,52 @@ data class ConfigSessionSnapshot(
     val properties: String = ConfigEngine.SAMPLE_PROPERTIES,
     val yaml: String = "",
     val validateSource: String = ConfigEngine.SAMPLE_YAML,
-    val validation: String = ""
+    val validation: String = "",
+    val formattedResult: String = ""
 )
 
-class ConfigSession {
-    var tab: String = "convert"
-    var properties: String = ConfigEngine.SAMPLE_PROPERTIES
-    var yaml: String = ""
-    var validateSource: String = ConfigEngine.SAMPLE_YAML
-    var validation: String = ""
-    var valid: Boolean? = null
-    var historyOpen: Boolean = false
-    var notice: String = ""
-    var error: String = ""
+data class ConfigRequest(val generation: Long, val snapshot: ConfigSessionSnapshot)
 
-    fun snapshot(): ConfigSessionSnapshot = ConfigSessionSnapshot(tab, properties, yaml, validateSource, validation)
+class ConfigSession {
+    var tab by mutableStateOf("convert")
+    var properties by mutableStateOf(ConfigEngine.SAMPLE_PROPERTIES)
+    var yaml by mutableStateOf("")
+    var validateSource by mutableStateOf(ConfigEngine.SAMPLE_YAML)
+    var validation by mutableStateOf("")
+    var formattedResult by mutableStateOf("")
+    var valid by mutableStateOf<Boolean?>(null)
+    var historyOpen by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+
+    var busy by mutableStateOf(false)
+    private var generation = 0L
+
+    fun begin(): ConfigRequest? {
+        if (busy) return null
+        busy = true
+        generation++
+        return ConfigRequest(generation, snapshot())
+    }
+
+    fun invalidate() { generation++; busy = false }
+    fun finish(request: ConfigRequest): Boolean {
+        if (generation != request.generation) return false
+        val accepted = busy && request.snapshot == snapshot()
+        busy = false
+        return accepted
+    }
+
+    fun snapshot(): ConfigSessionSnapshot = ConfigSessionSnapshot(tab, properties, yaml, validateSource, validation, formattedResult)
 
     fun restore(snapshot: ConfigSessionSnapshot) {
+        invalidate()
         tab = if (snapshot.tab == "validate") "validate" else "convert"
         properties = snapshot.properties
         yaml = snapshot.yaml
         validateSource = snapshot.validateSource
         validation = snapshot.validation
+        formattedResult = snapshot.formattedResult
         valid = null
         historyOpen = false
         notice = ""
@@ -752,24 +958,43 @@ data class ProtobufSessionSnapshot(
     val wireFormat: String = "Hex",
     val wireOutput: String = "",
     val hex: String = "",
-    val base64: String = ""
+    val base64: String = "",
+    val schemaPreview: String = ""
 )
 
+data class ProtoRequest(val generation: Long, val snapshot: ProtobufSessionSnapshot)
+
 class ProtobufSession {
-    var tab: String = "json"
-    var proto: String = ProtobufEngine.SAMPLE_PROTO
-    var messageName: String = ProtobufEngine.SAMPLE_MESSAGE
-    var format: ProtobufBinaryFormat = ProtobufBinaryFormat.Hex
-    var json: String = ProtobufEngine.SAMPLE_JSON
-    var binary: String = ""
-    var wireInput: String = ""
-    var wireFormat: ProtobufBinaryFormat = ProtobufBinaryFormat.Hex
-    var wireOutput: String = ""
-    var hex: String = ""
-    var base64: String = ""
-    var historyOpen: Boolean = false
-    var notice: String = ""
-    var error: String = ""
+    var tab by mutableStateOf("json")
+    var proto by mutableStateOf(ProtobufEngine.SAMPLE_PROTO)
+    var messageName by mutableStateOf(ProtobufEngine.SAMPLE_MESSAGE)
+    var format by mutableStateOf(ProtobufBinaryFormat.Hex)
+    var json by mutableStateOf(ProtobufEngine.SAMPLE_JSON)
+    var binary by mutableStateOf("")
+    var wireInput by mutableStateOf("")
+    var wireFormat by mutableStateOf(ProtobufBinaryFormat.Hex)
+    var wireOutput by mutableStateOf("")
+    var hex by mutableStateOf("")
+    var base64 by mutableStateOf("")
+    var schemaPreview by mutableStateOf("")
+    var historyOpen by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+
+    var busy by mutableStateOf(false)
+    private var generation = 0L
+    fun begin(): ProtoRequest? {
+        if (busy) return null
+        generation++; busy = true
+        return ProtoRequest(generation, snapshot())
+    }
+    fun invalidate() { generation++; busy = false }
+    fun finish(request: ProtoRequest): Boolean {
+        if (request.generation != generation) return false
+        val accepted = busy && request.snapshot == snapshot()
+        busy = false
+        return accepted
+    }
 
     fun snapshot(): ProtobufSessionSnapshot = ProtobufSessionSnapshot(
         tab = tab,
@@ -782,10 +1007,12 @@ class ProtobufSession {
         wireFormat = wireFormat.name,
         wireOutput = wireOutput,
         hex = hex,
-        base64 = base64
+        base64 = base64,
+        schemaPreview = schemaPreview
     )
 
     fun restore(snapshot: ProtobufSessionSnapshot) {
+        invalidate()
         tab = when (snapshot.tab) {
             "wire" -> "wire"
             "convert" -> "convert"
@@ -801,6 +1028,7 @@ class ProtobufSession {
         wireOutput = snapshot.wireOutput
         hex = snapshot.hex
         base64 = snapshot.base64
+        schemaPreview = snapshot.schemaPreview
         historyOpen = false
         notice = ""
         error = ""

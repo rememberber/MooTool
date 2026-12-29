@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rememberber.mootool.next.compose.app.AppContainer
@@ -113,8 +114,7 @@ fun ReformatScreen(container: AppContainer, detached: Boolean) {
     }
 
     fun saveOutput() {
-        saveResult(container, session)
-        refresh()
+        saveResult(container, session) { refresh() }
     }
 
     fun clearOutput() {
@@ -163,11 +163,13 @@ fun ReformatScreen(container: AppContainer, detached: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             MooToolTab(container.t("reformat.tab.text"), selected = session.tab == "text", onClick = {
+                if (session.tab != "text") session.invalidateFormat()
                 session.tab = "text"
                 session.error = ""
                 refresh()
             })
             MooToolTab(container.t("reformat.tab.file"), selected = session.tab == "file", onClick = {
+                if (session.tab != "file") session.invalidateFormat()
                 session.tab = "file"
                 session.error = ""
                 refresh()
@@ -192,6 +194,7 @@ fun ReformatScreen(container: AppContainer, detached: Boolean) {
                     listOf(2, 3, 4, 5, 6).forEach { size ->
                         MooMenuItem(onClick = {
                             indentOpen = false
+                            if (session.indent != size) session.invalidateFormat(clearResult = true, allTabs = true)
                             session.indent = size
                             refresh()
                         }) {
@@ -207,6 +210,9 @@ fun ReformatScreen(container: AppContainer, detached: Boolean) {
                 enabled = ReformatWiringPresentation.formatActionEnabled(session.busy, currentInput(session).isNotBlank()),
                 onClick = { runFormat(container, session) { refresh() } }
             )
+            if (session.busy) MooButton(container.t("common.cancel"), p5Toolbar = true, onClick = {
+                session.invalidateFormat(); session.notice = ""; refresh()
+            })
             val tabOutput = currentOutput(session)
             if (!overflow) {
                 MooButton(
@@ -246,20 +252,35 @@ fun ReformatScreen(container: AppContainer, detached: Boolean) {
             }
         }
         if (session.tab == "text") {
-            Column(Modifier.weight(1f).fillMaxWidth().mooToolShell().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(container.t("reformat.input"), color = colors.textSecondary, fontSize = 12.sp)
-                MooTextField(
-                    session.text,
-                    {
-                        applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
-                            session.text = it
-                            session.error = ""
-                        }
+            val source: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier.mooToolShell().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(container.t("reformat.input"), color = colors.textSecondary, fontSize = 12.sp)
+                    MooTextField(session.text, { value ->
+                        session.invalidateFormat(clearResult = true)
+                        session.text = value
+                        session.error = ""
+                        session.notice = ""
                         refresh()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    singleLine = false
-                )
+                    }, modifier = Modifier.weight(1f).fillMaxWidth(), singleLine = false, mono = true,
+                        fieldModifier = Modifier.testTag("format-source"))
+                }
+            }
+            val result: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier.mooToolShell().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(container.t("reformat.result"), color = colors.textSecondary, fontSize = 12.sp)
+                    MooTextField(session.textResult, {}, modifier = Modifier.weight(1f).fillMaxWidth(),
+                        singleLine = false, mono = true, readOnly = true,
+                        fieldModifier = Modifier.testTag("format-result"))
+                }
+            }
+            if (contentMaxWidth < 600f) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    source(Modifier.weight(1f).fillMaxWidth()); result(Modifier.weight(1f).fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.weight(1f).fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    source(Modifier.weight(1f).fillMaxHeight()); result(Modifier.weight(1f).fillMaxHeight())
+                }
             }
         } else {
             Column(Modifier.weight(1f).fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -268,12 +289,10 @@ fun ReformatScreen(container: AppContainer, detached: Boolean) {
                     fileName = session.fileName,
                     emptyLabel = container.t("reformat.noFile"),
                     onChoose = {
-                        chooseSourceFile(container, session)
-                        refresh()
+                        chooseSourceFile(container, session) { refresh() }
                     },
                     onDropFiles = { files ->
-                        loadSourceFile(container, session, files.first())
-                        refresh()
+                        files.firstOrNull()?.let { loadSourceFile(container, session, it) { refresh() } }
                     }
                 )
                 val minPane = 260f
@@ -292,6 +311,7 @@ fun ReformatScreen(container: AppContainer, detached: Boolean) {
                             session.fileSource,
                             {
                                 applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
+                                    session.invalidateFormat(clearResult = true)
                                     session.fileSource = it
                                     session.error = ""
                                 }
@@ -314,7 +334,7 @@ fun ReformatScreen(container: AppContainer, detached: Boolean) {
                             session.fileResult,
                             {},
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            singleLine = false
+                            singleLine = false, readOnly = true
                         )
                     }
                 }
@@ -358,12 +378,13 @@ private fun typeLabel(type: ReformatType): String = when (type) {
 }
 
 private fun currentInput(session: ReformatSession): String =
-    if (session.tab == "file") session.fileSource else session.text
+    session.input()
 
 private fun currentOutput(session: ReformatSession): String =
-    if (session.tab == "file") session.fileResult else session.text
+    session.output()
 
 private fun changeType(session: ReformatSession, nextType: ReformatType) {
+    if (session.type != nextType) session.invalidateFormat(clearResult = true, allTabs = true)
     val samples = ReformatEngine.samples.values
     if (session.tab == "text" && (session.text.isBlank() || session.text in samples)) {
         session.text = ReformatEngine.samples.getValue(nextType)
@@ -373,6 +394,7 @@ private fun changeType(session: ReformatSession, nextType: ReformatType) {
 }
 
 private fun clearTab(session: ReformatSession) {
+    session.invalidateFormat(clearResult = true)
     if (session.tab == "text") {
         session.text = ""
     } else {
@@ -383,27 +405,22 @@ private fun clearTab(session: ReformatSession) {
 }
 
 private fun runFormat(container: AppContainer, session: ReformatSession, onChanged: () -> Unit) {
-    val input = currentInput(session)
-    if (input.isBlank() || session.busy) return
-    session.formatGeneration += 1
-    val generation = session.formatGeneration
-    val type = session.type
-    val indent = session.indent
-    val tab = session.tab
-    val fileName = session.fileName
-    session.busy = true
+    val request = session.beginFormat() ?: return
+    val input = request.input
+    val type = request.type
+    val indent = request.indent
+    val tab = request.tab
+    val fileName = request.fileName
     session.error = ""
     session.notice = container.t("reformat.processing")
     onChanged()
     container.scope.launch {
         val result = ReformatWiringPresentation.runFormat(input, type, indent)
         withContext(Dispatchers.Swing) {
-            if (generation != session.formatGeneration) return@withContext
-            session.busy = false
+            if (!session.finishFormat(request, (result as? ReformatWiringPresentation.FormatRunOutcome.Success)?.output)) return@withContext
             when (result) {
                 is ReformatWiringPresentation.FormatRunOutcome.Success -> {
                 val output = result.output
-                if (tab == "file") session.fileResult = output else session.text = output
                 session.error = ""
                 session.notice = container.t("reformat.formatted")
                 container.toastSuccess(container.t("reformat.formatted"))
@@ -433,34 +450,47 @@ private fun messageFor(container: AppContainer, error: Throwable): String {
     return container.t(message.key, message.params)
 }
 
-private fun chooseSourceFile(container: AppContainer, session: ReformatSession) {
+private fun chooseSourceFile(container: AppContainer, session: ReformatSession, onChanged: () -> Unit) {
     val file = chooseFileWithExportDirectory(container, save = false, title = container.t("reformat.chooseFile")) ?: return
-    loadSourceFile(container, session, file)
+    loadSourceFile(container, session, file, onChanged)
 }
 
-private fun loadSourceFile(container: AppContainer, session: ReformatSession, file: File) {
-    when (val outcome = ReformatWiringPresentation.runReadSourceFile(file)) {
-        is ReformatWiringPresentation.ReadSourceOutcome.Success -> {
-            session.fileName = outcome.fileName
-            session.fileSource = outcome.content
-            session.fileResult = ""
-            outcome.inferredType?.let { session.type = it }
-            session.error = ""
-            session.notice = container.t("json.notice.imported")
-            container.toastSuccess(container.t("json.notice.imported"))
-        }
-        is ReformatWiringPresentation.ReadSourceOutcome.Failure -> {
-            val message = container.t(
-                "reformat.error.read",
-                mapOf("message" to (outcome.error.message ?: file.path)),
-            )
-            session.notice = message
-            notifyReformatFailure(container, session, message, outcome.error, io = true)
+private fun loadSourceFile(container: AppContainer, session: ReformatSession, file: File, onChanged: () -> Unit) {
+    session.invalidateFormat()
+    val request = session.beginFormat(requireInput = false) ?: return
+    session.notice = container.t("reformat.processing")
+    session.error = ""
+    onChanged()
+    container.scope.launch(Dispatchers.IO) {
+        val outcome = ReformatWiringPresentation.runReadSourceFile(file)
+        withContext(Dispatchers.Swing) {
+            if (!session.finishFormat(request, null)) return@withContext
+            when (outcome) {
+                is ReformatWiringPresentation.ReadSourceOutcome.Success -> {
+                    session.invalidateFormat(clearResult = true, allTabs = outcome.inferredType?.let { it != session.type } == true)
+                    session.fileName = outcome.fileName
+                    session.fileSource = outcome.content
+                    session.fileResult = ""
+                    outcome.inferredType?.let { session.type = it }
+                    session.error = ""
+                    session.notice = container.t("json.notice.imported")
+                    container.toastSuccess(container.t("json.notice.imported"))
+                }
+                is ReformatWiringPresentation.ReadSourceOutcome.Failure -> {
+                    val message = container.t(
+                        "reformat.error.read",
+                        mapOf("message" to (outcome.error.message ?: file.path)),
+                    )
+                    session.notice = message
+                    notifyReformatFailure(container, session, message, outcome.error, io = true)
+                }
+            }
+            onChanged()
         }
     }
 }
 
-private fun saveResult(container: AppContainer, session: ReformatSession) {
+private fun saveResult(container: AppContainer, session: ReformatSession, onChanged: () -> Unit) {
     val content = currentOutput(session)
     if (content.isEmpty()) {
         session.notice = container.t("reformat.nothingToSave")
@@ -472,20 +502,34 @@ private fun saveResult(container: AppContainer, session: ReformatSession) {
         title = container.t("reformat.save"),
         defaultFileName = ReformatWiringPresentation.defaultSaveFileName(session.fileName, session.type),
     ) ?: return
-    when (val outcome = ReformatWiringPresentation.runWriteResult(file, content)) {
-        ReformatWiringPresentation.WriteResultOutcome.Success -> {
-            session.error = ""
-            session.notice = container.t("reformat.saved")
-            persistToolsExportDirectory(container, file)
-            container.toastSuccess(container.t("reformat.saved"))
-        }
-        is ReformatWiringPresentation.WriteResultOutcome.Failure -> {
-            val message = container.t(
-                "reformat.error.write",
-                mapOf("message" to (outcome.error.message ?: file.path)),
-            )
-            session.notice = message
-            notifyReformatFailure(container, session, message, outcome.error, io = true)
+    // Export is explicit and independently bounded; it always writes a new path, never the source.
+    val requestTab = session.tab
+    container.scope.launch(Dispatchers.IO) {
+        val outcome = ReformatWiringPresentation.runWriteResult(file, content)
+        withContext(Dispatchers.Swing) {
+            val current = session.tab == requestTab && session.output() == content
+            if (!current) {
+                if (outcome is ReformatWiringPresentation.WriteResultOutcome.Success) container.toastSuccess(container.t("reformat.saved"))
+                else if (outcome is ReformatWiringPresentation.WriteResultOutcome.Failure) container.toastError(container.t("reformat.error.write", mapOf("message" to (outcome.error.message ?: file.name))))
+                return@withContext
+            }
+            when (outcome) {
+                ReformatWiringPresentation.WriteResultOutcome.Success -> {
+                    session.error = ""
+                    session.notice = container.t("reformat.saved")
+                    persistToolsExportDirectory(container, file)
+                    container.toastSuccess(container.t("reformat.saved"))
+                }
+                is ReformatWiringPresentation.WriteResultOutcome.Failure -> {
+                    val message = container.t(
+                        "reformat.error.write",
+                        mapOf("message" to (outcome.error.message ?: file.path)),
+                    )
+                    session.notice = message
+                    notifyReformatFailure(container, session, message, outcome.error, io = true)
+                }
+            }
+            onChanged()
         }
     }
 }

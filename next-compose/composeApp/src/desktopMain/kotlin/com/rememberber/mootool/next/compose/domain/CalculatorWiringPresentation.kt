@@ -13,10 +13,7 @@ object CalculatorWiringPresentation {
     fun canConvertField(value: String): Boolean = value.isNotBlank()
 
     fun convertBaseActionEnabled(value: String, fromRadix: Int, toRadix: Int): Boolean =
-        runCatching {
-            CalculatorEngine.convertBase(value, fromRadix, toRadix)
-            true
-        }.getOrDefault(false)
+        CalculatorEngine.canConvertBase(value, fromRadix, toRadix)
 
     fun canBinaryOp(first: String, second: String): Boolean = first.isNotBlank() && second.isNotBlank()
 

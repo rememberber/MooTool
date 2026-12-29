@@ -90,4 +90,11 @@ class CronEngineTest {
         assertTrue(line.contains("2026-07-20 09:00:00"))
         assertTrue(line.contains("+08:00"))
     }
+    @Test fun `jumps directly to a future year for frequent cron and rejects invalid step`() {
+        val next=CronEngine.nextRuns("* * * * * ? 2030","UTC",2,Instant.parse("2026-01-01T00:00:00Z"))
+        assertTrue(next.first().contains("2030-01-01 00:00:00"))
+        assertTrue(next[1].contains("2030-01-01 00:00:01"))
+        assertFailsWith<CronException>{CronEngine.nextRuns("0 * * * * ? */0","UTC",1,Instant.parse("2026-01-01T00:00:00Z"))}
+        assertFailsWith<CronException>{CronEngine.nextRuns("0 * * * * ? 2200","UTC",1,Instant.parse("2026-01-01T00:00:00Z"))}
+    }
 }

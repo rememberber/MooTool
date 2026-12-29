@@ -31,6 +31,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+import com.rememberber.mootool.next.compose.sessions.CalculatorSessionSnapshot
+import com.rememberber.mootool.next.compose.ui.components.IoTwoPaneRow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.Key
@@ -100,6 +107,7 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
         ) {
             MooPageTitle(container.t("calculator.title"))
             Spacer(Modifier.weight(1f))
+            if (session.busy) MooButton(container.t("common.cancel"),onClick={session.invalidate();refresh()})
             OverflowActionCluster(
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
@@ -119,12 +127,13 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                 }
             )
         }
-        Row(Modifier.weight(1f).fillMaxWidth()) {
+        IoTwoPaneRow(container,settings,ToolId.Calculator.id,360f,320f,0.55f,Modifier.weight(1f).fillMaxWidth(),left={
             Column(
-                modifier = Modifier.width(leftWidth.dp).widthIn(min = 360.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Panel(container.t("calculator.arithmetic")) {
+                    Text(container.t("calculator.precision"),color=colors.textMuted,fontSize=11.sp)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -135,7 +144,8 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                                     session,
                                     container.t("calculator.expression"),
                                     session.expression,
-                                    operation = { CalculatorWiringPresentation.runEvaluate(session.expression) },
+                                    operationId = "eval", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runEvaluate(snapshot.expression) },
                                 )
                                 refresh()
                                 true
@@ -146,17 +156,18 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                             session.expression,
                             {
                                 applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
+                                    session.invalidate()
                                     session.expression = it
                                 }
                                 refresh()
                             },
                             modifier = Modifier.weight(1f),
-                            placeholder = container.t("calculator.expression")
+                            placeholder = container.t("calculator.expression"), fieldModifier = Modifier.testTag("calculator-expression")
                         )
                         MooButton(
                             "=",
-                            prominent = true,
-                            enabled = CalculatorWiringPresentation.evaluateActionEnabled(session.expression),
+                            modifier = Modifier.testTag("calculator-evaluate"), prominent = true,
+                            enabled = !session.busy && CalculatorWiringPresentation.evaluateActionEnabled(session.expression),
                             p5Toolbar = true,
                             onClick = {
                             runCalc(
@@ -164,26 +175,28 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                                 session,
                                 container.t("calculator.expression"),
                                 session.expression,
-                                operation = { CalculatorWiringPresentation.runEvaluate(session.expression) },
+                                operationId = "eval", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runEvaluate(snapshot.expression) },
                             )
                             refresh()
                         })
                     }
                 }
                 Panel(container.t("calculator.base")) {
-                    LabeledField(container.t("calculator.hex"), session.hex) { session.hex = it; refresh() }
+                    LabeledField(container.t("calculator.hex"), session.hex) { session.invalidate(); session.hex = it; refresh() }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MooButton(
                             "HEX → DEC",
                             p5Toolbar = true,
-                            enabled = CalculatorWiringPresentation.convertBaseActionEnabled(session.hex, 16, 10),
+                            enabled = !session.busy && CalculatorWiringPresentation.convertBaseActionEnabled(session.hex, 16, 10),
                             onClick = {
                             runCalc(
                                 container,
                                 session,
                                 "HEX → DEC",
                                 session.hex,
-                                operation = { CalculatorWiringPresentation.runConvertBase(session.hex, 16, 10) },
+                                operationId = "hexToDec", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runConvertBase(snapshot.hex, 16, 10) },
                                 applyOutput = { session.decimal = it },
                             )
                             refresh()
@@ -191,32 +204,34 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                         MooButton(
                             "DEC → HEX",
                             p5Toolbar = true,
-                            enabled = CalculatorWiringPresentation.convertBaseActionEnabled(session.decimal, 10, 16),
+                            enabled = !session.busy && CalculatorWiringPresentation.convertBaseActionEnabled(session.decimal, 10, 16),
                             onClick = {
                             runCalc(
                                 container,
                                 session,
                                 "DEC → HEX",
                                 session.decimal,
-                                operation = { CalculatorWiringPresentation.runConvertBase(session.decimal, 10, 16) },
+                                operationId = "decToHex", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runConvertBase(snapshot.decimal, 10, 16) },
                                 applyOutput = { session.hex = it },
                             )
                             refresh()
                         })
                     }
-                    LabeledField(container.t("calculator.decimal"), session.decimal) { session.decimal = it; refresh() }
+                    LabeledField(container.t("calculator.decimal"), session.decimal) { session.invalidate(); session.decimal = it; refresh() }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MooButton(
                             "DEC → BIN",
                             p5Toolbar = true,
-                            enabled = CalculatorWiringPresentation.convertBaseActionEnabled(session.decimal, 10, 2),
+                            enabled = !session.busy && CalculatorWiringPresentation.convertBaseActionEnabled(session.decimal, 10, 2),
                             onClick = {
                             runCalc(
                                 container,
                                 session,
                                 "DEC → BIN",
                                 session.decimal,
-                                operation = { CalculatorWiringPresentation.runConvertBase(session.decimal, 10, 2) },
+                                operationId = "decToBin", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runConvertBase(snapshot.decimal, 10, 2) },
                                 applyOutput = { session.binary = it },
                             )
                             refresh()
@@ -224,20 +239,21 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                         MooButton(
                             "BIN → DEC",
                             p5Toolbar = true,
-                            enabled = CalculatorWiringPresentation.convertBaseActionEnabled(session.binary, 2, 10),
+                            enabled = !session.busy && CalculatorWiringPresentation.convertBaseActionEnabled(session.binary, 2, 10),
                             onClick = {
                             runCalc(
                                 container,
                                 session,
                                 "BIN → DEC",
                                 session.binary,
-                                operation = { CalculatorWiringPresentation.runConvertBase(session.binary, 2, 10) },
+                                operationId = "binToDec", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runConvertBase(snapshot.binary, 2, 10) },
                                 applyOutput = { session.decimal = it },
                             )
                             refresh()
                         })
                     }
-                    LabeledField(container.t("calculator.binary"), session.binary) { session.binary = it; refresh() }
+                    LabeledField(container.t("calculator.binary"), session.binary) { session.invalidate(); session.binary = it; refresh() }
                 }
                 OperationPanel(
                     title = container.t("calculator.gcd"),
@@ -245,8 +261,8 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                     secondLabel = container.t("calculator.second"),
                     first = session.gcdFirst,
                     second = session.gcdSecond,
-                    onFirst = { session.gcdFirst = it; refresh() },
-                    onSecond = { session.gcdSecond = it; refresh() },
+                    onFirst = { session.invalidate(); session.gcdFirst = it; refresh() },
+                    onSecond = { session.invalidate(); session.gcdSecond = it; refresh() },
                     action = container.t("calculator.calculateGcd"),
                     onAction = {
                         runCalc(
@@ -254,7 +270,8 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                             session,
                             container.t("calculator.gcd"),
                             "${session.gcdFirst}, ${session.gcdSecond}",
-                            operation = { CalculatorWiringPresentation.runGcd(session.gcdFirst, session.gcdSecond) },
+                            operationId = "gcd", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runGcd(snapshot.gcdFirst, snapshot.gcdSecond) },
                         )
                         refresh()
                     }
@@ -265,8 +282,8 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                     secondLabel = container.t("calculator.second"),
                     first = session.lcmFirst,
                     second = session.lcmSecond,
-                    onFirst = { session.lcmFirst = it; refresh() },
-                    onSecond = { session.lcmSecond = it; refresh() },
+                    onFirst = { session.invalidate(); session.lcmFirst = it; refresh() },
+                    onSecond = { session.invalidate(); session.lcmSecond = it; refresh() },
                     action = container.t("calculator.calculateLcm"),
                     onAction = {
                         runCalc(
@@ -274,7 +291,8 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                             session,
                             container.t("calculator.lcm"),
                             "${session.lcmFirst}, ${session.lcmSecond}",
-                            operation = { CalculatorWiringPresentation.runLcm(session.lcmFirst, session.lcmSecond) },
+                            operationId = "lcm", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runLcm(snapshot.lcmFirst, snapshot.lcmSecond) },
                         )
                         refresh()
                     }
@@ -285,8 +303,8 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                     secondLabel = container.t("calculator.m"),
                     first = session.permutationN,
                     second = session.permutationM,
-                    onFirst = { session.permutationN = it; refresh() },
-                    onSecond = { session.permutationM = it; refresh() },
+                    onFirst = { session.invalidate(); session.permutationN = it; refresh() },
+                    onSecond = { session.invalidate(); session.permutationM = it; refresh() },
                     action = "A(n,m)",
                     onAction = {
                         runCalc(
@@ -294,7 +312,8 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                             session,
                             container.t("calculator.permutation"),
                             "${session.permutationN}, ${session.permutationM}",
-                            operation = { CalculatorWiringPresentation.runPermutation(session.permutationN, session.permutationM) },
+                            operationId = "permutation", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runPermutation(snapshot.permutationN, snapshot.permutationM) },
                         )
                         refresh()
                     }
@@ -305,8 +324,8 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                     secondLabel = container.t("calculator.m"),
                     first = session.combinationN,
                     second = session.combinationM,
-                    onFirst = { session.combinationN = it; refresh() },
-                    onSecond = { session.combinationM = it; refresh() },
+                    onFirst = { session.invalidate(); session.combinationN = it; refresh() },
+                    onSecond = { session.invalidate(); session.combinationM = it; refresh() },
                     action = "C(n,m)",
                     onAction = {
                         runCalc(
@@ -314,18 +333,16 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                             session,
                             container.t("calculator.combination"),
                             "${session.combinationN}, ${session.combinationM}",
-                            operation = { CalculatorWiringPresentation.runCombination(session.combinationN, session.combinationM) },
+                            operationId = "combination", onChanged = { refresh() },
+                                operation = { snapshot -> CalculatorWiringPresentation.runCombination(snapshot.combinationN, snapshot.combinationM) },
                         )
                         refresh()
                     }
                 )
             }
-            VerticalPaneHandle(
-                onDelta = { container.setPaneSize(ToolId.Calculator.id, 0, leftWidth + it, 1) },
-                onReset = { container.setPaneSize(ToolId.Calculator.id, 0, defaultLeft, 1) }
-            )
+        },right={
             Column(
-                modifier = Modifier.weight(1f).widthIn(min = 320.dp).fillMaxHeight().background(colors.surfaceSubtle).padding(14.dp),
+                modifier = Modifier.fillMaxSize().background(colors.surfaceSubtle).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(container.t("common.result"), color = colors.textBody, fontSize = 12.sp)
@@ -336,7 +353,7 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                     fontFamily = FontFamily.Monospace,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().mooCalculatorResultRow()
+                    modifier = Modifier.fillMaxWidth().testTag("calculator-result").mooCalculatorResultRow()
                         .clip(RoundedCornerShape(6.dp))
                         .background(colors.workspace)
                         .border(1.dp, colors.borderControl, RoundedCornerShape(6.dp))
@@ -368,7 +385,7 @@ fun CalculatorScreen(container: AppContainer, detached: Boolean) {
                     }
                 }
             }
-        }
+        },stackWhenNarrow=true)
         Row(
             modifier = Modifier.fillMaxWidth().height(MooTheme.dimens.statusBar).mooStatusBarBackground().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -454,33 +471,36 @@ private fun OperationPanel(
 
 
 private fun runCalc(
-    container: AppContainer,
-    session: CalculatorSession,
-    summary: String,
-    input: String,
-    operation: () -> CalculatorWiringPresentation.TextOutcome,
+    container: AppContainer, session: CalculatorSession, summary: String, input: String,
+    operationId: String, onChanged: () -> Unit,
+    operation: (CalculatorSessionSnapshot) -> CalculatorWiringPresentation.TextOutcome,
     applyOutput: (String) -> Unit = { session.result = it },
 ) {
-    when (val outcome = operation()) {
-        is CalculatorWiringPresentation.TextOutcome.Success -> {
-            applyOutput(outcome.value)
-            session.error = ""
-            session.notice = summary
-            container.toastSuccess(summary)
-            session.log = listOf("$summary: $input = ${outcome.value}") + session.log.take(11)
-            container.history.save(
-                ToolId.Calculator.id,
-                summary,
-                summary,
-                input,
-                outcome.value,
-                CalculatorHistoryMetadata.encode(),
-            )
-        }
-        is CalculatorWiringPresentation.TextOutcome.Failure -> {
-            session.notice = ""
-            val message = messageFor(container, outcome.error)
-            notifyCalculatorFailure(container, session, message, outcome.error)
+    val request = session.begin() ?: return
+    session.error = ""
+    session.notice = container.t("common.processing")
+    onChanged()
+    container.scope.launch {
+        val result = operation(request.snapshot)
+        withContext(Dispatchers.Swing) {
+            if (!session.finish(request)) return@withContext
+            when (result) {
+                is CalculatorWiringPresentation.TextOutcome.Success -> {
+                    applyOutput(result.value)
+                    session.result = result.value
+                    session.error = ""
+                    session.notice = summary
+                    container.toastSuccess(summary)
+                    val line = "$summary: $input = ${result.value}"
+                    session.log = listOf(if (line.length > 1024) line.take(1024) + "…" else line) + session.log.take(11)
+                    container.history.save(ToolId.Calculator.id, summary, summary, input, result.value, CalculatorHistoryMetadata.encode(operationId))
+                }
+                is CalculatorWiringPresentation.TextOutcome.Failure -> {
+                    session.notice = ""
+                    notifyCalculatorFailure(container, session, messageFor(container, result.error), result.error)
+                }
+            }
+            onChanged()
         }
     }
 }
