@@ -24,8 +24,13 @@ report = []
 
 
 def run(args, timeout=60, **kwargs):
-    result = subprocess.run([str(a) for a in args], check=True, text=True,
+    result = subprocess.run([str(a) for a in args], check=False, text=True,
                             capture_output=True, timeout=timeout, **kwargs)
+    if result.returncode:
+        # Keep exact subordinate diagnostics visible on hosted CI.
+        print(result.stdout, end="", flush=True)
+        print(result.stderr, end="", flush=True)
+        result.check_returncode()
     if result.stdout.strip():
         report.append(result.stdout.strip())
     return result.stdout

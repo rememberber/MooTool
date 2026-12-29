@@ -90,7 +90,12 @@ require(re.fullmatch(r'\d+\.\d+\.\d+',state['version']) and re.fullmatch(r'[a-f0
 require(f'exact: "{state["version"]}"' in (ROOT/'Package.swift').read_text(), 'Yams dependency pin differs from manifest')
 if args.app:
     app_resources=args.app/'Contents/Resources'
-    installed=app_resources/'MooToolNextNative_MooToolNextCore.bundle/Contents/Resources'
+    # SwiftPM's native and Xcode build systems may emit different bundle layouts.
+    # Search only the exact sealed core bundle, require each resource once and
+    # compare every byte, regardless of whether resources live directly in the
+    # bundle or under Contents/Resources. No fallback to the source tree.
+    installed=app_resources/'MooToolNextNative_MooToolNextCore.bundle'
+    require(installed.is_dir() and not installed.is_symlink(), 'Missing genuine sealed SwiftPM core bundle')
     for name, source in source_files.items():
         require(digest(file_by_name(installed,name))==digest(source),f'Packaged resource differs: {name}')
     checkout=ROOT/'.build/checkouts/Yams'
@@ -98,5 +103,5 @@ if args.app:
     require(revision==state['revision'],'Yams checkout revision differs')
     for name,source in [('Yams-LICENSE.txt',checkout/'LICENSE'),('MooTool-LICENSE.txt',ROOT/'LICENSE.txt')]:
         require(digest(file_by_name(app_resources,name))==digest(source),f'Packaged license differs: {name}')
-    require(not (installed/'sm-crypto-LICENSE.txt').exists() and not (installed/'jsbn-LICENSE.txt').exists(),'Obsolete SM2 runtime notices still packaged')
+    require(not any(installed.rglob('sm-crypto-LICENSE.txt')) and not any(installed.rglob('jsbn-LICENSE.txt')),'Obsolete SM2 runtime notices still packaged')
 print(f'PASS: {len(parser_packages)+len(formatter["packages"])+len(crypto["packages"])} npm runtime versions, Yams {state["version"]}, {len(bundles)} vendored hashes, {len(notices)} scoped dependency notices'+(' and exact packaged resource copies' if args.app else ''))
