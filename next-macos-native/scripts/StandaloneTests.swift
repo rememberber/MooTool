@@ -25,8 +25,8 @@ func XCTAssertNotEqual<T: Equatable>(_ lhs: @autoclosure () throws -> T, _ rhs: 
 func XCTAssertNil<T>(_ value: @autoclosure () throws -> T?, file: StaticString = #filePath, line: UInt = #line) {
     do { if try value() != nil { XCTFail("Expected nil", file: file, line: line) } } catch { XCTFail("\(error)", file: file, line: line) }
 }
-func XCTAssertNotNil<T>(_ value: @autoclosure () throws -> T?, file: StaticString = #filePath, line: UInt = #line) {
-    do { if try value() == nil { XCTFail("Expected non-nil", file: file, line: line) } }
+func XCTAssertNotNil<T>(_ value: @autoclosure () throws -> T?, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
+    do { if try value() == nil { XCTFail(message.isEmpty ? "Expected non-nil" : message, file: file, line: line) } }
     catch { XCTFail("\(error)", file: file, line: line) }
 }
 func XCTUnwrap<T>(_ value: @autoclosure () throws -> T?, file: StaticString = #filePath, line: UInt = #line) throws -> T {
@@ -35,6 +35,9 @@ func XCTUnwrap<T>(_ value: @autoclosure () throws -> T?, file: StaticString = #f
         throw NSError(domain: "StandaloneTests.XCTUnwrap", code: 1)
     }
     return result
+}
+func XCTAssertGreaterThan<T:Comparable>(_ lhs:@autoclosure () throws -> T,_ rhs:@autoclosure () throws -> T,_ message:String="",file:StaticString=#filePath,line:UInt=#line){
+    do{if try !(lhs()>rhs()){XCTFail(message.isEmpty ? "Expected greater than":message,file:file,line:line)}}catch{XCTFail("\(error)",file:file,line:line)}
 }
 func XCTAssertGreaterThanOrEqual<T:Comparable>(_ lhs:@autoclosure () throws -> T,_ rhs:@autoclosure () throws -> T,_ message:String="",file:StaticString=#filePath,line:UInt=#line){
     do{if try lhs()<rhs(){XCTFail(message.isEmpty ? "Expected greater than or equal":message,file:file,line:line)}}catch{XCTFail("\(error)",file:file,line:line)}
@@ -66,6 +69,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
             ("Native JSON formatting", suite.testJSONNativeFormattingOrderAndDuplicateKeys),
             ("Native JSONPath", suite.testJSONNativePathsMatchElectronQueries),
             ("Native JSON conversions", suite.testJSONNativeXMLAndJavaConversions),
+            ("Native XML large malformed input", suite.testXMLValidationRejectsLargeMalformedLocalInput),
             ("Native JSON escape and swap", suite.testJSONNativeEscapesAndKeyValueSwap),
             ("Native JSON find and replace", suite.testJSONNativeFindReplaceUnicodeAndFlags),
             ("Native JSON options", suite.testJSONNativeOptionsLegacyAndBackup),
@@ -95,6 +99,8 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ messag
             ("Digest vectors", suite.testKnownDigests),
             ("RSA crypto", suite.testRSACryptoRoundTrip),
             ("SM2 crypto", suite.testSM2ElectronFixtures),
+            ("SM2 native entropy and fail-closed", suite.testSM2EntropyIsNativeAndFailureIsClosed),
+            ("SM2 malformed and tampered data", suite.testSM2RejectsMalformedAndTamperedData),
             ("Legacy symmetric fixtures", suite.testLegacySymmetricElectronFixtures),
             ("SM4 standard block and malformed ciphertext", suite.testSM4StandardBlockAndMalformedCiphertext),
             ("Authenticated encryption", suite.testAESGCMAuthenticatedRoundTrip),

@@ -1,10 +1,10 @@
 # MooTool Next macOS Native
 
-`next-macos-native` 是独立的 macOS 产品线，使用 SwiftUI、AppKit 和系统框架实现。它沿用 `next` Electron 版的 26 个工具入口、分组导航和编辑工作区，并采用系统侧边栏、统一工具栏、原生菜单、深浅色和独立工具窗口。
+`next-macos-native` 是独立的 macOS 产品线，使用 SwiftUI、AppKit 和系统框架实现。它保留 26 个原生工具入口和各工具的数据语义，使用系统侧边栏、统一工具栏、原生菜单、深浅色、独立工具窗口及 macOS 原生工作流，不要求与 Electron 版布局一致。
 
 已公开版本为 **0.8.0**（首个公开预发布版）：文本对比改为与 Electron 对应的双编辑器工作区，支持字符与行高亮、统一补丁、忽略空白、差异导航、同步滚动、交换、复制和历史恢复；窄窗口采用两行工具栏。详见 [文本对比工作区与边界](docs/text-diff-workspace.md)。0.7.0 的文本 / 文件格式化工作区继续保留；设置支持从 Electron 合并工作台与 SQLite/磁盘迁移；**界面语言**（简中 / 英语 / 日语）覆盖侧栏、工作台与多数工具主操作；可选菜单栏托盘提供取色/截图等快捷入口。验收记录见 [verification-0.8.0.md](docs/verification-0.8.0.md)；从 Electron/Java 合并数据见 [数据迁移说明](docs/data-migration.md)；其余工具见 [功能对齐清单](docs/parity.md)。
 
-[GitHub 预发布版 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) 提供 Universal DMG（ad-hoc 签名，未经 Apple 公证）。安装包不会覆盖 `MooTool.app` 或 `MooTool Next Electron.app`。
+[GitHub 预发布版 0.8.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v0.8.0) 提供 Universal DMG（ad-hoc 签名，未经 Apple 公证）。安装包不会覆盖 `MooTool.app` 或 `MooTool Next Electron.app`。历史预发布的 SM2 随机数实现不适用于正式密钥生成，请使用其他已验证方案，直至新版正式发布。
 
 **原生体验重构方向（2026-12-28）**：0.8.0 仍是历史预发布版，本次独立重构以 macOS 26/27 原生应用的交互为基准，保留功能语义和数据，取消照搬 Electron 布局的约束。详见 [完整方案与路线图](docs/NATIVE-REDESIGN-ROADMAP.md) · [阶段进度](docs/NATIVE-REDESIGN-PROGRESS.md) · [开发约定](AGENTS.md)。
 
@@ -194,3 +194,9 @@ python3 scripts/verify-package.py # 构建 Universal DMG 后校验签名、资�
 真实独立合成信任双版本重启、候选首次绘制确认、失败回滚与七日退休门禁已通过。原始资料与失败证据保留；无法确认状态可查看本地恢复路径。新装自动检查和静默下载默认开启，但生产信任根仍为空，不访问真实更新源、不创建正式发行。
 
 [阶段说明](release-notes/0.14.0.md) · [验收证据](docs/verification-0.14.0.md)
+
+## 0.99.0 源码候选：Native P7 验收
+
+新版采用 26 工具 × 三语 × 深浅色 × 三种窗口宽度的真实原生布局检查，完善长文档编辑与无障碍标签、SM2 系统安全随机数和 XML 依赖安全修复。历史 0.8.0 暂不建议生成正式 SM2 密钥；0.99.0 不公开分发，生产签名根仍未启用。
+
+[候选说明](release-notes/0.99.0.md) · [验收报告](docs/verification-0.99.0.md)

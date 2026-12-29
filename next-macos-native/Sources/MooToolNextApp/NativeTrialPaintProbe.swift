@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A genuine AppKit drawing callback inside the candidate's real Workbench.
 /// A nonzero ordered, non-minimized window is required; a constructed or hidden view is not
-/// sufficient. This view is instantiated exclusively during the locked trial.
+/// sufficient. This view is used only for the locked trial and isolated startup benchmark.
 struct NativeTrialPaintProbe: NSViewRepresentable {
     let onPaint: () -> Void
     func makeNSView(context: Context) -> Probe {

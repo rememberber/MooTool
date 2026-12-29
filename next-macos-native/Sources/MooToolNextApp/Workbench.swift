@@ -42,7 +42,7 @@ struct Workbench: View {
                     Group {
                         if store.hideNavigationTitles { navigationLabel(libraryTitle,symbol:"square.grid.2x2",selected:libraryOpen).labelStyle(.iconOnly) }
                         else { navigationLabel(libraryTitle,symbol:"square.grid.2x2",selected:libraryOpen) }
-                    }.tag(NativeNavigation.libraryRoute).help(libraryTitle)
+                    }.tag(NativeNavigation.libraryRoute).help(libraryTitle).accessibilityLabel(libraryTitle)
                 }
                 if !favorites.isEmpty {
                     Section(loc("workbench.pinned")) {
@@ -70,6 +70,7 @@ struct Workbench: View {
                     Button { store.hideNavigationTitles.toggle(); store.scheduleSave() } label: {
                         Image(systemName:store.hideNavigationTitles ? "sidebar.left":"sidebar.right")
                     }.buttonStyle(.borderless).help(loc(store.hideNavigationTitles ? "workbench.sidebar.expand":"workbench.sidebar.iconsOnly"))
+                        .accessibilityLabel(loc(store.hideNavigationTitles ? "workbench.sidebar.expand":"workbench.sidebar.iconsOnly"))
                     SettingsLink { Label(loc("workbench.settingsHelp"),systemImage:"gearshape") }
                         .labelStyle(.iconOnly).buttonStyle(.borderless).help(loc("workbench.settingsHelp"))
                 }.padding(.horizontal,12).padding(.vertical,8)
@@ -86,6 +87,7 @@ struct Workbench: View {
                     ToolRouter(id:store.selected).navigationTitle(Catalog.localizedTool(store.selected,language:language).title)
                 }
             }
+            .jsonAcceptanceControl("release.route." + (libraryOpen ? "library" : store.selected))
             .toolbar {
                 ToolbarItem {
                     Button { store.searchPresented=true } label: {
@@ -137,7 +139,7 @@ struct Workbench: View {
         Label {
             Text(name)
         } icon: {
-            if selected { Image(systemName:symbol).symbolRenderingMode(.monochrome).foregroundStyle(.primary) }
+            if selected { Image(systemName:symbol).symbolRenderingMode(.monochrome).foregroundStyle(Color(nsColor: .labelColor)) }
             else { Image(systemName:symbol).foregroundStyle(.tint) }
         }
     }
@@ -148,7 +150,7 @@ struct Workbench: View {
             if store.hideNavigationTitles { navigationLabel(name,symbol:tool.symbol,selected: !libraryOpen && store.selected==id).labelStyle(.iconOnly) }
             else { navigationLabel(name,symbol:tool.symbol,selected:!libraryOpen && store.selected==id) }
         }
-        .tag(id).help(name)
+        .tag(id).help(name).accessibilityLabel(name)
         .contextMenu {
             if id != "mootool" {
                 Button(loc(store.pinned.contains(id) ? "workbench.pinRemove":"workbench.pinAdd")) { store.togglePin(id) }

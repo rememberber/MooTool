@@ -443,6 +443,13 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try jsonOperation("query", input) { $0.path = "/bad~2pointer" })
         XCTAssertThrowsError(try jsonOperation("query", input) { $0.path = "$.store.books[?(@.constructor.constructor('return process')())]" })
     }
+    func testXMLValidationRejectsLargeMalformedLocalInput() throws {
+        let invalid = "<note " + String(repeating:" attribute",count:8192) + " broken='"
+        XCTAssertThrowsError(try jsonOperation("xmlToJson",invalid))
+        XCTAssertThrowsError(try jsonOperation("xmlToJson","<note>"+String(repeating:"<item>",count:8000)))
+        let value=try jsonOperation("xmlToJson","<note id=\"12\"><title>safe &amp; local</title></note>").value!
+        XCTAssertTrue(value.contains("safe & local"))
+    }
     func testJSONNativeXMLAndJavaConversions() throws {
         let xml = try jsonOperation("jsonToXml", #"{"name":"MooTool & <native>","enabled":true}"#).value!
         XCTAssertTrue(xml.contains("<name>MooTool &amp; &lt;native&gt;</name>"))
@@ -715,6 +722,43 @@ final class CoreTests: XCTestCase {
         let pair = try CryptoServices.sm2GenerateKeyPair()
         let encrypted = try CryptoServices.sm2Encrypt("moo", publicKeyBase64: pair.publicKey)
         XCTAssertEqual(try CryptoServices.sm2Decrypt(encrypted, privateKeyBase64: pair.privateKey), "moo")
+    }
+    func testSM2EntropyIsNativeAndFailureIsClosed() throws {
+        XCTAssertThrowsError(try SM2JSCrypto.generateKeyPair(language:.enUS,random:{_ in nil}))
+        var refuse=false
+        var requests:[Int]=[]
+        let (context,sm2)=try SM2JSCrypto.runtime(language:.enUS,random:{ count in
+            requests.append(count)
+            return refuse ? nil : SM2JSCrypto.systemRandom(count)
+        })
+        let initialized=requests.count
+        let first=sm2.invokeMethod("generateKeyPairHex",withArguments:[])
+        XCTAssertNotNil(first?.toDictionary())
+        XCTAssertNil(context.exception)
+        XCTAssertGreaterThan(requests.count,initialized,"every key generation must make a fresh native entropy request")
+        refuse=true
+        _=sm2.invokeMethod("generateKeyPairHex",withArguments:[])
+        XCTAssertNotNil(context.exception,"failure after successful initialization must not fall back to a cached PRNG")
+    }
+    func testSM2RejectsMalformedAndTamperedData() throws {
+        let pair=try CryptoServices.sm2GenerateKeyPair(), second=try CryptoServices.sm2GenerateKeyPair()
+        XCTAssertNotEqual(pair.privateKey,second.privateKey)
+        let plain="合成 sample"
+        let a=try CryptoServices.sm2Encrypt(plain,publicKeyBase64:pair.publicKey)
+        let b=try CryptoServices.sm2Encrypt(plain,publicKeyBase64:pair.publicKey)
+        XCTAssertNotEqual(a,b)
+        XCTAssertEqual(try CryptoServices.sm2Decrypt(a,privateKeyBase64:pair.privateKey),plain)
+        var altered=Data(base64Encoded:a)!;altered[altered.startIndex+64] ^= 1
+        XCTAssertThrowsError(try CryptoServices.sm2Decrypt(altered.base64EncodedString(),privateKeyBase64:pair.privateKey))
+        XCTAssertThrowsError(try CryptoServices.sm2Decrypt(a,privateKeyBase64:second.privateKey))
+        XCTAssertThrowsError(try CryptoServices.sm2Encrypt(plain,publicKeyBase64:"AA=="))
+        XCTAssertThrowsError(try CryptoServices.sm2Sign(plain,privateKeyBase64:Data(repeating:0,count:32).base64EncodedString()))
+        let sig=try CryptoServices.sm2Sign(plain,privateKeyBase64:pair.privateKey)
+        XCTAssertTrue(try SM2JSCrypto.verify(content:plain,signatureBase64:sig,publicKeyBase64:pair.publicKey))
+        XCTAssertFalse(try SM2JSCrypto.verify(content:plain+" changed",signatureBase64:sig,publicKeyBase64:pair.publicKey))
+        XCTAssertFalse(try SM2JSCrypto.verify(content:plain,signatureBase64:sig,publicKeyBase64:"AA=="))
+        var der=Data(base64Encoded:sig)!;der.append(0)
+        XCTAssertFalse(try SM2JSCrypto.verify(content:plain,signatureBase64:der.base64EncodedString(),publicKeyBase64:pair.publicKey))
     }
     func testLegacySymmetricElectronFixtures() throws {
         let plain = "MooTool 加密"

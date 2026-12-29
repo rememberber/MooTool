@@ -16,6 +16,11 @@ struct MooToolNextApp: App {
                 if store.preparingUpdate { NativeRestartPreparingView(language:language) }
                 else if store.persistenceBlocked || store.restoringWorkspace {WorkspaceUnavailableView(language:language,restoring:store.restoringWorkspace,retained:store.retainedRestoredOriginal,updateRecovery:store.updateRecoveryReports)}
                 else if store.trialMode { Workbench().disabled(true).allowsHitTesting(false).overlay(alignment:.bottom) { NativeTrialPaintProbe { delegate.trialPainted(store: store) }.frame(width: 3,height: 3).padding(6) }.overlay(alignment:.top) { Text(language == .zhCN ? "正在验证更新，原资料保留" : language == .jaJP ? "更新を検証中・元データを保持" : "Verifying update · original data retained").font(.caption).padding(8).background(.regularMaterial,in:Capsule()).padding(8).allowsHitTesting(false) } }
+                else if CommandLine.arguments.contains("--benchmark-startup") {
+                    Workbench().overlay(alignment:.bottom) {
+                        NativeTrialPaintProbe { delegate.benchmarkPainted(store:store) }.frame(width:3,height:3).padding(6).allowsHitTesting(false)
+                    }
+                }
                 else {Workbench()}
             }.environment(store).environment(\.appLanguage, language).environment(\.locale, language.locale).preferredColorScheme(scheme)
                 .background(MainWindowAccessor { delegate.attachMainWindow($0) })
@@ -118,16 +123,36 @@ private struct WorkspaceUnavailableView:View {
     var isQuitting = false
     private let menuTray = MenuBarTray()
     private var trialWatch: Task<Void,Never>?
+    private var benchmarkReported = false
+    func benchmarkPainted(store:AppStore) {
+        guard CommandLine.arguments.contains("--benchmark-startup"),
+              ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] != nil,
+              !store.persistenceBlocked,!store.trialMode,!benchmarkReported else{return}
+        benchmarkReported=true
+        print("NATIVE_FIRST_PAINT");fflush(stdout)
+        Task{@MainActor in
+            try? await Task.sleep(for:.seconds(5))
+            if let suite=Product.preferenceSuiteName(){nativeDefaults.removePersistentDomain(forName:suite)}
+            exit(0)
+        }
+    }
     func attachStore(_ store: AppStore) {
         self.store = store
-        if !store.persistenceBlocked && !store.trialMode && !CommandLine.arguments.contains(where:{$0.hasPrefix("--verify-")}){menuTray.attach(store:store)}
+        if !store.persistenceBlocked && !store.trialMode && !CommandLine.arguments.contains(where:{$0.hasPrefix("--verify-") || $0=="--benchmark-startup" || $0=="--release-matrix"}){menuTray.attach(store:store)}
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if nativeTrialContext != nil { NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps:true); return }
-        let verifying=["--verify-bundle","--verify-lease-conflict","--verify-lease-available","--verify-restore-workspace","--verify-restore-reopened"].contains{CommandLine.arguments.contains($0)}
+        let verifying=["--verify-bundle","--verify-lease-conflict","--verify-lease-available","--verify-restore-workspace","--verify-restore-reopened","--benchmark-startup","--release-matrix"].contains{CommandLine.arguments.contains($0)}
         NSApp.setActivationPolicy(verifying ? .accessory : .regular)
         if let url = AppResources.bundle.url(forResource: "AppIcon", withExtension: "icns") { NSApp.applicationIconImage = NSImage(contentsOf: url) }
         if !verifying{NSApp.activate(ignoringOtherApps: true)}
+        if CommandLine.arguments.contains("--benchmark-startup"){
+            Task{@MainActor in
+                try? await Task.sleep(for:.seconds(12))
+                if !benchmarkReported{fputs("Benchmark did not paint an ordered window.\n",stderr);exit(2)}
+            }
+            return
+        }
         if ["--verify-lease-conflict","--verify-lease-available","--verify-restore-workspace","--verify-restore-reopened"].contains(where:{CommandLine.arguments.contains($0)}){
             Task{@MainActor in
                 do{
@@ -209,6 +234,12 @@ private struct WorkspaceUnavailableView:View {
                     let pdf=try NativePDFAcceptance.fixture("bundle")
                     let compressed=try await PDFWorker.compress(pdf,request:.init(profile:.screenJPEG))
                     guard compressed.data.count<pdf.count,PDFDocument(data:compressed.data)?.page(at:0)?.string==PDFDocument(data:pdf)?.page(at:0)?.string else{throw ToolError("Bundled PDF worker failed preservation.")}
+                    let sm2=try CryptoServices.sm2GenerateKeyPair(language:.enUS)
+                    let sm2Cipher=try CryptoServices.sm2Encrypt("isolated synthetic native",publicKeyBase64:sm2.publicKey,language:.enUS)
+                    guard try CryptoServices.sm2Decrypt(sm2Cipher,privateKeyBase64:sm2.privateKey,language:.enUS)=="isolated synthetic native" else{throw ToolError("Bundled SM2 failed round trip.")}
+                    let sm2Signature=try CryptoServices.sm2Sign("isolated synthetic native",privateKeyBase64:sm2.privateKey,language:.enUS)
+                    guard try CryptoServices.sm2Verify("isolated synthetic native",signatureBase64:sm2Signature,publicKeyBase64:sm2.publicKey,language:.enUS)==AppLocalization.string("crypto.verify.pass", language:.enUS) else{throw ToolError("Bundled SM2 signature failed.")}
+                    print("PASS: native SM2 secure random and verified signature")
                     print("PASS: standalone bundle identity, embedded resources, JSON helper, four formatters, text diff, note quick replacement, attachment backup/restore and image decoding; actual Vision OCR, QR and PDF compression helper"); exit(0)
                 } catch { fputs("Installed bundle verification failed: \(error)\n", stderr); exit(1) }
             }

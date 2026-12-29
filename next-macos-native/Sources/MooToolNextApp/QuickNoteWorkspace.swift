@@ -211,7 +211,8 @@ struct QuickNoteWorkspace: View {
                 CodeEditor(text: $draft.input, persistence: store.editorPersistence("quickNote"), bridge: editor,
                            softWrap: options.lineWrap, fontName: options.fontName, pointSize: options.fontSize,
                            lineHeightMultiple: 1.65 * options.lineSpacing, language: options.syntax,
-                           imageTransfer: { sources, selection in attachments.enqueue(sources, selection: selection, store: store, draft: draft, editor: editor) })
+                           imageTransfer: { sources, selection in attachments.enqueue(sources, selection: selection, store: store, draft: draft, editor: editor) },
+                           editorAccessibilityLabel: Catalog.localizedTool("quickNote", language: language).title)
             } preview: {
                 Group {
                     if options.syntax == .markdown { MarkdownPreview(text: draft.input, fontName: options.fontName, pointSize: options.fontSize) }

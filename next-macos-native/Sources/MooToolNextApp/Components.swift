@@ -13,7 +13,7 @@ let nativeTrialContext: NativeUpdateTrialContext? = {
 let nativeWorkspaceDirectory: URL = {
     if let trial = nativeTrialContext { return trial.profile }
     let arguments = CommandLine.arguments
-    let verification = ["--smoke-test", "--verify-workspace", "--verify-bundle", "--verify-lease-conflict", "--verify-lease-available", "--verify-restore-workspace", "--verify-restore-reopened"].contains { arguments.contains($0) }
+    let verification = ["--smoke-test", "--benchmark-startup", "--verify-workspace", "--verify-bundle", "--verify-lease-conflict", "--verify-lease-available", "--verify-restore-workspace", "--verify-restore-reopened"].contains { arguments.contains($0) }
     guard let path = ProcessInfo.processInfo.environment["MOOTOOL_NATIVE_TEST_DATA"] else {
         if verification { fputs("Verification requires an isolated MOOTOOL_NATIVE_TEST_DATA directory.\n", stderr); exit(2) }
         return Product.dataDirectory
@@ -91,6 +91,8 @@ struct CodeEditor: NSViewRepresentable {
     var language: NoteSyntax?
     var imageTransfer: (([NoteImageSource], NSRange) -> Void)?
     var diffHighlights: [EditorHighlight]?
+    var editorAccessibilityLabel: String?
+    @Environment(\.appLanguage) private var appLanguage
     @Environment(\.isEnabled) private var isEnabled
     @AppStorage("editorSize", store: nativeDefaults) private var fontSize = 13.0
     @AppStorage("wrapLines", store: nativeDefaults) private var wrapLines = true
@@ -125,6 +127,10 @@ struct CodeEditor: NSViewRepresentable {
         coordinator.updating = true
         defer { coordinator.updating = false }
         view.isEditable = editable && isEnabled; view.isSelectable = true
+        let fallback = editable
+            ? (appLanguage == .zhCN ? "文本编辑器" : appLanguage == .jaJP ? "テキストエディタ" : "Text editor")
+            : (appLanguage == .zhCN ? "只读文本" : appLanguage == .jaJP ? "読み取り専用テキスト" : "Read-only text")
+        view.setAccessibilityLabel(editorAccessibilityLabel ?? fallback)
         if let note=view as? NoteTextView,note.composingText {
             if !identityChanged && coordinator.initialized {return}
             note.unmarkText()
@@ -135,16 +141,26 @@ struct CodeEditor: NSViewRepresentable {
             if imageTransfer != nil { note.registerForDraggedTypes([.fileURL, .png, .tiff]) }
         }
         let size = pointSize ?? fontSize
-        view.font = fontName.map { NativeNoteStyle.font($0, size: size) } ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+        let desiredFont = fontName.map { NativeNoteStyle.font($0, size: size) } ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+        let fontChanged = view.font != desiredFont
+        if fontChanged { view.font = desiredFont }
         let paragraph = NSMutableParagraphStyle()
         if let lineHeightMultiple { paragraph.minimumLineHeight = size * lineHeightMultiple; paragraph.maximumLineHeight = size * lineHeightMultiple }
-        view.defaultParagraphStyle = paragraph
-        view.typingAttributes = [.font: view.font!, .foregroundColor: NSColor.textColor, .paragraphStyle: paragraph]
+        let paragraphChanged = view.defaultParagraphStyle != paragraph
+        if paragraphChanged { view.defaultParagraphStyle = paragraph }
+        if fontChanged || paragraphChanged || identityChanged || !coordinator.initialized {
+            view.typingAttributes = [.font: desiredFont, .foregroundColor: NSColor.textColor, .paragraphStyle: paragraph]
+        }
         let wraps = softWrap ?? wrapLines
-        view.isHorizontallyResizable = !wraps; scroll.hasHorizontalScroller = !wraps
-        view.textContainer?.widthTracksTextView = wraps
-        view.textContainer?.containerSize = NSSize(width: wraps ? max(1, scroll.contentSize.width - 28) : CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        if view.string != text {
+        if view.isHorizontallyResizable == wraps { view.isHorizontallyResizable = !wraps }
+        if scroll.hasHorizontalScroller == wraps { scroll.hasHorizontalScroller = !wraps }
+        if let container = view.textContainer {
+            if container.widthTracksTextView != wraps { container.widthTracksTextView = wraps }
+            let next = NSSize(width: wraps ? max(1, scroll.contentSize.width - 28) : CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            if container.containerSize != next { container.containerSize = next }
+        }
+        let replacedText = view.string != text
+        if replacedText {
             if bridge != nil { view.undoManager?.removeAllActions() }
             let selection = view.selectedRanges
             view.string = text
@@ -155,9 +171,16 @@ struct CodeEditor: NSViewRepresentable {
             view.undoManager?.removeAllActions()
             if let persistence { coordinator.restore(persistence, in: scroll) }
         }
-        coordinator.highlight(view)
-        coordinator.applyDiffHighlights(view)
-        if let storage = view.textStorage { storage.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: storage.length)) }
+        // SwiftUI may update the representable for selection/scroll, toolbar or
+        // unrelated draft changes. Reapplying whole-document attributes would
+        // invalidate TextKit layout each time, especially on long notes.
+        coordinator.highlight(view, force: fontChanged || identityChanged || replacedText)
+        coordinator.applyDiffHighlights(view, force: replacedText || identityChanged)
+        if let storage = view.textStorage,
+           paragraphChanged || identityChanged || replacedText || coordinator.lastParagraphText != view.string {
+            storage.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: storage.length))
+            coordinator.lastParagraphText = view.string
+        }
     }
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
         if let view = scroll.documentView as? NSTextView { coordinator.record(view) }
@@ -171,6 +194,12 @@ struct CodeEditor: NSViewRepresentable {
         private var lastReported: EditorViewState?
         private var generation = 0
         private var restoring = false
+        private var lastHighlightedText: String?
+        private var lastSyntax: NoteSyntax?
+        private var lastSyntaxEnabled = false
+        var lastParagraphText: String?
+        private var lastDiffText: String?
+        private var lastDiffHighlights: [EditorHighlight] = []
         init(_ parent: CodeEditor) { self.parent = parent }
         func observe(_ scroll: NSScrollView) {
             scroll.contentView.postsBoundsChangedNotifications = true
@@ -186,7 +215,14 @@ struct CodeEditor: NSViewRepresentable {
                       let view = scroll.documentView as? NSTextView else { return }
                 self.updating = true
                 let state = context.state.clamped(toUTF16Length: (view.string as NSString).length)
-                if let container = view.textContainer { view.layoutManager?.ensureLayout(for: container) }
+                // An untouched document starts at the top. Do not eagerly lay
+                // out twenty thousand lines before the first visible frame.
+                // Retain contiguous layout for exact pixel scroll restoration.
+                // Noncontiguous TextKit estimates the unseen portion's height
+                // and made persisted large-document offsets drift.
+                if let container = view.textContainer, state.scrollX > 0 || state.scrollY > 0 {
+                    view.layoutManager?.ensureLayout(for:container)
+                }
                 view.setSelectedRange(NSRange(location: state.location, length: state.length))
                 var bounds = scroll.contentView.bounds; bounds.origin = NSPoint(x: state.scrollX, y: state.scrollY)
                 scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(bounds).origin)
@@ -231,16 +267,25 @@ struct CodeEditor: NSViewRepresentable {
             if parent.text != view.string {parent.text=view.string}
             highlight(view);applyDiffHighlights(view);record(view,force:true)
         }
-        func applyDiffHighlights(_ view: NSTextView) {
-            guard let highlights = parent.diffHighlights, let layout = view.layoutManager else { return }
+        func applyDiffHighlights(_ view: NSTextView, force:Bool=false) {
+            guard let layout = view.layoutManager else { return }
+            let highlights = parent.diffHighlights ?? []
+            let sameHighlights = lastDiffHighlights.count == highlights.count &&
+                zip(lastDiffHighlights, highlights).allSatisfy { $0.range == $1.range && $0.color == $1.color }
+            if sameHighlights && (highlights.isEmpty || (!force && lastDiffText == view.string)) { return }
+            lastDiffHighlights = highlights
+            lastDiffText = highlights.isEmpty ? nil : view.string
             let full = NSRange(location: 0, length: (view.string as NSString).length)
             layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: full)
             for highlight in highlights where highlight.range.location != NSNotFound && highlight.range.length > 0 && NSMaxRange(highlight.range) <= full.length {
                 layout.addTemporaryAttribute(.backgroundColor, value: highlight.color, forCharacterRange: highlight.range)
             }
         }
-        func highlight(_ view: NSTextView) {
+        func highlight(_ view: NSTextView, force: Bool = false) {
             guard let storage = view.textStorage else { return }
+            let source = view.string
+            guard force || lastHighlightedText != source || lastSyntax != parent.language || lastSyntaxEnabled != parent.syntax else { return }
+            lastHighlightedText = source; lastSyntax = parent.language; lastSyntaxEnabled = parent.syntax
             let range = NSRange(location: 0, length: storage.length)
             storage.beginEditing(); defer { storage.endEditing() }
             storage.addAttribute(.foregroundColor, value: NSColor.textColor, range: range)
@@ -281,7 +326,7 @@ struct EditorPane: View {
                 NativeToolbarButton(title: AppLocalization.string("editor.export", language: language), symbol: "square.and.arrow.up") { FilePanels.saveText(text) }
             }.buttonStyle(.borderless).padding(.horizontal, 14).frame(height: NativeVisualStyle.paneHeaderHeight).background(.quaternary.opacity(0.25))
             Divider()
-            CodeEditor(text: $text, editable: editable, syntax: syntax, persistence: persistence)
+            CodeEditor(text: $text, editable: editable, syntax: syntax, persistence: persistence, editorAccessibilityLabel: title)
         }.frame(minWidth: 180, minHeight: 100)
             .background(Color(nsColor: .textBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: NativeVisualStyle.panelRadius))

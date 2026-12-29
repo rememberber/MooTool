@@ -44,6 +44,17 @@ import MooToolNextCore
             var reports: [[String: Any]] = []
             guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 700 }), let hosting = window.contentView else { throw ToolError("找不到主窗口。") }
             window.center()
+            if CommandLine.arguments.contains("--release-matrix") {
+                reports += try await NativeReleaseMatrix.run(store:store,window:window,output:output)
+                try finish(store:store,reports:reports,output:output)
+                print("PASS: \(reports.count) actual native tool/locale/appearance/window layouts.")
+                NSApp.terminate(nil);return
+            }
+            if CommandLine.arguments.contains("--note-editor-only") {
+                try await NativeNoteAcceptance.run(store:store,window:window)
+                try finish(store:store,reports:[],output:output)
+                NSApp.terminate(nil);return
+            }
             if CommandLine.arguments.contains("--note-ime-only") {
                 try await NativeNoteAcceptance.imeOnly(store:store,window:window)
                 try finish(store:store,reports:[],output:output)

@@ -2,7 +2,10 @@
 .swiftpm/
 dist/
 .DS_Store
+__pycache__/
 vendor/formatters/node_modules/
+vendor/sm2/node_modules/
+vendor/xml-parser/node_modules/
 
 !docs/
 !docs/**

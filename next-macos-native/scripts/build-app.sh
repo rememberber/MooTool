@@ -105,7 +105,11 @@ if has_zip == 'true':
     zipped = directory / f'MooTool-Next-macOS-Native-{version}-mac-{arch}.zip'
     data = zipped.read_bytes()
     artifacts.append({'path': zipped.name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'sha512': hashlib.sha512(data).hexdigest()})
+source = pathlib.Path.cwd().parent
+source_commit = subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()
+source_clean = not subprocess.check_output(['git','-C',str(source),'status','--porcelain','--untracked-files=normal','--','next-macos-native','.github/workflows/next-macos-native-build.yml'],text=True).strip()
 info = {'product': 'next-macos-native', 'bundleID': 'com.rememberber.mootool.next.macos-native',
+        'sourceCommit': source_commit, 'sourceClean': source_clean,
         'version': version, 'configuration': configuration, 'minimumMacOS': '14.0',
         'architectures': subprocess.check_output(['lipo', '-archs', str(executable)], text=True).split(),
         'builtAt': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'artifacts': artifacts}

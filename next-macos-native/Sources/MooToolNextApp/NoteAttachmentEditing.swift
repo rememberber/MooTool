@@ -25,6 +25,21 @@ final class NoteTextView: NSTextView {
         if hadComposition && !composingText{compositionCommitted?()}
     }
 
+    // NSTextView owns the complete backing text, never the currently
+    // painted viewport. Preserve ordinary IME handling and all other keys.
+    private func handleSelectAll(_ event:NSEvent)->Bool {
+        guard !composingText,isSelectable,window?.firstResponder === self,
+              event.modifierFlags.intersection([.command,.control,.option,.shift]) == .command,
+              event.charactersIgnoringModifiers?.lowercased()=="a" else {return false}
+        selectAll(nil); return true
+    }
+    override func performKeyEquivalent(with event:NSEvent)->Bool {
+        handleSelectAll(event) || super.performKeyEquivalent(with:event)
+    }
+    override func keyDown(with event:NSEvent) {
+        if !handleSelectAll(event){super.keyDown(with:event)}
+    }
+
     var imageTransfer: (([NoteImageSource], NSRange) -> Void)?
     static func sources(from pasteboard: NSPasteboard) -> [NoteImageSource] {
         let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])

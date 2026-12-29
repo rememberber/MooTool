@@ -13,7 +13,7 @@
 
 ## 依赖与产品边界
 
-查询采用 [JSONPath-Plus](https://jsonpath-plus.github.io/JSONPath/docs/ts/index.html) 10.4.0，XML 转换采用 [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) 5.10.1。浏览器发行文件及许可副本全部位于本产品的 `Sources/MooToolNextCore/Resources/`，具体依赖版本及两个发行文件的 SHA-256 记录在 `parser-versions.json`。
+查询采用 [JSONPath-Plus](https://jsonpath-plus.github.io/JSONPath/docs/ts/index.html) 10.4.0，XML 转换采用 [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) 5.12.2。独立锁定并重建的 XML 浏览器 bundle 与 JSONPath 浏览器发行文件及许可副本全部位于本产品的 `Sources/MooToolNextCore/Resources/`，具体依赖版本及两个发行文件的 SHA-256 记录在 `parser-versions.json`。
 
 `JSONTools.js` 是 MooTool 对应纯算法的独立副本，在本产品内维护，包含 Java 字段名/类名冲突处理等原生版修正。构建和运行不读取 `next` 源码或 `node_modules`，不要求 Node.js、Electron、浏览器或网络服务。JSON 数据不会发送到远端。
 

@@ -66,19 +66,27 @@ import MooToolNextCore
         try check(fresh.draft("quickNote").noteOptions == otherOptions && fresh.draft("quickNote").noteWorkspace == workspace, "重载工作区没有恢复文档设置与面板选项")
         // Exercise the actual NSTextView Select All selector on a document
         // far larger than the visible viewport, then an undoable replacement.
-        let longBody=(1...2200).map{"Line \($0) · 合成 Unicode 文"} .joined(separator:"\n")
+        let longBody=(1...20_000).map{"Line \($0) · 合成 Unicode 文"} .joined(separator:"\n")
+        let largeStart = ProcessInfo.processInfo.systemUptime
         let longID=try store.createVaultDocument("quickNote",name:"长文档验收.md",parent:nil,content:longBody)
         store.draft("quickNote").noteWorkspace=QuickNoteWorkspaceOptions()
         try await settle(window)
         let longEditor=try await inputEditor(window,document:longID)
-        window.makeFirstResponder(longEditor);longEditor.selectAll(nil)
+        let loaded = ProcessInfo.processInfo.systemUptime
+        window.makeFirstResponder(longEditor)
+        longEditor.setSelectedRange(NSRange(location:0,length:0))
+        guard let commandA=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,characters:"a",charactersIgnoringModifiers:"a",isARepeat:false,keyCode:0) else {throw ToolError("Cannot create isolated Command-A event")}
+        try check(longEditor.performKeyEquivalent(with:commandA),"Focused editor did not consume native Command-A")
+        let selected = ProcessInfo.processInfo.systemUptime
         try check(longEditor.selectedRange()==NSRange(location:0,length:(longBody as NSString).length),"全文选择只选择可见页")
         longEditor.insertText("synthetic replacement",replacementRange:longEditor.selectedRange())
         try await finish(store,window)
         try check(store.draft("quickNote").input=="synthetic replacement","长文档全文替换未成功")
         longEditor.undoManager?.undo();try await finish(store,window)
         try check(store.draft("quickNote").input==longBody,"长文档撤销未恢复原内容")
+        let undone = ProcessInfo.processInfo.systemUptime
         store.saveNow()
+        print("MEASURE: 20,000-line note ready=\(loaded-largeStart)s selectAll=\(selected-loaded)s replace+undo+settle=\(undone-selected)s")
         try check(store.documents.first(where:{$0.id==longID})?.content==longBody,"长文档撤销后未正确保存")
         // Ask the actual NSTextView for the context menu produced by a
         // right-click event. This does not invoke any external menu action.
@@ -88,8 +96,22 @@ import MooToolNextCore
             try check(actions.contains(#selector(NSText.copy(_:))) && actions.contains(#selector(NSText.paste(_:))),"原生右键菜单缺失复制或粘贴")
         }else{throw ToolError("Cannot create isolated context-menu event")}
         print("PASS: actual NSTextView right-click context menu copy/paste")
+        let bottom=NSRange(location:(longBody as NSString).length-5,length:5)
+        longEditor.setSelectedRange(bottom);longEditor.scrollRangeToVisible(bottom)
+        try await settle(window)
+        let savedScroll=longEditor.enclosingScrollView?.contentView.bounds.origin.y ?? 0
+        try check(savedScroll>0,"Long document did not scroll to the final lines")
+        store.saveNow()
+        try store.openDocument(a);try await settle(window)
+        try store.openDocument(longID);try await settle(window)
+        let reopened=try await inputEditor(window,document:longID)
+        try check(reopened.selectedRange()==bottom,"Long document selection not restored after switching")
+        let reopenedScroll=reopened.enclosingScrollView?.contentView.bounds.origin.y ?? 0
+        try check(abs(reopenedScroll-savedScroll)<8,"Long document scroll not restored: \(savedScroll) → \(reopenedScroll)")
+        try check(reopened.accessibilityLabel()==Catalog.localizedTool("quickNote",language:.zhCN).title,"Note AX label missing")
+        print("PASS: long document native Command-A, final-line scroll restoration, label and exact selection")
         try await imeOnly(store:store,window:window)
-        print("PASS: native TextKit 2,200-line Select All, replacement, undo and exact content persistence")
+        print("PASS: native TextKit 20,000-line Select All, replacement, undo and exact content persistence")
         print("PASS: native note metadata, font/line spacing/wrap, selected/full quick replacements, find/replace, list actions, preview undo, multi-window settings and document isolation")
     }
     static func imeOnly(store:AppStore,window:NSWindow)async throws{

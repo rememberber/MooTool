@@ -47,6 +47,12 @@ jobs:
           if os.environ['NATIVE_REF_TYPE'] == 'tag':
               assert os.environ['NATIVE_REF_NAME'] == f'next-macos-native-v{version}'
           PY
+      - name: Locked runtime inventory and license verification
+        run: python3 scripts/verify-dependencies.py
+      - name: Independent release contract (synthetic)
+        run: |
+          node scripts/test-sign-release.mjs
+          python3 scripts/test-collect-release-candidate.py
       - name: Core checks
         run: ./scripts/check-core.sh
       - name: Strict XCTest
@@ -64,14 +70,20 @@ jobs:
           test -s "$archive"
           cp "$archive" "$fixture/native.zip"
           MOOTOOL_NATIVE_SYNTHETIC_ZIP="$fixture/native.zip" MOOTOOL_NATIVE_SYNTHETIC_VERSION="$(tr -d '[:space:]' < VERSION)" swift test --filter NativeUpdateArchiveTests
+      - name: Collect exact checked files
+        env:
+          NATIVE_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < VERSION)
+          target="dist/candidate-$NATIVE_ARCH"
+          mkdir "$target"
+          for ext in dmg zip; do cp "dist/$NATIVE_ARCH/MooTool-Next-macOS-Native-$version-mac-$NATIVE_ARCH.$ext" "$target/"; done
+          cp "dist/$NATIVE_ARCH/build-info.json" "dist/verify-package-$version-$NATIVE_ARCH.log" "$target/"
       - uses: actions/upload-artifact@v4
         with:
           name: MooTool-Next-macOS-Native-${{ matrix.arch }}-${{ github.sha }}
-          path: |
-            next-macos-native/dist/${{ matrix.arch }}/*.dmg
-            next-macos-native/dist/${{ matrix.arch }}/*.zip
-            next-macos-native/dist/${{ matrix.arch }}/build-info.json
-            next-macos-native/dist/verify-package-*-${{ matrix.arch }}.log
+          path: next-macos-native/dist/candidate-${{ matrix.arch }}/
           if-no-files-found: error
           retention-days: 14
 # Candidate checks never publish or update a release registry. Separate explicit

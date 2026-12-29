@@ -48,7 +48,7 @@ struct JSONWorkspace: View {
                 if options.findOpen { findBar }
                 Divider()
                 CodeEditor(text: $draft.input, syntax: true, persistence: store.editorPersistence("json"), bridge: editor,
-                           softWrap: options.wrapLines, fontName: options.fontName)
+                           softWrap: options.wrapLines, fontName: options.fontName, editorAccessibilityLabel: Catalog.localizedTool("json", language: language).title)
                 Divider()
                 statusBar
             }

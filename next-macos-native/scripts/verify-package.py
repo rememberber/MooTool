@@ -34,6 +34,8 @@ def run(args, timeout=60, **kwargs):
 info = json.loads((output / 'build-info.json').read_text())
 assert info['version'] == version and info['product'] == 'next-macos-native'
 assert set(info['architectures']) == architectures
+if os.environ.get('GITHUB_SHA'):
+    assert info['sourceCommit'] == os.environ['GITHUB_SHA'] and info['sourceClean'] is True
 for artifact in info['artifacts']:
     data = (output / artifact['path']).read_bytes()
     assert hashlib.sha256(data).hexdigest() == artifact['sha256']
@@ -67,11 +69,13 @@ with tempfile.TemporaryDirectory(prefix='mootool-native-independent-') as tmp:
     for name in ['MooToolNextNative','MooToolJSONWorker']:
         assert hashlib.sha256((copied/'Contents/MacOS'/name).read_bytes()).digest()==hashlib.sha256((app/'Contents/MacOS'/name).read_bytes()).digest()
     run(['codesign', '--verify', '--deep', '--strict', copied])
+    run(['python3', root / 'scripts/verify-dependencies.py', '--app', copied])
     env = dict(os.environ, MOOTOOL_NATIVE_TEST_DATA=str(directory / 'workspace'))
     result = run([copied / 'Contents/MacOS/MooToolNextNative', '--verify-bundle'],
                  cwd=directory, env=env, timeout=150)
     assert 'JSON helper, four formatters, text diff, note quick replacement, attachment backup/restore and image decoding' in result
     assert 'actual Vision OCR, QR and PDF compression helper' in result
+    assert 'native SM2 secure random and verified signature' in result
     started = time.monotonic()
     with subprocess.Popen([str(copied / 'Contents/MacOS/MooToolJSONWorker')],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,

@@ -1,0 +1,1 @@
+{"name":"mootool-native-xml-parser","version":"0.99.0","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"fast-xml-parser":"5.12.2"},"devDependencies":{"esbuild":"0.25.12"}}
