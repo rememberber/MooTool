@@ -19,7 +19,7 @@ if os.environ.get("GITHUB_ACTIONS") != "true":
 binary = pathlib.Path(sys.argv[1]).resolve(strict=True)
 mode = sys.argv[2]
 assert mode in {"benchmark", "package"}
-root = pathlib.Path(tempfile.mkdtemp(prefix="mootool-cpui-native-perf.")).resolve()
+root = pathlib.Path(tempfile.mkdtemp(prefix="mootool-cpui-native-perf.", dir="/tmp" if sys.platform=="darwin" else None)).resolve()
 (root / "fixture-marker").write_bytes(b"synthetic CPUI benchmark only")
 profile = root / "profile-hosted"
 profile.mkdir(mode=0o700)

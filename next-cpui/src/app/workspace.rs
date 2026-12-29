@@ -29,7 +29,7 @@ impl Moo {
         let t = ui.theme();
         ui.row().fill().gap(0).children(|ui| {
             ui.column()
-                .w(204)
+                .w(204.0 + self.settings.font_size.saturating_sub(14) as f32 * 6.0)
                 .h_fill()
                 .bg(t.surface)
                 .p(12)
@@ -63,8 +63,9 @@ impl Moo {
                                     let label = format!("{} · {}", index + 1, tool.name(l));
                                     ui.key(("favorite", tool.key()), |ui| {
                                         if ui
-                                            .sidebar_item(&mut current, tool, label)
+                                            .sidebar_item(&mut current, tool, &label)
                                             .icon(tool.icon())
+                                            .tooltip(&label)
                                             .changed()
                                         {
                                             self.go(current);
@@ -87,6 +88,7 @@ impl Moo {
                             if ui
                                 .sidebar_item(&mut current, tool, tool.name(l))
                                 .icon(tool.icon())
+                                .tooltip(tool.name(l))
                                 .changed()
                             {
                                 self.go(current);
