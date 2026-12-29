@@ -1,6 +1,6 @@
 # CPUI 独立签名更新协议（P6 研发中）
 
-本产品只接受独立 CPUI 签名根，1.0.0 候选已获项目所有者明确授权配置独立公钥；稳定更新 registry 尚未公开。**任何安装或重启仍须合法受签候选、完整身份/数据/回滚门禁及用户确认**。生产私钥生成与保管、公钥配置和发布流程必须由项目所有者明确授权；不沿用 Classic、Electron、Tauri 或其他产品的密钥。本文件不是生产发布授权，也不提供生产签名密钥。
+本产品只接受独立 CPUI 签名根，1.0.0 已获项目所有者明确授权配置独立公钥并正式发行；[稳定更新 registry](https://github.com/rememberber/MooTool/releases/download/next-cpui-updater/signed-release.json) 已公开并核验。**任何安装或重启仍须合法受签候选、完整身份/数据/回滚门禁及用户确认**。生产私钥生成与保管、公钥配置和发布流程必须由项目所有者明确授权；不沿用 Classic、Electron、Tauri 或其他产品的密钥。本文件不是生产发布授权，也不提供生产签名密钥。
 
 - 固定 metadata 入口：`https://github.com/rememberber/MooTool/releases/download/next-cpui-updater/signed-release.json`。稳定入口只在全部正式门禁通过后启用。单一 JSON envelope 包含 `payload`（标准 Base64 编码的原始 UTF-8 JSON 字节）和 `signature`（64-byte Ed25519 签名十六进制）。不对解析后的 JSON 重序列化验签。先限制大小、验证固定公钥和原始字节签名，再解析 strict schema。
 - payload schema 1 的字段：product=next-cpui、channel=stable、canonical major.minor.patch、issued_at/expires_at UTC Unix 秒（最大有效期366天）、notes（≤8192字节）、assets（≤4个且平台/架构不可重复）。每项 platform=macos/windows/linux、arch=arm64/x64、kind=app_zip/portable_zip/deb、name、size（1 byte–256 MiB）、sha256（64 lowercase hex）。

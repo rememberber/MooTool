@@ -13,7 +13,7 @@
 | 0.7.0 (P5) | 独立源码阶段；平台能力和真实权限门禁仍开放 | 76 主程序测试＋9 helper，72 全壳离屏布局，真实四语 Apple Vision，本地程序审阅及合成截图导出 |
 | 0.8.0 (P6) | 本机兼容及安全更新源码阶段；生产根未配置 | 只读迁移、独立资料保护及真实合成签名跨版本成功/故障回滚 |
 | 0.9.0 (P7) | Source milestone accepted, not published | 117 main + 9 integration; final Intel/Windows/Linux CI; owner-approved exact ARM local fallback |
-| 1.0.0 (P8) | Stable release preparation | Independent signing, candidate distribution and registry gates |
+| 1.0.0 (P8) | [正式稳定版已发布](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | 7e68e2b8；三托管平台 + 本机 ARM 可信兜底、127 测试、21 附件与正式签名入口 |
 
 ## P1 协作检查清单
 

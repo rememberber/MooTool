@@ -1,10 +1,21 @@
-# MooTool Next CPUI · 1.0.0 (Experimental candidate)
+# MooTool Next CPUI · 1.0.0
 
 一种独立的 Rust + [CPUI](https://github.com/DEEIX-AI/cpui) 原生桌面工具箱。受 [Winc](https://github.com/DEEIX-AI/Winc) 的低开销桌面体验、搜索式双栏设置窗口启发，采用 CPU 渲染，不嵌入 WebView、Chromium 或 Node.js。
 
-1.0.0 为进行中的 P8 预发布验收候选（尚未发布），0.9.0 是已通过门禁的 P7 源码阶段，包含跨平台候选构建、许可清单、ZIP 安全修复和工作台体验检查。0.8.0 是 P6 兼容与独立安全更新源码迭代：只读迁移、JSON 保存副本、备份兼容及 macOS 独立签名更新、重启与失败回滚。保留 P5 的 Protobuf、系统概况、本地 OCR、Git、运行时审阅、区域截图等共 24 个入口。CPUI 独立生产公钥已配置，更新注册表和正式发行尚未发布；实验源码并非公开发行。
+1.0.0 是首个正式稳定版本，已于 2026-12-29 发布，采用独立 CPUI 产品 ID、配置、数据和 Ed25519 更新通道，保留 24 个独立工具入口。查看 [正式发布页](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) 与 [发行验收记录](doc/P8-RELEASE-PROTOCOL.md)。
 
 [完整产品路线图：0.2.0 → 1.0.0](doc/ROADMAP.md) · [阶段进度](doc/PROGRESS.md)
+
+## 下载与安装
+
+| 平台 | 官方安装包 |
+| --- | --- |
+| macOS Apple Silicon | [DMG](https://github.com/rememberber/MooTool/releases/download/next-cpui-v1.0.0/mootool-next-cpui-1.0.0-macos-arm64.dmg) · [ZIP](https://github.com/rememberber/MooTool/releases/download/next-cpui-v1.0.0/mootool-next-cpui-1.0.0-macos-arm64.zip) |
+| macOS Intel | [DMG](https://github.com/rememberber/MooTool/releases/download/next-cpui-v1.0.0/mootool-next-cpui-1.0.0-macos-x64.dmg) · [ZIP](https://github.com/rememberber/MooTool/releases/download/next-cpui-v1.0.0/mootool-next-cpui-1.0.0-macos-x64.zip) |
+| Windows x64 | [便携 ZIP](https://github.com/rememberber/MooTool/releases/download/next-cpui-v1.0.0/mootool-next-cpui-1.0.0-windows-x64-portable.zip) |
+| Linux x64（Ubuntu 兼容） | [DEB](https://github.com/rememberber/MooTool/releases/download/next-cpui-v1.0.0/mootool-next-cpui-1.0.0-linux-x64.deb) |
+
+macOS DMG 拖拽安装，ZIP 用于独立更新。ad-hoc 代码签封不等于 Apple 公证；遵循系统安全提示。默认自动检查和静默校验下载，重启安装需确认，受保护安装位置及 Windows/Linux 使用手动更新。
 
 ![0.1.0 原生工作台，合成测试截图](docs/screenshots/workbench-dark.png)
 
@@ -75,7 +86,7 @@ preview=$(mktemp -d)
 open -n --env "MOOTOOL_CPUI_DATA_DIR=$preview" "dist/MooTool Next CPUI.app" --args --settings=appearance
 ```
 
-Linux x64 CI 候选除原便携 TAR 外，新增系统 Debian 包构建脚本 `scripts/package-candidate-deb.sh`（需 Linux、dpkg-dev、desktop-file-utils 和本项目构建依赖）。Windows 为便携 ZIP。所有候选包含目标依赖清单与校验和；签名生产更新尚未启用，尚非可下载正式发行。
+Linux x64 正式发行 DEB，Windows 为便携 ZIP，macOS 提供 DMG 及自动更新 ZIP。正式发行资产包含许可清单、双摘要与独立 Ed25519 签名元数据。
 
 包使用独立 ID `com.rememberber.mootool.next.cpui` 与 ad-hoc 签名，没有 Apple 公证。不要关闭系统安全防护。正常数据目录由 `ProjectDirs` 决定；可在设置 → 数据与隐私查看。CPUI 所有工具输入/输出局限于本进程，默认笔记 `quick-note.md`、额外笔记 `notes/**/*.md` 和设置 `settings.json` 独立持久化，不读取现有 MooTool 版本的数据。数据损坏时保留原文件，禁止自动覆盖。
 
@@ -89,16 +100,16 @@ Linux x64 CI 候选除原便携 TAR 外，新增系统 Debian 包构建脚本 `s
 - 0.3.0 本地预览包 7.7 MiB（未压缩 app）；使用九工具及设置后的实际 RSS 约 189.5 MiB，瞬时 CPU 0.0%。内存目标尚未达到，后续需统一测量冷启、小窗与内存分布。
 - Final [ee07a5a7](https://github.com/rememberber/MooTool/actions/runs/52417747264): Intel Mac, Windows and Linux hosted actual package/startup/20k-note paint passed. ARM capacity cancelled before steps twice; the owner approved exact local ARM fallback (117 main +9 integration, sealed ZIP, actual startup/paint and synthetic signed restart/rollback). Prior [a2f03c6c](https://github.com/rememberber/MooTool/actions/runs/52413538168) all four hosted platforms passed. This is a source milestone, not publication.
 - 0.9.0 本机实测五次全新 / 五次重复资料启动首个工作台实际绘制报告 P50 142 / 144ms，Home RSS 约123MiB；真实 2 万行笔记初现13ms、10秒空闲142.5MiB。实际 CPU/系统文件缓存和机器差异会影响结果。[详细功能和平台边界](doc/CAPABILITY-MATRIX.md) · [安全和许可](doc/P7-SECURITY-REVIEW.md)。
-- 24 个现有工具入口（不含 Home）不是与其他三条产品线全量 27 个工具等价。只读笔记/JSON 迁移和独立 macOS 重启更新机制已实现并用公开合成密钥验证；**生产根未配置，不会联网检查更新、无生产签名安装包**。Windows/Linux 当前手工升级。平台功能、许可/SDK 审查、物理交互与生产签名发行仍待验收，不关闭系统安全机制。
-- 未来新产品 release 标识拟采用 `next-cpui-v{version}`；这次未打 tag 或创建发行。
+- 24 个现有工具入口（不含 Home）不是与其他产品的全部工具等价。只读迁移和 macOS 重启更新机制已经合成签名实测；1.0.0 独立公钥及 registry 已公开并通过生产元数据实际验签。Windows/Linux 手动升级，生产跨版本重启需在后续正式版本验证。物理 IME、VoiceOver 和睡眠唤醒仍需专项验收。
+- [1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) 精确 7e68e2b8：三托管平台 CI、用户批准本机 ARM 可信兜底，127 项测试、真实解包启动、2 万行随手记、六个资产/21 附件和独立更新入口全部核验。
 
 ## License / inspiration
 
 MooTool source uses MIT. CPUI uses Apache-2.0; Winc's current version uses GPL-3.0-or-later. This project uses CPUI directly, not Winc source code or branding. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-**English:** The 0.9.0 experimental CPUI candidate has 24 tools, adding schema-free Protobuf inspection, explicit hardware summary, macOS local OCR and region selection, local-only Git metadata, and reviewed runtime execution on macOS/Linux (not a sandbox). Earlier tools include local file inspection, static image conversion/watermarking, QR recognition, palette, PDF compression/organization and protected batch rename, alongside explicit HTTP/DNS, protected Hosts review, OS credential storage, CIDR, environment, UA, TOML, Cron, crypto and QR. The workspaces retain folders and full-document find/replace, paginated local Markdown preview, independent JSON sessions, pointer/tree and bounded JSONPath, structured XML/YAML conversion, aligned text diff, favorites and keyboard shortcuts. It preserves independent local data. Run the commands above to build, test, and package on macOS. The 0.9.0 candidate passed locked CI builds and packaging on Intel macOS, Windows x64 and Linux x64 (including Debian), and local ARM macOS validation. The independent CPUI public update trust root is configured; the registry and stable release have not been published; real platform-specific dialogs and physical accessibility acceptance remain open. See [the capability matrix](doc/CAPABILITY-MATRIX.md).
+**English:** The first stable CPUI release, 1.0.0, has 24 tools, adding schema-free Protobuf inspection, explicit hardware summary, macOS local OCR and region selection, local-only Git metadata, and reviewed runtime execution on macOS/Linux (not a sandbox). Earlier tools include local file inspection, static image conversion/watermarking, QR recognition, palette, PDF compression/organization and protected batch rename, alongside explicit HTTP/DNS, protected Hosts review, OS credential storage, CIDR, environment, UA, TOML, Cron, crypto and QR. The workspaces retain folders and full-document find/replace, paginated local Markdown preview, independent JSON sessions, pointer/tree and bounded JSONPath, structured XML/YAML conversion, aligned text diff, favorites and keyboard shortcuts. It preserves independent local data. Run the commands above to build, test, and package on macOS. The exact 1.0.0 release passed hosted Intel macOS, Windows x64, Linux x64 (Debian), and owner-approved local Apple Silicon fallback. The independent signed stable release and update registry are live; real platform-specific dialogs and physical accessibility acceptance remain open. See [the capability matrix](doc/CAPABILITY-MATRIX.md).
 
-**日本語:** Rust/CPUI 製の独立した実験版です。0.9.0 の実験版候補は24種類のツール。Protobuf・システム情報・macOS ローカル OCR と領域撮影・Git 概要・macOS/Linux 実行確認（サンドボックスではない）を追加。以前の機能（ファイル摘要、静止画像変換、透かし、QR 読み取り、PDF 圧縮・整理、一括名前変更を追加）。明示 HTTP/DNS、Hosts、安全な資格情報、CIDR、環境変数、UA、TOML、Cron、暗号・QR に加えて、フォルダ、全文検索・置換、ページ分割 Markdown、複数 JSON 文書、構造ツリー、JSONPath の制限付きサブセット、XML/YAML 変換、差分、ショートカットに対応します。独立したローカルデータを保持します。上記コマンドでビルド・テストできます。0.9.0 の候補は Intel Mac、Windows x64、Linux x64 の CI ビルド・パッケージおよび Apple Silicon のローカル検証を通過しました。本番の署名信頼ルートは未設定です。実機のファイルダイアログやアクセシビリティ検証は未完了です。
+**日本語:** Rust/CPUI 製の独立した正式版 1.0.0 です。24種類のツール。Protobuf・システム情報・macOS ローカル OCR と領域撮影・Git 概要・macOS/Linux 実行確認（サンドボックスではない）を追加。以前の機能（ファイル摘要、静止画像変換、透かし、QR 読み取り、PDF 圧縮・整理、一括名前変更を追加）。明示 HTTP/DNS、Hosts、安全な資格情報、CIDR、環境変数、UA、TOML、Cron、暗号・QR に加えて、フォルダ、全文検索・置換、ページ分割 Markdown、複数 JSON 文書、構造ツリー、JSONPath の制限付きサブセット、XML/YAML 変換、差分、ショートカットに対応します。独立したローカルデータを保持します。上記コマンドでビルド・テストできます。1.0.0 は Intel Mac、Windows x64、Linux x64 の CI ビルド・パッケージおよび Apple Silicon のローカル検証を通過しました。独立署名済み更新チャネルは公開済みです。実機のファイルダイアログやアクセシビリティ検証は未完了です。
 
 ## P1 0.3.0 数据安全
 
@@ -125,7 +136,7 @@ MooTool source uses MIT. CPUI uses Apache-2.0; Winc's current version uses GPL-3
 
 ## P6 0.8.0 兼容与独立安全更新 / Migration and signed updates / 移行と署名付き更新
 
-从 Classic、Electron、Tauri 的已落盘笔记/JSON 目录只读预览，明确确认后创建独立副本，不覆盖来源或当前资料。macOS 用户目录安装支持独立签名 ZIP、检查、静默下载、明确重启确认与应用/资料双重交换回滚。源码阶段已使用公开合成根验证两份真实封印 app 的成功升级、受控启动失败恢复；生产信任根尚未配置，不访问更新源、不开放真实更新。Windows/Linux 自动替换未验收，采用手工升级。
+从 Classic、Electron、Tauri 的已落盘笔记/JSON 目录只读预览，明确确认后创建独立副本，不覆盖来源或当前资料。macOS 用户目录安装支持独立签名 ZIP、检查、静默下载、明确重启确认与应用/资料双重交换回滚。源码阶段已使用公开合成根验证两份真实封印 app 的成功升级、受控启动失败恢复；1.0.0 生产公钥及独立更新入口已公开并通过实际元数据验签；未来生产跨版本重启仍需实际验证。Windows/Linux 自动替换未验收，采用手工升级。
 
 Read-only migration of saved note and JSON vaults into an independent copy. The macOS restart updater verifies independent signatures and hashes, preserves the previous app/profile and rolls back failed startup. Real isolated signed-fixture success and failure passed; production trust is not configured. Windows/Linux use manual upgrades.
 

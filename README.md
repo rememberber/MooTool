@@ -45,7 +45,7 @@ The following products are independent experiments, not substitutes for the stab
 - **MooTool Next Flutter** — Flutter / Dart · Windows / Linux / macOS. [Development 0.1.0 – source only](next-flutter/README.md).
 - **MooTool Next Compose** — Kotlin / Compose · Windows / Linux / macOS. [Development 0.1.0 – source only](next-compose/README.md).
 - **MooTool Next FX** — OpenJDK / OpenJFX · Windows / Linux / macOS. [Early development 0.1.0-SNAPSHOT – source only](next-fx/README.md).
-- **MooTool Next CPUI** — Rust / CPUI, native CPU rendering without WebView. [Experimental 0.7.0 – source and local macOS build](next-cpui/README.md).
+- **MooTool Next CPUI** — Rust / CPUI, native CPU rendering without WebView. [Stable 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) · [Documentation](next-cpui/README.md).
 
 ## Development and release
 

@@ -45,7 +45,7 @@ Electron 1.6.0 / Classic 2.0.1 / Tauri 1.2.0 の Apple Silicon DMG のサイズ�
 - **MooTool Next Flutter** — Flutter / Dart · Windows / Linux / macOS. [開発版 0.1.0（ソースのみ）](next-flutter/README.md).
 - **MooTool Next Compose** — Kotlin / Compose · Windows / Linux / macOS. [開発版 0.1.0（ソースのみ）](next-compose/README.md).
 - **MooTool Next FX** — OpenJDK / OpenJFX · Windows / Linux / macOS. [初期開発版 0.1.0-SNAPSHOT（ソースのみ）](next-fx/README.md).
-- **MooTool Next CPUI** — Rust / CPUI、WebView 不要のネイティブ CPU 描画。[実験版 0.7.0（ソース・macOS ローカルビルド）](next-cpui/README.md)。
+- **MooTool Next CPUI** — Rust / CPUI、WebView 不要のネイティブ CPU 描画。[正式版 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) · [ドキュメント](next-cpui/README.md)。
 
 ## 開発とリリース
 

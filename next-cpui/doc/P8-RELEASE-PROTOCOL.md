@@ -1,6 +1,6 @@
-# CPUI P8 1.0.0 首个稳定版交付（准备中）
+# CPUI P8 1.0.0 首个稳定版交付（已发布）
 
-当前进入 1.0.0 实验源码候选，尚未发布。所有正式 Tag、Release 和更新 registry 尚未创建；独立生产公钥已经项目所有者明确授权于本机生成并配置，私钥不在仓库、不上传；正式发行和稳定 registry 尚未创建。P7 0.9.0 精确三平台 CI、本机 ARM 可信回退验收及主线合并均已完成（0f09b5f3），正式 P8 独立门禁仍需核对。**不复用现有任何 MooTool 产品签名根，不生成/读取生产密钥，除非项目所有者明确批准。**
+1.0.0 已于 2026-12-29 正式发布（[Release](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0)），独立 [registry](https://github.com/rememberber/MooTool/releases/download/next-cpui-updater/signed-release.json) 已核验。独立生产公钥及本机离线签名已经项目所有者明确授权，私钥不在仓库、不上传。P7 0.9.0 为源码阶段；正式 P8 完成精确源提交门禁。**不复用其他产品签名根。**
 
 ## 真实发行资产
 
@@ -15,7 +15,7 @@
 5. 正式 release Tag **next-cpui-v1.0.0** 必须新建、精确验证 tag/commit；新 draft 先上传六个资产、SHA256/512、双签名和证据，下载回读核验同 SHA/签名。正式稳定版非其它产品 Latest 的替代品。成功公开后才发布独立 `next-cpui-updater` registry `signed-release.json`，原有其它产品 registry 不动。回读确认 registry 仅有可信 CPUI schema 和四资产。
 6. 真实独立 ARM 安装和 0.9/1.0 候选验签/重启回滚依照授权与合成夹具，不覆盖用户当前应用或真实资料。更新官网/三语 README 只在实际 stable 下载及 registry 核验后。生产正式发布之前/之后证据如实记录。失败保留 draft/candidate，不用未签名包顶替。
 
-后续仍需真实 P8 精确 CI、可信生产根确认、最终用户可下载包及独立实际升级回归；本文件不代表已发布。
+下列 10:34、10:36 为历史验收检查点；首个正式版本已公开并验证，后续真实生产跨版本升级仍应逐版验收。
 
 ## 10:34 本机候选门禁
 
@@ -26,3 +26,11 @@
 10:36：项目所有者明确授权独立 CPUI Ed25519 生产密钥和独立候选 CI。公钥已配置，独立 PKCS8 私钥仅留本机私有权限目录，未打印、未上传。正式发布和共享主线合并仍未授权。
 
 签名操作使用 `MOOTOOL_CPUI_SIGNING_KEY_ID=mootool-next-cpui-ed25519-v1` 和 `MOOTOOL_CPUI_SIGNING_KEY_FILE`（仅文件路径）。拒绝私钥环境变量、非本机私有目录/文件权限、符号链接或硬链接，重新校验 descriptor 身份。
+
+## 2026-12-29 正式发布记录
+
+- 精确发布 tag `next-cpui-v1.0.0`，提交 `7e68e2b8e88a35f79214b5e9de020dff8a356b86`；master/develop 正常快进，旧 tag 未移动。
+- 三托管平台 [精确 CI](https://github.com/rememberber/MooTool/actions/runs/52439475426) 完整通过；Apple Silicon job 162218676362 在执行前取消。项目所有者批准本机 ARM 可信兜底，118 主程序 + 9 集成测试、8 个手动夹具入口默认忽略、严格 Clippy、四语言 Vision OCR、QR、封印 ZIP 和只读 DMG、实际解包启动 5.01s、20,000 行合成笔记 888,890 B 原 SHA 保持。Home 258ms、笔记 14ms。
+- 六份分发资产的三托管来源及本机 ARM 来源分别记录在 `candidate-evidence.json`；严格四托管收集器不伪造取消的 ARM artifact。本次独立授权的混合来源流程核验官方归档 SHA256 与每份双摘要，使用既有安全离线签名 API 及独立根签两封装；实际 Rust 生产根验证四平台 metadata、资产及篡改拒绝。
+- Release 21 项附件草稿回读全部一致；匿名公开 HTTPS 实际 ARM DMG 和两签名文件回读一致。独立非 latest prerelease registry `next-cpui-updater` 仅 `signed-release.json`，公开回读 SHA256 `ee4eeab01b5baf431228c35acdbd25b4824b0581ca4a2aa55875e4e8c489fadc`，全局 Latest 不变。
+- Apple ad-hoc 非公证；未声称物理 IME、VoiceOver、睡眠唤醒实测，也未声称未来生产跨版本重启已经验收（已有真实合成签名成功和故障回滚）。
