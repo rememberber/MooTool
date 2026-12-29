@@ -123,4 +123,4 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"   # macOS 示例
 
 阶段完成：退出条件满足并有证据；缺少条件的部分继续保留未验收。整个产品完成：F00–F25/A01–A03 的必要范围落实，平台发布矩阵与实际支持一致，安装/升级/卸载隔离真实通过，文档与软件状态一致。
 
-历史 0.1.0 切片证据保留；当前 Precision Studio 0.4.0 为开发候选，阶段实际门禁见 [最新进度](precision-studio/progress.md)，不是完整产品验收。
+历史 0.1.0 切片证据保留；当前 Precision Studio 0.4.0 工程门禁已通过三平台托管 CI（实际 1362 项、零失败/2 条件跳过），仍为开发候选，物理手工 UAT 保留未验收；阶段实际门禁见 [最新进度](precision-studio/progress.md)，不是完整产品验收。
