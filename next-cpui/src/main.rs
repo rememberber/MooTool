@@ -4,7 +4,7 @@ mod services;
 mod store;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(all(target_os = "macos", feature = "native-benchmark"))]
+    #[cfg(feature = "native-benchmark")]
     if std::env::args_os()
         .nth(1)
         .is_some_and(|a| a == "--isolated-native-benchmark")

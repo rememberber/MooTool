@@ -44,7 +44,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev libdbus-1-dev dpkg-dev desktop-file-utils
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev libdbus-1-dev dpkg-dev desktop-file-utils xvfb xauth
       - run: cargo fmt --check
       - run: cargo clippy --release --locked --all-targets -- -D warnings
       - run: cargo test --release --locked
@@ -94,6 +94,40 @@ jobs:
       - name: Build and verify Linux x64 Debian candidate
         if: runner.os == 'Linux'
         run: bash scripts/package-candidate-deb.sh
+      - name: Hosted Linux actual DEB installation and native process
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          sudo apt-get install -y "./dist/candidate/MooTool-CPUI-Linux-x64-$version-ci.deb"
+          test "$(dpkg-query -W -f='${Version}' mootool-next-cpui)" = "$version"
+          xvfb-run -a env -u WAYLAND_DISPLAY python3 scripts/verify-hosted-native.py /usr/bin/mootool-next-cpui package
+      - name: Hosted Windows actual portable package process
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $check = Join-Path $env:RUNNER_TEMP 'cpui-portable-acceptance'
+          Expand-Archive -Path 'dist/candidate/MooTool-CPUI-Windows-x64-ci.zip' -DestinationPath $check
+          if ((Get-FileHash "$check/MooToolNextCPUI.exe").Hash -ne (Get-FileHash 'target/release/mootool-next-cpui.exe').Hash) { throw 'Portable package binary mismatch' }
+          python scripts/verify-hosted-native.py "$check/MooToolNextCPUI.exe" package
+          if ($LASTEXITCODE -ne 0) { throw 'Hosted package process failed' }
+      - name: Hosted Linux actual CPUI workbench and 20k note paint
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy --release --locked --all-targets --features native-benchmark -- -D warnings
+          cargo build --release --locked --features native-benchmark
+          xvfb-run -a env -u WAYLAND_DISPLAY python3 scripts/verify-hosted-native.py target/release/mootool-next-cpui benchmark
+      - name: Hosted Windows actual CPUI workbench and 20k note paint
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo clippy --release --locked --all-targets --features native-benchmark -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Hosted benchmark lint failed' }
+          cargo build --release --locked --features native-benchmark
+          if ($LASTEXITCODE -ne 0) { throw 'Hosted benchmark build failed' }
+          python scripts/verify-hosted-native.py target/release/mootool-next-cpui.exe benchmark
+          if ($LASTEXITCODE -ne 0) { throw 'Hosted native paint failed' }
       - name: CPUI target inventory
         shell: bash
         run: |

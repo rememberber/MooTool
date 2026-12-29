@@ -120,3 +120,11 @@ ZIP 4.6.1 受限解析（仅 deflate/stored）、签名后二次冻结与大小/
 将独立源码候选版本推进至 0.9.0，P7 未标记完成；统一精确候选再验收，绝非正式发行。
 
 07:35 0.9.0 精确源码 116 主程序 + 9 集成测试通过（7 个独立 fixture 入口默认忽略）；strict Clippy / fmt / diff 检查通过；ARM 实际 6.8 MiB sealed ZIP、安全解包/架构/身份/错误版本拒绝、SHA256/512、248目标组件许可汇总通过。仅作为 P7 独立分支候选继续统一 CI，未正式发布。
+
+07:36 使用独立临时源码的公开固定合成签名根（非生产），旧 0.8.0 基于 ZIP 9.10.1 安全修复后的 ed6d42e4、新 0.9.0 精确候选，真实 sealed 应用 ZIP、旧父进程退出与新真实绘制/PID 就绪后确认、双资源交换通过。故意候选启动失败且写入合成故障笔记，真实 helper 终止候选、恢复 0.8.0 原 App 和原始资料、重启旧应用；旧 note/settings/nested notes/JSON draft 保持精确，故障候选写入保留。成功/失败两轮均通过。只在独立临时 HOME，未读取用户生产目录或签名密钥。生产源码 ROOT_HEX 继续为空；合成测试根没有进入候选或提交。最终精确候选 [b2261116 的四平台 CI](https://github.com/rememberber/MooTool/actions/runs/52409585718) 进行中。
+
+已开始另一个真实独立 CPUI 20k 笔记 30 分钟长时空闲测试，每分钟自身进程 RSS/CPU 及原文字节验证；此处尚未将长时结果标记通过。
+
+08:01 [b2261116 精确 CI](https://github.com/rememberber/MooTool/actions/runs/52409585718)：Intel macOS、Windows x64、Ubuntu x64 完整锁定测试/构建/目标许可库存/候选资产通过。Linux 新增的 Debian 构建、真实 ELF 依赖、解包逐字节检查及 desktop 校验成功；Windows portable ZIP 成功；Intel Mac 真实 ZIP 原生安全预检及 Vision/QR 通过。托管 ARM runner 未进入任何步骤即取消，本机 exact 0.9.0 已完成。仍不是所有物理桌面验收，正式发布未开始。
+
+08:03 在独立分支 CI 增加真实 hosted 运行验收：Linux runner 临时安装自己的 DEB（检查版本、Xvfb 启动实际安装二进制），Windows runner 解开 portable ZIP 比对 EXE SHA，再实际启动。随后专门 feature（默认发行包不含）真实 CPUI 工作台/2万行笔记绘制、原文哈希、独立临时资料与子进程退出。只在 GitHub runner 安装，绝非用户设备；不冒称真实物理 IME/文件选择器/VoiceOver/sleep 验收。等待远端结果。
