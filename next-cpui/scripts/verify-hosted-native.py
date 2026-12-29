@@ -17,10 +17,11 @@ import tempfile
 import time
 
 local_fallback = sys.argv[3:] == ["--local-arm-fallback"]
-if local_fallback:
-    assert sys.platform == "darwin" and platform.machine() == "arm64", "Local fallback requires genuine Apple Silicon"
+local_candidate = sys.argv[3:] == ["--local-arm-candidate"]
+if local_fallback or local_candidate:
+    assert sys.platform == "darwin" and platform.machine() == "arm64", "Local ARM validation requires genuine Apple Silicon"
 elif os.environ.get("GITHUB_ACTIONS") != "true" or len(sys.argv)!=3:
-    raise SystemExit("Hosted runner or explicit local ARM fallback only")
+    raise SystemExit("Hosted runner or explicit local ARM candidate/fallback only")
 binary = pathlib.Path(sys.argv[1]).resolve(strict=True)
 mode = sys.argv[2]
 assert mode in {"benchmark", "package"}
@@ -59,12 +60,12 @@ with log.open("wb") as output:
             assert proc.poll() is None, f"Packaged application exited early: {proc.poll()}"
             row = {"packaged_process_survived_seconds": round(time.monotonic()-start,2)}
         assert note.read_bytes() == body
-        row.update(mode=mode, platform=sys.platform, execution="local-arm-fallback" if local_fallback else "hosted-ci", original_sha256=hashlib.sha256(body).hexdigest(),
+        row.update(mode=mode, platform=sys.platform, execution="local-arm-fallback" if local_fallback else "local-arm-candidate" if local_candidate else "hosted-ci", original_sha256=hashlib.sha256(body).hexdigest(),
                    synthetic_note_intact=True)
         print(json.dumps(row), flush=True)
         out = pathlib.Path("dist/candidate")
         out.mkdir(parents=True, exist_ok=True)
-        (out / f"{'local-arm' if local_fallback else 'hosted'}-{mode}.json").write_text(json.dumps(row,indent=2)+"\n", encoding="utf-8")
+        (out / f"{'local-arm-candidate' if local_candidate else 'local-arm' if local_fallback else 'hosted'}-{mode}.json").write_text(json.dumps(row,indent=2)+"\n", encoding="utf-8")
     except BaseException:
         print(log.read_bytes()[-4096:].decode("utf-8", errors="replace"), file=sys.stderr)
         raise

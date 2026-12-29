@@ -1,8 +1,8 @@
-# MooTool Next CPUI · 0.9.0 (Experimental candidate)
+# MooTool Next CPUI · 1.0.0 (Experimental candidate)
 
 一种独立的 Rust + [CPUI](https://github.com/DEEIX-AI/cpui) 原生桌面工具箱。受 [Winc](https://github.com/DEEIX-AI/Winc) 的低开销桌面体验、搜索式双栏设置窗口启发，采用 CPU 渲染，不嵌入 WebView、Chromium 或 Node.js。
 
-0.9.0 为进行中的 P7 预发布验收候选，包含跨平台候选构建、许可清单、ZIP 安全修复和工作台体验检查。0.8.0 是 P6 兼容与独立安全更新源码迭代：只读迁移、JSON 保存副本、备份兼容及 macOS 独立签名更新、重启与失败回滚。保留 P5 的 Protobuf、系统概况、本地 OCR、Git、运行时审阅、区域截图等共 24 个入口。生产信任根仍未配置，实验源码并非公开发行。
+1.0.0 为进行中的 P8 预发布验收候选（尚未发布），0.9.0 是已通过门禁的 P7 源码阶段，包含跨平台候选构建、许可清单、ZIP 安全修复和工作台体验检查。0.8.0 是 P6 兼容与独立安全更新源码迭代：只读迁移、JSON 保存副本、备份兼容及 macOS 独立签名更新、重启与失败回滚。保留 P5 的 Protobuf、系统概况、本地 OCR、Git、运行时审阅、区域截图等共 24 个入口。生产信任根仍未配置，实验源码并非公开发行。
 
 [完整产品路线图：0.2.0 → 1.0.0](doc/ROADMAP.md) · [阶段进度](doc/PROGRESS.md)
 
