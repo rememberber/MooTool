@@ -27,6 +27,8 @@ object DataPathConfig {
     }
 
     fun ensureDataRootExists(directories: AppDirectories) {
+        ProductMarker.validate(directories)
         directories.dataRoot.createDirectories()
+        ProductMarker.refresh(directories)
     }
 }

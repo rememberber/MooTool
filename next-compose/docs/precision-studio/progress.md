@@ -3,8 +3,17 @@
 | 阶段 | 当前状态 | 实际证据 |
 |---|---|---|
 | 设计实验 | 已认可 | 2026-12-29 本机真实 4 页面，2/2 单测，深浅主题、2窗口尺寸、输入/搜索/JSON交互；源见 design-lab |
-| 规划 | 已制定 | roadmap.md/design-baseline.md；正式源码尚未变更 |
-| P0 0.2.0 | 进行中 | 恢复正式工程 ARM 基线；实际测试、依赖、实包与 CI 待记录 |
+| 规划 | 已制定 | roadmap.md/design-baseline.md；独立阶段推进 |
+| P0 0.2.0 | 本机候选通过；CI 待验收 | 1347 测试零失败、3 条件跳过；154 组件零 OSV 公告，ARM 实包实际启动，独立平台 lock/CI |
 | P1–P8 | 待推进 | 按路线图验收、阶段提交/推送、首个正式 1.0.0 |
 
 记录约定：区分局部/全量实测、历史记录和未验证能力，记录精确提交、CI run、资产来源。阶段验证失败保持原状态直到修复，不写伪通过。
+
+## 2026-12-29 P0 实际证据
+
+- 旧 0.1.0：1344 tests/1 failure/3 skips，实际 ARM 203MiB app-image；150 运行组件，8 个受影响 / 30 个 OSV 公告关联。
+- 安全升级：Jackson 2.22.3、MCP 1.1.1（真实 toolCall API 迁移）、Jackson 3.1.10（新传递依赖安全版本）、Guava 33.8.0-jre、Reactor 3.8.7、json-smart 2.5.2、BC 1.85、jsoup 1.23.2；实际解析 154 components/105 artifact SHA-256，官方 OSV 零已知关联（非全仓库零漏洞）。实际 ARM 运行依赖 lock 与审计 hash 见 gradle/locks/runtime-macos-arm64.lockfile、gradle/runtime-inventory/macos-arm64.json；Gradle wrapper 官方 SHA-256 钉扎。
+- 正则 worker 并行双向管道、限制输入/输出、真实超时/取消与清理，检测未读 stdin 的独立 JVM fixture 和超过 pipe buffer 的真实结果。更新测试使用明确旧版本 fixture 而非当前构建版本。
+- 单一编译版本源 appVersion，生成 BuildConfig；现有设置加载后刷新自有数据 marker，拒绝其他产品和未来 schema、不覆盖原数据。合成旧设置实际启动时版本 marker 刷新为 next-compose/schema1/0.2.0，SQLite integrity_check OK。
+- 完全本机测试 1347 tests/0 failure/0 error/3 conditional skips；实际 ARM app-image 约 207MiB，验证 metadata 与启动。既有截图测试写入历史 evidence 路径，未将其覆盖为新 UI 证据。
+- 独立 path-scoped CI 与产物证据：macOS ARM/Windows x64/Linux x64。其他平台的运行库 lock 及哈希须在真实 CI 验证后单独固化，Intel 不假定为支持；P0 未完成，未签名、未发布。

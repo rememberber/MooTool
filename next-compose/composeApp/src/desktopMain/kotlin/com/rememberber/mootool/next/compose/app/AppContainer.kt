@@ -11,6 +11,7 @@ import com.rememberber.mootool.next.compose.ui.workbench.DetachedFocusRequest
 import com.rememberber.mootool.next.compose.storage.AppDatabase
 import com.rememberber.mootool.next.compose.storage.HistoryRepository
 import com.rememberber.mootool.next.compose.storage.LegacyMigrationRowRepository
+import com.rememberber.mootool.next.compose.storage.ProductMarker
 import com.rememberber.mootool.next.compose.storage.DataPathConfig
 import com.rememberber.mootool.next.compose.storage.JsonVault
 import com.rememberber.mootool.next.compose.storage.NoteVault
@@ -160,7 +161,11 @@ class AppContainer(
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val previous = _settings.value
-        val next = settingsRepository.update(transform)
+        val proposed = transform(previous)
+        if (previous.data.directory != proposed.data.directory) {
+            ProductMarker.validate(DataPathConfig.withEffectiveDataRoot(directories, proposed.data.directory))
+        }
+        val next = settingsRepository.update { proposed }
         translator.setLanguage(AppLanguage.fromCode(next.general.language))
         _settings.value = next
         if (previous.data.directory != next.data.directory) {
@@ -513,6 +518,7 @@ class AppContainer(
     companion object {
         fun create(dataDir: String? = System.getenv(ProductIdentity.DATA_DIR_ENV)): AppContainer {
             val directories = AppPaths.resolve(dataDir)
+            ProductMarker.validate(directories)
             directories.ensureCreated()
             val settings = SettingsRepository(directories).also { it.load() }
             val dataDirs = DataPathConfig.withEffectiveDataRoot(directories, settings.current.data.directory)

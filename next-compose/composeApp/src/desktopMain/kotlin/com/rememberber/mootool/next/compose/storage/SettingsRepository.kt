@@ -1,7 +1,6 @@
 package com.rememberber.mootool.next.compose.storage
 
 import com.rememberber.mootool.next.compose.app.AppDirectories
-import com.rememberber.mootool.next.compose.app.ProductIdentity
 import com.rememberber.mootool.next.compose.domain.EditorFontSettings
 import com.rememberber.mootool.next.compose.domain.NavigationToolVisibility
 import com.rememberber.mootool.next.compose.domain.SettingsLayoutNormalize
@@ -37,11 +36,11 @@ class SettingsRepository(
         private set
 
     fun load(): AppSettings {
+        ProductMarker.validate(directories)
         val file = directories.settingsFile
         if (!file.exists()) {
             current = AppSettings.Default
             save(current)
-            writeProductMarker()
             return current
         }
         return try {
@@ -53,6 +52,7 @@ class SettingsRepository(
                 save(sanitized)
             }
             loadError = null
+            ProductMarker.refresh(directories)
             current
         } catch (error: Exception) {
             val backup = file.resolveSibling("settings.corrupt-${System.currentTimeMillis()}.json")
@@ -64,26 +64,16 @@ class SettingsRepository(
     }
 
     fun save(settings: AppSettings) {
+        ProductMarker.validate(directories)
         current = sanitizeLoadedSettings(settings.copy(schemaVersion = SETTINGS_SCHEMA_VERSION))
         atomicWrite(directories.settingsFile, json.encodeToString(current))
-        writeProductMarker()
+        ProductMarker.refresh(directories)
     }
 
     fun update(transform: (AppSettings) -> AppSettings): AppSettings {
         val next = transform(current)
         save(next)
         return current
-    }
-
-    private fun writeProductMarker() {
-        val payload = """
-            {
-              "productId": "${ProductIdentity.PRODUCT_ID}",
-              "schemaVersion": ${ProductIdentity.SCHEMA_VERSION},
-              "appVersion": "${ProductIdentity.VERSION}"
-            }
-        """.trimIndent()
-        atomicWrite(directories.productMarker, payload)
     }
 
     private fun sanitizeLoadedSettings(settings: AppSettings): AppSettings {

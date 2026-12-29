@@ -32,7 +32,7 @@ class UpdateCoordinatorOpenInstallerTest {
                 bytesFetcher = { _ -> 200 to ByteArrayInputStream(payload) },
                 opener = { opened = it },
             )
-            coordinator.check(autoDownload = true)
+            coordinator.check(currentVersion = "0.1.0", autoDownload = true)
             for (attempt in 0 until 200) {
                 val state = coordinator.state.value
                 if (state.status == "ready" && state.downloaded != null) break
@@ -64,7 +64,7 @@ class UpdateCoordinatorOpenInstallerTest {
                 bytesFetcher = { _ -> 200 to ByteArrayInputStream(payload) },
                 opener = { throw IllegalStateException("desktop blocked") },
             )
-            coordinator.check(autoDownload = true)
+            coordinator.check(currentVersion = "0.1.0", autoDownload = true)
             for (attempt in 0 until 200) {
                 if (coordinator.state.value.downloaded != null) break
                 delay(25)

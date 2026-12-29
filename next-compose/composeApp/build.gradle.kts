@@ -9,7 +9,25 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersion: String = providers.gradleProperty("appVersion").get()
+val appVersion: String = providers.gradleProperty("appVersion").get().also {
+    require(it.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))) { "Invalid appVersion" }
+}
+val generatedIdentity = layout.buildDirectory.dir("generated/product-identity")
+val generateProductIdentity by tasks.registering {
+    inputs.property("appVersion", appVersion)
+    outputs.dir(generatedIdentity)
+    doLast {
+        val folder = generatedIdentity.get().asFile.resolve("com/rememberber/mootool/next/compose/app")
+        folder.mkdirs()
+        folder.resolve("BuildConfig.kt").writeText("""
+            package com.rememberber.mootool.next.compose.app
+            object BuildConfig {
+                const val VERSION: String = "$appVersion"
+                const val SCHEMA_VERSION: Int = 1
+            }
+        """.trimIndent() + "\n")
+    }
+}
 // macOS jpackage rejects versions whose first integer is 0 (JDK 21). Keep the
 // product SemVer in gradle.properties and map only the native package field.
 val nativePackageVersion: String = if (appVersion.startsWith("0.")) {
@@ -33,6 +51,16 @@ val desktopNative = when {
     osName.contains("mac") -> libs.compose.desktop.macos.x64
     osName.contains("win") -> libs.compose.desktop.windows.x64
     else -> libs.compose.desktop.linux.x64
+}
+
+val runtimeLockPlatform = when {
+    osName.contains("mac") && (osArch == "aarch64" || osArch == "arm64") -> "macos-arm64"
+    osName.contains("mac") -> "macos-x64"
+    osName.contains("win") -> "windows-x64"
+    else -> "linux-x64"
+}
+dependencyLocking {
+    lockFile.set(rootProject.file("gradle/locks/runtime-$runtimeLockPlatform.lockfile"))
 }
 
 val protocVersion: String = libs.versions.protobuf.get()
@@ -73,6 +101,7 @@ kotlin {
             implementation(kotlin("test"))
         }
         val desktopMain by getting {
+            kotlin.srcDir(generateProductIdentity)
             resources.srcDir(protocHelperDir)
             dependencies {
                 implementation(libs.compose.desktop)
@@ -106,6 +135,12 @@ kotlin {
                 implementation(libs.commonmark.ext.gfm.strikethrough)
                 implementation(libs.commonmark.ext.task.list.items)
                 implementation(libs.mcp)
+                implementation(libs.jackson3.core)
+                implementation(libs.jackson3.databind)
+                // Explicit minimum versions for transitive runtime components covered by P0 OSV audit.
+                implementation(libs.guava)
+                implementation(libs.reactor.core)
+                implementation(libs.json.smart)
                 implementation(libs.tomlj)
             }
         }
@@ -119,6 +154,12 @@ kotlin {
             }
         }
     }
+}
+
+// The desktop runtime is architecture-specific. Keep per-platform lockfiles, not an
+// ARM-only global lock that would incorrectly force native modules on Windows/Linux.
+configurations.named("desktopRuntimeClasspath") {
+    resolutionStrategy.activateDependencyLocking()
 }
 
 compose.desktop {

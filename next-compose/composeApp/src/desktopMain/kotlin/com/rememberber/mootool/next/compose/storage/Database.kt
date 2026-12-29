@@ -7,7 +7,6 @@ import java.sql.DriverManager
 import java.time.Instant
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
-import kotlin.io.path.createDirectories
 import kotlin.io.path.pathString
 
 class AppDatabase(bootstrap: AppDirectories) : AutoCloseable {
@@ -28,6 +27,7 @@ class AppDatabase(bootstrap: AppDirectories) : AutoCloseable {
             return
         }
         lock.withLock {
+            ProductMarker.validate(next)
             dataDirectories = next
             runCatching { if (!connection.isClosed) connection.close() }
             connection = openConnection()
@@ -52,7 +52,7 @@ class AppDatabase(bootstrap: AppDirectories) : AutoCloseable {
     }
 
     private fun openConnection(): Connection {
-        dataDirectories.dataRoot.createDirectories()
+        DataPathConfig.ensureDataRootExists(dataDirectories)
         Class.forName("org.sqlite.JDBC")
         val next = DriverManager.getConnection("jdbc:sqlite:${dataDirectories.databaseFile.pathString}")
         next.createStatement().use { statement ->

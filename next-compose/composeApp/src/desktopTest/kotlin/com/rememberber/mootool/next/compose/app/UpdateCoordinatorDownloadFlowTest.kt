@@ -32,7 +32,7 @@ class UpdateCoordinatorDownloadFlowTest {
                 textFetcher = { _ -> 200 to manifest },
                 bytesFetcher = { _ -> 200 to ByteArrayInputStream(payload) },
             )
-            coordinator.check(autoDownload = true)
+            coordinator.check(currentVersion = "0.1.0", autoDownload = true)
             for (attempt in 0 until 200) {
                 val state = coordinator.state.value
                 if (state.status == "ready" && state.downloaded != null) break
@@ -66,7 +66,7 @@ class UpdateCoordinatorDownloadFlowTest {
                 textFetcher = { _ -> 200 to manifest },
                 bytesFetcher = { _ -> 200 to ByteArrayInputStream(payload) },
             )
-            coordinator.check(autoDownload = false)
+            coordinator.check(currentVersion = "0.1.0", autoDownload = false)
             for (attempt in 0 until 200) {
                 if (coordinator.state.value.result?.status == com.rememberber.mootool.next.compose.domain.UpdateCheckStatus.Available) {
                     break
