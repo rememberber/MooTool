@@ -41,6 +41,23 @@ mod tests {
     use super::*;
     use ring::signature::{Ed25519KeyPair, KeyPair};
     #[test]
+    fn real_flutter_synthetic_manifest_vector() {
+        use base64::Engine;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../test/fixtures/p4-synthetic-signed-envelope.json"
+        ))
+        .unwrap();
+        let decode_hex = |value: &str| hex::decode(value).unwrap();
+        let payload = base64::engine::general_purpose::STANDARD
+            .decode(fixture["payload"].as_str().unwrap())
+            .unwrap();
+        let mut frame = decode_hex(fixture["root"].as_str().unwrap());
+        frame.extend_from_slice(&decode_hex(fixture["signature"].as_str().unwrap()));
+        frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        frame.extend_from_slice(&payload);
+        assert!(verify(frame.as_slice()).is_ok());
+    }
+    #[test]
     fn valid_tampered_wrong_key_and_trailing() {
         let p = Ed25519KeyPair::from_seed_unchecked(&[81; 32]).unwrap();
         let data = b"synthetic manifest";

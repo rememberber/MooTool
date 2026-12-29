@@ -183,3 +183,39 @@ fn actual_qr_media_read_export_and_rejection() {
         assert!(!meta["error"].is_null());
     }
 }
+
+#[test]
+fn actual_signature_worker_accepts_long_signed_manifest_frame() {
+    use base64::Engine;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test/fixtures/p4-synthetic-signed-envelope.json"
+    ))
+    .unwrap();
+    let decode = |value: &str| hex::decode(value).unwrap();
+    let payload = base64::engine::general_purpose::STANDARD
+        .decode(fixture["payload"].as_str().unwrap())
+        .unwrap();
+    let mut frame = decode(fixture["root"].as_str().unwrap());
+    frame.extend_from_slice(&decode(fixture["signature"].as_str().unwrap()));
+    frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    frame.extend_from_slice(&payload);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mootool-flutter-pdf-helper"))
+        .arg("--verify-ed25519-v1")
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(&frame).unwrap();
+    input.flush().unwrap();
+    drop(input);
+    let result = child.wait_with_output().unwrap();
+    assert!(
+        result.status.success(),
+        "actual signature helper returned {:?}: {}",
+        result.status.code(),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}

@@ -36,7 +36,8 @@ class RuntimeExecutionService {
   Future<RuntimeStatus> _detect(
       String id, String command, List<String> args) async {
     try {
-      final proc = await Process.start(command, args,
+      final resolved = _resolveRuntime(command);
+      final proc = await Process.start(resolved, args,
           runInShell: false,
           includeParentEnvironment: false,
           environment: _runtimeEnvironment(Directory.systemTemp.path));
@@ -65,7 +66,7 @@ class RuntimeExecutionService {
       return RuntimeStatus(
           id: id,
           available: exitCode == 0 || output.isNotEmpty,
-          command: command,
+          command: resolved,
           version: output);
     } catch (_) {
       return RuntimeStatus(id: id, available: false, command: command);
@@ -135,9 +136,10 @@ class RuntimeExecutionService {
       var stdout = '';
       var stderr = '';
       var outputBytes = 0;
+      final resolvedCommand = _resolveRuntime(definition.command);
       late Process process;
       process = await Process.start(
-        definition.command,
+        resolvedCommand,
         args,
         workingDirectory: cwd,
         environment: _runtimeEnvironment(directory.path),
@@ -200,7 +202,7 @@ class RuntimeExecutionService {
       return RuntimeExecutionResult(
         requestId: requestId,
         runtime: runtime,
-        command: [definition.command, ...args].join(' '),
+        command: [resolvedCommand, ...args].join(' '),
         stdout: stdout,
         stderr: stderr,
         exitCode: exitCode,
@@ -299,6 +301,47 @@ class RuntimeExecutionService {
       args: [file],
       file: file
     );
+  }
+
+  /// Resolve a configured executable or a known runtime name to an actual
+  /// absolute file before launching with the minimal environment. On Windows,
+  /// Python/Java/Node commonly live outside System32. Do not forward the user's
+  /// whole PATH or allow shell scripts/relative working-directory commands.
+  String _resolveRuntime(String command) {
+    bool executable(String candidate) {
+      if (!p.isAbsolute(candidate)) return false;
+      if (Platform.isWindows && p.extension(candidate).toLowerCase() != '.exe')
+        return false;
+      return FileSystemEntity.typeSync(candidate, followLinks: true) ==
+          FileSystemEntityType.file;
+    }
+
+    if (p.isAbsolute(command)) {
+      if (executable(command)) return command;
+      throw const FormatException('Configured runtime executable not found');
+    }
+    if (!['java', 'groovy', 'python', 'python3', 'node'].contains(command)) {
+      throw const FormatException(
+          'Runtime executable must be an absolute path');
+    }
+    final separator = Platform.isWindows ? ';' : ':';
+    final minimal = _runtimeEnvironment(Directory.systemTemp.path)['PATH']!;
+    final userPath = Platform.environment.entries
+        .where((e) => e.key.toUpperCase() == 'PATH')
+        .map((e) => e.value)
+        .join(separator);
+    final directories = (minimal + separator + userPath)
+        .split(separator)
+        .take(128)
+        .map((v) => v.trim())
+        .where((v) => v.isNotEmpty && p.isAbsolute(v));
+    final name = Platform.isWindows ? '$command.exe' : command;
+    for (final directory in directories) {
+      final candidate = p.join(directory, name);
+      if (executable(candidate)) return candidate;
+    }
+    throw FormatException(
+        'Runtime executable $command not found; configure its absolute path');
   }
 
   Map<String, String> _runtimeEnvironment(String temporary) {

@@ -18,7 +18,8 @@ void main() {
     final running = service.run(
         requestId: 'review_child_01',
         runtime: 'python',
-        pythonPath: '/usr/bin/python3',
+        pythonPath: Platform.environment['MOOTOOL_FLUTTER_TEST_PYTHON'] ??
+            (Platform.isWindows ? '' : '/usr/bin/python3'),
         code: '''import subprocess,sys,time
 child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
 print(child.pid, flush=True)
@@ -35,9 +36,20 @@ time.sleep(30)
       childPid = await ready.future.timeout(const Duration(seconds: 5));
       await service.cancel('review_child_01');
       await Future<void>.delayed(const Duration(milliseconds: 1600));
-      final status = await Process.run('/bin/kill', ['-0', '$childPid']);
-      expect(status.exitCode, isNot(0),
-          reason: 'spawned child $childPid is still alive after cancellation');
+      if (Platform.isWindows) {
+        final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+        final status = await Process.run('$root\\System32\\tasklist.exe',
+            ['/FI', 'PID eq $childPid', '/FO', 'CSV', '/NH']);
+        expect(status.exitCode, 0);
+        expect(RegExp(',"$childPid",').hasMatch('${status.stdout}'), false,
+            reason:
+                'spawned child $childPid is still alive after cancellation');
+      } else {
+        final status = await Process.run('/bin/kill', ['-0', '$childPid']);
+        expect(status.exitCode, isNot(0),
+            reason:
+                'spawned child $childPid is still alive after cancellation');
+      }
     } finally {
       if (childPid != null) Process.killPid(childPid, ProcessSignal.sigkill);
       await service.cancel('review_child_01');

@@ -94,10 +94,15 @@ Future<bool> nativeVerifyEd25519(Uint8List root, Uint8List sig, Uint8List bytes,
     final out = process.stdout.drain<void>();
     final err = process.stderr.drain<void>();
     final length = ByteData(4)..setUint32(0, bytes.length, Endian.big);
-    process.stdin.add(root);
-    process.stdin.add(sig);
-    process.stdin.add(length.buffer.asUint8List());
-    process.stdin.add(bytes);
+    // Use a single binary frame and explicitly flush it before closing the
+    // pipe. Windows process pipes must not observe a partial signature frame.
+    final frame = Uint8List(100 + bytes.length)
+      ..setRange(0, 32, root)
+      ..setRange(32, 96, sig)
+      ..setRange(96, 100, length.buffer.asUint8List())
+      ..setRange(100, 100 + bytes.length, bytes);
+    process.stdin.add(frame);
+    await process.stdin.flush().timeout(const Duration(seconds: 5));
     await process.stdin.close().timeout(const Duration(seconds: 5));
     final status = await process.exitCode.timeout(const Duration(seconds: 5));
     await Future.wait([out, err]).timeout(const Duration(seconds: 5));
