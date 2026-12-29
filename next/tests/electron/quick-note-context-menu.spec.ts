@@ -38,6 +38,11 @@ for (const native of [true, false]) {
       const evalEditor = (script: string) => instance.evaluate(({ webContents }, { id, script }) => webContents.fromId(id)!.executeJavaScript(script), { id, script })
       await expect.poll(() => evalEditor(`document.querySelector(${JSON.stringify(editorSelector)})?.textContent`)).toBe(note)
       await expect.poll(() => evalEditor(`getComputedStyle(document.querySelector(${JSON.stringify(editorSelector)})).fontWeight`)).toBe('400')
+      // Check the real line-number gutter, including its active line and
+      // ordinary visible rows. The shared code editor weight must not leak.
+      await expect.poll(() => evalEditor(`Array.from(document.querySelectorAll('.quick-note-code-editor .cm-lineNumbers .cm-gutterElement')).filter(node => /^\\d+$/.test(node.textContent.trim())).map(node => getComputedStyle(node).fontWeight)`)).toEqual(expect.arrayContaining(['400']))
+      expect(await evalEditor(`Array.from(document.querySelectorAll('.quick-note-code-editor .cm-lineNumbers .cm-gutterElement')).filter(node => /^\\d+$/.test(node.textContent.trim())).every(node => getComputedStyle(node).fontWeight === '400')`)).toBe(true)
+
 
       // Intercept only the native popup and OS clipboard methods on the target
       // WebContents. Chromium still creates the real context-menu event from a
@@ -197,6 +202,10 @@ for (const width of [1080, 1440]) {
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
         await expect(editor).toHaveCSS('font-weight', '400')
         await expect(editor.locator('.cm-line').filter({ hasText: 'Plain body' })).toHaveCSS('font-weight', '400')
+        const numbers = page.locator('.quick-note-code-editor .cm-lineNumbers .cm-gutterElement').filter({ hasText: /^\d+$/ })
+        await expect.poll(() => numbers.count()).toBeGreaterThan(2)
+        for (const number of await numbers.all()) await expect(number).toHaveCSS('font-weight', '400')
+
         const heading = editor.locator('.cm-line span').filter({ hasText: 'Heading' }).first()
         await expect(heading).toHaveCSS('font-weight', '600')
         await expect(editor.locator('.cm-line span').filter({ hasText: /bold/ }).first()).toHaveCSS('font-weight', '600')
@@ -210,6 +219,7 @@ for (const width of [1080, 1440]) {
       }
       await page.locator('.tool-button').filter({ hasText: 'JSON' }).click()
       await expect(page.locator('.json-editor .cm-content')).toHaveCSS('font-weight', '550')
+      await expect(page.locator('.json-editor .cm-lineNumbers .cm-gutterElement').filter({ hasText: /^\d+$/ }).first()).toHaveCSS('font-weight', '550')
     } finally {
       await app?.close()
       await rm(root, { recursive: true, force: true })
