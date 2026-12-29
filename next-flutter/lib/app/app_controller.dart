@@ -735,7 +735,8 @@ class AppController extends ChangeNotifier {
       };
 
   void scheduleSave() {
-    if (_pauseAutosave || updateTrialMode || updateRestartBusy) return;
+    if (_closed || _pauseAutosave || updateTrialMode || updateRestartBusy)
+      return;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 400), () {
       unawaited(persist());
@@ -750,11 +751,11 @@ class AppController extends ChangeNotifier {
     _writeQueue = run.then((_) {
       if (storeError != null) {
         storeError = null;
-        notifyListeners();
+        if (!_closed) notifyListeners();
       }
     }, onError: (Object error) {
       storeError = error.toString();
-      notifyListeners();
+      if (!_closed) notifyListeners();
     });
     return run;
   }
@@ -1533,7 +1534,7 @@ class AppController extends ChangeNotifier {
         _noteAttachmentChanged();
         return;
       }
-      _insertNoteMarkdownImage(
+      await _insertNoteMarkdownImage(
           source.uri.pathSegments.isEmpty
               ? relative
               : source.uri.pathSegments.last,
@@ -1570,14 +1571,14 @@ class AppController extends ChangeNotifier {
         _noteAttachmentChanged();
         return;
       }
-      _insertNoteMarkdownImage(name, relative);
+      await _insertNoteMarkdownImage(name, relative);
     } catch (error) {
       note.notice = error.toString();
       notifyListeners();
     }
   }
 
-  void _insertNoteMarkdownImage(String alt, String relative) {
+  Future<void> _insertNoteMarkdownImage(String alt, String relative) async {
     alt = alt.replaceAll(RegExp(r'[\[\]\r\n]'), '_');
     final insertion = prepareMarkdownImageInsertion(
       note.document.text,
@@ -1591,6 +1592,9 @@ class AppController extends ChangeNotifier {
       selectionEnd: insertion.caret,
     );
     saveNoteDocument();
+    // Attachment success must include the durable document reference. Wait
+    // for the queued mirror and workspace writes, not a later debounce.
+    await persist();
   }
 
   void _preserveUntitledNote() {
