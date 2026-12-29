@@ -16,7 +16,7 @@ class VaultMcpToolsTest {
             val notes = home.resolve("notes")
             notes.createDirectories()
             val policy = home.resolve("access.json")
-            policy.writeText("""{"version":1,"notes":"${notes.toRealPath()}","json":null}""")
+            policy.writeText("""{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notes.toRealPath().toString())},"json":null}""")
             notes.resolve("note.md").writeText("body")
             assertTrue(
                 VaultMcpTools.call(
@@ -58,7 +58,7 @@ class VaultMcpToolsTest {
             val notes = home.resolve("notes")
             notes.createDirectories()
             val policy = home.resolve("access.json")
-            policy.writeText("""{"version":1,"notes":"${notes.toRealPath()}","json":null}""")
+            policy.writeText("""{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notes.toRealPath().toString())},"json":null}""")
             notes.resolve("note.md").writeText("hello")
             val read = VaultMcpTools.call(
                 "mootool_notes_read",

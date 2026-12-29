@@ -106,8 +106,12 @@ class HostEngineTest {
         Files.createDirectories(locked)
         val system = locked.resolve("hosts")
         system.writeText("127.0.0.1 keep.local\n")
-        check(system.toFile().setWritable(false))
-        check(locked.toFile().setWritable(false))
+        if (Files.getFileStore(locked).supportsFileAttributeView("posix")) {
+            check(system.toFile().setWritable(false))
+            check(locked.toFile().setWritable(false))
+        } else {
+            Files.createDirectory(system.resolveSibling("${system.fileName}.tmp-${ProcessHandle.current().pid()}"))
+        }
         val config = HostApplyConfig(
             systemPath = system,
             backupDir = root.resolve("backups"),

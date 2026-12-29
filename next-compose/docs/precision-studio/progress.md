@@ -17,3 +17,6 @@
 - 单一编译版本源 appVersion，生成 BuildConfig；现有设置加载后刷新自有数据 marker，拒绝其他产品和未来 schema、不覆盖原数据。合成旧设置实际启动时版本 marker 刷新为 next-compose/schema1/0.2.0，SQLite integrity_check OK。
 - 完全本机测试 1347 tests/0 failure/0 error/3 conditional skips；实际 ARM app-image 约 207MiB，验证 metadata 与启动。既有截图测试写入历史 evidence 路径，未将其覆盖为新 UI 证据。
 - 独立 path-scoped CI 与产物证据：macOS ARM/Windows x64/Linux x64。其他平台的运行库 lock 及哈希须在真实 CI 验证后单独固化，Intel 不假定为支持；P0 未完成，未签名、未发布。
+
+- 第一轮精确 CI d2d9d8cf / 52489497151：Linux 28 失败，Windows 65 失败，ARM runner 未执行即取消；未通过阶段门。两平台均实际解析 154 组件、105 artifact，官方 OSV 复核各零已知公告关联，固化对应 lock 与 SHA-256 inventory；后续必须精确匹配。失败分类：测试 Git 身份无环境、Windows JSON 路径未正确转义、Windows 权限/Java 可执行文件/bash fixture、Linux ping 路径及生产 migration SQLite 泛型错误回退。修正实际产品错误和夹具后重新运行，不删除测试。
+- 修正后 V6 本机真实回归：424 suites / 1347 tests / 0 failure / 0 errors / 3 conditional skips，独立 ARM app-image 构建成功，实际运行库 SHA 与已审计基线一致。重新提交后等待跨平台 CI，不视为阶段全通过。

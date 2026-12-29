@@ -168,7 +168,11 @@ class EnvEngineTest {
             applyLaunchctl = false,
             osFamily = OsFamily.Mac
         )
-        check(locked.toFile().setWritable(false))
+        if (Files.getFileStore(locked).supportsFileAttributeView("posix")) {
+            check(locked.toFile().setWritable(false))
+        } else {
+            Files.createDirectory(system.resolveSibling("${system.fileName}.tmp-${ProcessHandle.current().pid()}"))
+        }
         val error = assertFailsWith<EnvException> {
             EnvEngine.set(config, EnvPersistScope.System, "SYS_KEY", "nope")
         }

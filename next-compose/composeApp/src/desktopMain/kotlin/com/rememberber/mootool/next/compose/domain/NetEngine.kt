@@ -468,7 +468,8 @@ object NetEngine {
                 val host = normalizeHostTarget(target)
                 when (osFamily()) {
                     OsFamily.Windows -> "ping.exe" to listOf("-n", "4", host)
-                    else -> "/sbin/ping" to listOf("-c", "4", host)
+                    OsFamily.Mac -> "/sbin/ping" to listOf("-c", "4", host)
+                    OsFamily.Linux -> "ping" to listOf("-c", "4", host)
                 }
             }
             NetworkAction.FlushDns -> when (osFamily()) {

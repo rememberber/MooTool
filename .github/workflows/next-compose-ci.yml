@@ -52,7 +52,7 @@ jobs:
           flag=()
           if [[ ! -f "gradle/locks/runtime-${{ matrix.platform }}.lockfile" ]]; then flag=(--write-locks); fi
           ./gradlew --no-daemon --console=plain -I scripts/runtime-inventory.gradle :composeApp:exportPrecisionRuntimeInventory "${flag[@]}"
-          python3 scripts/verify-runtime-inventory.py --platform "${{ matrix.platform }}" --allow-new-platform
+          python3 scripts/verify-runtime-inventory.py --platform "${{ matrix.platform }}"
       - name: Runtime inventory and lock (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -61,7 +61,27 @@ jobs:
           if (-not (Test-Path "gradle/locks/runtime-${{ matrix.platform }}.lockfile")) { $flags += "--write-locks" }
           .\gradlew.bat --no-daemon --console=plain -I scripts/runtime-inventory.gradle :composeApp:exportPrecisionRuntimeInventory @flags
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/verify-runtime-inventory.py --platform "${{ matrix.platform }}" --allow-new-platform
+          python scripts/verify-runtime-inventory.py --platform "${{ matrix.platform }}"
+      - name: Deterministic Git identity for synthetic test repositories
+        shell: bash
+        run: |
+          echo "GIT_AUTHOR_NAME=MooTool CI Fixture" >> "$GITHUB_ENV"
+          echo "GIT_AUTHOR_EMAIL=fixture@example.invalid" >> "$GITHUB_ENV"
+          echo "GIT_COMMITTER_NAME=MooTool CI Fixture" >> "$GITHUB_ENV"
+          echo "GIT_COMMITTER_EMAIL=fixture@example.invalid" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_COUNT=1" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_KEY_0=core.autocrlf" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_VALUE_0=false" >> "$GITHUB_ENV"
+      - name: Native ping command (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y iputils-ping
+      - name: Native Git Bash (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
+          if (-not (Test-Path $gitBash)) { throw 'Git for Windows Bash is missing' }
+          "MOOTOOL_TEST_BASH=$gitBash" >> $env:GITHUB_ENV
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable

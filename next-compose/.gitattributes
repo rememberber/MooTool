@@ -1,0 +1,3 @@
+# Preserve executable shell fixtures across Windows checkout.
+*.sh text eol=lf
+gradlew text eol=lf
