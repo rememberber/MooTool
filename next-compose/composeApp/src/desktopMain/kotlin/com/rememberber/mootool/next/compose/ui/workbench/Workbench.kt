@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -142,7 +143,8 @@ fun Workbench(container: AppContainer, showSidebar: Boolean) {
         settings.layout.sidebarCollapsed,
         settings.layout.hideNavigationTitles
     )
-    val collapsed = autoCollapse
+    val precision = MooTheme.colors.styleId == "precision"
+    val collapsed = autoCollapse || (precision && contentWidth < 1050f)
     Row(
         modifier = Modifier.fillMaxSize().mooWorkspaceBackground()
     ) {
@@ -152,6 +154,7 @@ fun Workbench(container: AppContainer, showSidebar: Boolean) {
             }
         }
         Column(Modifier.weight(1f).fillMaxSize()) {
+            if(precision) PrecisionHeader(container,active,showSettings,contentWidth<1200f)
             if (LayoutPolicy.showMinSizeHint(contentWidth, contentHeight)) {
                 Text(
                     container.t("app.layout.minSizeHint"),
@@ -265,6 +268,7 @@ fun Workbench(container: AppContainer, showSidebar: Boolean) {
                 else -> PlaceholderScreen(container, active)
             }
             }
+            if(precision) PrecisionStatus(container)
         }
     }
     if (searchOpen) {
@@ -399,7 +403,7 @@ private fun CommandSearch(container: AppContainer) {
                     },
                     modifier = Modifier.weight(1f),
                     placeholder = container.t("app.search.placeholder"),
-                    fieldModifier = Modifier.focusRequester(searchFocus)
+                    fieldModifier = Modifier.focusRequester(searchFocus).testTag("precision-search-query")
                 )
                 Text(
                     "×",

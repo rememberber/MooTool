@@ -14,9 +14,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rememberber.mootool.next.compose.model.ToolId
+import com.rememberber.mootool.next.compose.ui.theme.MooTheme
 
 @Composable
 fun ToolIcon(id: ToolId, tint: Color, modifier: Modifier = Modifier, size: Dp = 16.dp) {
+    val precision = MooTheme.colors.styleId=="precision"
     Canvas(modifier.size(size)) {
         val stroke = Stroke(width = 1.35.dp.toPx().coerceAtLeast(1.1f), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val s = this.size.minDimension / 16f
@@ -32,9 +34,7 @@ fun ToolIcon(id: ToolId, tint: Color, modifier: Modifier = Modifier, size: Dp = 
         }
         when (id) {
             ToolId.Mootool -> {
-                circle(8f, 5.5f, 2.4f)
-                line(8f, 8.2f, 8f, 13.2f)
-                line(5.2f, 10.4f, 10.8f, 10.4f)
+                if(precision){rect(2.5f,2.5f,4f,4f);rect(9.5f,2.5f,4f,4f);rect(2.5f,9.5f,4f,4f);rect(9.5f,9.5f,4f,4f)}else {circle(8f, 5.5f, 2.4f);line(8f, 8.2f, 8f, 13.2f);line(5.2f, 10.4f, 10.8f, 10.4f)}
             }
             ToolId.QuickNote -> {
                 rect(4f, 2.8f, 8f, 10.4f)

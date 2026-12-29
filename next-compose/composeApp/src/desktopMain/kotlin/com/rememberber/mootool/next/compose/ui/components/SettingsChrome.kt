@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import com.rememberber.mootool.next.compose.domain.SettingsRowPresentation
 import com.rememberber.mootool.next.compose.ui.theme.AccentPresets
 import com.rememberber.mootool.next.compose.ui.theme.MooTheme
+import com.rememberber.mootool.next.compose.ui.icons.ToolIcon
+import com.rememberber.mootool.next.compose.model.ToolId
 
 @Composable
 fun SettingsNavItem(
@@ -60,6 +62,7 @@ fun SettingsNavItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: String? = null,
+    precisionIcon:ToolId?=null,
 ) {
     val colors = MooTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -106,7 +109,7 @@ fun SettingsNavItem(
                     .background(if (selected) colors.navActiveBar else Color.Transparent)
             )
         }
-        if (!icon.isNullOrBlank()) {
+        if(colors.styleId=="precision"&&precisionIcon!=null){ToolIcon(precisionIcon,if(selected)colors.accent else colors.textMuted,size=17.dp)} else if (!icon.isNullOrBlank()) {
             Text(
                 icon,
                 color = if (selected) colors.navSelectedIcon() else colors.textMuted,
@@ -119,7 +122,7 @@ fun SettingsNavItem(
             label,
             color = if (selected) colors.navSelectedContent() else colors.textSecondary,
             fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            fontWeight = if (selected) FontWeight.SemiBold else if(colors.styleId=="precision") FontWeight.Normal else FontWeight.Medium
         )
     }
 }

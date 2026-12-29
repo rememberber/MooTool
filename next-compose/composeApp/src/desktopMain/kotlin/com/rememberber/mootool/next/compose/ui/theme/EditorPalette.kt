@@ -17,7 +17,8 @@ data class EditorPalette(
     val property: Color,
     val operator: Color,
     val function: Color,
-    val literal: Color
+    val literal: Color,
+    val precision: Boolean = false
 )
 
 fun editorPalette(dark: Boolean, colors: MooColors): EditorPalette {
@@ -28,7 +29,7 @@ fun editorPalette(dark: Boolean, colors: MooColors): EditorPalette {
         colors.surfaceSubtle
     }
     return EditorPalette(
-        background = colors.workspace,
+        background = if(colors.styleId=="precision") colors.inset else colors.workspace,
         foreground = colors.textPrimary,
         caret = colors.textPrimary,
         currentLine = line,
@@ -40,7 +41,8 @@ fun editorPalette(dark: Boolean, colors: MooColors): EditorPalette {
         property = syntax.property,
         operator = syntax.operator,
         function = syntax.function,
-        literal = syntax.literal
+        literal = syntax.literal,
+        precision = colors.styleId == "precision"
     )
 }
 

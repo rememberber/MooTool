@@ -31,6 +31,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
+import com.rememberber.mootool.next.compose.app.ToolRegistry
+import com.rememberber.mootool.next.compose.model.ToolId
+import com.rememberber.mootool.next.compose.ui.icons.ToolIcon
+import com.rememberber.mootool.next.compose.ui.components.MooButton
+import com.rememberber.mootool.next.compose.ui.workbench.PrecisionMark
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -73,6 +85,55 @@ val HomeWorks = listOf(
 
 @Composable
 fun HomeScreen(container: AppContainer) {
+    if(MooTheme.colors.styleId=="precision"){PrecisionHome(container);return}
+    LegacyHome(container)
+}
+
+@Composable
+private fun PrecisionHome(container:AppContainer){
+    val c=MooTheme.colors;val settings by container.settings.collectAsState();val scroll=rememberScrollState();val logo=remember{loadClasspathImage("brand/mootool-logo.png")};var about by remember{mutableStateOf(false)}
+    if(about){Column(Modifier.fillMaxSize()){MooButton(container.t("app.nav.home"),onClick={about=false},modifier=Modifier.padding(12.dp));Box(Modifier.weight(1f)){LegacyHome(container)}};return}
+    val favorites=settings.workspace.favoriteToolIds.mapNotNull(ToolId::fromId).filter{it!=ToolId.Mootool}.distinct();val recent=settings.workspace.recentToolIds.mapNotNull(ToolId::fromId).filter{it!=ToolId.Mootool}.distinct().take(6)
+    Box(Modifier.fillMaxSize().mooWorkspaceBackground()){
+      Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=24.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)){
+        BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceCard).border(1.dp,c.borderSoft,RoundedCornerShape(14.dp)).padding(20.dp)){
+          val decorative=maxWidth>620.dp
+          Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(15.dp)){
+            if(logo!=null)Image(logo,contentDescription=null,modifier=Modifier.size(56.dp))
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("PRECISION STUDIO",fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=c.accent);Text("MooTool Next Compose",fontSize=26.sp,fontWeight=FontWeight.SemiBold,color=c.textStrong,lineHeight=33.sp);Text(container.t("precision.home.tagline"),fontSize=13.sp,color=c.textSecondary);MooButton(container.t("precision.search"),onClick={container.setSearchOpen(true)})}
+            if(decorative)PrecisionMark(Modifier.size(128.dp,90.dp))
+          }
+        }
+        PrecisionSection(container.t(if(favorites.isEmpty()) "precision.quickStart" else "precision.favorites"),favorites.ifEmpty{listOf(ToolId.Json,ToolId.QuickNote,ToolId.TextDiff)},container,favorites,"quick")
+        if(recent.isNotEmpty())PrecisionSection(container.t("precision.recent"),recent,container,favorites,"recent")
+        PrecisionSection(container.t("precision.all"),ToolRegistry.tools.map{it.id}.filter{it!=ToolId.Mootool},container,favorites,"all")
+        MooButton(container.t("precision.about"),onClick={about=true})
+      }
+      VerticalScrollbar(rememberScrollbarAdapter(scroll),Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
+}
+
+@Composable private fun PrecisionSection(title:String,ids:List<ToolId>,container:AppContainer,favorites:List<ToolId>,section:String){
+    val c=MooTheme.colors
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,fontWeight=FontWeight.SemiBold,fontSize=15.sp,color=c.textStrong)
+        BoxWithConstraints(Modifier.fillMaxWidth()){
+          val columns=if(maxWidth>=900.dp)3 else if(maxWidth>=550.dp)2 else 1
+          Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
+            ids.chunked(columns).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+              row.forEach{id->val favorite=id in favorites;val label=container.t(ToolRegistry.byId.getValue(id).titleKey);val shape=RoundedCornerShape(9.dp)
+                Row(Modifier.weight(1f).clip(shape).background(c.surfaceCard).border(1.dp,c.borderSoft,shape).padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+                  Row(Modifier.weight(1f).height(46.dp).testTag("precision-tool-$section-${id.id}").clickable(role=Role.Button,onClick={container.openTool(id)}).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){ToolIcon(id,c.accent,size=20.dp);Text(label,color=c.textPrimary,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
+                  MooButton(if(favorite)"★" else "☆",modifier=Modifier.testTag("precision-favorite-$section-${id.id}").semantics{contentDescription=container.t(if(favorite)"precision.removeFavorite" else "precision.addFavorite")+" "+label},dense=true,onClick={container.updateSettings{settings->settings.copy(workspace=settings.workspace.copy(favoriteToolIds=if(id.id in settings.workspace.favoriteToolIds)settings.workspace.favoriteToolIds.filter{it!=id.id} else settings.workspace.favoriteToolIds+id.id))}})
+                }
+              }; repeat(columns-row.size){Box(Modifier.weight(1f))}
+            }}
+          }
+        }
+    }
+}
+
+@Composable
+private fun LegacyHome(container: AppContainer) {
     val colors = MooTheme.colors
     val scroll = rememberScrollState()
     val logo = remember { loadClasspathImage("brand/mootool-logo.png") }

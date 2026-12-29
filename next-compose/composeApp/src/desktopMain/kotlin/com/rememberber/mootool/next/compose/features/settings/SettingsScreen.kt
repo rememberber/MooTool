@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -114,7 +115,7 @@ fun SettingsScreen(container: AppContainer) {
         val navWidth = settings.layout.pane(SETTINGS_PANE_KEY, 0, defaultNav, minNav, maxNav)
         Row(Modifier.fillMaxSize()) {
         Column(
-            Modifier.width(navWidth.dp).widthIn(min = 180.dp).fillMaxHeight().mooSidebarBackground().padding(vertical = 12.dp)
+            Modifier.width(navWidth.dp).widthIn(min = 180.dp).fillMaxHeight().mooSidebarBackground().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
@@ -138,6 +139,8 @@ fun SettingsScreen(container: AppContainer) {
                 SettingsNavItem(
                     label = container.t(item.categoryLabelKey()),
                     icon = item.navIcon(),
+                    precisionIcon=item.precisionIcon(),
+                    modifier=Modifier.testTag("precision-settings-nav-${item.storageId()}"),
                     selected = item == category,
                     onClick = {
                         category = item
@@ -156,7 +159,7 @@ fun SettingsScreen(container: AppContainer) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
+                if(colors.styleId=="precision") com.rememberber.mootool.next.compose.ui.icons.ToolIcon(category.precisionIcon(),colors.accent,size=20.dp) else Text(
                     SettingsNavPresentation.contentHeaderIcon(category),
                     color = colors.textSecondary,
                     fontSize = 18.sp,
@@ -208,6 +211,7 @@ fun SettingsScreen(container: AppContainer) {
                     Text(container.t("settings.update.autoDownloadHint"), color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                 }
                 SettingsNavCategory.Appearance -> SettingsGroup(container.t("settings.group.theme")) {
+                    Text(container.t("precision.themeHint"),color=colors.textSecondary,fontSize=12.sp,modifier=Modifier.padding(horizontal=14.dp,vertical=8.dp))
                     SettingRow(container.t("settings.style")) {
                         MooSelect(
                             options = InterfaceStyle.entries.map { style ->

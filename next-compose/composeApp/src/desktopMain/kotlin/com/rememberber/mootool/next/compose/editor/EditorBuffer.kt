@@ -181,6 +181,11 @@ class EditorBuffer(
         scrollPane.background = bg
         scrollPane.gutter.background = bg
         scrollPane.gutter.lineNumberColor = fg
+        scrollPane.viewport.background=bg
+        for(bar in listOf(scrollPane.verticalScrollBar,scrollPane.horizontalScrollBar)){
+            if(palette?.precision==true){val current=bar.ui;if(current !is PrecisionScrollBarUI||!current.matches(bg,fg))bar.setUI(PrecisionScrollBarUI(bg,fg))}
+            else if(bar.ui is PrecisionScrollBarUI)bar.updateUI()
+        }
         applyLineSpacing(lineSpacing)
     }
 

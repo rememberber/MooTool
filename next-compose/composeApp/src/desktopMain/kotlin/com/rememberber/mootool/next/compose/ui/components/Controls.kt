@@ -711,7 +711,7 @@ fun MooTextField(
                 color = colors.textSecondary,
                 fontSize = typeSize,
                 fontFamily = typeface,
-                fontWeight = if (compact) FontWeight.Normal else FontWeight.Medium,
+                fontWeight = if (compact || colors.styleId=="precision") FontWeight.Normal else FontWeight.Medium,
                 letterSpacing = if (compact) 0.sp else (-0.065).sp
             )
         }
@@ -724,7 +724,7 @@ fun MooTextField(
                 color = colors.textPrimary,
                 fontSize = typeSize,
                 fontFamily = typeface,
-                fontWeight = if (compact) FontWeight.Normal else FontWeight.Medium,
+                fontWeight = if (compact || colors.styleId=="precision") FontWeight.Normal else FontWeight.Medium,
                 letterSpacing = if (compact) 0.sp else (-0.065).sp
             ),
             cursorBrush = SolidColor(colors.accent),
@@ -836,7 +836,7 @@ fun MooTextField(
                 color = colors.textSecondary,
                 fontSize = typeSize,
                 fontFamily = typeface,
-                fontWeight = if (compact) FontWeight.Normal else FontWeight.Medium,
+                fontWeight = if (compact || colors.styleId=="precision") FontWeight.Normal else FontWeight.Medium,
                 letterSpacing = if (compact) 0.sp else (-0.065).sp
             )
         }
@@ -850,7 +850,7 @@ fun MooTextField(
                 color = colors.textPrimary,
                 fontSize = typeSize,
                 fontFamily = typeface,
-                fontWeight = if (compact) FontWeight.Normal else FontWeight.Medium,
+                fontWeight = if (compact || colors.styleId=="precision") FontWeight.Normal else FontWeight.Medium,
                 letterSpacing = if (compact) 0.sp else (-0.065).sp
             ),
             cursorBrush = SolidColor(colors.accent),
