@@ -12,3 +12,5 @@
 - ARM 自包含 88 MiB app-image（平台 Maven JavaFX JAR + JDK jlink）逐哈希/内置 Java/架构/编译版本校验通过，实际隔离启动与 SQLite 完整性、同根第二进程拒绝 PASS。12 张深浅合成场景无应用异常；旧 JSON 暗色正文、列表和结果区对比已修复，[实际证据](evidence/p0/README.md)。四平台新候选 CI 及物理 IME 候选窗仍待验收，尚未正式进入 P1。
 
 - P0 17:52：精确 CI 52490195427 Windows 与 Intel macOS 全部通过，Linux 48 单测/3 UI 通过但真实 app-image 验证器误把 launcher 当根目录文件；ARM runner 未执行即取消。按 [JDK 25 官方 app-image 布局](https://docs.oracle.com/en/java/javase/25/jpackage/packaging-overview.html) 修正为 `bin/MooTool Next FX`，增强 ELF 架构与配置检查，启动 smoke 使用相同路径并保留合成日志诊断。重新触发精确 CI，Linux 实包未通过前不标完成。
+
+- P0 18:23 完成：精确源码 d83898144df39abdf4aa49f9dbbe9c48436789be 对应 [CI 52495607075](https://github.com/rememberber/MooTool/actions/runs/52495607075) 四平台均成功（Windows x64、Linux x64、macOS ARM64、macOS x64）；下载报告逐一核对 17 suites / 51 tests（48 unit + 3 GUI）/ 0 failure / 0 error / 0 skip，各 21 JAR / 18 Maven 坐标一致。含 Linux、ARM 与 Intel Mac 的真实自包含 app-image 启动/SQLite 完整性/跨进程单实例锁门禁，无需本机 ARM 兜底。精确运行库库存见 `evidence/p0/runtime/`。P0 工程门禁通过；Windows app-image/安装与物理 IME 等仍依规划在 P2/P7 验收，未发布。开始 P1 的生产界面与非破坏 JSON。
