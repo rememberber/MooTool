@@ -84,6 +84,9 @@ public final class ClassicNativeUiSmoke {
                         }
                     }
                 });
+                if (tab.id().equals("json")) {
+                    SwingUtilities.invokeAndWait(ClassicNativeUiSmoke::verifyEditorRendering);
+                }
                 visited++;
                 System.out.println("UI_READY=" + tab.id());
                 if (args.length == 4 && tab.id().equals("mootool")) {
@@ -98,6 +101,31 @@ public final class ClassicNativeUiSmoke {
         } finally {
             System.exit(exit);
         }
+    }
+
+    private static void verifyEditorRendering() {
+        var editor = find(MainWindow.getInstance().getTabbedPane().getSelectedComponent(),
+                com.luoboduner.moo.tool.ui.component.textviewer.JsonRSyntaxTextViewer.class,
+                value -> value.isShowing());
+        if (editor == null || !editor.isDisplayable()) throw new AssertionError("JSON editor missing");
+        String text = "{\"cjk\": \"\u4e2d\u6587 \u65e5\u672c\u8a9e \ud55c\uad6d\uc5b4\", \"text\": \"" + "abc ".repeat(32) + "\"}";
+        editor.setText(text);
+        editor.setLineWrap(true);
+        editor.setWrapStyleWord(true);
+        editor.setCaretPosition(0);
+        var image = new BufferedImage(editor.getWidth(), editor.getHeight(), BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            editor.paint(graphics);
+            var range = editor.modelToView2D(text.length()).getBounds();
+            if (range.x < 0 || range.y < 0 || !text.equals(editor.getText()))
+                throw new AssertionError("JSON CJK/wrap rendering failed");
+        } catch (javax.swing.text.BadLocationException error) {
+            throw new AssertionError(error);
+        } finally {
+            graphics.dispose();
+        }
+        System.out.println("UI_READY=editor-cjk-wrap-render");
     }
 
     private static <T extends Component> T find(Component root, Class<T> type, java.util.function.Predicate<T> predicate) {

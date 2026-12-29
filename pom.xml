@@ -6,7 +6,7 @@
 
     <groupId>com.luoboduner.moo.tool</groupId>
     <artifactId>MooTool</artifactId>
-    <version>2.0.1</version>
+    <version>2.0.2</version>
     <packaging>jar</packaging>
 
     <name>MooTool</name>
@@ -31,12 +31,12 @@
         <guava.version>33.6.0-jre</guava.version>
         <okhttp.version>5.4.0</okhttp.version>
         <google.zxing.core.version>3.5.4</google.zxing.core.version>
-        <flatlaf.version>3.8</flatlaf.version>
-        <flatlaf-extras.version>3.8</flatlaf-extras.version>
-        <flatlaf-intellij-themes.version>3.8</flatlaf-intellij-themes.version>
+        <flatlaf.version>3.8.1</flatlaf.version>
+        <flatlaf-extras.version>3.8.1</flatlaf-extras.version>
+        <flatlaf-intellij-themes.version>3.8.1</flatlaf-intellij-themes.version>
         <flatlaf-fonts-jetbrains-mono.version>2.304</flatlaf-fonts-jetbrains-mono.version>
         <flatlaf-fonts-inter.version>4.1</flatlaf-fonts-inter.version>
-        <rsyntaxtextarea.version>4.0.1</rsyntaxtextarea.version>
+        <rsyntaxtextarea.version>4.2.0</rsyntaxtextarea.version>
         <sql-formatter.version>2.0.5</sql-formatter.version>
         <javaparser-core.version>3.28.2</javaparser-core.version>
         <!--        <jSystemThemeDetector.version>3.8</jSystemThemeDetector.version>-->

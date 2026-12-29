@@ -1,5 +1,5 @@
 {
-  "currentVersion": "v2.0.1",
+  "currentVersion": "v2.0.2",
   "versionIndex": {
     "v0.0.0": "0",
     "v1.0.0": "1",
@@ -62,7 +62,8 @@
     "v1.8.8": "58",
     "v1.8.9": "59",
     "v2.0.0": "60",
-    "v2.0.1": "61"
+    "v2.0.1": "61",
+    "v2.0.2": "62"
   },
   "versionDetailList": [
     {
@@ -426,6 +427,15 @@
       "logEn": "● Enable automatic checks and silent downloads by default; preserve saved opt-outs and require confirmation to install.\n● Fix Windows PDF file handle retention so files can be deleted, moved and replaced promptly.\n",
       "titleJa": "更新の既定値と PDF 修正",
       "logJa": "● 更新の自動確認とサイレントダウンロードを既定で有効化。保存済みの無効設定を維持し、インストールには確認が必要です。\n● Windows の PDF ファイルハンドルを速やかに解放し、削除・移動・置換できるよう修正しました。\n"
+    },
+    {
+      "version": "v2.0.2",
+      "title": "编辑器与界面依赖升级",
+      "log": "● 升级 FlatLaf、Extras 和 IntelliJ Themes 至 3.8.1，获得上游原生库稳定性、macOS 中日韩字体、工具栏绘制及高 DPI 表格修复。\n● 升级 RSyntaxTextArea 至 4.2.0，改善大文本编辑、自动换行、光标移动及语法高亮。\n● 随手记使用上游行高接口，保留原有行距设置、布局、主题和经典 Tab 工作流。\n",
+      "titleEn": "Editor and UI dependency updates",
+      "logEn": "● Updated FlatLaf, Extras and IntelliJ Themes to 3.8.1 for upstream native-library stability, macOS CJK font support, toolbar painting and high-DPI table fixes.\n● Updated RSyntaxTextArea to 4.2.0 for upstream large-text editing, line wrapping, caret movement and syntax highlighting improvements.\n● Quick Note uses the native line-height API while preserving existing line-spacing settings, layout, theme and Classic tab workflow.\n",
+      "titleJa": "エディターと UI ライブラリの更新",
+      "logJa": "● FlatLaf、Extras、IntelliJ Themes を 3.8.1 に更新し、ネイティブライブラリの安定性、macOS の CJK フォント、ツールバー描画、高 DPI テーブルの上流修正を取り込みました。\n● RSyntaxTextArea を 4.2.0 に更新し、大きなテキストの編集、折り返し、カーソル移動、構文強調を改善しました。\n● クイックメモでは標準の行高 API を使用し、既存の行間設定、レイアウト、テーマ、Classic のタブ操作を維持します。\n"
     }
   ]
 }
