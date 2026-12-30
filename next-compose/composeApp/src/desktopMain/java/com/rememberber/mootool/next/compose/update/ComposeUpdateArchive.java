@@ -159,10 +159,24 @@ public final class ComposeUpdateArchive {
             Path plist=root.resolve("Contents/Info.plist");
             if(!Files.isRegularFile(plist,LinkOption.NOFOLLOW_LINKS)||Files.size(plist)>128*1024||!Files.readString(plist).contains("com.rememberber.mootool.next.compose"))throw new IOException("Wrong macOS bundle");
             if(ComposeUpdateTrust.currentPlatform().equals(platform)){
-                Process process=new ProcessBuilder("/usr/bin/codesign","--verify","--deep","--strict",root.toString()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-                try{if(!process.waitFor(60,TimeUnit.SECONDS)||process.exitValue()!=0)throw new IOException("macOS code signature verification failed");}
+                Process process=new ProcessBuilder("/usr/bin/codesign","--verify","--deep","--strict",root.toString()).redirectErrorStream(true).start();
+                var diagnostic=new java.util.concurrent.FutureTask<byte[]>(()->{
+                    try(var output=process.getInputStream()){
+                        byte[] head=output.readNBytes(4096);output.transferTo(OutputStream.nullOutputStream());return head;
+                    }
+                });
+                Thread.ofVirtual().start(diagnostic);
+                try{
+                    if(!process.waitFor(60,TimeUnit.SECONDS))throw new IOException("macOS code signature verification timed out");
+                    if(process.exitValue()!=0){
+                        String detail="";
+                        try{detail=new String(diagnostic.get(3,TimeUnit.SECONDS),StandardCharsets.UTF_8).strip();}
+                        catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException ignored){}
+                        throw new IOException("macOS code signature verification failed (exit "+process.exitValue()+")"+(detail.isEmpty()?"":": "+detail));
+                    }
+                }
                 catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException("Code signature verification canceled");}
-                finally{if(process.isAlive())process.destroyForcibly();}
+                finally{if(process.isAlive())process.destroyForcibly();diagnostic.cancel(true);}
             }
         }
     }

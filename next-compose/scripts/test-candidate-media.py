@@ -2,11 +2,12 @@
 """Fail-closed installer payload and compact media artifact binding regressions."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from candidate_installer import (comparable_payload,PACKAGE_NAME,LINUX_DESKTOP_PATH,LINUX_ICON_PATH,
+from candidate_installer import (verify_exact_mac_payload,comparable_payload,PACKAGE_NAME,LINUX_DESKTOP_PATH,LINUX_ICON_PATH,
     LINUX_DESKTOP_CONTENT,LINUX_COPYRIGHT_CONTENT,LINUX_ICON_SOURCE)
 
 spec=importlib.util.spec_from_file_location("binding",Path(__file__).with_name("bind-candidate-artifact.py"))
@@ -16,6 +17,22 @@ packaging=importlib.util.module_from_spec(package_spec);package_spec.loader.exec
 
 
 class CandidateMediaTest(unittest.TestCase):
+    @unittest.skipIf(os.name=="nt","DMG symlink semantics are verified on native macOS")
+    def test_same_sealed_mac_payload_and_exact_applications_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);image=root/"image";image.mkdir()
+            (image/"sealed").write_bytes(b"exact bytes")
+            mount=root/"mount";mount.mkdir();installed=mount/(PACKAGE_NAME+".app")
+            shutil.copytree(image,installed)
+            link=mount/"Applications"
+            with self.assertRaises(ValueError):verify_exact_mac_payload(image,mount)
+            link.symlink_to("/Applications",target_is_directory=True)
+            self.assertEqual(installed,verify_exact_mac_payload(image,mount))
+            (installed/"sealed").write_bytes(b"tampered")
+            with self.assertRaises(ValueError):verify_exact_mac_payload(image,mount)
+            (installed/"sealed").write_bytes(b"exact bytes");link.unlink();link.symlink_to("/tmp")
+            with self.assertRaises(ValueError):verify_exact_mac_payload(image,mount)
+
     def test_exact_payload_and_only_product_marker(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Canonical, bounded next-compose archive from a verified app-image; no symlinks, no install or signing."""
-import argparse, hashlib, os, pathlib, re, stat, zipfile
+import argparse, hashlib, os, pathlib, platform, re, stat, subprocess, zipfile
 
 PORTABLE=re.compile(r"[A-Za-z0-9_.,+@() {}=\[\]$!%#&~-]+")
 PLATFORMS=("macos-arm64","macos-x64","windows-x64","linux-x64")
@@ -54,6 +54,13 @@ def resolve_main_jar(appdir, platform):
 def main():
     p=argparse.ArgumentParser();p.add_argument("app",type=pathlib.Path);p.add_argument("platform",choices=PLATFORMS);p.add_argument("output",type=pathlib.Path);p.add_argument("--version",required=True);args=p.parse_args()
     app=args.app.resolve(strict=True)
+    if args.platform.startswith("macos"):
+        expected="arm64" if args.platform=="macos-arm64" else "x86_64"
+        if platform.system()!="Darwin" or platform.machine()!=expected:
+            raise ValueError("Native macOS signature verification requires the exact target architecture")
+        # Source must already be sealed before creation. The updater checks the
+        # extracted copy again; this command never signs or repairs incoming data.
+        subprocess.run(["/usr/bin/codesign","--verify","--deep","--strict",str(app)],check=True,timeout=90)
     version=args.version
     appdir=app/("Contents/app" if args.platform.startswith("macos") else "app" if args.platform=="windows-x64" else "lib/app")
     with zipfile.ZipFile(resolve_main_jar(appdir,args.platform)) as jar:

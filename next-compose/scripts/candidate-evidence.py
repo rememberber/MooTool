@@ -93,12 +93,12 @@ def main():
         if a.platform=="windows-x64":
             report["windowsBrandIcon"]=verify_pe_icon(image/"MooTool Next Compose.exe",root)
         if installer_report is not None:
-            if a.platform in ("linux-x64","windows-x64"):
+            if a.platform in ("linux-x64","windows-x64","macos-arm64","macos-x64"):
                 snapshot=native/f"{a.platform}-prepackage-image.json"
                 snapshot_bytes=snapshot.read_bytes()
                 require(json.loads(snapshot_bytes)=={k:list(v) for k,v in image_inventory(image).items()},
                         "Current native image no longer matches exact direct-jpackage input snapshot")
-                report["directNativePackaging"]={"source":"JDK21 --app-image","inventorySha256":hashlib.sha256(snapshot_bytes).hexdigest(),
+                report["directNativePackaging"]={"source":"hdiutil exact sealed app-image" if a.platform.startswith("macos") else "JDK21 --app-image","inventorySha256":hashlib.sha256(snapshot_bytes).hexdigest(),
                                                 "verifiedInputFiles":len(json.loads(snapshot_bytes))}
             report["installer"]=installer_report
             report["candidateOnly"]=True

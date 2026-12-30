@@ -340,6 +340,24 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
     inputs.file(fixture)
     doLast {
         val root=layout.buildDirectory.dir("compose/binaries/main/app").get().asFile
+        if (osName.contains("mac")) {
+            // Seal only this just-generated build image. Intel jpackage need not
+            // apply the same default ad-hoc signature as Apple Silicon.
+            val app = root.resolve("MooTool Next Compose.app")
+            check(app.isDirectory && !Files.isSymbolicLink(app.toPath())) { "Missing generated macOS app" }
+            fun codeSign(vararg args: String): Boolean {
+                val child = ProcessBuilder(listOf("/usr/bin/codesign") + args + app.absolutePath)
+                    .redirectErrorStream(true).inheritIO().start()
+                try { return child.waitFor(90, TimeUnit.SECONDS) && child.exitValue() == 0 }
+                finally { if (child.isAlive) child.destroyForcibly() }
+            }
+            // Existing valid signatures retain their exact bytes. An unsealed
+            // generated image receives a local ad-hoc signature; NEVER re-sign
+            // an incoming archive or externally supplied installation.
+            if (!codeSign("--verify", "--deep", "--strict"))
+                check(codeSign("--force", "--deep", "--sign", "-")) { "Generated macOS ad-hoc sealing failed" }
+            check(codeSign("--verify", "--deep", "--strict")) { "Generated macOS signature failed strict verification" }
+        }
         val name=if(osName.contains("win")) "java.exe" else "java"
         val matches=root.walkTopDown().filter{it.isFile&&it.name==name&&it.parentFile.name=="bin"&&it.invariantSeparatorsPath.contains("/runtime/")}.toList()
         check(matches.size==1 && matches.single().canExecute()) { "Expected exactly one packaged worker Java launcher: ${matches.size}" }

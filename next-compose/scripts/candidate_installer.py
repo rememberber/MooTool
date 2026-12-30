@@ -285,6 +285,13 @@ def mac_architecture(root,platform):
     return result
 
 
+def verify_exact_mac_payload(image,mount):
+    installed=mount/(PACKAGE_NAME+".app")
+    require((mount/"Applications").is_symlink() and os.readlink(mount/"Applications")=="/Applications","Missing exact Applications installation link")
+    require(image_inventory(image)==image_inventory(installed),"DMG does not contain byte-identical sealed app-image")
+    return installed
+
+
 def verify_installer(installer,image,platform,version):
     installer=Path(installer).resolve(strict=True)
     image=Path(image).resolve(strict=True)
@@ -308,7 +315,8 @@ def verify_installer(installer,image,platform,version):
                 metadata={"nativeVersion":native,"bundleId":BUNDLE_ID,"signature":"ad-hoc or native signature verified; no notarization claim",
                           "sourceArchitecture":mac_architecture(image,platform),"installedArchitecture":mac_architecture(installed,platform)}
                 main_identity(installed,platform,version)
-                result=comparable_payload(image,installed,platform,mac_resealed=True,version=version)
+                verify_exact_mac_payload(image,mount)
+                result=comparable_payload(image,installed,platform,mac_resealed=False,version=version)
             finally:
                 run("/usr/bin/hdiutil","detach",mount,timeout=90)
         elif platform=="linux-x64":

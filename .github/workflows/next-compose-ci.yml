@@ -130,7 +130,10 @@ jobs:
         run: python3 scripts/package-from-image.py
       - name: Actual desktop tests and app-image (macOS)
         if: runner.os == 'macOS'
-        run: ./gradlew --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageDmg
+        run: ./gradlew --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+      - name: Package DMG directly from exact sealed macOS app-image
+        if: runner.os == 'macOS'
+        run: python3 scripts/package-from-image.py
       - name: Actual desktop tests and app-image (Windows)
         if: runner.os == 'Windows'
         run: .\gradlew.bat --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
