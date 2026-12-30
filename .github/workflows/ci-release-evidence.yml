@@ -1,0 +1,44 @@
+name: CI release evidence contracts
+on:
+  push:
+    paths:
+      - 'scripts/ci_release_evidence.py'
+      - 'scripts/test_ci_release_evidence.py'
+      - 'scripts/generate_download_links.py'
+      - 'scripts/test_generate_download_links.py'
+      - 'scripts/manage_releases.py'
+      - 'scripts/test_manage_releases.py'
+      - 'scripts/test_electron_evidence_signing.mjs'
+      - 'next/scripts/sign-electron-release.mjs'
+      - '.github/workflows/ci-release-evidence.yml'
+  pull_request:
+    paths:
+      - 'scripts/ci_release_evidence.py'
+      - 'scripts/test_ci_release_evidence.py'
+      - 'scripts/generate_download_links.py'
+      - 'scripts/test_generate_download_links.py'
+      - 'scripts/manage_releases.py'
+      - 'scripts/test_manage_releases.py'
+      - 'scripts/test_electron_evidence_signing.mjs'
+      - 'next/scripts/sign-electron-release.mjs'
+      - '.github/workflows/ci-release-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-evidence-contracts-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m unittest scripts.test_ci_release_evidence scripts.test_manage_releases scripts.test_generate_download_links
+      - run: node --test scripts/test_electron_evidence_signing.mjs

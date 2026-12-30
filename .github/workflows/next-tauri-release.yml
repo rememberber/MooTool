@@ -621,6 +621,23 @@ jobs:
           find release-assets -type f -printf '%f\n' | sort | diff -u uploaded -
           gh release edit "$RELEASE_TAG" --draft=false --prerelease="$prerelease" --latest=false --notes-file "$RELEASE_NOTES"
 
+      - name: Record compact CI evidence
+        if: github.sha == needs.prepare.outputs.commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SOURCE_RUN: ${{ needs.reuse.outputs.source-run || github.run_id }}
+        run: |
+          python scripts/ci_release_evidence.py record --product tauri --platform "all" --version "${{ needs.prepare.outputs.version }}" --directory "release-assets" --output ci-evidence/evidence.json
+      - name: Upload compact CI evidence
+        if: github.sha == needs.prepare.outputs.commit
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-tauri-all-attempt-${{ github.run_attempt }}
+          path: ci-evidence/evidence.json
+          if-no-files-found: error
+          retention-days: 14
+
   # A release published by GITHUB_TOKEN does not trigger a separate release workflow.
   promote:
     needs: [prepare, publish]

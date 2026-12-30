@@ -344,13 +344,27 @@ def file_sha512(path: Path) -> str:
     return base64.b64encode(digest.digest()).decode("ascii")
 
 
-def build_electron_manifest_release(info: ReleaseInfo, assets_dir: Path, repo: str) -> dict[str, object]:
+def build_electron_manifest_release(info: ReleaseInfo, assets_dir: Path, repo: str, evidence: dict | None = None) -> dict[str, object]:
     assets: list[dict[str, object]] = []
+    evidence_rows = {}
+    if evidence is not None:
+        if evidence.get("product") != "electron" or evidence.get("tag") != info.tag or evidence.get("version") != info.version or evidence.get("repository") != repo:
+            raise ValueError("Electron release evidence identity mismatch")
+        evidence_rows = {row["name"]: row for row in evidence["assets"]}
+        if len(evidence_rows) != len(evidence["assets"]):
+            raise ValueError("Duplicate Electron evidence asset")
     for rule in ELECTRON_ASSETS:
         file_name = rule.file_name(info.version)
         asset_path = assets_dir / file_name
-        if not asset_path.is_file():
-            raise ValueError(f"Missing Electron release asset: {file_name}")
+        if evidence is not None:
+            row = evidence_rows.get(file_name)
+            if not row or not isinstance(row.get("bytes"), int) or row["bytes"] <= 0 or not re.fullmatch(r"[0-9a-f]{128}", row.get("sha512", "")):
+                raise ValueError(f"Missing verified Electron asset: {file_name}")
+            digest, size = base64.b64encode(bytes.fromhex(row["sha512"])).decode("ascii"), row["bytes"]
+        else:
+            if not asset_path.is_file():
+                raise ValueError(f"Missing Electron release asset: {file_name}")
+            digest, size = file_sha512(asset_path), asset_path.stat().st_size
         assets.append({
             "platform": rule.platform,
             "architecture": rule.architecture,
@@ -358,12 +372,12 @@ def build_electron_manifest_release(info: ReleaseInfo, assets_dir: Path, repo: s
             "priority": rule.priority,
             "fileName": file_name,
             "url": release_asset_url(repo, info.tag, file_name),
-            "sha512": file_sha512(asset_path),
-            "size": asset_path.stat().st_size,
+            "sha512": digest,
+            "size": size,
         })
 
     for target_rule in ELECTRON_TARGETS.values():
-        if target_rule.metadata_destination and target_rule.metadata_payload_template:
+        if evidence is None and target_rule.metadata_destination and target_rule.metadata_payload_template:
             payload = target_rule.metadata_payload_template.format(version=info.version)
             validate_metadata(assets_dir / target_rule.metadata_destination, info.version, payload)
 
@@ -383,6 +397,7 @@ def update_electron_manifest(
     assets_dir: Path,
     tag: str,
     repo: str = DEFAULT_REPO,
+    evidence: dict | None = None,
 ) -> dict[str, object]:
     info = electron_release_info(project_root, tag)
     manifest = load_json(manifest_path)
@@ -402,7 +417,7 @@ def update_electron_manifest(
             raise ValueError("Every Electron release must be an object with a string version")
         parse_semver(release["version"])
 
-    new_release = build_electron_manifest_release(info, assets_dir, repo)
+    new_release = build_electron_manifest_release(info, assets_dir, repo, evidence)
     retained = [item for item in releases if item.get("version") != info.version]
     retained.append(new_release)
     retained.sort(
@@ -463,6 +478,7 @@ def build_parser() -> argparse.ArgumentParser:
     update_manifest.add_argument("--assets-dir", required=True, type=Path)
     update_manifest.add_argument("--tag", required=True)
     update_manifest.add_argument("--repo", default=DEFAULT_REPO)
+    update_manifest.add_argument("--verified-evidence", type=Path)
 
     validate_assets = subparsers.add_parser("validate-electron-assets")
     validate_assets.add_argument("--project-root", type=Path, default=default_root)
@@ -494,6 +510,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             args.assets_dir.resolve(),
             args.tag,
             args.repo,
+            load_json(args.verified_evidence) if args.verified_evidence else None,
         )
         print(f"Updated Electron manifest for {release['version']}")
     elif args.command == "validate-electron-assets":

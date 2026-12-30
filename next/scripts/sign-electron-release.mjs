@@ -23,8 +23,29 @@ const assetRules = [
   ['linux', 'x64', 'appimage', prefix + '-linux-x64.AppImage'],
   ['linux', 'x64', 'deb', prefix + '-linux-x64.deb']
 ]
+// Only a same-run CI evidence check supplies this JSON. The Ed25519 signature
+// still authenticates the exact reconstructed metadata; no bytes are trusted
+// on the basis of an unsigned manifest alone.
+const evidenceArg = process.argv.indexOf('--verified-evidence')
+const evidence = evidenceArg === -1 ? null : JSON.parse(await readFile(process.argv[evidenceArg + 1], 'utf8'))
+if (evidence && (!process.argv.includes('--verify') || evidence.repository !== 'rememberber/MooTool' || evidence.product !== 'electron' || evidence.tag !== tag || evidence.version !== version || !Array.isArray(evidence.assets))) {
+  throw new Error('Invalid compact Electron CI evidence')
+}
+const findEvidence = fileName => {
+  const rows = evidence.assets.filter(row => row.name === fileName)
+  if (rows.length !== 1 || !Number.isSafeInteger(rows[0].bytes) || rows[0].bytes < 1 || !/^[0-9a-f]{128}$/.test(rows[0].sha512) || !/^[0-9a-f]{64}$/.test(rows[0].sha256)) throw new Error('Missing exact Electron CI asset: ' + fileName)
+  return rows[0]
+}
 const assets = []
 for (const [platform, architecture, packageType, fileName] of assetRules) {
+  if (evidence) {
+    const row = findEvidence(fileName)
+    if (row.bytes > 2 * 1024 ** 3) throw new Error('Oversized Electron asset')
+    assets.push({ platform, architecture, packageType, fileName,
+      url: 'https://github.com/rememberber/MooTool/releases/download/' + tag + '/' + fileName,
+      sha512: Buffer.from(row.sha512, 'hex').toString('base64'), size: row.bytes })
+    continue
+  }
   const file = join(directory, fileName)
   const info = await lstat(file)
   if (!info.isFile() || info.isSymbolicLink() || info.size < 1 || info.size > 2 * 1024 ** 3) throw new Error('Invalid Electron asset: ' + fileName)
@@ -41,6 +62,12 @@ const signaturePath = join(directory, 'next-electron-update.sig')
 if (process.argv.includes('--verify')) {
   const raw = await readFile(metadataPath)
   const signature = await readFile(signaturePath)
+  if (evidence) {
+    for (const [fileName, bytes] of [['next-electron-update.json', raw], ['next-electron-update.sig', signature]]) {
+      const row = findEvidence(fileName)
+      if (row.bytes !== bytes.length || row.sha256 !== createHash('sha256').update(bytes).digest('hex') || row.sha512 !== createHash('sha512').update(bytes).digest('hex')) throw new Error('Signed metadata differs from verified public bytes')
+    }
+  }
   if (!metadata.equals(raw) || signature.length !== 64 || !verify(null, raw, publicKey, signature)) throw new Error('Electron signed release verification failed')
   console.log('Electron release signature and all eight assets verified')
 } else {
