@@ -25,6 +25,6 @@ public enum SettingsCategory {
     }
 
     public boolean hasWorkingControls() {
-        return this == GENERAL || this == APPEARANCE || this == LAYOUT || this == EDITOR || this == ABOUT || this == DATA;
+        return true;
     }
 }

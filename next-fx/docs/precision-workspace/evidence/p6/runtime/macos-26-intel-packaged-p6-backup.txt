@@ -1,0 +1,1 @@
+Packaged P6 online WAL snapshot, exact verified archive, isolated recovery launch + profile lock, source writable PASS

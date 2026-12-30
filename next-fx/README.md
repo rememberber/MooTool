@@ -1,8 +1,15 @@
 # MooTool Next FX
 
-使用 **OpenJDK + OpenJFX（JavaFX）** 开发的跨平台桌面工具箱独立产品线。以 `next/` Electron 版的布局、样式、功能和操作习惯为基线，在此基础上改善视觉层级、可访问性、键盘操作与窗口适配。
+使用 **OpenJDK + OpenJFX（JavaFX）** 开发的跨平台桌面工具箱独立产品线。采用用户已确认的 **Precision Workspace** 独立设计语言；保留功能兼容目标，不复制 Electron 的布局与视觉。
 
 当前版本：`0.1.0-SNAPSHOT`（P0 工程与高风险验证）。产品 ID `next-fx`，完整名称 `MooTool Next FX`。
+
+## Precision Workspace 重构入口
+
+- [1.0 路线图](docs/precision-workspace/roadmap.md)
+- [视觉基线](docs/precision-workspace/design-baseline.md)
+- [阶段进度](docs/precision-workspace/progress.md)
+- [实际 JavaFX 设计样板](design-lab/README.md)
 
 ## Cursor 阅读入口
 
@@ -26,7 +33,7 @@
 在 `next-fx/` 下执行，需要 JDK 25：
 
 ```bash
-export JAVA_HOME=/Users/zhoubo/Library/Java/JavaVirtualMachines/azul-25.0.4.1/Contents/Home
+export JAVA_HOME="$(/usr/libexec/java_home -v 25)" # macOS example
 ./mvnw -version
 ./mvnw clean verify
 ./mvnw javafx:run
@@ -42,4 +49,4 @@ export JAVA_HOME=/Users/zhoubo/Library/Java/JavaVirtualMachines/azul-25.0.4.1/Co
 - **允许重复代码，允许各自演进。** 禁止 parent POM、源码目录、符号链接或共享数据库依赖。
 - 安装包自带匹配架构的 OpenJDK 运行时与 JavaFX；普通用户无需安装 Java。
 
-下一步：继续 P3 下一个本地工具（建议 F16 Cron 或 F18 时间），或补 1440×920 / 1080×720 截图。不要把其余占位工具做成假页面。
+下一步：按 1.0 路线图推进 P0 基线与可靠性门禁，严禁把占位工具申报为完整功能。

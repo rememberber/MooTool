@@ -5,6 +5,7 @@ import com.rememberber.mootool.nextfx.app.ProductIdentity;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * Resolves isolated config/data/cache/state directories for this product only.
@@ -40,7 +41,12 @@ public final class AppPaths {
     }
 
     public static AppPaths standard(ProductIdentity identity, Path home) {
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        return standard(identity, home, System.getProperty("os.name", ""), System::getenv);
+    }
+
+    /** Explicit OS/environment inputs let tests exercise real layout branches without changing global state. */
+    static AppPaths standard(ProductIdentity identity, Path home, String osName, Function<String, String> environment) {
+        String os = osName.toLowerCase(Locale.ROOT);
         if (os.contains("mac")) {
             Path support = home.resolve("Library/Application Support").resolve(identity.qualifiedBundleId());
             return new AppPaths(
@@ -53,8 +59,8 @@ public final class AppPaths {
             );
         }
         if (os.contains("win")) {
-            Path roaming = envPath("APPDATA", home.resolve("AppData/Roaming")).resolve(identity.windowsDirectoryName());
-            Path local = envPath("LOCALAPPDATA", home.resolve("AppData/Local")).resolve(identity.windowsDirectoryName());
+            Path roaming = envPath(environment, "APPDATA", home.resolve("AppData/Roaming")).resolve(identity.windowsDirectoryName());
+            Path local = envPath(environment, "LOCALAPPDATA", home.resolve("AppData/Local")).resolve(identity.windowsDirectoryName());
             return new AppPaths(
                     identity,
                     roaming.resolve("config"),
@@ -64,10 +70,10 @@ public final class AppPaths {
                     false
             );
         }
-        Path configHome = envPath("XDG_CONFIG_HOME", home.resolve(".config")).resolve(identity.linuxDirectoryName());
-        Path dataHome = envPath("XDG_DATA_HOME", home.resolve(".local/share")).resolve(identity.linuxDirectoryName());
-        Path cacheHome = envPath("XDG_CACHE_HOME", home.resolve(".cache")).resolve(identity.linuxDirectoryName());
-        Path stateHome = envPath("XDG_STATE_HOME", home.resolve(".local/state")).resolve(identity.linuxDirectoryName());
+        Path configHome = envPath(environment, "XDG_CONFIG_HOME", home.resolve(".config")).resolve(identity.linuxDirectoryName());
+        Path dataHome = envPath(environment, "XDG_DATA_HOME", home.resolve(".local/share")).resolve(identity.linuxDirectoryName());
+        Path cacheHome = envPath(environment, "XDG_CACHE_HOME", home.resolve(".cache")).resolve(identity.linuxDirectoryName());
+        Path stateHome = envPath(environment, "XDG_STATE_HOME", home.resolve(".local/state")).resolve(identity.linuxDirectoryName());
         return new AppPaths(identity, configHome, dataHome, cacheHome, stateHome, false);
     }
 
@@ -161,6 +167,8 @@ public final class AppPaths {
         return dataRoot.resolve("vaults").resolve("json");
     }
 
+    public Path quickNoteVaultRoot(){ return dataRoot.resolve("vaults").resolve("quick-note"); }
+
     public Path lockFile() {
         return stateRoot.resolve("instance.lock");
     }
@@ -169,8 +177,8 @@ public final class AppPaths {
         return portable;
     }
 
-    private static Path envPath(String name, Path fallback) {
-        String value = System.getenv(name);
+    private static Path envPath(Function<String, String> environment, String name, Path fallback) {
+        String value = environment.apply(name);
         if (value == null || value.isBlank()) {
             return fallback;
         }

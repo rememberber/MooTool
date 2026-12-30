@@ -203,3 +203,140 @@
     -fx-text-fill: -mt-on-accent;
     -fx-border-color: transparent;
 }
+
+
+/* RichTextFX uses Text shapes rather than the default JavaFX Label paint. */
+.mt-code-area .text { -fx-fill: -mt-text; }
+.mt-code-area .lineno {
+    -fx-background-color: -mt-surface;
+    -fx-text-fill: -mt-text-secondary;
+    -fx-font-weight: normal;
+}
+.mt-code-area .caret { -fx-stroke: -mt-accent; }
+.mt-code-area .selection { -fx-fill: -mt-accent-soft; }
+
+/* Native list and result surfaces must use readable product tokens, not Modena's
+   derived pale background on a dark workspace. */
+.list-view, .tree-view, .text-area .content {
+    -fx-control-inner-background: -mt-surface;
+    -fx-control-inner-background-alt: -mt-surface-soft;
+    -fx-background-color: -mt-surface;
+}
+.list-cell, .tree-cell {
+    -fx-background-color: -mt-surface;
+    -fx-text-fill: -mt-text;
+}
+.list-cell:filled:selected, .tree-cell:filled:selected {
+    -fx-background-color: -mt-accent-soft;
+    -fx-text-fill: -mt-text;
+}
+.text-area .text, .text-field .text {
+    -fx-fill: -mt-text;
+}
+
+/* Precision Workspace production chrome */
+.precision-header { -fx-padding:12 18; -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-border-width:0 0 1 0; }
+.precision-brand { -fx-font-size:19px; -fx-font-weight:bold; }
+.precision-quiet { -fx-background-color:transparent; -fx-border-color:transparent; -fx-text-fill:-mt-text-secondary; -fx-background-radius:6; -fx-padding:7 11; }
+.precision-search-button { -fx-background-color:-mt-surface-soft; -fx-border-color:-mt-border-soft; -fx-alignment:center-left; }
+.precision-tabs-scroll, .precision-tabs-scroll > .viewport, .precision-tabs { -fx-background-color:-mt-surface; }
+.precision-tabs { -fx-padding:5 10; }
+.precision-tab { -fx-font-size:12px; -fx-border-width:0 0 2 0; -fx-border-radius:0; }
+.precision-tab.active { -fx-background-color:-mt-surface-soft; -fx-text-fill:-mt-accent; -fx-border-color:transparent transparent -mt-accent transparent; }
+.precision-status { -fx-padding:5 15; -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-border-width:1 0 0 0; -fx-font-size:11px; }
+.precision-status .label { -fx-text-fill:-mt-text-secondary; }
+.precision-status .precision-local { -fx-text-fill:-mt-success; -fx-font-weight:bold; }
+.precision-glyph { -fx-fill:transparent; -fx-stroke:-mt-text-secondary; -fx-stroke-width:1.7; -fx-stroke-line-cap:round; -fx-stroke-line-join:round; }
+.mt-nav-item.selected .precision-glyph,.precision-tab.active .precision-glyph { -fx-stroke:-mt-accent; }
+.mt-nav-item.selected { -fx-background-color:-mt-surface-soft; -fx-border-color:-mt-border-soft; -fx-border-radius:8; }
+.precision-hero { -fx-padding:24; -fx-background-radius:12; -fx-border-radius:12; -fx-border-color:-mt-border-soft; -fx-background-color:linear-gradient(to bottom right,-mt-surface,-mt-surface-soft); }
+.precision-home-section { -fx-padding:12; -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:10; -fx-border-radius:10; }
+.precision-tool-row { -fx-alignment:center-left; -fx-padding:11 13; -fx-graphic-text-gap:12; }
+
+.precision-editor-panel{ -fx-padding:10; -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:8; -fx-border-radius:8; }
+.precision-editor-split{ -fx-background-color:-mt-workspace; -fx-padding:4; }
+
+/* Control specificity overrides Modena rather than drawing a border around every navigation row. */
+.button.mt-nav-item{ -fx-border-color:transparent; -fx-background-color:transparent; -fx-border-width:1; -fx-padding:7 9; }
+.button.mt-nav-item:hover{ -fx-background-color:-mt-surface-soft; }
+.button.mt-nav-item.selected{ -fx-background-color:-mt-surface-soft; -fx-border-color:-mt-border-soft; -fx-font-weight:bold; }
+.button.mt-nav-item:focused{ -fx-border-color:-mt-accent; }
+.button.precision-tab.active{ -fx-background-color:-mt-surface-soft; -fx-border-color:transparent transparent -mt-accent transparent; -fx-border-width:0 0 2 0; }
+.button.precision-tab:focused{ -fx-border-color:-mt-accent; }
+.button.precision-quiet:hover{ -fx-background-color:-mt-surface-soft; }
+.text-field,.text-area,.combo-box,.spinner{ -fx-text-fill:-mt-text; -fx-prompt-text-fill:-mt-text-secondary; }
+.toggle-button{ -fx-background-color:-mt-surface; -fx-text-fill:-mt-text; -fx-border-color:-mt-border-soft; -fx-border-radius:6; -fx-background-radius:6; -fx-padding:6 10; }
+.toggle-button:selected{ -fx-background-color:-mt-accent-soft; -fx-text-fill:-mt-accent; -fx-border-color:-mt-accent; }
+.precision-eyebrow{ -fx-font-size:11px; -fx-font-weight:bold; -fx-text-fill:-mt-accent; }
+.precision-tool-title{ -fx-font-weight:bold; -fx-font-size:14px; }
+.button.precision-tool-row{ -fx-background-color:transparent; -fx-border-color:transparent transparent -mt-border-soft transparent; -fx-border-width:0 0 1 0; -fx-padding:12 13; }
+.button.precision-tool-row:hover{ -fx-background-color:-mt-surface-soft; }
+.titled-pane > .title{ -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:8; -fx-border-radius:8; -fx-padding:10 13; }
+.titled-pane{ -fx-text-fill:-mt-text; }
+.titled-pane > .content{ -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-padding:15; }
+.mt-settings-nav{ -fx-padding:8; -fx-background-insets:0; }
+.mt-settings-nav .list-cell{ -fx-padding:8 10; -fx-background-color:transparent; }
+.mt-settings-nav .list-cell:filled:selected{ -fx-background-color:-mt-accent-soft; -fx-text-fill:-mt-text; -fx-background-radius:7; }
+.precision-settings-card{ -fx-background-color:-mt-surface; -fx-border-color:-mt-border-soft; -fx-background-radius:10; -fx-border-radius:10; -fx-padding:18; }
+
+.precision-note-editor { -fx-background-color:-mt-surface; -fx-padding:8; }
+.precision-note-work{ -fx-background-color:-mt-workspace; }
+.note-preview-body{ -fx-padding:18; -fx-background-color:-mt-surface; }
+.note-h1{ -fx-font-size:25px; -fx-font-weight:bold; -fx-padding:8 0 5 0; }
+.note-h2{ -fx-font-size:19px; -fx-font-weight:bold; -fx-padding:6 0 3 0; }
+.note-code{ -fx-font-family:monospace; -fx-background-color:-mt-surface-soft; -fx-padding:3 7; }
+.note-quote { -fx-border-color:-mt-accent; -fx-border-width:0 0 0 3; -fx-padding:4 8; -fx-text-fill:-mt-text-secondary; }
+.diff-row-text { -fx-line-spacing: 2px; }
+.diff-text { -fx-font-family: monospace; -fx-fill: -mt-text; }
+.diff-line-remove { -fx-background-color: rgba(213, 77, 85, 0.13); }
+.diff-line-add { -fx-background-color: rgba(50, 157, 111, 0.14); }
+.diff-char-remove { -fx-fill: -mt-danger; -fx-underline: true; }
+.diff-char-add { -fx-fill: -mt-success; -fx-underline: true; }
+
+.precision-formatter .tab-pane .tab-header-background { -fx-background-color: -mt-surface; }
+.precision-formatter .tab-pane .tab { -fx-background-color: -mt-surface-soft; -fx-background-radius: 6 6 0 0; -fx-padding: 5 12 5 12; }
+.precision-formatter .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
+.precision-formatter .tab-pane .tab-label { -fx-text-fill: -mt-text; }
+.precision-formatter .split-pane { -fx-background-color: -mt-workspace; }
+.note-table { -fx-background-color: -mt-surface-soft; -fx-padding: 4 6; -fx-border-color: -mt-border-soft; -fx-border-width: 0 0 1 0; }
+
+/* Native inert Markdown: explicit Text node selectors rather than Control text fill. */
+.precision-note-preview, .precision-note-preview > .viewport { -fx-background-color: -mt-surface; }
+.note-inline, .note-inline-bold, .note-inline-emphasis, .note-inline-code, .note-inline-link { -fx-fill: -mt-text; -fx-font-size: 14px; }
+.note-inline-flow.note-h1 .note-inline, .note-inline-flow.note-h1 .note-inline-bold, .note-inline-flow.note-h1 .note-inline-emphasis, .note-inline-flow.note-h1 .note-inline-code, .note-inline-flow.note-h1 .note-inline-link { -fx-font-size: 25px; -fx-font-weight: bold; }
+.note-inline-flow.note-h2 .note-inline, .note-inline-flow.note-h2 .note-inline-bold, .note-inline-flow.note-h2 .note-inline-emphasis, .note-inline-flow.note-h2 .note-inline-code, .note-inline-flow.note-h2 .note-inline-link { -fx-font-size: 19px; -fx-font-weight: bold; }
+.note-inline-flow.note-quote .note-inline { -fx-fill: -mt-text-secondary; }
+.note-inline-bold { -fx-font-weight: bold; }
+.note-inline-emphasis { -fx-font-style: italic; }
+.note-inline-code { -fx-font-family: monospace; }
+.note-inline-flow .note-inline-link { -fx-underline: true; -fx-fill: -mt-accent; }
+
+/* Crypto adopts the same workspace tab chrome as the formatter. */
+.precision-crypto .tab-pane .tab-header-background { -fx-background-color: -mt-surface; }
+.precision-crypto .tab-pane .tab { -fx-background-color: -mt-surface-soft; -fx-background-radius: 6 6 0 0; -fx-padding: 5 12 5 12; }
+.precision-crypto .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
+.precision-crypto .tab-pane .tab-label { -fx-text-fill: -mt-text; }
+.precision-crypto .split-pane { -fx-background-color: -mt-workspace; -fx-border-color: -mt-border-soft; -fx-border-radius: 6; }
+
+.precision-http .tab-pane .tab-header-background { -fx-background-color: -mt-surface; }
+.precision-http .tab-pane .tab { -fx-background-color: -mt-surface-soft; -fx-background-radius: 6 6 0 0; -fx-padding: 5 12 5 12; }
+.precision-http .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
+.precision-http .tab-pane .tab-label { -fx-text-fill: -mt-text; }
+
+.precision-p4 .tab-pane .tab-header-background { -fx-background-color: -mt-surface; }
+.precision-p4 .tab-pane .tab { -fx-background-color: -mt-surface-soft; -fx-background-radius: 6 6 0 0; -fx-padding: 5 12 5 12; }
+.precision-p4 .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
+.precision-p4 .tab-pane .tab-label { -fx-text-fill: -mt-text; }
+.precision-p4 .split-pane { -fx-background-color: -mt-workspace; -fx-border-color: -mt-border-soft; -fx-border-radius: 6; }
+.precision-p4 .split-pane-divider { -fx-background-color: -mt-border-soft; -fx-padding: 0 2 0 2; }
+
+/* Media and hardware: intentional empty states and theme-aware data surfaces. */
+.p5-preview { -fx-background-color:-mt-surface; -fx-background-radius:8; -fx-border-color:-mt-border-soft; -fx-border-radius:8; }
+.p5-data-table { -fx-background-color:-mt-surface; -fx-control-inner-background:-mt-surface; -fx-control-inner-background-alt:-mt-workspace; -fx-table-cell-border-color:-mt-border-soft; -fx-border-color:-mt-border-soft; -fx-border-radius:6; -fx-background-radius:6; }
+.p5-data-table .column-header-background, .p5-data-table .column-header, .p5-data-table .filler { -fx-background-color:-mt-surface-soft; }
+.p5-data-table .column-header .label { -fx-text-fill:-mt-text; }
+.p5-data-table .table-row-cell { -fx-background-color:-mt-surface; -fx-border-color:transparent transparent -mt-border-soft transparent; }
+.p5-data-table .table-row-cell:odd { -fx-background-color:-mt-workspace; }
+.p5-data-table .table-row-cell:filled:selected { -fx-background-color:-mt-accent-soft; }
+.p5-data-table .table-cell { -fx-text-fill:-mt-text; }
+.p5-data-table .placeholder .label { -fx-text-fill:-mt-text-secondary; }

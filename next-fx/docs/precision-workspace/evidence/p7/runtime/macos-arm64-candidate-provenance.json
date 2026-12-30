@@ -1,0 +1,20 @@
+{
+  "product": "next-fx",
+  "version": "0.99.0-SNAPSHOT",
+  "platform": "macos-arm64",
+  "commit": "b724f0a41f897b0aea4c763554436a05b0e1161e",
+  "files": [
+    {
+      "name": "MooTool-Next-FX-0.99.0-SNAPSHOT-macos-arm64-update.zip",
+      "bytes": 117297317,
+      "sha256": "d59cdbb867b89c29ed99902c5c820a657282a8dedd0a03e5d6cef1179234462e",
+      "sha512": "e158b3d7f66abc4d402bfd00cdb2f0255f5c860ac38947292b4f8952b1d91c838b7556c7926e0f1579d3166ecda931c0e629ade4fc68aa9a72611b047514af3f"
+    },
+    {
+      "name": "MooTool-Next-FX-0.99.0-SNAPSHOT-macos-arm64.dmg",
+      "bytes": 119781233,
+      "sha256": "0f045f9df412d6f02a3c0045288d4ed21a999fc8e6c97abe9c0587dae2b1585c",
+      "sha512": "1d9fa3aba691f562a35d132caeb9b060071a70b179c5a96e18330327c38c4e15f6d139097217397acbc3f81889e68f62bd185e41977a7b9cefc48e4ced22efb0"
+    }
+  ]
+}

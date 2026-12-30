@@ -75,22 +75,43 @@ public final class SettingsStore {
         }
     }
 
+    public enum CloseBehavior { QUIT, ASK, MINIMIZE }
+    public enum LaunchMode { RESTORE, NORMAL, MAXIMIZED }
+    public record WorkspacePreferences(CloseBehavior closeBehavior,LaunchMode launchMode,boolean metadataHistory){
+        public WorkspacePreferences{Objects.requireNonNull(closeBehavior);Objects.requireNonNull(launchMode);}
+        public static WorkspacePreferences defaults(){return new WorkspacePreferences(CloseBehavior.QUIT,LaunchMode.RESTORE,false);}
+    }
+
+    public record UpdatePreferences(boolean autoCheck,boolean autoDownload){
+        public static UpdatePreferences defaults(){return new UpdatePreferences(true,true);}
+    }
+    private volatile UpdatePreferences updates=UpdatePreferences.defaults();
     private final Path file;
     private final ObjectMapper mapper = new ObjectMapper();
-    private Settings settings = Settings.defaults();
+    private volatile Settings settings = Settings.defaults();
+    private volatile ToolDefaults defaults = ToolDefaults.defaults();
+    private volatile WorkspacePreferences workspace = WorkspacePreferences.defaults();
 
     public SettingsStore(AppPaths paths) {
         this.file = Objects.requireNonNull(paths).settingsFile();
     }
 
-    public Settings load() {
+    public synchronized Settings load() {
         try {
-            if (!Files.exists(file)) {
+            if (!Files.exists(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 settings = Settings.defaults();
                 save(settings);
                 return settings;
             }
+            if(!Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS))throw new IllegalStateException("Unsafe settings path");
+            if(Files.size(file)>1024*1024)throw new IOException("settings");
             JsonNode node = mapper.readTree(Files.readString(file));
+            if(node==null||!node.isObject())throw new IOException("settings");
+            if(node.has("productId")&&!"next-fx".equals(node.path("productId").asText()))throw new IllegalStateException("Foreign settings product");
+            defaults=readDefaults(node.path("toolDefaults"));
+            workspace=readPart(node.path("workspace"),WorkspacePreferences.class,WorkspacePreferences.defaults());
+            JsonNode updateNode=node.path("updates");
+            updates=new UpdatePreferences(updateNode.path("autoCheck").asBoolean(true),updateNode.path("autoDownload").asBoolean(true));
             settings = new Settings(
                     parseTheme(node.path("theme").asText("system")),
                     parseLanguage(node.path("language").asText("zh_CN")),
@@ -105,6 +126,9 @@ public final class SettingsStore {
             return settings;
         } catch (IOException exception) {
             settings = Settings.defaults();
+            defaults=ToolDefaults.defaults();
+            workspace=WorkspacePreferences.defaults();
+            updates=UpdatePreferences.defaults();
             return settings;
         }
     }
@@ -113,12 +137,37 @@ public final class SettingsStore {
         return settings;
     }
 
-    public void save(Settings next) {
-        this.settings = Objects.requireNonNull(next);
+    public ToolDefaults toolDefaults(){return defaults;}
+    public WorkspacePreferences workspace(){return workspace;}
+    public UpdatePreferences updates(){return updates;}
+    public synchronized void saveUpdates(UpdatePreferences next){persist(settings,defaults,workspace,Objects.requireNonNull(next));updates=next;}
+    public synchronized void saveWorkspace(WorkspacePreferences next){persist(settings,defaults,Objects.requireNonNull(next));workspace=next;}
+    public synchronized void saveToolDefaults(ToolDefaults next){persist(settings,Objects.requireNonNull(next),workspace);defaults=next;}
+    public synchronized void updateToolDefaults(java.util.function.UnaryOperator<ToolDefaults> change){saveToolDefaults(change.apply(defaults));}
+    public synchronized void save(Settings next){persist(Objects.requireNonNull(next),defaults,workspace);settings=next;}
+    private ToolDefaults readDefaults(JsonNode node){
+        ToolDefaults base=ToolDefaults.defaults();
+        ToolDefaults.Network n=readPart(node.path("network"),ToolDefaults.Network.class,base.network());
+        ToolDefaults.Runtime r=readPart(node.path("runtime"),ToolDefaults.Runtime.class,base.runtime());
+        ToolDefaults.Tools t=readPart(node.path("tools"),ToolDefaults.Tools.class,base.tools());
+        ToolDefaults.Shortcuts s=readPart(node.path("shortcuts"),ToolDefaults.Shortcuts.class,base.shortcuts());
+        var extended=readPart(node.path("extended"),ToolDefaults.Extended.class,base.extended());
+        var presentation=readPart(node.path("presentation"),ToolDefaults.Presentation.class,base.presentation());
+        return new ToolDefaults(n,r,t,s,extended,presentation);
+    }
+    private <T>T readPart(JsonNode node,Class<T> type,T fallback){
+        try{return !node.isObject()?fallback:mapper.treeToValue(node,type);}catch(Exception e){return fallback;}
+    }
+    private void persist(Settings next,ToolDefaults preferences,WorkspacePreferences workspacePreferences){
+        persist(next,preferences,workspacePreferences,updates);
+    }
+    private void persist(Settings next,ToolDefaults preferences,WorkspacePreferences workspacePreferences,UpdatePreferences updatePreferences){
+        Path temp=null;
         try {
             Files.createDirectories(file.getParent());
-            ObjectNode node = mapper.createObjectNode();
-            node.put("productId", "next-fx");
+            if(Files.isSymbolicLink(file.getParent())||Files.isSymbolicLink(file))throw new IOException("settings-link");
+            ObjectNode node=mapper.createObjectNode();
+            node.put("productId","next-fx");
             node.put("theme", next.theme().name().toLowerCase(Locale.ROOT));
             node.put("language", next.language());
             node.put("accent", next.accent());
@@ -128,12 +177,16 @@ public final class SettingsStore {
             node.put("compactNavigation", next.compactNavigation());
             node.put("showSeparators", next.showSeparators());
             node.put("hideNavigationTitles", next.hideNavigationTitles());
-            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(temp, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(node));
-            Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException exception) {
-            throw new IllegalStateException("Unable to save settings", exception);
-        }
+            node.set("toolDefaults",mapper.valueToTree(preferences));
+            node.set("workspace",mapper.valueToTree(workspacePreferences));
+            node.set("updates",mapper.valueToTree(updatePreferences));
+            temp=Files.createTempFile(file.getParent(),".next-fx-settings-",".tmp");
+            if(Files.getFileStore(temp).supportsFileAttributeView("posix"))Files.setPosixFilePermissions(temp,java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            Files.writeString(temp,mapper.writerWithDefaultPrettyPrinter().writeValueAsString(node));
+            try(var channel=java.nio.channels.FileChannel.open(temp,java.nio.file.StandardOpenOption.WRITE)){channel.force(true);}
+            Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        }catch(IOException exception){throw new IllegalStateException("Unable to save settings",exception);}
+        finally{if(temp!=null)try{Files.deleteIfExists(temp);}catch(IOException ignored){}}
     }
 
     private static ThemePreference parseTheme(String value) {

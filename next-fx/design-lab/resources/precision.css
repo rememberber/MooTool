@@ -1,0 +1,86 @@
+.root { -fx-font-family: "PingFang SC"; -fx-font-size: 13px; }
+.dark { -bg:#151a23; -surface:#1d2430; -elevated:#232d3c; -rail:#19212d; -top:#1b222d; -border:#303a4a; -text:#f0f4fb; -muted:#bdc9d9; -subtle:#aab8c8; -accent:#91b8f3; -accent-fill:#324f73; -accent-text:#f5f9ff; -green:#83c9ad; -editor:#171e29; -grid:#34445c; -string:#bedda8; -number:#efc58a; -key:#adcaff; -bool:#d0b7fa; -error:#f0a6ad; -hover:#2b3749; -fx-base:#202a38; -fx-background:#151a23; -fx-control-inner-background:#1b2330; -fx-text-background-color:#e4eaf2; -fx-accent:#547eaf; -fx-focus-color:#91b8f3; -fx-faint-focus-color:#91b8f326; }
+.light { -bg:#f2f5f9; -surface:#ffffff; -elevated:#e9eff7; -rail:#e9eef5; -top:#fafcff; -border:#d7dfe9; -text:#17283f; -muted:#4b6079; -subtle:#536980; -accent:#315f9e; -accent-fill:#3869a6; -accent-text:#ffffff; -green:#26795d; -editor:#fcfdff; -grid:#c1cee0; -string:#35774d; -number:#a46320; -key:#285a9d; -bool:#7e43a0; -error:#b43d4f; -hover:#dce7f4; -fx-base:#e6edf6; -fx-background:#f2f5f9; -fx-control-inner-background:#ffffff; -fx-text-background-color:#25354b; -fx-accent:#4273aa; -fx-focus-color:#4273aa; -fx-faint-focus-color:#4273aa26; }
+.lab-root,.page,.page-scroll,.page-scroll > .viewport { -fx-background-color:-bg; }
+.label { -fx-text-fill:-text; }
+.topbar { -fx-padding:13 22; -fx-background-color:-top; -fx-border-color:-border; -fx-border-width:0 0 1 0; }
+.brand { -fx-font-size:19px; -fx-font-weight:bold; }
+.crumb { -fx-text-fill:-muted; -fx-font-size:13px; }
+.sidebar { -fx-padding:25 15 18 15; -fx-background-color:-rail; -fx-border-color:-border; -fx-border-width:0 1 0 0; }
+.section,.eyebrow { -fx-font-size:11px; -fx-font-weight:bold; -fx-text-fill:-accent; -fx-padding:2 3; }
+.nav { -fx-alignment:center-left; -fx-content-display:left; -fx-graphic-text-gap:13; -fx-padding:11 12; -fx-background-color:transparent; -fx-text-fill:-muted; -fx-font-size:13px; -fx-border-color:transparent; -fx-border-radius:7; -fx-background-radius:7; }
+.nav:hover { -fx-background-color:-hover; -fx-text-fill:-text; }
+.nav-active { -fx-background-color:-elevated; -fx-border-color:-border; -fx-text-fill:-accent; -fx-font-weight:bold; }
+.glyph { -fx-fill:transparent; -fx-stroke:-muted; -fx-stroke-width:1.65; -fx-stroke-line-cap:round; -fx-stroke-line-join:round; }
+.nav-active .glyph { -fx-stroke:-accent; }
+.separator .line { -fx-border-color:-border; -fx-border-width:1 0 0 0; }
+.side-foot { -fx-border-color:-border; -fx-border-width:1 0 0 0; -fx-padding:16 5 0; }
+.local { -fx-text-fill:-green; -fx-font-weight:bold; -fx-font-size:12px; }
+.micro { -fx-text-fill:-muted; -fx-font-size:12px; }
+.statusbar { -fx-padding:8 20; -fx-background-color:-top; -fx-border-color:-border; -fx-border-width:1 0 0 0; }
+.page { -fx-padding:22 26 18 26; }
+.page-title { -fx-font-size:25px; -fx-font-weight:bold; }
+.section-title { -fx-font-size:15px; -fx-font-weight:bold; }
+.hero { -fx-padding:23 24; -fx-background-color:linear-gradient(to bottom right,-surface,-elevated); -fx-background-radius:12; -fx-border-color:-border; -fx-border-radius:12; }
+.hero-title { -fx-font-size:34px; -fx-font-weight:bold; -fx-text-fill:-text; }
+.hero-copy { -fx-text-fill:-muted; -fx-font-size:14px; -fx-line-spacing:6px; }
+.grid-dot { -fx-fill:-grid; }
+.orbit { -fx-stroke:-grid; -fx-stroke-width:1; }
+.orbit-core { -fx-fill:-accent-fill; -fx-stroke:-accent; -fx-stroke-width:1.4; }
+.surface,.principle { -fx-background-color:-surface; -fx-background-radius:9; -fx-border-color:-border; -fx-border-radius:9; }
+.tool-row,.setting-row { -fx-padding:14 17; -fx-border-color:-border; -fx-border-width:0 0 1 0; }
+.tool-row:last-child,.setting-row:last-child { -fx-border-width:0; }
+.tool-row:hover { -fx-background-color:-elevated; -fx-background-radius:8; }
+.tool-title { -fx-font-size:14px; -fx-font-weight:bold; }
+.tool-mark { -fx-background-color:-elevated; -fx-background-radius:7; -fx-text-fill:-accent; -fx-font-weight:bold; -fx-alignment:center; }
+.muted { -fx-text-fill:-muted; -fx-font-size:12px; }
+.principle { -fx-padding:16; -fx-min-height:92; }
+.badge,.kbd { -fx-background-color:-elevated; -fx-border-color:-border; -fx-border-radius:5; -fx-background-radius:5; -fx-text-fill:-accent; -fx-padding:4 8; -fx-font-size:11px; -fx-font-weight:bold; }
+.button { -fx-cursor:hand; }
+.primary,.secondary,.quiet,.search-button { -fx-font-size:12px; -fx-padding:9 13; -fx-background-radius:6; -fx-border-radius:6; -fx-border-color:transparent; }
+.primary { -fx-background-color:-accent-fill; -fx-text-fill:-accent-text; -fx-font-weight:bold; -fx-border-color:-accent; }
+.primary:hover { -fx-background-color:derive(-accent-fill,12%); }
+.secondary { -fx-background-color:-surface; -fx-border-color:-border; -fx-text-fill:-text; }
+.secondary:hover,.quiet:hover,.search-button:hover { -fx-background-color:-hover; }
+.quiet { -fx-background-color:transparent; -fx-text-fill:-muted; }
+.search-button { -fx-background-color:-surface; -fx-border-color:-border; -fx-text-fill:-muted; -fx-alignment:center-left; }
+.split { -fx-background-color:-bg; -fx-padding:0; -fx-box-border:transparent; -fx-border-color:transparent; }
+.split > .split-pane-divider { -fx-background-color:-bg; -fx-padding:0 4; }
+.editor-panel,.inspector,.notes-pane,.note-paper { -fx-background-color:-surface; -fx-border-color:-border; -fx-border-radius:8; -fx-background-radius:8; }
+.editor-bar { -fx-padding:7 9; -fx-border-color:-border; -fx-border-width:0 0 1 0; }
+.editor-panel .virtualized-scroll-pane,.code-editor { -fx-background-color:-editor; }
+.code-editor { -fx-font-family:"Menlo"; -fx-font-size:13px; -fx-padding:8 8 8 0; -fx-highlight-fill:-accent-fill; -fx-highlight-text-fill:-text; }
+.code-editor .text { -fx-fill:-text; }
+.code-editor .token-key { -fx-fill:-key; }
+.code-editor .token-string { -fx-fill:-string; }
+.code-editor .token-bool { -fx-fill:-bool; }
+.code-editor .token-number { -fx-fill:-number; }
+.code-editor .token-punct { -fx-fill:-muted; }
+.code-editor .lineno { -fx-background-color:-editor; -fx-text-fill:-muted; -fx-font-family:"Menlo"; -fx-font-size:11px; -fx-padding:0 10 0 8; }
+.code-editor .caret { -fx-stroke:-accent; }
+.code-editor .selection { -fx-fill:-accent-fill; }
+.inspector,.notes-pane,.note-paper { -fx-padding:15; }
+.structure,.note-list { -fx-background-color:-surface; -fx-border-color:transparent; -fx-padding:0; }
+.tree-cell,.list-cell { -fx-background-color:-surface; -fx-text-fill:-text; -fx-padding:7 4; }
+.tree-cell:filled:selected,.list-cell:filled:selected { -fx-background-color:-elevated; -fx-text-fill:-accent; }
+.tree-cell .tree-disclosure-node .arrow { -fx-background-color:-muted; }
+.note-title { -fx-font-size:23px; -fx-font-weight:bold; -fx-background-color:transparent; -fx-text-fill:-text; -fx-padding:4 1; }
+.note-body { -fx-font-family:"PingFang SC"; -fx-font-size:15px; -fx-text-fill:-text; -fx-background-color:-surface; -fx-border-color:transparent; }
+.note-body .content { -fx-background-color:-surface; -fx-padding:8 2; }
+.note-body .scroll-pane,.note-body .viewport { -fx-background-color:-surface; }
+.editor-footer { -fx-padding:3 1; }
+.error { -fx-text-fill:-error; }
+.scroll-bar { -fx-background-color:transparent; }
+.scroll-bar .track { -fx-background-color:transparent; }
+.scroll-bar .thumb { -fx-background-color:-border; -fx-background-radius:6; }
+.scroll-pane { -fx-background-insets:0; -fx-padding:0; -fx-border-color:transparent; }
+.radio-button,.check-box { -fx-text-fill:-text; }
+.combo-box { -fx-background-color:-surface; -fx-border-color:-border; -fx-border-radius:5; -fx-background-radius:5; }
+.combo-box .list-cell { -fx-text-fill:-text; }
+.lab-root:compact .topbar { -fx-padding:8 22; }
+.lab-root:compact .nav { -fx-padding:7 12; }
+
+.tabs-rail { -fx-padding:5 21 5 236; -fx-background-color:-top; -fx-border-color:-border; -fx-border-width:0 0 1 0; }
+.workspace-tab { -fx-background-color:transparent; -fx-text-fill:-muted; -fx-padding:7 14; -fx-font-size:12px; -fx-background-radius:5; }
+.workspace-tab:hover { -fx-background-color:-hover; }
+.tab-active { -fx-background-color:-elevated; -fx-text-fill:-accent; -fx-font-weight:bold; -fx-border-color:transparent transparent -accent transparent; -fx-border-width:0 0 2 0; }

@@ -1,0 +1,354 @@
+[
+  {
+    "group": "net.minidev",
+    "artifact": "accessors-smart",
+    "version": "2.5.2",
+    "filename": "accessors-smart-2.5.2.jar",
+    "size": 30358,
+    "sha256": "9b8a7bc43861d6156c021166d941fb7dddbe4463e2fa5ee88077e4b01452a836"
+  },
+  {
+    "group": "org.ow2.asm",
+    "artifact": "asm",
+    "version": "9.7.1",
+    "filename": "asm-9.7.1.jar",
+    "size": 126093,
+    "sha256": "8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281"
+  },
+  {
+    "group": "org.bouncycastle",
+    "artifact": "bcprov-jdk18on",
+    "version": "1.85",
+    "filename": "bcprov-jdk18on-1.85.jar",
+    "size": 10321819,
+    "sha256": "20af26bf6060bb8005cc2389916812c1e0e998dc48d2ced7131b89461b54cff7"
+  },
+  {
+    "group": "commons-logging",
+    "artifact": "commons-logging",
+    "version": "1.4.0",
+    "filename": "commons-logging-1.4.0.jar",
+    "size": 75828,
+    "sha256": "d175dbd751dd782a63bde28c7a039520e971f25e84b79c19b8435edc3603e0dc"
+  },
+  {
+    "group": "com.google.zxing",
+    "artifact": "core",
+    "version": "3.5.4",
+    "filename": "core-3.5.4.jar",
+    "size": 610364,
+    "sha256": "71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13"
+  },
+  {
+    "group": "com.google.errorprone",
+    "artifact": "error_prone_annotations",
+    "version": "2.52.0",
+    "filename": "error_prone_annotations-2.52.0.jar",
+    "size": 20729,
+    "sha256": "24822b246a2da324006fc5a1c940b1d2cf9cd716e530155c39fea695d5ab01c4"
+  },
+  {
+    "group": "com.google.guava",
+    "artifact": "failureaccess",
+    "version": "1.0.3",
+    "filename": "failureaccess-1.0.3.jar",
+    "size": 10763,
+    "sha256": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb"
+  },
+  {
+    "group": "org.fxmisc.flowless",
+    "artifact": "flowless",
+    "version": "0.7.4",
+    "filename": "flowless-0.7.4.jar",
+    "size": 66984,
+    "sha256": "42b31ec6cbf10e6c779e5d9c4a76f357c5e47dad38e405c9a9ca1a5fb1dea5b4"
+  },
+  {
+    "group": "org.apache.pdfbox",
+    "artifact": "fontbox",
+    "version": "3.0.8",
+    "filename": "fontbox-3.0.8.jar",
+    "size": 1647000,
+    "sha256": "a1915c24e3edbe0ecec93896dfbf6d41427810b663ade97bd4e8bae86ec3fdab"
+  },
+  {
+    "group": "org.apache.groovy",
+    "artifact": "groovy",
+    "version": "6.0.2",
+    "filename": "groovy-6.0.2.jar",
+    "size": 9930575,
+    "sha256": "b5459c0955f0fcb9c393e394eef63de03f82f6aafb83d93699a5aac380af8654"
+  },
+  {
+    "group": "com.google.code.gson",
+    "artifact": "gson",
+    "version": "2.8.9",
+    "filename": "gson-2.8.9.jar",
+    "size": 258075,
+    "sha256": "d3999291855de495c94c743761b8ab5176cfeabe281a5ab0d8e8d45326fd703e"
+  },
+  {
+    "group": "com.google.guava",
+    "artifact": "guava",
+    "version": "33.8.0-jre",
+    "filename": "guava-33.8.0-jre.jar",
+    "size": 3070217,
+    "sha256": "97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161"
+  },
+  {
+    "group": "com.google.j2objc",
+    "artifact": "j2objc-annotations",
+    "version": "3.1",
+    "filename": "j2objc-annotations-3.1.jar",
+    "size": 16762,
+    "sha256": "84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b"
+  },
+  {
+    "group": "com.fasterxml.jackson.core",
+    "artifact": "jackson-annotations",
+    "version": "2.22",
+    "filename": "jackson-annotations-2.22.jar",
+    "size": 84211,
+    "sha256": "21ddb598807d3a51a876704eb979d9296e1c6a6f47ab1826ff88c6d6a127a2d0"
+  },
+  {
+    "group": "com.fasterxml.jackson.core",
+    "artifact": "jackson-core",
+    "version": "2.22.3",
+    "filename": "jackson-core-2.22.3.jar",
+    "size": 594776,
+    "sha256": "8a501126a385b25841915d839508f8a66e2a0dbc8a6709d055ef3b3e852b094c"
+  },
+  {
+    "group": "com.fasterxml.jackson.core",
+    "artifact": "jackson-databind",
+    "version": "2.22.3",
+    "filename": "jackson-databind-2.22.3.jar",
+    "size": 1709604,
+    "sha256": "556db5439e206114346043f68d200497dc96a0bca62a360a81784092ebd0e0a9"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-base",
+    "version": "26.0.2",
+    "filename": "javafx-base-26.0.2-mac.jar",
+    "size": 749191,
+    "sha256": "c6c6cb9feeda14d7a8174490336009501a7305b6ad01cf757a222705ae8f3369"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-base",
+    "version": "26.0.2",
+    "filename": "javafx-base-26.0.2.jar",
+    "size": 302,
+    "sha256": "96d6cf65983b431a39e7f6c4cd9aae245f9ec986e71537ef800353dc615d16b9"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-controls",
+    "version": "26.0.2",
+    "filename": "javafx-controls-26.0.2-mac.jar",
+    "size": 2605709,
+    "sha256": "c18626bf4d4aca2a30be8484077b5ea843851662708827e1cfa4c15d87c72c46"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-controls",
+    "version": "26.0.2",
+    "filename": "javafx-controls-26.0.2.jar",
+    "size": 306,
+    "sha256": "c784433ff123030dace20263dd9a1963337ad913ffb447353388ad76b66dac30"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-graphics",
+    "version": "26.0.2",
+    "filename": "javafx-graphics-26.0.2-mac.jar",
+    "size": 5632421,
+    "sha256": "324d9f3d46f32645741b1d70b07849f335158eca83965acd13c8da61e64f86b1"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-graphics",
+    "version": "26.0.2",
+    "filename": "javafx-graphics-26.0.2.jar",
+    "size": 306,
+    "sha256": "3c491d46bdbf2e6b2654834b29eb6f26da290c35acb1d58d78defccecfe8bb5b"
+  },
+  {
+    "group": "net.java.dev.jna",
+    "artifact": "jna-jpms",
+    "version": "5.19.1",
+    "filename": "jna-jpms-5.19.1.jar",
+    "size": 1951454,
+    "sha256": "e97c386ab443531e93b354d561fd61e553ceba5909c156f9c6f19647763f2485"
+  },
+  {
+    "group": "net.java.dev.jna",
+    "artifact": "jna-platform-jpms",
+    "version": "5.19.1",
+    "filename": "jna-platform-jpms-5.19.1.jar",
+    "size": 1417103,
+    "sha256": "3e0c1c01416ce14b06e97497028e1c7b4b0eeac3844c948d6b5ce92ef7dbaed6"
+  },
+  {
+    "group": "com.jayway.jsonpath",
+    "artifact": "json-path",
+    "version": "2.9.0",
+    "filename": "json-path-2.9.0.jar",
+    "size": 276633,
+    "sha256": "11a9ee6f88bb31f1450108d1cf6441377dec84aca075eb6bb2343be157575bea"
+  },
+  {
+    "group": "net.minidev",
+    "artifact": "json-smart",
+    "version": "2.5.2",
+    "filename": "json-smart-2.5.2.jar",
+    "size": 122358,
+    "sha256": "4fbdedb0105cedc7f766b95c297d2e88fb6a560da48f3bbaa0cc538ea8b7bf71"
+  },
+  {
+    "group": "org.jsoup",
+    "artifact": "jsoup",
+    "version": "1.23.2",
+    "filename": "jsoup-1.23.2.jar",
+    "size": 537806,
+    "sha256": "e9d8c856856680427f096d156f02a414289985c930998fcb519ce5be39b42003"
+  },
+  {
+    "group": "org.jspecify",
+    "artifact": "jspecify",
+    "version": "1.0.1",
+    "filename": "jspecify-1.0.1.jar",
+    "size": 3064,
+    "sha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66"
+  },
+  {
+    "group": "com.google.code.findbugs",
+    "artifact": "jsr305",
+    "version": "3.0.2",
+    "filename": "jsr305-3.0.2.jar",
+    "size": 19936,
+    "sha256": "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7"
+  },
+  {
+    "group": "com.google.guava",
+    "artifact": "listenablefuture",
+    "version": "9999.0-empty-to-avoid-conflict-with-guava",
+    "filename": "listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar",
+    "size": 2199,
+    "sha256": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99"
+  },
+  {
+    "group": "com.github.oshi",
+    "artifact": "oshi-common",
+    "version": "7.9.1",
+    "filename": "oshi-common-7.9.1.jar",
+    "size": 1311003,
+    "sha256": "6db2a6f816257e95d795c9be2319adb93b30f486dd33db41103bb3812e73b161"
+  },
+  {
+    "group": "com.github.oshi",
+    "artifact": "oshi-core",
+    "version": "7.9.1",
+    "filename": "oshi-core-7.9.1.jar",
+    "size": 543952,
+    "sha256": "2f2eaf3372218238c58392e56ede14615d0d930a10be7e53c756df0b2f6ec5ae"
+  },
+  {
+    "group": "org.apache.pdfbox",
+    "artifact": "pdfbox",
+    "version": "3.0.8",
+    "filename": "pdfbox-3.0.8.jar",
+    "size": 2070583,
+    "sha256": "97647cfbde61ebcfc06b4cf8c9b0ffcaaee073396eceb4a7f6836a9b9128903c"
+  },
+  {
+    "group": "org.apache.pdfbox",
+    "artifact": "pdfbox-io",
+    "version": "3.0.8",
+    "filename": "pdfbox-io-3.0.8.jar",
+    "size": 51906,
+    "sha256": "36a0e04001010b4c764857817412b96339930b19755e728959805cc0352061b2"
+  },
+  {
+    "group": "com.google.protobuf",
+    "artifact": "protobuf-java",
+    "version": "4.29.3",
+    "filename": "protobuf-java-4.29.3.jar",
+    "size": 1870554,
+    "sha256": "442db5991a11974d72127353be7d7e7abdf8d943d83b16668cb2e336d7392f54"
+  },
+  {
+    "group": "com.google.protobuf",
+    "artifact": "protobuf-java-util",
+    "version": "4.29.3",
+    "filename": "protobuf-java-util-4.29.3.jar",
+    "size": 76479,
+    "sha256": "426bbe64d5beff09458a2b011a65e20db80e3be54034886a329d3732d59c933c"
+  },
+  {
+    "group": "org.reactfx",
+    "artifact": "reactfx",
+    "version": "2.0-M5",
+    "filename": "reactfx-2.0-M5.jar",
+    "size": 428541,
+    "sha256": "bb1fc209cd9c057b17a48033d3794f937ba7a566b3c08b2db8887772769fdd67"
+  },
+  {
+    "group": "org.fxmisc.richtext",
+    "artifact": "richtextfx",
+    "version": "0.11.7",
+    "filename": "richtextfx-0.11.7.jar",
+    "size": 293477,
+    "sha256": "c2635586d4ba9a35a8bbf5fa37bf5a7da35fb10dd896aefc67ebbf84608b98cc"
+  },
+  {
+    "group": "org.slf4j",
+    "artifact": "slf4j-api",
+    "version": "2.0.20",
+    "filename": "slf4j-api-2.0.20.jar",
+    "size": 70255,
+    "sha256": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439"
+  },
+  {
+    "group": "org.slf4j",
+    "artifact": "slf4j-nop",
+    "version": "2.0.20",
+    "filename": "slf4j-nop-2.0.20.jar",
+    "size": 4966,
+    "sha256": "6522080396fb339e99bae40d329a06d18d3190dc864020ac4ca943519d0fd85b"
+  },
+  {
+    "group": "org.snakeyaml",
+    "artifact": "snakeyaml-engine",
+    "version": "3.0.1",
+    "filename": "snakeyaml-engine-3.0.1.jar",
+    "size": 299438,
+    "sha256": "0b638c8806112215e02e58e95cbd9e9a69d4bd540991f47553d053919994cc94"
+  },
+  {
+    "group": "org.xerial",
+    "artifact": "sqlite-jdbc",
+    "version": "3.53.2.1",
+    "filename": "sqlite-jdbc-3.53.2.1.jar",
+    "size": 11982884,
+    "sha256": "f55e405ed96d5ffe629e05b7b51b059e1c7d64527c0cc90a972fbac06730ccc1"
+  },
+  {
+    "group": "org.fxmisc.undo",
+    "artifact": "undofx",
+    "version": "2.1.1",
+    "filename": "undofx-2.1.1.jar",
+    "size": 27946,
+    "sha256": "db9708c58a8e2db457fbd67f0515e4a95955ca0b0b8f4ea7a3dcbbfcbd19d2d7"
+  },
+  {
+    "group": "org.fxmisc.wellbehaved",
+    "artifact": "wellbehavedfx",
+    "version": "0.3.3",
+    "filename": "wellbehavedfx-0.3.3.jar",
+    "size": 60297,
+    "sha256": "e291005a8e3233b036450d126cbcd270d5b452397719949519c33c8ba09e257c"
+  }
+]

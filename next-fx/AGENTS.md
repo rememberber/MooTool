@@ -3,7 +3,7 @@
 本规则适用于 `next-fx/`。用户当前指令优先；文档任务只交付文档，不擅自开始完整应用开发。
 
 1. 先读 `README.md`、`docs/cursor-development-guide.md` 和当前阶段相关规格，再读参考源码。不要把旧摘要当作完整需求。
-2. 目标是 OpenJDK + JavaFX 独立产品：Electron 的信息架构和交互是主要参照，根 Swing Java 版用于算法参考，不把 Swing 界面嵌入主应用代替 JavaFX。
+2. 目标是 OpenJDK + JavaFX 独立产品：Precision Workspace 为已批准视觉与交互基线（见 docs/precision-workspace）；Electron 仅作功能兼容参考，根 Swing Java 版用于算法参考，不把 Swing 界面嵌入主应用代替 JavaFX。
 3. 默认修改范围仅 `next-fx/`。读取其他产品不等于修改它们；后续本产品 CI/发布接入确需根目录文件时，仅作有说明的增量修改并保留他人改动。
 4. 允许复制有权使用的代码、资源和 fixtures，保留来源/许可并在本产品维护。禁止通过 parent POM、源码目录、相对 classpath、符号链接、共享数据库或另一产品的构建输出制造产品间依赖。
 5. 实现身份隔离表中的全部项目。不得读取全局 Latest 来判断更新，不得覆盖其他产品的 app、快捷方式、锁、凭据、目录或清单节点。

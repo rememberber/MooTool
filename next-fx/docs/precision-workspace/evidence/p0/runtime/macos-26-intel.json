@@ -1,0 +1,170 @@
+[
+  {
+    "group": "net.minidev",
+    "artifact": "accessors-smart",
+    "version": "2.5.2",
+    "filename": "accessors-smart-2.5.2.jar",
+    "size": 30358,
+    "sha256": "9b8a7bc43861d6156c021166d941fb7dddbe4463e2fa5ee88077e4b01452a836"
+  },
+  {
+    "group": "org.ow2.asm",
+    "artifact": "asm",
+    "version": "9.7.1",
+    "filename": "asm-9.7.1.jar",
+    "size": 126093,
+    "sha256": "8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281"
+  },
+  {
+    "group": "org.fxmisc.flowless",
+    "artifact": "flowless",
+    "version": "0.7.4",
+    "filename": "flowless-0.7.4.jar",
+    "size": 66984,
+    "sha256": "42b31ec6cbf10e6c779e5d9c4a76f357c5e47dad38e405c9a9ca1a5fb1dea5b4"
+  },
+  {
+    "group": "com.fasterxml.jackson.core",
+    "artifact": "jackson-annotations",
+    "version": "2.22",
+    "filename": "jackson-annotations-2.22.jar",
+    "size": 84211,
+    "sha256": "21ddb598807d3a51a876704eb979d9296e1c6a6f47ab1826ff88c6d6a127a2d0"
+  },
+  {
+    "group": "com.fasterxml.jackson.core",
+    "artifact": "jackson-core",
+    "version": "2.22.3",
+    "filename": "jackson-core-2.22.3.jar",
+    "size": 594776,
+    "sha256": "8a501126a385b25841915d839508f8a66e2a0dbc8a6709d055ef3b3e852b094c"
+  },
+  {
+    "group": "com.fasterxml.jackson.core",
+    "artifact": "jackson-databind",
+    "version": "2.22.3",
+    "filename": "jackson-databind-2.22.3.jar",
+    "size": 1709604,
+    "sha256": "556db5439e206114346043f68d200497dc96a0bca62a360a81784092ebd0e0a9"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-base",
+    "version": "26.0.2",
+    "filename": "javafx-base-26.0.2-mac.jar",
+    "size": 749191,
+    "sha256": "c6c6cb9feeda14d7a8174490336009501a7305b6ad01cf757a222705ae8f3369"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-base",
+    "version": "26.0.2",
+    "filename": "javafx-base-26.0.2.jar",
+    "size": 302,
+    "sha256": "96d6cf65983b431a39e7f6c4cd9aae245f9ec986e71537ef800353dc615d16b9"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-controls",
+    "version": "26.0.2",
+    "filename": "javafx-controls-26.0.2-mac.jar",
+    "size": 2605709,
+    "sha256": "c18626bf4d4aca2a30be8484077b5ea843851662708827e1cfa4c15d87c72c46"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-controls",
+    "version": "26.0.2",
+    "filename": "javafx-controls-26.0.2.jar",
+    "size": 306,
+    "sha256": "c784433ff123030dace20263dd9a1963337ad913ffb447353388ad76b66dac30"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-graphics",
+    "version": "26.0.2",
+    "filename": "javafx-graphics-26.0.2-mac.jar",
+    "size": 5632421,
+    "sha256": "324d9f3d46f32645741b1d70b07849f335158eca83965acd13c8da61e64f86b1"
+  },
+  {
+    "group": "org.openjfx",
+    "artifact": "javafx-graphics",
+    "version": "26.0.2",
+    "filename": "javafx-graphics-26.0.2.jar",
+    "size": 306,
+    "sha256": "3c491d46bdbf2e6b2654834b29eb6f26da290c35acb1d58d78defccecfe8bb5b"
+  },
+  {
+    "group": "com.jayway.jsonpath",
+    "artifact": "json-path",
+    "version": "2.9.0",
+    "filename": "json-path-2.9.0.jar",
+    "size": 276633,
+    "sha256": "11a9ee6f88bb31f1450108d1cf6441377dec84aca075eb6bb2343be157575bea"
+  },
+  {
+    "group": "net.minidev",
+    "artifact": "json-smart",
+    "version": "2.5.2",
+    "filename": "json-smart-2.5.2.jar",
+    "size": 122358,
+    "sha256": "4fbdedb0105cedc7f766b95c297d2e88fb6a560da48f3bbaa0cc538ea8b7bf71"
+  },
+  {
+    "group": "org.reactfx",
+    "artifact": "reactfx",
+    "version": "2.0-M5",
+    "filename": "reactfx-2.0-M5.jar",
+    "size": 428541,
+    "sha256": "bb1fc209cd9c057b17a48033d3794f937ba7a566b3c08b2db8887772769fdd67"
+  },
+  {
+    "group": "org.fxmisc.richtext",
+    "artifact": "richtextfx",
+    "version": "0.11.7",
+    "filename": "richtextfx-0.11.7.jar",
+    "size": 293477,
+    "sha256": "c2635586d4ba9a35a8bbf5fa37bf5a7da35fb10dd896aefc67ebbf84608b98cc"
+  },
+  {
+    "group": "org.slf4j",
+    "artifact": "slf4j-api",
+    "version": "2.0.11",
+    "filename": "slf4j-api-2.0.11.jar",
+    "size": 67831,
+    "sha256": "ce0e71d673acb9036bb55d0244b261cf033f8e4c1245f14f931dfb1937dd4c95"
+  },
+  {
+    "group": "org.slf4j",
+    "artifact": "slf4j-nop",
+    "version": "2.0.17",
+    "filename": "slf4j-nop-2.0.17.jar",
+    "size": 4982,
+    "sha256": "3716f83649ec66161a2edefd4f49df34d1dd1c51cdcf941996c6987260f0a829"
+  },
+  {
+    "group": "org.xerial",
+    "artifact": "sqlite-jdbc",
+    "version": "3.53.2.1",
+    "filename": "sqlite-jdbc-3.53.2.1.jar",
+    "size": 11982884,
+    "sha256": "f55e405ed96d5ffe629e05b7b51b059e1c7d64527c0cc90a972fbac06730ccc1"
+  },
+  {
+    "group": "org.fxmisc.undo",
+    "artifact": "undofx",
+    "version": "2.1.1",
+    "filename": "undofx-2.1.1.jar",
+    "size": 27946,
+    "sha256": "db9708c58a8e2db457fbd67f0515e4a95955ca0b0b8f4ea7a3dcbbfcbd19d2d7"
+  },
+  {
+    "group": "org.fxmisc.wellbehaved",
+    "artifact": "wellbehavedfx",
+    "version": "0.3.3",
+    "filename": "wellbehavedfx-0.3.3.jar",
+    "size": 60297,
+    "sha256": "e291005a8e3233b036450d126cbcd270d5b452397719949519c33c8ba09e257c"
+  }
+]

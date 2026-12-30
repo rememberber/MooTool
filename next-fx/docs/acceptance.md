@@ -2,20 +2,28 @@
 
 ## 1. 当前状态与证据规则
 
+2026-12-29：旧版审计与已批准视觉样板见 [Precision Workspace 进度](precision-workspace/progress.md)。新阶段以 [1.0 路线图](precision-workspace/roadmap.md) 为准，原表保留历史基线，不代表新阶段通过。
+
+P1 18:34：0.3.0-SNAPSHOT 正式壳、2 个真实 JSON 编辑区、结构/语法颜色、非破坏预览/应用/撤销、窄窗和三语言，54 unit/5 GUI 零失败，72 布局场景及 [实际截图](precision-workspace/evidence/p1/README.md)，ARM 实包及隔离启动通过；18:53 [精确 CI](https://github.com/rememberber/MooTool/actions/runs/52502203906) 四平台各 59 项零失败、零跳过，P1 工程阶段通过。
+
+P0 17:52（历史）：精确 CI 52490195427 Windows/Intel macOS 全过，Linux 单测与真实 GUI 过、app-image 校验器路径错误已修复待复测；本机 ARM 分析、实包、隔离启动/跨进程锁通过，托管 ARM 未执行。物理 IME、Windows 安装包、其他未实测边界仍待后续阶段。
+
+P0 18:23：精确源码 d8389814 的 [四平台 CI](https://github.com/rememberber/MooTool/actions/runs/52495607075) 4/4 全绿，每平台 51 项零失败/零跳过；Linux 与双架构 Mac 实包、隔离启动通过。工程阶段验收通过（P2 物理 IME、P7 Windows 安装包待验收），不代表所有工具或正式发布完成。
+
 2026-09-09：**P0/P1 待验收；P2 JSON 本地 Vault/历史/草稿已接通；P3 已开始 F13 编码解码。** 证据：`docs/evidence/2026-09-09-p0/` … `p3/`。Git 与 1440/1080 截图仍未完成。
 
 状态：`未开始`、`开发中`、`待验收`、`通过`、`受阻`。每项附平台范围；无法访问某平台可写受阻/未测，不能让本机通过自动代表三平台。`通过`要求链接到实际代码、fixture/命令、结果及必要截图。
 
 | 阶段 | 状态 | 证据/待完成 |
 | --- | --- | --- |
-| P0 工程与高风险验证 | 待验收 | app-image 与算法见 P0 证据。`./mvnw -Pui-tests test` 完成同一 Node 50 次分离/收回。JS/Java regex 差异样本见 P3。剩余：桌面 IME 候选窗、视觉截图、protoc/Crypto 样本、Windows/Linux 包 |
-| P1 应用壳与设计系统 | 待验收 | 26 入口、6 分组、搜索、最近、248/84 导航、11 类设置框架、modern 浅/深与强调色。1440×920/1080×720 成对截图未拍 |
+| P0 工程与高风险验证 | 通过（新工程门禁） | app-image 与算法见 P0 证据。`./mvnw -Pui-tests test` 完成同一 Node 50 次分离/收回。JS/Java regex 差异样本见 P3。剩余：桌面 IME 候选窗、视觉截图、protoc/Crypto 样本、Windows/Linux 包 |
+| P1 应用壳与设计系统 | 通过（新工作台门禁） | 26 入口、6 分组、搜索、最近、248/84 导航、11 类设置框架、modern 浅/深与强调色。1440×920/1080×720 成对截图未拍 |
 | P2 JSON完整纵向流程 | 待验收 | 本地 Vault、历史恢复、草稿重启见 `docs/evidence/2026-09-09-p2/`。Git/冲突/自定义 Vault 路径待 P6 |
-| P3 本地文本/数值工具 | 开发中 | F13 编码解码、F15 正则核心已接通，见 `docs/evidence/2026-09-09-p3/`。其余 F02/F03/F06/F12/F16/F18/F21/F22 仍未开始 |
+| P3 local text/numeric tools | In progress | 2026-12-30 interim: F13/F15/F16/F18/F21 real core and native UI, 97 unit + 20 GUI zero failures, ARM app-image and packaged regex worker verified. F06/F12/F14/F22 and final gates remain. |
 | P4 二进制/媒体 | 未开始 | Protobuf/Crypto/QR/图片/PDF实产物 |
 | P5 网络/系统 | 未开始 | 网络服务、权限、多屏、托盘/防休眠 |
-| P6 复杂工作区 | 未开始 | 随手记/Git/附件/运行/全设置与风格 |
-| P7 分发与共存 | 未开始 | 三平台包、恢复/更新/共存、性能、许可 |
+| P6 复杂工作区 | 通过（新工程门禁） | 4 平台 212 records、实包 WAL 备份／独立恢复；物理操作与正式分发仍待 P7 |
+| P7 分发与共存 | 开发中 | 四平台候选、独立更新信任及回滚、实际共存与性能、许可 |
 
 ## 2. 逐项汇总
 
@@ -24,16 +32,16 @@ F04/F22/F23等跨阶段条目，完成核心也只填“开发中”或“核心
 | ID | Tool ID / 能力 | 阶段 | 状态 |
 | --- | --- | --- | --- |
 | F00 | mootool / 首页 | P1 | 开发中 |
-| F01 | quickNote / 随手记 | P6 | 未开始 |
-| F02 | textDiff / 文本对比 | P3 | 未开始 |
-| F03 | reformat / 格式化 | P3 | 未开始 |
+| F01 | quickNote / 随手记 | P2、P6 | 开发中 |
+| F02 | textDiff / 文本对比 | P2、P3 | 核心待跨平台验收 |
+| F03 | reformat / 格式化 | P2、P3 | 核心待跨平台验收 |
 | F04 | json / JSON与Vault | P2、P6 | 开发中 |
-| F05 | java / 四种代码环境 | P6 | 未开始 |
+| F05 | java / 四种代码环境 | P6 | 开发中：实际 ARM 包四种语言、参数/工作目录/流式输出验证；平台外部运行器与完整人工验收待验证 |
 | F06 | ymlProperties / 配置转换 | P3 | 未开始 |
-| F07 | protobuf | P4 | 未开始 |
-| F08 | variables / 环境变量 | P5 | 未开始 |
+| F07 | protobuf | P4 | Local dynamic compiler, strict conversion/wire, native stale guard, packaged ARM verified; stage gate pending |
+| F08 | variables / 环境变量 | P5 | 开发中：子进程/独立托管 POSIX shell 配置实测，Windows 用户/系统注册表固定作用域单项确认，真实 Windows fixture CI 待验证 |
 | F09 | http / 请求与集合 | P5 | 未开始 |
-| F10 | host / hosts方案 | P5 | 未开始 |
+| F10 | host / hosts profiles | P4 | Local synthetic preview/apply/backup/restore, native preview/stale; VM/privilege checks pending |
 | F11 | net / 网络IP | P5 | 未开始 |
 | F12 | uaParse / UA分析 | P3 | 未开始 |
 | F13 | encode / 编码解码 | P3 | 开发中 |
@@ -43,7 +51,7 @@ F04/F22/F23等跨阶段条目，完成核心也只填“开发中”或“核心
 | F17 | qrCode / 二维码 | P4 | 未开始 |
 | F18 | timeConvert / 时间与时钟 | P3 | 未开始 |
 | F19 | messageBoard / 本地展示牌 | P5 | 未开始 |
-| F20 | translation / 翻译与单词本 | P5 | 未开始 |
+| F20 | translation / 翻译与单词本 | P5 | 开发中：Google Cloud / Azure 官方 API 协议回环测试、显式确认、单词本本地保存；真实云服务凭据、完整历史/编辑和跨平台待验收 |
 | F21 | calculator / 计算器 | P3 | 未开始 |
 | F22 | colorBoard / 颜色与屏幕取色 | P3、P5 | 未开始 |
 | F23 | image / 图片与截图 | P4、P5 | 未开始 |
@@ -151,3 +159,27 @@ OS/arch/DPI/语言/主题：
 结束每轮时写清下一轮应从哪个具体未完成子项开始；避免重复搭壳、重选已通过技术路线或直接跳到发布。可以复制提示词，见 [Cursor提示词](cursor-prompts.md)。
 
 **2026-09-09 下一轮：** 继续 P3 下一个本地工具（建议 F16 Cron 或 F18 时间），或补 1440/1080 截图。正则独立 worker 进程仍未做。不要把其余 PLACEHOLDER 做成假页面。不要重建工程。
+
+### 2026-12-29 P2 interim local evidence
+
+- P2 20:31（本机开发中、未提交发布）：0.4.0-SNAPSHOT 原生随手记（Markdown Vault、驻留 per-note RichTextFX、10k行真实编辑/保存/重启恢复、24转换；持久化未打开的脏草稿防误删，异步写队列）、文本对比（有界精确行/Unicode字符对齐、统一/双列、异步陈旧保护）、本地 Nginx/Java/XML/HTML 文本与文件格式化（独立预览、取消、保存新文件不覆盖、JDK parser/XML安全/实际HTML parser，保守边界明确）、JSON转换非破坏预览（XML/JavaBean/键值/字符串转义）、有界查找替换、Vault异步文件操作。实际最新全量 Maven 69 单测 + 9 GUI，0失败/错误/跳过（p2-unit-v4.log/p2-ui-v4.log）；新增72个实际页面几何组合及12张合成截图（p2-scenes，早期截图为输入状态，不是功能验收）。上一私有 ARM app-image 22 JAR/19 Maven 组件、启动/SQLite完整性/跨进程锁通过；jsoup 1.23.2 SHA256 e9d8c856856680427f096d156f02a414289985c930998fcb519ce5be39b42003；官方 OSV 19组件0关联公告。最后查找替换变更需重新打包；当前P2尚待完整JSON路径选取/外部监听、Vault实际拖放/失效/窗口边界、Markdown渲染及附件安全场景、Git按P6计划，物理IME与跨平台验收。不得提前标完整 F01–F04 或阶段完成。
+
+- P2 22:01: See [actual result scenes](precision-workspace/evidence/p2/README.md) and detailed phase progress. Local 79 unit / 13 GUI previously passed; final latest regression and package in progress. Do not claim complete F01–F04 until remaining manual/attachment/metadata gates are resolved.
+
+- P2 22:29 本机候选实际84 unit / 16 GUI (100全部通过)，完整ARM package及独立SQLite烟测通过，保留22 JAR/19 Maven审计证据。真实文件移动及附件ZIP、隔离审查/恢复、原始frontmatter保留及冲突重启恢复已通过。物理IME/真实剪贴板及鼠标拖放、更新/备份与全部功能完整验收仍未完成；见 [P2证据](precision-workspace/evidence/p2/README.md)。
+
+- P3 2026-12-30 08:59 interim: 104 unit / 22 real GUI all passed (p3-interim-unit-v3.log and p3-interim-ui-v3.log), verified actual ARM 23 JAR / 20 Maven components, app-image and independent profile lock PASS (p3-interim-package-v3.log). F06/F12/F22 native implementations are functional; conversion is consciously conservative, UA identification heuristic only, color screen capture P5. F14 still not implemented; final cross-platform, geometry and dependency inventory gates pending. No formal release.
+
+- P3 09:30 candidate local gate: 108 unit +26 actual native GUI, zero failures/errors/skips; 216 layouts and 96 extra crypto tab layouts, 18 actual result scenes; 24 exact runtime SHA/21 Maven coordinates, official OSV 0 known associations; real ARM app-image startup, independent SQLite profile/cross-process lock pass. Independent Node crypto fixtures in both directions. [P3 evidence](precision-workspace/evidence/p3/README.md). Exact cross-platform CI pending; no formal release.
+
+- P4 10:05 interim: F11 network and F09 HTTP native functional; local loopback fixtures verified no credential/response persistence by default, no external real sends. 117 unit +28 actual GUI zero failures/errors/skips; ARM package verified 24 JAR/21 Maven components, real isolated startup/profile lock. Remaining five tools plus native template interactions, other platform and security gates pending.
+
+- P4 2026-12-30 12:54 engineering accepted, exact source 6c9615dea588413584ef0bb5e46f4667fd0b16fd: four actual hosted platform jobs success incl ARM; 174 records each, Windows 174/174 incl isolated registry fixture and Unicode Groovy, other platforms 173/174 plus intentional Windows-only skip. Artifact source markers, 35 runtime hashes/32 coordinates and actual native GUI/package checks verified. [P4 evidence](precision-workspace/evidence/p4/README.md). Not an actual live paid-service/physical privilege/IME or release claim. Next P5.
+
+- P5 2026-12-30 local engineering candidate: QR, board, media, PDF, hardware and explicit screen picker are real registered JavaFX tools; all 26 entries have concrete views. Real synthetic tests cover QR Unicode generation/recognition and explicit history, board style persistence/presentation wake tokens, image import/compression/true SVG/partial batch/no-overwrite/selected-file change, PDF ordered split and target compression preserving selectable text/vector content, actual main-layout geometry and OSHI with masked sensitive fields, synthetic screen color/crop/confirmation. See [P5 evidence](precision-workspace/evidence/p5/README.md). Hosted exact CI and physical platform/manual/release gates remain pending.
+
+- P5 2026-12-30 14:26 engineering gate COMPLETE: exact `a569890baa240f3c74ac037a82ac47492eaca24c` [CI52691727972](https://github.com/rememberber/MooTool/actions/runs/52691727972) three hosted actual success, macOS ARM capacity cancellation before steps, applied standing exact clean local ARM fallback (not hosted pass). Across 4 platforms 86 suites/195 records each, Windows195 passed, other platforms194 passed/1 deliberate Windows-only skip; no failures/errors, verified 44 JARs/41 coordinates and actual package media/OSHI worker probes on Mac/Linux. [Evidence](precision-workspace/evidence/p5/README.md) includes physical limits and exact hashes. P6 next, no release.
+
+- P6 2026-12-30 17:24 engineering gate COMPLETE: exact `024f4304fe80ec6fb0c100d7ad76c608327b0e05` [CI52716038518](https://github.com/rememberber/MooTool/actions/runs/52716038518) four actual hosted platforms succeeded. Each 96 suites/212 records, Windows 212 passed; others 211 actual passed/1 deliberate Windows-only skip; no failures/errors. Actual SHA markers, 44 JARs/41 coordinates identical to P5 audited hashes, Windows only inventory CRLF. Mac dual arches/Linux actual packaged P5 workers and P6 WAL recovery probe passed. [Evidence](precision-workspace/evidence/p6/README.md). P7 begins; remaining platform/manual/release gates not claimed.
+
+- P7 2026-12-30 18:04 local candidate: [actual evidence](precision-workspace/evidence/p7/README.md), 224 records/223 actual passes + one Windows-only skip, zero failures/errors; actual ARM signed fixture success/rollback, SQLite data unchanged, release-independent trust and DMG/ZIP. Hosted four-platform native verification, independent production signing and release are pending.

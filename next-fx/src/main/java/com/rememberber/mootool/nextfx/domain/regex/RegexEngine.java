@@ -48,6 +48,8 @@ public final class RegexEngine {
     }
 
     public static List<Match> match(String pattern, String source, Options options, int maxMatches, long timeoutNanos) {
+        if (pattern != null && pattern.length() > RegexWorker.MAX_PATTERN || source != null && source.length() > RegexWorker.MAX_SOURCE)
+            throw new RegexException("regex.error.limit", "");
         Pattern compiled;
         try {
             compiled = Pattern.compile(pattern == null ? "" : pattern, toFlags(options));
@@ -58,24 +60,19 @@ public final class RegexEngine {
         List<Match> matches = new ArrayList<>();
         try {
             Matcher matcher = compiled.matcher(timed);
-            if (!options.global()) {
-                if (matcher.find()) {
-                    matches.add(toMatch(matcher));
+            if (matcher.groupCount() > RegexWorker.MAX_GROUPS) throw new RegexException("regex.error.limit", "");
+            int remaining = RegexWorker.MAX_TEXT;
+            while (matcher.find()) {
+                if (matches.size() >= maxMatches) throw new RegexException("regex.error.tooMany", String.valueOf(maxMatches));
+                int cost = matcher.end() - matcher.start() + matcher.groupCount();
+                for (int i=1; i<=matcher.groupCount(); i++) {
+                    if (matcher.start(i)>=0) cost += matcher.end(i)-matcher.start(i);
+                    if (cost > remaining) throw new RegexException("regex.error.limit", "");
                 }
-                return List.copyOf(matches);
-            }
-            int start = 0;
-            int length = timed.length();
-            while (start <= length && matcher.find(start)) {
+                if (cost > remaining) throw new RegexException("regex.error.limit", "");
+                remaining -= cost;
                 matches.add(toMatch(matcher));
-                if (matches.size() > maxMatches) {
-                    throw new RegexException("regex.error.tooMany", String.valueOf(maxMatches));
-                }
-                int end = matcher.end();
-                start = end == matcher.start() ? end + 1 : end;
-                if (end == matcher.start() && start > length) {
-                    break;
-                }
+                if (!options.global()) break;
             }
             return List.copyOf(matches);
         } catch (RegexTimeout timeout) {
@@ -159,7 +156,7 @@ public final class RegexEngine {
         }
 
         private void check() {
-            if (System.nanoTime() >= deadlineNanos) {
+            if (Thread.currentThread().isInterrupted() || System.nanoTime() >= deadlineNanos) {
                 throw new RegexTimeout();
             }
         }

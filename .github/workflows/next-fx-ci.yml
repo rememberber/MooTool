@@ -1,0 +1,137 @@
+name: Next FX candidate checks
+on:
+  push:
+    branches: [codex/fx-precision-workspace, master, develop]
+    paths: ['next-fx/**', '!next-fx/docs/**', '!next-fx/README*', '.github/workflows/next-fx-ci.yml']
+  pull_request:
+    paths: ['next-fx/**', '!next-fx/docs/**', '!next-fx/README*', '.github/workflows/next-fx-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: next-fx-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    name: JavaFX checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15, macos-26-intel]
+    defaults:
+      run:
+        working-directory: next-fx
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: next-fx/pom.xml
+      - name: Compile, unit tests and runtime JARs
+        if: runner.os != 'Windows'
+        run: bash scripts/maven-verify-ci.sh
+      - name: Compile, unit tests and runtime JARs (Windows)
+        if: runner.os == 'Windows'
+        run: .\mvnw.cmd -B --no-transfer-progress clean verify
+      - name: Actual JavaFX GUI regression (Linux Xvfb)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./mvnw -B --no-transfer-progress -Pui-tests test
+      - name: Actual JavaFX GUI regression (macOS)
+        if: runner.os == 'macOS'
+        run: ./mvnw -B --no-transfer-progress -Pui-tests test
+      - name: Actual JavaFX GUI regression (Windows)
+        if: runner.os == 'Windows'
+        run: .\mvnw.cmd -B --no-transfer-progress -Pui-tests test
+      - name: Verify self-contained macOS app-image and isolated startup
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/package.sh --type app-image --reuse-built
+          python3 scripts/smoke-app-image.py 'dist/MooTool Next FX.app'
+          python3 scripts/smoke-p5-workers.py 'dist/MooTool Next FX.app' | tee target/packaged-p5-workers.txt
+          python3 scripts/smoke-p6-backup.py 'dist/MooTool Next FX.app' | tee target/packaged-p6-backup.txt
+      - name: Verify self-contained Linux app-image and isolated startup
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/package.sh --type app-image --reuse-built
+          xvfb-run -a python3 scripts/smoke-app-image.py 'dist/MooTool Next FX'
+          python3 scripts/smoke-p5-workers.py 'dist/MooTool Next FX' | tee target/packaged-p5-workers.txt
+          xvfb-run -a python3 scripts/smoke-p6-backup.py 'dist/MooTool Next FX' | tee target/packaged-p6-backup.txt
+      - name: Verify self-contained Windows app-image and isolated startup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\scripts\package.ps1 -Type app-image -ReuseBuilt
+          python scripts/smoke-app-image.py 'dist/MooTool Next FX'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/smoke-p5-workers.py 'dist/MooTool Next FX' | Tee-Object -FilePath target/packaged-p5-workers.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/smoke-p6-backup.py 'dist/MooTool Next FX' | Tee-Object -FilePath target/packaged-p6-backup.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual native signed restart and rollback (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: xvfb-run -a python3 scripts/smoke-p7-restart.py | tee target/packaged-p7-restart.txt
+      - name: Actual native signed restart and rollback (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: python3 scripts/smoke-p7-restart.py | tee target/packaged-p7-restart.txt
+      - name: Actual native signed restart and rollback (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/smoke-p7-restart.py | Tee-Object -FilePath target/packaged-p7-restart.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Unsigned manifest collector fixture
+        shell: bash
+        run: |
+          python scripts/test-update-manifest.py
+          python scripts/test-candidate-evidence.py
+      - name: Build verified candidate install and update media
+        shell: bash
+        run: python scripts/build-candidate-media.py
+      - name: Upload exact candidate install and update media (not a release)
+        id: media
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-fx-media-${{ matrix.os }}-${{ github.sha }}
+          path: next-fx/target/candidate-media/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Runtime dependency bytes and build provenance
+        shell: bash
+        run: |
+          python scripts/runtime-inventory.py
+          printf '%s\n' "$GITHUB_SHA" > target/source-commit.txt
+          java -version > target/runtime-java.txt 2>&1
+      - name: Verify compact candidate evidence
+        shell: bash
+        env:
+          CANDIDATE_RUNNER: ${{ matrix.os }}
+          MEDIA_ARTIFACT_ID: ${{ steps.media.outputs.artifact-id }}
+          MEDIA_ARTIFACT_DIGEST: ${{ steps.media.outputs.artifact-digest }}
+        run: python scripts/candidate-evidence.py create --media target/candidate-media --output target/candidate-evidence.json
+      - name: Upload candidate evidence (not a release)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-fx-checks-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            next-fx/target/surefire-reports/
+            next-fx/target/runtime-inventory.json
+            next-fx/target/source-commit.txt
+            next-fx/target/candidate-evidence.json
+            next-fx/target/runtime-java.txt
+            next-fx/target/packaged-p5-workers.txt
+            next-fx/target/packaged-p6-backup.txt
+            next-fx/target/packaged-p7-restart.txt
+          if-no-files-found: warn

@@ -1,0 +1,4 @@
+Canonical ZIP extracted; compiled identity, exact platform and embedded native executables verified.
+Read-only DMG mount verified exact app JAR, codesign and Applications shortcut
+Verified manual install media: MooTool-Next-FX-0.99.0-SNAPSHOT-macos-arm64.dmg 119781233 bytes SHA256=0f045f9df412d6f02a3c0045288d4ed21a999fc8e6c97abe9c0587dae2b1585c
+Verified candidate media and exact source provenance (not a signed release)

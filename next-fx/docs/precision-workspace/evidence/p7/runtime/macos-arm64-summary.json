@@ -1,0 +1,16 @@
+{
+  "sourceCommit": "b724f0a41f897b0aea4c763554436a05b0e1161e",
+  "hostedRun": 52745053288,
+  "platform": "macos-arm64",
+  "acceptance": "trusted-local-ARM",
+  "hostedStatus": "cancelled-before-steps-capacity",
+  "suites": 102,
+  "tests": 224,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 1,
+  "runtimeJars": 44,
+  "components": 41,
+  "inventorySha256": "798d86456c8a269d623d9e38b16cfc2a3123b21c8bef528fd06ddf8d2a187f8e",
+  "inventoryMatchesP5": true
+}

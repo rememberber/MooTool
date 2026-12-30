@@ -1,0 +1,101 @@
+[
+  {
+    "group": "commons-logging",
+    "artifact": "commons-logging",
+    "version": "1.4.0",
+    "filename": "commons-logging-1.4.0.jar",
+    "size": 75828,
+    "sha256": "d175dbd751dd782a63bde28c7a039520e971f25e84b79c19b8435edc3603e0dc",
+    "sha1": "e8f6313365dfa0580e49c58837afc8caa9b4ce05"
+  },
+  {
+    "group": "com.google.zxing",
+    "artifact": "core",
+    "version": "3.5.4",
+    "filename": "core-3.5.4.jar",
+    "size": 610364,
+    "sha256": "71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13",
+    "sha1": "955fcd6bcd0723ddfb8ee6ed502d5fdf0e9676a9"
+  },
+  {
+    "group": "org.apache.pdfbox",
+    "artifact": "fontbox",
+    "version": "3.0.8",
+    "filename": "fontbox-3.0.8.jar",
+    "size": 1647000,
+    "sha256": "a1915c24e3edbe0ecec93896dfbf6d41427810b663ade97bd4e8bae86ec3fdab",
+    "sha1": "e9f4225dc564b212ecdc31d1574f2d0c1dc3ad30"
+  },
+  {
+    "group": "net.java.dev.jna",
+    "artifact": "jna-jpms",
+    "version": "5.19.1",
+    "filename": "jna-jpms-5.19.1.jar",
+    "size": 1951454,
+    "sha256": "e97c386ab443531e93b354d561fd61e553ceba5909c156f9c6f19647763f2485",
+    "sha1": "801ed73ef092494a6a275128076589bc4aa6d22d"
+  },
+  {
+    "group": "net.java.dev.jna",
+    "artifact": "jna-platform-jpms",
+    "version": "5.19.1",
+    "filename": "jna-platform-jpms-5.19.1.jar",
+    "size": 1417103,
+    "sha256": "3e0c1c01416ce14b06e97497028e1c7b4b0eeac3844c948d6b5ce92ef7dbaed6",
+    "sha1": "7389c26bdbe079537df988a11cbbc561aeb723f5"
+  },
+  {
+    "group": "com.github.oshi",
+    "artifact": "oshi-common",
+    "version": "7.9.1",
+    "filename": "oshi-common-7.9.1.jar",
+    "size": 1311003,
+    "sha256": "6db2a6f816257e95d795c9be2319adb93b30f486dd33db41103bb3812e73b161",
+    "sha1": "28bb068504df9294a9742b0c2992ef819fac99a7"
+  },
+  {
+    "group": "com.github.oshi",
+    "artifact": "oshi-core",
+    "version": "7.9.1",
+    "filename": "oshi-core-7.9.1.jar",
+    "size": 543952,
+    "sha256": "2f2eaf3372218238c58392e56ede14615d0d930a10be7e53c756df0b2f6ec5ae",
+    "sha1": "c772ffe47759e601ee54bb9d8035486b2bec5e61"
+  },
+  {
+    "group": "org.apache.pdfbox",
+    "artifact": "pdfbox",
+    "version": "3.0.8",
+    "filename": "pdfbox-3.0.8.jar",
+    "size": 2070583,
+    "sha256": "97647cfbde61ebcfc06b4cf8c9b0ffcaaee073396eceb4a7f6836a9b9128903c",
+    "sha1": "c5d8c0b56aa156d64283f07729215a9938be2e69"
+  },
+  {
+    "group": "org.apache.pdfbox",
+    "artifact": "pdfbox-io",
+    "version": "3.0.8",
+    "filename": "pdfbox-io-3.0.8.jar",
+    "size": 51906,
+    "sha256": "36a0e04001010b4c764857817412b96339930b19755e728959805cc0352061b2",
+    "sha1": "0953f459ebc08048b75afc3e823aea2e0466a01b"
+  },
+  {
+    "group": "org.slf4j",
+    "artifact": "slf4j-api",
+    "version": "2.0.20",
+    "filename": "slf4j-api-2.0.20.jar",
+    "size": 70255,
+    "sha256": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439",
+    "sha1": "7fea9d92ba67e9b3c8f03515fb202b86a1fe44f6"
+  },
+  {
+    "group": "org.slf4j",
+    "artifact": "slf4j-nop",
+    "version": "2.0.20",
+    "filename": "slf4j-nop-2.0.20.jar",
+    "size": 4966,
+    "sha256": "6522080396fb339e99bae40d329a06d18d3190dc864020ac4ca943519d0fd85b",
+    "sha1": "d7eab7aca1f0bc483365cc2933ec9ca74e26dcf2"
+  }
+]

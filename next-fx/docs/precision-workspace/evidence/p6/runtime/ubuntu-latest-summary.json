@@ -1,0 +1,11 @@
+{
+  "source": "024f4304fe80ec6fb0c100d7ad76c608327b0e05",
+  "suites": 96,
+  "tests": 212,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 1,
+  "runtimeJars": 44,
+  "runtimeCoordinates": 41,
+  "identicalAuditedInventory": true
+}

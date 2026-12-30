@@ -12,7 +12,10 @@ public final class FxSupport {
 
     static {
         try {
-            Platform.startup(STARTED::countDown);
+            Platform.startup(() -> {
+                Platform.setImplicitExit(false);
+                STARTED.countDown();
+            });
         } catch (IllegalStateException alreadyStarted) {
             STARTED.countDown();
         }
