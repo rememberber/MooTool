@@ -1,0 +1,20 @@
+{
+  "product": "next-fx",
+  "version": "0.99.0-SNAPSHOT",
+  "platform": "windows-x64",
+  "commit": "b724f0a41f897b0aea4c763554436a05b0e1161e",
+  "files": [
+    {
+      "name": "MooTool-Next-FX-0.99.0-SNAPSHOT-windows-x64-update.zip",
+      "bytes": 119345016,
+      "sha256": "c5cda3aaa15600de86e3b602124e40ec7755554809151ba4f3e3a72fc8757292",
+      "sha512": "c9096807a207a3c540771f8b2889a43063f712834904bf093ae75fbfba6bf912278b243d3cc46664c329b1e4b3b665320e711f6f1ca4078fba0c770e2ab904d3"
+    },
+    {
+      "name": "MooTool-Next-FX-0.99.0-SNAPSHOT-windows-x64.zip",
+      "bytes": 119338674,
+      "sha256": "dc69ab3d7cf03767be1fbc4c9f426a021342d40548fcef8fa133841b0904a75f",
+      "sha512": "e04b1ef807f35a9d339aac5752101ce1a56463964209559aabfbb3e31c107bf45d9f40074dc9a86e3ed07ee476a451e65274c2a5001a026328e973b8af7cbcf0"
+    }
+  ]
+}

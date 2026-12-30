@@ -1,0 +1,14 @@
+{
+  "commit": "b724f0a41f897b0aea4c763554436a05b0e1161e",
+  "run": 52745053288,
+  "platform": "macos-26-intel",
+  "suites": 102,
+  "tests": 224,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 1,
+  "runtimeJars": 44,
+  "components": 41,
+  "inventorySha256": "c43f530935fd3ed6ef711a964f0d20512c43842fc133f885ec6af237b567441c",
+  "inventoryMatchesP5": true
+}

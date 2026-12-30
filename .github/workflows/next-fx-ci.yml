@@ -2,9 +2,9 @@ name: Next FX candidate checks
 on:
   push:
     branches: [codex/fx-precision-workspace, master, develop]
-    paths: ['next-fx/**', '.github/workflows/next-fx-ci.yml']
+    paths: ['next-fx/**', '!next-fx/docs/**', '!next-fx/README*', '.github/workflows/next-fx-ci.yml']
   pull_request:
-    paths: ['next-fx/**', '.github/workflows/next-fx-ci.yml']
+    paths: ['next-fx/**', '!next-fx/docs/**', '!next-fx/README*', '.github/workflows/next-fx-ci.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,14 +50,18 @@ jobs:
         run: .\mvnw.cmd -B --no-transfer-progress -Pui-tests test
       - name: Verify self-contained macOS app-image and isolated startup
         if: runner.os == 'macOS'
+        shell: bash
         run: |
+          set -euo pipefail
           ./scripts/package.sh --type app-image --reuse-built
           python3 scripts/smoke-app-image.py 'dist/MooTool Next FX.app'
           python3 scripts/smoke-p5-workers.py 'dist/MooTool Next FX.app' | tee target/packaged-p5-workers.txt
           python3 scripts/smoke-p6-backup.py 'dist/MooTool Next FX.app' | tee target/packaged-p6-backup.txt
       - name: Verify self-contained Linux app-image and isolated startup
         if: runner.os == 'Linux'
+        shell: bash
         run: |
+          set -euo pipefail
           ./scripts/package.sh --type app-image --reuse-built
           xvfb-run -a python3 scripts/smoke-app-image.py 'dist/MooTool Next FX'
           python3 scripts/smoke-p5-workers.py 'dist/MooTool Next FX' | tee target/packaged-p5-workers.txt
@@ -89,11 +93,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Unsigned manifest collector fixture
         shell: bash
-        run: python scripts/test-update-manifest.py
+        run: |
+          python scripts/test-update-manifest.py
+          python scripts/test-candidate-evidence.py
       - name: Build verified candidate install and update media
         shell: bash
         run: python scripts/build-candidate-media.py
       - name: Upload exact candidate install and update media (not a release)
+        id: media
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: next-fx-media-${{ matrix.os }}-${{ github.sha }}
@@ -106,6 +113,13 @@ jobs:
           python scripts/runtime-inventory.py
           printf '%s\n' "$GITHUB_SHA" > target/source-commit.txt
           java -version > target/runtime-java.txt 2>&1
+      - name: Verify compact candidate evidence
+        shell: bash
+        env:
+          CANDIDATE_RUNNER: ${{ matrix.os }}
+          MEDIA_ARTIFACT_ID: ${{ steps.media.outputs.artifact-id }}
+          MEDIA_ARTIFACT_DIGEST: ${{ steps.media.outputs.artifact-digest }}
+        run: python scripts/candidate-evidence.py create --media target/candidate-media --output target/candidate-evidence.json
       - name: Upload candidate evidence (not a release)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -115,6 +129,7 @@ jobs:
             next-fx/target/surefire-reports/
             next-fx/target/runtime-inventory.json
             next-fx/target/source-commit.txt
+            next-fx/target/candidate-evidence.json
             next-fx/target/runtime-java.txt
             next-fx/target/packaged-p5-workers.txt
             next-fx/target/packaged-p6-backup.txt
