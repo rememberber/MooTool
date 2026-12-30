@@ -113,10 +113,27 @@ def verify_signature(body, signature, pin, root):
     pub.write_bytes(der); msg.write_bytes(body); sig.write_bytes(signature)
     subprocess.run(["java", str(HERE / "VerifyPromotionSignature.java"), str(pub), str(msg), str(sig)], check=True)
 
+def verify_tag_target(tag, commit):
+    refs = api(f"repos/{REPO}/git/matching-refs/tags/{tag}")
+    exact = [r for r in refs if r.get("ref") == "refs/tags/" + tag]
+    require(len(exact) <= 1, "Ambiguous tag")
+    if not exact:
+        return
+    obj = exact[0]["object"]
+    for _ in range(8):
+        require(re.fullmatch(r"[0-9a-f]{40}", obj.get("sha", "")), "Invalid tag object")
+        if obj.get("type") == "commit":
+            require(obj["sha"] == commit, "Existing tag points to another commit")
+            return
+        require(obj.get("type") == "tag", "Wrong tag object type")
+        obj = api(f"repos/{REPO}/git/tags/{obj['sha']}")["object"]
+    raise ValueError("Excessive annotated tag nesting")
+
 def stage(draft_id, commit, version, files):
     tag = "next-fx-v" + version
     resource = f"repos/{REPO}/releases/{draft_id}"
     def get():
+        verify_tag_target(tag, commit)
         release = api(resource)
         require(release.get("id") == draft_id and release.get("draft") is True
                 and release.get("tag_name") == tag and release.get("target_commitish") == commit
