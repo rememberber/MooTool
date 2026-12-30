@@ -68,7 +68,7 @@ def verify_redistribution(image,platform,inventory,root):
     require({p.relative_to(legal).as_posix() for p in (legal/"embedded").glob("*.txt")}==notice_files,"Unmapped embedded notice files")
     for text in upstream:
         path=legal/"upstream"/text["file"]
-        require(path.is_file() and digest(path)==text["sha256"],"Upstream license file changed")
+        require(path.is_file() and digest(path)==text["sha256"],"Upstream license file changed: "+text["file"]+" expected="+text["sha256"]+" actual="+(digest(path) if path.is_file() else "missing"))
     runtime=image/("Contents/runtime/Contents/Home" if platform.startswith("macos") else "runtime" if platform=="windows-x64" else "lib/runtime")
     modules=re.search(r'^MODULES="([^"]+)"', (runtime/"release").read_text(), re.M)
     require(modules is not None,"Missing bundled JDK module identity")

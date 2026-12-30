@@ -1,3 +1,7 @@
 # Preserve executable shell fixtures across Windows checkout.
 *.sh text eol=lf
 gradlew text eol=lf
+
+# Upstream redistribution texts are byte-exact, with source SHA-256 receipts.
+# Windows core.autocrlf must not transform the checked-in license/notice bytes.
+resources/common/redistribution/** -text

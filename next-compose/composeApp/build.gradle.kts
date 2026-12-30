@@ -404,7 +404,26 @@ tasks.matching { it.name == "desktopProcessResources" || it.name == "compileKotl
 }
 
 /** Compose Desktop UI tests share AWT; serial forks reduce macOS JVM abort (exit 134) on full suite. */
-tasks.named<Test>("desktopTest") {
+val desktopTestTask = tasks.named<Test>("desktopTest")
+val isolatedPerformance = providers.gradleProperty("isolatedPerformance").map(String::toBoolean).orElse(false)
+desktopTestTask.configure {
     maxParallelForks = 1
     jvmArgs("-Xmx2g")
+    if (isolatedPerformance.get()) exclude("**/P7DocumentPerformanceTest.class")
+}
+// The same real large-document regression and hard ceilings run in a fresh
+// JVM in CI, not in the JVM carrying hundreds of GUI tests, fonts and windows.
+val desktopPerformanceTest by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Isolated native large-document performance and correctness gate"
+    dependsOn("desktopTestClasses")
+    mustRunAfter(desktopTestTask)
+    val original = desktopTestTask.get()
+    testClassesDirs = original.testClassesDirs
+    classpath = original.classpath
+    javaLauncher.set(original.javaLauncher)
+    useJUnit()
+    maxParallelForks = 1
+    jvmArgs("-Xmx2g")
+    include("**/P7DocumentPerformanceTest.class")
 }

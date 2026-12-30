@@ -35,6 +35,7 @@ class P7DocumentPerformanceTest {
                 assertEquals(text,buffer.text)
                 result=Timing(load,select,undo)
             }
+            println("P7_WORKLOAD syntax=$syntax bytes=${text.toByteArray().size} timing=$result")
             // Wide hard ceiling to catch pathological regressions, not a latency promise.
             assertTrue(result.load<30_000 && result.select<10_000 && result.undo<30_000,"Pathological editor latency: $result")
             return result

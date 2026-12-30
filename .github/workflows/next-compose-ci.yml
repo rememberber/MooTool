@@ -122,16 +122,16 @@ jobs:
           "$PYTHON" scripts/test-redistribution.py
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+        run: xvfb-run -a ./gradlew --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
       - name: Package Debian installer directly from exact tested Linux app-image
         if: runner.os == 'Linux'
         run: python3 scripts/package-from-image.py
       - name: Actual desktop tests and app-image (macOS)
         if: runner.os == 'macOS'
-        run: ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageDmg
+        run: ./gradlew --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageDmg
       - name: Actual desktop tests and app-image (Windows)
         if: runner.os == 'Windows'
-        run: .\gradlew.bat --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+        run: .\gradlew.bat --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
       - name: Package Windows installer directly from exact tested Windows app-image
         if: runner.os == 'Windows'
         run: python scripts/package-from-image.py
@@ -184,6 +184,7 @@ jobs:
           name: next-compose-checks-${{ matrix.platform }}-${{ github.sha }}
           path: |
             next-compose/composeApp/build/test-results/desktopTest/
+            next-compose/composeApp/build/test-results/desktopPerformanceTest/
             next-compose/composeApp/build/reports/native-provenance/
             next-compose/gradle/locks/runtime-${{ matrix.platform }}.lockfile
           if-no-files-found: warn

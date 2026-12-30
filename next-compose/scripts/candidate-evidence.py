@@ -24,9 +24,25 @@ def main():
     version=re.search(r"(?m)^appVersion=(\d+\.\d+\.\d+)$",(root/"gradle.properties").read_text())[1]
     build=root/"composeApp/build"
     tests={k:0 for k in ("tests","errors","failures","skipped")}
-    for file in (build/"test-results/desktopTest").glob("TEST-*.xml"):
+    suites=list((build/"test-results/desktopTest").glob("TEST-*.xml"))
+    isolated=list((build/"test-results/desktopPerformanceTest").glob("TEST-*.xml"))
+    if os.getenv("GITHUB_ACTIONS")=="true":
+        require(len(isolated)==1 and "P7DocumentPerformanceTest" in isolated[0].name,
+                "Missing separate actual large-document performance gate")
+    suites+=isolated
+    require(len({x.name for x in suites})==len(suites),"Duplicate test suite proof")
+    performance=[]
+    for file in suites:
         suite=ET.parse(file).getroot()
         for k in tests:tests[k]+=int(suite.attrib[k])
+        if "P7DocumentPerformanceTest" in file.name:
+            require(int(suite.attrib["tests"])==1 and all(int(suite.attrib[k])==0 for k in ("skipped","errors","failures")),
+                    "Actual full-size document performance gate did not pass")
+            output=suite.findtext("system-out") or ""
+            performance=[line for line in output.splitlines() if line.startswith(("P7_WORKLOAD ","P7_PERFORMANCE "))]
+            require(len(performance)==3 and performance[-1].startswith("P7_PERFORMANCE "), "Missing actual editor workload observations")
+    if os.getenv("GITHUB_ACTIONS")=="true":
+        require(bool(performance),"No actual isolated editor benchmark evidence")
     require(tests["tests"]>tests["skipped"] and tests["errors"]==tests["failures"]==0,"Native suite missing or failed")
     image=build/"compose/binaries/main/app"/("MooTool Next Compose.app" if a.platform.startswith("macos") else "MooTool Next Compose")
     native=build/"reports/native-provenance"
@@ -72,7 +88,7 @@ def main():
         report={"schema":1,"product":"next-compose","sourceCommit":a.commit,"version":version,"platform":a.platform,
                 "runId":os.getenv("GITHUB_RUN_ID"),"runAttempt":os.getenv("GITHUB_RUN_ATTEMPT"),"job":os.getenv("GITHUB_JOB"),
                 "runner":os.getenv("RUNNER_OS"),"architecture":os.getenv("RUNNER_ARCH"),
-                "tests":tests,"nativeSignedRestartVerified":restart_verified,"runtimeInventory":{"bytes":inv_size,"sha256":inv_sha},"nativeArchive":{"name":archive.name,"bytes":size,"sha256":sha,"sha512":sha512,"verifiedFiles":len(rows),"published":False}}
+                "tests":tests,"testSuites":len(suites),"isolatedPerformance":{"suiteCount":len(isolated),"observations":performance},"nativeSignedRestartVerified":restart_verified,"runtimeInventory":{"bytes":inv_size,"sha256":inv_sha},"nativeArchive":{"name":archive.name,"bytes":size,"sha256":sha,"sha512":sha512,"verifiedFiles":len(rows),"published":False}}
         report["redistribution"]=verify_redistribution(image,a.platform,inventory,root)
         if a.platform=="windows-x64":
             report["windowsBrandIcon"]=verify_pe_icon(image/"MooTool Next Compose.exe",root)
