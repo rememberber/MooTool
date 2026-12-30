@@ -44,7 +44,7 @@ data class ImageAsset(
 class ImageLibraryStore(private val root: Path) {
     constructor(directories: AppDirectories) : this(directories.dataRoot.resolve("images"))
 
-    private var rootIdentity: Pair<Path,Any?>? = null
+    private var rootIdentity: DirectoryIdentity? = null
     fun list(checkActive: () -> Unit = {}): List<ImageAssetSummary> {
         ensureRoot()
         val rows=mutableListOf<ImageAssetSummary>()
@@ -209,9 +209,7 @@ class ImageLibraryStore(private val root: Path) {
     @Synchronized private fun ensureRoot() {
         // Resolve the chosen data directory once, then refuse a remounted/replaced ancestor.
         if(rootIdentity==null)Files.createDirectories(root)
-        val attributes=Files.readAttributes(root,java.nio.file.attribute.BasicFileAttributes::class.java,LinkOption.NOFOLLOW_LINKS)
-        if(!attributes.isDirectory || attributes.isSymbolicLink)throw ImageException("invalid-name","Invalid image library directory")
-        val identity=root.toRealPath() to attributes.fileKey()
+        val identity=DirectoryIdentity.read(root)
         if(rootIdentity!=null&&rootIdentity!=identity)throw ImageException("changed","Image library directory changed")
         rootIdentity=identity
     }

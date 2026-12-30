@@ -47,7 +47,9 @@ class ImageSafePublicationTest {
       assertContentEquals(bytes,Files.readAllBytes(external))
    }
    val source=library.read(saved.name);val moved=root.resolve("moved");Files.move(root.resolve("library"),moved);Files.createDirectory(root.resolve("library"))
-   assertFailsWith<ImageException>{library.list()}
+   assertEquals("changed",assertFailsWith<ImageException>{library.list()}.code)
+   assertEquals("changed",assertFailsWith<ImageException>{library.saveEncoded("new.png",bytes,ImageOutputFormat.Png)}.code)
+   Files.newDirectoryStream(root.resolve("library")).use { assertFalse(it.iterator().hasNext()) }
    assertContentEquals(source.bytes,Files.readAllBytes(moved.resolve(saved.name)))
   }finally{root.toFile().deleteRecursively()}
  }

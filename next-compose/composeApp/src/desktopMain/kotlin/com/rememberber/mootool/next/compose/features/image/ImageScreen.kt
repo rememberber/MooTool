@@ -1223,6 +1223,7 @@ private fun messageFor(container: AppContainer, error: Throwable): String = when
     "clipboard-empty" -> container.t("image.clipboardEmpty")
     "svg-timeout" -> container.t("image.error.svgTimeout")
     "library-limit" -> container.t("image.error.libraryLimit")
+    "directory-identity" -> container.t("image.error.directoryIdentity")
     "changed" -> container.t("image.sourceChanged")
     else -> ScreenCaptureFailureMessages.imageOperationMessage({ container.t(it) }, error)
 }
