@@ -54,6 +54,16 @@ class EditorBuffer(
     private val diffHighlights = mutableListOf<Any>()
     private var suppressUserDocumentChange = 0
     private var lastLineWrap: Boolean? = null
+    // Compose may update the Swing host even when its resolved theme has not
+    // changed. RSTA rebuilds font/token metrics on each syntax-scheme apply,
+    // especially expensive for compact CJK/emoji JSON. Keep the applied value,
+    // never document content, and invalidate on native UI delegate replacement.
+    private data class AppliedTheme(
+        val dark: Boolean, val font: java.awt.Font, val wrap: Boolean,
+        val palette: EditorPalette?, val lineSpacing: Float, val syntax: String
+    )
+    private var lastAppliedTheme: AppliedTheme? = null
+    private var lastAppliedSyntaxScheme: SyntaxScheme? = null
 
     /** 用户直接改文档时触发；[setText] 等批量加载不触发。 */
     var onUserDocumentChange: (() -> Unit)? = null
@@ -69,6 +79,8 @@ class EditorBuffer(
             override fun changedUpdate(e: DocumentEvent) = Unit
         })
         columnEdits = ColumnEditBinder(this)
+        listOf(area, scrollPane, scrollPane.gutter, scrollPane.verticalScrollBar, scrollPane.horizontalScrollBar)
+            .forEach { it.addPropertyChangeListener("UI") { lastAppliedTheme = null } }
         val menu = java.awt.Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
         bindStroke(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_A,menu), ACTION_SELECT_ALL) { area.selectAll() }
         // The library action routes to the last focused text component. Bind
@@ -177,8 +189,29 @@ class EditorBuffer(
         palette: EditorPalette? = null,
         lineSpacing: Double = 1.0
     ) {
+        val font = java.awt.Font(fontName, java.awt.Font.PLAIN, fontSize)
+        val spacing = com.rememberber.mootool.next.compose.domain.NoteFrontmatter.clampLineSpacing(lineSpacing).toFloat()
+        val requested = AppliedTheme(dark, font, wrap, palette, spacing, syntax)
+        val fg = palette?.foreground?.toAwtColor() ?: if (dark) java.awt.Color(0xED, 0xED, 0xEE) else java.awt.Color(0x20, 0x21, 0x24)
+        val bg = palette?.background?.toAwtColor() ?: if (dark) java.awt.Color(0x1C, 0x1C, 0x1E) else java.awt.Color.WHITE
+        val line = palette?.currentLine?.toAwtColor() ?: if (dark) java.awt.Color(0x2A, 0x2A, 0x2E) else java.awt.Color(0xF4, 0xF6, 0xFA)
+        val caret = palette?.caret?.toAwtColor() ?: fg
+        val bars = listOf(scrollPane.verticalScrollBar, scrollPane.horizontalScrollBar)
+        val scrollbarMatches = bars.all {
+            val ui = it.ui
+            if (palette?.precision == true) ui is PrecisionScrollBarUI && ui.matches(bg, fg)
+            else ui !is PrecisionScrollBarUI
+        }
+        if (lastAppliedTheme == requested && area.syntaxEditingStyle == syntax &&
+            area.font == font && area.lineWrap == wrap && area.wrapStyleWord == wrap &&
+            area.lineHeightMultiplier == spacing && area.syntaxScheme === lastAppliedSyntaxScheme &&
+            area.foreground == fg && area.background == bg && area.currentLineHighlightColor == line &&
+            area.caretColor == caret && (palette == null || area.selectionColor == palette.selection.toAwtColor()) &&
+            scrollPane.lineNumbersEnabled && scrollPane.background == bg && scrollPane.gutter.background == bg &&
+            scrollPane.gutter.lineNumberColor == fg && scrollPane.viewport.background == bg && scrollbarMatches
+        ) return
         area.syntaxEditingStyle = syntax
-        area.font = java.awt.Font(fontName, java.awt.Font.PLAIN, fontSize)
+        area.font = font
         if (lastLineWrap != null && lastLineWrap != wrap &&
             EditorColumnEditPresentation.clearSelectionOnWrapChange(columnEdits.selection != null)
         ) {
@@ -187,10 +220,6 @@ class EditorBuffer(
         lastLineWrap = wrap
         area.lineWrap = wrap
         area.wrapStyleWord = wrap
-        val fg = palette?.foreground?.toAwtColor() ?: if (dark) java.awt.Color(0xED, 0xED, 0xEE) else java.awt.Color(0x20, 0x21, 0x24)
-        val bg = palette?.background?.toAwtColor() ?: if (dark) java.awt.Color(0x1C, 0x1C, 0x1E) else java.awt.Color.WHITE
-        val line = palette?.currentLine?.toAwtColor() ?: if (dark) java.awt.Color(0x2A, 0x2A, 0x2E) else java.awt.Color(0xF4, 0xF6, 0xFA)
-        val caret = palette?.caret?.toAwtColor() ?: fg
         area.foreground = fg
         area.background = bg
         area.currentLineHighlightColor = line
@@ -204,18 +233,15 @@ class EditorBuffer(
         scrollPane.gutter.background = bg
         scrollPane.gutter.lineNumberColor = fg
         scrollPane.viewport.background=bg
-        for(bar in listOf(scrollPane.verticalScrollBar,scrollPane.horizontalScrollBar)){
+        for(bar in bars){
             if(palette?.precision==true){val current=bar.ui;if(current !is PrecisionScrollBarUI||!current.matches(bg,fg))bar.setUI(PrecisionScrollBarUI(bg,fg))}
             else if(bar.ui is PrecisionScrollBarUI)bar.updateUI()
         }
-        applyLineSpacing(lineSpacing)
-    }
-
-    private fun applyLineSpacing(spacing: Double) {
-        val multiplier = com.rememberber.mootool.next.compose.domain.NoteFrontmatter.clampLineSpacing(spacing)
         // RSyntaxTextArea 4.2 provides a public, wrap-aware multiplier. It is
         // absolute (not compounded), and resets correctly when returning to 1.0.
-        area.lineHeightMultiplier = multiplier.toFloat()
+        area.lineHeightMultiplier = spacing
+        lastAppliedSyntaxScheme = area.syntaxScheme
+        lastAppliedTheme = requested
     }
 
     private fun applySyntaxScheme(palette: EditorPalette) {
@@ -255,6 +281,7 @@ class EditorBuffer(
     fun applySyntax(value: String) {
         if (syntax == value && area.syntaxEditingStyle == value) return
         syntax = value
+        lastAppliedTheme = null
         area.syntaxEditingStyle = value
     }
 

@@ -86,7 +86,10 @@ fun VariablesScreen(container: AppContainer, detached: Boolean,
     snapshotReader: (EnvStoreConfig) -> EnvWiringPresentation.SnapshotOutcome = EnvWiringPresentation::runSnapshot) {
     val session = remember { container.sessionManager.variablesSession() }
     DismissModalOverlaysOnDispose(container, ToolId.Variables) { session.dismissModalOverlays() }
-    val revision by container.sessionManager.revision.collectAsState()
+    // The tab/scope/snapshot are plain session fields. Observe the revision
+    // in the screen body so row data and the mask-reset effect follow switches,
+    // rather than refreshing only the toolbar.
+    val revision = container.sessionManager.revision.collectAsState().value
     val sessionGeneration by container.sessionManager.sessionGeneration.collectAsState()
     val settings by container.settings.collectAsState()
     val colors = MooTheme.colors
@@ -142,9 +145,11 @@ fun VariablesScreen(container: AppContainer, detached: Boolean,
     val canEdit = session.tab == EnvTab.Environment && snapshot != null && !session.loading
     val canDelete = canEdit && session.scope != EnvDisplayScope.Process
     var scopeMenuOpen by remember { mutableStateOf(false) }
-    var revealValues by remember { mutableStateOf(false) }
-    var exportRawConfirm by remember { mutableStateOf(false) }
-    LaunchedEffect(session.tab,session.scope,session.snapshot){revealValues=false;exportRawConfirm=false}
+    // A consent to reveal/export applies only to the currently displayed
+    // table. Reset in composition when its identity changes, rather than
+    // briefly rendering a new scope with the old reveal flag before an effect.
+    var revealValues by remember(session.tab,session.scope,snapshot) { mutableStateOf(false) }
+    var exportRawConfirm by remember(session.tab,session.scope,snapshot) { mutableStateOf(false) }
     fun export(reveal:Boolean){
         val current=session.snapshot?:return
         val file=chooseFileWithExportDirectory(container,save=true,title=container.t(if(reveal)"variables.exportRaw" else "variables.exportMasked"),defaultFileName="mootool-next-compose-environment.txt")?:return

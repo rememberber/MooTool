@@ -1,6 +1,7 @@
 package com.rememberber.mootool.next.compose.features.hardware
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,6 +40,7 @@ import com.rememberber.mootool.next.compose.ui.components.MooOverlay
 import com.rememberber.mootool.next.compose.ui.components.mooDialogSurface
 import com.rememberber.mootool.next.compose.ui.components.MooButton
 import com.rememberber.mootool.next.compose.ui.components.MooToolTab
+import com.rememberber.mootool.next.compose.ui.components.MooToolTabsRow
 import com.rememberber.mootool.next.compose.ui.components.MooPageTitle
 import com.rememberber.mootool.next.compose.ui.components.mooToolbarBackground
 import com.rememberber.mootool.next.compose.ui.components.mooHardwareStatRow
@@ -61,7 +63,10 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun HardwareScreen(container: AppContainer, detached: Boolean) {
     val session = remember { container.sessionManager.hardwareSession() }
-    val revision by container.sessionManager.revision.collectAsState()
+    // Read the revision in this screen scope: the selected section, snapshot,
+    // and privacy flags are plain session fields, not Compose mutable state.
+    // Reading only in the toolbar left the body on the previous hardware tab.
+    val revision = container.sessionManager.revision.collectAsState().value
     val colors = MooTheme.colors
     val scope = rememberCoroutineScope()
     var collectJob by remember { mutableStateOf<Job?>(null) }
@@ -120,6 +125,15 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
     val groups = snapshot?.sections?.get(session.tab).orEmpty()
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.workspace)) {
         val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
+        val hardwareTabs: @Composable () -> Unit = {
+            HardwareTab.entries.forEach { tab ->
+                MooToolTab(
+                    container.t(tabKey(tab)),
+                    selected = session.tab == tab,
+                    onClick = { session.tab = tab; pendingCopy=null; if(session.revealSensitive){session.revealSensitive=false;collect()} else persist() }
+                )
+            }
+        }
         Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().height(MooTheme.dimens.toolbar).mooToolbarBackground().padding(horizontal = 12.dp),
@@ -128,15 +142,10 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
         ) {
             MooPageTitle(container.t("hardware.title"))
             if (revision < 0) Spacer(Modifier.width(0.dp))
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
-                HardwareTab.entries.forEach { tab ->
-                    MooToolTab(
-                        container.t(tabKey(tab)),
-                        selected = session.tab == tab,
-                        onClick = { session.tab = tab; pendingCopy=null; if(session.revealSensitive){session.revealSensitive=false;collect()} else persist() }
-                    )
+            if (overflow) Spacer(Modifier.weight(1f)) else
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+                    hardwareTabs()
                 }
-            }
             Text(
                 snapshot?.collectedAt?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("HH:mm:ss")).orEmpty(),
                 color = colors.textMuted,
@@ -186,6 +195,11 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
                     if (!detached) add(OverflowAction(container.t("app.tool.detach")) { container.sessionManager.detach(ToolId.Hardware) })
                 }
             )
+        }
+        if (overflow) {
+            // Keep all five hardware sections reachable on narrow/translated
+            // windows instead of squeezing their text to zero in the toolbar.
+            MooToolTabsRow(Modifier.horizontalScroll(rememberScrollState())) { hardwareTabs() }
         }
         Column(
             Modifier

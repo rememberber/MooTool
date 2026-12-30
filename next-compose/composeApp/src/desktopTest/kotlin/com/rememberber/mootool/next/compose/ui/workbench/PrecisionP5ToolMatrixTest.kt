@@ -23,7 +23,11 @@ class PrecisionP5ToolMatrixTest {
  @OptIn(ExperimentalTestApi::class)
  @Test fun sixProductionScreensWithSyntheticDataAndConsent(){
   val tools=listOf("host","net","hardware","variables","translation","http")
-  val env=EnvSnapshot(emptyList(),emptyList(),listOf(EnvEntry("SYNTHETIC_TOKEN","fixture-token-never-transmit")),emptyList(),"fixture-user","fixture-system","fixture-shell")
+  val env=EnvSnapshot(
+   process=emptyList(),runtime=listOf(EnvEntry("SYNTHETIC_RUNTIME","fixture-runtime-private")),
+   user=listOf(EnvEntry("SYNTHETIC_TOKEN","fixture-token-never-transmit")),system=emptyList(),
+   userFile="fixture-user",systemFile="fixture-system",shellProfile="fixture-shell"
+  )
   for(width in listOf(560,960,1440))for(language in listOf("zh-CN","en-US","ja-JP"))for(dark in listOf(true,false)){
    val root=createTempDirectory("p5-matrix-");val dirs=AppPaths.resolve(root.toString()).also{it.ensureCreated()};val repo=SettingsRepository(dirs)
    val initial=repo.load();repo.save(initial.copy(general=initial.general.copy(language=language,autoCheckUpdates=false,autoDownloadUpdates=false,trayEnabled=false,legacyMigrationHintDismissed=true),appearance=initial.appearance.copy(interfaceStyle="precision",theme=if(dark)"dark" else "light",accentColor="yellow")))
@@ -31,7 +35,13 @@ class PrecisionP5ToolMatrixTest {
    try{
     container.sessionManager.hostSession().apply{name="Synthetic hosts";content="# Fixture only\n127.0.0.1 localhost\n"}
     container.sessionManager.netSession().apply{ipv4Addresses="127.0.0.1";ipv6Addresses="::1";portScanTarget="127.0.0.1";portSpec="12345";output="Synthetic local fixture"}
-    container.sessionManager.hardwareSession().apply{snapshot=HardwareSnapshot(Instant.parse("2026-12-30T08:00:00Z"),mapOf(HardwareTab.System to listOf(HardwareGroup("hardware.title",listOf(HardwareItem("hardware.title","Synthetic hardware"),HardwareItem("hardware.revealSerials","••••",true))))))}
+    container.sessionManager.hardwareSession().apply{
+     snapshot=HardwareSnapshot(Instant.parse("2026-12-30T08:00:00Z"),mapOf(
+      HardwareTab.System to listOf(HardwareGroup("hardware.title",listOf(
+       HardwareItem("hardware.title","Synthetic hardware"),HardwareItem("hardware.revealSerials","••••",true)))),
+      HardwareTab.Memory to listOf(HardwareGroup("hardware.tab.memory",listOf(HardwareItem("hardware.title","Synthetic memory"))))
+     ))
+    }
     container.sessionManager.variablesSession().apply{scope=EnvDisplayScope.User;snapshot=env}
     container.sessionManager.translationSession().apply{source="Synthetic phrase";target=""}
     val route=mutableStateOf(tools.first())
@@ -47,8 +57,44 @@ class PrecisionP5ToolMatrixTest {
      for(tool in tools){
       runOnIdle{route.value=tool};waitForIdle()
       onAllNodesWithText(container.t("$tool.title")).onFirst().assertIsDisplayed()
+      if(tool=="host"){
+       // Save only the synthetic profile inside this isolated database; never
+       // read or apply the machine's actual hosts file.
+       onNodeWithText(container.t("common.save")).assertIsDisplayed().assertIsEnabled().performClick();waitForIdle()
+       val session=container.sessionManager.hostSession()
+       assertFalse(session.dirty);assertFalse(session.applyConfirm);assertFalse(session.applying)
+       val saved=assertNotNull(container.hostProfiles.get(session.selectedId))
+       assertEquals("Synthetic hosts",saved.name);assertEquals("# Fixture only\n127.0.0.1 localhost\n",saved.content)
+      }
+      if(tool=="hardware"){
+       // Switch among synthetic snapshot sections without revealing serials,
+       // collecting machine hardware or exporting anything.
+       listOf("system","cpu","memory","storage","network").forEach { key ->
+        onNodeWithContentDescription(container.t("hardware.tab.$key")).assertIsDisplayed().assertIsEnabled()
+       }
+       onNodeWithContentDescription(container.t("hardware.tab.memory")).performClick();waitForIdle()
+       assertEquals(HardwareTab.Memory,container.sessionManager.hardwareSession().tab)
+       assertTrue(container.sessionManager.hardwareSession().snapshot?.sections?.containsKey(HardwareTab.Memory)==true)
+       onNodeWithText("Synthetic memory").assertIsDisplayed()
+       assertFalse(container.sessionManager.hardwareSession().revealSensitive)
+       onNodeWithContentDescription(container.t("hardware.tab.system")).assertIsDisplayed().performClick();waitForIdle()
+       onNodeWithText("Synthetic hardware").assertIsDisplayed()
+      }
       if(tool=="variables"){
        waitUntil(timeoutMillis=5000){onAllNodesWithText("SYNTHETIC_TOKEN").fetchSemanticsNodes().isNotEmpty()}
+       onNodeWithText("SYNTHETIC_TOKEN").assertIsDisplayed();onNodeWithText("fixture-token-never-transmit").assertDoesNotExist()
+       // Explicit reveal is only for this synthetic table; switching tabs
+       // must reset it. Never invoke OS persistence/export handlers.
+       if(width<1440) {
+        onNodeWithText(container.t("json.action.overflow")).assertIsDisplayed().performClick();waitForIdle()
+       }
+       onNodeWithText(container.t("variables.revealValues")).assertIsDisplayed().performClick();waitForIdle()
+       onNodeWithText("fixture-token-never-transmit").assertIsDisplayed()
+       onNodeWithText(container.t("variables.tab.runtime")).assertIsDisplayed().performClick();waitForIdle()
+       assertEquals(EnvTab.Runtime,container.sessionManager.variablesSession().tab)
+       assertTrue(container.sessionManager.variablesSession().snapshot?.runtime?.any{it.key=="SYNTHETIC_RUNTIME"}==true)
+       onNodeWithText("SYNTHETIC_RUNTIME").assertIsDisplayed();onNodeWithText("fixture-runtime-private").assertDoesNotExist()
+       onNodeWithText(container.t("variables.tab.environment")).assertIsDisplayed().performClick();waitForIdle()
        onNodeWithText("SYNTHETIC_TOKEN").assertIsDisplayed();onNodeWithText("fixture-token-never-transmit").assertDoesNotExist()
       }
       if(tool=="net"){
