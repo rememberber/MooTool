@@ -134,8 +134,11 @@ def require_candidate_assets(product, platform, version, rows):
             optional=f'MooTool-Next-Flutter-{version}-linux-x64.AppImage'
             if optional in found: names.append(optional)
         expected={n+s for n in names for s in ('','.sha256','.sha512')}
-        if product=='cpui': expected.add('dependency-inventory.json')
-        require(found==expected,'Missing or unexpected candidate files/checksums')
+        if product=='cpui':
+            # The verified package launch and real 20k-note paint write their
+            # separate hosted receipts into dist/candidate on every platform.
+            expected.update(('dependency-inventory.json','hosted-package.json','hosted-benchmark.json'))
+        require(found==expected, 'Candidate inventory mismatch: missing='+str(sorted(expected-found))+' unexpected='+str(sorted(found-expected)))
     else:
         require(found==set(names+['build-info.json',f'verify-package-{version}-{platform}.log']),'Incorrect Native candidate inventory')
 
