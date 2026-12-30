@@ -120,13 +120,19 @@ jobs:
           "$PYTHON" scripts/test-candidate-media.py
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageDeb
+        run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+      - name: Package Debian installer directly from exact tested Linux app-image
+        if: runner.os == 'Linux'
+        run: python3 scripts/package-from-image.py
       - name: Actual desktop tests and app-image (macOS)
         if: runner.os == 'macOS'
         run: ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageDmg
       - name: Actual desktop tests and app-image (Windows)
         if: runner.os == 'Windows'
-        run: .\gradlew.bat --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageMsi
+        run: .\gradlew.bat --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+      - name: Package Windows installer directly from exact tested Windows app-image
+        if: runner.os == 'Windows'
+        run: python scripts/package-from-image.py
       - name: Actual ephemeral-key native signed restart and automatic rollback
         shell: bash
         run: |

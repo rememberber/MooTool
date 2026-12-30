@@ -2,7 +2,7 @@
 """Produce compact evidence from the actual native image; re-read every archived file."""
 import argparse, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, xml.etree.ElementTree as ET, zipfile
 from contextlib import nullcontext
-from candidate_installer import EXT,verify_installer
+from candidate_installer import EXT,verify_installer,image_inventory
 
 def hashes(stream):
     h=hashlib.sha256(); j=hashlib.sha512(); size=0
@@ -72,6 +72,13 @@ def main():
                 "runner":os.getenv("RUNNER_OS"),"architecture":os.getenv("RUNNER_ARCH"),
                 "tests":tests,"nativeSignedRestartVerified":restart_verified,"runtimeInventory":{"bytes":inv_size,"sha256":inv_sha},"nativeArchive":{"name":archive.name,"bytes":size,"sha256":sha,"sha512":sha512,"verifiedFiles":len(rows),"published":False}}
         if installer_report is not None:
+            if a.platform in ("linux-x64","windows-x64"):
+                snapshot=native/f"{a.platform}-prepackage-image.json"
+                snapshot_bytes=snapshot.read_bytes()
+                require(json.loads(snapshot_bytes)=={k:list(v) for k,v in image_inventory(image).items()},
+                        "Current native image no longer matches exact direct-jpackage input snapshot")
+                report["directNativePackaging"]={"source":"JDK21 --app-image","inventorySha256":hashlib.sha256(snapshot_bytes).hexdigest(),
+                                                "verifiedInputFiles":len(json.loads(snapshot_bytes))}
             report["installer"]=installer_report
             report["candidateOnly"]=True
             (media/"candidate-provenance.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")

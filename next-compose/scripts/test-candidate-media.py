@@ -10,6 +10,9 @@ from candidate_installer import comparable_payload,PACKAGE_NAME
 
 spec=importlib.util.spec_from_file_location("binding",Path(__file__).with_name("bind-candidate-artifact.py"))
 binding=importlib.util.module_from_spec(spec);spec.loader.exec_module(binding)
+package_spec=importlib.util.spec_from_file_location("package_from_image",Path(__file__).with_name("package-from-image.py"))
+packaging=importlib.util.module_from_spec(package_spec);package_spec.loader.exec_module(packaging)
+
 
 class CandidateMediaTest(unittest.TestCase):
     def test_exact_payload_and_only_product_marker(self):
@@ -17,10 +20,11 @@ class CandidateMediaTest(unittest.TestCase):
             root=Path(tmp)
             image=root/"image"; (image/"app").mkdir(parents=True)
             (image/"app/fixture.jar").write_bytes(b"original bytes")
+            (image/"app"/(PACKAGE_NAME+".cfg")).write_text("app.classpath=$APPDIR/fixture.jar\n")
             installed=root/"installed";shutil.copytree(image,installed)
             (installed/"app/.package").write_text(PACKAGE_NAME)
             report=comparable_payload(image,installed,"windows-x64")
-            self.assertEqual(1,report["verifiedPayloadFiles"])
+            self.assertEqual(2,report["verifiedPayloadFiles"])
             (installed/"app/.package").write_text("different")
             with self.assertRaises(ValueError):comparable_payload(image,installed,"windows-x64")
             (installed/"app/.package").write_text(PACKAGE_NAME)
@@ -29,6 +33,92 @@ class CandidateMediaTest(unittest.TestCase):
             (installed/"app/fixture.jar").write_bytes(b"original bytes")
             (installed/"untrusted.exe").write_bytes(b"extra")
             with self.assertRaises(ValueError):comparable_payload(image,installed,"windows-x64")
+
+    def test_windows_documented_jpackage_state_exclusion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);image=root/"image";app=image/"app";app.mkdir(parents=True)
+            (app/"main.jar").write_bytes(b"main fixture")
+            (app/(PACKAGE_NAME+".cfg")).write_text("app.classpath=$APPDIR\\main.jar\n")
+            (app/".jpackage.xml").write_text('<?xml version="1.0"?><jpackage-state version="21.0.13.1" platform="windows"><app-version>1.99.0</app-version><main-launcher>'+PACKAGE_NAME+'</main-launcher><main-class>com.rememberber.mootool.next.compose.MainKt</main-class><signed>false</signed><app-store>false</app-store></jpackage-state>')
+            installed=root/"installed";shutil.copytree(image,installed)
+            (installed/"app/.jpackage.xml").unlink()
+            report=comparable_payload(image,installed,"windows-x64",version="0.99.0")
+            self.assertEqual("app/.jpackage.xml",report["verifiedRemovedInstallerMetadata"][0]["path"])
+            self.assertEqual(2,report["verifiedPayloadFiles"])
+            (installed/"app/main.jar").unlink()
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"windows-x64",version="0.99.0")
+
+    def test_linux_metadata_only_and_exact_identical_runtime_rename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            image=root/"image"; app=image/"lib/app";app.mkdir(parents=True)
+            old="skiko-awt-runtime-linux-x64-0.150.1-"+"a"*32+".jar"
+            new="skiko-awt-runtime-linux-x64-0.150.1-"+"b"*32+".jar"
+            cfg=PACKAGE_NAME+".cfg"
+            (app/"main.jar").write_bytes(b"main fixture")
+            (app/old).write_bytes(b"exact runtime bytes")
+            (app/cfg).write_text(f"app.mainclass=com.rememberber.mootool.next.compose.MainKt\napp.classpath=$APPDIR/main.jar\napp.classpath=$APPDIR/{old}\n")
+            marker=(app/".jpackage.xml")
+            marker.write_text('<?xml version="1.0"?><jpackage-state version="21.0.13.1" platform="linux"><app-version>1.99.0</app-version><main-launcher>'+PACKAGE_NAME+'</main-launcher><main-class>com.rememberber.mootool.next.compose.MainKt</main-class><signed>false</signed><app-store>false</app-store></jpackage-state>')
+            valid_marker=marker.read_text()
+            installed=root/"installed";shutil.copytree(image,installed)
+            target=installed/"lib/app"
+            (target/".jpackage.xml").unlink()
+            docs=installed/"share/doc";docs.mkdir(parents=True)
+            (docs/"copyright").write_text("Copyright: Copyright (c) 2017 MooTool\nLicense: unknown\n")
+            report=comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            self.assertEqual(3,report["verifiedPayloadFiles"])
+            self.assertEqual(1,len(report["verifiedRemovedInstallerMetadata"]))
+            (docs/"copyright").write_text("unexpected text")
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            (docs/"copyright").write_text("Copyright: Copyright (c) 2017 MooTool\nLicense: unknown\n")
+            marker.write_text(valid_marker.replace("1.99.0","1.98.0"))
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            marker.write_text(valid_marker)
+            (target/old).unlink()
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            (target/new).write_bytes(b"tampered runtime bytes")
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            (target/new).write_bytes(b"exact runtime bytes")
+            # Even identical bytes cannot substitute a missing runtime unless the actual launcher follows it.
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            (target/cfg).write_text((app/cfg).read_text().replace(old,new)+"java-options=-Dunexpected=true\n")
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            (target/cfg).write_text((app/cfg).read_text().replace(old,new))
+            report=comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            self.assertEqual(3,report["verifiedPayloadFiles"])
+            self.assertEqual(old,Path(report["verifiedIdenticalRenames"][0]["from"]).name)
+            self.assertEqual(new,Path(report["verifiedIdenticalRenames"][0]["to"]).name)
+
+    def test_windows_identical_runtime_rename_with_native_separator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);image=root/"image";app=image/"app";app.mkdir(parents=True)
+            old="skiko-awt-runtime-windows-x64-0.150.1-"+"a"*32+".jar"
+            new="skiko-awt-runtime-windows-x64-0.150.1-"+"b"*32+".jar"
+            (app/old).write_bytes(b"identical native runtime")
+            cfg=PACKAGE_NAME+".cfg"
+            (app/cfg).write_bytes(("app.classpath=$APPDIR\\"+old+"\r\n").encode())
+            installed=root/"installed";shutil.copytree(image,installed)
+            target=installed/"app"
+            (target/old).rename(target/new)
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"windows-x64")
+            (target/cfg).write_bytes(("app.classpath=$APPDIR\\"+new+"\r\n").encode())
+            report=comparable_payload(image,installed,"windows-x64")
+            self.assertEqual(2,report["verifiedPayloadFiles"])
+            self.assertEqual(old,Path(report["verifiedIdenticalRenames"][0]["from"]).name)
+
+    def test_direct_native_installer_arguments_keep_tested_image(self):
+        for target,extension in (("linux-x64","deb"),("windows-x64","msi")):
+            args=packaging.package_args("jpackage","tested image","output","0.99.0",target)
+            self.assertEqual(1,args.count("--app-image"))
+            self.assertEqual("tested image",args[args.index("--app-image")+1])
+            self.assertEqual("1.99.0",args[args.index("--app-version")+1])
+            self.assertEqual(extension,args[args.index("--type")+1])
+            for forbidden in ("--input","--main-jar","--runtime-image"):self.assertNotIn(forbidden,args)
+            if target=="windows-x64":
+                self.assertIn("--win-per-user-install",args)
+                self.assertIn("--win-upgrade-uuid",args)
+            else:self.assertEqual("mootool-next-compose",args[args.index("--linux-package-name")+1])
 
     def test_bind_only_exact_candidate_and_media_hashes(self):
         with tempfile.TemporaryDirectory() as tmp:
