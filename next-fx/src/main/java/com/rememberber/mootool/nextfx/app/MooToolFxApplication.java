@@ -20,10 +20,12 @@ public final class MooToolFxApplication extends Application {
 
     @Override
     public void start(Stage stage) {
+        boolean replacing=java.util.Arrays.stream(launchArgs).anyMatch(a->a.startsWith("--fx-update-ready="));
+        if(replacing)System.out.println("FX restart: JavaFX application start entered");
         Platform.setImplicitExit(true);
         ProductIdentity identity = ProductIdentity.fromArgs(launchArgs);
         AppPaths paths = AppPaths.fromArgs(identity, launchArgs);
-        boolean replacing=java.util.Arrays.stream(launchArgs).anyMatch(a->a.startsWith("--fx-update-ready="));
+        if(replacing)System.out.println("FX restart: validated startup profile path");
         try {
             services = new AppServices(identity, paths);
         } catch (SqliteDatabase.ProfileAlreadyInUse busy) {

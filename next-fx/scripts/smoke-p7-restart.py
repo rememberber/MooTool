@@ -77,7 +77,7 @@ def prepare_archive(tmp,new,version,directory):
         name=f"MooTool-Next-FX-{version}-{target}-update.zip"
         row=[target,name,str(file.stat().st_size),hash_file(file,"sha256"),hash_file(file,"sha512")] if target==platform else [target,name,"1","0"*64,"0"*128]
         lines.append("\t".join(row))
-    proof.write_text("\n".join(lines)+"\n")
+    proof.write_bytes(("\n".join(lines)+"\n").encode("ascii"))
     run(java,fixture/"FixtureSigner.java","sign",tmp,proof)
     return file
 def stop_owned(pid,start,launcher):

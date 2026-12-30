@@ -33,7 +33,7 @@ public final class FxUpdateHelper {
         if(!FxRestartUpdate.directoryKey(plan.target()).equals(plan.rootKey())||
             !FxRestartUpdate.directoryKey(plan.target().getParent()).equals(plan.parentKey())||
             !FxRestartUpdate.directoryKey(plan.next()).equals(newKey))throw new IOException("Target changed before replacement");
-        boolean movedOld=false,movedNew=false;Process candidate=null;
+        boolean movedOld=false,movedNew=false;ProcessHandle candidate=null;
         try{
             FxRestartUpdate.writeNew(plan.stage().resolve("swapping"),plan.nonce()+"\n");
             Files.move(plan.target(),plan.previous(),StandardCopyOption.ATOMIC_MOVE);movedOld=true;
@@ -48,9 +48,20 @@ public final class FxUpdateHelper {
             System.out.println("Verified next-fx restart update ready; prior application retained.");
         }catch(Exception failure){
             if(candidate!=null&&candidate.isAlive()){
-                candidate.destroy();if(!candidate.waitFor(8,TimeUnit.SECONDS)){candidate.destroyForcibly();candidate.waitFor();}
+                if(!matchesLauncher(candidate,FxUpdateArchive.launcher(plan.target(),plan.platform())))throw new IOException("Candidate executable changed; retained backup",failure);
+                candidate.destroy();
+                try{candidate.onExit().get(8,TimeUnit.SECONDS);}
+                catch(java.util.concurrent.TimeoutException timeout){
+                    if(matchesLauncher(candidate,FxUpdateArchive.launcher(plan.target(),plan.platform()))){
+                        candidate.destroyForcibly();candidate.onExit().get(8,TimeUnit.SECONDS);
+                    }
+                }
             }
             if(movedNew){
+                // If LaunchServices or a concurrent user launch produced an ambiguous process,
+                // never move a live installation. Retain the verified prior bundle for recovery.
+                if(!matchingProcesses(FxUpdateArchive.launcher(plan.target(),plan.platform())).isEmpty())
+                    throw new IOException("Candidate still running; previous app retained",failure);
                 if(!FxRestartUpdate.directoryKey(plan.target()).equals(newKey))throw new IOException("New target changed; recover from retained backup",failure);
                 Files.move(plan.target(),plan.next(),StandardCopyOption.ATOMIC_MOVE);
             }
@@ -58,25 +69,70 @@ public final class FxUpdateHelper {
                 if(Files.exists(plan.target(),LinkOption.NOFOLLOW_LINKS)||!FxRestartUpdate.directoryKey(plan.previous()).equals(plan.rootKey()))throw new IOException("Rollback blocked; previous app retained",failure);
                 Files.move(plan.previous(),plan.target(),StandardCopyOption.ATOMIC_MOVE);
                 FxUpdateArchive.verifyIdentity(plan.target(),plan.oldVersion(),plan.platform());
-                Process restored=launch(plan,false);
+                ProcessHandle restored=launch(plan,false);
                 FxRestartUpdate.writeNew(plan.stage().resolve("rollback-child"),restored.pid()+"\n"+restored.info().startInstant().orElseThrow()+"\n");
                 FxRestartUpdate.writeNew(plan.stage().resolve("rolled-back"),plan.nonce()+"\n");
             }
             throw failure;
         }
     }
-    private static Process launch(FxRestartUpdate.Plan plan,boolean ready)throws IOException{
-        var command=new ArrayList<String>();command.add(FxUpdateArchive.launcher(plan.target(),plan.platform()).toString());command.addAll(plan.launchArgs());
-        if(ready)command.add("--fx-update-ready="+plan.stage());
-        return FxRestartUpdate.cleanProcess(command,plan.target().getParent()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(plan.stage().resolve(ready?"candidate.log":"rollback.log").toFile())).start();
+    private static boolean matchesLauncher(ProcessHandle process,Path launcher){
+        try{return process.isAlive()&&process.info().command().map(Path::of)
+                .map(path->{try{return path.toRealPath();}catch(IOException e){return path.toAbsolutePath().normalize();}})
+                .filter(launcher.toRealPath()::equals).isPresent();}
+        catch(IOException|SecurityException e){return false;}
     }
-    private static boolean ready(FxRestartUpdate.Plan plan,Process child)throws Exception{
+    private static List<ProcessHandle> matchingProcesses(Path launcher){
+        try(var all=ProcessHandle.allProcesses()){
+            return all.filter(p->matchesLauncher(p,launcher)).limit(3).toList();
+        }
+    }
+    private static ProcessHandle launch(FxRestartUpdate.Plan plan,boolean ready)throws Exception{
+        Path launcher=FxUpdateArchive.launcher(plan.target(),plan.platform());
+        if(!matchingProcesses(launcher).isEmpty())throw new IOException("Install launcher already running");
+        var args=new ArrayList<String>(plan.launchArgs());
+        if(ready)args.add("--fx-update-ready="+plan.stage());
+        Path log=plan.stage().resolve(ready?"candidate.log":"rollback.log");
+        if(plan.platform().startsWith("macos-")){
+            // Start in the actual GUI session via LaunchServices, rather than inheriting
+            // the updater helper's detached native UI context. Bind the new PID by exact
+            // real launcher path plus fresh start instant; the ready nonce must also match.
+            Instant notBefore=Instant.now().minusSeconds(2);
+            var command=new ArrayList<String>(List.of("/usr/bin/open","-n","-a",plan.target().toString(),
+                "--stdout",log.toString(),"--stderr",log.toString()));
+            // Ignore JVM/loader override variables even if inherited by the GUI session.
+            for(String name:List.of("JAVA_TOOL_OPTIONS","_JAVA_OPTIONS","JDK_JAVA_OPTIONS","CLASSPATH","DYLD_INSERT_LIBRARIES","DYLD_LIBRARY_PATH")){
+                command.add("--env");command.add(name+"=");
+            }
+            command.add("--args");command.addAll(args);
+            Process gateway=FxRestartUpdate.cleanProcess(command,plan.target().getParent())
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(plan.stage().resolve("launch-services.log").toFile())).start();
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(25);
+            while(System.nanoTime()<deadline){
+                if(!gateway.isAlive()&&gateway.exitValue()!=0)throw new IOException("LaunchServices failed");
+                List<ProcessHandle> matches=matchingProcesses(launcher);
+                if(matches.size()>1)throw new IOException("Ambiguous LaunchServices process");
+                if(matches.size()==1){
+                    ProcessHandle p=matches.getFirst();
+                    if(p.info().startInstant().filter(s->!s.isBefore(notBefore)).isEmpty())throw new IOException("Unexpected existing app process");
+                    return p;
+                }
+                Thread.sleep(100);
+            }
+            if(gateway.isAlive())gateway.destroy();
+            throw new IOException("LaunchServices did not start the exact app");
+        }
+        var command=new ArrayList<String>();command.add(launcher.toString());command.addAll(args);
+        return FxRestartUpdate.cleanProcess(command,plan.target().getParent()).redirectErrorStream(true)
+            .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile())).start().toHandle();
+    }
+    private static boolean ready(FxRestartUpdate.Plan plan,ProcessHandle child)throws Exception{
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(65);Path file=plan.stage().resolve("ready");
         while(child.isAlive()&&System.nanoTime()<deadline){
             if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)&&Files.size(file)<=256){
                 String expected=plan.nonce()+"\n"+child.pid()+"\n"+child.info().startInstant().orElseThrow()+"\n";
                 if(!Files.readString(file).equals(expected))throw new IOException("Wrong candidate readiness receipt");
-                return child.isAlive();
+                return child.isAlive()&&matchesLauncher(child,FxUpdateArchive.launcher(plan.target(),plan.platform()));
             }
             Thread.sleep(150);
         }
