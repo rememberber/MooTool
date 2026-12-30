@@ -110,6 +110,13 @@ public final class AppServices implements AutoCloseable {
             case JSON -> {JsonView view=new JsonView(translator,executors,database,paths,session);view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
             case TEXT_DIFF -> new TextDiffView(translator,executors,database);
             case REFORMAT -> new SourceFormatterView(translator,executors,database);
+            case VARIABLES -> new com.rememberber.mootool.nextfx.features.variables.EnvView(translator,executors,paths);
+            case TRANSLATION -> new com.rememberber.mootool.nextfx.features.translation.TranslationView(translator,executors,database);
+            case JAVA -> new com.rememberber.mootool.nextfx.features.code.CodeView(translator,executors,paths);
+            case HOST -> new com.rememberber.mootool.nextfx.features.hosts.HostsView(translator,executors,database,paths);
+            case PROTOBUF -> new com.rememberber.mootool.nextfx.features.protobuf.ProtoView(translator,executors,database);
+            case HTTP -> new com.rememberber.mootool.nextfx.features.http.HttpView(translator,executors,database);
+            case NET -> new com.rememberber.mootool.nextfx.features.network.NetworkView(translator,executors);
             case UA_PARSE -> new com.rememberber.mootool.nextfx.features.ua.UaView(translator);
             case YML_PROPERTIES -> new com.rememberber.mootool.nextfx.features.config.ConfigView(translator,executors);
             case CRYPTO -> new com.rememberber.mootool.nextfx.features.crypto.CryptoView(translator,executors);
@@ -161,11 +168,18 @@ public final class AppServices implements AutoCloseable {
         ToolSession diff=sessions.get(ToolId.TEXT_DIFF);if(diff!=null&&diff.loaded()&&diff.view() instanceof TextDiffView view)view.close();
         ToolSession formatter=sessions.get(ToolId.REFORMAT);if(formatter!=null&&formatter.loaded()&&formatter.view() instanceof SourceFormatterView view)view.close();
         ToolSession regex=sessions.get(ToolId.REGEX);if(regex!=null&&regex.loaded()&&regex.view() instanceof RegexView view)view.close();
+        ToolSession hosts=sessions.get(ToolId.HOST);if(hosts!=null&&hosts.loaded()&&hosts.view() instanceof com.rememberber.mootool.nextfx.features.hosts.HostsView view)view.close();
+        ToolSession proto=sessions.get(ToolId.PROTOBUF);if(proto!=null&&proto.loaded()&&proto.view() instanceof com.rememberber.mootool.nextfx.features.protobuf.ProtoView view)view.close();
+        ToolSession http=sessions.get(ToolId.HTTP);if(http!=null&&http.loaded()&&http.view() instanceof com.rememberber.mootool.nextfx.features.http.HttpView view)view.close();
+        ToolSession net=sessions.get(ToolId.NET);if(net!=null&&net.loaded()&&net.view() instanceof com.rememberber.mootool.nextfx.features.network.NetworkView view)view.close();
         ToolSession crypto=sessions.get(ToolId.CRYPTO);if(crypto!=null&&crypto.loaded()&&crypto.view() instanceof com.rememberber.mootool.nextfx.features.crypto.CryptoView view)view.close();
         ToolSession cfg=sessions.get(ToolId.YML_PROPERTIES);if(cfg!=null&&cfg.loaded()&&cfg.view() instanceof com.rememberber.mootool.nextfx.features.config.ConfigView view)view.close();
         ToolSession calc=sessions.get(ToolId.CALCULATOR);if(calc!=null&&calc.loaded()&&calc.view() instanceof com.rememberber.mootool.nextfx.features.calculator.CalculatorView view)view.close();
         ToolSession time=sessions.get(ToolId.TIME_CONVERT);if(time!=null&&time.loaded()&&time.view() instanceof com.rememberber.mootool.nextfx.features.time.TimeView view)view.close();
         ToolSession cron=sessions.get(ToolId.CRON);if(cron!=null&&cron.loaded()&&cron.view() instanceof com.rememberber.mootool.nextfx.features.cron.CronView view)view.close();
+        ToolSession code=sessions.get(ToolId.JAVA);if(code!=null&&code.loaded()&&code.view() instanceof com.rememberber.mootool.nextfx.features.code.CodeView view)view.close();
+        ToolSession translation=sessions.get(ToolId.TRANSLATION);if(translation!=null&&translation.loaded()&&translation.view() instanceof com.rememberber.mootool.nextfx.features.translation.TranslationView view)view.close();
+        ToolSession variables=sessions.get(ToolId.VARIABLES);if(variables!=null&&variables.loaded()&&variables.view() instanceof com.rememberber.mootool.nextfx.features.variables.EnvView view)view.close();
         database.close();
         executors.close();
     }

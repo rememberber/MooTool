@@ -159,4 +159,13 @@ class SqliteDatabaseTest {
             var json=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"json.library");assertThat(json.sort).isEqualTo(JsonVaultStore.Sort.MODIFIED);assertThat(json.collapsed).isEmpty();assertThat(json.hideIgnored).isFalse();}
     }
 
+    @Test void namedTemplateUpdateIsAtomicAndKindScoped() throws Exception {
+        var identity=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(identity,temp.resolve("template-update"));
+        try(var db=new SqliteDatabase(paths)){db.open();db.favorites().save("http-template","fixture","old");db.favorites().save("regex","other","untouched");
+            long id=db.favorites().list("http-template").getFirst().id(),other=db.favorites().list("regex").getFirst().id();
+            assertThat(db.favorites().update(other,"http-template","wrong","bad")).isFalse();assertThat(db.favorites().update(id,"http-template","fixture","new")).isTrue();
+            assertThat(db.favorites().list("http-template")).hasSize(1);assertThat(db.favorites().list("http-template").getFirst().value()).isEqualTo("new");assertThat(db.favorites().list("regex").getFirst().value()).isEqualTo("untouched");
+        }
+    }
+
 }

@@ -6,7 +6,7 @@
 
     <groupId>com.rememberber.mootool</groupId>
     <artifactId>mootool-next-fx</artifactId>
-    <version>0.5.0-SNAPSHOT</version>
+    <version>0.6.0-SNAPSHOT</version>
     <packaging>jar</packaging>
     <name>MooTool Next FX</name>
     <description>Independent OpenJDK + JavaFX desktop toolbox product line.</description>
@@ -38,6 +38,13 @@
     </properties>
 
     <dependencies>
+        <dependency><groupId>org.apache.groovy</groupId><artifactId>groovy</artifactId><version>6.0.2</version></dependency>
+        <dependency><groupId>com.google.protobuf</groupId><artifactId>protobuf-java</artifactId><version>4.29.3</version></dependency>
+        <dependency><groupId>com.google.protobuf</groupId><artifactId>protobuf-java-util</artifactId><version>4.29.3</version></dependency>
+        <!-- Keep the same audited runtime family as the independent Compose edition. -->
+        <dependency><groupId>com.google.guava</groupId><artifactId>guava</artifactId><version>33.8.0-jre</version></dependency>
+        <dependency><groupId>com.google.errorprone</groupId><artifactId>error_prone_annotations</artifactId><version>2.52.0</version></dependency>
+        <dependency><groupId>com.google.j2objc</groupId><artifactId>j2objc-annotations</artifactId><version>3.1</version></dependency>
         <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.85</version></dependency>
         <dependency><groupId>org.snakeyaml</groupId><artifactId>snakeyaml-engine</artifactId><version>3.0.1</version></dependency>
         <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>1.23.2</version></dependency>
@@ -201,6 +208,19 @@
                 <version>3.8.1</version>
                 <executions>
                     <execution>
+                        <id>copy-platform-protoc</id>
+                        <phase>process-resources</phase>
+                        <goals><goal>copy</goal></goals>
+                        <configuration>
+                            <artifactItems><artifactItem>
+                                <groupId>com.google.protobuf</groupId><artifactId>protoc</artifactId>
+                                <version>4.29.3</version><classifier>${protoc.classifier}</classifier><type>exe</type>
+                                <outputDirectory>${project.build.outputDirectory}/helpers</outputDirectory>
+                                <destFileName>protoc-${protoc.classifier}.exe</destFileName>
+                            </artifactItem></artifactItems>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>copy-runtime-libs</id>
                         <phase>package</phase>
                         <goals>
@@ -254,6 +274,7 @@
             </activation>
             <properties>
                 <javafx.platform>mac</javafx.platform>
+                <protoc.classifier>osx-x86_64</protoc.classifier>
                 <packaging.os>mac</packaging.os>
                 <packaging.arch>x64</packaging.arch>
             </properties>
@@ -268,6 +289,7 @@
             </activation>
             <properties>
                 <javafx.platform>mac-aarch64</javafx.platform>
+                <protoc.classifier>osx-aarch_64</protoc.classifier>
                 <packaging.os>mac</packaging.os>
                 <packaging.arch>arm64</packaging.arch>
             </properties>
@@ -282,6 +304,7 @@
             </activation>
             <properties>
                 <javafx.platform>win</javafx.platform>
+                <protoc.classifier>windows-x86_64</protoc.classifier>
                 <packaging.os>win</packaging.os>
                 <packaging.arch>x64</packaging.arch>
             </properties>
@@ -297,6 +320,7 @@
             </activation>
             <properties>
                 <javafx.platform>linux</javafx.platform>
+                <protoc.classifier>linux-x86_64</protoc.classifier>
                 <packaging.os>linux</packaging.os>
                 <packaging.arch>x64</packaging.arch>
             </properties>

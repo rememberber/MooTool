@@ -530,6 +530,41 @@ public final class SqliteDatabase implements AutoCloseable {
             });
         }
 
+        /** Insert into an explicit local collection with a transactionally enforced cap. */
+        public void saveCapped(String kind,String name,String value,int cap){
+            if(cap<1||cap>10000)throw new IllegalArgumentException("limit");
+            database.writeNow(connection->{
+                try(PreparedStatement statement=connection.prepareStatement(
+                    "INSERT INTO favorite_entry(kind,name,value,created_at) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM favorite_entry WHERE kind=?) < ?")){
+                    statement.setString(1,kind);statement.setString(2,name);statement.setString(3,value);statement.setString(4,Instant.now().toString());statement.setString(5,kind);statement.setInt(6,cap);
+                    if(statement.executeUpdate()!=1)throw new IllegalArgumentException("limit");
+                }return null;
+            });
+        }
+        public void deleteScoped(long id,String kind){
+            database.writeNow(connection->{try(PreparedStatement statement=connection.prepareStatement("DELETE FROM favorite_entry WHERE id=? AND kind=?")){statement.setLong(1,id);statement.setString(2,kind);statement.executeUpdate();}return null;});
+        }
+
+        public boolean update(long id, String kind, String name, String value) {
+            try {
+                return database.write(connection -> {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "UPDATE favorite_entry SET name = ?, value = ? WHERE id = ? AND kind = ?")) {
+                        statement.setString(1, name);
+                        statement.setString(2, value);
+                        statement.setLong(3, id);
+                        statement.setString(4, kind);
+                        return statement.executeUpdate() == 1;
+                    }
+                }).get(15, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
         public void delete(long id) {
             database.writeNow(connection -> {
                 try (PreparedStatement statement = connection.prepareStatement(

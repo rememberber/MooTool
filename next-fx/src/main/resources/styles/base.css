@@ -317,3 +317,15 @@
 .precision-crypto .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
 .precision-crypto .tab-pane .tab-label { -fx-text-fill: -mt-text; }
 .precision-crypto .split-pane { -fx-background-color: -mt-workspace; -fx-border-color: -mt-border-soft; -fx-border-radius: 6; }
+
+.precision-http .tab-pane .tab-header-background { -fx-background-color: -mt-surface; }
+.precision-http .tab-pane .tab { -fx-background-color: -mt-surface-soft; -fx-background-radius: 6 6 0 0; -fx-padding: 5 12 5 12; }
+.precision-http .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
+.precision-http .tab-pane .tab-label { -fx-text-fill: -mt-text; }
+
+.precision-p4 .tab-pane .tab-header-background { -fx-background-color: -mt-surface; }
+.precision-p4 .tab-pane .tab { -fx-background-color: -mt-surface-soft; -fx-background-radius: 6 6 0 0; -fx-padding: 5 12 5 12; }
+.precision-p4 .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
+.precision-p4 .tab-pane .tab-label { -fx-text-fill: -mt-text; }
+.precision-p4 .split-pane { -fx-background-color: -mt-workspace; -fx-border-color: -mt-border-soft; -fx-border-radius: 6; }
+.precision-p4 .split-pane-divider { -fx-background-color: -mt-border-soft; -fx-padding: 0 2 0 2; }

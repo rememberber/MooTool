@@ -49,7 +49,14 @@ class ToolRegistryTest {
         assertThat(ToolRegistry.require(ToolId.COLOR_BOARD).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.YML_PROPERTIES).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.CRYPTO).status()).isEqualTo(ToolStatus.IN_PROGRESS);
-        assertThat(ToolRegistry.all().stream().filter(item -> item.status() == ToolStatus.PLACEHOLDER)).hasSize(12);
+        assertThat(ToolRegistry.require(ToolId.NET).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.HTTP).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.PROTOBUF).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.HOST).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.JAVA).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.TRANSLATION).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.VARIABLES).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.all().stream().filter(item -> item.status() == ToolStatus.PLACEHOLDER)).hasSize(5);
     }
 
     @Test

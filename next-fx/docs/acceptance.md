@@ -36,12 +36,12 @@ F04/F22/F23等跨阶段条目，完成核心也只填“开发中”或“核心
 | F02 | textDiff / 文本对比 | P2、P3 | 核心待跨平台验收 |
 | F03 | reformat / 格式化 | P2、P3 | 核心待跨平台验收 |
 | F04 | json / JSON与Vault | P2、P6 | 开发中 |
-| F05 | java / 四种代码环境 | P6 | 未开始 |
+| F05 | java / 四种代码环境 | P6 | 开发中：实际 ARM 包四种语言、参数/工作目录/流式输出验证；平台外部运行器与完整人工验收待验证 |
 | F06 | ymlProperties / 配置转换 | P3 | 未开始 |
-| F07 | protobuf | P4 | 未开始 |
-| F08 | variables / 环境变量 | P5 | 未开始 |
+| F07 | protobuf | P4 | Local dynamic compiler, strict conversion/wire, native stale guard, packaged ARM verified; stage gate pending |
+| F08 | variables / 环境变量 | P5 | 开发中：子进程/独立托管 POSIX shell 配置实测，Windows 用户/系统注册表固定作用域单项确认，真实 Windows fixture CI 待验证 |
 | F09 | http / 请求与集合 | P5 | 未开始 |
-| F10 | host / hosts方案 | P5 | 未开始 |
+| F10 | host / hosts profiles | P4 | Local synthetic preview/apply/backup/restore, native preview/stale; VM/privilege checks pending |
 | F11 | net / 网络IP | P5 | 未开始 |
 | F12 | uaParse / UA分析 | P3 | 未开始 |
 | F13 | encode / 编码解码 | P3 | 开发中 |
@@ -51,7 +51,7 @@ F04/F22/F23等跨阶段条目，完成核心也只填“开发中”或“核心
 | F17 | qrCode / 二维码 | P4 | 未开始 |
 | F18 | timeConvert / 时间与时钟 | P3 | 未开始 |
 | F19 | messageBoard / 本地展示牌 | P5 | 未开始 |
-| F20 | translation / 翻译与单词本 | P5 | 未开始 |
+| F20 | translation / 翻译与单词本 | P5 | 开发中：Google Cloud / Azure 官方 API 协议回环测试、显式确认、单词本本地保存；真实云服务凭据、完整历史/编辑和跨平台待验收 |
 | F21 | calculator / 计算器 | P3 | 未开始 |
 | F22 | colorBoard / 颜色与屏幕取色 | P3、P5 | 未开始 |
 | F23 | image / 图片与截图 | P4、P5 | 未开始 |
@@ -171,3 +171,5 @@ OS/arch/DPI/语言/主题：
 - P3 2026-12-30 08:59 interim: 104 unit / 22 real GUI all passed (p3-interim-unit-v3.log and p3-interim-ui-v3.log), verified actual ARM 23 JAR / 20 Maven components, app-image and independent profile lock PASS (p3-interim-package-v3.log). F06/F12/F22 native implementations are functional; conversion is consciously conservative, UA identification heuristic only, color screen capture P5. F14 still not implemented; final cross-platform, geometry and dependency inventory gates pending. No formal release.
 
 - P3 09:30 candidate local gate: 108 unit +26 actual native GUI, zero failures/errors/skips; 216 layouts and 96 extra crypto tab layouts, 18 actual result scenes; 24 exact runtime SHA/21 Maven coordinates, official OSV 0 known associations; real ARM app-image startup, independent SQLite profile/cross-process lock pass. Independent Node crypto fixtures in both directions. [P3 evidence](precision-workspace/evidence/p3/README.md). Exact cross-platform CI pending; no formal release.
+
+- P4 10:05 interim: F11 network and F09 HTTP native functional; local loopback fixtures verified no credential/response persistence by default, no external real sends. 117 unit +28 actual GUI zero failures/errors/skips; ARM package verified 24 JAR/21 Maven components, real isolated startup/profile lock. Remaining five tools plus native template interactions, other platform and security gates pending.

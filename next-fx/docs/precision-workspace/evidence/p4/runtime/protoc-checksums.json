@@ -1,0 +1,30 @@
+[
+  {
+    "filename": "protoc-4.29.3-osx-x86_64.exe",
+    "size": 8662816,
+    "sha1": "10383c6ee04373d9edb2d858b21d015308df8c21",
+    "sha256": "461e34e09b392b7f5ce6696b1b5387112ac56ccc44088c599dc430905fa35e47",
+    "checksum_source": "https://repo.maven.apache.org/maven2/com/google/protobuf/protoc/4.29.3/protoc-4.29.3-osx-x86_64.exe.sha1"
+  },
+  {
+    "filename": "protoc-4.29.3-osx-aarch_64.exe",
+    "size": 8639856,
+    "sha1": "489e8764bc1b939a2b93ac53860ea1df235eecc2",
+    "sha256": "bdc43e54153911f625a50baf7d4f6bc05008712964141baedd5a61122f93a016",
+    "checksum_source": "https://repo.maven.apache.org/maven2/com/google/protobuf/protoc/4.29.3/protoc-4.29.3-osx-aarch_64.exe.sha1"
+  },
+  {
+    "filename": "protoc-4.29.3-windows-x86_64.exe",
+    "size": 12007445,
+    "sha1": "52d8dfdda8e12071695275a07f51a3277f284556",
+    "sha256": "daea6bfd3d3304665835c694ceeab304e4e0c3ee52d653428fdcde3b6e4d19e1",
+    "checksum_source": "https://repo.maven.apache.org/maven2/com/google/protobuf/protoc/4.29.3/protoc-4.29.3-windows-x86_64.exe.sha1"
+  },
+  {
+    "filename": "protoc-4.29.3-linux-x86_64.exe",
+    "size": 9623664,
+    "sha1": "77dba3a241462d70d9f161be94a270e714f38663",
+    "sha256": "5ae94ad986e83f0b52bd8139e036cbf94ddbba3ad348be8e4baf44447d7e19a4",
+    "checksum_source": "https://repo.maven.apache.org/maven2/com/google/protobuf/protoc/4.29.3/protoc-4.29.3-linux-x86_64.exe.sha1"
+  }
+]
