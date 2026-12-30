@@ -110,7 +110,14 @@ public final class AppServices implements AutoCloseable {
             case JSON -> {JsonView view=new JsonView(translator,executors,database,paths,session);view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
             case TEXT_DIFF -> new TextDiffView(translator,executors,database);
             case REFORMAT -> new SourceFormatterView(translator,executors,database);
+            case UA_PARSE -> new com.rememberber.mootool.nextfx.features.ua.UaView(translator);
+            case YML_PROPERTIES -> new com.rememberber.mootool.nextfx.features.config.ConfigView(translator,executors);
+            case CRYPTO -> new com.rememberber.mootool.nextfx.features.crypto.CryptoView(translator,executors);
             case ENCODE -> new EncodeView(translator, executors, database);
+            case CRON -> new com.rememberber.mootool.nextfx.features.cron.CronView(translator,executors,database);
+            case TIME_CONVERT -> new com.rememberber.mootool.nextfx.features.time.TimeView(translator,database);
+            case COLOR_BOARD -> new com.rememberber.mootool.nextfx.features.color.ColorView(translator,database);
+            case CALCULATOR -> new com.rememberber.mootool.nextfx.features.calculator.CalculatorView(translator,executors,database);
             case REGEX -> new RegexView(translator, executors, database);
             default -> new PlaceholderView(ToolRegistry.require(toolId), translator);
         };
@@ -153,6 +160,12 @@ public final class AppServices implements AutoCloseable {
         ToolSession note=sessions.get(ToolId.QUICK_NOTE);if(note!=null&&note.loaded()&&note.view() instanceof QuickNoteView view)view.close();
         ToolSession diff=sessions.get(ToolId.TEXT_DIFF);if(diff!=null&&diff.loaded()&&diff.view() instanceof TextDiffView view)view.close();
         ToolSession formatter=sessions.get(ToolId.REFORMAT);if(formatter!=null&&formatter.loaded()&&formatter.view() instanceof SourceFormatterView view)view.close();
+        ToolSession regex=sessions.get(ToolId.REGEX);if(regex!=null&&regex.loaded()&&regex.view() instanceof RegexView view)view.close();
+        ToolSession crypto=sessions.get(ToolId.CRYPTO);if(crypto!=null&&crypto.loaded()&&crypto.view() instanceof com.rememberber.mootool.nextfx.features.crypto.CryptoView view)view.close();
+        ToolSession cfg=sessions.get(ToolId.YML_PROPERTIES);if(cfg!=null&&cfg.loaded()&&cfg.view() instanceof com.rememberber.mootool.nextfx.features.config.ConfigView view)view.close();
+        ToolSession calc=sessions.get(ToolId.CALCULATOR);if(calc!=null&&calc.loaded()&&calc.view() instanceof com.rememberber.mootool.nextfx.features.calculator.CalculatorView view)view.close();
+        ToolSession time=sessions.get(ToolId.TIME_CONVERT);if(time!=null&&time.loaded()&&time.view() instanceof com.rememberber.mootool.nextfx.features.time.TimeView view)view.close();
+        ToolSession cron=sessions.get(ToolId.CRON);if(cron!=null&&cron.loaded()&&cron.view() instanceof com.rememberber.mootool.nextfx.features.cron.CronView view)view.close();
         database.close();
         executors.close();
     }

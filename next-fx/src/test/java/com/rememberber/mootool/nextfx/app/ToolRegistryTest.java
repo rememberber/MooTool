@@ -42,7 +42,14 @@ class ToolRegistryTest {
         assertThat(ToolRegistry.require(ToolId.QUICK_NOTE).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.TEXT_DIFF).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.REFORMAT).status()).isEqualTo(ToolStatus.IN_PROGRESS);
-        assertThat(ToolRegistry.all().stream().filter(item -> item.status() == ToolStatus.PLACEHOLDER)).hasSize(19);
+        assertThat(ToolRegistry.require(ToolId.CRON).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.TIME_CONVERT).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.CALCULATOR).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.UA_PARSE).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.COLOR_BOARD).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.YML_PROPERTIES).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.CRYPTO).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.all().stream().filter(item -> item.status() == ToolStatus.PLACEHOLDER)).hasSize(12);
     }
 
     @Test

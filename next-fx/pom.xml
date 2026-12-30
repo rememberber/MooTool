@@ -6,7 +6,7 @@
 
     <groupId>com.rememberber.mootool</groupId>
     <artifactId>mootool-next-fx</artifactId>
-    <version>0.4.0-SNAPSHOT</version>
+    <version>0.5.0-SNAPSHOT</version>
     <packaging>jar</packaging>
     <name>MooTool Next FX</name>
     <description>Independent OpenJDK + JavaFX desktop toolbox product line.</description>
@@ -38,6 +38,8 @@
     </properties>
 
     <dependencies>
+        <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.85</version></dependency>
+        <dependency><groupId>org.snakeyaml</groupId><artifactId>snakeyaml-engine</artifactId><version>3.0.1</version></dependency>
         <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>1.23.2</version></dependency>
         <dependency>
             <groupId>org.openjfx</groupId>

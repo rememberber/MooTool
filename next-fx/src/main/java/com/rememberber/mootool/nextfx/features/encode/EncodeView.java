@@ -41,7 +41,9 @@ public final class EncodeView extends BorderPane {
             EncodeEngine.Tab.UNICODE, new Pair("MooTool 编码转换", ""),
             EncodeEngine.Tab.URL, new Pair("https://mootool.app/search?q=编码", ""),
             EncodeEngine.Tab.HEX, new Pair("MooTool", ""),
-            EncodeEngine.Tab.ASCII, new Pair("MooTool", "")
+            EncodeEngine.Tab.ASCII, new Pair("MooTool", ""),
+            EncodeEngine.Tab.BASE64, new Pair("", ""),
+            EncodeEngine.Tab.BASE64_URL, new Pair("", "")
     );
 
     private final Translator translator;
@@ -74,6 +76,9 @@ public final class EncodeView extends BorderPane {
         getStyleClass().add("mt-encode");
         pairs.putAll(INITIAL);
 
+        left.setId("encode-left");right.setId("encode-right");
+        left.setTextFormatter(new javafx.scene.control.TextFormatter<String>(c->c.getControlNewText().length()<=6_000_000?c:null));
+        right.setTextFormatter(new javafx.scene.control.TextFormatter<String>(c->c.getControlNewText().length()<=6_000_000?c:null));
         left.setWrapText(true);
         right.setWrapText(true);
         left.getStyleClass().add("mt-code-area");
@@ -109,7 +114,7 @@ public final class EncodeView extends BorderPane {
         });
         toolbar.getItems().addAll(
                 button(translator.t("json.action.history"), this::refreshHistory),
-                button(translator.t("json.action.clear"), this::clearCurrent),
+                clearButton(),
                 button(translator.t("toolWindow.detach"), () -> fireEvent(new ToolActionEvent(ToolActionEvent.DETACH)))
         );
 
@@ -138,8 +143,8 @@ public final class EncodeView extends BorderPane {
 
         left.textProperty().addListener((obs, old, value) -> onTextChanged());
         right.textProperty().addListener((obs, old, value) -> onTextChanged());
-        charsetBox.valueProperty().addListener((obs, old, value) -> scheduleDraftSave());
-        asciiBox.valueProperty().addListener((obs, old, value) -> scheduleDraftSave());
+        charsetBox.valueProperty().addListener((obs, old, value) -> { invalidate(); scheduleDraftSave(); });
+        asciiBox.valueProperty().addListener((obs, old, value) -> { invalidate(); scheduleDraftSave(); });
         draftDebounce.setOnFinished(event -> persistDraft());
         historyList.setOnMouseClicked(event -> {
             if (event.getClickCount() == 2) {
@@ -162,6 +167,7 @@ public final class EncodeView extends BorderPane {
         forward.getStyleClass().add("primary");
         forward.setMaxWidth(Double.MAX_VALUE);
         reverse.setMaxWidth(Double.MAX_VALUE);
+        forward.setId("encode-forward");reverse.setId("encode-reverse");
         forward.setOnAction(event -> convert(EncodeEngine.Direction.FORWARD));
         reverse.setOnAction(event -> convert(EncodeEngine.Direction.REVERSE));
         charsetBox.setMaxWidth(Double.MAX_VALUE);
@@ -169,6 +175,10 @@ public final class EncodeView extends BorderPane {
         Label historyTitle = new Label(translator.t("json.action.history"));
         historyTitle.getStyleClass().add("mt-section-title");
         historyList.setPrefHeight(180);
+        historyList.setCellFactory(list->new javafx.scene.control.ListCell<>(){
+            private final Label label=new Label();{label.setWrapText(true);label.maxWidthProperty().bind(list.widthProperty().subtract(24));}
+            @Override protected void updateItem(String item,boolean empty){super.updateItem(item,empty);setText(null);label.setText(empty?"":item);setGraphic(empty?null:label);}
+        });
         VBox.setVgrow(historyList, Priority.ALWAYS);
         actions.getChildren().addAll(
                 forward,
@@ -187,6 +197,7 @@ public final class EncodeView extends BorderPane {
         if (next == tab) {
             return;
         }
+        invalidate();
         storeEditors();
         tab = next;
         applyPairToEditors();
@@ -220,7 +231,7 @@ public final class EncodeView extends BorderPane {
                         applyPairToEditors();
                     }
                     notice.setText("");
-                    database.history().save(
+                    if(input.length()+output.length()<=65536)database.history().save(
                             "encode",
                             direction == EncodeEngine.Direction.FORWARD ? forward.getText() : reverse.getText(),
                             input,
@@ -242,10 +253,12 @@ public final class EncodeView extends BorderPane {
         });
     }
 
+    private void invalidate() { requestId.incrementAndGet(); notice.setText(""); }
+
+    private Button clearButton(){Button b=button(translator.t("json.action.clear"),this::clearCurrent);b.setId("encode-clear");return b;}
+
     private void clearCurrent() {
-        for (EncodeEngine.Tab item : EncodeEngine.Tab.values()) {
-            pairs.put(item, INITIAL.get(item));
-        }
+        invalidate();
         pairs.put(tab, new Pair("", ""));
         applyPairToEditors();
         notice.setText("");
@@ -257,7 +270,7 @@ public final class EncodeView extends BorderPane {
         historyRows.addAll(database.history().latest("encode", 20));
         historyList.getItems().clear();
         for (SqliteDatabase.HistoryRow row : historyRows) {
-            historyList.getItems().add(row.createdAt() + " · " + row.summary());
+            historyList.getItems().add((row.createdAt().length()>=16?row.createdAt().substring(5,16).replace('T',' '):row.createdAt()) + " · " + row.summary());
         }
     }
 
@@ -266,6 +279,7 @@ public final class EncodeView extends BorderPane {
         if (index < 0 || index >= historyRows.size()) {
             return;
         }
+        invalidate();storeEditors();
         SqliteDatabase.HistoryRow row = historyRows.get(index);
         try {
             JsonNode meta = MAPPER.readTree(row.extra() == null || row.extra().isBlank() ? "{}" : row.extra());
@@ -299,7 +313,7 @@ public final class EncodeView extends BorderPane {
 
     private void refreshLabels() {
         leftLabel.setText(translator.t(switch (tab) {
-            case UNICODE, HEX, ASCII -> "encode.native";
+            case UNICODE, HEX, ASCII, BASE64, BASE64_URL -> "encode.native";
             case URL -> "encode.url";
         }));
         rightLabel.setText(translator.t(switch (tab) {
@@ -307,18 +321,21 @@ public final class EncodeView extends BorderPane {
             case URL -> "encode.encoded";
             case HEX -> "encode.hex";
             case ASCII -> "encode.ascii";
+            case BASE64, BASE64_URL -> "encode.encoded";
         }));
         forward.setText(translator.t(switch (tab) {
             case UNICODE -> "encode.toUnicode";
             case URL -> "encode.urlEncode";
             case HEX -> "encode.toHex";
             case ASCII -> "encode.toAscii";
+            case BASE64, BASE64_URL -> "encode.base64Encode";
         }));
         reverse.setText(translator.t(switch (tab) {
             case UNICODE -> "encode.fromUnicode";
             case URL -> "encode.urlDecode";
             case HEX -> "encode.fromHex";
             case ASCII -> "encode.fromAscii";
+            case BASE64, BASE64_URL -> "encode.base64Decode";
         }));
     }
 
@@ -339,6 +356,7 @@ public final class EncodeView extends BorderPane {
         if (applying) {
             return;
         }
+        invalidate();
         storeEditors();
         scheduleDraftSave();
     }
@@ -382,8 +400,11 @@ public final class EncodeView extends BorderPane {
             node.put("charset", currentCharset().id());
             node.put("asciiFormat", currentAsciiFormat().id());
             ObjectNode pairNode = node.putObject("pairs");
+            int remaining=524288;
             for (EncodeEngine.Tab item : EncodeEngine.Tab.values()) {
                 Pair pair = pairs.getOrDefault(item, new Pair("", ""));
+                if(pair.left.length()+pair.right.length()>remaining){notice.setText(translator.t("encode.draftLimit"));continue;}
+                remaining-=pair.left.length()+pair.right.length();
                 ObjectNode entry = pairNode.putObject(item.id());
                 entry.put("left", pair.left);
                 entry.put("right", pair.right);
@@ -397,7 +418,7 @@ public final class EncodeView extends BorderPane {
     private void loadDraft() {
         try {
             String payload = database.drafts().load("encode");
-            if (payload == null || payload.isBlank()) {
+            if (payload == null || payload.isBlank() || payload.length()>3_200_000) {
                 return;
             }
             JsonNode node = MAPPER.readTree(payload);
@@ -410,7 +431,8 @@ public final class EncodeView extends BorderPane {
             for (EncodeEngine.Tab item : EncodeEngine.Tab.values()) {
                 JsonNode entry = pairNode.path(item.id());
                 if (entry.isObject()) {
-                    pairs.put(item, new Pair(entry.path("left").asText(""), entry.path("right").asText("")));
+                    String a=entry.path("left").asText(""),b=entry.path("right").asText("");
+                    if(a.length()+b.length()<=524288)pairs.put(item,new Pair(a,b));
                 }
             }
         } catch (Exception ignored) {

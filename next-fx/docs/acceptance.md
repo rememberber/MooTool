@@ -19,7 +19,7 @@ P0 18:23：精确源码 d8389814 的 [四平台 CI](https://github.com/rememberb
 | P0 工程与高风险验证 | 通过（新工程门禁） | app-image 与算法见 P0 证据。`./mvnw -Pui-tests test` 完成同一 Node 50 次分离/收回。JS/Java regex 差异样本见 P3。剩余：桌面 IME 候选窗、视觉截图、protoc/Crypto 样本、Windows/Linux 包 |
 | P1 应用壳与设计系统 | 通过（新工作台门禁） | 26 入口、6 分组、搜索、最近、248/84 导航、11 类设置框架、modern 浅/深与强调色。1440×920/1080×720 成对截图未拍 |
 | P2 JSON完整纵向流程 | 待验收 | 本地 Vault、历史恢复、草稿重启见 `docs/evidence/2026-09-09-p2/`。Git/冲突/自定义 Vault 路径待 P6 |
-| P3 本地文本/数值工具 | 开发中 | F13 编码解码、F15 正则核心已接通，见 `docs/evidence/2026-09-09-p3/`。其余 F02/F03/F06/F12/F16/F18/F21/F22 仍未开始 |
+| P3 local text/numeric tools | In progress | 2026-12-30 interim: F13/F15/F16/F18/F21 real core and native UI, 97 unit + 20 GUI zero failures, ARM app-image and packaged regex worker verified. F06/F12/F14/F22 and final gates remain. |
 | P4 二进制/媒体 | 未开始 | Protobuf/Crypto/QR/图片/PDF实产物 |
 | P5 网络/系统 | 未开始 | 网络服务、权限、多屏、托盘/防休眠 |
 | P6 复杂工作区 | 未开始 | 随手记/Git/附件/运行/全设置与风格 |
@@ -167,3 +167,7 @@ OS/arch/DPI/语言/主题：
 - P2 22:01: See [actual result scenes](precision-workspace/evidence/p2/README.md) and detailed phase progress. Local 79 unit / 13 GUI previously passed; final latest regression and package in progress. Do not claim complete F01–F04 until remaining manual/attachment/metadata gates are resolved.
 
 - P2 22:29 本机候选实际84 unit / 16 GUI (100全部通过)，完整ARM package及独立SQLite烟测通过，保留22 JAR/19 Maven审计证据。真实文件移动及附件ZIP、隔离审查/恢复、原始frontmatter保留及冲突重启恢复已通过。物理IME/真实剪贴板及鼠标拖放、更新/备份与全部功能完整验收仍未完成；见 [P2证据](precision-workspace/evidence/p2/README.md)。
+
+- P3 2026-12-30 08:59 interim: 104 unit / 22 real GUI all passed (p3-interim-unit-v3.log and p3-interim-ui-v3.log), verified actual ARM 23 JAR / 20 Maven components, app-image and independent profile lock PASS (p3-interim-package-v3.log). F06/F12/F22 native implementations are functional; conversion is consciously conservative, UA identification heuristic only, color screen capture P5. F14 still not implemented; final cross-platform, geometry and dependency inventory gates pending. No formal release.
+
+- P3 09:30 candidate local gate: 108 unit +26 actual native GUI, zero failures/errors/skips; 216 layouts and 96 extra crypto tab layouts, 18 actual result scenes; 24 exact runtime SHA/21 Maven coordinates, official OSV 0 known associations; real ARM app-image startup, independent SQLite profile/cross-process lock pass. Independent Node crypto fixtures in both directions. [P3 evidence](precision-workspace/evidence/p3/README.md). Exact cross-platform CI pending; no formal release.

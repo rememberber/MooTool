@@ -1,0 +1,11 @@
+# P3: Local algorithms and native tools
+
+Candidate 0.5.0-SNAPSHOT, not a formal release.
+
+- 18 actual production JavaFX result images: dark 1440 and light 860, nine tools, synthetic inputs and actual asynchronous computation; no personal data.
+- Actual four-width (1440/1280/1080/860) × three-language × two-theme × nine-tool geometry verification (216 combinations), plus 96 additional crypto-tab layouts. Production Scene is used. Physical keyboard IME/clipboard, full-screen clock on a physical display, and other OS-specific manual interactions remain unverified.
+- Local clean Maven verify **108 unit** + native UI **26**, all 134 pass (zero failures/errors/skips); exact arm64 app-image 24 runtime JARs, 21 components, packaged version 0.5.0-SNAPSHOT / native metadata 1.5.0; independent launch, SQLite integrity and cross-process lock pass.
+- Exact runtime inventory [macOS ARM](runtime/macos-arm64.json); all previous 22 JAR rows unchanged; SnakeYAML Engine 3.0.1 and Bouncy Castle provider 1.85 official Maven checksum verified; [OSV query](runtime/p3-osv-query.json) and [result](runtime/p3-osv-result.json) 21/21 components with zero known associations at check time, not a guarantee of absence of unknown vulnerabilities.
+- Crypto fixtures are deliberately disposable synthetic keys generated with the installed Electron Node dependencies. JavaFX reads the Node AES-GCM, CryptoJS DES, sm-crypto SM4/SM2 and Forge RSA fixtures. Reverse verification with Node AES-GCM, Forge RSA, sm-crypto SM2 decrypt and SM2 signature 4/4. New crypto UI never persists source, result, keys or passwords; actual test scans the synthetic profile. AES-ECB exact-key and Classic padded-key are explicitly separate; DES/SM4 legacy and RSA PKCS#1 are compatibility paths, not recommendations. Modern AES-GCM versioned envelope does not silently read ECB.
+- Conservative YAML/Properties subset, no aliases/duplicate keys/multiple docs/non-string mapping keys; aliases and unsupported structures fail explicitly. YAML scalar precision retained; properties are strings; output formatting does not preserve comments. UA token interpretation is heuristic, not device identity. Cron is bounded Quartz-style subset, not full Quartz. Color screen sampling is planned P5.
+- Candidate cross-platform CI remains the next gate; previous P2 evidence is not proof of P3 CI.

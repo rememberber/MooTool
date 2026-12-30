@@ -6,8 +6,8 @@ import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,7 +26,7 @@ public final class EncodeEngine {
         UNICODE,
         URL,
         HEX,
-        ASCII;
+        ASCII, BASE64, BASE64_URL;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -40,6 +40,8 @@ public final class EncodeEngine {
                 case "url" -> URL;
                 case "hex" -> HEX;
                 case "ascii" -> ASCII;
+                case "base64" -> BASE64;
+                case "base64_url" -> BASE64_URL;
                 default -> UNICODE;
             };
         }
@@ -96,11 +98,13 @@ public final class EncodeEngine {
 
     public static String convert(Tab tab, Direction direction, String value, UrlCharset charset, AsciiFormat asciiFormat) {
         String input = value == null ? "" : value;
+        if (input.length() > 1_000_000) throw new EncodeException("encode.error.limit", "");
         return switch (tab) {
             case UNICODE -> direction == Direction.FORWARD ? toUnicode(input) : fromUnicode(input);
             case URL -> direction == Direction.FORWARD ? urlEncode(input, charset) : urlDecode(input, charset);
             case HEX -> direction == Direction.FORWARD ? textToHex(input) : hexToText(input);
-            case ASCII -> direction == Direction.FORWARD ? textToAscii(input, asciiFormat) : asciiToText(input);
+            case ASCII -> direction == Direction.FORWARD ? textToAscii(input, asciiFormat) : asciiToText(input, asciiFormat);
+            case BASE64, BASE64_URL -> direction == Direction.FORWARD ? base64Encode(input, tab == Tab.BASE64_URL) : base64Decode(input, tab == Tab.BASE64_URL);
         };
     }
 
@@ -134,7 +138,7 @@ public final class EncodeEngine {
     }
 
     public static String urlEncode(String value, UrlCharset charset) {
-        byte[] bytes = value.getBytes(charset.charset());
+        byte[] bytes = strictEncode(value, charset.charset());
         StringBuilder out = new StringBuilder(bytes.length * 3);
         for (byte raw : bytes) {
             int unsigned = raw & 0xff;
@@ -149,30 +153,50 @@ public final class EncodeEngine {
     }
 
     public static String urlDecode(String value, UrlCharset charset) {
-        String source = value.replace('+', ' ');
-        List<Byte> bytes = new ArrayList<>();
-        for (int index = 0; index < source.length(); ) {
-            if (source.charAt(index) == '%'
-                    && index + 2 < source.length()
-                    && HEX_PAIR.matcher(source.substring(index + 1, index + 3)).matches()) {
-                bytes.add((byte) Integer.parseInt(source.substring(index + 1, index + 3), 16));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        for (int index = 0; index < value.length();) {
+            int c = value.codePointAt(index);
+            if (c == '%') {
+                if (index + 2 >= value.length() || !HEX_PAIR.matcher(value.substring(index+1,index+3)).matches())
+                    throw new EncodeException("encode.error.invalidUrl", "");
+                bytes.write(Integer.parseInt(value.substring(index+1,index+3),16));
                 index += 3;
+            } else if (c == '+') {
+                bytes.write(' '); index++;
             } else {
-                for (byte raw : String.valueOf(source.charAt(index)).getBytes(charset.charset())) {
-                    bytes.add(raw);
-                }
-                index += 1;
+                int start = index;
+                while (index < value.length() && value.charAt(index) != '%' && value.charAt(index) != '+') index++;
+                bytes.writeBytes(strictEncode(value.substring(start,index), charset.charset()));
             }
         }
-        byte[] array = new byte[bytes.size()];
-        for (int i = 0; i < bytes.size(); i++) {
-            array[i] = bytes.get(i);
-        }
-        return new String(array, charset.charset());
+        return strictDecode(bytes.toByteArray(), charset.charset(), "encode.error.invalidUrl");
+    }
+
+    private static byte[] strictEncode(String text, Charset charset) {
+        try {
+            ByteBuffer buffer = charset.newEncoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).encode(java.nio.CharBuffer.wrap(text));
+            byte[] bytes = new byte[buffer.remaining()]; buffer.get(bytes); return bytes;
+        } catch (CharacterCodingException e) { throw new EncodeException("encode.error.invalidText", ""); }
+    }
+
+    private static String strictDecode(byte[] bytes, Charset charset, String error) {
+        try { return charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString(); }
+        catch (CharacterCodingException e) { throw new EncodeException(error, ""); }
+    }
+
+    public static String base64Encode(String text, boolean urlSafe) {
+        return (urlSafe ? Base64.getUrlEncoder().withoutPadding() : Base64.getEncoder()).encodeToString(strictEncode(text, StandardCharsets.UTF_8));
+    }
+
+    public static String base64Decode(String encoded, boolean urlSafe) {
+        try { return strictDecode((urlSafe ? Base64.getUrlDecoder() : Base64.getDecoder()).decode(encoded), StandardCharsets.UTF_8, "encode.error.invalidBase64"); }
+        catch (IllegalArgumentException e) { throw new EncodeException("encode.error.invalidBase64", ""); }
     }
 
     public static String textToHex(String value) {
-        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = strictEncode(value, StandardCharsets.UTF_8);
         StringBuilder out = new StringBuilder(bytes.length * 2);
         for (byte raw : bytes) {
             out.append(String.format("%02x", raw & 0xff));
@@ -212,7 +236,9 @@ public final class EncodeEngine {
         return out.toString();
     }
 
-    public static String asciiToText(String value) {
+    public static String asciiToText(String value) { return asciiToText(value, AsciiFormat.DECIMAL); }
+
+    private static String asciiToText(String value, AsciiFormat format) {
         String trimmed = value.trim();
         if (trimmed.isEmpty()) {
             return "";
@@ -222,7 +248,7 @@ public final class EncodeEngine {
             if (part.isEmpty()) {
                 continue;
             }
-            boolean hex = part.regionMatches(true, 0, "0x", 0, 2) || part.matches("(?i).*[a-f].*");
+            boolean hex = format == AsciiFormat.HEX || part.regionMatches(true, 0, "0x", 0, 2) || part.matches("(?i).*[a-f].*");
             String normalized = part.replaceFirst("(?i)^0x", "");
             int codePoint;
             try {
@@ -230,7 +256,7 @@ public final class EncodeEngine {
             } catch (NumberFormatException exception) {
                 throw new EncodeException("encode.error.invalidCodePoint", part);
             }
-            if (codePoint < 0 || codePoint > 0x10ffff) {
+            if (codePoint < 0 || codePoint > 0x10ffff || codePoint >= 0xd800 && codePoint <= 0xdfff) {
                 throw new EncodeException("encode.error.invalidCodePoint", part);
             }
             out.appendCodePoint(codePoint);

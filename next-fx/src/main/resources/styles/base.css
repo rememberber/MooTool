@@ -310,3 +310,10 @@
 .note-inline-emphasis { -fx-font-style: italic; }
 .note-inline-code { -fx-font-family: monospace; }
 .note-inline-flow .note-inline-link { -fx-underline: true; -fx-fill: -mt-accent; }
+
+/* Crypto adopts the same workspace tab chrome as the formatter. */
+.precision-crypto .tab-pane .tab-header-background { -fx-background-color: -mt-surface; }
+.precision-crypto .tab-pane .tab { -fx-background-color: -mt-surface-soft; -fx-background-radius: 6 6 0 0; -fx-padding: 5 12 5 12; }
+.precision-crypto .tab-pane .tab:selected { -fx-background-color: -mt-accent-soft; }
+.precision-crypto .tab-pane .tab-label { -fx-text-fill: -mt-text; }
+.precision-crypto .split-pane { -fx-background-color: -mt-workspace; -fx-border-color: -mt-border-soft; -fx-border-radius: 6; }

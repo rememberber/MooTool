@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.rememberber.mootool.nextfx.application.AppExecutors;
 import com.rememberber.mootool.nextfx.domain.regex.RegexEngine;
+import com.rememberber.mootool.nextfx.domain.regex.IsolatedRegex;
 import com.rememberber.mootool.nextfx.domain.regex.RegexException;
 import com.rememberber.mootool.nextfx.infrastructure.SqliteDatabase;
 import com.rememberber.mootool.nextfx.ui.i18n.Translator;
@@ -59,6 +60,8 @@ public final class RegexView extends BorderPane {
     private final List<SqliteDatabase.HistoryRow> historyRows = new ArrayList<>();
     private final List<SqliteDatabase.FavoriteRow> favoriteRows = new ArrayList<>();
     private final AtomicLong requestId = new AtomicLong();
+    private java.util.concurrent.Future<?> active;
+    private final Button cancel = new Button();
     private final PauseTransition draftDebounce = new PauseTransition(Duration.millis(600));
     private final ToggleGroup tabs = new ToggleGroup();
     private final StackPane workspace = new StackPane();
@@ -69,7 +72,13 @@ public final class RegexView extends BorderPane {
         this.executors = executors;
         this.database = database;
         getStyleClass().add("mt-regex");
+        patternField.setId("regex-pattern");source.setId("regex-source");matchList.setId("regex-results");cancel.setId("regex-cancel");
+        patternField.setTextFormatter(new javafx.scene.control.TextFormatter<String>(c -> c.getControlNewText().length()<=8192?c:null));
+        source.setTextFormatter(new javafx.scene.control.TextFormatter<String>(c -> c.getControlNewText().length()<=1_000_000?c:null));
         source.setWrapText(true);
+        cancel.setText(translator.t("regex.action.cancel"));
+        cancel.setDisable(true);
+        cancel.setOnAction(event -> cancelMatch(true));
         source.getStyleClass().add("mt-code-area");
         global.setSelected(true);
         global.setText(translator.t("regex.flag.global"));
@@ -107,6 +116,7 @@ public final class RegexView extends BorderPane {
                 }
                 return;
             }
+            cancelMatch(false);
             showTest(newToggle == test);
             scheduleDraftSave();
         });
@@ -127,12 +137,12 @@ public final class RegexView extends BorderPane {
                 run();
             }
         });
-        source.textProperty().addListener((obs, old, value) -> scheduleDraftSave());
-        patternField.textProperty().addListener((obs, old, value) -> scheduleDraftSave());
-        global.selectedProperty().addListener((obs, old, value) -> scheduleDraftSave());
-        ignoreCase.selectedProperty().addListener((obs, old, value) -> scheduleDraftSave());
-        multiline.selectedProperty().addListener((obs, old, value) -> scheduleDraftSave());
-        dotAll.selectedProperty().addListener((obs, old, value) -> scheduleDraftSave());
+        source.textProperty().addListener((obs, old, value) -> { cancelMatch(false); scheduleDraftSave(); });
+        patternField.textProperty().addListener((obs, old, value) -> { cancelMatch(false); scheduleDraftSave(); });
+        global.selectedProperty().addListener((obs, old, value) -> { cancelMatch(false); scheduleDraftSave(); });
+        ignoreCase.selectedProperty().addListener((obs, old, value) -> { cancelMatch(false); scheduleDraftSave(); });
+        multiline.selectedProperty().addListener((obs, old, value) -> { cancelMatch(false); scheduleDraftSave(); });
+        dotAll.selectedProperty().addListener((obs, old, value) -> { cancelMatch(false); scheduleDraftSave(); });
         draftDebounce.setOnFinished(event -> persistDraft());
         historyList.setOnMouseClicked(event -> {
             if (event.getClickCount() == 2) {
@@ -156,7 +166,8 @@ public final class RegexView extends BorderPane {
 
     private VBox buildTestPane() {
         Button run = primary(translator.t("regex.tab.test"), this::run);
-        HBox expression = new HBox(8, patternField, run);
+        run.setId("regex-run");
+        HBox expression = new HBox(8, patternField, run, cancel);
         HBox.setHgrow(patternField, Priority.ALWAYS);
         expression.setAlignment(Pos.CENTER_LEFT);
         HBox flags = new HBox(12, global, ignoreCase, multiline, dotAll);
@@ -213,19 +224,33 @@ public final class RegexView extends BorderPane {
         workspace.getChildren().get(1).setManaged(!test);
     }
 
+    private void cancelMatch(boolean explicit) {
+        requestId.incrementAndGet();
+        if (active != null) active.cancel(true);
+        active = null;
+        cancel.setDisable(true);
+        matches.clear();
+        matchList.getItems().clear();
+        status.setText(explicit ? translator.t("regex.error.cancelled") : translator.t("regex.matches", "count", "0"));
+    }
+
     private void run() {
+        cancelMatch(false);
         String pattern = patternField.getText();
         String text = source.getText();
         RegexEngine.Options options = currentOptions();
         long id = requestId.incrementAndGet();
         status.setText(translator.t("regex.busy"));
-        executors.cpu().execute(() -> {
+        cancel.setDisable(false);
+        active = executors.io().submit(() -> {
             try {
-                List<RegexEngine.Match> next = RegexEngine.match(pattern, text, options);
+                List<RegexEngine.Match> next = IsolatedRegex.match(pattern, text, options);
                 Platform.runLater(() -> {
                     if (id != requestId.get()) {
                         return;
                     }
+                    cancel.setDisable(true);
+                    active = null;
                     matches.clear();
                     matches.addAll(next);
                     renderMatches("");
@@ -245,12 +270,16 @@ public final class RegexView extends BorderPane {
                     if (id != requestId.get()) {
                         return;
                     }
+                    cancel.setDisable(true);
+                    active = null;
                     matches.clear();
                     renderMatches(message);
                 });
             }
         });
     }
+
+    public void close() { cancelMatch(false); draftDebounce.stop(); persistDraft(); }
 
     private void renderMatches(String error) {
         matchList.getItems().clear();
