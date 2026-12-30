@@ -123,7 +123,12 @@ public final class AppServices implements AutoCloseable {
             case ENCODE -> new EncodeView(translator, executors, database);
             case CRON -> new com.rememberber.mootool.nextfx.features.cron.CronView(translator,executors,database);
             case TIME_CONVERT -> new com.rememberber.mootool.nextfx.features.time.TimeView(translator,database);
-            case COLOR_BOARD -> new com.rememberber.mootool.nextfx.features.color.ColorView(translator,database);
+            case COLOR_BOARD -> new com.rememberber.mootool.nextfx.features.color.ColorView(translator,database,executors);
+            case IMAGE -> new com.rememberber.mootool.nextfx.features.image.ImageAssistantView(translator,executors,paths);
+            case PDF -> new com.rememberber.mootool.nextfx.features.pdf.PdfView(translator,executors,paths);
+            case HARDWARE -> new com.rememberber.mootool.nextfx.features.hardware.HardwareView(translator,executors);
+            case MESSAGE_BOARD -> new com.rememberber.mootool.nextfx.features.board.BoardView(translator,executors,database);
+            case QR_CODE -> new com.rememberber.mootool.nextfx.features.qrcode.QrView(translator,executors,database);
             case CALCULATOR -> new com.rememberber.mootool.nextfx.features.calculator.CalculatorView(translator,executors,database);
             case REGEX -> new RegexView(translator, executors, database);
             default -> new PlaceholderView(ToolRegistry.require(toolId), translator);
@@ -179,6 +184,12 @@ public final class AppServices implements AutoCloseable {
         ToolSession cron=sessions.get(ToolId.CRON);if(cron!=null&&cron.loaded()&&cron.view() instanceof com.rememberber.mootool.nextfx.features.cron.CronView view)view.close();
         ToolSession code=sessions.get(ToolId.JAVA);if(code!=null&&code.loaded()&&code.view() instanceof com.rememberber.mootool.nextfx.features.code.CodeView view)view.close();
         ToolSession translation=sessions.get(ToolId.TRANSLATION);if(translation!=null&&translation.loaded()&&translation.view() instanceof com.rememberber.mootool.nextfx.features.translation.TranslationView view)view.close();
+        ToolSession colorView=sessions.get(ToolId.COLOR_BOARD);if(colorView!=null&&colorView.loaded()&&colorView.view() instanceof com.rememberber.mootool.nextfx.features.color.ColorView view)view.close();
+        ToolSession images=sessions.get(ToolId.IMAGE);if(images!=null&&images.loaded()&&images.view() instanceof com.rememberber.mootool.nextfx.features.image.ImageAssistantView view)view.close();
+        ToolSession pdf=sessions.get(ToolId.PDF);if(pdf!=null&&pdf.loaded()&&pdf.view() instanceof com.rememberber.mootool.nextfx.features.pdf.PdfView view)view.close();
+        ToolSession hardware=sessions.get(ToolId.HARDWARE);if(hardware!=null&&hardware.loaded()&&hardware.view() instanceof com.rememberber.mootool.nextfx.features.hardware.HardwareView view)view.close();
+        ToolSession board=sessions.get(ToolId.MESSAGE_BOARD);if(board!=null&&board.loaded()&&board.view() instanceof com.rememberber.mootool.nextfx.features.board.BoardView view)view.close();
+        ToolSession qr=sessions.get(ToolId.QR_CODE);if(qr!=null&&qr.loaded()&&qr.view() instanceof com.rememberber.mootool.nextfx.features.qrcode.QrView view)view.close();
         ToolSession variables=sessions.get(ToolId.VARIABLES);if(variables!=null&&variables.loaded()&&variables.view() instanceof com.rememberber.mootool.nextfx.features.variables.EnvView view)view.close();
         database.close();
         executors.close();

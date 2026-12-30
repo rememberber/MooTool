@@ -38,5 +38,6 @@ public final class ColorEngine {
     private static int channel(Operation op,int a,int b){return switch(op){case INVERT->255-a;case INTERSECT->a*b/255;case ADD->Math.min(255,a+b);case DIFFERENCE->Math.abs(a-b);case AVERAGE->(a+b)/2;};}
     private static double linear(int value){double x=value/255.0;return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4);}
     public static double luminance(Rgb c){return .2126*linear(c.r)+.7152*linear(c.g)+.0722*linear(c.b);}
+    public static double contrast(Rgb a,Rgb b){double x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
     public static String bestText(Rgb c){double l=luminance(c);return (l+.05)/.05 >= 1.05/(l+.05)?"#000000":"#FFFFFF";}
 }

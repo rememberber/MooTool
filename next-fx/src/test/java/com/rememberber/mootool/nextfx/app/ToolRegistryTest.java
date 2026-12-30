@@ -56,7 +56,12 @@ class ToolRegistryTest {
         assertThat(ToolRegistry.require(ToolId.JAVA).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.TRANSLATION).status()).isEqualTo(ToolStatus.IN_PROGRESS);
         assertThat(ToolRegistry.require(ToolId.VARIABLES).status()).isEqualTo(ToolStatus.IN_PROGRESS);
-        assertThat(ToolRegistry.all().stream().filter(item -> item.status() == ToolStatus.PLACEHOLDER)).hasSize(5);
+        assertThat(ToolRegistry.require(ToolId.QR_CODE).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.MESSAGE_BOARD).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.HARDWARE).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.PDF).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.require(ToolId.IMAGE).status()).isEqualTo(ToolStatus.IN_PROGRESS);
+        assertThat(ToolRegistry.all().stream().filter(item -> item.status() == ToolStatus.PLACEHOLDER)).isEmpty();
     }
 
     @Test

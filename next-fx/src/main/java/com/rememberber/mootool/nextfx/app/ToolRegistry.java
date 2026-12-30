@@ -43,15 +43,15 @@ public final class ToolRegistry {
             tool(ToolId.CRYPTO, ToolGroupId.ENCODE, "app.nav.crypto", List.of("crypto", "hash", "md5", "sha", "random", "加密", "随机"), "🔒", ToolStatus.IN_PROGRESS),
             tool(ToolId.REGEX, ToolGroupId.ENCODE, "app.nav.regex", List.of("regex", "regexp", "regular", "正则", "匹配"), ".*", ToolStatus.IN_PROGRESS),
             tool(ToolId.CRON, ToolGroupId.ENCODE, "app.nav.cron", List.of("cron", "schedule", "定时", "表达式"), "⏱", ToolStatus.IN_PROGRESS),
-            tool(ToolId.QR_CODE, ToolGroupId.ENCODE, "app.nav.qrCode", List.of("qr", "qrcode", "二维码", "条码"), "▣", ToolStatus.PLACEHOLDER),
+            tool(ToolId.QR_CODE, ToolGroupId.ENCODE, "app.nav.qrCode", List.of("qr", "qrcode", "二维码", "条码"), "▣", ToolStatus.IN_PROGRESS),
             tool(ToolId.TIME_CONVERT, ToolGroupId.DAILY, "app.nav.timeConvert", List.of("time", "timestamp", "clock", "时间", "时区", "时间戳"), "🕒", ToolStatus.IN_PROGRESS),
-            tool(ToolId.MESSAGE_BOARD, ToolGroupId.DAILY, "app.nav.messageBoard", List.of("message", "sign", "notice", "board", "留言", "告示"), "✉", ToolStatus.PLACEHOLDER),
+            tool(ToolId.MESSAGE_BOARD, ToolGroupId.DAILY, "app.nav.messageBoard", List.of("message", "sign", "notice", "board", "留言", "告示"), "✉", ToolStatus.IN_PROGRESS),
             tool(ToolId.TRANSLATION, ToolGroupId.DAILY, "app.nav.translation", List.of("translate", "translation", "word", "翻译", "单词"), "文", ToolStatus.IN_PROGRESS),
             tool(ToolId.CALCULATOR, ToolGroupId.DAILY, "app.nav.calculator", List.of("calculator", "calc", "math", "计算", "表达式"), "∑", ToolStatus.IN_PROGRESS),
             tool(ToolId.COLOR_BOARD, ToolGroupId.DAILY, "app.nav.colorBoard", List.of("color", "palette", "hex", "rgb", "调色", "颜色"), "◉", ToolStatus.IN_PROGRESS),
-            tool(ToolId.IMAGE, ToolGroupId.DAILY, "app.nav.image", List.of("image", "watermark", "compress", "图片", "图像"), "🖼", ToolStatus.PLACEHOLDER),
-            tool(ToolId.PDF, ToolGroupId.DAILY, "app.nav.pdf", List.of("pdf", "merge", "split", "合并", "拆分"), "PDF", ToolStatus.PLACEHOLDER),
-            tool(ToolId.HARDWARE, ToolGroupId.SYSTEM, "app.nav.hardware", List.of("hardware", "system", "cpu", "memory", "系统", "硬件"), "⌘", ToolStatus.PLACEHOLDER)
+            tool(ToolId.IMAGE, ToolGroupId.DAILY, "app.nav.image", List.of("image", "watermark", "compress", "图片", "图像"), "🖼", ToolStatus.IN_PROGRESS),
+            tool(ToolId.PDF, ToolGroupId.DAILY, "app.nav.pdf", List.of("pdf", "merge", "split", "合并", "拆分"), "PDF", ToolStatus.IN_PROGRESS),
+            tool(ToolId.HARDWARE, ToolGroupId.SYSTEM, "app.nav.hardware", List.of("hardware", "system", "cpu", "memory", "系统", "硬件"), "⌘", ToolStatus.IN_PROGRESS)
     );
 
     private static final Map<ToolId, ToolDefinition> BY_ID = new EnumMap<>(ToolId.class);

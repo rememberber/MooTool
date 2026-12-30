@@ -1,0 +1,68 @@
+[
+  {
+    "filename": "commons-logging-1.4.0.jar",
+    "algorithm": "sha1",
+    "verified": true,
+    "digest": "e8f6313365dfa0580e49c58837afc8caa9b4ce05"
+  },
+  {
+    "filename": "core-3.5.4.jar",
+    "algorithm": "sha1",
+    "verified": true,
+    "digest": "955fcd6bcd0723ddfb8ee6ed502d5fdf0e9676a9"
+  },
+  {
+    "filename": "fontbox-3.0.8.jar",
+    "algorithm": "sha1",
+    "verified": true,
+    "digest": "e9f4225dc564b212ecdc31d1574f2d0c1dc3ad30"
+  },
+  {
+    "filename": "jna-jpms-5.19.1.jar",
+    "algorithm": "sha1",
+    "verified": true,
+    "digest": "801ed73ef092494a6a275128076589bc4aa6d22d"
+  },
+  {
+    "filename": "jna-platform-jpms-5.19.1.jar",
+    "algorithm": "sha1",
+    "verified": true,
+    "digest": "7389c26bdbe079537df988a11cbbc561aeb723f5"
+  },
+  {
+    "filename": "oshi-common-7.9.1.jar",
+    "algorithm": "sha256",
+    "verified": true,
+    "digest": "6db2a6f816257e95d795c9be2319adb93b30f486dd33db41103bb3812e73b161"
+  },
+  {
+    "filename": "oshi-core-7.9.1.jar",
+    "algorithm": "sha256",
+    "verified": true,
+    "digest": "2f2eaf3372218238c58392e56ede14615d0d930a10be7e53c756df0b2f6ec5ae"
+  },
+  {
+    "filename": "pdfbox-3.0.8.jar",
+    "algorithm": "sha1",
+    "verified": true,
+    "digest": "c5d8c0b56aa156d64283f07729215a9938be2e69"
+  },
+  {
+    "filename": "pdfbox-io-3.0.8.jar",
+    "algorithm": "sha1",
+    "verified": true,
+    "digest": "0953f459ebc08048b75afc3e823aea2e0466a01b"
+  },
+  {
+    "filename": "slf4j-api-2.0.20.jar",
+    "algorithm": "sha256",
+    "verified": true,
+    "digest": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439"
+  },
+  {
+    "filename": "slf4j-nop-2.0.20.jar",
+    "algorithm": "sha256",
+    "verified": true,
+    "digest": "6522080396fb339e99bae40d329a06d18d3190dc864020ac4ca943519d0fd85b"
+  }
+]

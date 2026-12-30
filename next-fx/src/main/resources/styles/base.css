@@ -329,3 +329,14 @@
 .precision-p4 .tab-pane .tab-label { -fx-text-fill: -mt-text; }
 .precision-p4 .split-pane { -fx-background-color: -mt-workspace; -fx-border-color: -mt-border-soft; -fx-border-radius: 6; }
 .precision-p4 .split-pane-divider { -fx-background-color: -mt-border-soft; -fx-padding: 0 2 0 2; }
+
+/* Media and hardware: intentional empty states and theme-aware data surfaces. */
+.p5-preview { -fx-background-color:-mt-surface; -fx-background-radius:8; -fx-border-color:-mt-border-soft; -fx-border-radius:8; }
+.p5-data-table { -fx-background-color:-mt-surface; -fx-control-inner-background:-mt-surface; -fx-control-inner-background-alt:-mt-workspace; -fx-table-cell-border-color:-mt-border-soft; -fx-border-color:-mt-border-soft; -fx-border-radius:6; -fx-background-radius:6; }
+.p5-data-table .column-header-background, .p5-data-table .column-header, .p5-data-table .filler { -fx-background-color:-mt-surface-soft; }
+.p5-data-table .column-header .label { -fx-text-fill:-mt-text; }
+.p5-data-table .table-row-cell { -fx-background-color:-mt-surface; -fx-border-color:transparent transparent -mt-border-soft transparent; }
+.p5-data-table .table-row-cell:odd { -fx-background-color:-mt-workspace; }
+.p5-data-table .table-row-cell:filled:selected { -fx-background-color:-mt-accent-soft; }
+.p5-data-table .table-cell { -fx-text-fill:-mt-text; }
+.p5-data-table .placeholder .label { -fx-text-fill:-mt-text-secondary; }
