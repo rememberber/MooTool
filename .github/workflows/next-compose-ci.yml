@@ -86,7 +86,7 @@ jobs:
           echo "GIT_CONFIG_VALUE_0=false" >> "$GITHUB_ENV"
       - name: Native ping command (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y iputils-ping
+        run: sudo apt-get update -qq && sudo apt-get install -y iputils-ping fakeroot
       - name: Native Git Bash (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -94,7 +94,21 @@ jobs:
           $gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
           if (-not (Test-Path $gitBash)) { throw 'Git for Windows Bash is missing' }
           "MOOTOOL_TEST_BASH=$gitBash" >> $env:GITHUB_ENV
-      - name: Target-native launcher, SQLite and fixture cleanup regressions
+      - name: Native Windows WiX 3 installer tooling
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue) -or -not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+            $locations = @(
+              (Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.14\bin'),
+              (Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.11\bin')
+            )
+            if ($env:WIX) { $locations = @((Join-Path $env:WIX 'bin')) + $locations }
+            $bin = $locations | Where-Object { (Test-Path (Join-Path $_ 'candle.exe')) -and (Test-Path (Join-Path $_ 'light.exe')) } | Select-Object -First 1
+            if (-not $bin) { throw 'Audited JDK21 MSI packaging requires installed WiX 3 candle.exe and light.exe' }
+            "$bin" >> $env:GITHUB_PATH
+          }
+      - name: Target-native launcher, SQLite, fixture cleanup and media proof regressions
         shell: bash
         run: |
           PYTHON=python3
@@ -103,15 +117,16 @@ jobs:
           "$PYTHON" scripts/test-fixture-cleanup.py
           "$PYTHON" scripts/test-fixture-profile.py
           "$PYTHON" scripts/test-fixture-environment.py
+          "$PYTHON" scripts/test-candidate-media.py
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+        run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageDeb
       - name: Actual desktop tests and app-image (macOS)
         if: runner.os == 'macOS'
-        run: ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+        run: ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageDmg
       - name: Actual desktop tests and app-image (Windows)
         if: runner.os == 'Windows'
-        run: .\gradlew.bat --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+        run: .\gradlew.bat --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable :composeApp:packageMsi
       - name: Actual ephemeral-key native signed restart and automatic rollback
         shell: bash
         run: |
@@ -138,7 +153,22 @@ jobs:
         run: |
           PYTHON=python3
           if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
-          "$PYTHON" scripts/candidate-evidence.py --platform "${{ matrix.platform }}" --commit "$GITHUB_SHA" --report composeApp/build/reports/native-provenance/candidate-evidence.json
+          "$PYTHON" scripts/candidate-evidence.py --platform "${{ matrix.platform }}" --commit "$GITHUB_SHA" --report composeApp/build/reports/native-provenance/candidate-evidence.json --media-dir composeApp/build/candidate-media
+      - name: Retain exact verified unsigned candidate media for reuse (not a release)
+        id: candidate-media
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-compose-media-${{ matrix.platform }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: next-compose/composeApp/build/candidate-media/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Bind compact proof to exact media artifact
+        shell: bash
+        run: |
+          PYTHON=python3
+          if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
+          "$PYTHON" scripts/bind-candidate-artifact.py --report composeApp/build/reports/native-provenance/candidate-evidence.json --media-dir composeApp/build/candidate-media --artifact-id "${{ steps.candidate-media.outputs.artifact-id }}" --artifact-digest "${{ steps.candidate-media.outputs.artifact-digest }}" --artifact-name "next-compose-media-${{ matrix.platform }}-${{ github.sha }}-attempt-${{ github.run_attempt }}"
       - name: Upload checked candidate evidence (not a release)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

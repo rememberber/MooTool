@@ -8,6 +8,7 @@ parser=argparse.ArgumentParser(description="Actual signed restart/rollback in a 
 parser.add_argument("--work-dir",type=pathlib.Path,help="New directory for retained isolated test evidence")
 parser.add_argument("--gradle",help="Gradle executable, defaults to the copied wrapper")
 parser.add_argument("--offline",action="store_true")
+parser.add_argument("--from-version",help="Explicit lower synthetic predecessor version; never loads old user data")
 parser.add_argument("--linux-virtual-display",action="store_true",help="Use Skiko software raster rendering for this isolated Linux X11 fixture")
 args=parser.parse_args()
 root=(args.work_dir.absolute() if args.work_dir else pathlib.Path(tempfile.mkdtemp(prefix="compose-restart-test-")))
@@ -28,7 +29,10 @@ if args.linux_virtual_display:
 jdk=pathlib.Path(os.environ["JAVA_HOME"])/"bin"
 new_version=re.search(r"(?m)^appVersion=(\d+\.\d+\.\d+)$",(project/"gradle.properties").read_text())[1]
 major,minor,patch=map(int,new_version.split("."))
-old_version=f"{major}.{minor}.{patch-1}" if patch else f"{major}.{minor-1}.0" if minor else f"{major-1}.0.0"
+old_version=args.from_version or ("0.8.0" if new_version=="0.99.0" else
+    f"{major}.{minor}.{patch-1}" if patch else f"{major}.{minor-1}.0" if minor else f"{major-1}.0.0")
+if not re.fullmatch(r"\d+\.\d+\.\d+",old_version) or tuple(map(int,old_version.split(".")))>=tuple(map(int,new_version.split("."))):
+    raise ValueError("Fixture predecessor must be a valid lower SemVer")
 def run(*a): subprocess.run([str(x) for x in a],check=True,timeout=900)
 def digest(p,alg):
     h=hashlib.new(alg)

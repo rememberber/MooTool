@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Produce compact evidence from the actual native image; re-read every archived file."""
-import argparse, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, xml.etree.ElementTree as ET, zipfile
+import argparse, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, xml.etree.ElementTree as ET, zipfile
+from contextlib import nullcontext
+from candidate_installer import EXT,verify_installer
 
 def hashes(stream):
     h=hashlib.sha256(); j=hashlib.sha512(); size=0
@@ -14,7 +16,7 @@ def require(value,message):
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument("--platform",required=True,choices=("macos-arm64","linux-x64","windows-x64"))
-    p.add_argument("--commit",required=True); p.add_argument("--report",required=True,type=pathlib.Path); a=p.parse_args()
+    p.add_argument("--commit",required=True); p.add_argument("--report",required=True,type=pathlib.Path); p.add_argument("--media-dir",type=pathlib.Path,help="Fresh directory retaining verified unsigned installer and OTA"); a=p.parse_args()
     root=pathlib.Path(__file__).resolve().parents[1]
     require(re.fullmatch(r"[0-9a-f]{40}",a.commit),"Invalid commit")
     version=re.search(r"(?m)^appVersion=(\d+\.\d+\.\d+)$",(root/"gradle.properties").read_text())[1]
@@ -36,8 +38,24 @@ def main():
         require("ACTUAL Compose native signed success PASS" in evidence and "ACTUAL Compose native signed rollback PASS" in evidence,"Native signed-restart evidence incomplete")
         restart_verified=True
     if os.getenv("GITHUB_ACTIONS")=="true": require(restart_verified,"Missing actual signed restart and rollback CI evidence")
-    with tempfile.TemporaryDirectory(prefix="compose-ci-media-") as tmp:
-        archive=pathlib.Path(tmp)/f"MooTool-Next-Compose-{version}-{a.platform}-update.zip"
+    if a.media_dir is not None:
+        a.media_dir.mkdir(parents=True,exist_ok=False)
+    media_context=nullcontext(a.media_dir) if a.media_dir is not None else tempfile.TemporaryDirectory(prefix="compose-ci-media-")
+    with media_context as tmp:
+        media=pathlib.Path(tmp)
+        installer_report=None
+        if a.media_dir is not None:
+            ext=EXT[a.platform]
+            sources=list((build/"compose/binaries/main"/ext[1:]).glob("*"+ext))
+            require(len(sources)==1 and sources[0].is_file() and not sources[0].is_symlink(),"Expected one current-OS installer")
+            source=sources[0]
+            inspection=verify_installer(source,image,a.platform,version)
+            installer=media/f"MooTool-Next-Compose-{version}-{a.platform}{ext}"
+            size,sha,sha512=hashes(source.open("rb"))
+            shutil.copyfile(source,installer)
+            require(hashes(installer.open("rb"))==(size,sha,sha512),"Installer copy changed")
+            installer_report={"name":installer.name,"bytes":size,"sha256":sha,"sha512":sha512,**inspection,"published":False}
+        archive=media/f"MooTool-Next-Compose-{version}-{a.platform}-update.zip"
         subprocess.run([sys.executable,str(root/"scripts/make-update-archive.py"),str(image),a.platform,str(archive),"--version",version],check=True)
         with zipfile.ZipFile(archive) as z:
             lines=z.read("package.tsv").decode("ascii").splitlines()
@@ -53,7 +71,11 @@ def main():
                 "runId":os.getenv("GITHUB_RUN_ID"),"runAttempt":os.getenv("GITHUB_RUN_ATTEMPT"),"job":os.getenv("GITHUB_JOB"),
                 "runner":os.getenv("RUNNER_OS"),"architecture":os.getenv("RUNNER_ARCH"),
                 "tests":tests,"nativeSignedRestartVerified":restart_verified,"runtimeInventory":{"bytes":inv_size,"sha256":inv_sha},"nativeArchive":{"name":archive.name,"bytes":size,"sha256":sha,"sha512":sha512,"verifiedFiles":len(rows),"published":False}}
+        if installer_report is not None:
+            report["installer"]=installer_report
+            report["candidateOnly"]=True
+            (media/"candidate-provenance.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
         a.report.parent.mkdir(parents=True,exist_ok=True)
-        a.report.write_text(json.dumps(report,indent=2)+"\n")
+        a.report.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
         print(json.dumps(report,separators=(",",":")))
 if __name__=="__main__":main()

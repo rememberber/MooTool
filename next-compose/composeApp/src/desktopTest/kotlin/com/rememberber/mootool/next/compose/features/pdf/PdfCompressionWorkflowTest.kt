@@ -41,11 +41,13 @@ class PdfCompressionWorkflowTest {
       setContent{AppMooTheme(container,true){PdfScreen(container,false)}};waitForIdle()
       onNodeWithTag("pdf-compression-start").assertIsDisplayed()
       onNodeWithTag("pdf-compression-target",useUnmergedTree=true).performTextReplacement("0.2")
+      val started=System.nanoTime()
       onNodeWithTag("pdf-compression-start").performClick()
       waitUntil(timeoutMillis=45_000){!session.compression.busy&&first.result!=null&&second.result!=null}
       waitForIdle()
       for(row in listOf(first,second)){val r=assertNotNull(row.result);assertNotNull(r.output);assertTrue(r.afterBytes<r.beforeBytes);assertEquals(1,PdfEngine.inspect(assertNotNull(r.output)).pageCount)}
       onAllNodesWithText("Compressed",substring=true).onFirst().assertIsDisplayed()
+      println("P7_PERFORMANCE pdfWidth=$width batchCount=2 elapsedMs=${(System.nanoTime()-started)/1e6} beforeBytes=${listOf(first,second).sumOf{it.result!!.beforeBytes}} afterBytes=${listOf(first,second).sumOf{it.result!!.afterBytes}}")
       System.getenv("MOOTOOL_P4_CAPTURE_DIR")?.takeIf{it.isNotBlank()}?.let{ directory ->
         val dest=Path.of(directory);Files.createDirectories(dest);ImageIO.write(onRoot().captureToImage().toAwtImage(),"png",dest.resolve("pdf-compression-$width.png").toFile())
       }
