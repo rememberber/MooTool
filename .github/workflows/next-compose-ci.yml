@@ -94,12 +94,13 @@ jobs:
           $gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
           if (-not (Test-Path $gitBash)) { throw 'Git for Windows Bash is missing' }
           "MOOTOOL_TEST_BASH=$gitBash" >> $env:GITHUB_ENV
-      - name: Target-native launcher configuration parser regressions
+      - name: Target-native launcher parser and fixture cleanup regressions
         shell: bash
         run: |
           PYTHON=python3
           if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
           "$PYTHON" scripts/test-make-update-archive.py
+          "$PYTHON" scripts/test-fixture-cleanup.py
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable

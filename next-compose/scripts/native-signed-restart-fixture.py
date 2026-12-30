@@ -1,4 +1,5 @@
 import pathlib,sys,os,subprocess,zipfile,hashlib,shutil,time,json,sqlite3,platform,tempfile,argparse,re
+from fixture_cleanup import capture_root, remove_owned_fixture
 project=pathlib.Path(__file__).resolve().parents[1]
 fixtures=project/'scripts/fixtures/signed-restart'
 parser=argparse.ArgumentParser(description="Actual signed restart/rollback in a fresh temporary source copy and profile. Never uses production signing keys.")
@@ -9,6 +10,7 @@ args=parser.parse_args()
 root=(args.work_dir.absolute() if args.work_dir else pathlib.Path(tempfile.mkdtemp(prefix="compose-restart-test-")))
 if args.work_dir: root.mkdir()
 root=root.resolve(strict=True)
+root_identity=capture_root(root)
 if platform.system()=="Darwin" and platform.machine()=="arm64":
     current_platform="macos-arm64"; app="MooTool Next Compose.app"; launcher=pathlib.Path("Contents/MacOS/MooTool Next Compose"); app_dir="Contents/app"
 elif platform.system()=="Windows" and platform.machine().lower() in ("amd64","x86_64"):
@@ -157,4 +159,4 @@ finally:
     (root/'keys/private.pkcs8').unlink(missing_ok=True)
     print("Fixture logs:",root)
     if completed and args.work_dir is None:
-        shutil.rmtree(root)
+        remove_owned_fixture(root,root_identity)
