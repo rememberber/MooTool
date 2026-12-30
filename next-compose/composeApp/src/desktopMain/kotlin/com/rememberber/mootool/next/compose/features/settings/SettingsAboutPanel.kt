@@ -8,6 +8,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material.AlertDialog
+import com.rememberber.mootool.next.compose.update.ComposeRestartUpdate
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -164,6 +170,26 @@ private fun SettingsUpdateActionsRow(
 ) {
     val result = update.result
     val progress = update.progress
+    val profile = remember(update.downloaded) {
+        if(update.downloaded==null) null else runCatching { container.restartProfile() }.getOrNull()
+    }
+    val restartSupported = remember(profile) { profile?.let { ComposeRestartUpdate.supported(ProductIdentity.VERSION,it) } == true }
+    var confirmVersion by remember { mutableStateOf<Pair<java.nio.file.Path,String>?>(null) }
+    val confirmed=confirmVersion
+    if(confirmed!=null) {
+        AlertDialog(
+            onDismissRequest={confirmVersion=null},
+            title={ Text(container.t("settings.update.restartTitle")) },
+            text={ Text(container.t("settings.update.restartConfirm",mapOf("version" to confirmed.second))) },
+            confirmButton={ MooButton(container.t("settings.update.restart"),prominent=true,onClick={
+                confirmVersion=null
+                val actual=runCatching { container.restartProfile() }.getOrNull()
+                if(actual!=null) container.updates.restartConfirmed(confirmed.first,confirmed.second,actual)
+                else container.updates.reportRestartUnavailable(container.t("settings.update.restartUnavailable"))
+            }) },
+            dismissButton={ MooButton(container.t("settings.update.cancel"),onClick={confirmVersion=null}) }
+        )
+    }
     val colors = MooTheme.colors
     if (progress != null && UpdateAboutPresentation.showDownloadProgress(update.status, hasProgress = true)) {
         Text(
@@ -204,13 +230,18 @@ private fun SettingsUpdateActionsRow(
         }
         if (UpdateAboutPresentation.showOpenInstallerAction(update.downloaded != null)) {
             MooButton(
-                container.t("settings.update.openInstaller"),
+                container.t(if(restartSupported) "settings.update.restart" else "settings.update.openInstaller"),
                 prominent = true,
                 enabled = UpdateInstallApplyPresentation.canOpenInstaller(
                     update.busy,
                     installerReady = update.downloaded != null,
                 ),
-                onClick = { container.updates.openInstaller() },
+                onClick = {
+                    if(restartSupported) {
+                        val path=update.downloaded; val version=result?.latestVersion
+                        if(path!=null&&version!=null) confirmVersion=path to version
+                    } else container.updates.openInstaller()
+                },
                 modifier = openInstallerButtonModifier.mooSettingsOpenInstallerButton(),
             )
         }
@@ -220,6 +251,7 @@ private fun SettingsUpdateActionsRow(
 
 internal fun updateStatusLabel(container: AppContainer, state: UpdateUiState): String {
     if (state.error.isNotBlank()) return state.error
+    if(state.restarting) return container.t("settings.update.preparingRestart")
     val result = state.result
     val key = UpdateAboutPresentation.statusMessageKey(
         status = state.status,

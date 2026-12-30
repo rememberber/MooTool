@@ -17,9 +17,11 @@ val appVersion: String = providers.gradleProperty("appVersion").get().also {
     require(it.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))) { "Invalid appVersion" }
 }
 val generatedIdentity = layout.buildDirectory.dir("generated/product-identity")
+val generatedIdentityResources = layout.buildDirectory.dir("generated/product-identity-resources")
 val generateProductIdentity by tasks.registering {
     inputs.property("appVersion", appVersion)
     outputs.dir(generatedIdentity)
+    outputs.dir(generatedIdentityResources)
     doLast {
         val folder = generatedIdentity.get().asFile.resolve("com/rememberber/mootool/next/compose/app")
         folder.mkdirs()
@@ -30,6 +32,11 @@ val generateProductIdentity by tasks.registering {
                 const val SCHEMA_VERSION: Int = 1
             }
         """.trimIndent() + "\n")
+        val metadata = generatedIdentityResources.get().asFile
+        metadata.mkdirs()
+        metadata.resolve("next-compose-product.properties").writeText(
+            "productId=next-compose\nbundleId=com.rememberber.mootool.next.compose\nversion=$appVersion\ndataSchema=1\ndatabaseMigration=2\n"
+        )
     }
 }
 // macOS jpackage rejects versions whose first integer is 0 (JDK 21). Keep the
@@ -107,6 +114,7 @@ kotlin {
         val desktopMain by getting {
             kotlin.srcDir(generateProductIdentity)
             resources.srcDir(protocHelperDir)
+            resources.srcDir(files(generatedIdentityResources).builtBy(generateProductIdentity))
             dependencies {
                 implementation(libs.compose.desktop)
                 implementation(desktopNative)

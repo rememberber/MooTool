@@ -2,9 +2,21 @@ name: Next Compose candidate checks
 on:
   push:
     branches: [codex/compose-precision-studio, master, develop]
-    paths: ['next-compose/**', '.github/workflows/next-compose-ci.yml']
+    paths:
+      - 'next-compose/**'
+      - '!next-compose/docs/**'
+      - 'next-compose/docs/evidence/**'
+      - '!next-compose/README.md'
+      - '!next-compose/release-notes/**'
+      - '.github/workflows/next-compose-ci.yml'
   pull_request:
-    paths: ['next-compose/**', '.github/workflows/next-compose-ci.yml']
+    paths:
+      - 'next-compose/**'
+      - '!next-compose/docs/**'
+      - 'next-compose/docs/evidence/**'
+      - '!next-compose/README.md'
+      - '!next-compose/release-notes/**'
+      - '.github/workflows/next-compose-ci.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -91,6 +103,18 @@ jobs:
       - name: Actual desktop tests and app-image (Windows)
         if: runner.os == 'Windows'
         run: .\gradlew.bat --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+      - name: Actual ephemeral-key native signed restart and automatic rollback
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p composeApp/build/reports/native-provenance
+          if [[ "${{ runner.os }}" == Linux ]]; then
+            xvfb-run -a python3 scripts/native-signed-restart-fixture.py | tee composeApp/build/reports/native-provenance/signed-restart.txt
+          elif [[ "${{ runner.os }}" == macOS ]]; then
+            python3 scripts/native-signed-restart-fixture.py | tee composeApp/build/reports/native-provenance/signed-restart.txt
+          else
+            python scripts/native-signed-restart-fixture.py | tee composeApp/build/reports/native-provenance/signed-restart.txt
+          fi
       - name: Exact source provenance
         shell: bash
         run: |
@@ -100,6 +124,12 @@ jobs:
           mkdir -p composeApp/build/reports/native-provenance
           printf '%s\n' "$GITHUB_SHA" > composeApp/build/reports/native-provenance/source-commit.txt
           java -version > composeApp/build/reports/native-provenance/java.txt 2>&1
+      - name: Compact native image evidence (verify all archive files in CI)
+        shell: bash
+        run: |
+          PYTHON=python3
+          if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
+          "$PYTHON" scripts/candidate-evidence.py --platform "${{ matrix.platform }}" --commit "$GITHUB_SHA" --report composeApp/build/reports/native-provenance/candidate-evidence.json
       - name: Upload checked candidate evidence (not a release)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

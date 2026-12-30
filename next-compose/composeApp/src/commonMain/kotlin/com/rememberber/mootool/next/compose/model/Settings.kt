@@ -35,7 +35,7 @@ data class AppSettings(
 data class GeneralSettings(
     val language: String = AppLanguage.ZhCN.code,
     val autoCheckUpdates: Boolean = true,
-    val autoDownloadUpdates: Boolean = false,
+    val autoDownloadUpdates: Boolean = true,
     val startMaximized: Boolean = false,
     val closeBehavior: String = CloseBehavior.Ask.name.lowercase(),
     val trayEnabled: Boolean = true,

@@ -1,0 +1,87 @@
+package com.rememberber.mootool.next.compose.update
+
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.MessageDigest
+import java.nio.file.Files
+import java.net.URI
+import java.util.HexFormat
+import kotlin.test.*
+
+class ComposeUpdateTrustTest {
+    private val key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+    private val version = "0.8.1"
+    private val payload = "synthetic signed Compose update".toByteArray()
+    private fun hash(algorithm: String) = HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(payload))
+    private fun body(version: String = this.version): ByteArray = buildString {
+        appendLine("repository=rememberber/MooTool")
+        appendLine("product=next-compose")
+        appendLine("tag=next-compose-v$version")
+        appendLine("commit=" + "a".repeat(40))
+        appendLine("keyId=mootool-next-compose-ota-v1")
+        appendLine("dataSchema=1")
+        appendLine("databaseMigration=2")
+        for (platform in ComposeUpdateTrust.PLATFORMS.sorted()) appendLine(
+            "$platform\t${ComposeUpdateTrust.name(version, platform)}\t${payload.size}\t${hash("SHA-256")}\t${hash("SHA-512")}"
+        )
+    }.toByteArray()
+    private fun sign(body: ByteArray, domain: String = "mootool-next-compose-update-v1\n"): ByteArray =
+        Signature.getInstance("Ed25519").run { initSign(key.private); update(domain.toByteArray()); update(body); sign() }
+
+    @Test fun exactSignatureAndBothDigests() {
+        val bytes = body()
+        val release = ComposeUpdateTrust.verify(bytes, sign(bytes), version, "0.8.0", "0.8.0", key.public)
+        assertEquals(3, release.assets().size)
+        val file = Files.createTempFile("compose-ota-fixture-", ".zip")
+        try {
+            Files.write(file, payload)
+            ComposeUpdateTrust.validateFile(file, release.forPlatform("macos-arm64"))
+            Files.write(file, payload.copyOf().apply { this[0] = 0 })
+            assertFails { ComposeUpdateTrust.validateFile(file, release.forPlatform("macos-arm64")) }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    @Test fun rejectsOtherEditionDowngradeSchemaAliasAndTamper() {
+        val original = body(); val signature = sign(original)
+        assertFails { ComposeUpdateTrust.verify(original, sign(original,"mootool-next-fx-update-v1\n"), version,"0.8.0","0.8.0",key.public) }
+        assertFails { ComposeUpdateTrust.verify(original, signature, version,"0.8.1","0.8.1",key.public) }
+        assertFails { ComposeUpdateTrust.verify(original, signature, version,"0.8.0","0.9.0",key.public) }
+        for (modification in listOf(
+            original.decodeToString().replace("databaseMigration=2", "databaseMigration=3"),
+            original.decodeToString().replace("dataSchema=1", "dataSchema=9"),
+            original.decodeToString().replace("product=next-compose", "product=next-fx"),
+            original.decodeToString().replace("macos-arm64", "macos-x64"),
+            original.decodeToString().replace("linux-x64", "windows-x64")
+        )) {
+            val bytes = modification.toByteArray()
+            assertFails { ComposeUpdateTrust.verify(bytes, sign(bytes), version,"0.8.0","0.8.0",key.public) }
+        }
+        assertFails { ComposeUpdateTrust.verify(body("0.8.2"),signature,"0.8.2","0.8.0","0.8.0",key.public) }
+        assertFalse(ComposeUpdateTrust.allowedDownload(URI("https://github.com.evil.invalid/a")))
+        assertFalse(ComposeUpdateTrust.allowedDownload(URI("http://github.com/a")))
+        assertTrue(ComposeUpdateTrust.allowedDownload(URI("https://release-assets.githubusercontent.com/a")))
+        assertFalse(ComposeUpdateTrust.trustConfigured()) // No production key in development.
+    }
+
+    @Test fun cacheAndVersionFloorFailClosed() {
+        val root = Files.createTempDirectory("compose-signed-state-").toRealPath()
+        val cache = Files.createDirectory(root.resolve("cache"))
+        val state = Files.createDirectory(root.resolve("state"))
+        try {
+            val owned = Files.createDirectory(cache.resolve("verified-123"))
+            val bytes = body(); val sig = sign(bytes)
+            Files.writeString(owned.resolve("owner"), "next-compose-verified-cache-v1\n")
+            Files.write(owned.resolve(ComposeUpdateTrust.MANIFEST),bytes)
+            Files.write(owned.resolve(ComposeUpdateTrust.SIGNATURE),sig)
+            val file=owned.resolve(ComposeUpdateTrust.name(version,"macos-arm64"))
+            Files.write(file,payload)
+            assertTrue(ComposeUpdateCache.reopen(cache,"0.8.0","0.8.0","macos-arm64",key.public).isPresent)
+            assertEquals("0.8.0",ComposeUpdateFloor.read(state,"0.8.0"))
+            ComposeUpdateFloor.recordReady(state,"0.8.0","0.8.1")
+            assertEquals("0.8.1",ComposeUpdateFloor.read(state,"0.8.0"))
+            assertFails { ComposeUpdateFloor.recordReady(state,"0.8.0","0.8.0") }
+            Files.write(file,payload.copyOf().apply{ this[0]=0 })
+            assertFalse(ComposeUpdateCache.reopen(cache,"0.8.0","0.8.0","macos-arm64",key.public).isPresent)
+        } finally { Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) } }
+    }
+}
