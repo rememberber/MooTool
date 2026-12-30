@@ -153,6 +153,7 @@ kotlin {
                 implementation(libs.compose.desktop)
                 implementation(desktopNative)
                 implementation(libs.compose.ui.test.junit4)
+                implementation(libs.kotlinx.coroutines.test)
                 implementation(libs.junit)
                 implementation(kotlin("test"))
             }
