@@ -2,7 +2,22 @@
 
 使用 **OpenJDK + OpenJFX（JavaFX）** 开发的跨平台桌面工具箱独立产品线。采用用户已确认的 **Precision Workspace** 独立设计语言；保留功能兼容目标，不复制 Electron 的布局与视觉。
 
-当前版本：`0.1.0-SNAPSHOT`（P0 工程与高风险验证）。产品 ID `next-fx`，完整名称 `MooTool Next FX`。
+当前稳定版：[**1.0.0**](https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.0)。产品 ID `next-fx`，完整名称 `MooTool Next FX`。
+
+## 下载与首次使用
+
+| 平台 | 手动安装包 |
+| --- | --- |
+| macOS Apple Silicon (ARM64) | [DMG](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-arm64.dmg) |
+| macOS Intel (x64) | [DMG](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-x64.dmg) |
+| Windows x64 | [ZIP](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-windows-x64.zip) |
+| Linux x64 | [tar.gz](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-linux-x64.tar.gz) |
+
+macOS：打开 DMG，将独立应用拖入「应用程序」；应用为 ad-hoc 签名、未进行 Apple 公证，请遵循系统安全提示。Windows/Linux：解压整个目录后从其中的启动器打开，保留随附运行时，无需另外安装 Java。请勿将其他 MooTool 产品的应用或数据目录覆盖。
+
+首次启动从侧栏选择 26 个工具，可切换简体中文、English、日本語及明暗主题。设置提供本地备份/恢复与更新检查；默认自动检查、静默下载，尊重手动关闭，安装重启需确认并验证独立 Ed25519 签名，异常启动可回滚。手动下载使用上表，`-update.zip` 与签名清单为客户端专用。
+
+[验收与发布证据](docs/precision-workspace/progress.md) · [独立签名](docs/precision-workspace/release-signing.md) · [可信 CI 晋级](docs/ci-promotion.md)
 
 ## Precision Workspace 重构入口
 
@@ -49,4 +64,4 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 25)" # macOS example
 - **允许重复代码，允许各自演进。** 禁止 parent POM、源码目录、符号链接或共享数据库依赖。
 - 安装包自带匹配架构的 OpenJDK 运行时与 JavaFX；普通用户无需安装 Java。
 
-下一步：按 1.0 路线图推进 P0 基线与可靠性门禁，严禁把占位工具申报为完整功能。
+1.0.0 已按精确候选完成工程验收并正式发布；后续继续进行真实交互与平台体验优化。

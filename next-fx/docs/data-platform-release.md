@@ -2,7 +2,7 @@
 
 ## 1. 独立产品身份
 
-以下为 `next-fx` 拟定契约，P0实现并测试。当前尚未在根发布文档/更新清单登记，也没有发布版本。
+本独立产品在 1.0.0 已正式发行；下表保留身份及平台设计契约，当前更新协议以独立签名清单为准。
 
 | 项目 | FX值/规则 |
 | --- | --- |
@@ -20,7 +20,7 @@
 | 凭据命名空间 | service=`com.rememberber.mootool.next.fx`，按profile/account区分 |
 | 锁/IPC | 产品ID+用户+profile的专有锁及私有端点；不使用其他产品端口/锁名 |
 | tag / Release标题 | `next-fx-v{version}` / `MooTool Next FX {version}` |
-| 更新节点 | 仅 `products["next-fx"]`，不继承Electron updater元数据 |
+| 更新节点 | 独立 `next-fx-v*` 稳定 Release 及 Ed25519 签名清单；根 `products["next-fx"]` 仅供手动下载发现，不继承 Electron updater 元数据 |
 | 开发身份 | Bundle/配置/凭据/锁使用 `.dev` 或明确dev后缀；UI显示Development |
 
 产品间不共享代码发布节奏。可复制有权算法/资源/fixture并保留许可，在本目录维护；禁止源码符号链接、根POM继承、以另一产品构建输出为依赖、安装另一个MooTool才能运行等关系。

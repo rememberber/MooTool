@@ -4,7 +4,7 @@ MooTool 采用“同一仓库、多个独立产品线”的发布方式。本文
 
 ## 1. 基本原则
 
-1. Java、Electron、Tauri、CPUI、Flutter 和原生 macOS 实现是不同产品线，各自维护版本号和发布节奏。
+1. Java、Electron、Tauri、CPUI、Flutter、JavaFX 和原生 macOS 实现是不同产品线，各自维护版本号和发布节奏。
 2. 产品版本遵循语义化版本，例如 `1.0.0`、`1.1.0`、`2.0.0-beta.1`；不同产品可以同时拥有相同版本号。
 3. Git tag 在整个仓库内必须唯一，因此除历史 Java 产品线外，tag 必须带稳定的产品 ID 前缀。
 4. 产品线由 tag、Release、安装包名称、应用 ID 和更新清单共同隔离，不依赖长期分叉的产品分支。
@@ -20,6 +20,7 @@ MooTool 采用“同一仓库、多个独立产品线”的发布方式。本文
 | `next-macos-native` | MooTool Next macOS Native | `next-macos-native/VERSION` | `next-macos-native-v{version}` | `MooTool Next macOS Native 1.0.0` |
 | `next-cpui` | MooTool Next CPUI | `next-cpui/Cargo.toml` | `next-cpui-v{version}` | `MooTool Next CPUI 1.0.0` |
 | `next-flutter` | MooTool Next Flutter | `next-flutter/pubspec.yaml` | `next-flutter-v{version}` | `MooTool Next Flutter 0.6.0` |
+| `next-fx` | MooTool Next FX | `next-fx/pom.xml` | `next-fx-v{version}` | `MooTool Next FX 1.0.0` |
 
 示例：
 
@@ -91,6 +92,7 @@ Java 的历史更新协议没有预发布通道，因此 Java 发布工具只接
 | `.github/workflows/next-build-installers.yml` | `next-electron-v*` | MooTool Next Electron |
 | `.github/workflows/next-tauri-release.yml` | `next-tauri-v*` | MooTool Next Tauri，自动发布并调用[更新通道工作流](next-tauri/doc/release-runbook.md)，不占全局 Latest |
 | `.github/workflows/next-macos-native-build.yml` | `next-macos-native-v*` | MooTool Next macOS Native 独立双架构候选 CI（ARM64/Intel DMG + ZIP；签名发布复用精确验证资产，`make_latest: false`） |
+| `.github/workflows/next-fx-ci.yml` + `.github/workflows/next-fx-promote.yml` | `next-fx-v*`（精确候选、master 手动晋级） | JavaFX 独立四平台发行；CI 内复核实际资产、本机独立 Ed25519 签名、验证后公开草稿，不重复构建、`make_latest: false` |
 
 每条发布流水线至少应完成以下校验：
 
@@ -108,6 +110,7 @@ Java 的历史更新协议没有预发布通道，因此 Java 发布工具只接
 - Java 继续使用 `version_summary.json` 和 `download_links.json`，保证历史客户端兼容。
 - Electron 使用根目录 `update-manifest.json` 中的 `next-electron` 节点。
 - Native 1.0.0 使用独立 Ed25519 验签的 [固定更新入口](https://github.com/rememberber/MooTool/releases/download/next-macos-native-updater/signed-release.json)。根目录 `next-macos-native` 节点仅供版本与手动下载发现，不能替代签名清单。
+- JavaFX 1.0.0 仅从稳定 `next-fx-v*` Release 发现版本，并独立验签 `next-fx-update-manifest.txt` 和 `.sig`；根 `next-fx` 节点仅供手动版本发现，不替代程序内固定公钥的验证。详见 [可信晋级](next-fx/docs/ci-promotion.md)。
 - 未来产品必须在 `update-manifest.json` 使用自己的产品 ID，不得读取或写入其他产品节点。
 - 各客户端只能比较自身产品节点中的版本，不能用 GitHub 仓库的全局 `Latest` 判断更新。
 - 应用 ID、产品名和用户数据目录也应按产品隔离，保证不同实现可以同时安装。

@@ -18,6 +18,7 @@ MooTool has independent products with separate installation identities, data, ve
 | **Next CPUI** | Native Rust/CPUI toolbox, compact workspace without WebView. | [Download 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | [Guide](next-cpui/README.md) |
 | **Next Flutter** | Flutter / Dart desktop workspace with 26 local tools and resident JSON/notes. | [Download 0.6.0](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0) | [Guide](next-flutter/README.md) |
 | **Next macOS Native** | Native SwiftUI / AppKit, Apple Silicon and Intel, macOS only. | [Download 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0) | [Guide](next-macos-native/README.md) |
+| **Next FX** | OpenJDK / JavaFX Precision Workspace with 26 local tools and independent signed updates. | [Download 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.0) | [Guide](next-fx/README.md) |
 
 For a quick comparison (Electron 1.6.1 / Classic 2.0.2 / Tauri 1.2.0), the Apple Silicon DMG download sizes are approximately **128 MiB (Electron), 122 MiB (Classic), and 19 MiB (Tauri)**. These are compressed installer sizes, not installed size or memory measurements. Linux/Windows offerings differ. Electron remains the recommended main edition; choose Tauri for a smaller desktop package.
 
@@ -45,7 +46,6 @@ Representative existing screenshots; these show earlier tool captures, not a new
 The following products are independent experiments, not substitutes for the stable editions above. Target platforms do not imply public installation or full acceptance.
 
 - **MooTool Next Compose** — Kotlin / Compose · Windows / Linux / macOS. [Development 0.1.0 – source only](next-compose/README.md).
-- **MooTool Next FX** — OpenJDK / OpenJFX · Windows / Linux / macOS. [Early development 0.1.0-SNAPSHOT – source only](next-fx/README.md).
 
 ## Development and release
 
