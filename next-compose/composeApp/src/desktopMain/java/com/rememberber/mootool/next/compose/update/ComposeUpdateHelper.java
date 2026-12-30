@@ -4,6 +4,9 @@ import java.nio.file.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 /** Runs from a copied private JDK/JAR, outside the app being replaced. Never accepts a server-provided key. */
 public final class ComposeUpdateHelper {
@@ -16,8 +19,9 @@ public final class ComposeUpdateHelper {
         var paths=ComposeRestartUpdate.planPaths(plan);
         if(!ComposeRestartUpdate.liveParent(plan)||!ComposeRestartUpdate.directoryKey(plan.target()).equals(plan.rootKey()))throw new IOException("Original application no longer matches");
         var oldLauncher=ComposeUpdateArchive.launcher(plan.target(),plan.platform());
-        var parent=ProcessHandle.of(plan.parentPid()).orElseThrow();
-        if(!parent.info().command().map(Path::of).map(p->p.toAbsolutePath().normalize()).filter(oldLauncher::equals).isPresent())throw new IOException("Parent executable changed");
+        var parent=ProcessHandle.of(plan.parentPid())
+            .filter(p->p.info().startInstant().filter(plan.parentStart()::equals).isPresent()).orElseThrow(()->new IOException("Original parent identity changed"));
+        if(!matchesLauncher(parent,oldLauncher))throw new IOException("Parent executable changed");
         String floor=ComposeUpdateFloor.read(plan.stateRoot(),plan.oldVersion());
         var cache=ComposeUpdateCache.verify(plan.archive(),plan.oldVersion(),floor,plan.platform(),ComposeUpdateTrust.pinnedKey());
         if(!cache.asset().version().equals(plan.newVersion()))throw new IOException("Wrong signed release");
@@ -27,15 +31,21 @@ public final class ComposeUpdateHelper {
         String newKey=ComposeRestartUpdate.directoryKey(plan.next());
         ComposeUpdateArchive.verifyIdentity(plan.target(),plan.oldVersion(),plan.platform());
         ComposeRestartUpdate.writeNew(plan.stage().resolve("helper-started"),plan.nonce()+"\n");
-        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(120);
-        while(ComposeRestartUpdate.liveParent(plan)&&System.nanoTime()<deadline)Thread.sleep(150);
-        if(ComposeRestartUpdate.liveParent(plan)||!ComposeRestartUpdate.matches(plan.stage(),"proceed",plan.nonce()))throw new IOException("Parent did not authorize restart and exit");
-        if(!matchingProcesses(oldLauncher).isEmpty())throw new IOException("Another application instance is still running; installation retained");
+        // Wait on the already authenticated native process's exit notification, not on
+        // repeated PID/start-time metadata reads (which can be transient during Windows shutdown).
+        try{parent.onExit().get(120,TimeUnit.SECONDS);}
+        catch(TimeoutException e){throw new IOException("Parent did not exit; installation retained",e);}
+        if(!ComposeRestartUpdate.matches(plan.stage(),"proceed",plan.nonce()))throw new IOException("Parent did not authorize restart and exit");
+        awaitLauncherQuiescence(oldLauncher,()->!parent.isAlive()&&!ComposeRestartUpdate.liveParent(plan),
+            "Another application instance is still running; installation retained");
         if(!ComposeRestartUpdate.directoryKey(plan.target()).equals(plan.rootKey())||
             !ComposeRestartUpdate.directoryKey(plan.target().getParent()).equals(plan.parentKey())||
             !ComposeRestartUpdate.directoryKey(plan.next()).equals(newKey))throw new IOException("Target changed before replacement");
         boolean movedOld=false,movedNew=false;ProcessHandle candidate=null;
         try{
+            // A fresh final observation must still be empty immediately before the swap.
+            if(parent.isAlive()||ComposeRestartUpdate.liveParent(plan)||!matchingProcesses(oldLauncher).isEmpty())
+                throw new IOException("Application relaunched before replacement; installation retained");
             ComposeRestartUpdate.writeNew(plan.stage().resolve("swapping"),plan.nonce()+"\n");
             Files.move(plan.target(),plan.previous(),StandardCopyOption.ATOMIC_MOVE);movedOld=true;
             // No overwrite and no other process may substitute a new installation at this path.
@@ -61,8 +71,10 @@ public final class ComposeUpdateHelper {
             if(movedNew){
                 // If LaunchServices or a concurrent user launch produced an ambiguous process,
                 // never move a live installation. Retain the verified prior bundle for recovery.
-                if(!matchingProcesses(ComposeUpdateArchive.launcher(plan.target(),plan.platform())).isEmpty())
-                    throw new IOException("Candidate still running; previous app retained",failure);
+                ProcessHandle stopped=candidate;
+                try{awaitLauncherQuiescence(ComposeUpdateArchive.launcher(plan.target(),plan.platform()),
+                    ()->stopped==null||!stopped.isAlive(),"Candidate still running; previous app retained");}
+                catch(IOException blocked){blocked.addSuppressed(failure);throw blocked;}
                 if(!ComposeRestartUpdate.directoryKey(plan.target()).equals(newKey))throw new IOException("New target changed; recover from retained backup",failure);
                 Files.move(plan.target(),plan.next(),StandardCopyOption.ATOMIC_MOVE);
             }
@@ -88,6 +100,32 @@ public final class ComposeUpdateHelper {
             return all.filter(p->matchesLauncher(p,launcher)).limit(3).toList();
         }
     }
+    @FunctionalInterface interface Pause { void sleep()throws InterruptedException; }
+
+    /** Require two distinct empty observations; any intervening live process resets the count. */
+    static boolean awaitQuiescent(BooleanSupplier absent,long timeoutNanos,LongSupplier clock,Pause pause)throws InterruptedException{
+        long started=clock.getAsLong();int empty=0;
+        while(clock.getAsLong()-started<timeoutNanos){
+            if(absent.getAsBoolean()){if(++empty==2)return true;}else empty=0;
+            pause.sleep();
+        }
+        return false;
+    }
+
+    private static void awaitLauncherQuiescence(Path launcher,BooleanSupplier parentGone,String failure)throws IOException,InterruptedException{
+        boolean[] logged={false};
+        boolean cleared=awaitQuiescent(()->{
+            List<ProcessHandle> matches=matchingProcesses(launcher);
+            boolean gone=parentGone.getAsBoolean();
+            if((!gone||!matches.isEmpty())&&!logged[0]){
+                logged[0]=true;
+                System.out.println("Waiting for exact launcher to exit; matching PIDs="+matches.stream().map(ProcessHandle::pid).toList());
+            }
+            return gone&&matches.isEmpty();
+        },TimeUnit.SECONDS.toNanos(15),System::nanoTime,()->Thread.sleep(150));
+        if(!cleared)throw new IOException(failure);
+    }
+
     private static ProcessHandle launch(ComposeRestartUpdate.Plan plan,boolean ready)throws Exception{
         Path launcher=ComposeUpdateArchive.launcher(plan.target(),plan.platform());
         if(!matchingProcesses(launcher).isEmpty())throw new IOException("Install launcher already running");

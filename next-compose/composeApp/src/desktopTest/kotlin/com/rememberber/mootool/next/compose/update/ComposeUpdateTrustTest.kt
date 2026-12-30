@@ -62,6 +62,27 @@ class ComposeUpdateTrustTest {
         } finally { Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) } }
     }
 
+    @Test fun launcherQuiescenceRequiresTwoConsecutiveEmptyScansAndBoundedWait() {
+        val clock = java.util.concurrent.atomic.AtomicLong()
+        val scans = listOf(false, true, false, true, true).iterator()
+        var observations = 0
+        val quiet = ComposeUpdateHelper.awaitQuiescent(
+            { observations++; scans.next() }, 10L, { clock.get() }, { clock.incrementAndGet() }
+        )
+        assertTrue(quiet)
+        assertEquals(5, observations) // A single empty scan followed by a live process never permits replacement.
+        clock.set(0)
+        observations = 0
+        assertFalse(ComposeUpdateHelper.awaitQuiescent(
+            { observations++; false }, 4L, { clock.get() }, { clock.incrementAndGet() }
+        ))
+        assertEquals(4, observations) // Persistent exact-app instance fails safely at the deadline.
+        clock.set(0)
+        assertFailsWith<InterruptedException> {
+            ComposeUpdateHelper.awaitQuiescent({ false }, 4L, { clock.get() }, { throw InterruptedException("cancel") })
+        }
+    }
+
     @Test fun exactSignatureAndBothDigests() {
         val bytes = body()
         val release = ComposeUpdateTrust.verify(bytes, sign(bytes), version, "0.8.0", "0.8.0", key.public)

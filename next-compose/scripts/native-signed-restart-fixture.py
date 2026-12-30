@@ -79,6 +79,12 @@ def case(fail):
             while time.monotonic()<until and not outcome.exists():
                 p.poll()
                 if not fail and (stage/'rolled-back').exists():raise RuntimeError('Unexpected rollback')
+                helper_log=stage/'update.log'
+                if helper_log.is_file() and 'Restart update failed:' in helper_log.read_text(errors='replace'):
+                    # An expected rollback writes its receipt before the helper reports failure.
+                    # Recheck the outcome to avoid racing that final write.
+                    if not outcome.exists():raise RuntimeError('Native helper failed before verified outcome')
+                    break
                 time.sleep(.25)
             if not outcome.exists():raise RuntimeError('No verified outcome')
             receipt=stage/('rollback-child' if fail else 'ready')
