@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "repository": "rememberber/MooTool",
+  "workflow": ".github/workflows/next-fx-ci.yml",
+  "runId": 52756673738,
+  "runAttempt": 1,
+  "runnerLabel": "macos-26-intel",
+  "runnerOS": "macOS",
+  "runnerArch": "X64",
+  "artifactId": 18243563208,
+  "artifactName": "next-fx-media-macos-26-intel-e3f5933231375b8c7b5fb309119dfe4703e3254a",
+  "artifactDigest": "sha256:b2ab102afce7abe1cb5eda31ca8cb9fa4bdf6d7ab8931698d57e51e2218e5916",
+  "verification": "native-package-and-dual-hash-verified",
+  "testRecords": {
+    "tests": 225,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "testSuites": 103,
+  "runtimeInventorySha256": "c43f530935fd3ed6ef711a964f0d20512c43842fc133f885ec6af237b567441c",
+  "candidate": {
+    "product": "next-fx",
+    "version": "1.0.0",
+    "platform": "macos-x64",
+    "commit": "e3f5933231375b8c7b5fb309119dfe4703e3254a",
+    "files": [
+      {
+        "name": "MooTool-Next-FX-1.0.0-macos-x64-update.zip",
+        "bytes": 119131003,
+        "sha256": "96ef1827120f53673b720fa6acb308b7a7a1dbe775d5537e80c9a0febacb056a",
+        "sha512": "c2bf6aa1eeeaa9e29040d53e12a2da3a14d6b3821287de89a59af3d110c15f75ef283237dff7facc091a52682a0d6c74d1c4c2cceea82134c9a09ce12f3d1844"
+      },
+      {
+        "name": "MooTool-Next-FX-1.0.0-macos-x64.dmg",
+        "bytes": 121895714,
+        "sha256": "4702240e7245bbe39d4bcbdec3165e539ca107fe5c081e2b2cf23cbdc5012e93",
+        "sha512": "d1ad9b86f49aebdace2df9a22eefd119633b93cda5dd32a763eb549fbea866b32b2978f013a2b549af83d77179f15be318303a1d2822a7397d3905f09fae8edc"
+      }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "repository": "rememberber/MooTool",
+  "workflow": ".github/workflows/next-fx-ci.yml",
+  "runId": 52756673738,
+  "runAttempt": 1,
+  "runnerLabel": "ubuntu-latest",
+  "runnerOS": "Linux",
+  "runnerArch": "X64",
+  "artifactId": 18243356982,
+  "artifactName": "next-fx-media-ubuntu-latest-e3f5933231375b8c7b5fb309119dfe4703e3254a",
+  "artifactDigest": "sha256:6c94de335dd05ad0e8f4a92d4fb58f212ef19afe57d2e73d37a0bab8bdcb6d4e",
+  "verification": "native-package-and-dual-hash-verified",
+  "testRecords": {
+    "tests": 225,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "testSuites": 103,
+  "runtimeInventorySha256": "05bb5a35359da5ffaf5570a069edad0be2eae2ea7fe17df7b62ed6acf801f510",
+  "candidate": {
+    "product": "next-fx",
+    "version": "1.0.0",
+    "platform": "linux-x64",
+    "commit": "e3f5933231375b8c7b5fb309119dfe4703e3254a",
+    "files": [
+      {
+        "name": "MooTool-Next-FX-1.0.0-linux-x64-update.zip",
+        "bytes": 124171216,
+        "sha256": "34ca5d7e009700080bfae14b01acca9b4be9e1122afdf3ec60a30a20689699ea",
+        "sha512": "03dda8da347b5cb721ed0c0caa6a78100f1e08e9c49fddf175cb1f36e53d984b40b2951aa01cacfb8b78d3037c3a8c03e1653b67aece5dc2bae8479ae663d9b7"
+      },
+      {
+        "name": "MooTool-Next-FX-1.0.0-linux-x64.tar.gz",
+        "bytes": 123996283,
+        "sha256": "4b7252995b6dd206e8b4275284ab0f10a0e204342457134c6665b720c652432f",
+        "sha512": "927a8ca8e001a5b6c94ae5fd2f198be377be97ab62cc0b21127baac9aee6d498c38dac55526c00a83a64528bb87865cbac8a8defd2f8f62dd3d32653693de54c"
+      }
+    ]
+  }
+}

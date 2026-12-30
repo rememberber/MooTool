@@ -3700,6 +3700,61 @@
           ]
         }
       ]
+    },
+    "next-fx": {
+      "displayName": "MooTool Next FX",
+      "status": "active",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "title": "MooTool Next FX 1.0.0",
+          "notes": "JavaFX 独立产品首个正式版，Precision Workspace、26 工具、三语言、独立 Ed25519 更新。根清单仅供手动下载发现，客户端使用 next-fx-v* 独立签名清单。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.0",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-FX-1.0.0-macos-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-arm64.dmg",
+              "sha512": "Zx6ZzyHli6m9u6uR5USsO0eTKSUexaS3T1VePcv4c1VkTdF6E0Z15T8vNF0TnKcqeMR9bQk2vgwY7j7wXkeg+Q==",
+              "size": 119781361
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-FX-1.0.0-macos-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-x64.dmg",
+              "sha512": "0a2bhvSa69rOLfmiLu/RGWM7k82l3TKnY+tUn76oZrMrKXjwE6K1Sa+D13F58VvjGDA6HSgipzl9OQXwn66O3A==",
+              "size": 121895714
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "zip",
+              "priority": 10,
+              "fileName": "MooTool-Next-FX-1.0.0-windows-x64.zip",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-windows-x64.zip",
+              "sha512": "SUfNwQB//f0k4iaB9+5mTeyhg/y3CcF0OokHVus8RzCw4O9tl5iON9qUCOFXppnCrEBcgwzZ8Qu9F3GUefzT+Q==",
+              "size": 119338987
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "tar.gz",
+              "priority": 10,
+              "fileName": "MooTool-Next-FX-1.0.0-linux-x64.tar.gz",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-linux-x64.tar.gz",
+              "sha512": "knqMqOABpbbJSuX9LxmL43e+l6tizAshEnuqya7m1JjDjaxVUmwAqDpkUou4eGXLrIqN79L49i3T0yZTaT3lTA==",
+              "size": 123996283
+            }
+          ]
+        }
+      ]
     }
   }
 }

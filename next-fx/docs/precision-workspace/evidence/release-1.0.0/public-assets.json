@@ -1,0 +1,80 @@
+{
+  "sourceRunId": 52756673738,
+  "prepareRunId": 52768462404,
+  "stageRunId": 52768745509,
+  "tag": "next-fx-v1.0.0",
+  "releaseId": 504034016,
+  "commit": "e3f5933231375b8c7b5fb309119dfe4703e3254a",
+  "assets": [
+    {
+      "id": 972122439,
+      "name": "MooTool-Next-FX-1.0.0-linux-x64-update.zip",
+      "size": 124171216,
+      "digest": "sha256:34ca5d7e009700080bfae14b01acca9b4be9e1122afdf3ec60a30a20689699ea",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-linux-x64-update.zip"
+    },
+    {
+      "id": 972121842,
+      "name": "MooTool-Next-FX-1.0.0-linux-x64.tar.gz",
+      "size": 123996283,
+      "digest": "sha256:4b7252995b6dd206e8b4275284ab0f10a0e204342457134c6665b720c652432f",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-linux-x64.tar.gz"
+    },
+    {
+      "id": 972100414,
+      "name": "MooTool-Next-FX-1.0.0-macos-arm64-update.zip",
+      "size": 117297479,
+      "digest": "sha256:a4e9fb0e4d463b0df7f2b41be1a8dfe4a41e2db480246c88f29c19e9d74396f9",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-arm64-update.zip"
+    },
+    {
+      "id": 972100410,
+      "name": "MooTool-Next-FX-1.0.0-macos-arm64.dmg",
+      "size": 119781361,
+      "digest": "sha256:abd44a65b18c01ac1460f96ded815a9f969641e6fddb44b7636044354775a529",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-arm64.dmg"
+    },
+    {
+      "id": 972127290,
+      "name": "MooTool-Next-FX-1.0.0-macos-x64-update.zip",
+      "size": 119131003,
+      "digest": "sha256:96ef1827120f53673b720fa6acb308b7a7a1dbe775d5537e80c9a0febacb056a",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-x64-update.zip"
+    },
+    {
+      "id": 972125544,
+      "name": "MooTool-Next-FX-1.0.0-macos-x64.dmg",
+      "size": 121895714,
+      "digest": "sha256:4702240e7245bbe39d4bcbdec3165e539ca107fe5c081e2b2cf23cbdc5012e93",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-x64.dmg"
+    },
+    {
+      "id": 972124774,
+      "name": "MooTool-Next-FX-1.0.0-windows-x64-update.zip",
+      "size": 119345311,
+      "digest": "sha256:84d66064561cbfc7812ab3ca083923ef65c5afc6221bad5bc9fe005652ebed7b",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-windows-x64-update.zip"
+    },
+    {
+      "id": 972122981,
+      "name": "MooTool-Next-FX-1.0.0-windows-x64.zip",
+      "size": 119338987,
+      "digest": "sha256:d7727cb00d67895caaade1933d11175217bd208a84e8f67e11821b02fd708949",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-windows-x64.zip"
+    },
+    {
+      "id": 972127836,
+      "name": "next-fx-update-manifest.txt",
+      "size": 1192,
+      "digest": "sha256:8a7cf01e6a8a7764650d2219a9dc5ff435e1c07c7cc9a37f27f4ea41c6ad9fcc",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/next-fx-update-manifest.txt"
+    },
+    {
+      "id": 972127941,
+      "name": "next-fx-update-manifest.txt.sig",
+      "size": 64,
+      "digest": "sha256:2ab32feaa7da837c8ff7c4b1dcc3c2e1ca591a9c335bab4f0597cc0dab79318c",
+      "browser_download_url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/next-fx-update-manifest.txt.sig"
+    }
+  ]
+}

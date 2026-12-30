@@ -1,0 +1,39 @@
+{
+  "sourceRunId": 52756673738,
+  "cancelledArmJobId": 163287070446,
+  "acceptance": "trusted-local-ARM-not-hosted-CI",
+  "candidate": {
+    "product": "next-fx",
+    "version": "1.0.0",
+    "platform": "macos-arm64",
+    "commit": "e3f5933231375b8c7b5fb309119dfe4703e3254a",
+    "files": [
+      {
+        "name": "MooTool-Next-FX-1.0.0-macos-arm64-update.zip",
+        "bytes": 117297479,
+        "sha256": "a4e9fb0e4d463b0df7f2b41be1a8dfe4a41e2db480246c88f29c19e9d74396f9",
+        "sha512": "195f5628f76f25f61de87e112f0464928a7e6d1886e97a8d6a74379f7af179ddfd0ebe78e81490dd43f62545ffef438b56c1d8f615c64f5d0aaf204f8583f7f0"
+      },
+      {
+        "name": "MooTool-Next-FX-1.0.0-macos-arm64.dmg",
+        "bytes": 119781361,
+        "sha256": "abd44a65b18c01ac1460f96ded815a9f969641e6fddb44b7636044354775a529",
+        "sha512": "671e99cf21e58ba9bdbbab91e544ac3b479329251ec5a4b74f555e3dcbf87355644dd17a134675e53f2f345d139ca72a78c47d6d0936be0c18ee3ef05e47a0f9"
+      }
+    ]
+  },
+  "testRecords": {
+    "tests": 225,
+    "errors": 0,
+    "failures": 0,
+    "skipped": 1
+  },
+  "testSuites": 103,
+  "publicPinDerSha256": "beb2f3874301b8c3f850e2109bf3064e84668aeaca0e304236adc303276e3be3",
+  "logSha256": {
+    "packaged-p5-workers.txt": "0c9ea19ef8df4d79a98fb5d1419382babc798c99a913da8b3ac186070c366315",
+    "packaged-p6-backup.txt": "c221a154af49812b742831684d889bdb1a5223716011d81d562c3566e84b03c0",
+    "packaged-p7-restart.txt": "bebec3e2bfb5069b0e023203c6da6c5bd28ed45c4c8644f90a37f429bb907bb5",
+    "runtime-inventory.json": "798d86456c8a269d623d9e38b16cfc2a3123b21c8bef528fd06ddf8d2a187f8e"
+  }
+}

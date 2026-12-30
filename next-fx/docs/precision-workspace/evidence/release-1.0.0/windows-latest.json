@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "repository": "rememberber/MooTool",
+  "workflow": ".github/workflows/next-fx-ci.yml",
+  "runId": 52756673738,
+  "runAttempt": 1,
+  "runnerLabel": "windows-latest",
+  "runnerOS": "Windows",
+  "runnerArch": "X64",
+  "artifactId": 18244110822,
+  "artifactName": "next-fx-media-windows-latest-e3f5933231375b8c7b5fb309119dfe4703e3254a",
+  "artifactDigest": "sha256:d90cf56db9108d1ad317b78bd8186c7edfa88635568b43c5444a539a42680446",
+  "verification": "native-package-and-dual-hash-verified",
+  "testRecords": {
+    "tests": 225,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "testSuites": 103,
+  "runtimeInventorySha256": "deb3c59efbb8c1e4890b6f318891f0b81680797520c8702da7a16c9c277a6f99",
+  "candidate": {
+    "product": "next-fx",
+    "version": "1.0.0",
+    "platform": "windows-x64",
+    "commit": "e3f5933231375b8c7b5fb309119dfe4703e3254a",
+    "files": [
+      {
+        "name": "MooTool-Next-FX-1.0.0-windows-x64-update.zip",
+        "bytes": 119345311,
+        "sha256": "84d66064561cbfc7812ab3ca083923ef65c5afc6221bad5bc9fe005652ebed7b",
+        "sha512": "1b8dfd2e38e7114fd35e4bb1be3290bf8a77decb0ba97e8e640aac50c33c49cfb90c4ac94469dc3184bb0808774a501eadcc76ed4470e6a376171daeb5737142"
+      },
+      {
+        "name": "MooTool-Next-FX-1.0.0-windows-x64.zip",
+        "bytes": 119338987,
+        "sha256": "d7727cb00d67895caaade1933d11175217bd208a84e8f67e11821b02fd708949",
+        "sha512": "4947cdc1007ffdfd24e22681f7ee664deca183fcb709c1743a890756eb3c4730b0e0ef6d97988e37da9408e157a699c2ac405c830cd9f10bbd17719479fcd3f9"
+      }
+    ]
+  }
+}
