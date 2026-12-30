@@ -122,6 +122,7 @@ jobs:
           "$PYTHON" scripts/test-candidate-media.py
           "$PYTHON" scripts/test-windows-icon.py
           "$PYTHON" scripts/test-redistribution.py
+          "$PYTHON" scripts/test-corresponding-jdk-source.py
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a ./gradlew --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable

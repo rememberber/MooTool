@@ -28,7 +28,10 @@ Additional exact upstream license text is included for ANGLE, FreeType, ICU,
 libpng, libwebp, HarfBuzz, SwiftShader, zlib, Expat, libjpeg-turbo, Dawn,
 Wuffs and ICU4X. The archive script references freetype/docs/LICENSE.TXT;
 the pinned upstream tree instead contains root LICENSE.TXT, included here.
-These source-derived notices are not an exact native link map. Complete
+Additional pinned Dawn dependency notices (ANGLE, SwiftShader, Vulkan,
+SPIR-V, glslang, Abseil, DirectX) are included as potential native dependency
+coverage. Their presence in DEPS does not prove linkage. These
+source-derived notices are not an exact native link map. Complete
 per-platform nested dependency review (especially Dawn) remains a RELEASE
 BLOCKER. Do not interpret these notices as complete native coverage.
 

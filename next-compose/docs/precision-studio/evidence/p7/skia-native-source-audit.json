@@ -158,5 +158,96 @@
     "Actual per-target transitive link graph including Dawn and nested third-party dependencies; verify exact native archive notices",
     "JDK corresponding-source distribution arrangement before public release",
     "Final native SQLite/JNA/protoc source and notice obligations"
-  ]
+  ],
+  "dawnNestedDependencyReview": {
+    "source": "https://dawn.googlesource.com/dawn.git/+/63f25feec51e9351fb25222b6d5de1af791d7c4f/DEPS?format=TEXT",
+    "sha256": "7c4b466d90da40d6e9dbc4b2552099b2c1a148bf31706609d0a01935ac3b585b",
+    "scope": "Pinned Dawn DEPS read, includes separate build tools/test/node/fuzzer dependencies as well as potential native linked dependencies; DEPS alone is not link evidence. Exact target link graph still required. Exact source notices captured for 12 selected potential native dependencies; presence in DEPS is not proof of linkage.",
+    "additionalSourceNoticeFiles": [
+      {
+        "family": "skia-dawn-vulkan_memory_allocator",
+        "file": "skia-dawn-vulkan_memory_allocator__LICENSE.txt",
+        "source": "https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/+/7e55b011e16182fc349149abbd3aaf3b1db46421/LICENSE.txt?format=TEXT",
+        "sourceRevision": "7e55b011e16182fc349149abbd3aaf3b1db46421",
+        "sha256": "cdb520614db3ec62e667ece01e64e6afa21948fa51e85e748b1494597a7be907"
+      },
+      {
+        "family": "skia-dawn-swiftshader",
+        "file": "skia-dawn-swiftshader__LICENSE.txt",
+        "source": "https://swiftshader.googlesource.com/SwiftShader/+/9898204d91d6a60b6a08ad74fe4ac52a6913111b/LICENSE.txt?format=TEXT",
+        "sourceRevision": "9898204d91d6a60b6a08ad74fe4ac52a6913111b",
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      },
+      {
+        "family": "skia-dawn-glslang",
+        "file": "skia-dawn-glslang__LICENSE.txt",
+        "source": "https://chromium.googlesource.com/external/github.com/KhronosGroup/glslang/+/5313f0a5b1ef12450fc4b70435a1d03a4de23ddd/LICENSE.txt?format=TEXT",
+        "sourceRevision": "5313f0a5b1ef12450fc4b70435a1d03a4de23ddd",
+        "sha256": "17e70c676e1521ff3e4686f04a2053d93a7e28a33be8de7ec37ab0ff72feb677"
+      },
+      {
+        "family": "skia-dawn-spirv-headers",
+        "file": "skia-dawn-spirv-headers__LICENSE",
+        "source": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers/+/1e770e7de8373a8dd49f23416cf7ca4001d01040/LICENSE?format=TEXT",
+        "sourceRevision": "1e770e7de8373a8dd49f23416cf7ca4001d01040",
+        "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613"
+      },
+      {
+        "family": "skia-dawn-spirv-tools",
+        "file": "skia-dawn-spirv-tools__LICENSE",
+        "source": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools/+/d344926654a5bcf837479e9a7417b58a3ea19c74/LICENSE?format=TEXT",
+        "sourceRevision": "d344926654a5bcf837479e9a7417b58a3ea19c74",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "family": "skia-dawn-vulkan-headers",
+        "file": "skia-dawn-vulkan-headers__LICENSE.md",
+        "source": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Headers/+/015e25c3c91b70eb1a754d36fb14c4ba6ad9b0b9/LICENSE.md?format=TEXT",
+        "sourceRevision": "015e25c3c91b70eb1a754d36fb14c4ba6ad9b0b9",
+        "sha256": "ac24e5ea920e4318e4d02c4086ae51f53cfb03feed06c18df1019e7ada1ec7bc"
+      },
+      {
+        "family": "skia-dawn-vulkan-loader",
+        "file": "skia-dawn-vulkan-loader__LICENSE.txt",
+        "source": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Loader/+/19c64f958bc8ddc0a5ff6116c3e1cdc2f67ad80b/LICENSE.txt?format=TEXT",
+        "sourceRevision": "19c64f958bc8ddc0a5ff6116c3e1cdc2f67ad80b",
+        "sha256": "43c0a37e6a0fa7ff3c843b3ec5a4fac84b712558ddac103fbd4c1649662a9ece"
+      },
+      {
+        "family": "skia-dawn-vulkan-utility-libraries",
+        "file": "skia-dawn-vulkan-utility-libraries__LICENSE.md",
+        "source": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Utility-Libraries/+/8383c46b129c2b3a5f3833e602d946d2fcc57e39/LICENSE.md?format=TEXT",
+        "sourceRevision": "8383c46b129c2b3a5f3833e602d946d2fcc57e39",
+        "sha256": "69760673abf91cfd0280ae73739a29c078f493804d9016a122b3b189b48ad6e6"
+      },
+      {
+        "family": "skia-dawn-abseil-cpp",
+        "file": "skia-dawn-abseil-cpp__LICENSE",
+        "source": "https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp/+/d16e32215c3ab90ba57c2e904a5344d85c7353e4/LICENSE?format=TEXT",
+        "sourceRevision": "d16e32215c3ab90ba57c2e904a5344d85c7353e4",
+        "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747"
+      },
+      {
+        "family": "skia-dawn-directx-shader-compiler",
+        "file": "skia-dawn-directx-shader-compiler__LICENSE.TXT",
+        "source": "https://chromium.googlesource.com/external/github.com/microsoft/DirectXShaderCompiler/+/42da79c4df141de195b78e8a92c5d1e40f2346f5/LICENSE.TXT?format=TEXT",
+        "sourceRevision": "42da79c4df141de195b78e8a92c5d1e40f2346f5",
+        "sha256": "27a49e35d1da96eba18fba54bc882667ff0ff8c0254f16f2b6e165d605ba7df8"
+      },
+      {
+        "family": "skia-dawn-directx-headers",
+        "file": "skia-dawn-directx-headers__LICENSE",
+        "source": "https://chromium.googlesource.com/external/github.com/microsoft/DirectX-Headers/+/980971e835876dc0cde415e8f9bc646e64667bf7/LICENSE?format=TEXT",
+        "sourceRevision": "980971e835876dc0cde415e8f9bc646e64667bf7",
+        "sha256": "903df5512f7d02609fed0c780a9b704f5a3eeb6e4d84ebe42a29845c81899a3c"
+      },
+      {
+        "family": "skia-dawn-angle",
+        "file": "skia-dawn-angle__LICENSE",
+        "source": "https://chromium.googlesource.com/angle/angle/+/31b176246d7e953be4a43470b1aeaadf54889485/LICENSE?format=TEXT",
+        "sourceRevision": "31b176246d7e953be4a43470b1aeaadf54889485",
+        "sha256": "bf4da21bd20bcfb5b60b7ecc67fa864a79be049e21d6178076887f178dd6c71a"
+      }
+    ]
+  }
 }
