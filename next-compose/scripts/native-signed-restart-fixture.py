@@ -1,5 +1,6 @@
-import pathlib,sys,os,subprocess,zipfile,hashlib,shutil,time,json,sqlite3,platform,tempfile,argparse,re
+import pathlib,sys,os,subprocess,zipfile,hashlib,shutil,time,json,platform,tempfile,argparse,re
 from fixture_cleanup import capture_root, remove_owned_fixture
+from fixture_profile import verify_preserved_sqlite
 project=pathlib.Path(__file__).resolve().parents[1]
 fixtures=project/'scripts/fixtures/signed-restart'
 parser=argparse.ArgumentParser(description="Actual signed restart/rollback in a fresh temporary source copy and profile. Never uses production signing keys.")
@@ -63,8 +64,9 @@ def case(fail):
     (profile/'config/settings.json').write_text(json.dumps(synthetic))
     env={k:v for k,v in os.environ.items() if k.upper() not in {'JAVA_TOOL_OPTIONS','JDK_JAVA_OPTIONS','_JAVA_OPTIONS','CLASSPATH','DYLD_INSERT_LIBRARIES','DYLD_LIBRARY_PATH','MOOTOOL_COMPOSE_DATA_DIR'}}
     log=work/'parent.log';p=None;stage=None
-    def stop(pid,start):
-        run(jdk/'java',fixtures/'FixtureStop.java',pid,start,old/launcher)
+    def stop(pid,start,require_live=False):
+        run(jdk/'java',fixtures/'FixtureStop.java',pid,start,old/launcher,
+            'require-live' if require_live else 'cleanup')
     try:
         with log.open('wb') as out:
             p=subprocess.Popen([str(old/launcher),'--compose-profile-dir='+str(profile),'--fixture-install='+str(archive)],stdout=out,stderr=subprocess.STDOUT,env=env)
@@ -94,15 +96,13 @@ def case(fail):
             marker=json.loads((profile/'data/product.json').read_text())
             version=old_version if fail else new_version
             assert marker['appVersion']==version,marker
-            with sqlite3.connect((profile/'data/mootool-compose.sqlite').resolve().as_uri()+'?mode=ro',uri=True) as conn:
-                assert conn.execute('pragma integrity_check').fetchone()==('ok',)
-                assert json.loads(conn.execute("select state_json from tool_sessions where tool_id='p6-fixture'").fetchone()[0])['draft']=='signed restart retained'
+            verify_preserved_sqlite(profile/'data/mootool-compose.sqlite')
             assert (profile/'data/vaults/quick-note/fixture.md').read_text()=='synthetic restart note retained'
             if not fail:
                 assert (stage/'previous'/app).is_dir()
                 assert (profile/'update-state/compose-update-version-floor').read_text()==f'next-compose\n{new_version}\n'
             else: assert not (stage/'success').exists()
-            stop(pid,start)
+            stop(pid,start,require_live=True)
             print('ACTUAL Compose native signed',name,'PASS',version,'profile draft, vault, SQLite',flush=True)
     except:
         print(log.read_text(errors='replace')[-6000:])
