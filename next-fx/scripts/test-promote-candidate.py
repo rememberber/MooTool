@@ -62,6 +62,63 @@ class Promotion(unittest.TestCase):
         ref["object"]["type"]="tag"
         with patch.object(m,"api",side_effect=[[ref],{"object":{"type":"commit","sha":SHA}}]):
             m.verify_tag_target("next-fx-v1.0.0",SHA)
+    def fallback_fixture(self):
+        r=run();r["conclusion"]="failure"
+        j=[{"name":f"JavaFX checks ({label})","id":i+100,"status":"completed",
+            "conclusion":"cancelled" if label==m.ARM_LABEL else "success","steps":[] if label==m.ARM_LABEL else [{"conclusion":"success"}]}
+           for i,label in enumerate(m.evidence.PLATFORMS)]
+        arm=next(x for x in j if x["name"]==f"JavaFX checks ({m.ARM_LABEL})")
+        import hashlib
+        files=[]
+        for suffix in ("-update.zip",".dmg"):
+            data=b"arm"+suffix.encode()
+            files.append({"name":"MooTool-Next-FX-1.0.0-macos-arm64"+suffix,"bytes":len(data),
+                          "sha256":hashlib.sha256(data).hexdigest(),"sha512":hashlib.sha512(data).hexdigest()})
+        rec={"sourceRunId":42,"cancelledArmJobId":arm["id"],"acceptance":"trusted-local-ARM-not-hosted-CI",
+             "candidate":{"commit":SHA,"product":"next-fx","platform":"macos-arm64","version":"1.0.0","files":files},
+             "testRecords":{"tests":225,"failures":0,"errors":0,"skipped":1},"testSuites":103,
+             "publicPinDerSha256":"d"*64,"logSha256":{n:"e"*64 for n in m.ARM_LOGS}}
+        annotations=[{"annotation_level":level,"message":message} for level,message in m.ARM_ANNOTATIONS]
+        return r,j,arm,rec,annotations
+    def test_capacity_only_fallback(self):
+        r,j,arm,rec,a=self.fallback_fixture()
+        m.checked_run(r,{"id":3,"path":m.WORKFLOW},SHA,True)
+        with patch.object(m,"api",return_value=a):
+            self.assertEqual(m.verify_local_receipt(rec,r,j,SHA,"1.0.0"),rec["candidate"])
+        for changed in ([],a+[{"annotation_level":"failure","message":"test failed"}],a[:1]):
+            with patch.object(m,"api",return_value=changed), self.assertRaises(ValueError):
+                m.verify_local_receipt(rec,r,j,SHA,"1.0.0")
+        arm["steps"]=[{"name":"Set up job","conclusion":"success"}]
+        with patch.object(m,"api",return_value=a), self.assertRaises(ValueError):
+            m.verify_local_receipt(rec,r,j,SHA,"1.0.0")
+        arm["steps"]=[];j[0]["conclusion"]="failure"
+        with patch.object(m,"api",return_value=a), self.assertRaises(ValueError):
+            m.verify_local_receipt(rec,r,j,SHA,"1.0.0")
+    def test_local_arm_receipt_draft_bytes(self):
+        _,_,_,rec,_=self.fallback_fixture()
+        candidate=rec["candidate"]
+        assets=[{"name":f["name"],"size":f["bytes"],"digest":"sha256:"+f["sha256"],"state":"uploaded","id":100+i}
+                for i,f in enumerate(candidate["files"])]
+        draft={"id":12,"draft":True,"tag_name":"next-fx-v1.0.0","target_commitish":SHA,"prerelease":False,"assets":assets}
+        def api(resource): return [] if "matching-refs" in resource else draft
+        def download(args,stdout,**kwargs):
+            asset=next(a for a in assets if str(a["id"])==args[-1].split("/")[-1])
+            suffix=asset["name"].removeprefix("MooTool-Next-FX-1.0.0-macos-arm64")
+            stdout.write(b"arm"+suffix.encode())
+        with tempfile.TemporaryDirectory() as t, patch.object(m,"api",side_effect=api),patch.object(m.subprocess,"run",side_effect=download):
+            root=pathlib.Path(t)
+            m.download_local_arm(12,SHA,"1.0.0",candidate,root/"valid",True)
+            self.assertEqual(json.loads((root/"valid/candidate-provenance.json").read_text()),candidate)
+            draft["assets"].append({"name":m.MANIFEST})
+            with self.assertRaises(ValueError):
+                m.download_local_arm(12,SHA,"1.0.0",candidate,root/"unexpected",True)
+            draft["assets"].pop()
+            assets[0]["digest"]="sha256:"+"0"*64
+            with self.assertRaises(ValueError):
+                m.download_local_arm(12,SHA,"1.0.0",candidate,root/"metadata",True)
+            assets[0]["digest"]="sha256:"+candidate["files"][0]["sha256"]
+            with patch.object(m.subprocess,"run",side_effect=lambda args,stdout,**kwargs: stdout.write(b"tampered")), self.assertRaises(ValueError):
+                m.download_local_arm(12,SHA,"1.0.0",candidate,root/"bytes",True)
     def test_signature_actual_java(self):
         # Deliberately synthetic ephemeral fixture key, never production.
         with tempfile.TemporaryDirectory() as t:
