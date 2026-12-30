@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 # Serialize official and manual archive operations targeting the same historical Java tag.
 concurrency:
@@ -144,6 +145,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mac-apple-silicon
+          compression-level: 0
           path: |
             dist/mac-apple-silicon
           if-no-files-found: error
@@ -204,6 +206,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-x64
+          compression-level: 0
           path: |
             dist/windows-x64
           if-no-files-found: error
@@ -263,6 +266,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-x64
+          compression-level: 0
           path: |
             dist/linux-x64
           if-no-files-found: error
@@ -325,6 +329,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mac-intel
+          compression-level: 0
           path: |
             dist/mac-intel
           if-no-files-found: error
@@ -404,6 +409,20 @@ jobs:
           make_latest: false
           fail_on_unmatched_files: true
           files: release-upload/**/*
+
+      - name: Record compact CI evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/ci_release_evidence.py record --product classic --platform "all" --version "${{ needs.validate-release.outputs.version }}" --directory "release-upload" --output ci-evidence/evidence.json
+      - name: Upload compact CI evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-classic-all-attempt-${{ github.run_attempt }}
+          path: ci-evidence/evidence.json
+          if-no-files-found: error
+          retention-days: 14
 
   release-manual-assets:
     name: Append assets to existing GitHub Release
@@ -492,13 +511,23 @@ jobs:
           ref: master
           fetch-depth: 1
 
-      - name: Download packaged artifacts
+      - name: Verify exact release evidence and update Classic download links
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/ci_release_evidence.py check --product classic --platform all --version "${{ needs.validate-release.outputs.version }}" --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --inside-release-promotion --download-links download_links.json
+
+      - name: Download packaged artifacts (manual append only)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/download-artifact@v4
         with:
+          pattern: "{mac-apple-silicon,mac-intel,windows-x64,linux-x64}"
           path: release-assets
           merge-multiple: true
 
-      - name: Generate download_links.json
+      - name: Generate download_links.json (manual append only)
+        if: github.event_name == 'workflow_dispatch'
         run: |
           ARGS=(
             --assets-dir release-assets
