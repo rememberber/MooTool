@@ -41,4 +41,11 @@ class NetworkEngineTest {
    assertThatThrownBy(()->BoundedProcess.run(cmd("slow"),null,new byte[0],Duration.ofMillis(250),4096,()->false)).hasMessage("timeout");
    long start=System.nanoTime();assertThatThrownBy(()->BoundedProcess.run(cmd("slow"),null,new byte[0],Duration.ofSeconds(3),4096,()->System.nanoTime()-start>200_000_000)).hasMessage("cancelled");
  }
+ @Test void actualDnsWorkerProvidesBoundedStreamingSnapshot()throws Exception{
+  var latest=new java.util.concurrent.atomic.AtomicReference<String>("");
+  var result=NetworkEngine.execute(NetworkEngine.Kind.DNS,"localhost",()->false,latest::set);
+  org.assertj.core.api.Assertions.assertThat(latest.get()).isNotBlank();
+  org.assertj.core.api.Assertions.assertThat(result.text()).isEqualTo(latest.get());
+  org.assertj.core.api.Assertions.assertThat(result.text()).containsAnyOf("127.0.0.1","::1","0:0:0:0:0:0:0:1");
+ }
 }

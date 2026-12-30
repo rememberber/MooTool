@@ -22,7 +22,7 @@ public final class TimeView extends BorderPane {
  private List<SqliteDatabase.HistoryRow> rows=List.of();private Stage clock;private Timeline ticks;
  public TimeView(Translator t,SqliteDatabase db){
   this.t=t;this.db=db;Label title=new Label(t.t("app.nav.timeConvert"));title.getStyleClass().add("mt-section-title");
-  var zones=new ArrayList<>(ZoneId.getAvailableZoneIds());zones.add("UTC");zone.getItems().setAll(zones.stream().distinct().sorted().toList());zone.setEditable(true);zone.setValue(ZoneId.systemDefault().getId());
+  var zones=new ArrayList<>(ZoneId.getAvailableZoneIds());zones.add("UTC");zone.getItems().setAll(zones.stream().distinct().sorted().toList());zone.setEditable(true);zone.setValue(ZoneId.systemDefault().getId());zone.getEditor().setText(zone.getValue());zone.setId("time-zone");
   zone.setPrefWidth(200);mode.getItems().setAll(t.t("time.seconds"),t.t("time.millis"),t.t("time.local"));mode.getSelectionModel().select(0);
   overlap.getItems().setAll(t.t("time.choose"),t.t("time.earlier"),t.t("time.later"));overlap.getSelectionModel().select(0);
   overlap.setVisible(false);overlap.setManaged(false);mode.valueProperty().addListener((o,a,b)->{boolean local=mode.getSelectionModel().getSelectedIndex()==2;overlap.setVisible(local);overlap.setManaged(local);output.clear();});
@@ -30,7 +30,7 @@ public final class TimeView extends BorderPane {
   Button convert=new Button(t.t("time.convert"));convert.getStyleClass().add("primary");convert.setId("time-convert");convert.setOnAction(e->convert());
   Button now=new Button(t.t("time.now"));now.setOnAction(e->{try{var instant=Instant.now();switch(mode.getSelectionModel().getSelectedIndex()){
    case 0->input.setText(Long.toString(instant.getEpochSecond())); case 1->input.setText(Long.toString(instant.toEpochMilli())); default->input.setText(TimeEngine.result(instant,zoneId()).local());}convert();}catch(RuntimeException ex){status.setText(t.t("time.error.invalid"));}});
-  Button full=new Button(t.t("time.clock"));full.setOnAction(e->showClock());
+  Button full=new Button(t.t("time.clock"));full.setId("time-clock");full.setOnAction(e->showClock(true));
   Button copy=new Button(t.t("editor.menu.copy"));copy.setOnAction(e->{output.selectAll();output.copy();output.deselect();});
   Button detach=new Button(t.t("toolWindow.detach"));detach.setOnAction(e->fireEvent(new ToolActionEvent(ToolActionEvent.DETACH)));
   HBox expr=new HBox(8,input,convert);HBox.setHgrow(input,Priority.ALWAYS);
@@ -49,9 +49,11 @@ public final class TimeView extends BorderPane {
  }catch(IllegalArgumentException e){status.setText(t.t("time.error."+e.getMessage()));}}
  private void refresh(){rows=db.history().latest("timeConvert",30);history.getItems().setAll(rows.stream().map(r->r.summary()+" · "+r.input()).toList());}
  private void restore(){int i=history.getSelectionModel().getSelectedIndex();if(i<0||i>=rows.size())return;var row=rows.get(i);try{String[] m=row.extra().split("\\|",3);int x=Integer.parseInt(m[0]),o=Integer.parseInt(m[1]);if(x<0||x>2||o<0||o>2)return;ZoneId.of(m[2]);mode.getSelectionModel().select(x);overlap.getSelectionModel().select(o);zone.setValue(m[2]);input.setText(row.input());output.setText(row.output());}catch(RuntimeException ignored){}}
- private void showClock(){try{ZoneId selected=zoneId();if(clock!=null){clock.toFront();return;}clock=new Stage();if(getScene()!=null)clock.initOwner(getScene().getWindow());Label time=new Label();time.setStyle("-fx-font-size: 64px; -fx-font-weight: 600;");Label date=new Label();Label location=new Label(selected.getId());Button exit=new Button(t.t("time.exit"));exit.setOnAction(e->clock.close());VBox body=new VBox(20,time,date,location,exit);body.setAlignment(javafx.geometry.Pos.CENTER);body.getStyleClass().add("root");
+ void showClock(boolean fullscreen){try{ZoneId selected=zoneId();if(clock!=null){clock.toFront();return;}clock=new Stage();if(getScene()!=null)clock.initOwner(getScene().getWindow());Label time=new Label();time.setId("clock-time");time.setStyle("-fx-font-size: 64px; -fx-font-weight: 600;");Label date=new Label();Label location=new Label(selected.getId());Button exit=new Button(t.t("time.exit"));exit.setOnAction(e->clock.close());VBox body=new VBox(20,time,date,location,exit);body.setAlignment(javafx.geometry.Pos.CENTER);body.getStyleClass().add("root");
  Runnable render=()->{var now=ZonedDateTime.now(selected);time.setText(now.format(DateTimeFormatter.ofPattern("HH:mm:ss")));date.setText(now.toLocalDate().toString());};
- Scene scene=new Scene(body,800,500);if(getScene()!=null)scene.getStylesheets().setAll(getScene().getStylesheets());clock.setScene(scene);clock.setTitle(t.t("time.clock"));clock.setOnHidden(e->{if(ticks!=null)ticks.stop();ticks=null;clock=null;});scene.setOnKeyPressed(e->{if(e.getCode()==javafx.scene.input.KeyCode.ESCAPE&&clock!=null)clock.close();});clock.show();clock.setFullScreen(true);render.run();ticks=new Timeline(new KeyFrame(Duration.seconds(1),e->render.run()));ticks.setCycleCount(Animation.INDEFINITE);ticks.play();
+ Scene scene=new Scene(body,800,500);if(getScene()!=null)scene.getStylesheets().setAll(getScene().getStylesheets());clock.setScene(scene);clock.setTitle(t.t("time.clock"));clock.setOnHidden(e->{if(ticks!=null)ticks.stop();ticks=null;clock=null;});scene.setOnKeyPressed(e->{if(e.getCode()==javafx.scene.input.KeyCode.ESCAPE&&clock!=null)clock.close();});render.run();ticks=new Timeline(new KeyFrame(Duration.seconds(1),e->render.run()));ticks.setCycleCount(Animation.INDEFINITE);clock.setOnShown(e->{if(ticks!=null)ticks.play();});clock.show();if(fullscreen&&clock!=null)clock.setFullScreen(true);
  }catch(RuntimeException e){status.setText(t.t("time.error.invalid"));}}
+ Stage clockWindow(){return clock;}
+ boolean ticking(){return ticks!=null&&ticks.getStatus()==Animation.Status.RUNNING;}
  public void close(){if(clock!=null)clock.close();}
 }

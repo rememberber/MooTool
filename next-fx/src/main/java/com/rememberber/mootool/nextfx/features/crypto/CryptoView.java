@@ -36,7 +36,9 @@ public final class CryptoView extends BorderPane {
  private final ComboBox<RandomKind> kind=choice(RandomKind.values(),RandomKind.PASSWORD);
  private final TextField length=new TextField("24");
  private final TextArea randomOut=area("crypto-random-output",false);
- public CryptoView(Translator t,AppExecutors executors){
+ public CryptoView(Translator t,AppExecutors executors){this(t,executors,24);}
+ public CryptoView(Translator t,AppExecutors executors,int initialRandomLength){
+  length.setId("crypto-random-length");length.setText(Integer.toString(initialRandomLength));
   this.t=t;this.executors=executors;getStyleClass().add("precision-crypto");
   Label title=new Label(t.t("app.nav.crypto"));title.getStyleClass().add("mt-section-title");
   Label intro=new Label(t.t("crypto.fx.privacy"));intro.setWrapText(true);

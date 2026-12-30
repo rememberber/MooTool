@@ -25,6 +25,7 @@ class TranslationEngineTest {
  }
  @Test void invalidKeyAndCancellationNeverSend(){
   var r=new TranslationEngine.Request(TranslationEngine.Provider.GOOGLE_CLOUD,TranslationEngine.Language.EN,TranslationEngine.Language.JA,"fixture","key","",HttpEngine.Proxy.direct());
+  assertThatThrownBy(()->new TranslationEngine.Request(r.provider(),r.source(),r.target(),r.text(),"key","",r.proxy(),61)).hasMessage("timeout");
   assertThatThrownBy(()->TranslationEngine.translate(r,()->true,(req,c)->{throw new AssertionError();})).hasMessage("cancelled");
   assertThatThrownBy(()->TranslationEngine.translate(new TranslationEngine.Request(r.provider(),r.source(),r.target(),r.text(),"","",r.proxy()),()->false,(req,c)->{throw new AssertionError();})).hasMessage("key");
  }

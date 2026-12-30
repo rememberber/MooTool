@@ -50,7 +50,8 @@ public final class NetworkEngine {
             }return result.toString();
         }catch(SocketException e){throw new IllegalArgumentException("network");}
     }
-    public static Result execute(Kind kind,String input,BooleanSupplier cancelled)throws IOException{
+    public static Result execute(Kind kind,String input,BooleanSupplier cancelled)throws IOException{return execute(kind,input,cancelled,chunk->{});}
+    public static Result execute(Kind kind,String input,BooleanSupplier cancelled,java.util.function.Consumer<String> update)throws IOException{
         String host=host(input);List<String> argv;byte[] stdin=new byte[0];Charset charset=StandardCharsets.UTF_8;
         String os=System.getProperty("os.name","").toLowerCase(Locale.ROOT);
         if(kind==Kind.DNS){
@@ -62,10 +63,17 @@ public final class NetworkEngine {
             else{Path exe=find("/usr/bin/ping","/bin/ping");argv=host.contains(":")?List.of(exe.toString(),"-6","-c","4","-W","1",host):List.of(exe.toString(),"-c","4","-W","1",host);}
         }else{Path exe=find("/usr/bin/whois","/bin/whois");argv=List.of(exe.toString(),host);}
         if(kind!=Kind.DNS){try{charset=Charset.forName(System.getProperty("native.encoding","UTF-8"));}catch(Exception ignored){}}
-        var result=BoundedProcess.run(argv,null,stdin,Duration.ofSeconds(kind==Kind.WHOIS?15:10),256*1024,cancelled);
-        String text=new String(result.output(),charset).replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]","");
+        Charset decoding=charset;var preview=new ByteArrayOutputStream();
+        var result=BoundedProcess.run(argv,null,stdin,Duration.ofSeconds(kind==Kind.WHOIS?15:10),256*1024,cancelled,Map.of(),chunk->{
+            if(cancelled.getAsBoolean())return;
+            preview.writeBytes(chunk);
+            // Decode from all accumulated bytes; a split UTF-8 code point is corrected on the next chunk.
+            update.accept(sanitize(new String(preview.toByteArray(),decoding)));
+        });
+        String text=sanitize(new String(result.output(),charset));
         return new Result(text,result.exitCode(),result.truncated(),result.elapsedMillis());
     }
+    private static String sanitize(String text){return text.replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]","");}
     private static void available(Path p){if(!p.isAbsolute()||!Files.isRegularFile(p)||!Files.isExecutable(p))throw new IllegalArgumentException("unavailable");}
     private static Path find(String... paths){for(String value:paths){Path p=Path.of(value);if(Files.isRegularFile(p)&&Files.isExecutable(p))return p;}throw new IllegalArgumentException("unavailable");}
 }

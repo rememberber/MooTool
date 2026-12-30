@@ -21,6 +21,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -33,7 +34,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class SqliteDatabase implements AutoCloseable {
 
-    private static final int SCHEMA_VERSION = 4;
+    public static final int SCHEMA_VERSION = 4;
     private final AppPaths paths;
     private final BlockingQueue<WriteTask<?>> writes = new ArrayBlockingQueue<>(256);
     private final Thread writer;
@@ -114,6 +115,20 @@ public final class SqliteDatabase implements AutoCloseable {
         } catch (Exception exception) {
             throw new IllegalStateException(exception);
         }
+    }
+
+
+    /** Queued online SQLite snapshot: accepted writes ahead of this request are visible.
+     *  Caller provides a fresh private destination. Never copy a live WAL database. */
+    public CompletableFuture<Void> backupSnapshot(Path destination) {
+        return write(c -> {
+            if (!destination.isAbsolute() || Files.exists(destination, LinkOption.NOFOLLOW_LINKS))
+                throw new SQLException("Snapshot destination already exists");
+            try (var statement=c.prepareStatement("VACUUM INTO ?")) {
+                statement.setString(1,destination.toString());statement.execute();
+            }
+            return null;
+        });
     }
 
     private void migrate() throws SQLException {
@@ -367,6 +382,48 @@ public final class SqliteDatabase implements AutoCloseable {
                 }
             });
         }
+    }
+
+    public RecordManagement records(){return new RecordManagement(this);}
+    public enum RecordKind { HISTORY,FAVORITE }
+    public record RecordRef(RecordKind kind,String scope,long id,String createdAt,long characters){}
+    public record RecordDetail(String title,String input,String output,String extra){}
+    /** Local management queries default to metadata only. The exact row is fetched on explicit user action. */
+    public static final class RecordManagement {
+        private final SqliteDatabase db;
+        RecordManagement(SqliteDatabase db){this.db=db;}
+        public List<RecordRef> list(RecordKind kind,String scope){
+            requireScope(scope);String table=kind==RecordKind.HISTORY?"history_entry":"favorite_entry";
+            String column=kind==RecordKind.HISTORY?"tool_id":"kind";
+            String amount=kind==RecordKind.HISTORY?"length(summary)+length(input_text)+length(output_text)+length(extra_data)":"length(name)+length(value)";
+            return db.read(c->{var rows=new ArrayList<RecordRef>();try(var st=c.prepareStatement("SELECT id,created_at,"+amount+" FROM "+table+" WHERE "+column+"=? ORDER BY id DESC LIMIT 200")){
+                st.setString(1,scope);try(var rs=st.executeQuery()){while(rs.next())rows.add(new RecordRef(kind,scope,rs.getLong(1),rs.getString(2),rs.getLong(3)));}}
+                return List.copyOf(rows);});
+        }
+        public RecordDetail detail(RecordRef ref){
+            requireScope(ref.scope());boolean history=ref.kind()==RecordKind.HISTORY;
+            String columns=history?"substr(summary,1,256001),substr(input_text,1,256001),substr(output_text,1,256001),substr(extra_data,1,256001)":"substr(name,1,256001),substr(value,1,256001),'',''";
+            return db.read(c->{try(var st=c.prepareStatement("SELECT "+columns+" FROM "+(history?"history_entry WHERE tool_id":"favorite_entry WHERE kind")+"=? AND id=? AND created_at=?")){
+                st.setString(1,ref.scope());st.setLong(2,ref.id());st.setString(3,ref.createdAt());try(var rs=st.executeQuery()){
+                    if(!rs.next())return null;return new RecordDetail(bounded(rs.getString(1)),bounded(rs.getString(2)),bounded(rs.getString(3)),bounded(rs.getString(4)));
+                }}
+            });
+        }
+        /** Only the exact reviewed row identities are removed, never future entries in that scope. */
+        public int deleteReviewed(List<RecordRef> reviewed){
+            if(reviewed.isEmpty()||reviewed.size()>200)throw new IllegalArgumentException("records");
+            List<RecordRef> snapshot=List.copyOf(reviewed);var first=snapshot.getFirst();requireScope(first.scope());
+            if(snapshot.stream().anyMatch(r->r.kind()!=first.kind()||!r.scope().equals(first.scope()))||new HashSet<>(snapshot).size()!=snapshot.size())throw new IllegalArgumentException("scope");
+            try{return db.write(c->{
+                boolean auto=c.getAutoCommit();c.setAutoCommit(false);
+                try(var st=c.prepareStatement("DELETE FROM "+(first.kind()==RecordKind.HISTORY?"history_entry WHERE tool_id":"favorite_entry WHERE kind")+"=? AND id=? AND created_at=?")){
+                    int count=0;for(var r:snapshot){st.setString(1,r.scope());st.setLong(2,r.id());st.setString(3,r.createdAt());count+=st.executeUpdate();}
+                    c.commit();return count;
+                }catch(SQLException|RuntimeException e){c.rollback();throw e;}finally{c.setAutoCommit(auto);}
+            }).get();}catch(Exception e){throw new IllegalStateException("record deletion",e);}
+        }
+        private static void requireScope(String s){if(s==null||!s.matches("[A-Za-z0-9_-]{1,80}"))throw new IllegalArgumentException("scope");}
+        private static String bounded(String s){if(s==null)return "";return s.length()<=256000?s:s.substring(0,256000)+"\n[preview limited]";}
     }
 
     public static final class HistoryStore {

@@ -19,4 +19,15 @@ import static org.assertj.core.api.Assertions.*;
    input.setText("not-a-time");assertThat(((TextArea)v.lookup("#time-output")).getText()).isEmpty();
   }});
  }
+ @Test void clockWindowTicksOnlyWhileShownAndLeavesOriginalWindowUnchanged()throws Exception{
+  var app=new java.util.concurrent.atomic.AtomicReference<AppServices>();var view=new java.util.concurrent.atomic.AtomicReference<TimeView>();var owner=new java.util.concurrent.atomic.AtomicReference<javafx.stage.Stage>();var initial=new java.util.concurrent.atomic.AtomicReference<String>();
+  try{
+   FxSupport.run(()->{var id=ProductIdentity.load(ProductIdentity.Profile.DEV);var svc=new AppServices(id,AppPaths.isolated(id,profile));app.set(svc);var v=(TimeView)svc.session(ToolId.TIME_CONVERT).view();view.set(v);var stage=new javafx.stage.Stage();owner.set(stage);stage.setScene(new Scene(v,860,620));stage.setWidth(860);stage.setHeight(620);v.applyCss();v.layout();
+    v.showClock(false);assertThat(v.clockWindow().isShowing()).isTrue();assertThat(v.ticking()).isTrue();initial.set(((Label)v.clockWindow().getScene().lookup("#clock-time")).getText());
+   });
+   var changed=new java.util.concurrent.atomic.AtomicBoolean();for(int i=0;i<150&&!changed.get();i++){FxSupport.run(()->changed.set(!initial.get().equals(((Label)view.get().clockWindow().getScene().lookup("#clock-time")).getText())));if(!changed.get())Thread.sleep(20);}
+   assertThat(changed.get()).isTrue();
+   FxSupport.run(()->{var v=view.get();v.clockWindow().close();assertThat(v.clockWindow()).isNull();assertThat(v.ticking()).isFalse();assertThat(owner.get().getWidth()).isEqualTo(860);assertThat(owner.get().isFullScreen()).isFalse();});
+  }finally{if(app.get()!=null)FxSupport.run(()->{if(view.get()!=null)view.get().close();if(owner.get()!=null)owner.get().close();app.get().close();});}
+ }
 }

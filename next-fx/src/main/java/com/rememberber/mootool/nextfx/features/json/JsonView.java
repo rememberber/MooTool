@@ -65,6 +65,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class JsonView extends BorderPane implements AutoCloseable {
+ private java.util.function.Supplier<String> exportDirectory=()->"";
+ public JsonView withExportDirectory(java.util.function.Supplier<String> value){exportDirectory=java.util.Objects.requireNonNull(value);return this;}
+
 
     static final String SAMPLE = """
             {
@@ -441,7 +444,7 @@ public final class JsonView extends BorderPane implements AutoCloseable {
         }catch(Exception ex){Platform.runLater(()->notice.setText(translator.t("diff.fileError")));}});
     }
     private void chooseExport(String payload){
-        FileChooser chooser=new FileChooser();chooser.setTitle(translator.t("json.convert.export"));var selected=chooser.showSaveDialog(getScene()==null?null:getScene().getWindow());if(selected==null)return;
+        FileChooser chooser=new FileChooser();chooser.setTitle(translator.t("json.convert.export"));com.rememberber.mootool.nextfx.ui.shell.ExportLocation.apply(chooser,exportDirectory);var selected=chooser.showSaveDialog(getScene()==null?null:getScene().getWindow());if(selected==null)return;
         executors.io().submit(()->{try{Files.writeString(selected.toPath(),payload,StandardCharsets.UTF_8,StandardOpenOption.CREATE_NEW);Platform.runLater(()->notice.setText(translator.t("format.saved")));}catch(Exception ex){Platform.runLater(()->notice.setText(translator.t("format.saveError")));}});
     }
 

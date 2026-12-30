@@ -5,8 +5,8 @@ import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.io.IOException;
 /** Actual directory identity even on Windows where a fast NIO fileKey may be null. */
-record DirectoryIdentity(Path real,Object key){
- static DirectoryIdentity read(Path root)throws IOException{
+public record DirectoryIdentity(Path real,Object key){
+ public static DirectoryIdentity read(Path root)throws IOException{
   var attrs=Files.readAttributes(root,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
   if(!attrs.isDirectory()||attrs.isSymbolicLink())throw new IllegalArgumentException("directory");
   Object key=Platform.isWindows()?win(root.toAbsolutePath().normalize()):attrs.fileKey();

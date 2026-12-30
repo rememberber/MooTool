@@ -1,7 +1,9 @@
 package com.rememberber.mootool.nextfx.features.pdf;
 import com.rememberber.mootool.nextfx.application.AppExecutors;
+import com.rememberber.mootool.nextfx.infrastructure.OperationHistory.Operation;
 import com.rememberber.mootool.nextfx.domain.pdf.*;
 import com.rememberber.mootool.nextfx.infrastructure.AppPaths;
+import com.rememberber.mootool.nextfx.infrastructure.ToolDefaults;
 import com.rememberber.mootool.nextfx.ui.i18n.Translator;
 import com.rememberber.mootool.nextfx.ui.shell.ToolActionEvent;
 import javafx.application.Platform;
@@ -20,6 +22,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Native local PDF workbench. Expensive parsing always runs in a private bounded JVM. */
 public final class PdfView extends BorderPane {
+ private java.util.function.Supplier<String> exportDirectory=()->"";
+ public PdfView withExportDirectory(java.util.function.Supplier<String> value){exportDirectory=java.util.Objects.requireNonNull(value);return this;}
+
+ private com.rememberber.mootool.nextfx.infrastructure.OperationHistory history=com.rememberber.mootool.nextfx.infrastructure.OperationHistory.disabled();
+ public PdfView withOperationHistory(com.rememberber.mootool.nextfx.infrastructure.OperationHistory value){history=java.util.Objects.requireNonNull(value);return this;}
  private final Translator t;private final AppExecutors ex;private final Path scratch;
  private final BooleanProperty busy=new SimpleBooleanProperty(false);
  private final AtomicBoolean cancel=new AtomicBoolean(),closed=new AtomicBoolean();
@@ -30,12 +37,13 @@ public final class PdfView extends BorderPane {
   final Path path;final StringProperty range=new SimpleStringProperty(""),status=new SimpleStringProperty(""),before=new SimpleStringProperty(""),after=new SimpleStringProperty("");
   Row(Path path){this.path=path;}
  }
- public PdfView(Translator t,AppExecutors ex,AppPaths paths){
+ public PdfView(Translator t,AppExecutors ex,AppPaths paths){this(t,ex,paths,ToolDefaults.defaults());}
+ public PdfView(Translator t,AppExecutors ex,AppPaths paths,ToolDefaults defaults){
   this.t=t;this.ex=ex;this.scratch=paths.stateRoot().resolve("pdf-workers");getStyleClass().add("precision-p4");
   var title=new Label(t.t("app.nav.pdf"));title.getStyleClass().add("mt-section-title");
   var detach=new Button(t.t("toolWindow.detach"));detach.setOnAction(e->fireEvent(new ToolActionEvent(ToolActionEvent.DETACH)));
   var header=new FlowPane(8,8,title,detach);header.setPadding(new Insets(12));setTop(header);
-  split=new Panel(PdfWorker.Operation.SPLIT);merge=new Panel(PdfWorker.Operation.MERGE);compress=new Panel(PdfWorker.Operation.COMPRESS);
+  split=new Panel(PdfWorker.Operation.SPLIT);merge=new Panel(PdfWorker.Operation.MERGE);compress=new Panel(PdfWorker.Operation.COMPRESS);compress.dpi.setText(Integer.toString(defaults.tools().pdfDpi()));compress.quality.setText(Integer.toString(defaults.tools().pdfQuality()));
   tabs.setId("pdf-tabs");tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
   tabs.getTabs().addAll(split.tab(),merge.tab(),compress.tab());setCenter(tabs);
  }
@@ -81,8 +89,8 @@ public final class PdfView extends BorderPane {
   private void move(int direction){int i=table.getSelectionModel().getSelectedIndex(),n=i+direction;if(i<0||n<0||n>=table.getItems().size())return;var row=table.getItems().remove(i);table.getItems().add(n,row);table.getSelectionModel().select(n);}
   void destination(Path path){destination=path;location.setText(path.getFileName().toString());}
   private void choose(){
-   if(operation==PdfWorker.Operation.MERGE){var chooser=new FileChooser();chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PDF","*.pdf"));chooser.setInitialFileName("merged.pdf");var file=chooser.showSaveDialog(getScene()==null?null:getScene().getWindow());if(file!=null)destination(file.toPath());}
-   else{var chooser=new DirectoryChooser();var dir=chooser.showDialog(getScene()==null?null:getScene().getWindow());if(dir!=null)destination(dir.toPath());}
+   if(operation==PdfWorker.Operation.MERGE){var chooser=new FileChooser();chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PDF","*.pdf"));chooser.setInitialFileName("merged.pdf");com.rememberber.mootool.nextfx.ui.shell.ExportLocation.apply(chooser,exportDirectory);var file=chooser.showSaveDialog(getScene()==null?null:getScene().getWindow());if(file!=null)destination(file.toPath());}
+   else{var chooser=new DirectoryChooser();com.rememberber.mootool.nextfx.ui.shell.ExportLocation.apply(chooser,exportDirectory);var dir=chooser.showDialog(getScene()==null?null:getScene().getWindow());if(dir!=null)destination(dir.toPath());}
   }
   private void run(){
    if(busy.get()||table.getItems().isEmpty()||destination==null){status.setText(t.t("pdfx.select"));return;}
@@ -107,7 +115,7 @@ public final class PdfView extends BorderPane {
      try{var request=new PdfWorker.Request(operation,List.of(ranges.get(i)),splitMode,customRange,settings);var result=PdfWorkerClient.execute(List.of(row.path),request,output,scratch,cancel::get);report(row,result);completed++;}
      catch(Exception e){failed++;fail(row,e);}
     }
-    int done=completed,errors=failed;
+    int done=completed,errors=failed;history.record(Operation.valueOf("PDF_"+operation.name()),done,errors,Math.max(0,(operation==PdfWorker.Operation.MERGE?1:selected.size())-done-errors));
     Platform.runLater(()->{if(closed.get())return;busy.set(false);status.setText((cancel.get()?t.t("pdfx.cancelled"):t.t("pdfx.finished"))+" · "+done+" "+t.t("pdfx.completed")+" / "+errors+" "+t.t("pdfx.failed"));});
    });
   }

@@ -30,6 +30,7 @@ public final class AppServices implements AutoCloseable {
     private final AppExecutors executors;
     private final SqliteDatabase database;
     private final SettingsStore settings;
+    private com.rememberber.mootool.nextfx.infrastructure.OperationHistory operationHistory(){return new com.rememberber.mootool.nextfx.infrastructure.OperationHistory(database,()->settings.workspace().metadataHistory());}
     private final Translator translator;
     private final Map<ToolId, ToolSession> sessions = new EnumMap<>(ToolId.class);
     private ThemeSnapshot theme;
@@ -106,29 +107,29 @@ public final class AppServices implements AutoCloseable {
     private Node createView(ToolId toolId, ToolSession session) {
         return switch (toolId) {
             case MOOTOOL -> new HomeView(identity, translator);
-            case QUICK_NOTE -> {QuickNoteView view=new QuickNoteView(translator,executors,database,paths);view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
-            case JSON -> {JsonView view=new JsonView(translator,executors,database,paths,session);view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
+            case QUICK_NOTE -> {QuickNoteView view=new QuickNoteView(translator,executors,database,paths).withExportDirectory(()->settings.toolDefaults().presentation().exportDirectory());view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
+            case JSON -> {JsonView view=new JsonView(translator,executors,database,paths,session).withExportDirectory(()->settings.toolDefaults().presentation().exportDirectory());view.applyEditorSettings(settings.current().fontSize(),settings.current().wrapEditors(),false);yield view;}
             case TEXT_DIFF -> new TextDiffView(translator,executors,database);
-            case REFORMAT -> new SourceFormatterView(translator,executors,database);
-            case VARIABLES -> new com.rememberber.mootool.nextfx.features.variables.EnvView(translator,executors,paths);
-            case TRANSLATION -> new com.rememberber.mootool.nextfx.features.translation.TranslationView(translator,executors,database);
-            case JAVA -> new com.rememberber.mootool.nextfx.features.code.CodeView(translator,executors,paths);
-            case HOST -> new com.rememberber.mootool.nextfx.features.hosts.HostsView(translator,executors,database,paths);
+            case REFORMAT -> new SourceFormatterView(translator,executors,database,settings.toolDefaults().presentation()).withExportDirectory(()->settings.toolDefaults().presentation().exportDirectory());
+            case VARIABLES -> new com.rememberber.mootool.nextfx.features.variables.EnvView(translator,executors,paths).withOperationHistory(operationHistory());
+            case TRANSLATION -> new com.rememberber.mootool.nextfx.features.translation.TranslationView(translator,executors,database,settings.toolDefaults());
+            case JAVA -> new com.rememberber.mootool.nextfx.features.code.CodeView(translator,executors,paths,settings.toolDefaults()).withOperationHistory(operationHistory());
+            case HOST -> new com.rememberber.mootool.nextfx.features.hosts.HostsView(translator,executors,database,paths).withOperationHistory(operationHistory());
             case PROTOBUF -> new com.rememberber.mootool.nextfx.features.protobuf.ProtoView(translator,executors,database);
-            case HTTP -> new com.rememberber.mootool.nextfx.features.http.HttpView(translator,executors,database);
-            case NET -> new com.rememberber.mootool.nextfx.features.network.NetworkView(translator,executors);
-            case UA_PARSE -> new com.rememberber.mootool.nextfx.features.ua.UaView(translator);
-            case YML_PROPERTIES -> new com.rememberber.mootool.nextfx.features.config.ConfigView(translator,executors);
-            case CRYPTO -> new com.rememberber.mootool.nextfx.features.crypto.CryptoView(translator,executors);
+            case HTTP -> new com.rememberber.mootool.nextfx.features.http.HttpView(translator,executors,database,settings.toolDefaults());
+            case NET -> new com.rememberber.mootool.nextfx.features.network.NetworkView(translator,executors).withOperationHistory(operationHistory());
+            case UA_PARSE -> new com.rememberber.mootool.nextfx.features.ua.UaView(translator,executors,database);
+            case YML_PROPERTIES -> new com.rememberber.mootool.nextfx.features.config.ConfigView(translator,executors,database);
+            case CRYPTO -> new com.rememberber.mootool.nextfx.features.crypto.CryptoView(translator,executors,settings.toolDefaults().extended().randomLength());
             case ENCODE -> new EncodeView(translator, executors, database);
             case CRON -> new com.rememberber.mootool.nextfx.features.cron.CronView(translator,executors,database);
             case TIME_CONVERT -> new com.rememberber.mootool.nextfx.features.time.TimeView(translator,database);
             case COLOR_BOARD -> new com.rememberber.mootool.nextfx.features.color.ColorView(translator,database,executors);
-            case IMAGE -> new com.rememberber.mootool.nextfx.features.image.ImageAssistantView(translator,executors,paths);
-            case PDF -> new com.rememberber.mootool.nextfx.features.pdf.PdfView(translator,executors,paths);
+            case IMAGE -> new com.rememberber.mootool.nextfx.features.image.ImageAssistantView(translator,executors,paths,settings.toolDefaults()).withExportDirectory(()->settings.toolDefaults().presentation().exportDirectory()).withOperationHistory(operationHistory());
+            case PDF -> new com.rememberber.mootool.nextfx.features.pdf.PdfView(translator,executors,paths,settings.toolDefaults()).withExportDirectory(()->settings.toolDefaults().presentation().exportDirectory()).withOperationHistory(operationHistory());
             case HARDWARE -> new com.rememberber.mootool.nextfx.features.hardware.HardwareView(translator,executors);
             case MESSAGE_BOARD -> new com.rememberber.mootool.nextfx.features.board.BoardView(translator,executors,database);
-            case QR_CODE -> new com.rememberber.mootool.nextfx.features.qrcode.QrView(translator,executors,database);
+            case QR_CODE -> new com.rememberber.mootool.nextfx.features.qrcode.QrView(translator,executors,database,settings::toolDefaults).withExportDirectory(()->settings.toolDefaults().presentation().exportDirectory());
             case CALCULATOR -> new com.rememberber.mootool.nextfx.features.calculator.CalculatorView(translator,executors,database);
             case REGEX -> new RegexView(translator, executors, database);
             default -> new PlaceholderView(ToolRegistry.require(toolId), translator);
@@ -178,6 +179,7 @@ public final class AppServices implements AutoCloseable {
         ToolSession http=sessions.get(ToolId.HTTP);if(http!=null&&http.loaded()&&http.view() instanceof com.rememberber.mootool.nextfx.features.http.HttpView view)view.close();
         ToolSession net=sessions.get(ToolId.NET);if(net!=null&&net.loaded()&&net.view() instanceof com.rememberber.mootool.nextfx.features.network.NetworkView view)view.close();
         ToolSession crypto=sessions.get(ToolId.CRYPTO);if(crypto!=null&&crypto.loaded()&&crypto.view() instanceof com.rememberber.mootool.nextfx.features.crypto.CryptoView view)view.close();
+        ToolSession ua=sessions.get(ToolId.UA_PARSE);if(ua!=null&&ua.loaded()&&ua.view() instanceof com.rememberber.mootool.nextfx.features.ua.UaView view)view.close();
         ToolSession cfg=sessions.get(ToolId.YML_PROPERTIES);if(cfg!=null&&cfg.loaded()&&cfg.view() instanceof com.rememberber.mootool.nextfx.features.config.ConfigView view)view.close();
         ToolSession calc=sessions.get(ToolId.CALCULATOR);if(calc!=null&&calc.loaded()&&calc.view() instanceof com.rememberber.mootool.nextfx.features.calculator.CalculatorView view)view.close();
         ToolSession time=sessions.get(ToolId.TIME_CONVERT);if(time!=null&&time.loaded()&&time.view() instanceof com.rememberber.mootool.nextfx.features.time.TimeView view)view.close();

@@ -54,12 +54,14 @@ jobs:
           ./scripts/package.sh --type app-image --reuse-built
           python3 scripts/smoke-app-image.py 'dist/MooTool Next FX.app'
           python3 scripts/smoke-p5-workers.py 'dist/MooTool Next FX.app' | tee target/packaged-p5-workers.txt
+          python3 scripts/smoke-p6-backup.py 'dist/MooTool Next FX.app' | tee target/packaged-p6-backup.txt
       - name: Verify self-contained Linux app-image and isolated startup
         if: runner.os == 'Linux'
         run: |
           ./scripts/package.sh --type app-image --reuse-built
           xvfb-run -a python3 scripts/smoke-app-image.py 'dist/MooTool Next FX'
           python3 scripts/smoke-p5-workers.py 'dist/MooTool Next FX' | tee target/packaged-p5-workers.txt
+          xvfb-run -a python3 scripts/smoke-p6-backup.py 'dist/MooTool Next FX' | tee target/packaged-p6-backup.txt
       - name: Runtime dependency bytes and build provenance
         shell: bash
         run: |
@@ -77,4 +79,5 @@ jobs:
             next-fx/target/source-commit.txt
             next-fx/target/runtime-java.txt
             next-fx/target/packaged-p5-workers.txt
+            next-fx/target/packaged-p6-backup.txt
           if-no-files-found: warn

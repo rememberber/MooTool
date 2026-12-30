@@ -37,4 +37,20 @@ class SettingsStoreTest {
         assertThat(Files.exists(paths.settingsFile())).isTrue();
         assertThat(paths.settingsFile().toString()).startsWith(temp.toAbsolutePath().toString());
     }
+    @Test
+    void toolDefaultsPersistAcrossAppearanceChangeAndRejectForeignConfiguration()throws Exception{
+        var identity=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(identity,temp);
+        var store=new SettingsStore(paths);store.load();
+        var n=new ToolDefaults.Network(19,"HTTP","127.0.0.1",8081,true,true);
+        var r=new ToolDefaults.Runtime(temp.resolve("fixture-java").toString(),"","","",18);
+        var tools=new ToolDefaults.Tools(384,"H",true,"MICROSOFT_AZURE",180,65,70,60);
+        var shortcuts=new ToolDefaults.Shortcuts("P","SEMICOLON","G");
+        var desired=new ToolDefaults(n,r,tools,shortcuts);store.saveToolDefaults(desired);
+        var workspace=new SettingsStore.WorkspacePreferences(SettingsStore.CloseBehavior.MINIMIZE,SettingsStore.LaunchMode.MAXIMIZED,true);store.saveWorkspace(workspace);
+        store.save(store.current().withTheme(SettingsStore.ThemePreference.DARK));
+        var reloaded=new SettingsStore(paths);reloaded.load();assertThat(reloaded.toolDefaults()).isEqualTo(desired);assertThat(reloaded.workspace()).isEqualTo(workspace);
+        assertThat(reloaded.current().theme()).isEqualTo(SettingsStore.ThemePreference.DARK);
+        var foreign="{\"productId\":\"next-electron\"}";Files.writeString(paths.settingsFile(),foreign);
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->new SettingsStore(paths).load()).hasMessage("Foreign settings product");assertThat(Files.readString(paths.settingsFile())).isEqualTo(foreign);
+    }
 }

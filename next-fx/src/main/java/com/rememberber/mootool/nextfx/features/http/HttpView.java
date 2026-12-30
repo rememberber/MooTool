@@ -2,6 +2,7 @@ package com.rememberber.mootool.nextfx.features.http;
 import com.rememberber.mootool.nextfx.domain.http.HttpEngine;
 import com.rememberber.mootool.nextfx.domain.http.CurlText;
 import com.rememberber.mootool.nextfx.infrastructure.SqliteDatabase;
+import com.rememberber.mootool.nextfx.infrastructure.ToolDefaults;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rememberber.mootool.nextfx.domain.http.HttpEngine.*;
 import com.rememberber.mootool.nextfx.application.AppExecutors;
@@ -32,13 +33,15 @@ public final class HttpView extends BorderPane {
  private final Label status=new Label();private final Button cancel=new Button(),export=new Button();private Response response;
  private final RowTable params,headers,cookies;
  public HttpView(Translator t,AppExecutors ex,SqliteDatabase db){this(t,ex,db,null,null,null,null);}
- HttpView(Translator t,AppExecutors ex,SqliteDatabase db,Predicate<String> approval,Supplier<Optional<String>> templateName,BiFunction<String,Boolean,Optional<String>> curlInput,Supplier<Path> exportDestination){
+ public HttpView(Translator t,AppExecutors ex,SqliteDatabase db,ToolDefaults defaults){this(t,ex,db,null,null,null,null,defaults);}
+ HttpView(Translator t,AppExecutors ex,SqliteDatabase db,Predicate<String> approval,Supplier<Optional<String>> templateName,BiFunction<String,Boolean,Optional<String>> curlInput,Supplier<Path> exportDestination){this(t,ex,db,approval,templateName,curlInput,exportDestination,ToolDefaults.defaults());}
+ private HttpView(Translator t,AppExecutors ex,SqliteDatabase db,Predicate<String> approval,Supplier<Optional<String>> templateName,BiFunction<String,Boolean,Optional<String>> curlInput,Supplier<Path> exportDestination,ToolDefaults defaults){
   this.t=t;this.ex=ex;this.db=db;this.approve=approval==null?this::confirm:approval;this.templateName=templateName==null?this::askTemplateName:templateName;this.curlInput=curlInput==null?this::curlDialog:curlInput;this.exportDestination=exportDestination==null?this::chooseExport:exportDestination;getStyleClass().add("precision-http");params=new RowTable();headers=new RowTable();cookies=new RowTable();params.table.setId("http-params-table");headers.table.setId("http-headers-table");cookies.table.setId("http-cookies-table");
   method.getItems().setAll(Method.values());method.setValue(Method.GET);method.setId("http-method");
-  url.setPromptText("https://example.com");url.setId("http-url");limit(url,8192);limit(timeout,3);timeout.setPrefColumnCount(4);
+  url.setPromptText("https://example.com");url.setId("http-url");limit(url,8192);limit(timeout,3);timeout.setId("http-timeout");timeout.setText(Integer.toString(defaults.network().httpTimeout()));timeout.setPrefColumnCount(4);
   mime.getItems().setAll("application/json","text/plain","application/xml","text/xml","text/html","application/javascript");mime.setValue("application/json");
   body.setId("http-body");limit(body,HttpEngine.MAX_BODY);body.getStyleClass().add("mt-code-area");body.setWrapText(true);
-  redirects.setText(t.t("httpfx.redirects"));proxy.getItems().setAll(ProxyMode.values());proxy.setValue(ProxyMode.DIRECT);
+  redirects.setText(t.t("httpfx.redirects"));proxy.getItems().setAll(ProxyMode.values());proxy.setValue(defaults.network().mode());redirects.setSelected(defaults.network().followSameOrigin());proxyHost.setText(defaults.network().proxyHost());proxyPort.setText(Integer.toString(defaults.network().proxyPort()));
   proxyHost.setPromptText(t.t("httpfx.proxyHost"));proxyPort.setPrefColumnCount(5);proxyUser.setPromptText(t.t("httpfx.proxyUser"));proxyPassword.setPromptText(t.t("httpfx.proxyPassword"));
   limit(proxyHost,253);limit(proxyPort,5);limit(proxyUser,256);limit(proxyPassword,1024);
   for(var n:List.of(proxyHost,proxyPort,proxyUser,proxyPassword))n.disableProperty().bind(proxy.valueProperty().isNotEqualTo(ProxyMode.HTTP));

@@ -1,6 +1,7 @@
 package com.rememberber.mootool.nextfx.features.hosts;
 import com.rememberber.mootool.nextfx.domain.hosts.HostsEngine;
 import com.rememberber.mootool.nextfx.application.AppExecutors;
+import com.rememberber.mootool.nextfx.infrastructure.OperationHistory.Operation;
 import com.rememberber.mootool.nextfx.infrastructure.*;
 import com.rememberber.mootool.nextfx.ui.i18n.Translator;
 import com.rememberber.mootool.nextfx.ui.shell.ToolActionEvent;
@@ -15,6 +16,8 @@ import java.util.concurrent.*;
 import java.util.function.Supplier;
 
 public final class HostsView extends BorderPane {
+ private com.rememberber.mootool.nextfx.infrastructure.OperationHistory history=com.rememberber.mootool.nextfx.infrastructure.OperationHistory.disabled();
+ public HostsView withOperationHistory(com.rememberber.mootool.nextfx.infrastructure.OperationHistory value){history=java.util.Objects.requireNonNull(value);return this;}
  private static final String KIND="hosts-profile";
  private final Translator t;private final AppExecutors ex;private final SqliteDatabase db;private final Path backupDir;private final Supplier<Path> target;
  private final TextArea original=new TextArea(),editor=new TextArea();private final TextField name=new TextField(),search=new TextField(),replace=new TextField();
@@ -56,10 +59,10 @@ public final class HostsView extends BorderPane {
   var request=plan;if(request==null)return;
   if(!confirm(t.t("hostsfx.apply"),t.t("hostsfx.warning")+"\n"+request.baseline().path()+"\n"+request.beforeSha()+"\n→ "+request.afterSha()))return;
   busy=true;confirm.setDisable(true);editor.setDisable(true);profiles.setDisable(true);status.setText(t.t("hostsfx.applying"));
-  ex.io().execute(()->{try{
-   var applied=HostsEngine.apply(request,backupDir);var fresh=HostsEngine.read(request.baseline().path());
+  ex.io().execute(()->{boolean written=false;try{
+   var applied=HostsEngine.apply(request,backupDir);written=true;history.record(Operation.HOSTS_APPLY,1,0,0);var fresh=HostsEngine.read(request.baseline().path());
    Platform.runLater(()->{if(closed)return;busy=false;editor.setDisable(false);profiles.setDisable(false);baseline=fresh;original.setText(fresh.text());editor.setText(fresh.text());invalidate();status.setText(t.t("hostsfx.applied")+" · "+applied.backup());});
-  }catch(Exception e){Platform.runLater(()->{if(closed)return;busy=false;editor.setDisable(false);profiles.setDisable(false);failure(e);});}});
+  }catch(Exception e){if(!written)history.record(Operation.HOSTS_APPLY,0,1,0);Platform.runLater(()->{if(closed)return;busy=false;editor.setDisable(false);profiles.setDisable(false);failure(e);});}});
  }
  private void save(){try{String title=name.getText().trim();if(title.isEmpty())throw new IllegalArgumentException("name");String text=editor.getText();HostsEngine.validate(text);if(!confirm(t.t("hostsfx.save"),t.t("hostsfx.saveWarning")))return;var row=profiles.getSelectionModel().getSelectedItem();if(row!=null)db.favorites().update(row.id(),KIND,title,text);else db.favorites().save(KIND,title,text);reload();status.setText(t.t("hostsfx.saved"));}catch(Exception e){failure(e);}}
  private File choose(boolean save,File initial){FileChooser chooser=new FileChooser();chooser.setTitle(t.t(save?"hostsfx.export":"hostsfx.import"));if(initial!=null&&initial.isDirectory())chooser.setInitialDirectory(initial);return save?chooser.showSaveDialog(getScene()==null?null:getScene().getWindow()):chooser.showOpenDialog(getScene()==null?null:getScene().getWindow());}

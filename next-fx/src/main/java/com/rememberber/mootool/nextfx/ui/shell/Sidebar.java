@@ -41,6 +41,7 @@ public final class Sidebar extends BorderPane {
     private SettingsStore.Settings layout = SettingsStore.Settings.defaults();
     private List<ToolId> recent = List.of();
     private boolean narrow;
+    private java.util.Set<String> hiddenTools=java.util.Set.of();
 
     public Sidebar(
             ProductIdentity identity,
@@ -57,6 +58,7 @@ public final class Sidebar extends BorderPane {
         this.onSettings = onSettings;
         this.onGallery = onGallery;
         getStyleClass().add("mt-sidebar");
+        search.setId("precision-sidebar-search");
         search.setPromptText(translator.t("app.search.placeholder"));
         search.getStyleClass().add("mt-search");
         search.textProperty().addListener((obs, old, value) -> rebuild());
@@ -96,6 +98,7 @@ public final class Sidebar extends BorderPane {
         rebuild();
     }
 
+    public void setHiddenTools(java.util.Set<String> ids){hiddenTools=java.util.Set.copyOf(ids);rebuild();}
     public void setNarrow(boolean narrow) {
         if (this.narrow != narrow) { this.narrow = narrow; applyLayout(layout, recent); }
     }
@@ -149,21 +152,24 @@ public final class Sidebar extends BorderPane {
             return;
         }
         items.getChildren().add(item(ToolRegistry.require(ToolId.MOOTOOL)));
-        if (layout.showRecent() && !recent.isEmpty()) {
+        if (layout.showRecent() && recent.stream().anyMatch(id->!hiddenTools.contains(id.id()))) {
             addSeparator();
             if (!hideTitles()) {
                 items.getChildren().add(heading(translator.t("app.nav.recent")));
             }
             for (ToolId id : recent) {
+                if(hiddenTools.contains(id.id()))continue;
                 items.getChildren().add(item(ToolRegistry.require(id)));
             }
         }
         for (ToolGroupId groupId : ToolRegistry.GROUP_ORDER) {
+            var visible=ToolRegistry.inGroup(groupId).stream().filter(d->!hiddenTools.contains(d.id().id())).toList();
+            if(visible.isEmpty())continue;
             addSeparator();
             if (!hideTitles()) {
                 items.getChildren().add(heading(translator.t("app.group." + groupId.id())));
             }
-            for (ToolDefinition definition : ToolRegistry.inGroup(groupId)) {
+            for (ToolDefinition definition : visible) {
                 items.getChildren().add(item(definition));
             }
         }

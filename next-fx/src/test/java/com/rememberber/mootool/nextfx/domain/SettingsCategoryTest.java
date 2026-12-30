@@ -23,6 +23,6 @@ class SettingsCategoryTest {
                 SettingsCategory.SHORTCUTS,
                 SettingsCategory.ABOUT
         );
-        assertThat(Arrays.stream(SettingsCategory.values()).filter(SettingsCategory::hasWorkingControls).count()).isEqualTo(6);
+        assertThat(Arrays.stream(SettingsCategory.values()).filter(SettingsCategory::hasWorkingControls).count()).isEqualTo(11);
     }
 }

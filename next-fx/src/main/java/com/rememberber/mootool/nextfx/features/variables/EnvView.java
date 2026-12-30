@@ -2,6 +2,7 @@ package com.rememberber.mootool.nextfx.features.variables;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rememberber.mootool.nextfx.application.AppExecutors;
+import com.rememberber.mootool.nextfx.infrastructure.OperationHistory.Operation;
 import com.rememberber.mootool.nextfx.domain.variables.EnvProfileEngine;
 import com.rememberber.mootool.nextfx.domain.variables.WindowsEnvRegistry;
 import com.rememberber.mootool.nextfx.infrastructure.AppPaths;
@@ -20,6 +21,8 @@ import java.util.concurrent.*;
 import java.util.function.*;
 
 public final class EnvView extends BorderPane {
+ private com.rememberber.mootool.nextfx.infrastructure.OperationHistory history=com.rememberber.mootool.nextfx.infrastructure.OperationHistory.disabled();
+ public EnvView withOperationHistory(com.rememberber.mootool.nextfx.infrastructure.OperationHistory value){history=java.util.Objects.requireNonNull(value);return this;}
  private enum Scope { PROFILE, PROCESS, JVM, SHELL, USER, SYSTEM }
  private static final ObjectMapper JSON=new ObjectMapper();
  private final Translator t;private final AppExecutors ex;private final Path file,backups,shellFile;private final WindowsEnvRegistry registry;
@@ -128,9 +131,11 @@ public final class EnvView extends BorderPane {
   String warning=selected==Scope.SHELL?t.t("envfx.shellApply"):registryScope(selected)?t.t("envfx.registryApply"):t.t("envfx.applyWarning");
   if(!approval.test(warning+"\n"+scopeHint.getText()+"\n"+status.getText()))return;
   record Outcome(State s,Path backup){}
-  async(()->{
-   if(request instanceof EnvProfileEngine.Preview f){var result=EnvProfileEngine.apply(f,backups);return new Outcome(new State(result.current(),result.current().values()),result.backup());}
-   var result=registry.apply((WindowsEnvRegistry.Preview)request,backups);return new Outcome(registryState(result.current()),result.backup());
+  int count=changes(request).size();
+  async(()->{try{
+   if(request instanceof EnvProfileEngine.Preview f){var result=EnvProfileEngine.apply(f,backups);history.record(Operation.ENV_APPLY,count,0,0);return new Outcome(new State(result.current(),result.current().values()),result.backup());}
+   var result=registry.apply((WindowsEnvRegistry.Preview)request,backups);history.record(Operation.ENV_APPLY,count,0,0);return new Outcome(registryState(result.current()),result.backup());
+  }catch(Exception failure){history.record(Operation.ENV_APPLY,0,count,0);throw failure;}
   },out->{states.put(selected,out.s());showScope();rebuild();operation.setText(t.t("envfx.saved")+(out.backup()==null?"":" · "+out.backup()));});
  }
  private void restore(){

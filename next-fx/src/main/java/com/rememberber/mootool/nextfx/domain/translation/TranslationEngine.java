@@ -13,7 +13,10 @@ public final class TranslationEngine {
  private TranslationEngine(){}
  public enum Provider { GOOGLE_CLOUD, MICROSOFT_AZURE }
  public enum Language { AUTO, EN, ZH_SIMPLIFIED, ZH_TRADITIONAL, JA, KO, FR, DE, ES, RU }
- public record Request(Provider provider,Language source,Language target,String text,String key,String region,HttpEngine.Proxy proxy){}
+ public record Request(Provider provider,Language source,Language target,String text,String key,String region,HttpEngine.Proxy proxy,int timeoutSeconds){
+  public Request(Provider provider,Language source,Language target,String text,String key,String region,HttpEngine.Proxy proxy){this(provider,source,target,text,key,region,proxy,15);}
+  public Request{if(timeoutSeconds<1||timeoutSeconds>60)throw new IllegalArgumentException("timeout");}
+ }
  public record Result(Provider provider,String text,int segments,long millis){}
  @FunctionalInterface interface Transport{HttpEngine.Response send(HttpEngine.Request request,BooleanSupplier cancelled);}
  private static final ObjectMapper JSON=new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
@@ -36,7 +39,7 @@ public final class TranslationEngine {
   if(input.key()==null||input.key().isBlank()||input.key().length()>512||!input.key().matches("[!-~]+"))throw new IllegalArgumentException("key");
   String region=input.region()==null?"":input.region().strip();if(!region.isEmpty()&&!region.matches("[a-zA-Z0-9-]{1,80}"))throw new IllegalArgumentException("region");
   if(input.proxy()==null)throw new IllegalArgumentException("proxy");
-  var parts=segments(input.text());long start=System.nanoTime(),deadline=start+TimeUnit.SECONDS.toNanos(15);StringBuilder translated=new StringBuilder();
+  var parts=segments(input.text());long start=System.nanoTime(),deadline=start+TimeUnit.SECONDS.toNanos(input.timeoutSeconds());StringBuilder translated=new StringBuilder();
   for(String part:parts){
    if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new IllegalArgumentException("cancelled");
    long remaining=deadline-System.nanoTime();if(remaining<=0)throw new IllegalArgumentException("timeout");

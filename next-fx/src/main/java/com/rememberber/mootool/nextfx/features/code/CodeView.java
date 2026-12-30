@@ -3,7 +3,9 @@ package com.rememberber.mootool.nextfx.features.code;
 import com.rememberber.mootool.nextfx.domain.code.CodeEngine;
 import com.rememberber.mootool.nextfx.domain.variables.EnvProfileEngine;
 import com.rememberber.mootool.nextfx.application.AppExecutors;
+import com.rememberber.mootool.nextfx.infrastructure.OperationHistory.Operation;
 import com.rememberber.mootool.nextfx.infrastructure.AppPaths;
+import com.rememberber.mootool.nextfx.infrastructure.ToolDefaults;
 import com.rememberber.mootool.nextfx.ui.i18n.Translator;
 import com.rememberber.mootool.nextfx.ui.shell.ToolActionEvent;
 import javafx.application.Platform;
@@ -19,6 +21,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
 public final class CodeView extends BorderPane {
+ private com.rememberber.mootool.nextfx.infrastructure.OperationHistory history=com.rememberber.mootool.nextfx.infrastructure.OperationHistory.disabled();
+ public CodeView withOperationHistory(com.rememberber.mootool.nextfx.infrastructure.OperationHistory value){history=java.util.Objects.requireNonNull(value);return this;}
  private final Translator t;private final AppExecutors ex;private final Path scratch,profile;
  private final ComboBox<CodeEngine.Language> lang=new ComboBox<>();
  private final TextField runtime=new TextField(),workingDirectory=new TextField();private final TextArea code=new TextArea(),input=new TextArea(),arguments=new TextArea(),output=new TextArea();
@@ -27,13 +31,15 @@ public final class CodeView extends BorderPane {
  private record Draft(String source,String runtime,String stdin,String args,String directory){}
  private final Map<CodeEngine.Language,Draft> drafts=new EnumMap<>(CodeEngine.Language.class);
  private final Predicate<String> approval;
- public CodeView(Translator t,AppExecutors ex,AppPaths paths){this(t,ex,paths,null);}
- CodeView(Translator t,AppExecutors ex,AppPaths paths,Predicate<String> approval){
+ public CodeView(Translator t,AppExecutors ex,AppPaths paths){this(t,ex,paths,null,ToolDefaults.defaults());}
+ public CodeView(Translator t,AppExecutors ex,AppPaths paths,ToolDefaults defaults){this(t,ex,paths,null,defaults);}
+ CodeView(Translator t,AppExecutors ex,AppPaths paths,Predicate<String> approval){this(t,ex,paths,approval,ToolDefaults.defaults());}
+ private CodeView(Translator t,AppExecutors ex,AppPaths paths,Predicate<String> approval,ToolDefaults defaults){
   this.t=t;getStyleClass().add("precision-p4");this.ex=ex;this.approval=approval==null?this::confirm:approval;
   scratch=paths.cacheRoot().resolve("code-runs");profile=paths.dataRoot().resolve("variables/profile.json");
   lang.setId("code-language");runtime.setId("code-runtime");code.setId("code-source");input.setId("code-input");output.setId("code-output");status.setId("code-status");arguments.setId("code-arguments");workingDirectory.setId("code-directory");
   lang.getItems().setAll(CodeEngine.Language.values());lang.setValue(CodeEngine.Language.JAVA);
-  Path java=CodeEngine.defaultJava();if(java!=null)runtime.setText(java.toString());runtime.setPromptText(t.t("codefx.runtime"));
+  Path java=CodeEngine.defaultJava();runtime.setText(defaultRuntime(defaults,CodeEngine.Language.JAVA,java));seconds.setId("code-timeout");seconds.getValueFactory().setValue(defaults.runtime().timeout());runtime.setPromptText(t.t("codefx.runtime"));
   code.setPromptText(t.t("codefx.source"));input.setPromptText(t.t("codefx.stdin"));arguments.setPromptText(t.t("codefx.arguments"));workingDirectory.setPromptText(t.t("codefx.directory"));output.setPromptText(t.t("codefx.output"));output.setEditable(false);
   code.getStyleClass().add("mt-code-area");input.getStyleClass().add("mt-code-area");output.getStyleClass().add("mt-code-area");
   code.setTextFormatter(new TextFormatter<String>(c->c.getControlNewText().length()<=CodeEngine.MAX_SOURCE?c:null));input.setTextFormatter(new TextFormatter<String>(c->c.getControlNewText().length()<=CodeEngine.MAX_INPUT?c:null));
@@ -49,12 +55,16 @@ public final class CodeView extends BorderPane {
   VBox right=new VBox(7,new Label(t.t("codefx.output")),output,status);VBox.setVgrow(output,Priority.ALWAYS);right.setPadding(new Insets(8));right.setMinWidth(0);status.setWrapText(true);
   SplitPane split=new SplitPane(left,right);split.setDividerPositions(.55);setCenter(split);
   lang.valueProperty().addListener((o,a,b)->{if(a!=null)drafts.put(a,new Draft(code.getText(),runtime.getText(),input.getText(),arguments.getText(),workingDirectory.getText()));
-    var draft=drafts.getOrDefault(b,new Draft("",(b==CodeEngine.Language.JAVA||b==CodeEngine.Language.GROOVY)&&java!=null?java.toString():"","","",""));
+    var draft=drafts.getOrDefault(b,new Draft("",defaultRuntime(defaults,b,java),"","",""));
     code.setText(draft.source());runtime.setText(draft.runtime());input.setText(draft.stdin());arguments.setText(draft.args());workingDirectory.setText(draft.directory());invalidate();
     if(b==CodeEngine.Language.GROOVY&&java!=null&&draft.runtime().equals(java.toString()))status.setText(t.t("codefx.bundledGroovy"));
   });
   for(var field:List.of(runtime.textProperty(),code.textProperty(),input.textProperty(),arguments.textProperty(),workingDirectory.textProperty(),seconds.valueProperty(),useProfile.selectedProperty()))field.addListener((o,a,b)->invalidate());
 
+ }
+ private static String defaultRuntime(ToolDefaults defaults,CodeEngine.Language language,Path java){
+  String configured=defaults.runtime().forLanguage(language);
+  return !configured.isBlank()?configured:(language==CodeEngine.Language.JAVA||language==CodeEngine.Language.GROOVY)&&java!=null?java.toString():"";
  }
  private Button button(String k,Runnable fn){Button b=new Button(t.t("codefx."+k));b.setOnAction(e->fn.run());return b;}
  private boolean confirm(String message){Alert a=new Alert(Alert.AlertType.CONFIRMATION,message,ButtonType.OK,ButtonType.CANCEL);if(getScene()!=null&&getScene().getWindow()!=null)a.initOwner(getScene().getWindow());return a.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK;}
@@ -84,8 +94,9 @@ public final class CodeView extends BorderPane {
      if(revision.get()!=id)return;synchronized(streamed){streamed.writeBytes(chunk);}
      if(queued.compareAndSet(false,true))Platform.runLater(()->{queued.set(false);if(revision.get()!=id)return;String text;synchronized(streamed){text=streamed.toString(java.nio.charset.StandardCharsets.UTF_8);}output.setText(text.replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]",""));});
     });
+    if(revision.get()==id)history.record(Operation.CODE_RUN,result.exitCode()==0?1:0,result.exitCode()==0?0:1,0);
     Platform.runLater(()->{if(revision.get()!=id)return;output.setText(result.output());status.setText(t.t("codefx.exit")+": "+result.exitCode()+" · "+result.millis()+" ms"+(result.truncated()?" · "+t.t("codefx.truncated"):""));});
-   }catch(Exception e){String detail=e instanceof IllegalArgumentException?e.getMessage():"runtime";Platform.runLater(()->{if(revision.get()==id)status.setText(t.t("codefx.error")+" · "+detail);});}});
+   }catch(Exception e){if(revision.get()==id)history.record(Operation.CODE_RUN,0,1,0);String detail=e instanceof IllegalArgumentException?e.getMessage():"runtime";Platform.runLater(()->{if(revision.get()==id)status.setText(t.t("codefx.error")+" · "+detail);});}});
  }
  public void close(){invalidate();}
 }

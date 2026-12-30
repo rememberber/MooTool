@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.*;
   var invalid=root.resolve("invalid.png");Files.writeString(invalid,"not an image");
   var service=new AtomicReference<AppServices>();var view=new AtomicReference<ImageAssistantView>();var ready=new AtomicBoolean();
   try{
-   FxSupport.run(()->{var id=ProductIdentity.load(ProductIdentity.Profile.DEV);var svc=new AppServices(id,AppPaths.isolated(id,root.resolve("profile")));service.set(svc);var v=(ImageAssistantView)svc.session(ToolId.IMAGE).view();view.set(v);
+   FxSupport.run(()->{var id=ProductIdentity.load(ProductIdentity.Profile.DEV);var svc=new AppServices(id,AppPaths.isolated(id,root.resolve("profile")));service.set(svc);var pref=svc.settings().workspace();svc.settings().saveWorkspace(new com.rememberber.mootool.nextfx.infrastructure.SettingsStore.WorkspacePreferences(pref.closeBehavior(),pref.launchMode(),true));var v=(ImageAssistantView)svc.session(ToolId.IMAGE).view();view.set(v);
     new Scene(v,860,620);v.applyCss();v.layout();v.importPaths(List.of(invalid,source));});
    for(int i=0;i<250&&!ready.get();i++){FxSupport.run(()->ready.set(((ListView<?>)view.get().lookup("#image-library")).getItems().size()==1));if(!ready.get())Thread.sleep(20);}
    assertThat(ready.get()).isTrue();
@@ -49,6 +49,9 @@ import static org.assertj.core.api.Assertions.*;
    for(int i=0;i<400&&!Files.exists(second);i++)Thread.sleep(20);assertThat(second).exists();assertThat(Files.readAllBytes(svg)).isEqualTo(first);
    ready.set(false);for(int i=0;i<250&&!ready.get();i++){FxSupport.run(()->ready.set(!((Button)view.get().lookup("#image-compress")).isDisabled()));if(!ready.get())Thread.sleep(20);}
    assertThat(ready.get()).isTrue();FxSupport.run(()->assertThat(((Label)view.get().lookup("#image-status")).getText()).contains("1","失败"));
+   var logs=service.get().database().history().latest("image",20);assertThat(logs).hasSize(4);
+   assertThat(logs).allSatisfy(row->{assertThat(row.input()).isEmpty();assertThat(row.output()).isEmpty();assertThat(row.extra()).isEmpty();assertThat(row.summary()).doesNotContain("sample","invalid",".png",root.toString());});
+   assertThat(logs.getFirst().summary()).contains("IMAGE_VECTOR","completed=1","failed=1");
   }finally{if(service.get()!=null)FxSupport.run(()->service.get().close());}
  }
 }

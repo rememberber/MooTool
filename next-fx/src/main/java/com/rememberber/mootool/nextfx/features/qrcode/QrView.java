@@ -5,6 +5,7 @@ import com.rememberber.mootool.nextfx.application.AppExecutors;
 import com.rememberber.mootool.nextfx.domain.media.BoundedRaster;
 import com.rememberber.mootool.nextfx.domain.qrcode.QrEngine;
 import com.rememberber.mootool.nextfx.infrastructure.SqliteDatabase;
+import com.rememberber.mootool.nextfx.infrastructure.ToolDefaults;
 import com.rememberber.mootool.nextfx.ui.i18n.Translator;
 import com.rememberber.mootool.nextfx.ui.shell.ToolActionEvent;
 import javafx.application.Platform;
@@ -24,6 +25,9 @@ import java.util.function.Supplier;
 
 /** Native local QR workflow. Text and images stay in memory unless explicitly saved. */
 public final class QrView extends BorderPane {
+ private java.util.function.Supplier<String> exportDirectory=()->"";
+ public QrView withExportDirectory(java.util.function.Supplier<String> value){exportDirectory=java.util.Objects.requireNonNull(value);return this;}
+
  private final Translator t;private final AppExecutors ex;private final SqliteDatabase db;
  private final TextArea source=new TextArea(),decoded=new TextArea();
  private final TextField size=new TextField("300");
@@ -36,7 +40,8 @@ public final class QrView extends BorderPane {
  private Future<?> genTask,readTask;private Path logo;private byte[] png;
  private final ListView<String> history=new ListView<>();
  private List<SqliteDatabase.HistoryRow> rows=List.of();
- public QrView(Translator t,AppExecutors ex,SqliteDatabase db){
+ public QrView(Translator t,AppExecutors ex,SqliteDatabase db){this(t,ex,db,ToolDefaults::defaults);}
+ public QrView(Translator t,AppExecutors ex,SqliteDatabase db,Supplier<ToolDefaults> defaults){
   this.t=t;this.ex=ex;this.db=db;
   getStyleClass().add("precision-p4");
   source.setId("qr-source");source.setWrapText(true);source.setPrefRowCount(5);
@@ -45,7 +50,7 @@ public final class QrView extends BorderPane {
   correction.getItems().setAll(ErrorCorrectionLevel.values());correction.setValue(ErrorCorrectionLevel.M);
   correction.setId("qr-correction");transparent.setText(t.t("qr.transparent"));transparent.setId("qr-transparent");
   decoded.setId("qr-decoded");decoded.setWrapText(true);decoded.setEditable(false);decoded.setPrefRowCount(5);
-  loadPreferences();
+  applyDefaults(defaults.get());loadPreferences();
   preview.setId("qr-preview");recognitionPreview.setId("qr-read-preview");
   var generate=button("generate",this::generate);generate.setId("qr-generate");generate.getStyleClass().add("primary");
   save=button("save",this::saveFile);save.setId("qr-save");copy=button("copyImage",()->copyImage(preview.getImage()));
@@ -55,7 +60,7 @@ public final class QrView extends BorderPane {
   var title=new Label(t.t("app.nav.qrCode"));title.getStyleClass().add("mt-section-title");
   var detach=new Button(t.t("toolWindow.detach"));detach.setOnAction(e->fireEvent(new ToolActionEvent(ToolActionEvent.DETACH)));
   var header=new FlowPane(8,8,title,detach);header.setPadding(new Insets(12));
-  var genBox=new VBox(10,label("hint"),source,new FlowPane(8,8,label("size"),size,label("correction"),correction,transparent),
+  var genBox=new VBox(10,label("hint"),source,new FlowPane(8,8,label("size"),size,label("correction"),correction,transparent,button("useDefaults",()->applyDefaults(defaults.get()))),
       new FlowPane(8,8,chooseLogo,clearLogo,logoLabel),label("logoHint"),new FlowPane(8,8,generate,button("cancel",()->{invalidate();status.setText(t.t("qr.cancelled"));}),save,copy,remember),
       imagePane(preview),status,label("history"),history);
   history.setPrefHeight(100);history.setId("qr-history");
@@ -99,7 +104,7 @@ public final class QrView extends BorderPane {
  private String message(Exception e){String code=e instanceof IllegalArgumentException?e.getMessage():"image";return t.t("qr.error."+switch(code==null?"image":code){case "input","size","logo-h","verify","pixels","file","changed","cancelled"->code;default->"image";});}
  private Path chooseImage(){var chooser=new FileChooser();chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(t.t("qr.images"),"*.png","*.jpg","*.jpeg","*.gif","*.bmp"));var f=chooser.showOpenDialog(getScene()==null?null:getScene().getWindow());return f==null?null:f.toPath();}
  private void saveFile(){
-  if(png==null)return;var chooser=new FileChooser();chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PNG","*.png"));chooser.setInitialFileName("qrcode.png");
+  if(png==null)return;var chooser=new FileChooser();chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PNG","*.png"));chooser.setInitialFileName("qrcode.png");com.rememberber.mootool.nextfx.ui.shell.ExportLocation.apply(chooser,exportDirectory);
   var f=chooser.showSaveDialog(getScene()==null?null:getScene().getWindow());if(f!=null)saveTo(f.toPath());
  }
  void saveTo(Path target){
@@ -130,6 +135,7 @@ public final class QrView extends BorderPane {
   db.history().save("qrCode","QR",source.getText(),"");refreshHistory();
  }
  private void refreshHistory(){rows=db.history().latest("qrCode",20);history.getItems().setAll(rows.stream().map(r->r.createdAt()+" · "+r.input().lines().findFirst().orElse("").substring(0,Math.min(40,r.input().lines().findFirst().orElse("").length()))).toList());}
+ private void applyDefaults(ToolDefaults defaults){size.setText(Integer.toString(defaults.tools().qrSize()));correction.setValue(ErrorCorrectionLevel.valueOf(defaults.tools().qrLevel()));transparent.setSelected(defaults.tools().qrTransparent());}
  private void loadPreferences(){try{String raw=db.drafts().load("qrCode-preferences");if(raw==null)return;var p=raw.split("\\|");int n=Integer.parseInt(p[0]);if(n>=128&&n<=2048)size.setText(p[0]);correction.setValue(ErrorCorrectionLevel.valueOf(p[1]));transparent.setSelected(Boolean.parseBoolean(p[2]));}catch(RuntimeException ignored){}}
  public void close(){invalidate();invalidateRead();try{int n=Integer.parseInt(size.getText());if(n>=128&&n<=2048)db.drafts().save("qrCode-preferences",size.getText()+"|"+correction.getValue().name()+"|"+transparent.isSelected());}catch(RuntimeException ignored){}}
 }

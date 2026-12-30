@@ -1,8 +1,10 @@
 package com.rememberber.mootool.nextfx.features.image;
 import com.rememberber.mootool.nextfx.application.AppExecutors;
+import com.rememberber.mootool.nextfx.infrastructure.OperationHistory.Operation;
 import com.rememberber.mootool.nextfx.domain.image.*;
 import com.rememberber.mootool.nextfx.domain.media.BoundedRaster;
 import com.rememberber.mootool.nextfx.infrastructure.AppPaths;
+import com.rememberber.mootool.nextfx.infrastructure.ToolDefaults;
 import com.rememberber.mootool.nextfx.ui.i18n.Translator;
 import com.rememberber.mootool.nextfx.ui.shell.ToolActionEvent;
 import javafx.application.Platform;
@@ -24,6 +26,11 @@ import java.util.function.Supplier;
 
 /** Native local persistent image library; source-preserving edits and explicit batch/export. */
 public final class ImageAssistantView extends BorderPane {
+ private java.util.function.Supplier<String> exportDirectory=()->"";
+ public ImageAssistantView withExportDirectory(java.util.function.Supplier<String> value){exportDirectory=java.util.Objects.requireNonNull(value);return this;}
+
+ private com.rememberber.mootool.nextfx.infrastructure.OperationHistory history=com.rememberber.mootool.nextfx.infrastructure.OperationHistory.disabled();
+ public ImageAssistantView withOperationHistory(com.rememberber.mootool.nextfx.infrastructure.OperationHistory value){history=java.util.Objects.requireNonNull(value);return this;}
  private static final int MAX_BASE64=2*1024*1024;
  private final Translator t;private final AppExecutors ex;private final ImageLibrary library;private final Path scratch;
  private final ListView<ImageLibrary.Entry> list=new ListView<>();
@@ -37,7 +44,8 @@ public final class ImageAssistantView extends BorderPane {
  private final BooleanProperty busy=new SimpleBooleanProperty();private final AtomicBoolean cancelled=new AtomicBoolean(),closed=new AtomicBoolean();
  private final AtomicLong revision=new AtomicLong();private Future<?> readTask,job;
  private ImageLibrary.Asset selected;private Image image;
- public ImageAssistantView(Translator t,AppExecutors ex,AppPaths paths){
+ public ImageAssistantView(Translator t,AppExecutors ex,AppPaths paths){this(t,ex,paths,ToolDefaults.defaults());}
+ public ImageAssistantView(Translator t,AppExecutors ex,AppPaths paths,ToolDefaults defaults){
   this.t=t;this.ex=ex;library=new ImageLibrary(paths.dataRoot().resolve("images"));scratch=paths.stateRoot().resolve("image-workers");
   getStyleClass().add("precision-p4");list.setId("image-library");list.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);list.setPrefWidth(190);
   list.setCellFactory(v->new ListCell<>(){@Override protected void updateItem(ImageLibrary.Entry item,boolean empty){super.updateItem(item,empty);setText(empty||item==null?null:item.name()+" · "+Math.round(item.bytes()/1024.)+" KiB");}});
@@ -50,7 +58,7 @@ public final class ImageAssistantView extends BorderPane {
   preset.getItems().setAll(ImageVectorizer.Preset.values());preset.setValue(ImageVectorizer.Preset.POSTER);preset.setConverter(localized("preset.",ImageVectorizer.Preset.class));
   detail.getItems().setAll(ImageVectorizer.Detail.values());detail.setValue(ImageVectorizer.Detail.MEDIUM);detail.setConverter(localized("detail.",ImageVectorizer.Detail.class));
   for(var f:List.of(scale,quality,opacity,font,rotation,colors,speckle)){f.setPrefWidth(62);f.disableProperty().bind(busy);}
-  scale.setId("image-scale");quality.setId("image-quality");watermark.setId("image-watermark");
+  scale.setId("image-scale");quality.setId("image-quality");scale.setText(Integer.toString(defaults.tools().imageScale()));quality.setText(Integer.toString(defaults.tools().imageQuality()));watermark.setId("image-watermark");
   var title=new Label(t.t("app.nav.image"));title.getStyleClass().add("mt-section-title");
   var detach=new Button(t.t("toolWindow.detach"));detach.setOnAction(e->fireEvent(new ToolActionEvent(ToolActionEvent.DETACH)));
   var importButton=button("import",this::chooseImport,true);importButton.setId("image-import");
@@ -103,7 +111,7 @@ public final class ImageAssistantView extends BorderPane {
  }
  private void check(){if(cancelled.get()||closed.get()||Thread.currentThread().isInterrupted())throw new IllegalArgumentException("cancelled");}
  @FunctionalInterface private interface BatchAction<T>{void run(T item)throws Exception;}
- private <T> void batch(List<T> values,BatchAction<T> action){
+ private <T> void batch(Operation operation,List<T> values,BatchAction<T> action){
   if(values.isEmpty()||values.size()>20){status.setText(t.t("imgfx.batch"));return;}
   if(busy.get()||closed.get())return;var items=List.copyOf(values);busy.set(true);cancelled.set(false);status.setText(t.t("imgfx.working"));
   job=ex.io().submit(()->{
@@ -112,14 +120,14 @@ public final class ImageAssistantView extends BorderPane {
     try{action.run(item);completed++;}
     catch(Exception e){if(cancelled.get()||closed.get()||Thread.currentThread().isInterrupted())break;failed++;}
    }
-   int done=completed,errors=failed,remaining=items.size()-done-errors;
+   int done=completed,errors=failed,remaining=items.size()-done-errors;history.record(operation,done,errors,remaining);
    Platform.runLater(()->{if(closed.get())return;busy.set(false);status.setText(t.t("imgfx.batchResult",Map.of("done",""+done,"failed",""+errors,"remaining",""+remaining)));refresh();});
   });
  }
- void importPaths(List<Path> paths){batch(paths,p->{check();library.importFile(p);});}
+ void importPaths(List<Path> paths){batch(Operation.IMAGE_IMPORT,paths,p->{check();library.importFile(p);});}
  private void chooseImport(){var chooser=new FileChooser();chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(t.t("imgfx.images"),"*.png","*.jpg","*.jpeg","*.gif","*.bmp"));var files=chooser.showOpenMultipleDialog(getScene()==null?null:getScene().getWindow());if(files!=null)importPaths(files.stream().map(File::toPath).toList());}
- private Path directory(){var chooser=new DirectoryChooser();var d=chooser.showDialog(getScene()==null?null:getScene().getWindow());return d==null?null:d.toPath();}
- private void chooseExport(){var names=names();if(names.isEmpty()||names.size()>20)return;Path dir=directory();if(dir!=null)batch(names,name->{check();library.export(name,dir);});}
+ private Path directory(){var chooser=new DirectoryChooser();com.rememberber.mootool.nextfx.ui.shell.ExportLocation.apply(chooser,exportDirectory);var d=chooser.showDialog(getScene()==null?null:getScene().getWindow());return d==null?null:d.toPath();}
+ private void chooseExport(){var names=names();if(names.isEmpty()||names.size()>20)return;Path dir=directory();if(dir!=null)batch(Operation.IMAGE_EXPORT,names,name->{check();library.export(name,dir);});}
  private void rename(){var asset=selected;if(asset==null)return;var d=new TextInputDialog(asset.name());d.setHeaderText(t.t("imgfx.rename"));d.showAndWait().ifPresent(name->work(()->library.renameExact(asset.name(),name,asset.bytes())));}
  private void delete(){var asset=selected;if(asset==null)return;var d=new Alert(Alert.AlertType.CONFIRMATION,t.t("imgfx.deleteConfirm")+" "+asset.name(),ButtonType.OK,ButtonType.CANCEL);if(d.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK)work(()->library.deleteExact(asset.name(),asset.bytes()));}
  private void copy(){var asset=selected;if(asset==null)return;long id=revision.get();ex.io().submit(()->{try{byte[] bytes=BoundedRaster.png(asset.decoded().image());Platform.runLater(()->{if(revision.get()!=id||closed.get())return;try{var content=new ClipboardContent();content.putImage(new Image(new ByteArrayInputStream(bytes)));Clipboard.getSystemClipboard().setContent(content);status.setText(t.t("imgfx.copied"));}catch(RuntimeException e){status.setText(t.t("imgfx.error"));}});}catch(Exception e){Platform.runLater(()->{if(revision.get()==id)status.setText(t.t("imgfx.error"));});}});}
@@ -134,20 +142,20 @@ public final class ImageAssistantView extends BorderPane {
  private void compress(){
   var names=names();if(names.isEmpty()||names.size()>20){status.setText(t.t("imgfx.batch"));return;}
   int p,q;try{p=Integer.parseInt(scale.getText());q=Integer.parseInt(quality.getText());if(p<5||p>100||q<25||q>95)throw new IllegalArgumentException();}catch(RuntimeException e){status.setText(t.t("imgfx.invalid"));return;}
-  ImageEngine.Format f=format.getValue();batch(names,name->{check();var asset=library.read(name);var resized=ImageEngine.resize(asset.decoded().image(),p);byte[] encoded=ImageEngine.encode(resized,f,q);check();library.saveEncoded(outputName(name,"_compressed",f==ImageEngine.Format.PNG?".png":".jpg"),encoded);});
+  ImageEngine.Format f=format.getValue();batch(Operation.IMAGE_COMPRESS,names,name->{check();var asset=library.read(name);var resized=ImageEngine.resize(asset.decoded().image(),p);byte[] encoded=ImageEngine.encode(resized,f,q);check();library.saveEncoded(outputName(name,"_compressed",f==ImageEngine.Format.PNG?".png":".jpg"),encoded);});
  }
  private void watermark(){
   var names=names();if(names.isEmpty()||names.size()>20){status.setText(t.t("imgfx.batch"));return;}
   ImageEngine.Watermark opt;
   try{String hex=String.format(Locale.ROOT,"#%02X%02X%02X",Math.round(color.getValue().getRed()*255),Math.round(color.getValue().getGreen()*255),Math.round(color.getValue().getBlue()*255));opt=new ImageEngine.Watermark(watermark.getText(),position.getValue(),Integer.parseInt(opacity.getText()),Integer.parseInt(font.getText()),hex,Integer.parseInt(rotation.getText()));}catch(RuntimeException e){status.setText(t.t("imgfx.invalid"));return;}
-  batch(names,name->{check();var asset=library.read(name);var marked=ImageEngine.watermark(asset.decoded().image(),opt);check();library.saveEncoded(outputName(name,"_watermarked",".png"),BoundedRaster.png(marked));});
+  batch(Operation.IMAGE_WATERMARK,names,name->{check();var asset=library.read(name);var marked=ImageEngine.watermark(asset.decoded().image(),opt);check();library.saveEncoded(outputName(name,"_watermarked",".png"),BoundedRaster.png(marked));});
  }
  private void toBase64(){var asset=selected;if(asset==null)return;if((long)asset.bytes().length*4/3+4>MAX_BASE64){status.setText(t.t("imgfx.base64Limit"));return;}base64.setText(Base64.getEncoder().encodeToString(asset.bytes()));}
  private void fromBase64(){String text=base64.getText().trim();if(text.isEmpty())return;work(()->{byte[] bytes=Base64.getDecoder().decode(text);var decoded=ImageEngine.decode(bytes);library.saveEncoded("base64."+decoded.format(),bytes);});}
  private void chooseVector(){var names=names();if(names.isEmpty()||names.size()>20)return;Path dir=directory();if(dir==null)return;vectorExport(names,dir);}
  void vectorExport(List<String> names,Path dir){
   ImageVectorizer.Options options;try{options=new ImageVectorizer.Options(preset.getValue(),Integer.parseInt(colors.getText()),detail.getValue(),Integer.parseInt(speckle.getText()));}catch(RuntimeException e){status.setText(t.t("imgfx.invalid"));return;}
-  batch(names,name->{check();var asset=library.read(name);byte[] svg=ImageVectorClient.vectorize(asset.bytes(),options,scratch,cancelled::get);check();BoundedRaster.publish(dir.resolve(outputName(name,"",".svg")).toAbsolutePath(),svg);});
+  batch(Operation.IMAGE_VECTOR,names,name->{check();var asset=library.read(name);byte[] svg=ImageVectorClient.vectorize(asset.bytes(),options,scratch,cancelled::get);check();BoundedRaster.publish(dir.resolve(outputName(name,"",".svg")).toAbsolutePath(),svg);});
  }
  public void close(){closed.set(true);cancelled.set(true);revision.incrementAndGet();if(readTask!=null)readTask.cancel(true);if(job!=null)job.cancel(true);}
 }
