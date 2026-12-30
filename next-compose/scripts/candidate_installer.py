@@ -13,6 +13,7 @@ import struct
 import tempfile
 import zipfile
 from fixture_cleanup import capture_root,remove_owned_fixture
+from release_trust import verify_jar
 
 PACKAGE_NAME="MooTool Next Compose"
 BUNDLE_ID="com.rememberber.mootool.next.compose"
@@ -266,7 +267,7 @@ def main_identity(installed,platform,version):
     with zipfile.ZipFile(jars[0]) as z:
         expected=f"productId=next-compose\nbundleId={BUNDLE_ID}\nversion={version}\ndataSchema=1\ndatabaseMigration=2\n"
         require(z.read("next-compose-product.properties").decode("ascii")==expected,"Wrong compiled installer identity")
-        require("next-compose-update-public-key.txt" not in z.namelist(),"Unsigned engineering candidate contains production trust key")
+        return verify_jar(z)
 
 
 def mac_architecture(root,platform):

@@ -40,6 +40,10 @@ and their checksummed files. Official exact Temurin 21.0.13.1+2 corresponding
 source archive metadata is included. Before public distribution, confirm
 the applicable GPL source distribution route and make corresponding source
 available under those terms (not merely assert a link is sufficient).
+Exact JNA 5.17.0 vendored libffi LICENSE and SQLite JDBC 3.49.1.0 root
+NOTICE are now included along with their embedded license texts; Bouncy
+Castle 1.85 ships the embedded MIT text. Retain the source-derived scope
+limitations and review actual native build graph/source obligations.
 No Apple notarization, third-party legal certification or public release
 claim. Review native Skiko/Skia, protoc, SQLite, JNA/Bouncy Castle and JDK
 source/notice obligations for final redistribution based on exact media.

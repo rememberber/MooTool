@@ -10,6 +10,10 @@ on:
         description: Exact compiled candidate version (never relabel)
         required: true
         type: string
+      public_fingerprint:
+        description: Stable candidate public SPKI SHA-256 (empty only for engineering versions)
+        required: false
+        type: string
 permissions:
   contents: read
   actions: read
@@ -30,11 +34,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
           CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          PUBLIC_FINGERPRINT: ${{ inputs.public_fingerprint }}
         run: |
           set -euo pipefail
           [[ "$CANDIDATE_COMMIT" =~ ^[a-f0-9]{40}$ ]]
           [[ "$CANDIDATE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          python3 docs/precision-studio/release-preflight/prepare.py \
+          args=()
+          if [[ -n "$PUBLIC_FINGERPRINT" ]]; then
+            [[ "$PUBLIC_FINGERPRINT" =~ ^[a-f0-9]{64}$ ]]
+            args=(--expected-public-fingerprint "$PUBLIC_FINGERPRINT")
+          fi
+          python3 docs/precision-studio/release-preflight/prepare.py "${args[@]}" \
             --receipt "docs/precision-studio/evidence/p7/four-platform-gate-${CANDIDATE_COMMIT:0:8}.json" \
             --commit "$CANDIDATE_COMMIT" --version "$CANDIDATE_VERSION" \
             --output "$RUNNER_TEMP/compose-release-preflight"

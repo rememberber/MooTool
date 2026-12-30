@@ -433,7 +433,10 @@ tasks.matching { it.name == "desktopProcessResources" || it.name == "compileKotl
 /** Compose Desktop UI tests share AWT; serial forks reduce macOS JVM abort (exit 134) on full suite. */
 val desktopTestTask = tasks.named<Test>("desktopTest")
 val isolatedPerformance = providers.gradleProperty("isolatedPerformance").map(String::toBoolean).orElse(false)
+val freshReleaseTests = providers.gradleProperty("freshReleaseTests").map(String::toBoolean).orElse(false)
 desktopTestTask.configure {
+    outputs.doNotCacheIf("Exact stable source needs fresh test execution") { freshReleaseTests.get() }
+    outputs.upToDateWhen { !freshReleaseTests.get() }
     maxParallelForks = 1
     jvmArgs("-Xmx2g")
     if (isolatedPerformance.get()) exclude("**/P7DocumentPerformanceTest.class")
@@ -443,6 +446,8 @@ desktopTestTask.configure {
 val desktopPerformanceTest by tasks.registering(Test::class) {
     group = "verification"
     description = "Isolated native large-document performance and correctness gate"
+    outputs.doNotCacheIf("Exact stable source needs fresh benchmark execution") { freshReleaseTests.get() }
+    outputs.upToDateWhen { !freshReleaseTests.get() }
     dependsOn("desktopTestClasses")
     mustRunAfter(desktopTestTask)
     val original = desktopTestTask.get()

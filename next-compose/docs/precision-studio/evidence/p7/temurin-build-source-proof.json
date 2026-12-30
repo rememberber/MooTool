@@ -1,0 +1,11 @@
+{
+  "repository": "adoptium/temurin-build",
+  "commit": "8d9fd6fa96e5066571a13823b07c2934e5958d8b",
+  "url": "https://codeload.github.com/adoptium/temurin-build/tar.gz/8d9fd6fa96e5066571a13823b07c2934e5958d8b",
+  "bytes": 625949,
+  "sha256": "0c9489a96b3c58c463327af7b33c147f2855da79a032ccad7aca2b9f377e5eea",
+  "entries": 204,
+  "sourceRoot": "temurin-build-8d9fd6fa96e5066571a13823b07c2934e5958d8b",
+  "published": false,
+  "scope": "Pinned upstream build source snapshot inspected, no claim of complete corresponding-source/legal review"
+}

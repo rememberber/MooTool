@@ -21,6 +21,17 @@ class TestPrepare(unittest.TestCase):
             if mod=='missing-restart':r['hosted']['linux-x64']['proof']['nativeSignedRestartVerified']=False
             if mod=='wrong-cpu':next(iter(r['hosted']['macos-x64']['proof']['installer']['metadata']['sourceArchitecture'].values()))['cpuType']='0x100000c'
             with self.subTest(mod=mod),self.assertRaises(ValueError):m.plan(r,run,jobs,artifacts,version,sha)
+    def test_stable_requires_expected_pinned_trust_and_fresh_tests(self):
+        r,run,jobs,artifacts,version,sha=self.fixture(); version='1.0.0'; fingerprint='a'*64
+        for e in r['hosted'].values():
+            proof=e['proof'];proof['version']=version;proof['redistribution']['upstreamNoticeFiles']=76
+            proof['releaseTrust']={'product':'next-compose','version':version,'keyId':'mootool-next-compose-ota-v1','publicKeySpkiSha256':fingerprint,'mode':'approved-stable-candidate','published':False};proof['freshReleaseTestsConfigured']=True
+            for f in ('nativeArchive','installer'):proof[f]['name']=proof[f]['name'].replace('0.99.0',version)
+        result,_=m.plan(r,run,jobs,artifacts,version,sha,fingerprint);self.assertFalse(result['publishable']);self.assertEqual(result['productionPublicFingerprint'],fingerprint)
+        with self.assertRaises(ValueError):m.plan(r,run,jobs,artifacts,version,sha)
+        with self.assertRaises(ValueError):m.plan(r,run,jobs,artifacts,version,sha,'b'*64)
+        r['hosted']['macos-x64']['proof']['freshReleaseTestsConfigured']=False
+        with self.assertRaises(ValueError):m.plan(r,run,jobs,artifacts,version,sha,fingerprint)
     def test_actual_zip_members_and_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
             f=pathlib.Path(tmp)/'test.zip'; body=b'synthetic media'; item={'name':'app.zip','bytes':len(body),'sha256':hashlib.sha256(body).hexdigest(),'sha512':hashlib.sha512(body).hexdigest()}; proof={'platform':'linux-x64','mediaArtifact':{},'nativeArchive':item}; embedded=dict(proof);embedded.pop('mediaArtifact')

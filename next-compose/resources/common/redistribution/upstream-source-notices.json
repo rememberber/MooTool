@@ -481,5 +481,19 @@
     "source": "https://chromium.googlesource.com/angle/angle/+/31b176246d7e953be4a43470b1aeaadf54889485/LICENSE?format=TEXT",
     "sourceRevision": "31b176246d7e953be4a43470b1aeaadf54889485",
     "sha256": "bf4da21bd20bcfb5b60b7ecc67fa864a79be049e21d6178076887f178dd6c71a"
+  },
+  {
+    "family": "native-jna",
+    "file": "native-jna-libffi-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/java-native-access/jna/5.17.0/native/libffi/LICENSE",
+    "sha256": "2c9c2acb9743e6b007b91350475308aee44691d96aa20eacef8e199988c8c388",
+    "gitBlob": "75d1bce11f9118ccfd96b24a2e49af078da1b469"
+  },
+  {
+    "family": "native-sqlite",
+    "file": "native-sqlite-jdbc-NOTICE.txt",
+    "source": "https://raw.githubusercontent.com/xerial/sqlite-jdbc/3.49.1.0/NOTICE",
+    "sha256": "a0670cf020edf700524c43c85321c2ba027a8bace5682001db60875d4a9fe52b",
+    "gitBlob": "5b1228a33270beaa6af5c650dda2ba344d49ad2d"
   }
 ]

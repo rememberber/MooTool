@@ -2,7 +2,8 @@
 """Produce compact evidence from the actual native image; re-read every archived file."""
 import argparse, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, xml.etree.ElementTree as ET, zipfile
 from contextlib import nullcontext
-from candidate_installer import EXT,verify_installer,image_inventory
+from candidate_installer import EXT,verify_installer,image_inventory,main_identity
+from release_trust import source_identity
 from verify_windows_icon import verify_pe_icon
 from verify_packaged_redistribution import verify_redistribution
 
@@ -45,6 +46,11 @@ def main():
         require(bool(performance),"No actual isolated editor benchmark evidence")
     require(tests["tests"]>tests["skipped"] and tests["errors"]==tests["failures"]==0,"Native suite missing or failed")
     image=build/"compose/binaries/main/app"/("MooTool Next Compose.app" if a.platform.startswith("macos") else "MooTool Next Compose")
+    release_trust=source_identity(root)
+    actual_key=main_identity(image,a.platform,version)
+    require((release_trust is None and actual_key is None) or (release_trust is not None and actual_key==release_trust["publicKeySpkiSha256"]),"Stable candidate source/media public trust mismatch")
+    if release_trust is not None:
+        require(os.getenv("ORG_GRADLE_PROJECT_freshReleaseTests")=="true","Stable candidate requires fresh desktop and performance test configuration")
     native=build/"reports/native-provenance"
     inventory=native/"runtime-inventory.json"
     require(inventory.is_file(),"Runtime inventory not exported")
@@ -89,6 +95,8 @@ def main():
                 "runId":os.getenv("GITHUB_RUN_ID"),"runAttempt":os.getenv("GITHUB_RUN_ATTEMPT"),"job":os.getenv("GITHUB_JOB"),
                 "runner":os.getenv("RUNNER_OS"),"architecture":os.getenv("RUNNER_ARCH"),
                 "tests":tests,"testSuites":len(suites),"isolatedPerformance":{"suiteCount":len(isolated),"observations":performance},"nativeSignedRestartVerified":restart_verified,"runtimeInventory":{"bytes":inv_size,"sha256":inv_sha},"nativeArchive":{"name":archive.name,"bytes":size,"sha256":sha,"sha512":sha512,"verifiedFiles":len(rows),"published":False}}
+        report["releaseTrust"]=release_trust
+        report["freshReleaseTestsConfigured"]=os.getenv("ORG_GRADLE_PROJECT_freshReleaseTests")=="true"
         report["redistribution"]=verify_redistribution(image,a.platform,inventory,root)
         if a.platform=="windows-x64":
             report["windowsBrandIcon"]=verify_pe_icon(image/"MooTool Next Compose.exe",root)

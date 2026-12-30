@@ -56,6 +56,12 @@ jobs:
             next-compose/gradle/libs.versions.toml
             next-compose/gradle/wrapper/gradle-wrapper.properties
             next-compose/gradle/locks/*.lockfile
+      - name: Verify approved stable candidate public trust opt-in
+        shell: bash
+        run: |
+          PYTHON=python3
+          if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
+          "$PYTHON" scripts/release_trust.py >> "$GITHUB_ENV"
       - name: Isolate application data in runner temp
         shell: bash
         run: echo "MOOTOOL_COMPOSE_DATA_DIR=$RUNNER_TEMP/mootool-compose-ci-profile" >> "$GITHUB_ENV"
@@ -123,6 +129,7 @@ jobs:
           "$PYTHON" scripts/test-windows-icon.py
           "$PYTHON" scripts/test-redistribution.py
           "$PYTHON" scripts/test-corresponding-jdk-source.py
+          "$PYTHON" scripts/test-release-trust.py
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a ./gradlew --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable

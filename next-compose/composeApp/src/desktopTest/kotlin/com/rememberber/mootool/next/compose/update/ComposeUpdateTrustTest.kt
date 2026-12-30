@@ -135,7 +135,15 @@ class ComposeUpdateTrustTest {
         assertFalse(ComposeUpdateTrust.allowedDownload(URI("https://github.com.evil.invalid/a")))
         assertFalse(ComposeUpdateTrust.allowedDownload(URI("http://github.com/a")))
         assertTrue(ComposeUpdateTrust.allowedDownload(URI("https://release-assets.githubusercontent.com/a")))
-        assertFalse(ComposeUpdateTrust.trustConfigured()) // No production key in development.
+        val expected = System.getenv("COMPOSE_RELEASE_KEY_FINGERPRINT")
+        if (expected == null) assertFalse(ComposeUpdateTrust.trustConfigured())
+        else {
+            assertTrue(ComposeUpdateTrust.trustConfigured())
+            val actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(ComposeUpdateTrust.pinnedKey().encoded))
+            assertEquals(expected,actual)
+            // Independent fixture keys must not verify under the pinned production key.
+            assertFails { ComposeUpdateTrust.verify(original, signature, version,"0.8.0","0.8.0",ComposeUpdateTrust.pinnedKey()) }
+        }
     }
 
     @Test fun cacheAndVersionFloorFailClosed() {

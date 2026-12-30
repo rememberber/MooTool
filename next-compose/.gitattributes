@@ -5,3 +5,6 @@ gradlew text eol=lf
 # Upstream redistribution texts are byte-exact, with source SHA-256 receipts.
 # Windows core.autocrlf must not transform the checked-in license/notice bytes.
 resources/common/redistribution/** -text
+
+# Canonical Ed25519 public trust resource must retain LF on every platform.
+composeApp/src/desktopMain/resources/next-compose-update-public-key.txt -text
