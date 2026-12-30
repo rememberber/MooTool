@@ -19,7 +19,7 @@ def package_args(jpackage, image, out, version, target):
                        "--linux-deb-maintainer","rememberber@users.noreply.github.com","--icon",str(LINUX_ICON_SOURCE),
                        "--linux-menu-group","Development","--linux-app-category","Development","--linux-shortcut"]
     if target=="windows-x64":
-        return common+["--type","msi","--win-menu","--win-menu-group",PACKAGE_NAME,
+        return common+["--type","msi","--icon",str(Path(__file__).resolve().parents[1]/"resources/windows/AppIcon.ico"),"--win-menu","--win-menu-group",PACKAGE_NAME,
                        "--win-shortcut","--win-dir-chooser","--win-per-user-install",
                        "--win-upgrade-uuid",UPGRADE_CODE]
     raise ValueError("Unsupported audited installer host")

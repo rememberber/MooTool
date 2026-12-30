@@ -118,6 +118,7 @@ jobs:
           "$PYTHON" scripts/test-fixture-profile.py
           "$PYTHON" scripts/test-fixture-environment.py
           "$PYTHON" scripts/test-candidate-media.py
+          "$PYTHON" scripts/test-windows-icon.py
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
