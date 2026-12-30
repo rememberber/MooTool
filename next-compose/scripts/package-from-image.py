@@ -7,7 +7,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
-from candidate_installer import image_inventory,launcher_references,main_identity,native_version,PACKAGE_NAME,UPGRADE_CODE
+from candidate_installer import image_inventory,launcher_references,main_identity,native_version,PACKAGE_NAME,UPGRADE_CODE,LINUX_ICON_SOURCE
 
 
 def package_args(jpackage, image, out, version, target):
@@ -16,7 +16,7 @@ def package_args(jpackage, image, out, version, target):
             "--vendor","RememBerBer","--copyright","Copyright (c) 2017 MooTool","--verbose"]
     if target=="linux-x64":
         return common+["--type","deb","--linux-package-name","mootool-next-compose",
-                       "--linux-deb-maintainer","rememberber@users.noreply.github.com",
+                       "--linux-deb-maintainer","rememberber@users.noreply.github.com","--icon",str(LINUX_ICON_SOURCE),
                        "--linux-menu-group","Development","--linux-app-category","Development","--linux-shortcut"]
     if target=="windows-x64":
         return common+["--type","msi","--win-menu","--win-menu-group",PACKAGE_NAME,

@@ -1,0 +1,114 @@
+{
+  "sourceCommit": "e2931b65058541d4e231e28a3ae2f38ca6cc2408",
+  "runId": 52795847868,
+  "release": false,
+  "windows": {
+    "jobId": 163420618273,
+    "conclusion": "success",
+    "compactArtifact": {
+      "id": 18261096772,
+      "bytes": 403937,
+      "sha256": "bd34b2bbcfd5463df1c665fcf15eab5f066c2630fdc38908d1ee365470eb970f"
+    },
+    "proof": {
+      "schema": 1,
+      "product": "next-compose",
+      "sourceCommit": "e2931b65058541d4e231e28a3ae2f38ca6cc2408",
+      "version": "0.99.0",
+      "platform": "windows-x64",
+      "runId": "52795847868",
+      "runAttempt": "1",
+      "job": "candidate",
+      "runner": "Windows",
+      "architecture": "X64",
+      "tests": {
+        "tests": 1447,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 2
+      },
+      "nativeSignedRestartVerified": true,
+      "runtimeInventory": {
+        "bytes": 48305,
+        "sha256": "7720e195fc025a63663ad9dc748b4ded2b7fe7e60b25338395099c7b8ccd9e61"
+      },
+      "nativeArchive": {
+        "name": "MooTool-Next-Compose-0.99.0-windows-x64-update.zip",
+        "bytes": 134072685,
+        "sha256": "770aa902f0aace645eb41ace2d2afc950422e43e5897c80c77596cabe6dc9906",
+        "sha512": "1b62dd9180005dea741922ed87b4a6ab579338ea1a3b85b4fa35e0f9e04027bcb18e023aa3dc0d287450afd7f381dd3cb36851e358da3f1c36b17415c62b8bac",
+        "verifiedFiles": 290,
+        "published": false
+      },
+      "directNativePackaging": {
+        "source": "JDK21 --app-image",
+        "inventorySha256": "29cffb08a06565aa1995f95461672aa34774b5d15b34750efbf696dcfea0d3f3",
+        "verifiedInputFiles": 290
+      },
+      "installer": {
+        "name": "MooTool-Next-Compose-0.99.0-windows-x64.msi",
+        "bytes": 132786118,
+        "sha256": "73314486af54226411388734ef292f92690bacdc57b905d818a763dbc298b168",
+        "sha512": "eebf6b8dbf141e97e663914592bb4541e889639d54cf0df48b714aa282f28f0687a095ae9920490c680dfd51bead060a9f45cee5703ec1374516c637f57cdfcd",
+        "verifiedPayloadFiles": 289,
+        "verifiedSourceMembers": 290,
+        "byteIdenticalPayloadFiles": 289,
+        "verifiedSignatureResealedFiles": [],
+        "removedEntitlements": {},
+        "verifiedRemovedInstallerMetadata": [
+          {
+            "path": "app/.jpackage.xml",
+            "sha256": "678a98578108cdf997ed2a86b3085263a31537d9fa245120fcf8a23c2148612d",
+            "reason": "OpenJDK native installer explicitly excludes validated source-only AppImageFile state"
+          }
+        ],
+        "verifiedIdenticalRenames": [],
+        "installerMetadataFiles": [
+          "app/.package"
+        ],
+        "metadata": {
+          "UpgradeCode": "{D6574BAD-FF7C-4038-8D17-B9C7988787BA}",
+          "ProductName": "MooTool Next Compose",
+          "ProductVersion": "1.99.0"
+        },
+        "published": false
+      },
+      "candidateOnly": true,
+      "mediaArtifact": {
+        "id": 18261096757,
+        "name": "next-compose-media-windows-x64-e2931b65058541d4e231e28a3ae2f38ca6cc2408-attempt-1",
+        "digest": "sha256:30e4eeb0125aaf4c2d766c625cdf7a6a678bc849b7e6371942749b9ff323b42a"
+      }
+    }
+  },
+  "linux": {
+    "jobId": 163420618143,
+    "conclusion": "failure",
+    "verifiedSubgates": {
+      "desktopTests": "success",
+      "nativeSignedSuccess": "0.99.0",
+      "nativeSignedRollback": "0.8.0",
+      "installerImageMissing": [],
+      "installerImageChanged": [],
+      "sameSkikoLauncherReferences": true
+    },
+    "installerFailure": "three documented JDK-generated DEB metadata files need exact validation; generic default desktop shortcut icon replaced by source-branded icon",
+    "observedMetadata": [
+      {
+        "path": "lib/MooTool_Next_Compose.png",
+        "bytes": 4955,
+        "sha256": "8b2491d0b5cbc67075dcae4d29c8a92b9ab813d9eca05a2f16ee3b3efb970e65"
+      },
+      {
+        "path": "lib/mootool-next-compose-MooTool_Next_Compose.desktop",
+        "bytes": 272,
+        "sha256": "68be753fcbc033e195e68e106620285dfccf3ad1e08869aacc89f954730c30ae"
+      },
+      {
+        "path": "share/doc/copyright",
+        "bytes": 140,
+        "sha256": "4d7da5ed671adb184b5bba55da74b14d236a1b809dd83009f34af78819f964c9"
+      }
+    ]
+  }
+}

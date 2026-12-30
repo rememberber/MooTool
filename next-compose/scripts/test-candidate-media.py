@@ -6,7 +6,8 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from candidate_installer import comparable_payload,PACKAGE_NAME
+from candidate_installer import (comparable_payload,PACKAGE_NAME,LINUX_DESKTOP_PATH,LINUX_ICON_PATH,
+    LINUX_DESKTOP_CONTENT,LINUX_COPYRIGHT_CONTENT,LINUX_ICON_SOURCE)
 
 spec=importlib.util.spec_from_file_location("binding",Path(__file__).with_name("bind-candidate-artifact.py"))
 binding=importlib.util.module_from_spec(spec);spec.loader.exec_module(binding)
@@ -56,6 +57,8 @@ class CandidateMediaTest(unittest.TestCase):
             new="skiko-awt-runtime-linux-x64-0.150.1-"+"b"*32+".jar"
             cfg=PACKAGE_NAME+".cfg"
             (app/"main.jar").write_bytes(b"main fixture")
+            (image/"bin").mkdir()
+            (image/"bin"/PACKAGE_NAME).write_bytes(b"exact launcher")
             (app/old).write_bytes(b"exact runtime bytes")
             (app/cfg).write_text(f"app.mainclass=com.rememberber.mootool.next.compose.MainKt\napp.classpath=$APPDIR/main.jar\napp.classpath=$APPDIR/{old}\n")
             marker=(app/".jpackage.xml")
@@ -65,13 +68,22 @@ class CandidateMediaTest(unittest.TestCase):
             target=installed/"lib/app"
             (target/".jpackage.xml").unlink()
             docs=installed/"share/doc";docs.mkdir(parents=True)
-            (docs/"copyright").write_text("Copyright: Copyright (c) 2017 MooTool\nLicense: unknown\n")
+            (docs/"copyright").write_bytes(LINUX_COPYRIGHT_CONTENT)
+            icon=installed/LINUX_ICON_PATH;desktop=installed/LINUX_DESKTOP_PATH
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            icon.write_bytes(LINUX_ICON_SOURCE.read_bytes());desktop.write_bytes(LINUX_DESKTOP_CONTENT)
+            desktop.write_bytes(LINUX_DESKTOP_CONTENT+b"Exec=sh -c unwanted\n")
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            desktop.write_bytes(LINUX_DESKTOP_CONTENT)
+            icon.write_bytes(b"generic icon")
+            with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
+            icon.write_bytes(LINUX_ICON_SOURCE.read_bytes())
             report=comparable_payload(image,installed,"linux-x64",version="0.99.0")
-            self.assertEqual(3,report["verifiedPayloadFiles"])
+            self.assertEqual(4,report["verifiedPayloadFiles"])
             self.assertEqual(1,len(report["verifiedRemovedInstallerMetadata"]))
             (docs/"copyright").write_text("unexpected text")
             with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
-            (docs/"copyright").write_text("Copyright: Copyright (c) 2017 MooTool\nLicense: unknown\n")
+            (docs/"copyright").write_bytes(LINUX_COPYRIGHT_CONTENT)
             marker.write_text(valid_marker.replace("1.99.0","1.98.0"))
             with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
             marker.write_text(valid_marker)
@@ -86,7 +98,7 @@ class CandidateMediaTest(unittest.TestCase):
             with self.assertRaises(ValueError):comparable_payload(image,installed,"linux-x64",version="0.99.0")
             (target/cfg).write_text((app/cfg).read_text().replace(old,new))
             report=comparable_payload(image,installed,"linux-x64",version="0.99.0")
-            self.assertEqual(3,report["verifiedPayloadFiles"])
+            self.assertEqual(4,report["verifiedPayloadFiles"])
             self.assertEqual(old,Path(report["verifiedIdenticalRenames"][0]["from"]).name)
             self.assertEqual(new,Path(report["verifiedIdenticalRenames"][0]["to"]).name)
 
@@ -118,7 +130,9 @@ class CandidateMediaTest(unittest.TestCase):
             if target=="windows-x64":
                 self.assertIn("--win-per-user-install",args)
                 self.assertIn("--win-upgrade-uuid",args)
-            else:self.assertEqual("mootool-next-compose",args[args.index("--linux-package-name")+1])
+            else:
+                self.assertEqual("mootool-next-compose",args[args.index("--linux-package-name")+1])
+                self.assertEqual(str(LINUX_ICON_SOURCE),args[args.index("--icon")+1])
 
     def test_bind_only_exact_candidate_and_media_hashes(self):
         with tempfile.TemporaryDirectory() as tmp:

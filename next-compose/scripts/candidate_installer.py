@@ -16,6 +16,25 @@ from fixture_cleanup import capture_root,remove_owned_fixture
 PACKAGE_NAME="MooTool Next Compose"
 BUNDLE_ID="com.rememberber.mootool.next.compose"
 UPGRADE_CODE="D6574BAD-FF7C-4038-8D17-B9C7988787BA"
+LINUX_PACKAGE="mootool-next-compose"
+LINUX_ROOT="/opt/"+LINUX_PACKAGE
+LINUX_ICON_PATH="lib/MooTool_Next_Compose.png"
+LINUX_DESKTOP_PATH="lib/mootool-next-compose-MooTool_Next_Compose.desktop"
+LINUX_COPYRIGHT_PATH="share/doc/copyright"
+LINUX_ICON_SOURCE=Path(__file__).resolve().parents[1]/"resources/linux/AppIcon.png"
+LINUX_DESKTOP_CONTENT=(
+    "[Desktop Entry]\nName=MooTool Next Compose\n"
+    "Comment=MooTool Next Compose developer toolbox\n"
+    f'Exec="{LINUX_ROOT}/bin/MooTool Next Compose"\n'
+    f"Icon={LINUX_ROOT}/{LINUX_ICON_PATH}\n"
+    "Terminal=false\nType=Application\nCategories=Development\nMimeType=\n"
+).encode("utf-8")
+# Default OpenJDK21 Debian copyright template for engineering candidates. Actual
+# distribution license obligations are separately audited before stable release.
+LINUX_COPYRIGHT_CONTENT=(
+    "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n\n"
+    "Files: *\nCopyright: Copyright (c) 2017 MooTool\nLicense: Unknown\n"
+).encode("utf-8")
 EXT={"macos-arm64":".dmg","linux-x64":".deb","windows-x64":".msi"}
 
 
@@ -208,36 +227,36 @@ def comparable_payload(image, installed, platform, mac_resealed=False, version=N
                 if removed:entitlement_removals[name]=removed
         else:unverified.append(name)
     require(not unverified,"Installer payload differs from exact app image: "+str(unverified[:12]))
-    # jpackage Linux may add menu/icon entries outside app/ or runtime/; retain their names
-    # as evidence but never allow an additional executable/JAR/runtime component.
-    def allowed_extra(name):
-        # JDK PackageFile.save writes only the package name; MacBaseInstallerBundler
-        # explicitly adds this marker and reseals an ad-hoc input image.
+    # Only exact JDK-generated installer metadata is allowed. On Linux both
+    # menu files are required, the desktop entry cannot add commands or point
+    # outside the verified launcher, and the icon bytes are source-brand exact.
+    verified_metadata=[]
+    if platform=="linux-x64":
+        expected_menu={LINUX_ICON_PATH,LINUX_DESKTOP_PATH,LINUX_COPYRIGHT_PATH}
+        require(expected_menu.issubset(extras),"Missing generated Linux menu/icon/copyright metadata")
+        require((image/"bin"/PACKAGE_NAME).is_file(),"Missing exact source launcher for Linux desktop entry")
+    for name in extras:
+        f=installed/name
         marker={"macos-arm64":"Contents/app/.package","windows-x64":"app/.package","linux-x64":"lib/app/.package"}[platform]
         if name==marker:
-            allowed={PACKAGE_NAME.encode()} if platform!="linux-x64" else {b"mootool-next-compose",PACKAGE_NAME.encode()}
-            f=installed/name
-            return f.stat().st_size <= 128 and f.read_bytes() in allowed
-        if platform=="linux-x64" and name=="share/doc/copyright":
-            # LinuxDebBundler.createConfigFiles writes this exact documentation
-            # file for the default /opt native installer layout.
-            f=installed/name
-            if f.stat().st_size>65536:return False
-            try:text=f.read_text(encoding="utf-8")
-            except UnicodeDecodeError:return False
-            return "Copyright (c) 2017 MooTool" in text and "\x00" not in text
-        path=Path(name)
-        return (path.suffix.lower() in (".desktop",".png",".ico",".svg",".xml") and
-                path.stem.lower() in ("mootool-next-compose",PACKAGE_NAME.lower()) and
-                not any(part.lower() in ("app","runtime") for part in path.parts[:-1]))
-    require(all(allowed_extra(name) for name in extras),"Unexpected installer-added app payload: "+str(extras[:12]))
+            allowed={PACKAGE_NAME.encode()} if platform!="linux-x64" else {LINUX_PACKAGE.encode(),PACKAGE_NAME.encode()}
+            valid=f.stat().st_size<=128 and f.read_bytes() in allowed
+        elif platform=="linux-x64" and name==LINUX_ICON_PATH:
+            valid=(f.stat().st_size,digest(f))==(LINUX_ICON_SOURCE.stat().st_size,digest(LINUX_ICON_SOURCE))
+        elif platform=="linux-x64" and name==LINUX_DESKTOP_PATH:
+            valid=f.stat().st_size==len(LINUX_DESKTOP_CONTENT) and f.read_bytes()==LINUX_DESKTOP_CONTENT
+        elif platform=="linux-x64" and name==LINUX_COPYRIGHT_PATH:
+            valid=f.stat().st_size==len(LINUX_COPYRIGHT_CONTENT) and f.read_bytes()==LINUX_COPYRIGHT_CONTENT
+        else:valid=False
+        require(valid,"Unexpected or changed installer-added metadata: "+name)
+        verified_metadata.append({"path":name,"bytes":actual[name][0],"sha256":actual[name][1]})
     # The actual installer must still reference every original or proven identical renamed JAR.
     launcher_references(image,platform)
     launcher_references(installed,platform)
     return {"verifiedPayloadFiles":len(expected)-len(removed_metadata),"verifiedSourceMembers":len(expected),
             "byteIdenticalPayloadFiles":len(expected)-len(resealed)-len(removed_metadata)-int(rename_cfg_checked),
             "verifiedSignatureResealedFiles":resealed,"removedEntitlements":entitlement_removals,
-            "verifiedRemovedInstallerMetadata":removed_metadata,"verifiedIdenticalRenames":renamed,"installerMetadataFiles":extras}
+            "verifiedRemovedInstallerMetadata":removed_metadata,"verifiedIdenticalRenames":renamed,"installerMetadataFiles":extras,"verifiedInstallerMetadata":verified_metadata}
 
 def main_identity(installed,platform,version):
     appdir=installed/("Contents/app" if platform.startswith("macos") else "app" if platform=="windows-x64" else "lib/app")
@@ -284,6 +303,12 @@ def verify_installer(installer,image,platform,version):
                         if f.parent.name=="app" and f.parent.parent.name=="lib"]
             require(len(candidates)==1,"Ambiguous extracted Linux app")
             installed=candidates[0]
+            require(installed.relative_to(root).as_posix()==LINUX_ROOT.lstrip("/"),"Wrong extracted Linux install path")
+            # Inspect the directory boundary without hashing the large payload twice.
+            for path in root.rglob("*"):
+                if path==installed or installed in path.parents:continue
+                require(path in installed.parents and path.is_dir() and not path.is_symlink(),
+                        "Unexpected DEB entry outside verified application root: "+str(path.relative_to(root)))
             metadata=fields
             main_identity(installed,platform,version)
             result=comparable_payload(image,installed,platform,version=version)
