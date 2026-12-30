@@ -1,0 +1,18 @@
+[
+  {
+    "file": "jna-libffi-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/java-native-access/jna/5.17.0/native/libffi/LICENSE",
+    "gitBlob": "75d1bce11f9118ccfd96b24a2e49af078da1b469",
+    "sha256": "2c9c2acb9743e6b007b91350475308aee44691d96aa20eacef8e199988c8c388",
+    "bytes": 1132,
+    "status": "Not in accepted 0.99 package; stage in authorized next stable candidate and verify actual media"
+  },
+  {
+    "file": "sqlite-jdbc-NOTICE.txt",
+    "source": "https://raw.githubusercontent.com/xerial/sqlite-jdbc/3.49.1.0/NOTICE",
+    "gitBlob": "5b1228a33270beaa6af5c650dda2ba344d49ad2d",
+    "sha256": "a0670cf020edf700524c43c85321c2ba027a8bace5682001db60875d4a9fe52b",
+    "bytes": 174,
+    "status": "Not in accepted 0.99 package; stage in authorized next stable candidate and verify actual media"
+  }
+]

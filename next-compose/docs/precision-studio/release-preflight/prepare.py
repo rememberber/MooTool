@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Non-publishing Compose release-media preflight. No key generation or upload."""
+import argparse, hashlib, io, json, pathlib, re, subprocess, zipfile, xml.etree.ElementTree as ET
+
+PLATFORMS={'macos-arm64':'.dmg','macos-x64':'.dmg','linux-x64':'.deb','windows-x64':'.msi'}
+REPO='rememberber/MooTool'; DOMAIN=b'mootool-next-compose-update-v1\n'
+
+def need(value,message):
+    if not value:raise ValueError(message)
+
+def digest(path):
+    h=hashlib.sha256();j=hashlib.sha512();size=0
+    with path.open('rb') as stream:
+        while block:=stream.read(1024*1024):size+=len(block);h.update(block);j.update(block)
+    return size,h.hexdigest(),j.hexdigest()
+
+def gh(endpoint):return json.loads(subprocess.check_output(['gh','api',endpoint],timeout=120))
+
+def plan(receipt,run,jobs,artifacts,expected_version,expected_commit):
+    need(re.fullmatch(r'[0-9a-f]{40}',expected_commit) and re.fullmatch(r'\d+\.\d+\.\d+',expected_version),'Invalid exact candidate identity')
+    need(receipt['sourceCommit']==expected_commit==run['head_sha'] and receipt['runId']==run['id'] and run['conclusion']=='success' and run['status']=='completed','Wrong candidate source/run or incomplete workflow')
+    need(run['head_repository']['full_name']==REPO and run['path']=='.github/workflows/next-compose-ci.yml','Wrong repository/workflow')
+    need(set(receipt['hosted'])==set(PLATFORMS),'Incomplete platform evidence')
+    by_id={a['id']:a for a in artifacts}; jobs_by_id={j['id']:j for j in jobs}; rows=[]; media=[]; image_names=set()
+    for platform,ext in sorted(PLATFORMS.items()):
+        entry=receipt['hosted'][platform]; p=entry['proof']; job=jobs_by_id[entry['jobId']]
+        need(job['name']==f'Compose checks ({platform})' and job['conclusion']=='success' and job['run_id']==run['id'],'Wrong platform job')
+        need(p['sourceCommit']==expected_commit and p['version']==expected_version and p['platform']==platform and p['runId']==str(run['id']) and p['runAttempt']==str(run['run_attempt']),'Wrong exact proof identity')
+        need(p['nativeSignedRestartVerified'] is True and p['candidateOnly'] is True and p['tests']['failures']==p['tests']['errors']==0 and p['tests']['tests']>p['tests']['skipped'] and p['testSuites']==entry['suites'],'Missing test/restart proof')
+        need(p['redistribution']['upstreamNoticeFiles']>=74,'Missing 74 pinned source notices')
+        if platform.startswith('macos'):
+            i=p['installer']; cpu='0x1000007' if platform=='macos-x64' else '0x100000c'
+            need(i['verifiedPayloadFiles']==i['byteIdenticalPayloadFiles'] and not i['verifiedSignatureResealedFiles'] and i['metadata']['sourceArchitecture']==i['metadata']['installedArchitecture'] and len(i['metadata']['sourceArchitecture'])==3 and all(x['cpuType']==cpu for x in i['metadata']['sourceArchitecture'].values()),'Wrong native sealed macOS proof')
+        c=entry['compactArtifact']; official=by_id[c['id']]; need(not official['expired'] and official['name']==f'next-compose-checks-{platform}-{expected_commit}' and official['size_in_bytes']==c['bytes'] and official['digest']==c['digest'],'Wrong compact artifact identity')
+        a=p['mediaArtifact']; official=by_id[a['id']]; need(not official['expired'] and a['name']==f'next-compose-media-{platform}-{expected_commit}-attempt-{run["run_attempt"]}' and all(a[k]==official[k] for k in ('id','name','digest')),'Wrong retained media identity')
+        names=[f'MooTool-Next-Compose-{expected_version}-{platform}-update.zip',f'MooTool-Next-Compose-{expected_version}-{platform}{ext}']
+        for item,name in zip((p['nativeArchive'],p['installer']),names):
+            need(item['name']==name and item['published'] is False and 0<item['bytes']<=512*1024**2 and re.fullmatch(r'[0-9a-f]{64}',item['sha256']) and re.fullmatch(r'[0-9a-f]{128}',item['sha512']) and name not in image_names,'Wrong media identity/hash');image_names.add(name)
+        ota=p['nativeArchive'];rows.append(f'{platform}\t{ota["name"]}\t{ota["bytes"]}\t{ota["sha256"]}\t{ota["sha512"]}')
+        media.append({'platform':platform,'artifact':a,'compactArtifact':c,'jobId':job['id'],'files':[p['nativeArchive'],p['installer']]})
+    manifest=('repository='+REPO+'\nproduct=next-compose\ntag=next-compose-v'+expected_version+'\ncommit='+expected_commit+'\nkeyId=mootool-next-compose-ota-v1\ndataSchema=1\ndatabaseMigration=2\n'+'\n'.join(rows)+'\n').encode('ascii')
+    return {'sourceCommit':expected_commit,'version':expected_version,'runId':run['id'],'runAttempt':run['run_attempt'],'media':media,'manifestSha256':hashlib.sha256(manifest).hexdigest(),'publishable':False,'reason':'Engineering media has no production trust root; do not relabel or publish. Exact stable source and independently approved pinned-key candidate required.'},manifest
+
+def verify_compact(raw,entry):
+    c=entry['compactArtifact'];proof=entry['proof']
+    need(len(raw)==c['bytes'] and len(raw)<2*1024*1024 and 'sha256:'+hashlib.sha256(raw).hexdigest()==c['digest'],'Wrong compact report bytes')
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        need(z.testzip() is None and len(z.namelist())==len(set(z.namelist())),'Invalid compact report archive')
+        def find(name):
+            matches=[n for n in z.namelist() if n==name or n.endswith('/'+name)];need(len(matches)==1,'Missing/ambiguous compact report member '+name);return z.read(matches[0])
+        need(json.loads(find('candidate-evidence.json'))==proof,'Compact candidate proof differs from receipt')
+        need(find('source-commit.txt').decode().strip()==proof['sourceCommit'],'Wrong compact source marker')
+        runtime=find('runtime-inventory.json');need(len(runtime)==proof['runtimeInventory']['bytes'] and hashlib.sha256(runtime).hexdigest()==proof['runtimeInventory']['sha256'],'Wrong runtime inventory')
+        restart=find('signed-restart.txt').decode();need('ACTUAL Compose native signed success PASS '+proof['version'] in restart and 'ACTUAL Compose native signed rollback PASS ' in restart,'Missing actual restart receipt')
+        names=[n for n in z.namelist() if n.endswith('.xml') and '/TEST-' in n];need(len(names)==len({pathlib.Path(n).name for n in names})==proof['testSuites'],'Wrong compact test suite inventory')
+        stats={k:sum(int(ET.fromstring(z.read(n)).attrib[k]) for n in names) for k in ('tests','failures','errors','skipped')};need(stats==proof['tests'],'Wrong aggregate test proof')
+    return {'artifact':c['id'],'bytes':len(raw),'digest':c['digest']}
+
+
+def verify_staged_zip(path,entry,proof):
+    need(path.is_file() and not path.is_symlink(),'Missing exact media ZIP')
+    size,sha,_=digest(path);need('sha256:'+sha==entry['artifact']['digest'],'Retained artifact ZIP digest mismatch')
+    with zipfile.ZipFile(path) as z:
+        wanted={x['name'] for x in entry['files']}|{'candidate-provenance.json'}
+        need(len(z.infolist())==len(wanted) and set(z.namelist())==wanted,'Unexpected media ZIP members')
+        info=z.getinfo('candidate-provenance.json');need(info.file_size<=2*1024*1024,'Oversize provenance')
+        expected=dict(proof);expected.pop('mediaArtifact');need(json.loads(z.read(info))==expected,'Media embedded provenance mismatch')
+        for item in entry['files']:
+            info=z.getinfo(item['name']);need(info.file_size==item['bytes'],'Wrong release media length');h=hashlib.sha256();j=hashlib.sha512();count=0
+            with z.open(info) as stream:
+                while block:=stream.read(1024*1024):count+=len(block);h.update(block);j.update(block);need(count<=item['bytes'],'Oversize media')
+            need((count,h.hexdigest(),j.hexdigest())==(item['bytes'],item['sha256'],item['sha512']),'Changed retained media bytes')
+    return {'artifact':entry['artifact']['id'],'bytes':size,'sha256':sha,'verifiedFiles':len(entry['files'])}
+
+def main():
+    p=argparse.ArgumentParser(__doc__);p.add_argument('--receipt',type=pathlib.Path,required=True);p.add_argument('--commit',required=True);p.add_argument('--version',required=True);p.add_argument('--output',type=pathlib.Path,required=True);p.add_argument('--media-dir',type=pathlib.Path,help='Optional already retained artifact ZIPs named <id>.zip; never downloads them');p.add_argument('--jdk-source',type=pathlib.Path,help='Optional privately staged exact source; required for any byte-stage dry run');a=p.parse_args()
+    receipt=json.loads(a.receipt.read_text()); rid=receipt['runId'];need(isinstance(rid,int) and rid>0,'Invalid run')
+    result,manifest=plan(receipt,gh(f'repos/{REPO}/actions/runs/{rid}'),gh(f'repos/{REPO}/actions/runs/{rid}/jobs?per_page=100')['jobs'],gh(f'repos/{REPO}/actions/runs/{rid}/artifacts?per_page=100')['artifacts'],a.version,a.commit)
+    result['verifiedCompact']=[verify_compact(subprocess.check_output(['gh','api',f'repos/{REPO}/actions/artifacts/{e["compactArtifact"]["id"]}/zip'],timeout=120),e) for e in receipt['hosted'].values()]
+    if a.media_dir:
+        need(a.jdk_source is not None,'Exact JDK source required before media stage');result['verifiedMedia']=[verify_staged_zip(a.media_dir/(str(e['artifact']['id'])+'.zip'),e,receipt['hosted'][e['platform']]['proof']) for e in result['media']]
+    if a.jdk_source:
+        script=pathlib.Path(__file__).resolve().parents[3]/'scripts/verify-corresponding-jdk-source.py'; result['jdkSource']=json.loads(subprocess.check_output(['python3',str(script),str(a.jdk_source)],timeout=120))
+    a.output.mkdir(parents=True,exist_ok=False)
+    (a.output/'release-dry-run.json').write_text(json.dumps(result,indent=2)+'\n');(a.output/'UNSIGNED-DO-NOT-PUBLISH-manifest.txt').write_bytes(manifest);print(json.dumps(result,indent=2))
+
+if __name__=='__main__':main()
