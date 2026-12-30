@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 import stat
 import shutil
 import subprocess
+import struct
 import tempfile
 import zipfile
 from fixture_cleanup import capture_root,remove_owned_fixture
@@ -35,7 +36,7 @@ LINUX_COPYRIGHT_CONTENT=(
     "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n\n"
     "Files: *\nCopyright: Copyright (c) 2017 MooTool\nLicense: Unknown\n"
 ).encode("utf-8")
-EXT={"macos-arm64":".dmg","linux-x64":".deb","windows-x64":".msi"}
+EXT={"macos-arm64":".dmg","macos-x64":".dmg","linux-x64":".deb","windows-x64":".msi"}
 
 
 def require(ok,message):
@@ -237,7 +238,7 @@ def comparable_payload(image, installed, platform, mac_resealed=False, version=N
         require((image/"bin"/PACKAGE_NAME).is_file(),"Missing exact source launcher for Linux desktop entry")
     for name in extras:
         f=installed/name
-        marker={"macos-arm64":"Contents/app/.package","windows-x64":"app/.package","linux-x64":"lib/app/.package"}[platform]
+        marker={"macos-arm64":"Contents/app/.package","macos-x64":"Contents/app/.package","windows-x64":"app/.package","linux-x64":"lib/app/.package"}[platform]
         if name==marker:
             allowed={PACKAGE_NAME.encode()} if platform!="linux-x64" else {LINUX_PACKAGE.encode(),PACKAGE_NAME.encode()}
             valid=f.stat().st_size<=128 and f.read_bytes() in allowed
@@ -268,6 +269,22 @@ def main_identity(installed,platform,version):
         require("next-compose-update-public-key.txt" not in z.namelist(),"Unsigned engineering candidate contains production trust key")
 
 
+def mac_architecture(root,platform):
+    require(platform in ("macos-arm64","macos-x64"),"Unknown macOS architecture")
+    cpu={"macos-arm64":0x0100000c,"macos-x64":0x01000007}[platform]
+    name=platform.removeprefix("macos-")
+    result={}
+    paths=["Contents/MacOS/"+PACKAGE_NAME,"Contents/runtime/Contents/Home/bin/java",
+           "Contents/app/libskiko-macos-"+name+".dylib"]
+    for path in paths:
+        f=root/path
+        require(f.is_file() and not f.is_symlink(),"Missing expected native macOS architecture file: "+path)
+        with f.open("rb") as stream:header=stream.read(8)
+        require(len(header)==8 and struct.unpack("<II",header)==(0xfeedfacf,cpu),"Wrong native macOS architecture: "+path)
+        result[path]={"cpuType":hex(cpu),"sha256":digest(f)}
+    return result
+
+
 def verify_installer(installer,image,platform,version):
     installer=Path(installer).resolve(strict=True)
     image=Path(image).resolve(strict=True)
@@ -276,7 +293,7 @@ def verify_installer(installer,image,platform,version):
     root=Path(tempfile.mkdtemp(prefix="compose-installer-inspect-")).resolve(strict=True)
     identity=capture_root(root)
     try:
-        if platform=="macos-arm64":
+        if platform.startswith("macos"):
             # Mount only this built candidate, readonly, no Finder, never copy to Applications.
             mount=root/"mount";mount.mkdir()
             run("/usr/bin/hdiutil","verify",installer,timeout=120)
@@ -288,7 +305,8 @@ def verify_installer(installer,image,platform,version):
                 require(plist.get("CFBundleShortVersionString")==native and plist.get("CFBundleVersion")==native,"Wrong DMG native version")
                 run("/usr/bin/codesign","--verify","--deep","--strict",image,timeout=90)
                 run("/usr/bin/codesign","--verify","--deep","--strict",installed,timeout=90)
-                metadata={"nativeVersion":native,"bundleId":BUNDLE_ID,"signature":"ad-hoc or native signature verified; no notarization claim"}
+                metadata={"nativeVersion":native,"bundleId":BUNDLE_ID,"signature":"ad-hoc or native signature verified; no notarization claim",
+                          "sourceArchitecture":mac_architecture(image,platform),"installedArchitecture":mac_architecture(installed,platform)}
                 main_identity(installed,platform,version)
                 result=comparable_payload(image,installed,platform,mac_resealed=True,version=version)
             finally:

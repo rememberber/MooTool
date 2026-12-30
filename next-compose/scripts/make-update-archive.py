@@ -3,7 +3,7 @@
 import argparse, hashlib, os, pathlib, re, stat, zipfile
 
 PORTABLE=re.compile(r"[A-Za-z0-9_.,+@() {}=\[\]$!%#&~-]+")
-PLATFORMS=("macos-arm64","windows-x64","linux-x64")
+PLATFORMS=("macos-arm64","macos-x64","windows-x64","linux-x64")
 
 def safe(relative):
     for component in relative.split("/"):

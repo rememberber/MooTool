@@ -61,7 +61,15 @@ val p7TargetFormats = listOf(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.De
 
 val osName = System.getProperty("os.name").orEmpty().lowercase()
 val osArch = System.getProperty("os.arch").orEmpty().lowercase()
+// Resolve the Intel runtime inventory on a Mac without cross-building or
+// running its code. The actual Intel runner must independently match it.
+val auditIntelRuntime = providers.gradleProperty("composeIntelInventory").map(String::toBoolean).orElse(false).get()
+if (auditIntelRuntime) require(osName.contains("mac") &&
+    gradle.startParameter.taskNames == listOf(":composeApp:exportPrecisionRuntimeInventory")) {
+    "Intel inventory override is permitted only for the isolated read-only runtime inventory task"
+}
 val desktopNative = when {
+    auditIntelRuntime -> libs.compose.desktop.macos.x64
     osName.contains("mac") && (osArch == "aarch64" || osArch == "arm64") -> libs.compose.desktop.macos.arm64
     osName.contains("mac") -> libs.compose.desktop.macos.x64
     osName.contains("win") -> libs.compose.desktop.windows.x64
@@ -69,6 +77,7 @@ val desktopNative = when {
 }
 
 val runtimeLockPlatform = when {
+    auditIntelRuntime -> "macos-x64"
     osName.contains("mac") && (osArch == "aarch64" || osArch == "arm64") -> "macos-arm64"
     osName.contains("mac") -> "macos-x64"
     osName.contains("win") -> "windows-x64"

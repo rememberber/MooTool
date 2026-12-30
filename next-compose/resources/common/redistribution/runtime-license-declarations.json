@@ -4,6 +4,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -23,6 +24,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -42,6 +44,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -61,6 +64,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -80,6 +84,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -99,6 +104,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -118,6 +124,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -137,6 +144,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -156,6 +164,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -175,6 +184,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -194,6 +204,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -213,6 +224,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -232,6 +244,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -251,6 +264,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -270,6 +284,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -289,6 +304,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -308,6 +324,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -327,6 +344,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -346,6 +364,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -365,6 +384,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -384,6 +404,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -403,6 +424,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -422,6 +444,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -441,6 +464,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -464,6 +488,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -483,6 +508,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -502,6 +528,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -521,6 +548,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -540,6 +568,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -559,6 +588,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -578,6 +608,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -597,6 +628,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -616,6 +648,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -635,6 +668,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -654,6 +688,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -673,6 +708,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -692,6 +728,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -711,6 +748,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -730,6 +768,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -749,6 +788,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -768,6 +808,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -787,6 +828,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -806,6 +848,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -825,6 +868,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -844,6 +888,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -863,6 +908,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -882,6 +928,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -905,6 +952,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -928,6 +976,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -947,6 +996,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -966,6 +1016,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -985,6 +1036,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1004,6 +1056,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1023,6 +1076,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1042,6 +1096,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1061,6 +1116,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1080,6 +1136,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1099,6 +1156,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1118,6 +1176,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1137,6 +1196,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1156,6 +1216,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1175,6 +1236,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1194,6 +1256,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1213,6 +1276,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1232,6 +1296,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1251,6 +1316,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1270,6 +1336,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1289,6 +1356,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1308,6 +1376,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1327,6 +1396,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1346,6 +1416,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1365,6 +1436,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1384,6 +1456,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1403,6 +1476,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1422,6 +1496,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1441,6 +1516,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1460,6 +1536,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1479,6 +1556,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1498,6 +1576,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1517,6 +1596,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1536,6 +1616,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1555,6 +1636,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1574,6 +1656,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1593,6 +1676,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1612,6 +1696,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1631,6 +1716,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1650,6 +1736,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1669,6 +1756,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1688,6 +1776,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1707,6 +1796,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1726,6 +1816,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1775,6 +1866,23 @@
     }
   },
   {
+    "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-macos-x64:0.150.1",
+    "platforms": [
+      "macos-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-macos-x64:0.150.1",
+      "pomSha256": "3b951240d2ebfe665c1457075efbe2a3306ef19827d2bc0960b2e0b480ade644",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
     "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-windows-x64:0.150.1",
     "platforms": [
       "windows-x64"
@@ -1796,6 +1904,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1815,6 +1924,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1834,6 +1944,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1853,6 +1964,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1872,6 +1984,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1891,6 +2004,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1910,6 +2024,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1929,6 +2044,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1948,6 +2064,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1967,6 +2084,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -1986,6 +2104,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -2005,6 +2124,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [
@@ -2024,6 +2144,7 @@
     "platforms": [
       "linux-x64",
       "macos-arm64",
+      "macos-x64",
       "windows-x64"
     ],
     "declaredLicenses": [

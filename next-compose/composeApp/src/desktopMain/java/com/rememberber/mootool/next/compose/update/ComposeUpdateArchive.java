@@ -93,19 +93,19 @@ public final class ComposeUpdateArchive {
     }
 
     public static Path launcher(Path root,String platform){return switch(platform){
-        case "macos-arm64" -> root.resolve("Contents/MacOS/MooTool Next Compose");
+        case "macos-arm64","macos-x64" -> root.resolve("Contents/MacOS/MooTool Next Compose");
         case "windows-x64" -> root.resolve("MooTool Next Compose.exe");
         case "linux-x64" -> root.resolve("bin/MooTool Next Compose");
         default -> throw new IllegalArgumentException("Unsupported platform");
     };}
     public static Path embeddedJava(Path root,String platform){return switch(platform){
-        case "macos-arm64" -> root.resolve("Contents/runtime/Contents/Home/bin/java");
+        case "macos-arm64","macos-x64" -> root.resolve("Contents/runtime/Contents/Home/bin/java");
         case "windows-x64" -> root.resolve("runtime/bin/java.exe");
         case "linux-x64" -> root.resolve("lib/runtime/bin/java");
         default -> throw new IllegalArgumentException("Unsupported platform");
     };}
     public static Path appDirectory(Path root,String platform){return switch(platform){
-        case "macos-arm64" -> root.resolve("Contents/app");
+        case "macos-arm64","macos-x64" -> root.resolve("Contents/app");
         case "windows-x64" -> root.resolve("app");
         case "linux-x64" -> root.resolve("lib/app");
         default -> throw new IllegalArgumentException("Unsupported platform");

@@ -36,6 +36,7 @@
   "org.jetbrains.runtime:jbr-api:1.9.0": "jbr-api",
   "org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.1": "skiko",
   "org.jetbrains.skiko:skiko-awt-runtime-macos-arm64:0.150.1": "skiko",
+  "org.jetbrains.skiko:skiko-awt-runtime-macos-x64:0.150.1": "skiko",
   "org.jetbrains.skiko:skiko-awt-runtime-windows-x64:0.150.1": "skiko",
   "org.jetbrains.skiko:skiko-awt:0.150.1": "skiko",
   "org.jetbrains:annotations:23.0.0": "annotations",

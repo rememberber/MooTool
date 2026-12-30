@@ -23,9 +23,14 @@ Their license texts are included without claiming all are linked into each
 helper. Confirm the actual build/link dependency notices before public release.
 
 Skiko v0.150.1 uses JetBrains Skia m150-1f14f1166a. Both upstream license
-texts and Skiko NOTICE are included. Native Skia's complete transitive
-third-party license aggregation per platform is still a RELEASE BLOCKER.
-Do not interpret the Skiko and Skia root licenses as complete coverage.
+texts and Skiko NOTICE are included. The pinned Skia DEPS, release build flags, and archive script were reviewed.
+Additional exact upstream license text is included for ANGLE, FreeType, ICU,
+libpng, libwebp, HarfBuzz, SwiftShader, zlib, Expat, libjpeg-turbo, Dawn,
+Wuffs and ICU4X. The archive script references freetype/docs/LICENSE.TXT;
+the pinned upstream tree instead contains root LICENSE.TXT, included here.
+These source-derived notices are not an exact native link map. Complete
+per-platform nested dependency review (especially Dawn) remains a RELEASE
+BLOCKER. Do not interpret these notices as complete native coverage.
 
 The OpenJDK runtime contains the actual 16 module-specific legal directories
 and their checksummed files. Official exact Temurin 21.0.13.1+2 corresponding

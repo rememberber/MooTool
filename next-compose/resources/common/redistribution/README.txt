@@ -16,3 +16,8 @@ public distribution, the distributor must complete the corresponding-source
 arrangement under the applicable GPL terms and resolve the review gaps
 listed in the redistribution audit. A source link or POM declaration by
 itself is not certification of compliance.
+
+Native graphics source credits: this product includes FreeType code from the
+FreeType Project (https://freetype.org). This software is based in part on
+the work of the Independent JPEG Group. Exact pinned source license texts
+are included under upstream/.

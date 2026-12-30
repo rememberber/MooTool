@@ -1,0 +1,162 @@
+{
+  "status": "source-derived notice coverage; not a complete native link map or legal certification",
+  "skikoVersion": "0.150.1",
+  "skiaTag": "m150-1f14f1166a",
+  "sourceFiles": [
+    {
+      "file": "skia-DEPS",
+      "sha256": "83573d68e6eea2a8ea7308dfd9215803fa1794137bcc40b60bec9e6e722bd35b",
+      "source": "https://raw.githubusercontent.com/JetBrains/skia/m150-1f14f1166a/DEPS"
+    },
+    {
+      "file": "skia-build.py",
+      "sha256": "120c52e31ad80c250a55dee2719e91f12d106480269c9fb396348cc9e653eba9",
+      "source": "https://raw.githubusercontent.com/JetBrains/skia/m150-1f14f1166a/tools/skia_release/build.py"
+    },
+    {
+      "file": "skia-archive.py",
+      "sha256": "0d6825555f65637eaeb32c98176ec436447a570d96d926ca933d676acd626fe5",
+      "source": "https://raw.githubusercontent.com/JetBrains/skia/m150-1f14f1166a/tools/skia_release/archive.py"
+    }
+  ],
+  "knownNativeNotices": [
+    {
+      "family": "skia-angle2",
+      "file": "skia-angle2__LICENSE",
+      "source": "https://chromium.googlesource.com/angle/angle.git/+/c01fdb7503e3683c21f244a2eaeed7287f922ec5/LICENSE?format=TEXT",
+      "sourceRevision": "c01fdb7503e3683c21f244a2eaeed7287f922ec5",
+      "sha256": "bf4da21bd20bcfb5b60b7ecc67fa864a79be049e21d6178076887f178dd6c71a"
+    },
+    {
+      "family": "skia-freetype",
+      "file": "skia-freetype__docs_FTL.TXT",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/freetype2.git/+/264b5fbf5b912b39f98d038bf75d39be0a73f21b/docs/FTL.TXT?format=TEXT",
+      "sourceRevision": "264b5fbf5b912b39f98d038bf75d39be0a73f21b",
+      "sha256": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f"
+    },
+    {
+      "family": "skia-freetype",
+      "file": "skia-freetype__docs_GPLv2.TXT",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/freetype2.git/+/264b5fbf5b912b39f98d038bf75d39be0a73f21b/docs/GPLv2.TXT?format=TEXT",
+      "sourceRevision": "264b5fbf5b912b39f98d038bf75d39be0a73f21b",
+      "sha256": "c4120c6752c910c299e3bd9cb3a46ff262c268303ca2069b61f92f10a5656c18"
+    },
+    {
+      "family": "skia-icu",
+      "file": "skia-icu__LICENSE",
+      "source": "https://chromium.googlesource.com/chromium/deps/icu.git/+/364118a1d9da24bb5b770ac3d762ac144d6da5a4/LICENSE?format=TEXT",
+      "sourceRevision": "364118a1d9da24bb5b770ac3d762ac144d6da5a4",
+      "sha256": "17510cf7a58b4879b887ec05a45d72cf1b73544dd9ec7e72f20110ed104229ee"
+    },
+    {
+      "family": "skia-icu",
+      "file": "skia-icu__license.html",
+      "source": "https://chromium.googlesource.com/chromium/deps/icu.git/+/364118a1d9da24bb5b770ac3d762ac144d6da5a4/license.html?format=TEXT",
+      "sourceRevision": "364118a1d9da24bb5b770ac3d762ac144d6da5a4",
+      "sha256": "c62d7697c03979f5056d28b338fafc7a1152820f7b379adf4a9d88cd37160f96"
+    },
+    {
+      "family": "skia-libpng",
+      "file": "skia-libpng__LICENSE",
+      "source": "https://skia.googlesource.com/third_party/libpng.git/+/d5515b5b8be3901aac04e5bd8bd5c89f287bcd33/LICENSE?format=TEXT",
+      "sourceRevision": "d5515b5b8be3901aac04e5bd8bd5c89f287bcd33",
+      "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526"
+    },
+    {
+      "family": "skia-libwebp",
+      "file": "skia-libwebp__COPYING",
+      "source": "https://chromium.googlesource.com/webm/libwebp.git/+/845d5476a866141ba35ac133f856fa62f0b7445f/COPYING?format=TEXT",
+      "sourceRevision": "845d5476a866141ba35ac133f856fa62f0b7445f",
+      "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+    },
+    {
+      "family": "skia-libwebp",
+      "file": "skia-libwebp__PATENTS",
+      "source": "https://chromium.googlesource.com/webm/libwebp.git/+/845d5476a866141ba35ac133f856fa62f0b7445f/PATENTS?format=TEXT",
+      "sourceRevision": "845d5476a866141ba35ac133f856fa62f0b7445f",
+      "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+    },
+    {
+      "family": "skia-harfbuzz",
+      "file": "skia-harfbuzz__COPYING",
+      "source": "https://chromium.googlesource.com/external/github.com/harfbuzz/harfbuzz.git/+/9cb1fee51069b206effb4736e443b038d230789d/COPYING?format=TEXT",
+      "sourceRevision": "9cb1fee51069b206effb4736e443b038d230789d",
+      "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64"
+    },
+    {
+      "family": "skia-swiftshader",
+      "file": "skia-swiftshader__LICENSE.txt",
+      "source": "https://swiftshader.googlesource.com/SwiftShader/+/d26a3e6606c02d0d48858316f4b20b0ce14267f0/LICENSE.txt?format=TEXT",
+      "sourceRevision": "d26a3e6606c02d0d48858316f4b20b0ce14267f0",
+      "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+    },
+    {
+      "family": "skia-zlib",
+      "file": "skia-zlib__LICENSE",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/zlib/+/646b7f569718921d7d4b5b8e22572ff6c76f2596/LICENSE?format=TEXT",
+      "sourceRevision": "646b7f569718921d7d4b5b8e22572ff6c76f2596",
+      "sha256": "e1cfcc55c325b3f78cf55df9664abaa066e2271dffe8213347d9fccdfbac8f2c"
+    },
+    {
+      "family": "skia-expat",
+      "file": "skia-expat__COPYING",
+      "source": "https://chromium.googlesource.com/external/github.com/libexpat/libexpat.git/+/6154446fccefbf3ca644894f598969113b0c7bcd/COPYING?format=TEXT",
+      "sourceRevision": "6154446fccefbf3ca644894f598969113b0c7bcd",
+      "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87"
+    },
+    {
+      "family": "skia-expat",
+      "file": "skia-expat__expat_COPYING",
+      "source": "https://chromium.googlesource.com/external/github.com/libexpat/libexpat.git/+/6154446fccefbf3ca644894f598969113b0c7bcd/expat/COPYING?format=TEXT",
+      "sourceRevision": "6154446fccefbf3ca644894f598969113b0c7bcd",
+      "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87"
+    },
+    {
+      "family": "skia-libjpeg-turbo",
+      "file": "skia-libjpeg-turbo__LICENSE.md",
+      "source": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo.git/+/e14cbfaa85529d47f9f55b0f104a579c1061f9ad/LICENSE.md?format=TEXT",
+      "sourceRevision": "e14cbfaa85529d47f9f55b0f104a579c1061f9ad",
+      "sha256": "96f5b328adbb78eeaaec6980d73fd558cb1e4d62560ed615646bc3cf5e532430"
+    },
+    {
+      "family": "skia-libjpeg-turbo",
+      "file": "skia-libjpeg-turbo__README.ijg",
+      "source": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo.git/+/e14cbfaa85529d47f9f55b0f104a579c1061f9ad/README.ijg?format=TEXT",
+      "sourceRevision": "e14cbfaa85529d47f9f55b0f104a579c1061f9ad",
+      "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6"
+    },
+    {
+      "family": "skia-dawn",
+      "file": "skia-dawn__LICENSE",
+      "source": "https://dawn.googlesource.com/dawn.git/+/63f25feec51e9351fb25222b6d5de1af791d7c4f/LICENSE?format=TEXT",
+      "sourceRevision": "63f25feec51e9351fb25222b6d5de1af791d7c4f",
+      "sha256": "e2908f7576fb12be5bdb8480cddb0be62badb498cadb821d043aeaf01b0b0899"
+    },
+    {
+      "family": "skia-wuffs",
+      "file": "skia-wuffs__LICENSE",
+      "source": "https://skia.googlesource.com/external/github.com/google/wuffs-mirror-release-c.git/+/e3f919ccfe3ef542cfc983a82146070258fb57f8/LICENSE?format=TEXT",
+      "sourceRevision": "e3f919ccfe3ef542cfc983a82146070258fb57f8",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "family": "skia-icu4x",
+      "file": "skia-icu4x__LICENSE",
+      "source": "https://chromium.googlesource.com/external/github.com/unicode-org/icu4x.git/+/bcf4f7198d4dc5f3127e84a6ca657c88e7d07a13/LICENSE?format=TEXT",
+      "sourceRevision": "bcf4f7198d4dc5f3127e84a6ca657c88e7d07a13",
+      "sha256": "853f87c96f3d249f200fec6db1114427bc8bdf4afddc93c576956d78152ce978"
+    },
+    {
+      "family": "skia-freetype",
+      "file": "skia-freetype__LICENSE.TXT",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/freetype2.git/+/264b5fbf5b912b39f98d038bf75d39be0a73f21b/LICENSE.TXT?format=TEXT",
+      "sourceRevision": "264b5fbf5b912b39f98d038bf75d39be0a73f21b",
+      "sha256": "bd36c8b474855fa294c2ec5c184544478ef3720aad37d65a6296a4f264fd2d3b"
+    }
+  ],
+  "unresolved": [
+    "Actual per-target transitive link graph including Dawn and nested third-party dependencies; verify exact native archive notices",
+    "JDK corresponding-source distribution arrangement before public release",
+    "Final native SQLite/JNA/protoc source and notice obligations"
+  ]
+}
